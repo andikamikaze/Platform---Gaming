@@ -4,7 +4,7 @@
  * Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs
  */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "bubble-shooter", // harus sama dengan nama file (tanpa .js)
@@ -377,181 +377,99 @@ export function mount(root, context = {}) {
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey) || 0) || 0; } catch (_) { /* storage blocked */ }
 
-    root.innerHTML = `
-<div class="game-app bs-app game-fill" data-bs>
-<style>
-.bs-app{--bs-ink:#0f172a;--bs-mut:#64748b;--bs-line:#e2e8f0;--bs-acc:#6366f1;--bg:#f8fafc;color:var(--bs-ink);gap:10px}
-.bs-app [hidden]{display:none!important}
-.bs-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.bs-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--bs-line);border-radius:999px;background:#fff;color:var(--bs-mut);white-space:nowrap}
-.bs-chip b{color:var(--bs-ink);font-variant-numeric:tabular-nums}
-.bs-chip.on{border-color:var(--bs-acc);background:#eef2ff;color:var(--bs-acc)}
-.bs-chip.on b{color:var(--bs-acc)}
-.bs-chip svg{display:block}
-.bs-spacer{flex:1 1 auto}
-.bs-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:7px 11px;border:1px solid var(--bs-line);border-radius:9px;background:#fff;color:var(--bs-ink);font:700 10px/1 ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
-.bs-btn:hover{border-color:var(--bs-acc);color:var(--bs-acc)}
-.bs-btn.on{border-color:var(--bs-acc);background:#eef2ff;color:var(--bs-acc)}
-.bs-btn.primary{background:var(--bs-acc);border-color:var(--bs-acc);color:#fff}
-.bs-btn.primary:hover{color:#fff;opacity:.92}
-.bs-btn.ghost{background:#fff}
-.bs-btn:disabled{opacity:.45;cursor:not-allowed}
-.bs-icon-btn svg{flex:none;display:block}
-.bs-board{position:relative;display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:320/470;padding:0;border:1px solid var(--bs-line);border-radius:12px;background:#fff;overflow:hidden}
-.bs-app.game-fill > .bs-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.bs-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none}
-.bs-danger{stroke:#fca5a5;stroke-width:1.5;stroke-dasharray:6 6}
-.bs-aim{stroke:#94a3b8;stroke-width:2;stroke-dasharray:4 6;stroke-linecap:round}
-.bs-trace{stroke:#c7d2fe;stroke-width:2;stroke-dasharray:2 6;stroke-linecap:round;fill:none}
-.bs-ghost{fill:none;stroke:#94a3b8;stroke-width:1.5;stroke-dasharray:3 4}
-.bs-base{fill:#eef2ff;stroke:#c7d2fe;stroke-width:1.5}
-.bs-pop{animation:bsPop .32s ease-out forwards;transform-box:fill-box;transform-origin:center}
-@keyframes bsPop{0%{transform:scale(1);opacity:.9}100%{transform:scale(1.6);opacity:0}}
-.bs-pad{display:none;gap:8px;width:100%;max-width:360px;margin:0 auto}
-.bs-padbtn{flex:1 1 0;min-width:0;min-height:44px;height:52px;border-radius:12px;border:1px solid var(--bs-line);background:#fafafa;font-size:16px;font-weight:600;color:var(--bs-ink);touch-action:none;user-select:none;cursor:pointer}
-.bs-padbtn:active{background:#eef2ff}
-.bs-fire{flex:2 1 0;background:var(--bs-acc);border-color:var(--bs-acc);color:#fff;letter-spacing:.06em}
-.bs-fire:disabled{opacity:.4}
-@media (pointer:coarse),(max-width:640px){.bs-pad{display:flex}}
-.bs-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(248,250,252,.92)}
-.bs-card{display:flex;flex-direction:column;gap:12px;width:min(420px,100%);max-height:100%;padding:16px;border:1px solid var(--bs-line);border-radius:12px;background:#fff;overflow:hidden}
-.bs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.bs-head h3{margin:0;font-size:16px;font-weight:700}
-.bs-card p{margin:0;font-size:12px;line-height:1.5;color:var(--bs-mut)}
-.bs-cheats,.bs-stats,.bs-help{flex:1 1 auto;min-height:0;overflow:auto;display:grid;gap:8px}
-.bs-help{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
-.bs-help b{display:block;margin-bottom:4px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--bs-ink);text-transform:uppercase}
-.bs-help ul{margin:0 0 10px;padding-left:16px;font-size:11px;line-height:1.7;color:var(--bs-mut)}
-.bs-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--bs-line);border-bottom-width:2px;border-radius:5px;background:var(--bg);color:var(--bs-ink);font:inherit}
-.bs-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;font-size:13px;cursor:pointer}
-.bs-cheatrow input{accent-color:var(--bs-acc);width:18px;height:18px}
-.bs-mini{display:flex;gap:8px;flex-wrap:wrap}
-.bs-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none}
-.bs-note{margin-right:auto;font-size:10px;line-height:1.4;color:var(--bs-mut)}
-.bs :is(button,input):focus-visible{outline:2px solid var(--bs-acc);outline-offset:2px}
-@media (max-width:640px){
-.bs-app{gap:8px}
-.bs-hud{gap:5px}
-.bs-ov{padding:8px}
-.bs-card{width:100%;height:100%;max-height:100%;padding:12px}
-.bs-cheats,.bs-stats,.bs-help{scrollbar-width:none}
-.bs-cheats::-webkit-scrollbar,.bs-stats::-webkit-scrollbar,.bs-help::-webkit-scrollbar{display:none}
-}
-/* --- fill height + mobile refinements (keep last) --- */
-@media (pointer:coarse){.bs button:not(:disabled){min-height:44px}}
-.bs-app .bs-hud .bs-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.bs-app .bs-hud .bs-chip{padding:4px 6px;font-size:9px}
-@media (max-width:640px){
-.bs-app .bs-hud .bs-chip[data-hud="level"]{display:none}
-.bs-app .bs-hud .bs-btn-label,.bs-app .bs-hud .bs-spacer{display:none}
-.bs-app.game-fill > .bs-board:not(:has(.bs-ov:not([hidden]))){aspect-ratio:320/470;flex:0 0 auto}
-.bs-app.game-fill > .bs-board:has(.bs-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-}
-@media (prefers-reduced-motion:reduce){.bs-app *{animation:none!important;transition:none!important}}
-</style>
-<div class="bs-hud">
-  <span class="bs-chip" data-hud="level">—</span>
-  <span class="bs-chip" data-chip="0"><span data-hud="name0">P1</span> <b data-hud="score0">0</b></span>
-  <span class="bs-chip" data-chip="1"><span data-hud="name1">P2</span> <b data-hud="score1">0</b></span>
-  <span class="bs-chip" data-hud="status">Ready</span>
-  <span class="bs-chip" data-hud="rowin">Row in ${NEW_ROW_EVERY}</span>
-  <span class="bs-chip">NEXT <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle data-hud="next" cx="8" cy="8" r="7" fill="#e2e8f0"/></svg></span>
-  <span class="bs-spacer"></span>
-  <button class="bs-btn bs-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bs-btn-label">Help</span></button>
-  <button class="bs-btn bs-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bs-btn-label">Cheats</span></button>
-  <button class="bs-btn bs-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bs-btn-label">Pause</span></button>
-  <button class="bs-btn bs-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bs-btn-label">Restart</span></button>
-  <button class="bs-btn bs-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bs-btn-label">Exit game</span></button>
-</div>
-<section class="game-panel bs-board" data-board>
-  <svg class="bs-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" data-el="svg" aria-label="Bubble Shooter board">
-    <line class="bs-danger" x1="8" y1="${dangerY}" x2="${W - 8}" y2="${dangerY}"/>
-    <g data-el="grid"></g>
-    <polyline class="bs-trace" data-el="trace" visibility="hidden"/>
-    <line class="bs-aim" data-el="aim" visibility="hidden"/>
-    <circle class="bs-ghost" data-el="ghost" r="${R}" visibility="hidden"/>
-    <g data-el="fx"></g>
-    <circle data-el="proj" r="${R}" visibility="hidden"/>
-    <g>
-      <rect class="bs-base" x="146" y="${SHOOTER_Y - 4}" width="28" height="22" rx="9"/>
-      <circle data-el="loaded" cx="160" cy="${SHOOTER_Y - 16}" r="${R}" fill="#e2e8f0"/>
-    </g>
-  </svg>
-  <div class="bs-ov" data-ov="cheat" hidden>
-    <div class="bs-card">
-      <div class="bs-head"><h3>Cheats</h3><button class="bs-btn" type="button" data-cheat-close aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-      <div class="bs-cheats">
-        <label class="bs-cheatrow"><span>Wild bubble</span><input type="checkbox" data-cheat="wild"></label>
-        <label class="bs-cheatrow"><span>Freeze ceiling</span><input type="checkbox" data-cheat="freeze"></label>
-        <label class="bs-cheatrow"><span>Full trajectory</span><input type="checkbox" data-cheat="trace"></label>
-        <div class="bs-mini">
-          <button type="button" class="bs-btn ghost" data-cheat-act="score">+250 pts</button>
-          <button type="button" class="bs-btn ghost" data-cheat-act="clear">Clear bottom row</button>
-        </div>
-      </div>
-      <div class="bs-foot"><span class="bs-note">C toggles · Esc closes</span><button type="button" class="bs-btn" data-cheat-close>Close</button></div>
-    </div>
-  </div>
-  <div class="bs-ov" data-ov="pause" hidden>
-    <div class="bs-card">
-      <div class="bs-head"><h3>Paused</h3></div>
-      <div class="bs-stats"><p>Timers and the bot are frozen. Your turn and score are safe.</p></div>
-      <div class="bs-foot">
-        <button type="button" class="bs-btn primary" data-resume>Resume</button>
-        <button type="button" class="bs-btn ghost" data-restart>Restart</button>
-        <button type="button" class="bs-btn ghost" data-exit>Exit game</button>
-      </div>
-    </div>
-  </div>
-  <div class="bs-ov" data-ov="result" hidden>
-    <div class="bs-card">
-      <div class="bs-head"><h3 data-res-title>—</h3></div>
-      <div class="bs-stats">
-        <p data-res-sub>—</p>
-        <p data-res-best>Best 0</p>
-      </div>
-      <div class="bs-foot">
-        <button type="button" class="bs-btn primary" data-restart>Play again</button>
-        <button type="button" class="bs-btn ghost" data-exit>Exit game</button>
-      </div>
-    </div>
-  </div>
-  <div class="bs-ov" data-ov="help" hidden>
-    <div class="bs-card">
-      <div class="bs-head"><h3>How to play</h3><button class="bs-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-      <div class="bs-help">
-        <div>
-          <b>Desktop</b>
-          <ul>
-            <li>Move the mouse over the board to aim, click to fire.</li>
-            <li><span class="bs-kbd">←</span> <span class="bs-kbd">→</span> fine-tune the aim.</li>
-            <li><span class="bs-kbd">Space</span> / <span class="bs-kbd">Enter</span> fires.</li>
-            <li><span class="bs-kbd">H</span> help · <span class="bs-kbd">C</span> cheats · <span class="bs-kbd">P</span> pause · <span class="bs-kbd">R</span> restart.</li>
-          </ul>
-          <b>Mobile</b>
-          <ul><li>Drag on the board to aim, or use ◀ / FIRE / ▶ below it.</li></ul>
-        </div>
-        <div>
-          <b>Rules</b>
-          <ul>
-            <li>Match 3+ of the same colour to pop them.</li>
-            <li>Disconnected bubbles drop for bonus points.</li>
-            <li>A new row is added every ${NEW_ROW_EVERY} shots.</li>
-            <li>Cross the dashed danger line and you lose.</li>
-            <li>Coin toss decides who shoots first; turns alternate.</li>
-          </ul>
-        </div>
-      </div>
-      <div class="bs-foot"><span class="bs-note">Press H to reopen this guide</span><button class="bs-btn primary" type="button" data-help-close>Got it</button></div>
-    </div>
-  </div>
-</section>
-<div class="bs-pad" data-padbar>
-  <button type="button" class="bs-padbtn" data-pad="left" aria-label="Aim left">◀</button>
-  <button type="button" class="bs-padbtn bs-fire" data-pad="fire">FIRE</button>
-  <button type="button" class="bs-padbtn" data-pad="right" aria-label="Aim right">▶</button>
-</div>
-</div>`;
+    const ui = createGameShell(root, {
+      prefix: "bs",
+      category: context.category || META.category,
+      hud: {
+        keys: { score: "score0", left: "rowin" },
+        values: { level: "Level", score0: "0", rowin: "Row in " + NEW_ROW_EVERY, best: String(best) },
+      },
+      info: [
+        { raw: '<span class="gui-chip"><span data-hud="name0">P1</span></span>' },
+        { raw: '<span class="gui-chip"><span data-hud="name1">P2</span> <b data-hud="score1">0</b></span>' },
+        { raw: '<span class="gui-chip game-status"><i class="game-status-dot"></i><span data-hud="status">Ready</span></span>' },
+        { raw: '<span class="gui-chip">NEXT <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle data-hud="next" cx="8" cy="8" r="7" fill="#e2e8f0"/></svg></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "bs-svg", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet",
+            "data-el": "svg", "aria-label": "Bubble Shooter board",
+          }, board);
+          mk("line", { class: "bs-danger", x1: 8, y1: dangerY, x2: W - 8, y2: dangerY }, svg);
+          mk("g", { "data-el": "grid" }, svg);
+          mk("polyline", { class: "bs-trace", "data-el": "trace", visibility: "hidden" }, svg);
+          mk("line", { class: "bs-aim", "data-el": "aim", visibility: "hidden" }, svg);
+          mk("circle", { class: "bs-ghost", "data-el": "ghost", r: R, visibility: "hidden" }, svg);
+          mk("g", { "data-el": "fx" }, svg);
+          mk("circle", { "data-el": "proj", r: R, visibility: "hidden" }, svg);
+          const base = mk("g", {}, svg);
+          mk("rect", { class: "bs-base", x: 146, y: SHOOTER_Y - 4, width: 28, height: 22, rx: 9 }, base);
+          mk("circle", { "data-el": "loaded", cx: 160, cy: SHOOTER_Y - 16, r: R, fill: "#e2e8f0" }, base);
+          return { svg };
+        },
+      },
+      overlays: {
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "wild", label: "Wild bubble" },
+            { key: "cheat", value: "freeze", label: "Freeze ceiling" },
+            { key: "cheat", value: "trace", label: "Full trajectory" },
+          ],
+          cardActions: [
+            { key: "cheat-act", value: "score", label: "+250 pts" },
+            { key: "cheat-act", value: "clear", label: "Clear bottom row" },
+          ],
+          note: "C toggles cheats · Esc closes",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        result: {
+          title: '<span data-el="res-title">Game over</span>',
+          body: '<p data-el="res-sub"></p><p data-el="res-best">Best 0</p>',
+          primary: "Play again", primaryAction: "restart",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Move the mouse over the board to aim, click to fire.",
+              '<span class="gui-kbd">←</span> <span class="gui-kbd">→</span> fine-tune the aim.',
+              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> fires.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: [
+              "Drag on the board to aim, or use the left / FIRE / right controls below it.",
+            ] },
+            { title: "Rules", items: [
+              "Match 3 or more of the same colour to pop them.",
+              "Disconnected bubbles drop for bonus points.",
+              `A new row is added every ${NEW_ROW_EVERY} shots.`,
+              "Cross the dashed danger line and you lose.",
+              "A coin toss decides who shoots first; turns alternate.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          mk("button", { class: "bs-padbtn", type: "button", "data-pad": "left", "aria-label": "Aim left", text: "Aim left" }, padEl);
+          mk("button", { class: "bs-padbtn bs-fire", type: "button", "data-pad": "fire", text: "Fire" }, padEl);
+          mk("button", { class: "bs-padbtn", type: "button", "data-pad": "right", "aria-label": "Aim right", text: "Aim right" }, padEl);
+        },
+      },
+    });
+    if ((window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || window.innerWidth <= 640) {
+      ui.app.classList.add("touch");
+    }
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
@@ -571,7 +489,8 @@ export function mount(root, context = {}) {
         rowin: $('[data-hud="rowin"]'),
         next: $('[data-hud="next"]'),
     };
-    const chips = [$('[data-chip="0"]'), $('[data-chip="1"]')];
+    const chips = [hud.score[0].closest(".gui-chip"), $('[data-hud="score1"]').closest(".gui-chip")];
+    const bestEl = $('[data-hud="best"]');
     const ov = {
         cheat: $('[data-ov="cheat"]'),
         pause: $('[data-ov="pause"]'),
@@ -583,7 +502,7 @@ export function mount(root, context = {}) {
     const resBest = $("[data-res-best]");
     const cheatsBtn = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
-    const padEl = $("[data-padbar]");
+    const padEl = $("[data-gui-pad]");
     const fireBtn = $('[data-pad="fire"]');
     const wildChk = $('[data-cheat="wild"]');
     const freezeChk = $('[data-cheat="freeze"]');
@@ -704,21 +623,25 @@ export function mount(root, context = {}) {
             }
         } catch (_) { /* storage unavailable */ }
     }
+    function markToggle(el, on) {
+        if (!el) return;
+        el.classList.toggle("on", on);
+        el.setAttribute("aria-pressed", String(on));
+        const em = el.querySelector("em");
+        if (em) em.textContent = on ? "ON" : "OFF";
+    }
     function syncCheats() {
-        wildChk.checked = Boolean(state?.cheats?.wild);
-        freezeChk.checked = Boolean(state?.cheats?.freeze);
-        traceChk.checked = traceOn;
+        markToggle(wildChk, Boolean(state?.cheats?.wild));
+        markToggle(freezeChk, Boolean(state?.cheats?.freeze));
+        markToggle(traceChk, traceOn);
     }
     function syncUI() {
         if (!state) return;
         const active = ["wild", "freeze"].filter((k) => state.cheats[k]).length + (traceOn ? 1 : 0);
         cheatsBtn.classList.toggle("on", cheatsOpen || active > 0);
-        const clabel = cheatsBtn.querySelector(".bs-btn-label");
-        if (clabel) clabel.textContent = active > 0 && !cheatsOpen ? "Cheats " + active : "Cheats";
+        ui.setButton("cheats", { label: active > 0 && !cheatsOpen ? "Cheats " + active : "Cheats" });
         pauseBtn.classList.toggle("on", paused);
-        const plabel = pauseBtn.querySelector(".bs-btn-label");
-        if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         pauseBtn.disabled = online && !room.isHost;
         ov.help.hidden = !helpOpen;
@@ -758,6 +681,7 @@ export function mount(root, context = {}) {
         syncUI();
         drawAim();
         saveBest();
+        bestEl.textContent = String(best);
         maybeBot();
     }
     function animateShot(ls) {
@@ -1057,17 +981,16 @@ export function mount(root, context = {}) {
         if (t.closest("[data-resume]")) { setPaused(false); return; }
         const act = t.closest("[data-cheat-act]");
         if (act) { submitAction({ type: "cheat", key: act.dataset.cheatAct }); return; }
+        const toggle = t.closest("[data-cheat]");
+        if (toggle) {
+            const key = toggle.dataset.cheat;
+            if (key === "trace") { traceOn = !traceOn; syncCheats(); drawAim(); return; } // visual-only, lokal
+            submitAction({ type: "cheat", key });
+            return;
+        }
         if (t.closest('[data-pad="fire"]')) { fire(); return; }
     }
-    function handleChange(event) {
-        const el = event.target.closest ? event.target.closest("[data-cheat]") : null;
-        if (!el) return;
-        const key = el.dataset.cheat;
-        if (key === "trace") { traceOn = el.checked; drawAim(); return; } // visual-only, lokal
-        submitAction({ type: "cheat", key });
-    }
     root.addEventListener("click", handleClick);
-    root.addEventListener("change", handleChange);
 
     /* ---------------- boot ---------------- */
     if (online) {
@@ -1102,7 +1025,6 @@ export function mount(root, context = {}) {
             fxTimers.clear();
             document.removeEventListener("keydown", onKey);
             root.removeEventListener("click", handleClick);
-            root.removeEventListener("change", handleChange);
             svgEl.removeEventListener("pointermove", onMove);
             svgEl.removeEventListener("pointerdown", onDown);
             svgEl.removeEventListener("pointerup", onUp);
@@ -1111,6 +1033,7 @@ export function mount(root, context = {}) {
             padEl.removeEventListener("pointercancel", stopHold);
             padEl.removeEventListener("pointerleave", stopHold);
             unsubs.forEach((fn) => { try { fn(); } catch (_) { /* noop */ } });
+            root.replaceChildren();
         },
     };
 }

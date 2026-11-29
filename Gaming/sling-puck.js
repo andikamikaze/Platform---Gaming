@@ -1,12 +1,12 @@
-/*
- * sling-puck.js — Sling Puck
+﻿/*
+ * sling-puck.js â€” Sling Puck
  * Template: export META + mount(root, context).
- * 1. META.id harus sama dengan nama file tanpa .js  → "sling-puck"
+ * 1. META.id harus sama dengan nama file tanpa .js  â†’ "sling-puck"
  * 2. Setelah edit: node tools/build-games-manifest.mjs
  * Mode: "ai" (lokal vs bot) dan "room" (online, host-authoritative).
  */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "sling-puck",
@@ -198,192 +198,118 @@ export function mount(root, context = {}) {
     const halfCounts = (pucks) => { const c = [0, 0]; for (const b of pucks) c[sideOf(b.y)]++; return c; };
 
     /* ================= DOM (minimalis, border tegas, arena lebih besar) ================= */
-    root.innerHTML = `
-<style>
-/* Sling Puck — HUD bar + fill-height board + modal overlays. */
-.sp-game{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--blue:#2563eb;--red:#ef4444;--ok:#10b981;--bg:#f8fafc;--card:#fff;width:100%;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:10px;min-height:0;color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.sp-game *{box-sizing:border-box}
-.sp-game [hidden]{display:none!important}
-.sp-game :is(button,select,input):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.sp-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.sp-chip{font-size:10px;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 9px;display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
-.sp-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.sp-chip.sp-you b{color:var(--blue)}
-.sp-chip.sp-foe b{color:var(--red)}
-.sp-chip.sp-status{max-width:26ch;overflow:hidden;text-overflow:ellipsis}
-.sp-spacer{flex:1 1 auto}
-.sp-btn{border:1px solid var(--blue);background:var(--blue);color:#fff;border-radius:9px;padding:9px 14px;min-height:38px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
-.sp-btn:active{background:#1d4ed8}
-.sp-btn.ghost{background:var(--card);color:var(--ink);border-color:var(--line)}
-.sp-btn.ghost:active{background:#eef2f7}
-.sp-btn.on{border-color:var(--blue);color:var(--blue);background:#eff6ff}
-.sp-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.sp-icon-btn svg{flex:none;display:block}
-.sp-game .game-panel{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-width:0;min-height:0;padding:6px;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.sp-board{display:block;height:100%;max-height:100%;width:auto;max-width:100%;aspect-ratio:400/560;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-.sp-msg{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:7;max-width:90%;background:rgba(15,23,42,.88);color:#fff;border-radius:999px;padding:6px 12px;font-size:11px;font-weight:600;line-height:1.3;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.sp-msg:empty{display:none}
-.sp-pad{display:none;width:100%;max-width:520px;gap:10px;align-items:flex-end;justify-content:center;flex-wrap:wrap;margin:0 auto}
-.sp-pad.on{display:flex}
-.sp-pad-group{display:flex;flex-direction:column;gap:4px;align-items:center}
-.sp-pad-group>span{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
-.sp-pad-row{display:flex;gap:4px}
-.sp-pad button{min-width:44px;min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:10px;color:var(--ink);font-size:17px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;padding:0 10px}
-.sp-pad button:active{background:#eef2f7}
-.sp-pad .sp-fire{min-width:88px;background:var(--blue);border-color:var(--blue);color:#fff;letter-spacing:.08em;font-size:13px}
-.sp-pad .sp-fire:active{background:#1d4ed8}
-.sp-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;background:rgba(248,250,252,.92);backdrop-filter:blur(3px);padding:12px;border-radius:12px}
-.sp-card{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px;max-width:360px;width:100%;box-shadow:0 8px 24px rgba(15,23,42,.08);max-height:100%;overflow:hidden}
-.sp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.sp-head h3{margin:0;font-size:17px}
-.sp-body{flex:1 1 auto;min-height:0;overflow:auto}
-.sp-foot{display:flex;gap:8px;flex-wrap:wrap;flex:none;margin-top:2px}
-.sp-card p{margin:0 0 10px;font-size:12.5px;color:var(--mut);line-height:1.55}
-.sp-note{font-size:11px;color:var(--mut);align-self:center}
-.sp-help h4{margin:12px 0 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink)}
-.sp-help ul{margin:0;padding-left:16px;font-size:12.5px;color:var(--mut);line-height:1.7}
-.sp-help kbd{background:#f1f5f9;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;font-size:11px;font-family:inherit;color:var(--ink)}
-.sp-cheat-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;min-height:44px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600;cursor:pointer}
-.sp-switch{position:relative;width:44px;height:26px;flex:none}
-.sp-switch input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
-.sp-switch i{position:absolute;inset:0;background:#e2e8f0;border-radius:999px;transition:background .15s;pointer-events:none}
-.sp-switch i::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
-.sp-switch input:checked+i{background:var(--blue)}
-.sp-switch input:checked+i::after{left:21px}
-.sp-win{color:var(--ok)}
-.sp-lose{color:var(--red)}
-@media (prefers-reduced-motion:reduce){.sp-game *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* ==== layout contract — letaknya PALING AKHIR (override pointer:coarse) ==== */
-.sp-game.game-fill{display:flex;flex-direction:column;gap:10px;min-height:0}
-.sp-game.game-fill > .game-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.sp-game .sp-hud .sp-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.sp-game .sp-hud .sp-icon-btn svg{flex:none;display:block}
-.sp-game .sp-hud .sp-btn{min-height:32px;padding:5px 9px;font-size:10px}
-.sp-game .sp-head,.sp-game .sp-foot{flex:none}
-.sp-game .sp-body{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-  .sp-game.game-fill > .game-panel[data-board]:not(:has(.sp-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-  .sp-game.game-fill > .game-panel[data-board]:has(.sp-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .sp-game.game-fill > .game-panel[data-board]:has(.sp-ov:not([hidden])) .sp-board{height:auto;width:100%;max-height:100%}
-  .sp-game .sp-hud{gap:5px;margin-bottom:2px}
-  .sp-game .sp-hud .sp-chip{padding:4px 6px;font-size:9px}
-  .sp-game .sp-hud .sp-chip.sp-status,
-  .sp-game .sp-hud .sp-chip[data-hud="bestWrap"],
-  .sp-game .sp-hud .sp-chip[data-hud="shots"]{display:none}
-  .sp-game .sp-hud .sp-btn{min-height:32px;padding:5px 8px;font-size:9px}
-  .sp-game .sp-hud .sp-btn-label,
-  .sp-game .sp-hud .sp-spacer{display:none}
-  .sp-game .sp-ov{padding:8px}
-  .sp-game .sp-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .sp-game .sp-body{scrollbar-width:none}
-  .sp-game .sp-body::-webkit-scrollbar{display:none}
-  .sp-game .sp-foot{margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-  .sp-game .sp-note{display:none}
-}
-</style>
-<div class="game-app sp-game game-fill" data-sp>
-  <div class="sp-hud">
-    <span class="sp-chip sp-you">Kamu <b data-hud="you">5</b></span>
-    <span class="sp-chip sp-foe"><span data-hud="foeLabel">AI</span> <b data-hud="foe">5</b></span>
-    <span class="sp-chip">LV <b data-hud="level">1</b></span>
-    <span class="sp-chip">LONTAR <b data-hud="shots">0</b></span>
-    <span class="sp-chip">WAKTU <b data-hud="time">0:00</b></span>
-    <span class="sp-chip" data-hud="bestWrap">TERBAIK <b data-hud="best">–</b></span>
-    <span class="sp-chip sp-status"><span data-status>Siap</span></span>
-    <span class="sp-spacer"></span>
-    <button class="sp-btn sp-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="sp-btn-label">Help</span></button>
-    <button class="sp-btn sp-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="sp-btn-label">Cheats</span></button>
-    <button class="sp-btn sp-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="sp-btn-label">Pause</span></button>
-    <button class="sp-btn sp-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="sp-btn-label">Restart</span></button>
-    <button class="sp-btn sp-icon-btn" type="button" data-ui="pad" aria-label="Toggle control pad" title="Control pad (B)">${iconSVG("gamepad2", { size: 14 })}<span class="sp-btn-label">Pad</span></button>
-    <button class="sp-btn sp-icon-btn" type="button" data-ui="new" aria-label="New random level" title="New random level (L)">${iconSVG("spark", { size: 14 })}<span class="sp-btn-label">New</span></button>
-    <button class="sp-btn sp-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="sp-btn-label">Exit</span></button>
-  </div>
-  <section class="game-panel" data-board>
-    <svg class="sp-board" viewBox="0 0 400 560" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Papan Sling Puck">
-      <g data-g="board"></g><g data-g="pucks"></g><g data-g="aim"></g>
-    </svg>
-    <div class="sp-msg" data-msg></div>
-    <div class="sp-ov" data-ov="start">
-      <div class="sp-card" role="dialog" aria-modal="true" aria-label="Mulai">
-        <div class="sp-head"><h3>Sling Puck</h3></div>
-        <div class="sp-body">
-          <p>Tekan puck di areamu, tarik ke belakang untuk merentangkan karet, lalu lepas untuk melontar melewati celah tengah. Area pertama yang kosong menang — puck lawan yang mendarat di areamu boleh dilontarkan balik!</p>
-          <p>Setiap ronde: level acak dan undian jalan duluan. Di room online, posisi pemain juga diundi. Tampilanmu selalu di bawah.</p>
-        </div>
-        <div class="sp-foot"><button type="button" class="sp-btn" data-act="start">Mulai</button><button type="button" class="sp-btn ghost" data-help>Cara main</button></div>
-      </div>
-    </div>
-    <div class="sp-ov" data-ov="over" hidden>
-      <div class="sp-card" role="dialog" aria-modal="true" aria-label="Hasil">
-        <div class="sp-head"><h3 data-ov-title>Selesai</h3></div>
-        <div class="sp-body"><p data-ov-reason></p></div>
-        <div class="sp-foot"><button type="button" class="sp-btn" data-act="retry">Main lagi</button><button type="button" class="sp-btn ghost" data-act="next">Level berikutnya</button></div>
-      </div>
-    </div>
-    <div class="sp-ov" data-ov="pause" hidden>
-      <div class="sp-card" role="dialog" aria-modal="true" aria-label="Jeda">
-        <div class="sp-head"><h3>Dijeda</h3></div>
-        <div class="sp-body"><p>Papan, bot, dan timer dibekukan. Tekan P / Esc atau Lanjutkan untuk melanjutkan.</p></div>
-        <div class="sp-foot"><button type="button" class="sp-btn" data-resume>Lanjutkan</button></div>
-      </div>
-    </div>
-    <div class="sp-ov sp-help" data-ov="help" hidden>
-      <div class="sp-card" role="dialog" aria-modal="true" aria-label="Cara main">
-        <div class="sp-head"><h3>Cara main</h3><button type="button" class="sp-btn ghost" data-help-close aria-label="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="sp-body sp-help">
-          <h4>Tujuan</h4>
-          <ul><li>Kosongkan areamu (bawah) dengan melontarkan semua puck lewat celah tengah. Puck lawan yang masuk ke areamu harus dilontarkan balik. Area pertama yang kosong menang.</li></ul>
-          <h4>Sentuh &amp; mouse</h4>
-          <ul><li>Tekan puck di areamu, tarik ke belakang, lepas. Arah lontaran berlawanan dengan tarikan; makin jauh tarikan, makin kencang.</li><li>Ketuk singkat = pilih puck untuk pad/keyboard. Roda mouse mengatur tenaga saat membidik. Klik kanan / Esc membatalkan tarikan.</li></ul>
-          <h4>Keyboard</h4>
-          <ul>
-            <li><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> putar bidikan · <kbd>↑</kbd><kbd>↓</kbd> / <kbd>W</kbd><kbd>S</kbd> tenaga</li>
-            <li><kbd>Q</kbd><kbd>E</kbd> ganti puck · <kbd>Spasi</kbd>/<kbd>Enter</kbd> tembak / mulai</li>
-            <li><kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> jeda · <kbd>R</kbd> ulangi · <kbd>L</kbd> level acak · <kbd>B</kbd> pad · <kbd>Esc</kbd> tutup/batal</li>
-          </ul>
-          <h4>Pad virtual</h4>
-          <ul><li>Muncul otomatis di perangkat sentuh (atau tekan B / tombol Pad di HUD). Tahan tombol untuk mengulang.</li></ul>
-          <h4>Level &amp; giliran</h4>
-          <ul><li>Posisi/lebar celah, bumper, dan susunan puck diacak tiap ronde dan dijamin bisa diselesaikan. Level naik = celah menyempit + bumper bertambah.</li><li>Jalan duluan diundi; pihak yang kalah undian terkunci 1,5 detik. Di room online posisi pemain juga diundi. Saat online, permainan tetap berjalan ketika panel ini terbuka.</li></ul>
-        </div>
-        <div class="sp-foot"><span class="sp-note">Tekan H untuk membuka lagi</span><button type="button" class="sp-btn" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-    <div class="sp-ov" data-ov="cheats" hidden>
-      <div class="sp-card" role="dialog" aria-modal="true" aria-label="Cheat">
-        <div class="sp-head"><h3>Cheat (mode AI)</h3><button type="button" class="sp-btn ghost" data-close aria-label="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="sp-body">
-          <p>Hanya tersedia saat bermain melawan AI. Memakai cheat membuat waktu terbaik tidak dicatat untuk ronde ini.</p>
-          <label class="sp-cheat-row">Gerak lambat <span class="sp-switch"><input type="checkbox" data-cheat-toggle="slow"><i></i></span></label>
-          <label class="sp-cheat-row">Bekukan AI <span class="sp-switch"><input type="checkbox" data-cheat-toggle="freeze"><i></i></span></label>
-          <label class="sp-cheat-row">Bidik sempurna <span class="sp-switch"><input type="checkbox" data-cheat-toggle="aim"><i></i></span></label>
-        </div>
-        <div class="sp-foot">
-          <button type="button" class="sp-btn ghost" data-cheat="sling1">Lontarkan 1 puck</button>
-          <button type="button" class="sp-btn ghost" data-cheat="clear">Kosongkan areamu</button>
-          <button type="button" class="sp-btn" data-close>Tutup</button>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="sp-pad" data-pad-root>
-    <div class="sp-pad-group"><span>Puck</span><div class="sp-pad-row">
-      <button type="button" data-pad="prev" aria-label="Puck sebelumnya"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-      <button type="button" data-pad="next" aria-label="Puck berikutnya"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-    </div></div>
-    <div class="sp-pad-group"><span>Bidik</span><div class="sp-pad-row">
-      <button type="button" data-pad="rotl" aria-label="Putar bidikan ke kiri"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-      <button type="button" data-pad="rotr" aria-label="Putar bidikan ke kanan"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-    </div></div>
-    <div class="sp-pad-group"><span>Tenaga <b data-pad-power>65%</b></span><div class="sp-pad-row">
-      <button type="button" data-pad="pwdn" aria-label="Kurangi tenaga">−</button>
-      <button type="button" data-pad="pwup" aria-label="Tambah tenaga">+</button>
-    </div></div>
-    <button type="button" class="sp-fire" data-pad="fire" aria-label="Tembak">TEMBAK</button>
-  </div>
-</div>`;
+    /* ================= shell (UI kit) ================= */
+    const ui = createGameShell(root, {
+      prefix: "sp-game",
+      dataKey: "sp",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip sp-chip sp-you">Kamu <b data-hud="you">5</b></span>' },
+        { raw: '<span class="gui-chip sp-chip sp-foe"><span data-hud="foeLabel">AI</span> <b data-hud="foe">5</b></span>' },
+        { raw: '<span class="gui-chip sp-chip">LV <b data-hud="level">1</b></span>' },
+        { raw: '<span class="gui-chip sp-chip">LONTAR <b data-hud="shots">0</b></span>' },
+        { raw: '<span class="gui-chip sp-chip">WAKTU <b data-hud="time">0:00</b></span>' },
+        { raw: '<span class="gui-chip sp-chip" data-hud="bestWrap">TERBAIK <b data-hud="best">â€“</b></span>' },
+        { raw: '<span class="gui-chip sp-chip sp-status"><span data-status>Siap</span></span>' },
+      ],
+      controls: [
+        { label: "Pad", icon: "gamepad2", attrs: ' data-ui="pad" aria-label="Toggle control pad" title="Control pad (B)"' },
+        { label: "New", icon: "spark", attrs: ' data-ui="new" aria-label="New random level" title="New random level (L)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "sp-board", viewBox: "0 0 400 560", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Papan Sling Puck" }, board);
+          for (const ref of ["board", "pucks", "aim"]) mk("g", { "data-g": ref }, svg);
+          mk("div", { class: "sp-msg", "data-msg": "" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        start: {
+          title: "Sling Puck",
+          paragraphs: [
+            "Tekan puck di areamu, tarik ke belakang untuk merentangkan karet, lalu lepas untuk melontar melewati celah tengah. Area pertama yang kosong menang â€” puck lawan yang mendarat di areamu boleh dilontarkan balik!",
+            "Setiap ronde: level acak dan undian jalan duluan. Di room online, posisi pemain juga diundi. Tampilanmu selalu di bawah.",
+          ],
+          actions: [
+            { label: "Mulai", attrs: ' data-act="start"' },
+            { label: "Cara main", variant: "ghost", attrs: ' data-help' },
+          ],
+        },
+        over: {
+          title: '<span data-el="ovTitle">Selesai</span>',
+          body: '<p data-el="ovReason"></p>',
+          actions: [
+            { label: "Main lagi", attrs: ' data-act="retry"' },
+            { label: "Level berikutnya", variant: "ghost", attrs: ' data-act="next"' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "Cara main",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", items: ["Kosongkan areamu (bawah) dengan melontarkan semua puck lewat celah tengah. Puck lawan yang masuk ke areamu harus dilontarkan balik. Area pertama yang kosong menang."] },
+            { title: "Sentuh & mouse", items: [
+              "Tekan puck di areamu, tarik ke belakang, lepas. Arah lontaran berlawanan dengan tarikan; makin jauh tarikan, makin kencang.",
+              "Ketuk singkat = pilih puck untuk pad/keyboard. Roda mouse mengatur tenaga saat membidik. Klik kanan / Esc membatalkan tarikan.",
+            ] },
+            { title: "Keyboard", items: [
+              '<span class="gui-kbd">â†</span><span class="gui-kbd">â†’</span> / <span class="gui-kbd">A</span><span class="gui-kbd">D</span> putar bidikan Â· <span class="gui-kbd">â†‘</span><span class="gui-kbd">â†“</span> / <span class="gui-kbd">W</span><span class="gui-kbd">S</span> tenaga',
+              '<span class="gui-kbd">Q</span><span class="gui-kbd">E</span> ganti puck Â· <span class="gui-kbd">Spasi</span>/<span class="gui-kbd">Enter</span> tembak / mulai',
+              '<span class="gui-kbd">H</span> bantuan Â· <span class="gui-kbd">C</span> cheat Â· <span class="gui-kbd">P</span> jeda Â· <span class="gui-kbd">R</span> ulangi Â· <span class="gui-kbd">L</span> level acak Â· <span class="gui-kbd">B</span> pad Â· <span class="gui-kbd">Esc</span> tutup/batal',
+            ] },
+            { title: "Pad virtual", items: ["Muncul otomatis di perangkat sentuh (atau tekan B / tombol Pad di HUD). Tahan tombol untuk mengulang."] },
+            { title: "Level & giliran", items: [
+              "Posisi/lebar celah, bumper, dan susunan puck diacak tiap ronde dan dijamin bisa diselesaikan. Level naik = celah menyempit + bumper bertambah.",
+              "Jalan duluan diundi; pihak yang kalah undian terkunci 1,5 detik. Di room online posisi pemain juga diundi. Saat online, permainan tetap berjalan ketika panel ini terbuka.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "close",
+          note: "Hanya mode AI",
+          toggles: [
+            { key: "cheat-toggle", value: "slow", label: "Gerak lambat" },
+            { key: "cheat-toggle", value: "freeze", label: "Bekukan AI" },
+            { key: "cheat-toggle", value: "aim", label: "Bidik sempurna" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "sling1", label: "Lontarkan 1 puck" },
+            { key: "cheat", value: "clear", label: "Kosongkan areamu" },
+          ],
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const pad = mk("div", { class: "sp-pad", "data-pad-root": "" }, padEl);
+          const mkArrow = (parent, act, aria, d) => {
+            const g = mk("div", { class: "sp-pad-group" }, parent);
+            mk("span", { text: aria }, g);
+            const row = mk("div", { class: "sp-pad-row" }, g);
+            const b = mk("button", { type: "button", "data-pad": act, "aria-label": aria }, row);
+            b.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>');
+          };
+          mkArrow(pad, "prev", "Puck sebelumnya", "M15 6l-6 6 6 6");
+          mkArrow(pad, "next", "Puck berikutnya", "M9 6l6 6-6 6");
+          mkArrow(pad, "rotl", "Putar bidikan ke kiri", "M15 6l-6 6 6 6");
+          mkArrow(pad, "rotr", "Putar bidikan ke kanan", "M9 6l6 6-6 6");
+          const power = mk("div", { class: "sp-pad-group" }, pad);
+          const label = mk("span", {}, power);
+          label.append(document.createTextNode("Tenaga "));
+          mk("b", { "data-pad-power": "", text: "65%" }, label);
+          const prow = mk("div", { class: "sp-pad-row" }, power);
+          mk("button", { type: "button", "data-pad": "pwdn", "aria-label": "Kurangi tenaga", text: "-" }, prow);
+          mk("button", { type: "button", "data-pad": "pwup", "aria-label": "Tambah tenaga", text: "+" }, prow);
+          mk("button", { type: "button", class: "sp-fire", "data-pad": "fire", "aria-label": "Tembak", text: "TEMBAK" }, pad);
+        },
+      },
+    });
 
     /* ================= refs & state lokal ================= */
     const $ = (s, r) => (r || root).querySelector(s);
@@ -396,7 +322,7 @@ export function mount(root, context = {}) {
     };
     const ovStart = $('[data-ov="start"]'), ovOver = $('[data-ov="over"]');
     const ovHelp = $('[data-ov="help"]'), ovCheats = $('[data-ov="cheats"]'), ovPause = $('[data-ov="pause"]');
-    const ovTitle = $("[data-ov-title]"), ovReason = $("[data-ov-reason]");
+    const ovTitle = $('[data-el="ovTitle"]'), ovReason = $('[data-el="ovReason"]');
     const padEl = $(".sp-pad"), padPower = $("[data-pad-power]");
     const cheatBtn = $('[data-cheats]'), pauseBtn = $('[data-pause]'), padBtn = $('[data-ui="pad"]');
 
@@ -531,17 +457,21 @@ export function mount(root, context = {}) {
         cheatBtn.hidden = online;
         pauseBtn.hidden = online;
         padBtn.classList.toggle("on", padOn);
-        const plabel = pauseBtn.querySelector(".sp-btn-label");
-        if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
         pauseBtn.setAttribute("title", (paused ? "Resume" : "Pause") + " (P)");
         cheatBtn.classList.toggle("on", cheated || cheats.slow || cheats.freeze || cheats.aim);
+        root.querySelectorAll("[data-cheat-toggle]").forEach((b) => {
+            const on = Boolean(cheats[b.dataset.cheatToggle]);
+            b.classList.toggle("on", on);
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
         ovHelp.hidden = !helpOpen;
         ovCheats.hidden = !cheatsOpen || helpOpen;
         ovPause.hidden = !paused || helpOpen || cheatsOpen;
         if (!state) {
             pucksG.innerHTML = ""; aimG.innerHTML = "";
-            statusEl.textContent = "Menunggu host…";
+            statusEl.textContent = "Menunggu hostâ€¦";
             ovStart.hidden = modal; ovOver.hidden = true;
             return;
         }
@@ -552,14 +482,14 @@ export function mount(root, context = {}) {
         let el = state.elapsed;
         if (online && !room.isHost && state.phase === "playing") el += Math.min(0.25, (perfNow() - snapAt) / 1000);
         hud.time.textContent = fmt(el);
-        hud.best.textContent = best == null ? "–" : fmt(best);
-        if (state.phase === "ready") statusEl.textContent = `Siap${playerName ? ", " + playerName : ""} — tekan Mulai`;
+        hud.best.textContent = best == null ? "â€“" : fmt(best);
+        if (state.phase === "ready") statusEl.textContent = `Siap${playerName ? ", " + playerName : ""} â€” tekan Mulai`;
         else if (state.phase === "over") statusEl.textContent = state.winner === local ? "Kamu menang!" : foeLabel + " menang";
         else {
             const rem = state.lock[local] - el;
             if (rem > 0) {
                 const firstTxt = state.first === local ? "kamu duluan" : foeLabel + " duluan";
-                statusEl.textContent = `Undian: ${firstTxt} · giliranmu ${rem.toFixed(1)} dtk`;
+                statusEl.textContent = `Undian: ${firstTxt} Â· giliranmu ${rem.toFixed(1)} dtk`;
             } else statusEl.textContent = state.msg || "Lontarkan puckmu!";
         }
         statusEl.title = statusEl.textContent;
@@ -570,7 +500,7 @@ export function mount(root, context = {}) {
             ovTitle.textContent = win ? "Kamu menang!" : foeLabel + " menang";
             ovTitle.className = win ? "sp-win" : "sp-lose";
             ovReason.textContent = win
-                ? `Areamu kosong dalam ${fmt(state.winTime)} dengan ${state.shots[local]} lontaran.${cheatUsed() ? " (cheat aktif — waktu tidak dicatat)" : ""}`
+                ? `Areamu kosong dalam ${fmt(state.winTime)} dengan ${state.shots[local]} lontaran.${cheatUsed() ? " (cheat aktif â€” waktu tidak dicatat)" : ""}`
                 : "Area lawan kosong lebih dulu. Coba pantulan dinding dan lontaran yang lebih kencang.";
         }
         padPower.textContent = Math.round((aimMode ? aimMode.power : 0.65) * 100) + "%";
@@ -593,7 +523,7 @@ export function mount(root, context = {}) {
         state.aiAt = state.first === 1 ? 0.5 : OPEN_LOCK + 0.6 + Math.random() * 0.6;
         state.msg = "Lontarkan semua puck melewati celah tengah!";
         drag = null; aimMode = null; acc = 0; cheated = false;
-        msg(state.first === localSide() ? "Undian: kamu jalan duluan!" : "Undian: " + oppName() + " duluan — tunggu sebentar");
+        msg(state.first === localSide() ? "Undian: kamu jalan duluan!" : "Undian: " + oppName() + " duluan â€” tunggu sebentar");
         publish();
     }
     function checkWin() {
@@ -757,7 +687,7 @@ export function mount(root, context = {}) {
         drag = null; svgEl.style.cursor = "default";
         if (Math.hypot(dx, dy) < 14) {
             aimMode = { i, angle: angleToGap(b), power: 0.65 };
-            msg("Puck dipilih — tembak dengan SPASI / TEMBAK");
+            msg("Puck dipilih â€” tembak dengan SPASI / TEMBAK");
             render(); return;
         }
         const v = launch(dx, dy);
@@ -808,7 +738,7 @@ export function mount(root, context = {}) {
         submitAction({ type: "sling", i: aimMode.i, vx: Math.cos(aimMode.angle) * sp, vy: Math.sin(aimMode.angle) * sp });
         aimMode = null; msg("Lontar!"); render();
     }
-    /* Prioritas keyboard: help → cheats → pause/Escape → aksi permainan. */
+    /* Prioritas keyboard: help â†’ cheats â†’ pause/Escape â†’ aksi permainan. */
     function onKey(e) {
         const t = e.target, k = e.code;
         if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;
@@ -924,7 +854,7 @@ export function mount(root, context = {}) {
     }
 
     function handleClick(event) {
-        const el = event.target.closest("[data-exit],[data-act],[data-ui],[data-cheat],[data-help],[data-help-close],[data-cheats],[data-pause],[data-resume],[data-restart],[data-close]");
+        const el = event.target.closest("[data-exit],[data-act],[data-ui],[data-cheat],[data-cheat-toggle],[data-help],[data-help-close],[data-cheats],[data-pause],[data-resume],[data-restart],[data-close]");
         if (!el) return;
         if (el.hasAttribute("data-exit")) { onExit(); return; }
         if (el.hasAttribute("data-help-close")) { toggleHelp(false); return; }
@@ -939,6 +869,14 @@ export function mount(root, context = {}) {
             submitAction({ type: "retry" }); el.blur(); return;
         }
         if (el.hasAttribute("data-close")) { closePanels(); return; }
+        if (el.hasAttribute("data-cheat-toggle")) {
+            if (online) return;
+            const k = el.dataset.cheatToggle;
+            cheats[k] = !cheats[k];
+            if (cheats[k]) cheated = true;
+            render();
+            return;
+        }
         if (el.dataset.act) {
             if (paused && (el.dataset.act === "retry" || el.dataset.act === "next")) setPause(false);
             submitAction({ type: el.dataset.act }); el.blur(); return;
@@ -1016,7 +954,7 @@ export function mount(root, context = {}) {
                 }
                 if (state && state.phase !== "playing") { drag = null; aimMode = null; }
                 if (state && prev !== "playing" && state.phase === "playing") {
-                    msg(state.first === localSide() ? "Undian: kamu jalan duluan!" : "Undian: " + oppName() + " duluan — tunggu sebentar");
+                    msg(state.first === localSide() ? "Undian: kamu jalan duluan!" : "Undian: " + oppName() + " duluan â€” tunggu sebentar");
                 }
                 render();
             }));
@@ -1037,6 +975,7 @@ export function mount(root, context = {}) {
             svgEl.removeEventListener("wheel", onWheel);
             holdStops.forEach((fn) => fn());
             subs.forEach((fn) => { try { fn(); } catch { } });
+            root.replaceChildren();
         },
     };
 }

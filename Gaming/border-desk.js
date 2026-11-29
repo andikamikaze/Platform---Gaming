@@ -11,6 +11,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "border-desk",
@@ -544,7 +545,7 @@ const CSS = `
 /* ========================================================================== */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     const me = playerIndex;
@@ -572,75 +573,84 @@ export function mount(root, context = {}) {
     let cheatsOpen = false;
     let paused = false;
     let pauseStarted = 0;
-    if (!seenHelp) lsSet(SEEN_KEY, "1");
+    if (!seenHelp) lsSet(SEEN_KEY, "1");  const kitUI = createGameShell(root, {
+    prefix: "bd",
+    boardClass: "bd-board",
+    category: context.category || META.category,
+    hud: { keys: { score: "score" }, },
+    info: [
+    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"status\">Siap</span>" },
+    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"day\">Hari <b>1</b></span>" },
+    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"money\">Kredit <b>0</b></span>" },
+    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"round\">Ronde <b>1/4</b></span>" },
+    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"role\">Peran <b>—</b></span>" },
+    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"me\">Kamu <b>0</b></span>" },
+    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"opp\">Lawan <b>0</b></span>" },
+    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"timer\" hidden=\"\">Waktu <b data-hud=\"time\">--</b><span class=\"bd-tbar\"><i data-hud=\"timer-bar\"></i></span></span>" },
+    { raw: "<span class=\"bd-chip warn gui-chip\" data-hud=\"cheatflag\" hidden=\"\">cheat aktif</span>" }
+    ],
+    controls: [
+    { label: "Aturan", attrs: "type=\"button\" data-rules=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"bd-surface\" data-surface=\"\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Tujuan", items: [], paragraphs: ["Kamu penjaga gerbang negara Brevia. Putuskan siapa boleh masuk berdasarkan buku aturan hari ini."] },
+      { title: "Sebagai Inspektur", items: ["Seret dokumen dari rak kiri ke meja agar terbuka. Seret keluar meja untuk menutupnya.","Klik kolom dokumen atau foto untuk menandainya saat membandingkan.","<b>Setujui</b> hanya bila semua aturan terpenuhi. Jika ada satu saja pelanggaran, <b>Tolak</b>.","Perhatikan tanggal hari ini, wajah pemohon, dan dokumen yang tidak ada."], paragraphs: [] },
+      { title: "Mode Shift harian", items: [], paragraphs: ["Tiap keputusan benar menambah upah, tiap kesalahan didenda, dan biaya hidup dipotong di akhir hari. Kredit di bawah 0 berarti permainan berakhir. Aturan bertambah dan waktu makin ketat setiap hari."] },
+      { title: "Mode VS (Bot atau Online)", items: ["Peran bertukar tiap ronde; siapa yang mulai lebih dulu diundi.","<b>Penyelundup</b> memilih 1–3 dari 5 pelamar untuk dipalsukan. Lolos +20, tertangkap −5.","<b>Inspektur</b>: benar menolak +10, benar menyetujui +5, meloloskan pemalsu −20, salah menolak −10."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        body: "<div ><button class=\"gui-btn\" type=\"button\" data-cheats=\"\">Tutup</button></div> <div data-cheat-body=\"\"></div> <div ><span >Skor terbaik tidak disimpan saat cheat aktif</span><button class=\"gui-btn gui-primary\" type=\"button\" data-cheats=\"\">Tutup</button></div>",
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    banner: {
+      title: "banner",
+      body: "<div data-banner-body=\"\"></div>",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("data-pad", "");
+      padEl.insertAdjacentHTML("beforeend", "");
+    },
+  },
+  });
 
-    root.innerHTML = `
-    <style>${CSS}</style>
-    <div class="game-app bd game-fill" data-bd>
-      <div class="bd-hud" role="toolbar" aria-label="Border Desk controls">
-        <span class="bd-chip" data-hud="status">Siap</span>
-        <span class="bd-chip" data-hud="day">Hari <b>1</b></span>
-        <span class="bd-chip" data-hud="money">Kredit <b>0</b></span>
-        <span class="bd-chip" data-hud="score">Skor <b>0</b></span>
-        <span class="bd-chip" data-hud="round">Ronde <b>1/4</b></span>
-        <span class="bd-chip" data-hud="role">Peran <b>—</b></span>
-        <span class="bd-chip" data-hud="me">Kamu <b>0</b></span>
-        <span class="bd-chip" data-hud="opp">Lawan <b>0</b></span>
-        <span class="bd-chip" data-hud="timer" hidden>Waktu <b data-hud="time">--</b><span class="bd-tbar"><i data-hud="timer-bar"></i></span></span>
-        <span class="bd-chip warn" data-hud="cheatflag" hidden>cheat aktif</span>
-        <span class="bd-spacer"></span>
-        <button class="bd-hbtn" type="button" data-rules aria-label="Rules" title="Rules (B)">${iconSVG("bookOpen", { size: 14 })}<span class="bd-hlabel">Aturan</span></button>
-        <button class="bd-hbtn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bd-hlabel">Bantuan</span></button>
-        <button class="bd-hbtn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bd-hlabel">Cheat</span></button>
-        <button class="bd-hbtn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bd-hlabel">Jeda</span></button>
-        <button class="bd-hbtn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bd-hlabel">Ulangi</span></button>
-        <button class="bd-hbtn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bd-hlabel">Keluar</span></button>
-      </div>
-      <section class="game-panel bd-board" data-board>
-        <div class="bd-surface" data-surface></div>
-        <div class="bd-ov" data-ov="banner" hidden><div class="bd-panel" role="dialog" aria-label="Undian peran"><div class="bd-banner" data-banner-body></div></div></div>
-        <div class="bd-ov" data-ov="pause" hidden>
-          <div class="bd-panel" role="dialog" aria-label="Dijeda">
-            <div class="bd-head"><h3>Dijeda</h3></div>
-            <div class="bd-banner"><p class="bd-muted">Timer dan bot dihentikan sementara.</p></div>
-            <div class="bd-foot"><span class="bd-note">Tekan P atau Esc untuk lanjut</span><button class="bd-primary" type="button" data-pause>Lanjutkan</button></div>
-          </div>
-        </div>
-        <div class="bd-ov" data-ov="cheat" hidden>
-          <div class="bd-panel" role="dialog" aria-label="Cheat">
-            <div class="bd-head"><h3>Cheat</h3><button class="bd-ghost" type="button" data-cheats>Tutup</button></div>
-            <div class="bd-cheats" data-cheat-body></div>
-            <div class="bd-foot"><span class="bd-note">Skor terbaik tidak disimpan saat cheat aktif</span><button class="bd-primary" type="button" data-cheats>Tutup</button></div>
-          </div>
-        </div>
-        <div class="bd-ov" data-ov="help" hidden>
-          <div class="bd-panel" role="dialog" aria-label="Cara bermain">
-            <div class="bd-head"><h3>Cara bermain</h3><button class="bd-ghost" type="button" data-help-close>Tutup</button></div>
-            <div class="bd-help">
-              <div><h4>Tujuan</h4><p>Kamu penjaga gerbang negara Brevia. Putuskan siapa boleh masuk berdasarkan buku aturan hari ini.</p>
-              <h4>Sebagai Inspektur</h4>
-              <ul><li>Seret dokumen dari rak kiri ke meja agar terbuka. Seret keluar meja untuk menutupnya.</li>
-                <li>Klik kolom dokumen atau foto untuk menandainya saat membandingkan.</li>
-                <li><b>Setujui</b> hanya bila semua aturan terpenuhi. Jika ada satu saja pelanggaran, <b>Tolak</b>.</li>
-                <li>Perhatikan tanggal hari ini, wajah pemohon, dan dokumen yang tidak ada.</li></ul></div>
-              <div><h4>Mode Shift harian</h4>
-              <p>Tiap keputusan benar menambah upah, tiap kesalahan didenda, dan biaya hidup dipotong di akhir hari. Kredit di bawah 0 berarti permainan berakhir. Aturan bertambah dan waktu makin ketat setiap hari.</p>
-              <h4>Mode VS (Bot atau Online)</h4>
-              <ul><li>Peran bertukar tiap ronde; siapa yang mulai lebih dulu diundi.</li>
-                <li><b>Penyelundup</b> memilih 1–3 dari 5 pelamar untuk dipalsukan. Lolos +20, tertangkap −5.</li>
-                <li><b>Inspektur</b>: benar menolak +10, benar menyetujui +5, meloloskan pemalsu −20, salah menolak −10.</li></ul></div>
-              <div><h4>Kontrol</h4>
-              <ul><li>Mouse: seret dokumen, klik tombol dan kolom.</li>
-                <li>Keyboard: <kbd>A</kbd> setujui · <kbd>D</kbd> tolak · <kbd>1</kbd>–<kbd>4</kbd> buka/tutup dokumen · <kbd>B</kbd> aturan · <kbd>S</kbd> kirim rencana · <kbd>G</kbd> acak · <kbd>Spasi</kbd> lanjut.</li>
-                <li><kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> jeda · <kbd>R</kbd> ulangi · <kbd>Esc</kbd> tutup.</li>
-                <li>Layar sentuh: seret dokumen atau pakai tombol di bawah meja.</li></ul></div>
-            </div>
-            <div class="bd-foot"><span class="bd-note">Tekan H untuk membuka lagi</span><button class="bd-primary" type="button" data-help-close>Mengerti</button></div>
-          </div>
-        </div>
-      </section>
-      <div class="bd-pad" data-pad></div>
-    </div>`;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("bd-hlabel"));
+
 
     const app = root.querySelector("[data-bd]");
     const board = root.querySelector("[data-board]");

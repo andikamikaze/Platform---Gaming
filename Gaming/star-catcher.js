@@ -1,5 +1,6 @@
 /* ==== GAME: star-catcher.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
   Star Catcher — template baru (META + mount).
   - Solo: level acak yang dijamin bisa diselesaikan, kejar target bintang.
@@ -266,123 +267,99 @@ export function mount(root, context = {}) {
     /* ================= shell (design minimalis) ================= */
     const chev = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
 
-    root.innerHTML = `
-<style>
-.sc-app{--line:#e6e8ef;--ink:#111827;--mut:#6b7280;--acc:#4f46e5;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
-.sc-app [hidden]{display:none!important}
-.sc-app .sc-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;font-size:11px}
-.sc-app .sc-chip{display:inline-flex;align-items:baseline;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:9px;background:#fff;white-space:nowrap}
-.sc-app .sc-chip small{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
-.sc-app .sc-chip b{font-size:14px;font-variant-numeric:tabular-nums}
-.sc-app .sc-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--acc);align-self:center}
-.sc-app .sc-spacer{flex:1 1 auto}
-.sc-app .sc-pips i{display:inline-block;width:9px;height:9px;border-radius:3px;background:#e5e7eb;margin-left:3px}
-.sc-app .sc-pips i.on{background:var(--acc)}
-.sc-app .sc-btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:7px 11px;font-size:12.5px;font-weight:600;cursor:pointer}
-.sc-app .sc-btn:hover{background:#f5f6fa}
-.sc-app .sc-btn.primary{background:var(--acc);border-color:transparent;color:#fff}
-.sc-app .sc-btn.primary:hover{background:#4338ca}
-.sc-app .sc-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.sc-app .sc-icon-btn svg{flex:none;display:block}
-.sc-app .sc-board{position:relative;width:100%;aspect-ratio:800/520;max-height:70vh;padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#0d1126}
-.sc-app.game-fill > .sc-board{flex:1 1 auto;min-height:0;max-height:none;aspect-ratio:auto}
-.sc-app .sc-board > svg[data-svg]{display:block;width:100%;height:100%;touch-action:none}
-.sc-app .sc-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(13,17,38,.55);backdrop-filter:blur(3px);padding:16px;overflow:auto}
-.sc-app .sc-card{display:flex;flex-direction:column;overflow:hidden;max-height:100%;background:#fff;border:1px solid var(--line);border-radius:14px;max-width:520px;width:100%;box-shadow:0 12px 40px rgba(15,23,42,.18)}
-.sc-app .sc-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px 10px}
-.sc-app .sc-head h3{margin:0;font-size:18px}
-.sc-app .sc-body{flex:1 1 auto;min-height:0;overflow:auto;padding:2px 20px 8px}
-.sc-app .sc-foot{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 20px 16px}
-.sc-app .sc-foot .sc-note{margin-right:auto}
-.sc-app .sc-body h4{margin:12px 0 6px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
-.sc-app .sc-body p{margin:0 0 10px;color:var(--mut);font-size:13px;line-height:1.55}
-.sc-app .sc-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
-.sc-app .sc-note{font-size:11.5px;color:#9ca3af;line-height:1.4}
-.sc-app .sc-list{display:grid;gap:8px;margin:0 0 12px}
-.sc-app .sc-switch{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:13px;color:var(--ink)}
-.sc-app .sc-switch .pill{font-size:10px;letter-spacing:.06em;padding:3px 8px;border-radius:999px;background:#eef0f4;color:var(--mut)}
-.sc-app .sc-switch[aria-pressed="true"]{border-color:var(--acc);background:#f5f6ff}
-.sc-app .sc-switch[aria-pressed="true"] .pill{background:var(--acc);color:#fff}
-.sc-app kbd{border:1px solid #d6d9e0;border-bottom-width:2px;border-radius:6px;padding:1px 6px;font-size:11px;background:#f8f9fb;font-family:ui-monospace,monospace}
-.sc-app .sc-legend{display:grid;grid-template-columns:34px 1fr;gap:8px 10px;align-items:center;font-size:12.5px;color:#374151;margin:0 0 12px}
-.sc-app .sc-count{position:absolute;inset:0;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;pointer-events:none;color:#fff;text-align:center}
-.sc-app .sc-count b{font-size:56px;line-height:1;text-shadow:0 4px 24px rgba(0,0,0,.5)}
-.sc-app .sc-count span{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c7d2fe}
-.sc-app .sc-toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(17,24,39,.9);color:#fff;padding:7px 14px;border-radius:999px;font-size:12px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
-.sc-app .sc-toast.show{opacity:1}
-.sc-app .sc-pad{display:none;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px);gap:8px;justify-content:center;margin-top:12px}
-.sc-app .sc-pad button{border:1px solid var(--line);background:#fff;border-radius:12px;color:var(--ink);touch-action:none;cursor:pointer;padding:14px}
-.sc-app .sc-pad button:active{background:#eef2ff;border-color:var(--acc);color:var(--acc)}
-.sc-app .sc-pad svg{width:100%;height:100%}
-@media (pointer:coarse){.sc-app .sc-pad{display:grid}}
-@media (max-width:720px){.sc-app .sc-pad{display:grid}}
-@keyframes sc-tw{0%,100%{transform:scale(1)}50%{transform:scale(.72)}}
-.sc-app .sc-star{transform-box:fill-box;transform-origin:center;animation:sc-tw 1.15s ease-in-out infinite}
-
-/* --- Batch 02 design polish --- */
-.sc-app :focus-visible,.sc-app button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.sc-hud{gap:12px;margin-bottom:12px}
-.sc-chip{padding:8px 12px}
-.sc-btn,.sc-pad button{min-height:44px}
-.sc-card{box-shadow:none}
-@media (pointer:coarse){.sc-app button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.sc-app *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (last, high specificity) --- */
-@media (max-width:640px){
-.sc-app.game-fill > .sc-board:not(:has(.sc-ov:not([hidden]))){aspect-ratio:800/520;flex:0 0 auto}
-.sc-app.game-fill > .sc-board:has(.sc-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.sc-app .sc-hud{gap:5px;margin-bottom:8px;font-size:9px}
-.sc-app .sc-hud .sc-chip{padding:4px 6px;font-size:9px}
-.sc-app .sc-hud .sc-chip b{font-size:11px}
-.sc-app .sc-hud .sc-chip[data-chip="mode"],.sc-app .sc-hud .sc-chip[data-chip="best"]{display:none}
-.sc-app .sc-hud .sc-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.sc-app .sc-hud .sc-btn-label,.sc-app .sc-hud .sc-spacer{display:none}
-.sc-app .sc-ov{padding:8px}
-.sc-app .sc-card{width:100%;height:100%;max-height:100%;padding:0;border-radius:12px}
-.sc-app .sc-head,.sc-app .sc-foot{padding:10px 12px}
-.sc-app .sc-body{padding:0 12px 8px}
-.sc-app .sc-body,.sc-app .sc-list{scrollbar-width:none}
-.sc-app .sc-body::-webkit-scrollbar,.sc-app .sc-list::-webkit-scrollbar{display:none}
-.sc-app .sc-note{display:none}
-}
-</style>
-<div class="game-app sc-app game-fill" data-sc>
-  <div class="sc-hud">
-    <span class="sc-chip"><small>LV</small><b data-hud="level">1</b></span>
-    <span class="sc-chip" data-chip="mode"><small>Mode</small><b data-hud="mode">—</b></span>
-    <span class="sc-chip" data-chip="solo"><small>Stars</small><b><span data-hud="stars">0</span>/<span data-hud="target">10</span></b></span>
-    <span class="sc-chip" data-chip="race" hidden><small>You</small><b data-hud="you">0</b><small>Rival</small><b data-hud="rival">0</b><small>to</small><b data-hud="rtarget">10</b></span>
-    <span class="sc-chip"><small>Hull</small><span class="sc-pips" data-hud="pips"><i></i><i></i><i></i></span></span>
-    <span class="sc-chip"><small>Left</small><b data-hud="time">0</b><small>s</small></span>
-    <span class="sc-chip" data-chip="solo2"><small>Score</small><b data-hud="score">0</b></span>
-    <span class="sc-chip" data-chip="best"><small>Best</small><b data-hud="best">0</b></span>
-    <span class="sc-chip"><i class="sc-dot"></i><span data-status>Ready</span></span>
-    <span class="sc-spacer"></span>
-    <button class="sc-btn sc-icon-btn" type="button" data-help data-act="help" aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="sc-btn-label">Help</span></button>
-    <button class="sc-btn sc-icon-btn" type="button" data-cheats data-act="cheats" data-only="offline" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="sc-btn-label">Cheats</span></button>
-    <button class="sc-btn sc-icon-btn" type="button" data-pause data-act="pause" data-only="offline" aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="sc-btn-label">Pause</span></button>
-    <button class="sc-btn sc-icon-btn" type="button" data-restart data-act="restart" data-only="host" aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="sc-btn-label">Restart</span></button>
-    <button class="sc-btn sc-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="sc-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel sc-board" data-board>
-    <svg data-svg viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Star Catcher field">
-      <g data-g="bg"></g><g data-g="stars"></g><g data-g="asts"></g><g data-g="ship"></g>
-    </svg>
-    <div class="sc-count" data-count hidden><b data-count-n>3</b><span data-count-t></span></div>
-    <div class="sc-toast" data-toast></div>
-    <div class="sc-ov" data-ov hidden></div>
-  </section>
-  <div class="sc-pad" data-pad aria-label="Touch controls">
-    <span></span><button type="button" data-dir="up" aria-label="Up">${chev("M6 15l6-7 6 7")}</button><span></span>
-    <button type="button" data-dir="left" aria-label="Left">${chev("M15 6l-7 6 7 6")}</button>
-    <button type="button" data-dir="down" aria-label="Down">${chev("M6 9l6 7 6-7")}</button>
-    <button type="button" data-dir="right" aria-label="Right">${chev("M9 6l7 6-7 6")}</button>
-  </div>
-</div>`;
+    /* ================= shell (UI kit) ================= */
+    const shell = createGameShell(root, {
+      prefix: "star",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "level", score: "score", best: "best" },
+        values: { level: 1, score: 0, best },
+      },
+      info: [
+        { raw: '<span class="star-chip" data-chip="mode"><small>Mode</small><b data-hud="mode">—</b></span>' },
+        { raw: '<span class="star-chip" data-chip="solo"><small>Stars</small><b><span data-hud="stars">0</span>/<span data-hud="target">10</span></b></span>' },
+        { raw: '<span class="star-chip" data-chip="race" hidden><small>You</small><b data-hud="you">0</b><small>Rival</small><b data-hud="rival">0</b><small>to</small><b data-hud="rtarget">10</b></span>' },
+        { raw: '<span class="star-chip"><small>Hull</small><span class="star-pips" data-hud="pips"><i></i><i></i><i></i></span></span>' },
+        { raw: '<span class="star-chip"><small>Left</small><b data-hud="time">0</b><small>s</small></span>' },
+        { raw: '<span class="star-chip"><i class="star-dot"></i><span data-status>Ready</span></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", '<svg data-svg viewBox="0 0 800 520" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Star Catcher field"><g data-g="bg"></g><g data-g="stars"></g><g data-g="asts"></g><g data-g="ship"></g></svg>');
+          const count = mk("div", { class: "star-count", "data-count": "", hidden: "" }, board);
+          mk("b", { "data-count-n": "", text: "3" }, count);
+          mk("span", { "data-count-t": "" }, count);
+          mk("div", { class: "star-toast", "data-toast": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        panel: { title: "Star Catcher" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", items: [
+              "Steer the rocket, catch stars, dodge asteroids. Each level is randomly generated and guaranteed solvable.",
+              "Solo: reach the star target before time runs out. Race: first to the target wins.",
+            ] },
+            { title: "Controls", items: [
+              "WASD / arrows steer; mouse aim; touch D-pad below the board.",
+              "H help · C cheats · P pause · R restart · Esc close.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "god", label: "God mode" },
+            { key: "cheat", value: "slow", label: "Slow motion" },
+            { key: "cheat", value: "magnet", label: "Star magnet" },
+            { key: "cheat", value: "freeze", label: "Freeze asteroids" },
+          ],
+          cardActions: [
+            { key: "cheatact", value: "time", label: "+10 seconds" },
+            { key: "cheatact", value: "hull", label: "Repair hull" },
+            { key: "cheatact", value: "skip", label: "Skip level" },
+          ],
+          note: "Cheats are offline only; using them disables Best-score saving.",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          padEl.setAttribute("data-pad", "");
+          padEl.setAttribute("aria-label", "Touch controls");
+          const pad = mk("div", { class: "star-pad" }, padEl);
+          for (const [dir, d, col, row] of [
+            ["up", "M6 15l6-7 6 7", 2, 1],
+            ["left", "M15 6l-7 6 7 6", 1, 2],
+            ["down", "M6 9l6 7 6-7", 2, 2],
+            ["right", "M9 6l7 6-7 6", 3, 2],
+          ]) {
+            if (col === 2 && row === 1) mk("span", {}, pad);
+            const b = mk("button", { type: "button", "data-dir": dir, "aria-label": dir, style: `grid-column:${col};grid-row:${row}` }, pad);
+            b.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+          }
+        },
+      },
+    });
 
     /* ================= refs ================= */
     const $ = (s) => root.querySelector(s);
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelector("[data-cheats]")?.setAttribute("data-only", "offline");
+    root.querySelector("[data-pause]")?.setAttribute("data-only", "offline");
+    root.querySelector("[data-restart]")?.setAttribute("data-only", "host");
     const svg = $("[data-svg]");
     const bgG = $('[data-g="bg"]'), starsG = $('[data-g="stars"]'), astsG = $('[data-g="asts"]'), shipG = $('[data-g="ship"]');
     const hud = {
@@ -391,16 +368,16 @@ export function mount(root, context = {}) {
         pips: $('[data-hud="pips"]'), time: $('[data-hud="time"]'), score: $('[data-hud="score"]'), best: $('[data-hud="best"]'),
         status: $("[data-status]"),
     };
-    const chipSolo = $('[data-chip="solo"]'), chipSolo2 = $('[data-chip="solo2"]'), chipRace = $('[data-chip="race"]'), chipBest = $('[data-chip="best"]');
-    const ov = $("[data-ov]"), countBox = $("[data-count]"), countN = $("[data-count-n]"), countT = $("[data-count-t]"), toastEl = $("[data-toast]");
-    const pauseBtn = $("[data-pause]"), pauseLabel = pauseBtn.querySelector(".sc-btn-label");
+    const chipSolo = $('[data-chip="solo"]'), chipRace = $('[data-chip="race"]'), chipBest = $('[data-chip="best"]');
+    const ov = $('[data-ov="panel"]'), countBox = $("[data-count]"), countN = $("[data-count-n]"), countT = $("[data-count-t]"), toastEl = $("[data-toast]");
+    const pauseBtn = $("[data-pause]"), pauseLabel = pauseBtn.querySelector(".gui-btn-label");
     const restartBtn = $('[data-restart]');
     let pauseLabelText = "Pause";
     if (online) {
         root.querySelectorAll('[data-only="offline"]').forEach((b) => { b.hidden = true; });
         if (!room.isHost) restartBtn.hidden = true;
         else {
-            const label = restartBtn.querySelector(".sc-btn-label");
+            const label = restartBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = "New race";
             restartBtn.setAttribute("aria-label", "New race");
             restartBtn.title = "New race (R)";
@@ -467,7 +444,7 @@ export function mount(root, context = {}) {
         return (
             '<g transform="translate(' + p.x.toFixed(1) + "," + p.y.toFixed(1) + ')">' +
             '<circle r="20" fill="#fde047" opacity="0.12"/>' +
-            '<g class="sc-star"><path d="M0 -16L4.5 -4.5 16 0 4.5 4.5 0 16-4.5 4.5-16 0-4.5-4.5z" fill="#fde047" stroke="#f59e0b" stroke-width="2" stroke-linejoin="round"/></g></g>'
+            '<g class="star-star"><path d="M0 -16L4.5 -4.5 16 0 4.5 4.5 0 16-4.5 4.5-16 0-4.5-4.5z" fill="#fde047" stroke="#f59e0b" stroke-width="2" stroke-linejoin="round"/></g></g>'
         );
     }
 
@@ -525,23 +502,23 @@ export function mount(root, context = {}) {
         return '<svg viewBox="-12 -12 24 24" width="26" height="26"><polygon points="' + pts + '" fill="' + f[0] + '" stroke="' + f[1] + '" stroke-width="1.5"/></svg>';
     };
     const cardHead = (title, closable = false) =>
-        '<div class="sc-head"><h3>' + title + "</h3>" +
-        (closable ? '<button class="sc-btn sc-icon-btn" type="button" data-act="closeov" aria-label="Close" title="Close (Esc)">' + iconSVG("x", { size: 14 }) + "</button>" : "") +
+        '<div class="star-head"><h3>' + title + "</h3>" +
+        (closable ? '<button class="star-btn star-icon-btn" type="button" data-act="closeov" aria-label="Close" title="Close (Esc)">' + iconSVG("x", { size: 14 }) + "</button>" : "") +
         "</div>";
-    const cardFoot = (inner) => '<div class="sc-foot">' + inner + "</div>";
-    const helpBtn = '<button class="sc-btn" type="button" data-act="help">How to play</button>';
+    const cardFoot = (inner) => '<div class="star-foot">' + inner + "</div>";
+    const helpBtn = '<button class="star-btn" type="button" data-act="help">How to play</button>';
 
     function helpHtml() {
         return (
             cardHead("How to play", true) +
-            '<div class="sc-body">' +
+            '<div class="star-body">' +
             "<p>Catch the twinkling stars before the timer runs out. Every asteroid hit costs one of your 3 hull points. Levels are randomly generated within safety limits — asteroids are always slower than your rocket and density is capped, so every level is beatable.</p>" +
             "<h4>Controls</h4>" +
             '<p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys to fly · press &amp; drag on the field to steer with mouse/touch · virtual pad on mobile. The rocket nose always turns toward the direction you steer.</p>' +
             "<h4>Shortcuts</h4>" +
             "<p><kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> restart · <kbd>Esc</kbd> close the open panel.</p>" +
             "<h4>Hazards</h4>" +
-            '<div class="sc-legend">' +
+            '<div class="star-legend">' +
             miniAst("rock") + "<span><b>Rock</b> — standard drifter, medium speed.</span>" +
             miniAst("ice") + "<span><b>Ice</b> — small and fast, weaves side to side.</span>" +
             miniAst("iron") + "<span><b>Iron</b> — big and slow, hard to squeeze past.</span>" +
@@ -550,28 +527,28 @@ export function mount(root, context = {}) {
             "<h4>Modes</h4>" +
             "<p><b>Solo</b>: clear the star target to advance to a harder random level. <b>VS bot / multiplayer</b>: first to the target wins. A coin toss decides who moves first (1.2s head start), and in multiplayer your ship seat is randomized every race.</p>" +
             "</div>" +
-            cardFoot('<span class="sc-note">Press H to reopen this guide</span><button class="sc-btn primary" type="button" data-act="closeov">Got it</button>')
+            cardFoot('<span class="star-note">Press H to reopen this guide</span><button class="star-btn primary" type="button" data-act="closeov">Got it</button>')
         );
     }
 
     function cheatsHtml(st) {
         const t = (key, label) =>
-            '<button class="sc-switch" type="button" data-cheat="' + key + '" aria-pressed="' + st.cheats[key] + '"><span>' + label + '</span><span class="pill">' + (st.cheats[key] ? "ON" : "OFF") + "</span></button>";
+            '<button class="star-switch" type="button" data-cheat="' + key + '" aria-pressed="' + st.cheats[key] + '"><span>' + label + '</span><span class="pill">' + (st.cheats[key] ? "ON" : "OFF") + "</span></button>";
         return (
             cardHead("Cheats", true) +
-            '<div class="sc-body">' +
+            '<div class="star-body">' +
             "<p>Training wheels. Best score is not saved while cheats are used.</p>" +
-            '<div class="sc-list">' +
+            '<div class="star-list">' +
             t("god", "Invincible hull") + t("slow", "Slow asteroids (45%)") + t("magnet", "Star magnet") + t("freeze", "Freeze asteroids") +
             "</div>" +
-            '<div class="sc-row">' +
-            '<button class="sc-btn" type="button" data-cheatact="time">+10 seconds</button>' +
-            '<button class="sc-btn" type="button" data-cheatact="hull">Repair hull</button>' +
-            (st.mode === "solo" ? '<button class="sc-btn" type="button" data-cheatact="skip">Skip level</button>' : "") +
+            '<div class="star-row">' +
+            '<button class="star-btn" type="button" data-cheatact="time">+10 seconds</button>' +
+            '<button class="star-btn" type="button" data-cheatact="hull">Repair hull</button>' +
+            (st.mode === "solo" ? '<button class="star-btn" type="button" data-cheatact="skip">Skip level</button>' : "") +
             "</div>" +
-            (st.cheated ? '<p class="sc-note">Cheats active — this run will not be saved to Best.</p>' : "") +
+            (st.cheated ? '<p class="star-note">Cheats active — this run will not be saved to Best.</p>' : "") +
             "</div>" +
-            cardFoot('<span class="sc-note">Press C or Esc to close</span><button class="sc-btn primary" type="button" data-act="closeov">Close</button>')
+            cardFoot('<span class="star-note">Press C or Esc to close</span><button class="star-btn primary" type="button" data-act="closeov">Close</button>')
         );
     }
 
@@ -579,24 +556,24 @@ export function mount(root, context = {}) {
         if (online) {
             if (room.isHost)
                 return cardHead("Ready to race?") +
-                    '<div class="sc-body"><p>First to the star target wins. Ship seats and the first mover are randomized every race.</p></div>' +
-                    cardFoot('<div class="sc-row"><button class="sc-btn primary" type="button" data-act="start" data-mode="online">Start race</button>' + helpBtn + "</div>");
+                    '<div class="star-body"><p>First to the star target wins. Ship seats and the first mover are randomized every race.</p></div>' +
+                    cardFoot('<div class="star-row"><button class="star-btn primary" type="button" data-act="start" data-mode="online">Start race</button>' + helpBtn + "</div>");
             return cardHead("Waiting for host") +
-                '<div class="sc-body"><p>The host starts the race. Your ship seat will be assigned randomly.</p></div>' +
-                cardFoot('<div class="sc-row">' + helpBtn + "</div>");
+                '<div class="star-body"><p>The host starts the race. Your ship seat will be assigned randomly.</p></div>' +
+                cardFoot('<div class="star-row">' + helpBtn + "</div>");
         }
         return cardHead("Star Catcher") +
-            '<div class="sc-body"><p>Steer the rocket, catch stars, dodge asteroids. Each level is randomly generated — and guaranteed solvable.</p>' +
-            '<p class="sc-note">VS bot: a coin toss decides who moves first (1.2s head start).</p></div>' +
-            cardFoot('<div class="sc-row"><button class="sc-btn primary" type="button" data-act="start" data-mode="solo">Solo run</button>' +
-            '<button class="sc-btn" type="button" data-act="start" data-mode="bot">Race vs bot</button>' + helpBtn + "</div>");
+            '<div class="star-body"><p>Steer the rocket, catch stars, dodge asteroids. Each level is randomly generated — and guaranteed solvable.</p>' +
+            '<p class="star-note">VS bot: a coin toss decides who moves first (1.2s head start).</p></div>' +
+            cardFoot('<div class="star-row"><button class="star-btn primary" type="button" data-act="start" data-mode="solo">Solo run</button>' +
+            '<button class="star-btn" type="button" data-act="start" data-mode="bot">Race vs bot</button>' + helpBtn + "</div>");
     }
 
     function clearHtml(st) {
         return cardHead("Level " + st.level + " clear") +
-            '<div class="sc-body"><p>+' + st.result.gained + " points · " + st.result.left + "s to spare · hull " + myShip().hp + "/3. Score " + st.score + " · Best " + best + ".</p>" +
-            (st.cheated ? '<p class="sc-note">Cheats used — score not saved to Best.</p>' : "") + "</div>" +
-            cardFoot('<div class="sc-row"><button class="sc-btn primary" type="button" data-act="next">Next level</button>' + helpBtn + "</div>");
+            '<div class="star-body"><p>+' + st.result.gained + " points · " + st.result.left + "s to spare · hull " + myShip().hp + "/3. Score " + st.score + " · Best " + best + ".</p>" +
+            (st.cheated ? '<p class="star-note">Cheats used — score not saved to Best.</p>' : "") + "</div>" +
+            cardFoot('<div class="star-row"><button class="star-btn primary" type="button" data-act="next">Next level</button>' + helpBtn + "</div>");
     }
 
     function overHtml(st) {
@@ -605,29 +582,29 @@ export function mount(root, context = {}) {
             const title = r.winner === -1 ? "Draw" : r.winner === myIdx() ? "You win!" : st.mode === "bot" ? "Bot wins" : "Rival wins";
             const you = st.ships[myIdx()].stars, rival = st.ships[1 - myIdx()].stars;
             const btn = !online || room.isHost
-                ? '<button class="sc-btn primary" type="button" data-act="start" data-mode="online">Rematch</button>'
+                ? '<button class="star-btn primary" type="button" data-act="start" data-mode="online">Rematch</button>'
                 : "";
             return cardHead(title) +
-                '<div class="sc-body"><p>' + (r.reason || "") + " Stars " + you + " – " + rival + ".</p>" +
-                '<p class="sc-note">' + (!online || room.isHost ? "Rematch reshuffles seats and the coin toss." : "Waiting for host to rematch…") + "</p></div>" +
-                cardFoot('<div class="sc-row">' + btn + helpBtn + "</div>");
+                '<div class="star-body"><p>' + (r.reason || "") + " Stars " + you + " – " + rival + ".</p>" +
+                '<p class="star-note">' + (!online || room.isHost ? "Rematch reshuffles seats and the coin toss." : "Waiting for host to rematch…") + "</p></div>" +
+                cardFoot('<div class="star-row">' + btn + helpBtn + "</div>");
         }
         return cardHead("Game over") +
-            '<div class="sc-body"><p>' + (r.reason || "") + "</p>" +
+            '<div class="star-body"><p>' + (r.reason || "") + "</p>" +
             "<p>Score " + st.score + " · Best " + best + (st.cheated ? " (cheats used — not saved)" : "") + ".</p></div>" +
-            cardFoot('<div class="sc-row"><button class="sc-btn primary" type="button" data-act="start" data-mode="' + st.mode + '">Try again</button>' + helpBtn + "</div>");
+            cardFoot('<div class="star-row"><button class="star-btn primary" type="button" data-act="start" data-mode="' + st.mode + '">Try again</button>' + helpBtn + "</div>");
     }
 
     function pauseHtml() {
         return cardHead("Paused") +
-            '<div class="sc-body"><p>Press P or Resume to continue. Timers and the bot are frozen.</p></div>' +
-            cardFoot('<div class="sc-row"><button class="sc-btn primary" type="button" data-act="pause">Resume</button>' + helpBtn + "</div>");
+            '<div class="star-body"><p>Press P or Resume to continue. Timers and the bot are frozen.</p></div>' +
+            cardFoot('<div class="star-row"><button class="star-btn primary" type="button" data-act="pause">Resume</button>' + helpBtn + "</div>");
     }
 
     function syncOverlay() {
         const st = state;
         let baseKey = "", baseHtml = "";
-        if (!st) { baseKey = "conn"; baseHtml = cardHead("Connecting to room…") + '<div class="sc-body"><p>Waiting for the host\'s game state.</p></div>'; }
+        if (!st) { baseKey = "conn"; baseHtml = cardHead("Connecting to room…") + '<div class="star-body"><p>Waiting for the host\'s game state.</p></div>'; }
         else if (st.phase === "idle") { baseKey = "idle" + (online ? room.isHost : ""); baseHtml = idleHtml(); }
         else if (st.phase === "clear") { baseKey = "clear" + st.level + st.score; baseHtml = clearHtml(st); }
         else if (st.phase === "over") { baseKey = "over" + JSON.stringify(st.result) + st.score; baseHtml = overHtml(st); }
@@ -640,7 +617,7 @@ export function mount(root, context = {}) {
         if (key !== ui.ovKey) {
             ui.ovKey = key;
             ov.hidden = !html;
-            ov.innerHTML = html ? '<div class="sc-card">' + html + "</div>" : "";
+            ov.innerHTML = html ? '<div class="star-card">' + html + "</div>" : "";
         }
         setClockFrozen(Boolean(ui.modal) || Boolean(st && st.paused && !online));
     }
@@ -666,14 +643,14 @@ export function mount(root, context = {}) {
         shipG.innerHTML = st.ships.map(shipSvg).join("");
 
         const me = myShip(), rival = st.race ? st.ships[1 - myIdx()] : null;
-        hud.level.textContent = st.level;
+        hud.level.textContent = String(st.level);
         hud.mode.textContent = st.mode === "solo" ? "Solo" : st.mode === "bot" ? "Bot" : "Race";
-        chipSolo.hidden = chipSolo2.hidden = st.race;
+        chipSolo.hidden = st.race;
         chipRace.hidden = !st.race;
         chipBest.hidden = st.race;
         if (st.race) { hud.you.textContent = me.stars; hud.rival.textContent = rival.stars; hud.rtarget.textContent = st.cfg.target; }
-        else { hud.stars.textContent = me.stars; hud.target.textContent = st.cfg.target; hud.score.textContent = st.score; }
-        hud.best.textContent = best;
+        else { hud.stars.textContent = me.stars; hud.target.textContent = st.cfg.target; hud.score.textContent = String(st.score); }
+        hud.best.textContent = String(best);
         [...hud.pips.children].forEach((el, i) => el.classList.toggle("on", i < me.hp));
         const leftMs = st.phase === "idle" || st.phase === "count" ? st.cfg.timeMs : Math.max(0, st.cfg.timeMs - st.gt);
         hud.time.textContent = Math.ceil(leftMs / 1000);
@@ -1084,6 +1061,7 @@ export function mount(root, context = {}) {
             subs.forEach((u) => { try { u(); } catch (e) { } });
             viewCache.clear();
             state = null;
+            root.replaceChildren();
         },
     };
 }

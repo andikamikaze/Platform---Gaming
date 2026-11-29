@@ -8,7 +8,7 @@
   Jalankan: node tools/build-games-manifest.mjs
 */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "stack-tower", // harus sama dengan nama file (tanpa .js)
@@ -186,120 +186,127 @@ export function mount(root, context = {}) {
             : (!online && cheats.freeze && frozenAt ? frozenAt : Date.now() + clockOffset)));
 
     /* ---------------- UI: HUD bar + board penuh + overlay ---------------- */
-    root.innerHTML = `
-<div class="game-app st-app game-fill" data-st>
-  <style>
-    .st-app{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#f8fafc;--acc:#4f46e5;color:var(--ink);gap:10px;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
-    .st-app [hidden]{display:none!important}
-    .st-app .st-hud{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-    .st-app .st-chip{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
-    .st-app .st-chip b{color:var(--ink);font-weight:700}
-    .st-app .st-chip.warn{border-color:#fecaca;background:#fef2f2;color:#b91c1c;font-weight:700}
-    .st-app .st-status{gap:6px}
-    .st-app .st-status .game-status-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#22c55e}
-    .st-app .st-spacer{flex:1 1 auto}
-    .st-app .st-tools{display:flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:auto}
-    .st-app .st-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;white-space:nowrap}
-    .st-app .st-btn:hover{border-color:var(--acc);color:var(--acc)}
-    .st-app .st-btn svg{flex:none;display:block}
-    .st-app .st-btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-    .st-app .st-btn.primary:hover{opacity:.92;color:#fff}
-    .st-app .st-btn.ghost{background:#fff;color:var(--ink)}
-    .st-app .st-btn.danger{background:#dc2626;border-color:#dc2626;color:#fff}
-    .st-app .st-btn:disabled{opacity:.45;cursor:not-allowed}
-    .st-app .st-board{position:relative;width:100%;max-width:560px;margin:0 auto;min-width:0;min-height:0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden;display:flex;align-items:center;justify-content:center}
-    .st-app .st-board.mine{border-color:var(--acc);box-shadow:0 0 0 3px rgba(79,70,229,.12)}
-    .st-app .st-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:pointer}
-    .st-app .st-cut{fill:#fca5a5;animation:stFall .7s ease-in forwards}
-    .st-app .st-flash{fill:none;stroke:#eab308;stroke-width:3;animation:stFlash .5s ease-out 2}
-    .st-app .st-guide{fill:rgba(34,197,94,.14);stroke:rgba(34,197,94,.55);stroke-dasharray:3 3}
-    .st-app .st-target{fill:none;stroke:rgba(148,163,184,.5);stroke-dasharray:4 4}
-    .st-app .st-ov{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto;background:rgba(248,250,252,.9)}
-    .st-app .st-card{display:flex;flex-direction:column;width:min(360px,100%);max-height:100%;border:1px solid var(--line);border-radius:12px;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.08);overflow:hidden}
-    .st-app .st-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
-    .st-app .st-head h3{margin:0;font-size:15px;font-weight:700}
-    .st-app .st-tag{font:600 10px/1 ui-monospace,monospace;letter-spacing:.06em;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 9px}
-    .st-app .st-body{flex:1 1 auto;min-height:0;overflow:auto;padding:12px 16px;font-size:12.5px;line-height:1.55;color:var(--mut)}
-    .st-app .st-body p,.st-app .st-body li{margin:5px 0}
-    .st-app .st-body ul{margin:6px 0;padding-left:18px}
-    .st-app .st-body b{color:var(--ink)}
-    .st-app .st-foot{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--line);background:#fff}
-    .st-app .st-note{margin-right:auto;font:600 10px/1.4 ui-monospace,monospace;color:var(--mut)}
-    .st-app .st-cheatrow{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}
-    .st-app .st-cheatrow input{margin-top:2px;accent-color:var(--acc);width:18px;height:18px}
-    .st-app .st-controls{flex:none;width:100%;max-width:560px;margin:0 auto}
-    .st-app .st-drop{width:100%;min-height:44px;padding:10px 16px;font-size:14px;font-weight:700;border:0;border-radius:10px;background:var(--acc);color:#fff;cursor:pointer;touch-action:manipulation}
-    .st-app .st-drop:disabled{background:#e2e8f0;color:#94a3b8;cursor:default}
-    .st-app .st-hint{margin:6px auto 0;text-align:center;font-size:11px;line-height:1.5;color:var(--mut)}
-    .st-app kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:10px;background:#fff}
-    .st-app :is(button,input):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-    @keyframes stFall{to{transform:translateY(160px) rotate(14deg);opacity:0}}
-    @keyframes stFlash{0%,100%{opacity:0}50%{opacity:1}}
-    @media (prefers-reduced-motion:reduce){.st-app *{animation:none!important;transition:none!important}}
-
-    /* --- final overrides: fill height + mobile refinements (PALING AKHIR) --- */
-    .st-app.game-fill > .st-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;max-height:none}
-    .st-app .st-icon-btn{display:inline-flex;align-items:center;gap:6px}
-    .st-app .st-icon-btn svg{flex:none;display:block}
-    @media (max-width:640px){
-      .st-app{gap:6px}
-      .st-app.game-fill > .st-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;max-height:none}
-      .st-app.game-fill > .st-board:has(.st-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto;max-height:none}
-      .st-app .st-hud{gap:5px}
-      .st-app .st-hud .st-tools{gap:5px}
-      .st-app .st-hud .st-chip{padding:4px 6px;font-size:9px}
-      .st-app .st-hud .st-chip[data-el="bestchip"],.st-app .st-hud .st-chip[data-el="lvlchip"]{display:none}
-      .st-app .st-hud .st-btn{min-height:32px;padding:5px 9px;font-size:9px}
-      .st-app .st-hud .st-btn-label,.st-app .st-hud .st-spacer{display:none}
-      .st-app .st-ov{padding:8px}
-      .st-app .st-card{width:100%;height:100%;max-height:100%}
-      .st-app .st-head,.st-app .st-foot{padding:10px 12px}
-      .st-app .st-body{scrollbar-width:none}
-      .st-app .st-body::-webkit-scrollbar{display:none}
-      .st-app .st-note{display:none}
-      .st-app .st-drop{min-height:44px;font-size:14px}
-    }
-    @media (pointer:coarse){.st-app .st-hud .st-btn:not(:disabled){min-height:32px;padding:5px 9px}}
-  </style>
-  <div class="st-hud">
-    <span class="st-chip">TINGGI <b data-hud="height">0</b>/<b data-hud="target">0</b></span>
-    <span class="st-chip">KAMU <b data-hud="me">0</b></span>
-    <span class="st-chip"><span data-el="opplabel">BOT</span> <b data-hud="opp">0</b></span>
-    <span class="st-chip">PERFECT <b data-hud="perfect">0</b></span>
-    <span class="st-chip" data-el="bestchip">BEST <b data-hud="best">0</b></span>
-    <span class="st-chip" data-el="lvlchip">LV <b data-hud="lvl">–</b></span>
-    <span class="st-chip st-status"><i class="game-status-dot"></i><span data-status aria-live="polite">Menghubungkan…</span></span>
-    <span class="st-chip warn" data-el="cheatbadge" hidden>CHEAT</span>
-    <span class="st-spacer"></span>
-    <div class="st-tools">
-      <button class="st-btn st-icon-btn primary" type="button" data-act="drop" data-el="drop" aria-label="Drop block" title="Drop block (Space)">${iconSVG("arrowDown", { size: 14 })}<span class="st-btn-label" data-el="droplabel">Drop</span></button>
-      <button class="st-btn st-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="st-btn-label">Help</span></button>
-      <button class="st-btn st-icon-btn" type="button" data-cheats data-el="cheatbtn" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="st-btn-label">Cheats</span></button>
-      <button class="st-btn st-icon-btn" type="button" data-pause data-el="pausebtn" aria-label="Pause" title="Pause (P)"><span data-el="pauseicon">${iconSVG("pause", { size: 14 })}</span><span class="st-btn-label" data-el="pauselabel">Pause</span></button>
-      <button class="st-btn st-icon-btn" type="button" data-restart data-el="restartbtn" aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="st-btn-label">Restart</span></button>
-      <button class="st-btn st-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="st-btn-label">Exit game</span></button>
-    </div>
-  </div>
-  <section class="game-panel st-board" data-board data-el="board">
-    <svg class="st-svg" viewBox="0 0 ${W} ${H}" data-el="svg" role="img" aria-label="Papan Stack Tower">
-      <g data-el="blocks"></g>
-      <g data-el="fx"></g>
-    </svg>
-    <div class="st-ov" data-el="ov" data-ovback hidden></div>
-  </section>
-  <div class="st-controls">
-    <button class="st-drop" type="button" data-act="drop" data-el="dropbig" aria-label="Drop block" title="Drop block (Space)"><span data-el="droplabelbig">⬇ JATUHKAN BLOK</span></button>
-    <p class="st-hint">Klik papan / tombol, atau <kbd>Space</kbd> · <kbd>P</kbd> jeda · <kbd>R</kbd> level baru · <kbd>H</kbd> panduan · <kbd>C</kbd> cheat</p>
-  </div>
-</div>`;
+    const ui = createGameShell(root, {
+      prefix: "st",
+      category: context.category || META.category,
+      hud: {
+        keys: { level: "lvl", score: "me", left: "target" },
+        values: { lvl: "-", me: "0", best: "0", target: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip">TINGGI <b data-hud="height">0</b></span>' },
+        { raw: '<span class="gui-chip"><span data-el="opplabel">BOT</span> <b data-hud="opp">0</b></span>' },
+        { raw: '<span class="gui-chip">PERFECT <b data-hud="perfect">0</b></span>' },
+        { raw: '<span class="gui-chip game-status"><i class="game-status-dot"></i><span data-status aria-live="polite">Menghubungkan…</span></span>' },
+        { raw: '<span class="gui-chip gui-badge" data-el="cheatbadge" hidden>CHEAT</span>' },
+      ],
+      controls: [
+        { label: "Drop", icon: "arrowDown", attrs: ' data-act="drop" data-el="drop"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "st-svg", viewBox: `0 0 ${W} ${H}`,
+            "data-el": "svg", role: "img", "aria-label": "Papan Stack Tower",
+          }, board);
+          mk("g", { "data-el": "blocks" }, svg);
+          mk("g", { "data-el": "fx" }, svg);
+          return { svg };
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Cara bermain", items: [
+              "Blok bergerak kiri–kanan. Klik papan, tombol Drop, atau <span class=\"gui-kbd\">Space</span> untuk menjatuhkan.",
+              "Bagian yang menggantung terpotong — blok berikutnya makin sempit.",
+              "Mendarat dalam toleransi = <b>PERFECT</b> (+50, lebar utuh); tiap 3 perfect beruntun bisa memulihkan lebar.",
+              "Tanpa overlap = menara runtuh dan kalah. Capai tinggi target untuk menang.",
+              "Giliran bergantian — blok ungu = P1, kuning = P2.",
+            ] },
+            { title: "Kontrol", items: [
+              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> / <span class="gui-kbd">↓</span> jatuh · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">R</span> level baru · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">Esc</span> tutup.',
+              '<span class="gui-kbd">H</span> membuka / menutup panduan ini.',
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan ini lagi",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ["Cheat hanya aktif di mode offline. Skor best tidak disimpan saat cheat dipakai."],
+          toggles: [
+            { key: "cheat", value: "slow", label: "Slow motion ×0.5" },
+            { key: "cheat", value: "freeze", label: "Bekukan blok" },
+            { key: "cheat", value: "auto", label: "Auto perfect" },
+            { key: "cheat", value: "wide", label: "Lebar minimum 60px" },
+            { key: "cheat", value: "guide", label: "Garis panduan" },
+          ],
+          cardActions: [
+            { key: "act", value: "cheatwin", label: "Menang instan" },
+          ],
+        },
+        connect: {
+          title: "Stack Tower",
+          tag: "ROOM",
+          body: '<p data-el="connectBody">Menghubungkan ke sesi…</p>',
+        },
+        ready: {
+          title: "Stack Tower",
+          tag: "READY",
+          body: '<div data-el="readyBody"></div>',
+          actions: [
+            { label: "Mulai game", variant: "gui-primary", attrs: ' data-act="start" data-el="startbtn"' },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        end: {
+          title: '<span data-el="endTitle">Hasil</span>',
+          body: '<div data-el="endBody"></div>',
+          actions: [
+            { label: "Main lagi · level baru", variant: "gui-primary", attrs: ' data-act="restart" data-el="endrestart"' },
+            { label: "Lihat papan", attrs: ' data-act="closeov"' },
+          ],
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const box = mk("div", { class: "st-controls" }, padEl);
+          const drop = mk("button", {
+            class: "st-drop", type: "button", "data-act": "drop", "data-el": "dropbig",
+            "aria-label": "Drop block", title: "Drop block (Space)",
+          }, box);
+          mk("span", { "data-el": "droplabelbig", text: "JATUHKAN BLOK" }, drop);
+          mk("p", { class: "st-hint", text: "Klik papan / tombol, atau Space · P jeda · R level baru · H panduan · C cheat" }, box);
+        },
+      },
+    });
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
 
     const $ = (s) => root.querySelector(s);
     const svgEl = $('[data-el="svg"]'), blocksG = $('[data-el="blocks"]'), fxG = $('[data-el="fx"]');
-    const ovEl = $('[data-el="ov"]'), boardEl = $('[data-el="board"]');
+    const boardEl = $('[data-board]');
     const dropBtn = $('[data-el="drop"]'), dropBigBtn = $('[data-el="dropbig"]');
-    const dropLabel = $('[data-el="droplabel"]'), dropLabelBig = $('[data-el="droplabelbig"]');
-    const pauseBtn = $('[data-el="pausebtn"]'), pauseIcon = $('[data-el="pauseicon"]');
-    const pauseLabel = $('[data-el="pauselabel"]');
+    const dropLabelBig = $('[data-el="droplabelbig"]');
+    const pauseBtn = $('[data-ui-action="pause"]');
+    const cheatBtn = $('[data-ui-action="cheats"]');
+    const restartBtn = $('[data-ui-action="restart"]');
+    const bestChip = $('[data-chip="best"]');
+    const ov = {
+        help: $('[data-ov="help"]'), cheat: $('[data-ov="cheat"]'),
+        connect: $('[data-ov="connect"]'), ready: $('[data-ov="ready"]'),
+        pause: $('[data-ov="pause"]'), end: $('[data-ov="end"]'),
+    };
+    const readyBody = $('[data-el="readyBody"]'), startBtn = $('[data-el="startbtn"]');
+    const endTitle = $('[data-el="endTitle"]'), endBody = $('[data-el="endBody"]');
+    const endRestart = $('[data-el="endrestart"]');
     const statusEl = $('[data-status]');
     const hud = {
         height: $('[data-hud="height"]'), target: $('[data-hud="target"]'),
@@ -373,14 +380,19 @@ export function mount(root, context = {}) {
         if (state.phase === "ended" && !dismissedEnd) return "end";
         return null;
     }
-    const card = (title, tag, body, foot) => `<div class="st-card">
-      <div class="st-head"><h3>${title}</h3>${tag ? `<span class="st-tag">${tag}</span>` : ""}</div>
-      <div class="st-body">${body}</div>
-      ${foot ? `<div class="st-foot">${foot}</div>` : ""}
-    </div>`;
+    function syncCheatToggles() {
+        root.querySelectorAll("[data-cheat]").forEach((btn) => {
+            const on = Boolean(cheats[btn.dataset.cheat]);
+            btn.classList.toggle("on", on);
+            btn.setAttribute("aria-pressed", String(on));
+            const em = btn.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
+    }
 
     /* ---------------- render UI (saat state berubah) ---------------- */
     function renderUi() {
+        syncCheatToggles();
         if (!state) {
             statusEl.textContent = "Menghubungkan…";
             dropBtn.disabled = true; dropBigBtn.disabled = true;
@@ -396,26 +408,23 @@ export function mount(root, context = {}) {
         hud.best.textContent = best;
         hud.lvl.textContent = (lv.seed % 900) + 100;
         $('[data-el="opplabel"]').textContent = online ? "LAWAN" : "BOT";
-        $('[data-el="bestchip"]').hidden = online;
-        $('[data-el="cheatbtn"]').hidden = online;
-        $('[data-el="pausebtn"]').hidden = online;
-        $('[data-el="restartbtn"]').hidden = !canManage();
+        bestChip.hidden = online;
+        cheatBtn.hidden = online;
+        pauseBtn.hidden = online;
+        restartBtn.hidden = !canManage();
         $('[data-el="cheatbadge"]').hidden = !cheated;
-        pauseLabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
-        pauseIcon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
 
         const mine = state.phase === "playing" && state.turn === me;
         const canDrop = mine && !paused && !activeOverlay() && !pendingDrop;
         boardEl.classList.toggle("mine", mine && !paused && !uiOverlay);
         dropBtn.disabled = !canDrop; dropBigBtn.disabled = !canDrop;
-        const dropText = mine ? "⬇ JATUHKAN BLOK" : state.phase === "playing" ? `Menunggu ${seatName(state.turn)}…` : "⬇ JATUHKAN BLOK";
-        dropLabel.textContent = "Drop";
+        const dropText = mine ? "JATUHKAN BLOK" : state.phase === "playing" ? `Menunggu ${seatName(state.turn)}…` : "JATUHKAN BLOK";
         dropLabelBig.textContent = dropText;
 
         if (state.phase === "ready") statusEl.textContent = online && !room.isHost ? "Menunggu host…" : "Siap — tekan Mulai";
-        else if (state.phase === "ended") statusEl.textContent = state.result.winner === me ? "🏆 Kamu menang!" : `${seatName(state.result.winner)} menang`;
+        else if (state.phase === "ended") statusEl.textContent = state.result.winner === me ? "Kamu menang!" : `${seatName(state.result.winner)} menang`;
         else if (paused) statusEl.textContent = "Dijeda";
         else if (uiOverlay) statusEl.textContent = uiOverlay === "help" ? "Panduan" : "Cheat";
         else statusEl.textContent = mine ? "Giliranmu — jatuhkan!" : `Giliran ${seatName(state.turn)}…`;
@@ -442,44 +451,27 @@ export function mount(root, context = {}) {
     </ul>`;
     }
     function renderOverlay() {
-        let html = "";
-        if (uiOverlay === "help") {
-            const rate = state?.level ? `<p>Level #${(state.level.seed % 900) + 100} dibangkitkan acak dan <b>terverifikasi bisa diselesaikan</b> (simulasi menang ${Math.round(state.level.rate * 100)}%).</p>` : "";
-            html = card("Cara Bermain", "HELP",
-                howToHtml() +
-                `<p><b>Kontrol:</b> <kbd>Space</kbd>/<kbd>Enter</kbd>/<kbd>↓</kbd> jatuh · <kbd>P</kbd> jeda · <kbd>R</kbd> level baru · <kbd>C</kbd> cheat (offline) · <kbd>Esc</kbd> tutup.</p>${rate}`,
-                `<span class="st-note">Tekan H untuk membuka lagi</span><button class="st-btn primary" type="button" data-act="help-close">Got it</button>`);
-        } else if (uiOverlay === "cheat") {
-            const row = (k, label, sub) => `<label class="st-cheatrow"><input type="checkbox" data-cheat="${k}" ${cheats[k] ? "checked" : ""}><span><b>${label}</b><br>${sub}</span></label>`;
-            html = card("Cheat (mode offline)", "CHEAT",
-                row("slow", "Slow motion ×0.5", "Blok bergerak setengah kecepatan.") +
-                row("freeze", "Bekukan blok", "Blok berhenti bergerak sampai dimatikan.") +
-                row("auto", "Auto perfect", "Drop milikmu selalu mendarat sempurna.") +
-                row("wide", "Lebar minimum 60px", "Blok tidak bisa menipis di bawah 60px.") +
-                row("guide", "Garis panduan", "Tampilkan zona perfect hijau.") +
-                `<p>Skor best <b>tidak disimpan</b> saat cheat aktif. Cheat dinonaktifkan saat online.</p>`,
-                `<button class="st-btn danger" type="button" data-act="cheatwin">Menang instan</button><button class="st-btn ghost" type="button" data-act="cheat-close">Tutup</button>`);
-        } else if (!state) {
-            html = card("Stack Tower", "ROOM", `<p>Menghubungkan ke sesi…</p>`, "");
-        } else if (state.phase === "ready") {
-            html = card("Stack Tower", online ? "ROOM" : "AI", howToHtml() + `<p>${tossText()}</p>`,
-                canManage() ? `<button class="st-btn primary" type="button" data-act="start">Mulai game</button>` : `<span class="st-note">Menunggu host memulai…</span>`);
-        } else if (paused && !online) {
-            html = card("Dijeda", "PAUSE", `<p>Tekan <kbd>P</kbd> atau tombol di bawah untuk lanjut.</p>`,
-                `<button class="st-btn primary" type="button" data-act="resume">Lanjutkan</button>`);
-        } else if (state.phase === "ended" && !dismissedEnd) {
-            const r = state.result, win = r.winner === me;
-            const reason = r.reason === "miss" ? `Blok ${seatName(1 - r.winner)} meleset — menara runtuh di tinggi ${state.drops}.`
-                : r.reason === "cheat" ? "Menang lewat cheat 😉"
-                    : `Target ${state.level.target} tingkat tercapai!`;
-            html = card(win ? "🏆 Kamu menang!" : `💥 ${seatName(r.winner)} menang`, "RESULT",
-                `<p>${reason}</p>
-                 <p>Skor — Kamu: <b>${state.scores[me]}</b> (${state.perfects[me]} perfect) · ${seatName(1 - me)}: <b>${state.scores[1 - me]}</b> (${state.perfects[1 - me]} perfect).</p>
-                 ${!online ? `<p>Best: <b>${best}</b>${cheated ? " (cheat aktif — skor tidak dicatat)" : ""}</p>` : ""}`,
-                `${canManage() ? `<button class="st-btn primary" type="button" data-act="restart">Main lagi · level baru</button>` : `<span class="st-note">Menunggu host…</span>`}<button class="st-btn ghost" type="button" data-act="closeov">Lihat papan</button>`);
+        const active = activeOverlay();
+        for (const name of ["help", "cheat", "connect", "ready", "pause", "end"]) {
+            ov[name].hidden = active !== name;
         }
-        ovEl.hidden = !html;
-        ovEl.innerHTML = html;
+        if (active === "ready") {
+            const rate = state?.level ? `<p>Level #${(state.level.seed % 900) + 100} dibangkitkan acak dan <b>terverifikasi bisa diselesaikan</b> (simulasi menang ${Math.round(state.level.rate * 100)}%).</p>` : "";
+            readyBody.innerHTML = howToHtml() + `<p>${tossText()}</p>` + rate;
+            startBtn.hidden = !canManage();
+        }
+        if (active === "end") {
+            const me = mySeat(), r = state.result, win = r.winner === me;
+            const reason = r.reason === "miss"
+                ? `Blok ${seatName(1 - r.winner)} meleset — menara runtuh di tinggi ${state.drops}.`
+                : r.reason === "cheat" ? "Menang lewat cheat" : `Target ${state.level.target} tingkat tercapai!`;
+            endTitle.textContent = win ? "Kamu menang!" : `${seatName(r.winner)} menang`;
+            endBody.innerHTML =
+                `<p>${reason}</p>` +
+                `<p>Skor — Kamu: <b>${state.scores[me]}</b> (${state.perfects[me]} perfect) · ${seatName(1 - me)}: <b>${state.scores[1 - me]}</b> (${state.perfects[1 - me]} perfect).</p>` +
+                (!online ? `<p>Best: <b>${best}</b>${cheated ? " (cheat aktif — skor tidak dicatat)" : ""}</p>` : "");
+            endRestart.hidden = !canManage();
+        }
     }
     function render() { renderUi(); renderBoard(); }
 
@@ -691,6 +683,8 @@ export function mount(root, context = {}) {
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-restart]")) { restart(); return; }
+        const toggle = t.closest("[data-cheat]");
+        if (toggle) { toggleCheat(toggle.dataset.cheat, !cheats[toggle.dataset.cheat]); return; }
         const btn = t.closest("[data-act]");
         if (btn) {
             const a = btn.dataset.act;
@@ -703,12 +697,8 @@ export function mount(root, context = {}) {
             else if (a === "closeov") { if (uiOverlay) setOverlay(null); else dismissEnd(); }
             return;
         }
-        if (t.hasAttribute && t.hasAttribute("data-ovback") && uiOverlay) { setOverlay(null); return; }
+        if (t.matches && t.matches("[data-ov]") && uiOverlay) { setOverlay(null); return; }
         if (activeOverlay() === "end") dismissEnd();
-    }
-    function handleChange(event) {
-        const cb = event.target.closest("[data-cheat]");
-        if (cb) toggleCheat(cb.dataset.cheat, cb.checked);
     }
     function handlePointer(event) {
         event.preventDefault();
@@ -749,7 +739,6 @@ export function mount(root, context = {}) {
     }
 
     root.addEventListener("click", handleClick);
-    root.addEventListener("change", handleChange);
     svgEl.addEventListener("pointerdown", handlePointer);
     document.addEventListener("keydown", handleKey);
     document.addEventListener("visibilitychange", handleVis);
@@ -794,12 +783,12 @@ export function mount(root, context = {}) {
             destroyed = true;
             cancelAnimationFrame(raf);
             root.removeEventListener("click", handleClick);
-            root.removeEventListener("change", handleChange);
             svgEl.removeEventListener("pointerdown", handlePointer);
             document.removeEventListener("keydown", handleKey);
             document.removeEventListener("visibilitychange", handleVis);
             fxTimers.forEach(clearTimeout); fxTimers.clear();
             unsubs.forEach((u) => { try { u(); } catch (_) { } });
+            root.replaceChildren();
         },
     };
 }

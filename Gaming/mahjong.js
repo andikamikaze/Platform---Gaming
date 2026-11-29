@@ -4,6 +4,7 @@
 ==================================================================== */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "mahjong",
@@ -228,7 +229,7 @@ function tileSVG(t, x, y, cls) {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || Boolean(room.isHost);
     let roomData = (room && room.room) || null;
@@ -286,214 +287,84 @@ export function mount(root, context = {}) {
         if (!online) return HUMAN;
         if (!state) return isHost ? 0 : 1;
         return isHost ? state.hostSlot : 1 - state.hostSlot;
+    }  const kitUI = createGameShell(root, {
+    prefix: "mjx",
+    boardClass: "mjx-panel",
+    category: context.category || META.category,
+    hud: { },
+    info: [
+    { raw: "<span class=\"mjx-chip mjx-side gui-chip\" data-side=\"0\"><i></i><b data-name=\"0\">P1</b><span data-sc=\"0\">0</span></span>" },
+    { raw: "<span class=\"mjx-chip mjx-side gui-chip\" data-side=\"1\"><i></i><b data-name=\"1\">P2</b><span data-sc=\"1\">0</span></span>" },
+    { raw: "<span class=\"mjx-chip gui-chip\">TILE <b data-left=\"\">72</b></span>" },
+    { raw: "<span class=\"mjx-chip gui-chip\" data-status=\"\" aria-live=\"polite\">…</span>" },
+    { raw: "<span class=\"mjx-chip gui-chip\" data-you=\"\" hidden=\"\"></span>" }
+    ],
+    controls: [
+    { label: "Hint 3", attrs: "type=\"button\" data-act=\"hint\" data-hintn=\"\"" },
+    { label: "Kocok 2", attrs: "type=\"button\" data-act=\"shuffle\" data-shufn=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<svg class=\"mjx-board\" data-svg=\"\" viewBox=\"0 0 540 312\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Papan mahjong\">\r\n      <g data-gtiles=\"\"></g><g data-gghost=\"\"></g>\r\n    </svg>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Desktop", items: ["Klik dua tile bebas dengan simbol sama untuk mengambil pasangannya.","<span class=\"gui-kbd\">← ↑ → ↓</span> pindah kursor, <span class=\"gui-kbd\">Enter</span> pilih tile.","<span class=\"gui-kbd\">H</span> bantuan · <span class=\"gui-kbd\">C</span> cheat · <span class=\"gui-kbd\">P</span> jeda · <span class=\"gui-kbd\">R</span> ulang","<span class=\"gui-kbd\">I</span> hint · <span class=\"gui-kbd\">S</span> kocok · <span class=\"gui-kbd\">Esc</span> tutup panel"], paragraphs: [] },
+      { title: "Mobile", items: ["Tap tile bebas berganda, lalu gunakan pad di bawah papan untuk navigasi.","Tombol Help, Cheats, Pause, Restart, dan Exit ada di bar atas."], paragraphs: [] },
+      { title: "Aturan", items: ["Tile bebas jika tidak tertutup tile di layer atas dan sisi kiri atau kanannya terbuka.","Pasangan yang cocok memberi poin sesuai angka di tile; salah pasang memindahkan giliran.","Bergiliran dengan bot; siapa pun yang mengumpulkan poin lebih banyak saat papan habis menang.","Hint dan kocok terbatas. Jika tidak ada pasangan, papan otomatis diacak ulang.","Cheat hanya tersedia saat melawan bot."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        paragraphs: ["<input type=\"checkbox\" data-cheat=\"double\">","<input type=\"checkbox\" data-cheat=\"infinite\">","<input type=\"checkbox\" data-cheat=\"reveal\">"],
+        cardActions: [
+      { key: "act", value: "cheat-skip", label: "Lompati giliran bot" },
+      { key: "act", value: "cheat-sweep", label: "Sapu bersih papan" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    over: {
+      title: "<span data-ovtitle></span>",
+      body: "<div ></div> <div class=\"mjx-stats\"><p data-ovsub=\"\"></p></div> <div > <span >Tekan R untuk ulang</span> <button type=\"button\" class=\"gui-btn gui-primary\" data-act=\"restart\">Main lagi</button> <button type=\"button\" class=\"gui-btn\" data-exit=\"\">Keluar</button> </div>",
     }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      
+      padEl.insertAdjacentHTML("beforeend", "<button type=\"button\" class=\"mjx-btn\" data-act=\"up\" aria-label=\"Atas\">▲</button>\r\n    <button type=\"button\" class=\"mjx-btn\" data-act=\"left\" aria-label=\"Kiri\">◀</button>\r\n    <button type=\"button\" class=\"mjx-btn\" data-act=\"ok\" aria-label=\"Pilih\">●</button>\r\n    <button type=\"button\" class=\"mjx-btn\" data-act=\"right\" aria-label=\"Kanan\">▶</button>\r\n    <button type=\"button\" class=\"mjx-btn\" data-act=\"down\" aria-label=\"Bawah\">▼</button>");
+    },
+  },
+  });
 
-    root.innerHTML = `
-<style>
-.mjx{--acc:#4f46e5;width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:10px;outline:none;color:#0f172a;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.mjx *,.mjx *::before,.mjx *::after{box-sizing:border-box}
-.mjx [hidden]{display:none!important}
-.mjx :is(button,select,input):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-/* HUD: semua info di satu baris, board hanya arena. */
-.mjx .mjx-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
-.mjx .mjx-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;min-height:30px;border:1px solid #e2e8f0;border-radius:999px;background:#fff;color:#475569;white-space:nowrap}
-.mjx .mjx-chip b{font-variant-numeric:tabular-nums}
-.mjx .mjx-chip.mjx-side{--c:#4f46e5}
-.mjx .mjx-chip.mjx-side[data-side="1"]{--c:#d97706}
-.mjx .mjx-chip.mjx-side.on{border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c)}
-.mjx .mjx-chip.mjx-side i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
-.mjx .mjx-chip.mjx-side b{font-size:11px;font-weight:600;color:#334155}
-.mjx .mjx-chip.mjx-side span{font-size:13px;font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums}
-.mjx .mjx-spacer{flex:1 1 auto;min-width:6px}
-.mjx .mjx-btn{font:inherit;font-size:11px;padding:6px 10px;min-height:32px;border-radius:9px;border:1px solid #e2e8f0;background:#fff;color:#334155;cursor:pointer;transition:border-color .15s,background .15s}
-.mjx .mjx-btn:hover:not(:disabled){border-color:#94a3b8}
-.mjx .mjx-btn:active:not(:disabled){background:#f1f5f9}
-.mjx .mjx-btn:disabled{opacity:.4;cursor:default}
-.mjx .mjx-btn b{font-weight:700;color:#0f172a}
-.mjx .mjx-btn.primary{background:#0f172a;border-color:#0f172a;color:#fff}
-.mjx .mjx-btn.primary:hover:not(:disabled){background:#1e293b}
-.mjx .mjx-btn.on{border-color:var(--acc);color:var(--acc)}
-.mjx .mjx-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.mjx .mjx-icon-btn svg{flex:none;display:block}
-.mjx .mjx-btn-label{white-space:nowrap}
-.mjx.game-fill>.mjx-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden}
-.mjx svg.mjx-board{display:block;width:100%;height:100%;max-width:100%;max-height:100%;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-.mjx .tile .fx{transform-box:fill-box;transform-origin:center;transition:transform .12s ease}
-.mjx .tile .face{fill:#fff;stroke:#cbd5e1;stroke-width:1.4;transition:stroke .12s}
-.mjx .tile.locked{opacity:.42}
-.mjx .tile.free{cursor:pointer}
-.mjx .tile.free:hover .fx{transform:translateY(-2px)}
-.mjx .tile.free:hover .face{stroke:#94a3b8}
-.mjx .tile.rev .face{stroke:#a5b4fc;stroke-width:2}
-.mjx .tile.cursor .face{stroke:#64748b;stroke-width:2;stroke-dasharray:5 3}
-.mjx .tile.sel .fx{transform:translateY(-3px)}
-.mjx .tile.sel .face{stroke:#0f172a;stroke-width:2.4}
-.mjx .tile.hint .face{stroke:#059669;stroke-width:2.6;animation:mjx-pulse .5s ease-in-out 4 alternate}
-.mjx .tile.shake .fx{animation:mjx-shake .3s ease}
-.mjx .ghost{pointer-events:none}
-.mjx .ghost .fx{animation:mjx-gone .3s ease forwards}
-@keyframes mjx-pulse{from{stroke-opacity:.25}to{stroke-opacity:1}}
-@keyframes mjx-shake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
-@keyframes mjx-gone{to{opacity:0;transform:translateY(-8px) scale(.6)}}
-.mjx .mjx-pad{display:none;margin:8px auto 0;grid-template-columns:repeat(3,54px);grid-template-rows:repeat(3,46px);gap:6px;justify-content:center}
-.mjx .mjx-pad .mjx-btn{min-width:0;padding:0;font-size:15px}
-.mjx .mjx-pad [data-act="up"]{grid-area:1/2}
-.mjx .mjx-pad [data-act="left"]{grid-area:2/1}
-.mjx .mjx-pad [data-act="ok"]{grid-area:2/2}
-.mjx .mjx-pad [data-act="right"]{grid-area:2/3}
-.mjx .mjx-pad [data-act="down"]{grid-area:3/2}
-@media (hover:none),(pointer:coarse),(max-width:640px){.mjx .mjx-pad{display:grid}}
-/* Overlays: card = flex column with sticky head/foot and scrollable body. */
-.mjx .mjx-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(248,250,252,.88);backdrop-filter:blur(3px);border-radius:14px}
-.mjx .mjx-card{width:min(92%,380px);max-height:100%;padding:16px 18px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 4px 12px rgba(15,23,42,.10);display:flex;flex-direction:column;gap:10px;overflow:hidden}
-.mjx .mjx-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.mjx .mjx-head h3{margin:0;font-size:16px;font-weight:650}
-.mjx .mjx-card p{margin:0;font-size:12.5px;color:#64748b;line-height:1.5}
-.mjx .mjx-stats,.mjx .mjx-cheat-body,.mjx .mjx-help{flex:1 1 auto;min-height:0;overflow:auto}
-.mjx .mjx-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.mjx .mjx-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.07em;color:#64748b;text-transform:uppercase}
-.mjx .mjx-help ul{margin:0 0 10px;padding-left:16px;font-size:11.5px;line-height:1.55}
-.mjx .mjx-kbd{display:inline-block;padding:1px 5px;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:5px;font:600 10px/1.4 ui-monospace,monospace}
-.mjx .mjx-cheat-body{display:flex;flex-direction:column}
-.mjx .mjx-switch{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid #f1f5f9;font-size:12.5px;font-weight:550;color:#334155;cursor:pointer}
-.mjx .mjx-switch input{appearance:none;-webkit-appearance:none;flex:none;width:36px;height:20px;margin:0;border-radius:999px;background:#e2e8f0;position:relative;cursor:pointer;transition:background .15s}
-.mjx .mjx-switch input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(15,23,42,.25);transition:left .15s}
-.mjx .mjx-switch input:checked{background:#059669}
-.mjx .mjx-switch input:checked::after{left:18px}
-.mjx .mjx-cheat-body .mjx-btn{width:100%;margin-top:6px;flex:none}
-.mjx .mjx-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;flex-wrap:wrap;padding-top:8px;border-top:1px solid #f1f5f9}
-.mjx .mjx-note{font-size:10.5px;color:#64748b}
-@media (prefers-reduced-motion:reduce){.mjx *{animation:none!important;transition:none!important}}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.mjx{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.mjx *,.mjx *::before,.mjx *::after{box-sizing:border-box}
-.mjx :where(svg,canvas,img){max-width:100%}
-.mjx :where(button,[role="button"],select,input){touch-action:manipulation}
-.mjx :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.mjx :is([class*="card"],[class*="panel"],[class*="sheet"]){border-radius:12px;box-shadow:none}
-.mjx :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.mjx :where([class*="chip"],[class*="note"]){font-size:12px;line-height:1.45}
-@media (pointer:coarse){
-  .mjx :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-/* Mobile overrides LAST: beat pointer:coarse 44px and trailing polish blocks. */
-@media (max-width:640px){
-  .mjx.game-fill>.mjx-panel:not(:has(.mjx-ov:not([hidden]))){aspect-ratio:540/312;flex:0 0 auto}
-  .mjx.game-fill>.mjx-panel:has(.mjx-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .mjx{gap:6px}
-  .mjx .mjx-hud{gap:4px}
-  .mjx .mjx-hud .mjx-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .mjx .mjx-hud .mjx-chip[data-you]{display:none}
-  .mjx .mjx-hud .mjx-btn-label,.mjx .mjx-hud .mjx-spacer{display:none}
-  .mjx .mjx-hud .mjx-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .mjx-ov{padding:8px}
-  .mjx .mjx-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .mjx .mjx-help{grid-template-columns:1fr;gap:8px}
-  .mjx .mjx-stats,.mjx .mjx-cheat-body,.mjx .mjx-help{scrollbar-width:none}
-  .mjx .mjx-stats::-webkit-scrollbar,.mjx .mjx-cheat-body::-webkit-scrollbar,.mjx .mjx-help::-webkit-scrollbar{display:none}
-  .mjx .mjx-foot{padding-top:8px;border-top:1px solid #e2e8f0}
-  .mjx .mjx-note{display:none}
-}
-@media (pointer:coarse){
-  .mjx .mjx-hud .mjx-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .mjx .mjx-card .mjx-btn.primary{min-height:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .mjx *,.mjx *::before,.mjx *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-</style>
-<div class="game-app mjx game-fill" data-mjx>
-  <div class="mjx-hud">
-    <span class="mjx-chip mjx-side" data-side="0"><i></i><b data-name="0">P1</b><span data-sc="0">0</span></span>
-    <span class="mjx-chip mjx-side" data-side="1"><i></i><b data-name="1">P2</b><span data-sc="1">0</span></span>
-    <span class="mjx-chip">TILE <b data-left>72</b></span>
-    <span class="mjx-chip" data-status aria-live="polite">…</span>
-    <span class="mjx-chip" data-you hidden></span>
-    <span class="mjx-spacer"></span>
-    <button class="mjx-btn mjx-icon-btn" type="button" data-act="hint" aria-label="Hint" title="Hint (I)">${iconSVG("lightbulb", { size: 14 })}<span class="mjx-btn-label">Hint <b data-hintn>3</b></span></button>
-    <button class="mjx-btn mjx-icon-btn" type="button" data-act="shuffle" aria-label="Shuffle" title="Shuffle (S)">${iconSVG("layers", { size: 14 })}<span class="mjx-btn-label">Kocok <b data-shufn>2</b></span></button>
-    <button class="mjx-btn mjx-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="mjx-btn-label">Help</span></button>
-    <button class="mjx-btn mjx-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="mjx-btn-label">Cheats</span></button>
-    <button class="mjx-btn mjx-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="mjx-btn-label">Pause</span></button>
-    <button class="mjx-btn mjx-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="mjx-btn-label">Restart</span></button>
-    <button class="mjx-btn mjx-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="mjx-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel mjx-panel" data-board>
-    <svg class="mjx-board" data-svg viewBox="0 0 540 312" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Papan mahjong">
-      <g data-gtiles></g><g data-gghost></g>
-    </svg>
-    <div class="mjx-ov" data-ov="over" hidden>
-      <div class="mjx-card">
-        <div class="mjx-head"><h3 data-ovtitle></h3></div>
-        <div class="mjx-stats"><p data-ovsub></p></div>
-        <div class="mjx-foot">
-          <span class="mjx-note">Tekan R untuk ulang</span>
-          <button type="button" class="mjx-btn primary" data-act="restart">Main lagi</button>
-          <button type="button" class="mjx-btn" data-exit>Keluar</button>
-        </div>
-      </div>
-    </div>
-    <div class="mjx-ov" data-ov="pause" hidden>
-      <div class="mjx-card">
-        <div class="mjx-head"><h3>Dijeda</h3></div>
-        <div class="mjx-stats"><p>Papan, bot, dan timer dibekukan.</p></div>
-        <div class="mjx-foot"><span class="mjx-note">Tekan P atau Esc untuk lanjut</span><button class="mjx-btn primary" type="button" data-resume>Lanjutkan</button></div>
-      </div>
-    </div>
-    <div class="mjx-ov" data-ov="cheat" hidden>
-      <div class="mjx-card mjx-cheats">
-        <div class="mjx-head"><h3>Cheat</h3><button class="mjx-btn" type="button" data-cheat-close aria-label="Close">Close</button></div>
-        <div class="mjx-cheat-body">
-          <label class="mjx-switch">Giliran ganda<input type="checkbox" data-cheat="double"></label>
-          <label class="mjx-switch">Hint &amp; kocok tanpa batas<input type="checkbox" data-cheat="infinite"></label>
-          <label class="mjx-switch">Tandai semua pasangan<input type="checkbox" data-cheat="reveal"></label>
-          <button type="button" class="mjx-btn" data-act="cheat-skip">Lompati giliran bot</button>
-          <button type="button" class="mjx-btn" data-act="cheat-sweep">Sapu bersih papan</button>
-        </div>
-        <div class="mjx-foot"><span class="mjx-note">Hanya mode vs bot</span></div>
-      </div>
-    </div>
-    <div class="mjx-ov" data-ov="help" hidden>
-      <div class="mjx-card">
-        <div class="mjx-head"><h3>Cara bermain</h3><button class="mjx-btn" type="button" data-help-close aria-label="Close">Close</button></div>
-        <div class="mjx-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Klik dua tile bebas dengan simbol sama untuk mengambil pasangannya.</li>
-              <li><span class="mjx-kbd">← ↑ → ↓</span> pindah kursor, <span class="mjx-kbd">Enter</span> pilih tile.</li>
-              <li><span class="mjx-kbd">H</span> bantuan · <span class="mjx-kbd">C</span> cheat · <span class="mjx-kbd">P</span> jeda · <span class="mjx-kbd">R</span> ulang</li>
-              <li><span class="mjx-kbd">I</span> hint · <span class="mjx-kbd">S</span> kocok · <span class="mjx-kbd">Esc</span> tutup panel</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap tile bebas berganda, lalu gunakan pad di bawah papan untuk navigasi.</li>
-              <li>Tombol Help, Cheats, Pause, Restart, dan Exit ada di bar atas.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Aturan</b>
-            <ul>
-              <li>Tile bebas jika tidak tertutup tile di layer atas dan sisi kiri atau kanannya terbuka.</li>
-              <li>Pasangan yang cocok memberi poin sesuai angka di tile; salah pasang memindahkan giliran.</li>
-              <li>Bergiliran dengan bot; siapa pun yang mengumpulkan poin lebih banyak saat papan habis menang.</li>
-              <li>Hint dan kocok terbatas. Jika tidak ada pasangan, papan otomatis diacak ulang.</li>
-              <li>Cheat hanya tersedia saat melawan bot.</li>
-            </ul>
-            <div class="mjx-foot"><span class="mjx-note">Tekan H untuk membuka panduan ini</span><button class="mjx-btn primary" type="button" data-help-close>Mengerti</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="mjx-pad">
-    <button type="button" class="mjx-btn" data-act="up" aria-label="Atas">&#9650;</button>
-    <button type="button" class="mjx-btn" data-act="left" aria-label="Kiri">&#9664;</button>
-    <button type="button" class="mjx-btn" data-act="ok" aria-label="Pilih">&#9679;</button>
-    <button type="button" class="mjx-btn" data-act="right" aria-label="Kanan">&#9654;</button>
-    <button type="button" class="mjx-btn" data-act="down" aria-label="Bawah">&#9660;</button>
-  </div>
-</div>`;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("mjx-btn-label"));
+
 
     const $ = (s) => root.querySelector(s);
     const svg = $("[data-svg]"), gTiles = $("[data-gtiles]"), gGhost = $("[data-gghost]");

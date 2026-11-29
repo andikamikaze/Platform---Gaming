@@ -7,6 +7,7 @@
 /* Layout: single HUD bar + fill-height board + internal help.      */
 /* =============================================================== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* ---------- fact bank (well-known facts) ---------- */
 /* [country, capital, continent] */
@@ -183,195 +184,88 @@ export const META = {
 export function mount(root, context = {}) {
     const { onExit = () => {} } = context;
 
-    root.innerHTML = `
-<style>
-.gq-app{--gq-line:#ffffff24;--gq-ink:#e5e7eb;--gq-mut:#cbd5e1;--gq-acc:#818cf8;--gq-panel:#182148;--gq-ok:#34d399;--gq-warn:#fbbf24;--gq-bad:#f87171;font:600 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
-.gq-app [hidden]{display:none!important}
-.gq-app button:focus-visible{outline:2px solid var(--gq-acc);outline-offset:2px}
-.gq-app .gq-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px}
-.gq-app .gq-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--gq-line);border-radius:999px;background:var(--gq-panel);color:var(--gq-mut);white-space:nowrap}
-.gq-app .gq-chip b{color:#fff;font-weight:700;font-variant-numeric:tabular-nums}
-.gq-app .gq-chip .gq-timebar{width:54px;height:4px;border-radius:2px;background:var(--gq-line);overflow:hidden}
-.gq-app .gq-chip .gq-timebar i{display:block;height:100%;width:100%;background:var(--gq-ok);transition:width .2s linear,background .2s}
-.gq-app .gq-chip .gq-timebar i.warn{background:var(--gq-warn)}
-.gq-app .gq-chip .gq-timebar i.danger{background:var(--gq-bad)}
-.gq-app .gq-status{gap:7px}
-.gq-app .gq-spacer{flex:1 1 auto}
-.gq-app .gq-btn{border:1px solid var(--gq-line);border-radius:9px;background:#fff;color:#e5e7eb;background:var(--gq-panel);padding:9px 14px;min-height:38px;font:700 11px/1 ui-monospace,monospace;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
-.gq-app .gq-btn:hover{border-color:var(--gq-acc);color:#fff}
-.gq-app .gq-btn.primary{background:#4f46e5;border-color:#6366f1;color:#fff}
-.gq-app .gq-btn.primary:hover{opacity:.92}
-.gq-app .gq-btn:disabled{opacity:.45;cursor:not-allowed}
-.gq-app .gq-btn.on{border-color:var(--gq-acc);color:#fff}
-.gq-app .gq-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.gq-app .gq-icon-btn svg{flex:none;display:block}
-.gq-app .gq-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:14px;border:1px solid var(--gq-line);border-radius:12px;background:linear-gradient(160deg,#0f172a,#1e293b);overflow:hidden}
-.gq-app .gq-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;max-width:560px;min-width:0;max-height:100%}
-.gq-app .gq-prompt{font-size:21px;font-weight:800;color:#fff;text-align:center;min-height:56px;display:flex;align-items:center;justify-content:center;padding:0 8px;line-height:1.35}
-.gq-app .gq-flag{border:1px solid var(--gq-line);border-radius:10px;overflow:hidden;line-height:0;max-width:100%}
-.gq-app .gq-flag svg{display:block;width:100%;height:auto;max-width:180px}
-.gq-app .gq-opts{display:grid;grid-template-columns:repeat(2,minmax(0,190px));gap:8px;justify-content:center;width:100%}
-.gq-app .gq-opt{border:1px solid var(--gq-line);border-radius:10px;background:var(--gq-panel);color:var(--gq-ink);font-size:16.5px;font-weight:700;min-height:56px;padding:12px 10px;transition:border-color .16s,background .16s;-webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:pointer}
-.gq-app .gq-opt:not(:disabled):hover{border-color:var(--gq-acc)}
-.gq-app .gq-opt:focus-visible{outline:2px solid var(--gq-acc);outline-offset:2px}
-.gq-app .gq-opt.good{background:#14532d;border-color:var(--gq-ok)}
-.gq-app .gq-opt.bad{background:#7f1d1d;border-color:var(--gq-bad)}
-.gq-app .gq-opt:disabled{cursor:default;opacity:.9}
-.gq-app .gq-feedback{min-height:24px;font-weight:800;font-size:14.5px;text-align:center;line-height:1.4;color:var(--gq-mut)}
-.gq-app .gq-feedback.good{color:var(--gq-ok)}
-.gq-app .gq-feedback.bad{color:var(--gq-bad)}
-.gq-app .gq-ov{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:14px;background:rgba(15,23,42,.92)}
-.gq-app .gq-card{display:flex;flex-direction:column;width:min(560px,100%);max-height:100%;overflow:hidden;padding:16px;border:1px solid var(--gq-line);border-radius:14px;background:var(--gq-panel);box-shadow:0 10px 30px rgba(0,0,0,.3)}
-.gq-app .gq-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:12px}
-.gq-app .gq-head h3{margin:0;font-size:14px;font-weight:800;color:#fff}
-.gq-app .gq-head h3.mgp-win{color:var(--gq-ok)}
-.gq-app .gq-head h3.mgp-lose{color:var(--gq-bad)}
-.gq-app .gq-body{flex:1 1 auto;min-height:0;overflow:auto;font-size:12px;color:var(--gq-mut)}
-.gq-app .gq-body p{margin:0 0 10px}
-.gq-app .gq-scores{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
-.gq-app .gq-stat{border:1px solid var(--gq-line);border-radius:10px;padding:10px;text-align:center}
-.gq-app .gq-stat u{display:block;font-size:9px;letter-spacing:.1em;text-transform:uppercase;text-decoration:none;color:var(--gq-mut)}
-.gq-app .gq-stat b{display:block;margin-top:5px;font-size:18px;color:#fff;font-variant-numeric:tabular-nums}
-.gq-app .gq-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:14px}
-.gq-app .gq-note{font-size:10px;color:var(--gq-mut)}
-.gq-app .gq-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-.gq-app .gq-help b{display:block;margin-bottom:6px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gq-mut)}
-.gq-app .gq-help ul{margin:0 0 12px;padding-left:16px;font-size:11px;line-height:1.7;color:var(--gq-mut)}
-.gq-app .gq-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--gq-line);border-bottom-width:2px;border-radius:5px;background:#0f172a;color:#e5e7eb;font:inherit}
-.gq-app .gq-cheats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.gq-app .gq-cheats .gq-btn{width:100%;font-size:10px}
-@media (prefers-reduced-motion:reduce){.gq-app *{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
-
-/* --- layout redesign overrides (keep last) --- */
-.gq-app.game-fill > .gq-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (pointer:coarse){.gq-app button:not(:disabled){min-height:44px}}
-@media (max-width:640px){
-.gq-app.game-fill > .gq-board:not(:has(.gq-ov:not([hidden]))){aspect-ratio:4/3;flex:0 0 auto}
-.gq-app.game-fill > .gq-board:has(.gq-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.gq-app .gq-hud{gap:5px}
-.gq-app .gq-hud .gq-chip{padding:4px 6px;font-size:9px}
-.gq-app .gq-hud .gq-chip[data-hud="pass"],
-.gq-app .gq-hud .gq-chip[data-hud="status"]{display:none}
-.gq-app .gq-hud .gq-chip .gq-timebar{width:40px}
-.gq-app .gq-hud .gq-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.gq-app .gq-hud .gq-btn-label,
-.gq-app .gq-spacer{display:none}
-.gq-app .gq-ov{padding:8px}
-.gq-app .gq-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.gq-app .gq-body,.gq-app .gq-cheats,.gq-app .gq-help{scrollbar-width:none}
-.gq-app .gq-body::-webkit-scrollbar,
-.gq-app .gq-cheats::-webkit-scrollbar,
-.gq-app .gq-help::-webkit-scrollbar{display:none}
-.gq-app .gq-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--gq-line)}
-.gq-app .gq-note{display:none}
-.gq-app .gq-wrap{gap:8px}
-.gq-app .gq-prompt{font-size:18px;min-height:48px}
-.gq-app .gq-opts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.gq-app .gq-opt{font-size:15px;min-height:56px;padding:12px 8px}
-.gq-app .gq-feedback{font-size:13.5px}
-}
-</style>
-<div class="game-app gq-app game-fill" data-gq>
-  <div class="gq-hud">
-    <span class="gq-chip gq-status"><i class="game-status-dot"></i><span data-hud="status">Ready</span></span>
-    <span class="gq-chip">QUESTION <b data-hud="q">1</b>/${TOTAL}</span>
-    <span class="gq-chip">SCORE <b data-hud="score">0</b></span>
-    <span class="gq-chip">PASS <b data-hud="pass">${PASS}</b></span>
-    <span class="gq-chip">TIME <span class="gq-timebar"><i data-hud="time"></i></span><b data-hud="secs">${TIME_LIMIT}</b></span>
-    <span class="gq-spacer"></span>
-    <button class="gq-btn gq-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="gq-btn-label">Help</span></button>
-    <button class="gq-btn gq-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="gq-btn-label">Cheats</span></button>
-    <button class="gq-btn gq-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="gq-btn-label">Pause</span></button>
-    <button class="gq-btn gq-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="gq-btn-label">Restart</span></button>
-    <button class="gq-btn gq-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="gq-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel gq-board" data-board>
-    <div class="gq-wrap">
-      <div class="gq-prompt" data-el="prompt">Ready?</div>
-      <div class="gq-flag" data-el="flag" hidden></div>
-      <div class="gq-opts" data-el="opts"></div>
-      <div class="gq-feedback" data-el="fb"></div>
-    </div>
-    <div class="gq-ov" data-ov="ready">
-      <div class="gq-card">
-        <div class="gq-head"><h3>Geography Quiz</h3><span class="gq-note">${TOTAL} questions</span></div>
-        <div class="gq-body">
-          <p>Ten questions about world geography - capitals, continents and flags. You have ${TIME_LIMIT} seconds per question and no lives to lose, but you need ${PASS} correct answers to pass. Skipping counts as wrong!</p>
-          <div class="gq-scores">
-            <div class="gq-stat"><u>Questions</u><b>${TOTAL}</b></div>
-            <div class="gq-stat"><u>Pass mark</u><b>${PASS}</b></div>
-            <div class="gq-stat"><u>Per question</u><b>${TIME_LIMIT}s</b></div>
-          </div>
-        </div>
-        <div class="gq-foot"><span class="gq-note">Enter / Space to start</span><button class="gq-btn primary" type="button" data-launch>Start quiz</button></div>
-      </div>
-    </div>
-    <div class="gq-ov" data-ov="over" hidden>
-      <div class="gq-card">
-        <div class="gq-head"><h3 class="mgp-win" data-ov="title">Quiz over</h3></div>
-        <div class="gq-body">
-          <div class="gq-scores">
-            <div class="gq-stat"><u>Score</u><b data-ov="score">0</b></div>
-            <div class="gq-stat"><u>Pass mark</u><b>${PASS}</b></div>
-            <div class="gq-stat"><u>Questions</u><b>${TOTAL}</b></div>
-          </div>
-          <p data-ov="reason"></p>
-        </div>
-        <div class="gq-foot"><span class="gq-note">R to restart</span><button class="gq-btn primary" type="button" data-retry>Play again</button></div>
-      </div>
-    </div>
-    <div class="gq-ov" data-ov="pause" hidden>
-      <div class="gq-card">
-        <div class="gq-head"><h3>Paused</h3></div>
-        <div class="gq-body"><p>The question timer is frozen. It resumes exactly where it stopped.</p></div>
-        <div class="gq-foot"><span class="gq-note">P / Esc to resume</span><button class="gq-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="gq-ov" data-ov="cheats" hidden>
-      <div class="gq-card">
-        <div class="gq-head"><h3>Cheats</h3><button class="gq-btn" type="button" data-cheats-close aria-label="Close cheats">×</button></div>
-        <div class="gq-cheats">
-          <button class="gq-btn" type="button" data-cheat="reveal">Reveal answer</button>
-          <button class="gq-btn" type="button" data-cheat="time">Reset timer</button>
-          <button class="gq-btn" type="button" data-cheat="correct">+1 correct</button>
-          <button class="gq-btn" type="button" data-cheat="skip">Skip question</button>
-          <button class="gq-btn" type="button" data-cheat="pass">Instant pass</button>
-        </div>
-        <div class="gq-foot"><span class="gq-note">Press C to toggle this panel</span><button class="gq-btn" type="button" data-cheats-close>Done</button></div>
-      </div>
-    </div>
-    <div class="gq-ov" data-ov="help" hidden>
-      <div class="gq-card">
-        <div class="gq-head"><h3>How to play</h3><button class="gq-btn" type="button" data-help-close aria-label="Close help">×</button></div>
-        <div class="gq-body gq-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click an answer or press <span class="gq-kbd">1</span>–<span class="gq-kbd">4</span>.</li>
-              <li><span class="gq-kbd">Enter</span> / <span class="gq-kbd">Space</span> start or restart.</li>
-              <li><span class="gq-kbd">H</span> help · <span class="gq-kbd">C</span> cheats · <span class="gq-kbd">P</span>/<span class="gq-kbd">Esc</span> pause · <span class="gq-kbd">R</span> restart.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap an answer button; flags are simplified outlines.</li>
-              <li>Use the HUD icons for help, cheats, pause, restart and exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>${TOTAL} mixed questions: capitals, continents and flags.</li>
-              <li>${TIME_LIMIT} seconds per question; running out counts as wrong.</li>
-              <li>Score ${PASS} or more out of ${TOTAL} to pass the quiz.</li>
-              <li>The correct answer is shown after every response.</li>
-            </ul>
-            <div class="gq-foot"><span class="gq-note">Press H to reopen this guide</span><button class="gq-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "gq",
+      category: context.category || META.category,
+      hud: { keys: { round: "q" }, values: { q: 1, score: 0 }, hiddenChips: ["lives", "time"] },
+      info: [
+        { raw: '<span class="gui-chip gq-status"><i class="game-status-dot"></i><span data-hud="status">Ready</span></span>' },
+        { raw: '<span class="gui-chip">PASS <b data-hud="pass">' + PASS + '</b></span>' },
+        { raw: '<span class="gui-chip">TIME <span class="gq-timebar"><i data-hud="time"></i></span><b data-hud="secs">' + TIME_LIMIT + '</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "gq-wrap" }, board);
+          mk("div", { class: "gq-prompt", "data-el": "prompt", text: "Ready?" }, wrap);
+          mk("div", { class: "gq-flag", "data-el": "flag", hidden: "" }, wrap);
+          mk("div", { class: "gq-opts", "data-el": "opts" }, wrap);
+          mk("div", { class: "gq-feedback", "data-el": "fb" }, wrap);
+          return {};
+        },
+      },
+      overlays: {
+        ready: {
+          title: "Geography Quiz",
+          paragraphs: [
+            "Ten questions about world geography - capitals, continents and flags. You have " + TIME_LIMIT + " seconds per question and no lives to lose, but you need " + PASS + " correct answers to pass. Skipping counts as wrong!",
+          ],
+          stats: [
+            { label: "Questions", value: TOTAL },
+            { label: "Pass mark", value: PASS },
+            { label: "Per question", value: TIME_LIMIT + "s" },
+          ],
+          note: "Enter / Space to start",
+          primary: "Start quiz", primaryAction: "launch",
+        },
+        over: {
+          title: '<span data-el="ovTitle">Quiz over</span>',
+          body: '<div class="gui-stats"><div class="gui-stat-box"><u>Score</u><b data-out="score">0</b></div>' +
+            '<div class="gui-stat-box"><u>Pass mark</u><b>' + PASS + '</b></div>' +
+            '<div class="gui-stat-box"><u>Questions</u><b>' + TOTAL + '</b></div></div>' +
+            '<p data-el="ovReason"></p>',
+          note: "R to restart",
+          primary: "Play again", primaryAction: "retry",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          cardActions: [
+            { key: "cheat", value: "reveal", label: "Reveal answer" },
+            { key: "cheat", value: "time", label: "Reset timer" },
+            { key: "cheat", value: "correct", label: "+1 correct" },
+            { key: "cheat", value: "skip", label: "Skip question" },
+            { key: "cheat", value: "pass", label: "Instant pass" },
+          ],
+          note: "Press C to toggle this panel",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              'Click an answer or press <span class="gui-kbd">1</span>–<span class="gui-kbd">4</span>.',
+              '<span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> start or restart.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap an answer button; flags are simplified outlines.",
+              "Use the HUD icons for help, cheats, pause, restart and exit.",
+            ] },
+            { title: "Rules", items: [
+              TOTAL + " mixed questions: capitals, continents and flags.",
+              TIME_LIMIT + " seconds per question; running out counts as wrong.",
+              "Score " + PASS + " or more out of " + TOTAL + " to pass the quiz.",
+              "The correct answer is shown after every response.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
@@ -396,13 +290,12 @@ export function mount(root, context = {}) {
         help: $('[data-ov="help"]'),
     };
     const out = {
-        title: $('[data-ov="title"]'),
-        reason: $('[data-ov="reason"]'),
-        score: $('[data-ov="score"]'),
+        title: $('[data-el="ovTitle"]'),
+        reason: $('[data-el="ovReason"]'),
+        score: $('[data-out="score"]'),
     };
     const pauseBtn = $("[data-pause]");
-    const pauseIcon = $("[data-pause-icon]");
-    const pauseLabel = pauseBtn.querySelector(".gq-btn-label");
+    const pauseLabel = pauseBtn.querySelector(".gui-btn-label");
     const cheatsBtn = $("[data-cheats]");
 
     /* ---------------- state ---------------- */
@@ -497,9 +390,9 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
         const activeCheats = cheatsOpen ? 1 : 0;
         cheatsBtn.classList.toggle("on", activeCheats > 0);
-        pauseLabel.textContent = paused ? "Resume" : "Pause";
+        if (pauseLabel) pauseLabel.textContent = paused ? "Resume" : "Pause";
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        pauseIcon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
     }
 
     function tick() {
@@ -583,7 +476,7 @@ export function mount(root, context = {}) {
         out.score.textContent = String(correct);
         if (correct >= PASS) {
             out.title.textContent = "Geo master!";
-            out.title.className = "mgp-win";
+            out.title.className = "gq-win";
             out.reason.textContent =
                 "You scored " +
                 correct +
@@ -592,7 +485,7 @@ export function mount(root, context = {}) {
                 ". Your atlas is well worn - great job!";
         } else {
             out.title.textContent = "Not passed";
-            out.title.className = "mgp-lose";
+            out.title.className = "gq-lose";
             out.reason.textContent =
                 "You scored " +
                 correct +
@@ -760,6 +653,7 @@ export function mount(root, context = {}) {
         clearTimers();
         freezeAt = 0;
         document.removeEventListener("keydown", onKey);
+        root.replaceChildren();
     }
     return { destroy };
 }

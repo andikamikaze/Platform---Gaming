@@ -1,5 +1,5 @@
 /* ==== GAME: cave-explorer.js ==== */
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
 - Cave Explorer (template ES-module: export META + mount).
@@ -399,193 +399,96 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
 
     /* ---------- DOM & gaya (minimalis) ---------- */
-    root.innerHTML = `
-<style>
-.ce-app{--ce-line:#e2e8f0;--ce-ink:#0f172a;--ce-mut:#64748b;display:flex;flex-direction:column;gap:10px;width:100%;min-height:0;color:#e2e8f0}
-.ce-app *{box-sizing:border-box}
-.ce-app [hidden]{display:none!important}
-.ce-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cbd5e1}
-.ce-pill{display:inline-flex;align-items:center;gap:5px;max-width:100%;background:rgba(13,18,38,.72);border:1px solid rgba(148,163,184,.22);border-radius:999px;padding:5px 10px;white-space:nowrap}
-.ce-pill b{font-weight:700;color:#f1f5f9;font-variant-numeric:tabular-nums}
-.ce-track{position:relative;width:130px;height:8px;flex:none;border-radius:999px;background:rgba(148,163,184,.16)}
-.ce-track i{position:absolute;top:-2.5px;width:8px;height:8px;border-radius:50%;transform:translateX(-50%);transition:left .12s linear}
-.ce-track b{position:absolute;right:4px;top:-2px;width:3px;height:7px;border-radius:2px;background:#34d399}
-.ce-spacer{flex:1 1 8px}
-.ce-app .ce-panel[data-board]{position:relative;width:100%;padding:0;border:1px solid var(--ce-line);border-radius:12px;overflow:hidden;background:#0e1322;touch-action:none;user-select:none;-webkit-user-select:none;aspect-ratio:16/9;flex:0 0 auto}
-.ce-board{display:block;width:100%;height:100%;touch-action:none}
-.ce-btn{appearance:none;min-height:32px;border:1px solid var(--ce-line);background:#fff;color:var(--ce-ink);border-radius:8px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:0 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
-.ce-btn:hover{background:#f8fafc}
-.ce-btn:disabled{opacity:.45;cursor:default}
-.ce-icon-btn svg{flex:none;display:block}
-.ce-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto;background:rgba(8,12,24,.55);z-index:5}
-.ce-ov[hidden]{display:none!important}
-.ce-card{display:flex;flex-direction:column;width:min(430px,100%);max-height:100%;overflow:hidden;background:#fff;color:var(--ce-ink);border-radius:12px;padding:18px 20px;text-align:center}
-.ce-card h3{margin:0 0 12px;font-size:18px;font-weight:800}
-.ce-card p{margin:0 0 12px;font-size:13px;line-height:1.5;color:var(--ce-mut)}
-.ce-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-bottom:10px;text-align:left}
-.ce-head h3{margin:0}
-.ce-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px;text-align:left}
-.ce-primary{appearance:none;min-height:44px;border:0;border-radius:9px;background:#0f172a;color:#fff;font-weight:700;font-size:14px;padding:8px 22px;cursor:pointer;transition:background .15s}
-.ce-primary:hover{background:#1e293b}
-.ce-primary:disabled,.ce-mini:disabled{opacity:.45;cursor:default}
-.ce-wait{font-size:13px;color:var(--ce-mut)}
-.ce-cheats,.ce-help{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.ce-cheats{padding-right:4px}
-.ce-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-.ce-help b{display:block;margin:10px 0 4px;color:var(--ce-mut);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
-.ce-help ul{margin:0;padding-left:16px;font-size:12px;line-height:1.6;color:var(--ce-ink)}
-.ce-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--ce-line);border-radius:5px;background:#f8fafc;font:inherit}
-.ce-x{min-width:44px;min-height:44px;border:0;background:none;font-size:18px;cursor:pointer;color:var(--ce-mut);line-height:1}
-.ce-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:13px;cursor:pointer}
-.ce-sw{position:relative;width:40px;height:24px;flex:none}
-.ce-sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
-.ce-sw span{position:absolute;inset:0;border-radius:999px;background:#e2e8f0;transition:background .15s;pointer-events:none}
-.ce-sw span::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
-.ce-sw input:checked+span{background:#0ea5e9}
-.ce-sw input:checked+span::after{left:18px}
-.ce-cheatacts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-.ce-mini{min-height:44px;border:1px solid var(--ce-line);background:#fff;border-radius:8px;font-size:12px;font-weight:600;padding:8px 12px;cursor:pointer;color:var(--ce-ink)}
-.ce-mini:hover{background:#f8fafc;border-color:var(--ce-mut)}
-.ce-note{margin:0;font-size:11px;line-height:1.5;color:var(--ce-mut)}
-.ce-app :is(button,input):focus-visible{outline:2px solid #0ea5e9;outline-offset:2px}
-.ce-ripple{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid rgba(255,255,255,.55);border-radius:50%;pointer-events:none;z-index:4;animation:ce-ping .45s ease-out forwards}
-@keyframes ce-ping{to{transform:scale(3.2);opacity:0}}
-.ce-flame{transform-box:fill-box;transform-origin:center bottom;animation:ce-flick .5s ease-in-out infinite alternate}
-@keyframes ce-flick{from{transform:scale(1)}to{transform:scale(1.2,.85)}}
-.ce-legA,.ce-legB{transform-box:fill-box;transform-origin:center top}
-.ce-run .ce-legA{animation:ce-stepA .26s linear infinite alternate}
-.ce-run .ce-legB{animation:ce-stepB .26s linear infinite alternate}
-@keyframes ce-stepA{from{transform:rotate(-24deg)}to{transform:rotate(24deg)}}
-@keyframes ce-stepB{from{transform:rotate(24deg)}to{transform:rotate(-24deg)}}
-.ce-wingL,.ce-wingR{transform-box:fill-box}
-.ce-wingL{transform-origin:right center;animation:ce-flapL .22s ease-in-out infinite alternate}
-.ce-wingR{transform-origin:left center;animation:ce-flapR .22s ease-in-out infinite alternate}
-@keyframes ce-flapL{from{transform:rotate(16deg)}to{transform:rotate(-26deg)}}
-@keyframes ce-flapR{from{transform:rotate(-16deg)}to{transform:rotate(26deg)}}
-.ce-warn path{stroke:#f59e0b}
-.ce-fx{font-weight:800;font-family:inherit;text-anchor:middle}
-@media (prefers-reduced-motion:reduce){.ce-app *,.ce-app *::before,.ce-app *::after{animation:none!important;transition:none!important}}
-/* --- layout redesign overrides (keep last) --- */
-.ce-app.game-fill > .ce-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.ce-app.game-fill > .ce-panel[data-board]:not(:has(.ce-ov:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
-.ce-app.game-fill > .ce-panel[data-board]:has(.ce-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.ce-app{gap:8px}
-.ce-app .ce-hud{gap:5px;margin-bottom:0}
-.ce-app .ce-hud .ce-pill{padding:4px 6px;font-size:9px}
-.ce-app .ce-hud .ce-track{width:72px}
-.ce-app .ce-hud .ce-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.ce-app .ce-hud .ce-btn-label,.ce-app .ce-hud .ce-spacer{display:none}
-.ce-ov{padding:8px}
-.ce-app .ce-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.ce-cheats,.ce-help{scrollbar-width:none}
-.ce-cheats::-webkit-scrollbar,.ce-help::-webkit-scrollbar{display:none}
-.ce-app .ce-note{display:none}
-.ce-row{font-size:12px}
-}
-</style>
-<div class="game-app ce-app game-fill" data-ce>
-  <div class="ce-hud">
-    <span class="ce-pill"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <span class="ce-pill" data-hearts></span>
-    <span class="ce-pill">&#9670; <b data-gems>0</b>/<span data-gemtotal>0</span></span>
-    <span class="ce-pill"><b data-time>0</b>s</span>
-    <span class="ce-pill" data-bestwrap hidden>best <b data-best>&ndash;</b>s</span>
-    <span class="ce-pill" data-rival></span>
-    <span class="ce-track" role="img" aria-label="Race progress"><i data-dot0></i><i data-dot1></i><b></b></span>
-    <span class="ce-spacer"></span>
-    <button class="ce-btn ce-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ce-btn-label">Help</span></button>
-    <button class="ce-btn ce-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ce-btn-label">Cheats</span></button>
-    <button class="ce-btn ce-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="ce-btn-label">Pause</span></button>
-    <button class="ce-btn ce-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ce-btn-label">Restart</span></button>
-    <button class="ce-btn ce-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ce-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel ce-panel" data-board>
-    <svg class="ce-board" viewBox="0 0 ${VIEW_W} ${VIEW_H}" preserveAspectRatio="xMidYMid meet" aria-label="Cave Explorer" data-svg>
-      <g data-world></g>
-      <g data-fx></g>
-    </svg>
-    <div class="ce-ov" data-ov="start">
-      <div class="ce-card">
-        <h3>Cave Explorer</h3>
-        <button class="ce-primary" type="button" data-act="start">Start</button>
-        <div class="ce-wait" data-wait hidden>Waiting for host&hellip;</div>
-      </div>
-    </div>
-    <div class="ce-ov" data-ov="over" hidden>
-      <div class="ce-card">
-        <h3 data-overtitle>Result</h3>
-        <p data-oversub></p>
-        <button class="ce-primary" type="button" data-act="start" data-again>Play again</button>
-        <div class="ce-wait" data-wait2 hidden>Waiting for host&hellip;</div>
-      </div>
-    </div>
-    <div class="ce-ov" data-ov="pause" hidden>
-      <div class="ce-card">
-        <div class="ce-head"><h3>Paused</h3></div>
-        <p>The race, bot and timers are frozen.</p>
-        <div class="ce-foot"><span class="ce-note">Press P or Esc to resume</span><button class="ce-btn" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="ce-ov" data-ov="cheat" hidden>
-      <div class="ce-card">
-        <div class="ce-head"><h3>Cheats</h3><button class="ce-x" type="button" data-cheat-close aria-label="Close">&#10005;</button></div>
-        <div class="ce-cheats">
-          <label class="ce-row">God mode <span class="ce-sw"><input type="checkbox" data-cheat="god"><span></span></span></label>
-          <label class="ce-row">Air jump <span class="ce-sw"><input type="checkbox" data-cheat="air"><span></span></span></label>
-          <label class="ce-row">Low gravity <span class="ce-sw"><input type="checkbox" data-cheat="moon"><span></span></span></label>
-          <label class="ce-row">Speed boost <span class="ce-sw"><input type="checkbox" data-cheat="speed"><span></span></span></label>
-          <label class="ce-row">Gem magnet <span class="ce-sw"><input type="checkbox" data-cheat="magnet"><span></span></span></label>
-          <label class="ce-row">Slow motion <span class="ce-sw"><input type="checkbox" data-cheat="slow"><span></span></span></label>
-          <div class="ce-cheatacts">
-            <button class="ce-mini" type="button" data-cheat-act="heal">Heal</button>
-            <button class="ce-mini" type="button" data-cheat-act="skip">Skip to exit</button>
-            <button class="ce-mini" type="button" data-cheat-act="newlvl">New level</button>
-          </div>
-        </div>
-        <div class="ce-foot"><span class="ce-note">Cheats disable best time.</span><button class="ce-btn" type="button" data-cheat-close>Close</button></div>
-      </div>
-    </div>
-    <div class="ce-ov" data-ov="help" hidden>
-      <div class="ce-card">
-        <div class="ce-head"><h3>How to play</h3><button class="ce-x" type="button" data-help-close aria-label="Close">&#10005;</button></div>
-        <div class="ce-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="ce-kbd">&larr;</span> <span class="ce-kbd">&rarr;</span> or <span class="ce-kbd">A</span> <span class="ce-kbd">D</span> run; <span class="ce-kbd">&uarr;</span> / <span class="ce-kbd">W</span> / <span class="ce-kbd">Space</span> or left-click jumps.</li>
-              <li>Time your jumps over gaps, spikes, saws, bats and falling stalactites; checkpoints save your spot.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Touch the left third to run left, the middle to run right and the right third to jump.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>A level is generated from a seed and verified reachable before you play.</li>
-              <li>Collect gems for points and reach the exit before your rival. You have three hearts.</li>
-              <li>You start head-to-head with a bot in AI mode, or a second player in room mode.</li>
-              <li><span class="ce-kbd">H</span> help &middot; <span class="ce-kbd">C</span> cheats &middot; <span class="ce-kbd">P</span> pause &middot; <span class="ce-kbd">R</span> restart.</li>
-            </ul>
-            <div class="ce-foot"><span class="ce-note">Press H to reopen this guide</span><button class="ce-btn" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    const ui = createGameShell(root, {
+      prefix: "ce",
+      boardClass: "ce-panel",
+      category: context.category || META.category,
+      hud: {
+        keys: { items: "gems", time: "time" },
+        hiddenChips: ["level", "score", "hp"],
+      },
+      info: [
+        { raw: '<span class="gui-chip"><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip" data-el="hearts"></span>' },
+        { raw: '<span class="gui-chip"><span data-gemtotal>0</span> gems total</span>' },
+        { raw: '<span class="gui-chip" data-bestwrap hidden>best <b data-best>&ndash;</b>s</span>' },
+        { raw: '<span class="gui-chip" data-rival></span>' },
+        { raw: '<span class="gui-chip ce-track" role="img" aria-label="Race progress"><i data-dot0></i><i data-dot1></i><b></b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "ce-board",
+            viewBox: `0 0 ${VIEW_W} ${VIEW_H}`,
+            preserveAspectRatio: "xMidYMid meet",
+            "aria-label": "Cave Explorer",
+            "data-svg": "",
+          }, board);
+          mk("g", { "data-world": "" }, svg);
+          mk("g", { "data-fx": "" }, svg);
+          return { svg };
+        },
+      },
+      overlays: {
+        start: {
+          title: "Cave Explorer",
+          noteAttrs: ' data-wait hidden',
+          primary: "Start", primaryAction: "start",
+          primaryAttrs: ' data-act="start"',
+        },
+        over: {
+          title: '<span data-overtitle>Result</span>',
+          body: '<p data-oversub></p>',
+          noteAttrs: ' data-wait2 hidden',
+          primary: "Play again", primaryAction: "start",
+          primaryAttrs: ' data-act="start" data-again',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            ["god", "God mode"], ["air", "Air jump"], ["moon", "Low gravity"],
+            ["speed", "Speed boost"], ["magnet", "Gem magnet"], ["slow", "Slow motion"],
+          ].map(([value, label]) => ({ key: "cheat", value, label })),
+          cardActions: [
+            ["heal", "Heal"], ["skip", "Skip to exit"], ["newlvl", "New level"],
+          ].map(([value, label]) => ({ key: "cheat-act", value, label })),
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">&larr;</span> <span class="gui-kbd">&rarr;</span> or <span class="gui-kbd">A</span> <span class="gui-kbd">D</span> run; <span class="gui-kbd">&uarr;</span> / <span class="gui-kbd">W</span> / <span class="gui-kbd">Space</span> or left-click jumps.',
+              "Time your jumps over gaps, spikes, saws, bats and falling stalactites; checkpoints save your spot.",
+            ] },
+            { title: "Mobile", items: [
+              "Touch the left third to run left, the middle to run right and the right third to jump.",
+            ] },
+            { title: "Rules", items: [
+              "A level is generated from a seed and verified reachable before you play.",
+              "Collect gems for points and reach the exit before your rival. You have three hearts.",
+              "You start head-to-head with a bot in AI mode, or a second player in room mode.",
+              '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span> pause &middot; <span class="gui-kbd">R</span> restart.',
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
     const board = $("[data-board]");
     const svg = $("[data-svg]");
     const worldG = $("[data-world]");
     const fxG = $("[data-fx]");
-    const heartsEl = $("[data-hearts]");
-    const gemsEl = $("[data-gems]");
+    const heartsEl = $("[data-el=\"hearts\"]");
+    const gemsEl = $("[data-hud=\"gems\"]");
     const gemTotalEl = $("[data-gemtotal]");
-    const timeEl = $("[data-time]");
+    const timeEl = $("[data-hud=\"time\"]");
     const bestWrap = $("[data-bestwrap]");
     const bestEl = $("[data-best]");
     const rivalEl = $("[data-rival]");
@@ -935,7 +838,7 @@ export function mount(root, context = {}) {
         ovCheat.hidden = online || !cheatOpen || helpOpen || paused;
         ovHelp.hidden = !helpOpen;
         cheatsBtn.hidden = online;
-        const label = pauseBtn.querySelector(".ce-btn-label");
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         if (helpOpen) setStatus("How to play");
@@ -1011,7 +914,7 @@ export function mount(root, context = {}) {
         overHandled = true;
         const win = S.winner === mySlot;
         const g = S.racers[mySlot].gct, n = lvl.gems.length, tm = Math.floor(S.t);
-        let sub = "◆ " + g + "/" + n + " · " + tm + "s · " + g * GEM_SCORE + " pts";
+        let sub = "Gems " + g + "/" + n + " · " + tm + "s · " + g * GEM_SCORE + " pts";
         let title;
         if (S.winner === -1) title = "Draw";
         else if (win) {
@@ -1134,6 +1037,16 @@ export function mount(root, context = {}) {
         if (t.closest('[data-act="start"]')) { startGame(); return; }
         if (t.closest("[data-cheats]")) { toggleCheat(); return; }
         if (t.closest("[data-cheat-close]")) { toggleCheat(false); return; }
+        const ch = t.closest("[data-cheat]");
+        if (ch) {
+            const k = ch.dataset.cheat;
+            cheats[k] = !cheats[k];
+            if (cheats[k]) cheatUsed = true;
+            ch.classList.toggle("on", cheats[k]);
+            const em = ch.querySelector("em");
+            if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+            return;
+        }
         const ca = t.closest("[data-cheat-act]");
         if (ca) { applyCheatAct(ca.dataset.cheatAct); return; }
     }
@@ -1261,7 +1174,7 @@ export function mount(root, context = {}) {
             window.removeEventListener("blur", onBlur);
             offs.forEach((fn) => { if (typeof fn === "function") fn(); });
             offs.length = 0;
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

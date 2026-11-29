@@ -6,6 +6,7 @@
  * ============================================================ */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "drag-strip",
@@ -199,206 +200,95 @@ export function mount(root, context = {}) {
         ["wideBand", "Wide Band", "Zona perfect diperlebar"],
         ["nitro", "Nitro", "Potong ET 0.35s"],
     ];
-    const cheatRows = CHEATS.map(([k, name, d]) =>
-        `<label class="ds-cheat-row"><span><b>${name}</b><i>${d}</i></span><input type="checkbox" data-cheat="${k}"></label>`).join("");
 
-    /* ---------- kerangka UI minimalis ---------- */
-    root.innerHTML = `
-<style>
-.ds-app{color:#111827;-webkit-user-select:none;user-select:none;line-height:1.5}
-.ds-app [hidden]{display:none!important}
-.ds-app .ds-panel{padding:0;overflow:hidden;border-radius:12px}
-.ds-app .ds-board{position:relative;width:100%;display:flex;flex-direction:column;background:#fafbfc}
-.ds-app.game-fill > .ds-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.ds-app .ds-track{position:relative;width:100%;aspect-ratio:1280/430;flex:1 1 auto;min-height:0;overflow:hidden;touch-action:manipulation;cursor:pointer;background:#fafbfc}
-.ds-app.game-fill > .ds-board .ds-track{aspect-ratio:auto}
-.ds-app .ds-track svg{display:block;width:100%;height:100%}
-.ds-app .ds-hud{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:10px;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ds-app .ds-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid #e5e7eb;border-radius:999px;background:#fff;color:#6b7280;white-space:nowrap}
-.ds-app .ds-chip b{color:#111827;font-weight:700;font-variant-numeric:tabular-nums}
-.ds-app .ds-chip.ds-status i{width:7px;height:7px;border-radius:50%;background:#10b981;flex:none}
-.ds-app .ds-chip.ds-cheat-flag{border-color:#f59e0b;color:#b45309}
-.ds-app .ds-rpm{flex:0 1 116px;min-width:110px;max-width:116px;display:flex;align-items:center;gap:6px}
-.ds-app .ds-rpm-track{position:relative;flex:1;height:8px;border-radius:4px;background:#eef1f4;overflow:hidden}
-.ds-app .ds-zone{position:absolute;top:0;height:100%}
-.ds-app .ds-needle{position:absolute;top:-1px;width:2.5px;height:10px;background:#111827;border-radius:1px}
-.ds-app .ds-rpm b{font-size:11px;font-variant-numeric:tabular-nums;color:#6b7280;min-width:36px;text-align:right}
-.ds-app .ds-opp b{font-size:11px;color:#6b7280;font-weight:700}
-.ds-app .ds-spacer{flex:0 1 4px}
-.ds-app .ds-btn{border:1px solid #e5e7eb;background:#fff;color:#111827;font-size:11px;font-weight:700;min-height:38px;padding:6px 8px;border-radius:9px;cursor:pointer}
-.ds-app .ds-hud .ds-btn{padding:6px 8px}
-.ds-app .ds-btn:hover{border-color:#111827}
-.ds-app .ds-btn.primary{background:#111827;border-color:#111827;color:#fff}
-.ds-app .ds-btn.on{border-color:#f59e0b;color:#b45309;background:#fffbeb}
-.ds-app .ds-btn:disabled{opacity:.45;cursor:not-allowed}
-.ds-app .ds-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.ds-app .ds-icon-btn svg{flex:none;display:block}
-.ds-app .ds-banner{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;background:rgba(250,251,252,.85);padding:12px 20px;border-radius:10px}
-.ds-app .ds-banner b{display:block;font-size:24px;font-weight:800;letter-spacing:.5px}
-.ds-app .ds-banner span{font-size:12px;color:#6b7280}
-.ds-app .ds-prog{position:relative;height:6px;margin:8px 16px 10px;border-radius:3px;background:#eef1f4;flex:none}
-.ds-app .ds-prog i{position:absolute;top:-2px;width:10px;height:10px;border-radius:50%;border:2px solid #fff;transform:translateX(-50%);box-shadow:0 0 0 1px #e5e7eb}
-.ds-app .ds-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(250,251,252,.95);overflow:auto;padding:14px}
-.ds-app .ds-modal{width:100%;max-width:760px;margin:auto;padding:16px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.08);display:flex;flex-direction:column;overflow:hidden;max-height:100%}
-.ds-app .ds-modal-sm{max-width:420px}
-.ds-app .ds-modal.ds-center{align-items:center;justify-content:center;overflow:auto;text-align:center}
-.ds-app .ds-modal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;flex:none}
-.ds-app .ds-modal-head b{font-size:16px;font-weight:800;letter-spacing:.3px}
-.ds-app .ds-modal-head span{font-size:11px;color:#6b7280}
-.ds-app .ds-veh-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;flex:1 1 auto;min-height:0;overflow:auto}
-.ds-app .ds-veh{text-align:left;border:1px solid #e5e7eb;background:#fff;border-radius:10px;padding:12px;min-height:120px;cursor:pointer;font:inherit;color:inherit}
-.ds-app .ds-veh:hover{border-color:#111827}
-.ds-app .ds-veh.sel{border-color:#111827;box-shadow:inset 0 0 0 1px #111827}
-.ds-app .ds-veh:disabled{opacity:.55;cursor:default}
-.ds-app .ds-veh svg{width:100%;height:48px;display:block}
-.ds-app .ds-veh b{font-size:12.5px}
-.ds-app .ds-veh-tag{display:block;font-size:10px;color:#6b7280;margin:1px 0 6px}
-.ds-app .ds-veh em{display:block;font-style:normal;font-size:9.5px;color:#9aa1ab;margin-top:6px;font-variant-numeric:tabular-nums}
-.ds-app .ds-stat{display:flex;align-items:center;gap:6px;margin-top:3px}
-.ds-app .ds-stat i{font-style:normal;font-size:8px;font-weight:700;letter-spacing:.5px;color:#9aa1ab;width:46px}
-.ds-app .ds-stat-track{flex:1;height:4px;border-radius:2px;background:#eef1f4;overflow:hidden}
-.ds-app .ds-stat-track span{display:block;height:100%;background:#111827;border-radius:2px}
-.ds-app .ds-cheat-body{flex:1 1 auto;min-height:0;overflow:auto}
-.ds-app .ds-cheat-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 2px;min-height:44px;border-bottom:1px solid #f1f2f4;cursor:pointer}
-.ds-app .ds-cheat-row b{display:block;font-size:13px}
-.ds-app .ds-cheat-row i{font-style:normal;font-size:11px;color:#6b7280}
-.ds-app .ds-cheat-row input{width:16px;height:16px;accent-color:#111827}
-.ds-app .ds-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;flex:1 1 auto;min-height:0;overflow:auto}
-.ds-app .ds-help b{display:block;margin-bottom:4px;font-size:10px;font-weight:700;letter-spacing:.08em;color:#6b7280;text-transform:uppercase}
-.ds-app .ds-help ul{margin:0 0 12px;padding-left:16px;font-size:11px;color:#6b7280;line-height:1.7}
-.ds-app .ds-kbd{display:inline-block;padding:1px 5px;border:1px solid #e5e7eb;border-bottom-width:2px;border-radius:5px;background:#f8fafc;color:#111827;font:inherit}
-.ds-app .ds-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex:none}
-.ds-app .ds-note{font-size:11px;color:#9aa1ab;margin:0}
-.ds-app .ds-center .ds-note{margin:8px 0 0}
-.ds-app .ds-over-title{display:block;font-size:24px;font-weight:800;letter-spacing:.5px}
-.ds-app .ds-over-score{display:block;font-size:13px;color:#6b7280;margin:8px 0 12px;font-variant-numeric:tabular-nums}
-.ds-app .ds-log{list-style:none;margin:0 0 8px;padding:0;font-size:12px;color:#6b7280;font-variant-numeric:tabular-nums;line-height:1.8}
-.ds-app .ds-log .w{color:#059669}.ds-app .ds-log .l{color:#dc2626}
-.ds-app .ds-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:16px}
-@media (prefers-reduced-motion:reduce){.ds-app .ds-btn,.ds-app .ds-veh{transition:none}}
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "ds",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["lap", "time", "pos", "pen"] },
+      info: [
+        { key: "round", label: "R", value: "1/3", el: "roundTag" },
+        { key: "wins", label: "W", value: "0–0", el: "winTag" },
+        { key: "best", label: "BEST", value: "–", el: "bestTag" },
+        { raw: '<span class="gui-chip ds-status"><i></i><span data-status>Siap</span></span>' },
+        { raw: '<span class="gui-chip ds-cheat-flag" data-el="cheatTag" hidden>CHEAT</span>' },
+        { raw: '<span class="gui-chip ds-rpm"><span>RPM</span><span class="ds-rpm-track"><i class="ds-zone" data-el="zGood" style="background:#d1fae5"></i><i class="ds-zone" data-el="zPerf" style="background:#34d399"></i><i class="ds-zone" data-el="zRed" style="background:#fecaca"></i><i class="ds-needle" data-el="needle"></i></span><b data-el="rpmVal">0</b></span>' },
+        { key: "gear", label: "GEAR", value: "–", el: "gearVal" },
+        { key: "rt", label: "RT", value: "–", el: "rtVal" },
+        { key: "mph", label: "MPH", value: "0", el: "mphVal" },
+        { key: "et", label: "ET", value: "0.00", el: "etVal" },
+        { raw: '<span class="gui-chip ds-opp"><span data-el="oppLab">LAWAN</span> <b data-el="oppVal">–</b></span>' },
+      ],
+      controls: [
+        { label: "GO", icon: "play", attrs: ' data-act aria-label="Action" title="Action (Space)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const track = mk("div", { class: "ds-track", "data-track": "", "data-el": "track" }, board);
+          mk("svg", { viewBox: `0 0 ${VB_W} ${VB_H}`, preserveAspectRatio: "xMinYMid slice", "data-el": "svg", "aria-hidden": "true" }, track);
+          const banner = mk("div", { class: "ds-banner", "data-el": "banner", hidden: "" }, track);
+          mk("b", { "data-el": "bTitle" }, banner);
+          mk("span", { "data-el": "bSub" }, banner);
+          const prog = mk("div", { class: "ds-prog" }, board);
+          mk("i", { "data-el": "dotMe" }, prog);
+          mk("i", { "data-el": "dotOpp" }, prog);
+          return { track };
+        },
+      },
+      overlays: {
+        pick: {
+          title: "Pilih Kendaraan",
+          headExtra: '<span class="gui-tag" data-el="pickWait"></span>',
+          body: `<div class="gui-grid ds-veh-grid">${vehCards}</div>`,
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "close-cheats",
+          toggles: CHEATS.map(([k, name, d]) => ({ key: "cheat", value: k, label: name + " — " + d })),
+          note: "Hanya berlaku saat bermain melawan bot.",
+        },
+        over: {
+          title: '<span class="ds-over-title" data-el="overTitle"></span>',
+          body: '<span class="ds-over-score" data-el="overScore"></span>' +
+                '<ul class="ds-log" data-el="overLog"></ul>' +
+                '<span class="ds-note" data-el="overBest"></span>',
+          actions: [
+            { label: "Balapan lagi", variant: "gui-primary", attrs: ' data-rematch' },
+            { label: "Ganti kendaraan", attrs: ' data-repick' },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">Space</span> / klik lintasan: stage → launch → shift → lanjut ronde',
+              '<span class="gui-kbd">H</span> panduan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> jeda · <span class="gui-kbd">R</span> ulang',
+            ] },
+            { title: "Mobile", items: [
+              "Tap lintasan atau tombol ACTION di HUD untuk aksi yang sama.",
+            ] },
+            { title: "Aturan", items: [
+              "Pilih kendaraan, lalu stage. Tunggu tiga lampu kuning menyala.",
+              "Tekan tepat setelah lampu hijau untuk RT terbaik; terlalu awal = false start.",
+              "Shift ketika jarum RPM berada di zona hijau/tengah (perfect) agar ET lebih cepat.",
+              "Best of 3 ronde; lawan dikalahkan bila ET-mu lebih kecil.",
+              "Cheat hanya berlaku saat melawan bot.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan ini lagi",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+    const actLabel = root.querySelector('[data-gui-controls] [data-act] .gui-btn-label');
+    if (actLabel) actLabel.dataset.el = "actLabel";
 
-/* --- fill height + mobile refinements (LAST: beat pointer:coarse 44px) --- */
-@media (pointer:coarse){.ds-app button:not(:disabled){min-height:44px}}
-@media (max-width:640px){
-.ds-app.game-fill > .ds-board:not(:has(.ds-ov:not([hidden]))){aspect-ratio:1280/430;flex:0 0 auto}
-.ds-app.game-fill > .ds-board:has(.ds-ov:not([hidden])){aspect-ratio:auto;min-height:min(70dvh,620px);flex:0 0 auto}
-.ds-app .ds-hud{gap:5px;margin-bottom:8px}
-.ds-app .ds-hud .ds-chip{padding:4px 6px;font-size:9px}
-.ds-app .ds-hud .ds-chip.ds-cheat-flag{display:none}
-.ds-app .ds-hud .ds-rpm{flex:1 1 120px;min-width:100px;max-width:none}
-.ds-app .ds-hud .ds-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.ds-app .ds-hud .ds-btn-label,.ds-app .ds-hud .ds-spacer{display:none}
-.ds-app .ds-ov{padding:8px}
-.ds-app .ds-modal{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.ds-app .ds-veh-grid,.ds-app .ds-cheat-body,.ds-app .ds-help,.ds-app .ds-modal.ds-center{scrollbar-width:none}
-.ds-app .ds-veh-grid::-webkit-scrollbar,.ds-app .ds-cheat-body::-webkit-scrollbar,.ds-app .ds-help::-webkit-scrollbar,.ds-app .ds-modal.ds-center::-webkit-scrollbar{display:none}
-.ds-app .ds-veh-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.ds-app .ds-veh{padding:8px;min-height:0}
-.ds-app .ds-help{grid-template-columns:1fr;gap:8px}
-.ds-app .ds-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid #e5e7eb}
-.ds-app .ds-note{display:none}
-.ds-app .ds-banner{padding:8px 12px}
-.ds-app .ds-banner b{font-size:20px}
-.ds-app .ds-prog{margin:6px 10px 8px}
-}
-@media (pointer:coarse) and (max-width:640px){.ds-app .ds-hud .ds-btn{min-height:32px}}
-</style>
-<div class="game-app ds-app game-fill" data-ds>
-  <div class="ds-hud">
-    <span class="ds-chip">R <b data-el="roundTag">1/3</b></span>
-    <span class="ds-chip">W <b data-el="winTag">0–0</b></span>
-    <span class="ds-chip">BEST <b data-el="bestTag">–</b></span>
-    <span class="ds-chip ds-status"><i></i><span data-status>Siap</span></span>
-    <span class="ds-chip ds-cheat-flag" data-el="cheatTag" hidden>CHEAT</span>
-    <div class="ds-rpm"><span>RPM</span>
-      <div class="ds-rpm-track">
-        <i class="ds-zone" data-el="zGood" style="background:#d1fae5"></i>
-        <i class="ds-zone" data-el="zPerf" style="background:#34d399"></i>
-        <i class="ds-zone" data-el="zRed" style="background:#fecaca"></i>
-        <i class="ds-needle" data-el="needle"></i>
-      </div><b data-el="rpmVal">0</b>
-    </div>
-    <span class="ds-chip">GEAR <b data-el="gearVal">&ndash;</b></span>
-    <span class="ds-chip">RT <b data-el="rtVal">&ndash;</b></span>
-    <span class="ds-chip">MPH <b data-el="mphVal">0</b></span>
-    <span class="ds-chip">ET <b data-el="etVal">0.00</b></span>
-    <span class="ds-chip ds-opp"><span data-el="oppLab">LAWAN</span> <b data-el="oppVal">&ndash;</b></span>
-    <span class="ds-spacer"></span>
-    <button class="ds-btn ds-icon-btn" type="button" data-act aria-label="Action" title="Action (Space)">${iconSVG("play", { size: 14 })}<span class="ds-btn-label" data-el="actLabel">GO</span></button>
-    <button class="ds-btn ds-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ds-btn-label">Help</span></button>
-    ${online ? "" : `<button class="ds-btn ds-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ds-btn-label">Cheats</span></button>`}
-    <button class="ds-btn ds-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-icon-pause>${iconSVG("pause", { size: 14 })}</span><span data-icon-play hidden>${iconSVG("play", { size: 14 })}</span><span class="ds-btn-label" data-el="pauseLabel">Pause</span></button>
-    <button class="ds-btn ds-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ds-btn-label">Restart</span></button>
-    <button class="ds-btn ds-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ds-btn-label">Exit</span></button>
-  </div>
-  <section class="game-panel ds-panel ds-board" data-board>
-    <div class="ds-track" data-track>
-      <svg viewBox="0 0 ${VB_W} ${VB_H}" preserveAspectRatio="xMinYMid slice" data-el="svg" aria-hidden="true"></svg>
-      <div class="ds-banner" data-el="banner" hidden><b data-el="bTitle"></b><span data-el="bSub"></span></div>
-      <div class="ds-ov" data-ov="pick" hidden>
-        <div class="ds-modal">
-          <div class="ds-modal-head"><b>Pilih Kendaraan</b><span data-el="pickWait"></span></div>
-          <div class="ds-veh-grid">${vehCards}</div>
-        </div>
-      </div>
-      ${online ? "" : `<div class="ds-ov" data-ov="cheat" hidden>
-        <div class="ds-modal ds-modal-sm">
-          <div class="ds-modal-head"><b>Cheat</b><button class="ds-btn" type="button" data-close-cheats aria-label="Close cheats" title="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-          <div class="ds-cheat-body">${cheatRows}
-            <p class="ds-note">Hanya berlaku saat bermain melawan bot.</p>
-          </div>
-        </div>
-      </div>`}
-      <div class="ds-ov" data-ov="over" hidden>
-        <div class="ds-modal ds-modal-sm ds-center">
-          <b class="ds-over-title" data-el="overTitle"></b>
-          <span class="ds-over-score" data-el="overScore"></span>
-          <ul class="ds-log" data-el="overLog"></ul>
-          <span class="ds-note" data-el="overBest"></span>
-          <div class="ds-row">
-            <button class="ds-btn primary" type="button" data-rematch>Balapan lagi</button>
-            <button class="ds-btn" type="button" data-repick>Ganti kendaraan</button>
-          </div>
-        </div>
-      </div>
-      <div class="ds-ov" data-ov="pause" hidden>
-        <div class="ds-modal ds-modal-sm ds-center">
-          <b class="ds-over-title">DJEDA</b>
-          <span class="ds-over-score">Balapan sedang ditahan.</span>
-          <div class="ds-row"><button class="ds-btn primary" type="button" data-resume>Resume</button></div>
-        </div>
-      </div>
-      <div class="ds-ov" data-ov="help" hidden>
-        <div class="ds-modal">
-          <div class="ds-modal-head"><b>How to play</b><button class="ds-btn" type="button" data-help-close aria-label="Close help" title="Close help">${iconSVG("x", { size: 14 })}</button></div>
-          <div class="ds-help">
-            <div>
-              <b>Desktop</b>
-              <ul>
-                <li><span class="ds-kbd">Space</span> / klik lintasan: stage → launch → shift → lanjut ronde</li>
-                <li><span class="ds-kbd">H</span> panduan · <span class="ds-kbd">C</span> cheat · <span class="ds-kbd">P</span>/<span class="ds-kbd">Esc</span> jeda · <span class="ds-kbd">R</span> ulang</li>
-              </ul>
-              <b>Mobile</b>
-              <ul><li>Tap lintasan atau tombol ACTION di HUD untuk aksi yang sama.</li></ul>
-            </div>
-            <div>
-              <b>Aturan</b>
-              <ul>
-                <li>Pilih kendaraan, lalu stage. Tunggu tiga lampu kuning menyala.</li>
-                <li>Tekan tepat setelah lampu hijau untuk RT terbaik; terlalu awal = false start.</li>
-                <li>Shift ketika jarum RPM berada di zona hijau/tengah (perfect) agar ET lebih cepat.</li>
-                <li>Best of 3 ronde; lawan dikalahkan bila ET-mu lebih kecil.</li>
-                <li>Cheat hanya berlaku saat melawan bot.</li>
-              </ul>
-              <div class="ds-foot"><span class="ds-note">Tekan H untuk membuka panduan ini lagi</span><button class="ds-btn primary" type="button" data-help-close>Got it</button></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="ds-prog"><i data-el="dotMe"></i><i data-el="dotOpp"></i></div>
-  </section>
-</div>`;
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
@@ -748,11 +638,12 @@ export function mount(root, context = {}) {
         ovPause.hidden = !paused || cheatsOpen || helpOpen;
         ovHelp.hidden = !helpOpen;
         if (pauseBtn) {
-            setTxt(E.pauseLabel, paused ? "Resume" : "Pause");
+            const pl = pauseBtn.querySelector(".gui-btn-label");
+            if (pl) setTxt(pl, paused ? "Resume" : "Pause");
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            const ip = pauseBtn.querySelector("[data-icon-pause]"), ipl = pauseBtn.querySelector("[data-icon-play]");
-            if (ip) ip.hidden = paused;
-            if (ipl) ipl.hidden = !paused;
+            pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
+            const icon = pauseBtn.querySelector("svg");
+            if (icon) icon.replaceWith(iconSVG(paused ? "play" : "pause", { size: 14 }));
         }
         if (cheatsBtn && !online) cheatsBtn.classList.toggle("on", anyCheat());
     }
@@ -918,6 +809,16 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { if (!closeTopOverlay()) setPause(true); return; }
         if (t.closest("[data-resume]")) { setPause(false); return; }
         if (t.closest("[data-restart]")) { restartMatch(); return; }
+        const cheatCard = t.closest("[data-cheat]");
+        if (cheatCard && !online) {
+            const k = cheatCard.dataset.cheat, on = !cheats[k];
+            cheats[k] = on;
+            cheatCard.classList.toggle("on", on);
+            cheatCard.setAttribute("aria-pressed", String(on));
+            const em = cheatCard.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            return;
+        }
         if (t.closest("[data-act]")) { if (!isFrozen()) contextAction(); return; }
         if (isFrozen()) { const b = t.closest("button"); if (b) b.blur(); return; }
         const vb = t.closest("[data-veh]");
@@ -926,13 +827,6 @@ export function mount(root, context = {}) {
         if (t.closest("[data-repick]")) { submitAction({ type: "repick" }); return; }
         const b = t.closest("button");
         if (b) b.blur();
-    }
-    function handleChange(e) {
-        const c = e.target.closest ? e.target.closest("[data-cheat]") : null;
-        if (c) cheats[c.dataset.cheat] = c.checked;
-        if (cheatsBtn) cheatsBtn.classList.toggle("on", anyCheat());
-        E.cheatTag.hidden = online || !anyCheat();
-        render(0);
     }
     function handlePointer(e) {
         if (isFrozen() || e.target.closest(".ds-ov") || e.target.closest("button")) return;
@@ -959,7 +853,6 @@ export function mount(root, context = {}) {
         if (code === "Space" || code === "Enter") { e.preventDefault(); contextAction(); }
     }
     root.addEventListener("click", handleClick);
-    root.addEventListener("change", handleChange);
     trackEl.addEventListener("pointerdown", handlePointer);
     document.addEventListener("keydown", handleKey);
 
@@ -997,9 +890,9 @@ export function mount(root, context = {}) {
             if (raf !== null) cancelAnimationFrame(raf);
             if (resultTimer) clearTimeout(resultTimer);
             root.removeEventListener("click", handleClick);
-            root.removeEventListener("change", handleChange);
             trackEl.removeEventListener("pointerdown", handlePointer);
             document.removeEventListener("keydown", handleKey);
+            root.replaceChildren();
         },
     };
 }

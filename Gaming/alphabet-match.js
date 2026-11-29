@@ -19,6 +19,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "alphabet-match",
@@ -167,103 +168,87 @@ export function mount(root, context = {}) {
         };
     }
 
-    /* ---------------- skeleton (template structure) ---------------- */
-    root.innerHTML = `
-<style>
-.am-app{--am-line:rgba(127,135,160,.28);--am-tile:rgba(127,135,160,.07);--am-accent:#6366f1;--am-ok:#10b981;--am-bad:#ef4444;color:var(--color-text,#e5e9f0)}
-.am-game{--am-line:rgba(127,135,160,.28);--am-tile:rgba(127,135,160,.07);--am-accent:#6366f1;--am-ok:#10b981;--am-bad:#ef4444;width:100%;min-width:0;font-family:inherit}
-.am-hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:8px;padding:8px 12px;border:1px solid var(--am-line);border-radius:10px}
-.am-app .am-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;min-height:32px;border:1px solid var(--am-line);border-radius:8px;background:var(--am-tile);color:inherit;font:inherit;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation}
-.am-app .am-btn svg{flex:none;display:block}
-.am-app .am-btn.on{border-color:var(--am-accent);color:var(--am-accent)}
-.am-app .am-btn:disabled{opacity:.4;cursor:default}
-.am-spacer{flex:1 1 auto}
-.am-subchip{font-size:11px;opacity:.8}
-.am-game .am-panel{position:relative;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden}
-.am-game .am-wrap{display:grid;gap:12px;padding:4px 2px;width:min(620px,100%);margin:0 auto}
-.am-game .am-scores{display:flex;gap:8px;justify-content:center;align-items:stretch;flex-wrap:wrap}
-.am-game .am-score{flex:1 1 120px;max-width:160px;border:1px solid var(--am-line);border-radius:10px;padding:8px 12px;display:grid;gap:2px;text-align:center;opacity:.75;transition:opacity .16s,border-color .16s}
-.am-game .am-score.on{opacity:1;border-color:var(--am-accent)}
-.am-game .am-who{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.am-game .am-score b{font-size:22px;font-weight:700;line-height:1.15}
-.am-game .am-mini{font-size:10px;opacity:.7}
-.am-game .am-mid{display:grid;place-content:center;text-align:center;font-size:10.5px;opacity:.85;padding:0 4px}
-.am-game .am-mid b{font-size:15px}
-.am-game .am-board{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;min-width:0}
-.am-game .am-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
-.am-game .am-tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:clamp(60px,16vw,80px);border:1px solid var(--am-line);border-radius:10px;background:var(--am-tile);color:inherit;font:inherit;font-size:13px;cursor:pointer;padding:8px 4px;transition:border-color .16s,background .16s;-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none}
-.am-game .am-tile:hover:not(:disabled){border-color:var(--am-accent)}
-.am-game .am-tile:focus-visible{outline:2px solid var(--am-accent);outline-offset:2px}
-.am-game .am-tile.sel{border-color:var(--am-accent);background:rgba(99,102,241,.14)}
-.am-game .am-tile.done{border-color:rgba(16,185,129,.5);background:rgba(16,185,129,.1);cursor:default}
-.am-game .am-big{font-size:clamp(20px,6vw,28px);font-weight:700;line-height:1.1}
-.am-game .am-sub{font-size:9px;height:11px;line-height:11px;text-transform:uppercase;letter-spacing:.05em;opacity:.7;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.am-game .am-tile svg{width:clamp(26px,7vw,36px);height:auto}
-.am-game .am-name{font-size:9px;height:11px;line-height:11px;letter-spacing:.05em;text-transform:uppercase;opacity:0;transition:opacity .12s;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.am-game .am-tile:hover .am-name,.am-game .am-tile:focus-visible .am-name,.am-game .am-tile.done .am-name,.am-game .am-board.reveal .am-name{opacity:.85}
-.am-game .am-board.wait{opacity:.55;pointer-events:none}
-.am-game .am-tile.err{animation:am-shake .28s;border-color:var(--am-bad)}
-.am-game .am-tile.pop{animation:am-pop .28s}
-@keyframes am-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
-@keyframes am-pop{0%{transform:scale(1)}40%{transform:scale(1.06)}100%{transform:scale(1)}}
-.am-game .am-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;background:rgba(8,10,20,.55);border-radius:12px;padding:12px}
-.am-game .am-card{width:min(320px,100%);max-height:100%;overflow:auto;background:#0f172a;color:#eef2ff;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px;display:grid;gap:12px;text-align:center}
-.am-game .am-card h3{margin:0;font-size:18px}
-.am-game .am-card p{margin:0;font-size:12.5px;opacity:.85;line-height:1.5}
-.am-game .am-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;text-align:left}
-.am-game .am-help b{display:block;margin-bottom:4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.8}
-.am-game .am-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;opacity:.85}
-.am-game .am-btn{border:1px solid transparent;border-radius:8px;background:var(--am-accent);color:#fff;font:inherit;font-weight:600;font-size:13px;min-height:44px;padding:8px 16px;cursor:pointer;transition:filter .16s}
-.am-game .am-btn:hover{filter:brightness(1.1)}
-.am-game .am-btn.ghost{background:transparent;border-color:rgba(255,255,255,.25);color:inherit}
-.am-game .am-btn.small{min-height:44px;padding:8px 12px;font-size:11.5px;border-radius:8px}
-.am-game .am-btn:disabled{opacity:.45;cursor:default}
-.am-game .am-cheat-row{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;font-size:12.5px;text-align:left}
-.am-game .am-waiting{padding:32px 12px;text-align:center;font-size:13px;opacity:.8}
-@media (max-width:420px){
-.am-game .am-board{gap:8px}
-.am-game .am-col{gap:6px}
-.am-game .am-scores{gap:6px}
-.am-game .am-score{padding:8px}
-.am-game .am-big{font-size:20px}
-.am-game .am-tile{min-height:60px;padding:6px 2px}
-}
-.am-game.am-app .am-hud{color:#e5e9f0}
-.am-game.am-app .am-btn{background:var(--am-tile);border-color:var(--am-line);color:inherit}
-.am-game.am-app .am-btn.on{border-color:var(--am-accent);color:var(--am-accent)}
-.am-hud .am-scores{flex:0 0 auto;flex-wrap:nowrap}
-.am-hud .am-score{flex:0 0 116px;max-width:116px}
-.am-hud .am-mid{flex:0 0 auto}
-@media (max-width:640px){
-.am-app .am-hud{gap:5px 8px;padding:6px 8px;margin-bottom:6px}
-.am-app .am-hud .am-scores{gap:4px}
-.am-app .am-hud .am-score{padding:5px 8px;flex-basis:80px;max-width:100px}
-.am-app .am-hud .am-score b{font-size:16px}
-.am-app .am-hud .am-who,.am-app .am-hud .am-mini{font-size:9px}
-.am-app .am-hud .am-mid{font-size:9px;padding:0}
-.am-app .am-hud .am-mid b{font-size:12px}
-.am-app .am-hud .am-btn{min-width:28px;min-height:28px;padding:4px 6px;font-size:10px}
-.am-app .am-hud .am-btn-label,.am-app .am-hud .am-spacer,.am-app .am-hud .am-subchip{display:none}
-.am-game .am-panel{flex:0 0 auto;min-height:min(70dvh,620px)}
-.am-game .am-card{padding:14px}
-}
-@media (prefers-reduced-motion:reduce){.am-game *{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
-</style>
-<div class="game-app am-game am-app game-fill">
-  <div class="am-hud">
-    <span class="game-status"><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>
-    <span class="am-subchip" data-sub></span>
-    <div class="am-scores" data-scores></div>
-    <div class="am-mid" data-levelinfo></div>
-    <span class="am-spacer"></span>
-    <button class="am-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="am-btn-label">Help</span></button>
-    <button class="am-btn" type="button" data-act="cheats" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="am-btn-label">Cheats</span></button>
-    <button class="am-btn" type="button" data-act="pause" data-pause-btn aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="am-btn-label">Pause</span></button>
-    <button class="am-btn" type="button" data-act="restart" data-restart-btn aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="am-btn-label">Restart</span></button>
-    <button class="am-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="am-btn-label">Exit</span></button>
-  </div>
-  <section class="game-panel am-panel" data-board></section>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "am",
+      category: context.category || META.category,
+      hud: { values: { round: 1, score: 0 }, hiddenChips: ["lives", "time"] },
+      info: [
+        { raw: '<span class="gui-chip game-status"><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>' },
+        { raw: '<span class="gui-chip" data-sub></span>' },
+        { raw: '<span class="gui-chip" data-scores></span>' },
+        { raw: '<span class="gui-chip" data-levelinfo></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "am-wrap" }, board);
+          const tiles = mk("div", { class: "am-board", "data-tiles": "" }, wrap);
+          return { tiles };
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-el="overTitle"></span>',
+          body: '<p data-el="overSub"></p>',
+          primary: "Play again", primaryAction: "restart",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: [
+            { key: "cheatact", value: "reveal", label: "Reveal picture names" },
+            ...(online ? [] : [{ key: "cheatact", value: "freeze", label: "Bot always misses" }]),
+          ],
+          cardActions: [
+            { key: "cheatact", value: "pair", label: "Match one pair (+1 you)" },
+            { key: "cheatact", value: "clear", label: "Clear this level" },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", items: [
+              "Pair every letter with the picture whose word starts with it.",
+              "A correct match scores a point and you go again; a wrong one passes the turn.",
+              "Highest score after all five levels wins.",
+            ] },
+            { title: "Desktop", items: [
+              "Click a letter, then its picture. Hover a picture to see its name.",
+              '<span class="gui-kbd">Tab</span> / arrows to move, <span class="gui-kbd">Enter</span> or <span class="gui-kbd">Space</span> to select, <span class="gui-kbd">Esc</span> to deselect.',
+              '<span class="gui-kbd">C</span> cheats · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">H</span> help.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a letter, then tap the matching picture.",
+              "No virtual buttons are needed — the tiles are the controls.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+
+    /* UI-kit alias: tombol standar & aksi cheat memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.act = "cheat-" + b.dataset.cheatact; });
+    const helpBtn = root.querySelector('[data-ui-action="help"]');
+    if (helpBtn) helpBtn.dataset.help = "";
+    const pauseBtn = root.querySelector('[data-ui-action="pause"]');
+    if (pauseBtn) pauseBtn.dataset.pauseBtn = "";
+    const restartBtn = root.querySelector('[data-ui-action="restart"]');
+    if (restartBtn) restartBtn.dataset.restartBtn = "";
+    const tilesEl = root.querySelector("[data-tiles]");
+    const ov = {
+      over: root.querySelector('[data-ov="over"]'),
+      cheat: root.querySelector('[data-ov="cheat"]'),
+      pause: root.querySelector('[data-ov="pause"]'),
+      help: root.querySelector('[data-ov="help"]'),
+    };
+    const overTitleEl = root.querySelector('[data-el="overTitle"]');
+    const overSubEl = root.querySelector('[data-el="overSub"]');
 
     /* ---------------- render ---------------- */
     function statusText() {
@@ -284,24 +269,24 @@ export function mount(root, context = {}) {
     }
 
     function render() {
-        const board = $("[data-board]");
         const sub = $("[data-sub]");
         const status = $("[data-status]");
         const scoresEl = $("[data-scores]"), levelInfoEl = $("[data-levelinfo]");
-        const restartBtn = $("[data-restart-btn]"), pauseBtn = $("[data-pause-btn]");
-        if (!board) return;
+        if (!tilesEl) return;
 
         status.textContent = statusText();
-        if (restartBtn) restartBtn.disabled = online && !room.isHost;
+        ui.setChip("round", state ? state.level + 1 : 1);
+        ui.setChip("score", state ? state.scores[mySeat()] : 0);
+        const outerRestart = root.querySelector('[data-ui-action="restart"]');
+        if (outerRestart) outerRestart.disabled = online && !room.isHost;
         if (pauseBtn) {
             pauseBtn.disabled = online && !room.isHost;
             const want = paused ? "play" : "pause";
             if (pauseBtn.dataset.iconState !== want) {
                 pauseBtn.dataset.iconState = want;
-                const ico = pauseBtn.querySelector("svg");
-                if (ico) ico.outerHTML = iconSVG(want, { size: 14 });
-                const label = pauseBtn.querySelector(".am-btn-label");
-                if (label) label.textContent = paused ? "Resume" : "Pause";
+                ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: want });
+                pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+                pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
             }
         }
 
@@ -309,7 +294,8 @@ export function mount(root, context = {}) {
             sub.textContent = "Waiting for the host to start…";
             if (scoresEl) scoresEl.innerHTML = "";
             if (levelInfoEl) levelInfoEl.innerHTML = "";
-            board.innerHTML = '<div class="am-waiting">Waiting for host…</div>';
+            tilesEl.innerHTML = '<div class="am-waiting">Waiting for host…</div>';
+            ov.over.hidden = true; ov.cheat.hidden = true; ov.pause.hidden = true; ov.help.hidden = !helpOpen;
             return;
         }
 
@@ -362,57 +348,41 @@ export function mount(root, context = {}) {
                 iconSvg(w) + '<span class="am-name">' + LABEL[w] + "</span></button>";
         }).join("");
 
-        const boardHtml =
-            '<div class="am-board' + (myTurn ? "" : " wait") + (reveal ? " reveal" : "") + '">' +
-            '<div class="am-col">' + lettersHtml + "</div>" +
-            '<div class="am-col">' + picsHtml + "</div></div>";
+        tilesEl.className = "am-board" + (myTurn ? "" : " wait") + (reveal ? " reveal" : "");
+        tilesEl.innerHTML = '<div class="am-col">' + lettersHtml + "</div>" + '<div class="am-col">' + picsHtml + "</div>";
 
-        let overHtml = "";
-        if (state.phase === "over" && !helpOpen && !paused) {
+        /* overlays (kit-generated, siblings of the board content) */
+        const overVisible = state.phase === "over" && !helpOpen && !paused;
+        ov.over.hidden = !overVisible;
+        if (overVisible) {
             const [a, b] = state.scores;
-            const title = a === b ? "It\u2019s a draw" : (a > b ? 0 : 1) === seat ? "You win!" : names[a > b ? 0 : 1] + " wins";
-            const guestLock = online && !room.isHost;
-            overHtml =
-                '<div class="am-ov"><div class="am-card"><h3>' + title + "</h3>" +
-                "<p>Final score " + a + "\u2013" + b + " · Misses " + state.misses[0] + "\u2013" + state.misses[1] + "</p>" +
-                '<button type="button" class="am-btn" data-act="restart"' + (guestLock ? " disabled" : "") + ">Play again</button>" +
-                (guestLock ? '<p class="am-mini">Only the host can restart.</p>' : "") + "</div></div>";
+            overTitleEl.textContent = a === b ? "It’s a draw" : (a > b ? 0 : 1) === seat ? "You win!" : names[a > b ? 0 : 1] + " wins";
+            overSubEl.textContent = "Final score " + a + "–" + b + " · Misses " + state.misses[0] + "–" + state.misses[1] +
+                (online && !room.isHost ? " · Only the host can restart." : "");
+            const rb = ov.over.querySelector('[data-ui-action="restart"]');
+            if (rb) rb.disabled = online && !room.isHost;
         }
-
-        let cheatHtml = "";
-        if (cheatsOpen && !helpOpen && !paused) {
+        const cheatVisible = cheatsOpen && !helpOpen && !paused;
+        ov.cheat.hidden = !cheatVisible;
+        if (cheatVisible) {
             const over = state.phase === "over";
-            cheatHtml =
-                '<div class="am-ov"><div class="am-card"><h3>Cheats</h3>' +
-                '<div class="am-cheat-row"><span>Reveal picture names</span><button type="button" class="am-btn small ghost" data-act="cheat-reveal">' + (reveal ? "ON" : "OFF") + "</button></div>" +
-                '<div class="am-cheat-row"><span>Match one pair (+1 you)</span><button type="button" class="am-btn small" data-act="cheat-pair"' + (over ? " disabled" : "") + ">Do it</button></div>" +
-                '<div class="am-cheat-row"><span>Clear this level</span><button type="button" class="am-btn small" data-act="cheat-clear"' + (over ? " disabled" : "") + ">Do it</button></div>" +
-                (!online
-                    ? '<div class="am-cheat-row"><span>Bot always misses</span><button type="button" class="am-btn small ghost" data-act="cheat-freeze">' + (state.freeze ? "ON" : "OFF") + "</button></div>"
-                    : "") +
-                (online ? '<p class="am-mini">Cheats apply to both players.</p>' : "") +
-                '<button type="button" class="am-btn ghost" data-act="cheats-close">Close</button></div></div>';
+            const setToggle = (value, on) => {
+                const b = root.querySelector('[data-cheatact="' + value + '"]');
+                if (!b) return;
+                b.classList.toggle("on", on);
+                b.setAttribute("aria-pressed", String(on));
+                const em = b.querySelector("em");
+                if (em) em.textContent = on ? "ON" : "OFF";
+            };
+            setToggle("reveal", reveal);
+            setToggle("freeze", Boolean(state.freeze));
+            const pair = root.querySelector('[data-cheatact="pair"]');
+            const clear = root.querySelector('[data-cheatact="clear"]');
+            if (pair) pair.disabled = over;
+            if (clear) clear.disabled = over;
         }
-
-        const helpHtml = helpOpen
-            ? '<div class="am-ov"><div class="am-card"><h3>How to play</h3>' +
-            '<div class="am-help"><div><b>Goal</b><ul>' +
-            "<li>Pair every letter with the picture whose word starts with it.</li>" +
-            "<li>A correct match scores a point and you go again; a wrong one passes the turn.</li>" +
-            "<li>Highest score after all five levels wins.</li></ul><b>Desktop</b><ul>" +
-            "<li>Click a letter, then its picture. Hover a picture to see its name.</li>" +
-            "<li>Tab / arrows to move, Enter or Space to select, Esc to deselect.</li>" +
-            "<li>C cheats · R restart · P pause · H help.</li></ul></div><div><b>Mobile</b><ul>" +
-            "<li>Tap a letter, then tap the matching picture.</li>" +
-            "<li>No virtual buttons are needed — the tiles are the controls.</li></ul></div></div>" +
-            '<button type="button" class="am-btn" data-act="help-close">Got it</button></div></div>'
-            : "";
-        const pauseHtml = paused
-            ? '<div class="am-ov"><div class="am-card"><h3>Paused</h3><p>The bot is stopped.</p>' +
-            '<button type="button" class="am-btn" data-act="resume">Resume <kbd>P</kbd></button></div></div>'
-            : "";
-
-        board.innerHTML = '<div class="am-wrap">' + boardHtml + "</div>" + overHtml + cheatHtml + helpHtml + pauseHtml;
+        ov.help.hidden = !helpOpen;
+        ov.pause.hidden = !paused;
 
         /* restore / initial focus for keyboard users */
         const focusEl = (key) => {
@@ -649,7 +619,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);
             for (const u of unsubs) if (typeof u === "function") u();
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

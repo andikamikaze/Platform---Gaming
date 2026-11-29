@@ -1,4 +1,4 @@
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* ================================================================ */
 /*  freecell.js - FreeCell                                          */
@@ -36,15 +36,6 @@ export function mount(root, context = {}) {
         club: '<circle cx="12" cy="6.8" r="4.3"/><circle cx="7" cy="13.5" r="4.3"/><circle cx="17" cy="13.5" r="4.3"/><path d="M10.8 12h2.4c.2 4 .9 6.9 2.6 9H8.2c1.7-2.1 2.4-5 2.6-9z"/>',
     };
     const RED = "#d64560", BLK = "#2c3644";
-    const ICONS = {
-        undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
-        home: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>',
-        auto: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 13l6-6 6 6"/><path d="M6 19l6-6 6 6"/></svg>',
-        clear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-        restart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>',
-        fresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>',
-        cheat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L15 9"/><path d="M14 6l4 4"/><path d="M18 3v2M21 6h-2M8 3v2M5 6h2M19 15v2M17 18h2"/></svg>',
-    };
 
     /* ---------- pure rules ---------- */
     function isRed(s) { return s === 1 || s === 2; }
@@ -127,205 +118,93 @@ export function mount(root, context = {}) {
         return n;
     }
 
-    /* ---------- shell ---------- */
-    root.innerHTML = `
-<style>
-.fc{--bg:#f2f4f7;--panel:#fff;--line:#dfe4ea;--ink:#243040;--mut:#8a94a3;--acc:#4c6fff;--amber:#e9a23b;color:var(--ink);width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:8px;min-width:0;outline:none;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.fc *{box-sizing:border-box}
-.fc [hidden]{display:none!important}
-.fc :is(button,[tabindex]):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-/* --- single HUD bar: all info + controls above the board --- */
-.fc-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
-.fc-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;min-height:28px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--mut);white-space:nowrap}
-.fc-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.fc-turn{color:var(--acc);font-weight:700}
-.fc-status{color:var(--mut)}
-.fc-cheatflag{color:var(--amber);font-weight:700}
-.fc-msg{color:var(--ink);max-width:34ch;white-space:normal;font-weight:600}
-.fc-spacer{flex:1 1 auto;min-width:6px}
-.fc-seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--panel)}
-.fc-seg button{border:0;background:var(--panel);color:var(--mut);font:inherit;font-size:10px;padding:6px 10px;min-height:30px;cursor:pointer}
-.fc-seg button.on{background:var(--ink);color:#fff}
-.fc-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);font:inherit;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
-.fc-btn:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
-.fc-btn:disabled{opacity:.4;cursor:default}
-.fc-btn.armed{border-color:var(--amber);color:var(--amber)}
-.fc-btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-.fc-btn.primary:hover:not(:disabled){color:#fff;opacity:.92}
-.fc-icon-btn svg{flex:none;display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.fc-btn-label{white-space:nowrap}
-/* --- board fills remaining height; content stays proportional & centered --- */
-.fc.game-fill>.game-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto;min-width:0;position:relative;display:flex;flex-direction:column;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
-.fc-opp{flex:none;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 12px;font-size:11px;color:var(--mut)}
-.fc-opp-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px}
-.fc-opp-head b{color:var(--ink)}
-.fc-opp-head b.on{color:var(--acc)}
-.fc-opp-bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-bottom:8px}
-.fc-opp-bar i{display:block;height:100%;background:var(--acc);border-radius:2px}
-.fc-mini{display:flex;gap:4px;align-items:flex-start}
-.fc-mini-col{position:relative;flex:1;min-width:0}
-.fc-mini-card{position:absolute;left:0;right:0;background:#fff;border:1px solid var(--line);border-radius:3px;font-size:9px;line-height:1.2;padding:1px 2px;font-weight:600;white-space:nowrap;overflow:hidden}
-.fc-wrap{position:relative;flex:1 1 auto;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.fc-board{position:relative;flex:none;background:var(--bg);user-select:none;-webkit-user-select:none;outline:none;touch-action:manipulation;border-radius:10px}
-.fc .slot{position:absolute;box-sizing:border-box;border:1px dashed var(--line);border-radius:6px;cursor:pointer}
-.fc .slot .lab{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#c3cad4;font-weight:700}
-.fc .slot.colbase{border-color:transparent}
-.fc .slot.colbase.empty{border-color:var(--line)}
-.fc .card{position:absolute;box-sizing:border-box;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 2px rgba(20,30,50,.06);cursor:pointer;transition:box-shadow .16s,transform .16s}
-@media(hover:hover){.fc .card:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(20,30,50,.12)}}
-.fc .card .rk{position:absolute;font-weight:700;line-height:1}
-.fc .card .cs{position:absolute;line-height:0}
-.fc .card .pip{position:absolute;left:50%;top:58%;transform:translate(-50%,-50%);opacity:.13;line-height:0}
-.fc .card.sel{box-shadow:0 0 0 2px var(--acc),0 4px 10px rgba(20,30,50,.16);transform:translateY(-2px)}
-.fc .card.hint,.fc .slot.hint{box-shadow:0 0 0 2px var(--amber)}
-.fc .card.cur,.fc .slot.cur{outline:2px dashed var(--acc);outline-offset:2px}
-.fc .fc-board.wild .card.sel{box-shadow:0 0 0 2px var(--amber),0 4px 10px rgba(20,30,50,.16)}
-/* --- overlays: cheats / result / wait / pause / help, mutually exclusive --- */
-.fc-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(242,244,247,.9);backdrop-filter:blur(3px);border-radius:12px}
-.fc-card{display:flex;flex-direction:column;overflow:hidden;width:min(440px,100%);max-height:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 28px rgba(20,30,50,.14)}
-.fc-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 8px}
-.fc-head h3{margin:0;font-size:16px;line-height:1.25}
-.fc-head h3.win{color:var(--acc)}
-.fc-body{flex:1 1 auto;min-height:0;overflow:auto;padding:0 16px 8px;font-size:12px;line-height:1.5;color:var(--mut)}
-.fc-body p{margin:0}
-.fc-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 16px 14px;border-top:1px solid var(--line)}
-.fc-note{font:600 10px/1.4 ui-monospace,monospace;color:var(--mut)}
-.fc-cheat{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 12px;min-height:44px;margin-bottom:6px;cursor:pointer;font:inherit;color:var(--ink)}
-.fc-cheat:hover{background:#f4f6fa}
-.fc-cheat b{display:block;font-size:12px}
-.fc-cheat span{display:block;font-size:10px;color:var(--mut)}
-.fc-cheat.armed{background:#fdf3e3;border-color:var(--amber)}
-.fc-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.fc-help b{display:block;margin-bottom:5px;font:700 9px/1 ui-monospace,monospace;letter-spacing:.1em;color:var(--mut);text-transform:uppercase}
-.fc-help ul{margin:0 0 10px;padding-left:16px;font-size:11px;line-height:1.6}
-.fc-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--bg);color:var(--ink);font:600 10px/1.4 ui-monospace,monospace}
-@media(prefers-reduced-motion:reduce){.fc *{transition:none!important;animation:none!important}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media(max-width:640px){
-.fc.game-fill>.game-panel[data-board]:not(:has(.fc-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:auto}
-.fc.game-fill>.game-panel[data-board]:has(.fc-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.fc .fc-hud{gap:4px}
-.fc .fc-hud .fc-chip{padding:3px 5px;font-size:8px;min-height:0}
-.fc .fc-hud .fc-chip[data-hud="cheatflag"],.fc .fc-hud .fc-chip[data-hud="seat"]{display:none}
-.fc .fc-hud .fc-btn{min-width:22px;width:22px;min-height:28px;padding:3px;font-size:8px;gap:0}
-.fc .fc-hud .fc-icon-btn svg{width:11px;height:11px}
-.fc .fc-hud .fc-seg button{min-width:28px;min-height:28px;padding:4px 5px;font-size:8px}
-.fc .fc-hud .fc-btn-label,.fc .fc-hud .fc-spacer,.fc .fc-hud .fc-msg{display:none}
-.fc .fc-opp{padding:6px 8px}
-.fc-ov{padding:8px}
-.fc-card{width:100%;height:100%;max-height:100%;padding:0}
-.fc .fc-head{padding:10px 12px 6px}
-.fc .fc-body{padding:0 12px 8px;scrollbar-width:none}
-.fc .fc-body::-webkit-scrollbar{display:none}
-.fc-help{grid-template-columns:1fr;gap:8px}
-.fc-foot{padding:8px 12px 10px}
-.fc-note{display:none}
-}
-@media(pointer:coarse){
-.fc .fc-hud .fc-btn{min-width:24px;width:24px;min-height:28px;padding:4px;font-size:8px;gap:0}
-.fc .fc-hud .fc-seg button{min-width:30px;min-height:28px;padding:4px 6px;font-size:8px}
-.fc .fc-card .fc-btn{min-height:44px}
-}
-</style>
-<div class="game-app fc game-fill" data-fc>
-  <div class="fc-hud">
-    <span class="fc-chip">DEAL <b data-hud="deal">\u2013</b></span>
-    <span class="fc-chip">MOVES <b data-hud="moves">0</b></span>
-    <span class="fc-chip">HOME <b data-hud="home">0</b>/52</span>
-    <span class="fc-chip fc-turn" data-hud="turn">\u2013</span>
-    <span class="fc-chip fc-status" data-status>Ready</span>
-    <span class="fc-chip fc-cheatflag" data-hud="cheatflag" hidden>\u2605 cheats</span>
-    <span class="fc-chip" data-hud="seat" hidden></span>
-    <span class="fc-chip fc-msg" data-msg aria-live="polite" hidden></span>
-    <span class="fc-spacer"></span>
-    <div class="fc-seg" data-seg>
-      <button type="button" data-mode="solo">Solo</button>
-      <button type="button" data-mode="bot">Bot</button>
-    </div>
-    <button type="button" class="fc-btn fc-icon-btn" data-act="undo" title="Undo (U)" aria-label="Undo">${ICONS.undo}<span class="fc-btn-label">Undo</span></button>
-    <button type="button" class="fc-btn fc-icon-btn" data-act="home" title="Send to foundation (F, double-click, right-click)" aria-label="Send home">${ICONS.home}<span class="fc-btn-label">Home</span></button>
-    <button type="button" class="fc-btn fc-icon-btn" data-act="auto" title="Auto home (A)" aria-label="Auto home">${ICONS.auto}<span class="fc-btn-label">Auto</span></button>
-    <button type="button" class="fc-btn fc-icon-btn" data-act="clear" title="Deselect (Esc)" aria-label="Deselect">${ICONS.clear}<span class="fc-btn-label">Clear</span></button>
-    <button type="button" class="fc-btn fc-icon-btn" data-act="new" title="New solvable deal (N)" aria-label="New deal">${ICONS.fresh}<span class="fc-btn-label">New</span></button>
-    <button class="fc-btn fc-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="fc-btn-label">Help</span></button>
-    <button class="fc-btn fc-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="fc-btn-label">Cheats</span></button>
-    <button class="fc-btn fc-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14 })}<span class="fc-btn-label">Pause</span></button>
-    <button class="fc-btn fc-icon-btn" type="button" data-restart aria-label="Restart" title="Replay deal (R)">${iconSVG("refresh", { size: 14 })}<span class="fc-btn-label">Restart</span></button>
-    <button class="fc-btn fc-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="fc-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel fc-panel" data-board>
-    <div class="fc-opp" data-opp hidden></div>
-    <div class="fc-wrap" data-wrap>
-      <div class="fc-board" data-fcboard tabindex="0" aria-label="FreeCell board"></div>
-    </div>
-    <div class="fc-ov" data-ov="cheat" hidden>
-      <div class="fc-card">
-        <div class="fc-head"><h3>Cheats</h3><button class="fc-btn" type="button" data-cheat-close aria-label="Close cheats">Close</button></div>
-        <div class="fc-body">
-          <button type="button" class="fc-cheat" data-cheat="wild"><b>Wild move</b><span>Your next placement ignores the rules.</span></button>
-          <button type="button" class="fc-cheat" data-cheat="pull"><b>Pull next cards</b><span>Send each suit's next card home, even if buried.</span></button>
-          <button type="button" class="fc-cheat" data-cheat="hint"><b>Hint</b><span>Highlight a strong move (G).</span></button>
-          <button type="button" class="fc-cheat" data-cheat="win"><b>Instant win</b><span>Finish this deal immediately.</span></button>
-        </div>
-        <div class="fc-foot"><span class="fc-note">Press C or Esc to close</span></div>
-      </div>
-    </div>
-    <div class="fc-ov" data-ov="over" hidden>
-      <div class="fc-card">
-        <div class="fc-head"><h3 data-el="ovTitle">You win</h3></div>
-        <div class="fc-body"><p data-el="ovReason"></p></div>
-        <div class="fc-foot">
-          <span class="fc-note">New deal: N \u00b7 Replay: R</span>
-          <button type="button" class="fc-btn primary" data-act="new">New deal</button>
-          <button type="button" class="fc-btn" data-act="restart">Replay deal</button>
-          <button type="button" class="fc-btn" data-act="undo" data-el="ovUndo">Undo</button>
-        </div>
-      </div>
-    </div>
-    <div class="fc-ov" data-ov="wait" hidden><div class="fc-card"><div class="fc-head"><h3>Waiting for host\u2026</h3></div></div></div>
-    <div class="fc-ov" data-ov="pause" hidden>
-      <div class="fc-card">
-        <div class="fc-head"><h3>Paused</h3></div>
-        <div class="fc-body"><p>The board, bot and timers are frozen.</p></div>
-        <div class="fc-foot"><span class="fc-note">Press P or Esc to resume</span><button class="fc-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="fc-ov" data-ov="help" hidden>
-      <div class="fc-card">
-        <div class="fc-head"><h3>How to play</h3><button class="fc-btn" type="button" data-help-close aria-label="Close">Close</button></div>
-        <div class="fc-body fc-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a card or run, then click a cell, foundation or column to place it.</li>
-              <li>Double-click / right-click a top card to send it home.</li>
-              <li><span class="fc-kbd">\u2190 \u2191 \u2192 \u2193</span> move the cursor, <span class="fc-kbd">Enter</span> select / place, <span class="fc-kbd">1\u20138</span> jump to a column.</li>
-              <li><span class="fc-kbd">U</span> undo \u00b7 <span class="fc-kbd">F</span> send home \u00b7 <span class="fc-kbd">A</span> auto home \u00b7 <span class="fc-kbd">G</span> hint</li>
-              <li><span class="fc-kbd">N</span> new deal \u00b7 <span class="fc-kbd">R</span> replay \u00b7 <span class="fc-kbd">Esc</span> deselect</li>
-              <li><span class="fc-kbd">H</span> help \u00b7 <span class="fc-kbd">C</span> cheats \u00b7 <span class="fc-kbd">P</span> pause</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a card then a destination; use the HUD icons for actions.</li>
-              <li>Use the Solo / Bot switch in the HUD to change mode.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Build the four foundations from Ace to King, one per suit.</li>
-              <li>Tableau columns build down in alternating red / black.</li>
-              <li>Only a top card, or a correctly ordered run, may move. A run's size is limited by free cells and empty columns.</li>
-              <li>Deals #1\u201332000 (except #11982) are all solvable; the deal number is shown in the HUD.</li>
-              <li>Play solo, race the bot, or duel a friend in an online room. Pause freezes the bot and all timers.</li>
-            </ul>
-            <div class="fc-foot"><span class="fc-note">Press H to reopen this guide</span><button class="fc-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    createGameShell(root, {
+      prefix: "fc",
+      boardClass: "fc-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["level", "score", "best"],
+      },
+      info: [
+        { raw: '<span class="gui-chip">DEAL <b data-hud="deal">\u2013</b></span>' },
+        { raw: '<span class="gui-chip">MOVES <b data-hud="moves">0</b></span>' },
+        { raw: '<span class="gui-chip">HOME <b data-hud="home">0</b>/52</span>' },
+        { raw: '<span class="gui-chip fc-status" data-status>Ready</span>' },
+        { raw: '<span class="gui-chip fc-cheatflag" data-hud="cheatflag" hidden>cheats</span>' },
+        { raw: '<span class="gui-chip" data-hud="seat" hidden></span>' },
+        { raw: '<span class="gui-chip fc-msg" data-msg aria-live="polite" hidden></span>' },
+      ],
+      controls: [
+        { label: "Solo", attrs: ' data-mode="solo"' },
+        { label: "Bot", attrs: ' data-mode="bot"' },
+        { label: "Undo", icon: "rotateCcw", attrs: ' data-act="undo" title="Undo (U)" aria-label="Undo"' },
+        { label: "Home", icon: "arrowUp", attrs: ' data-act="home" title="Send to foundation (F, double-click, right-click)" aria-label="Send home"' },
+        { label: "Auto", icon: "sparkles", attrs: ' data-act="auto" title="Auto home (A)" aria-label="Auto home"' },
+        { label: "Clear", icon: "x", attrs: ' data-act="clear" title="Deselect (Esc)" aria-label="Deselect"' },
+        { label: "New", icon: "plus", attrs: ' data-act="new" title="New solvable deal (N)" aria-label="New deal"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("div", { class: "fc-opp", "data-opp": "", hidden: "" }, board);
+          const wrap = mk("div", { class: "fc-wrap", "data-wrap": "" }, board);
+          mk("div", { class: "fc-board", "data-fcboard": "", tabindex: "0", "aria-label": "FreeCell board" }, wrap);
+        },
+      },
+      overlays: {
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "wild", label: "Wild move" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "pull", label: "Pull next cards", hint: "RUN" },
+            { key: "cheat", value: "hint", label: "Hint", hint: "RUN" },
+            { key: "cheat", value: "win", label: "Instant win", hint: "RUN" },
+          ],
+        },
+        over: {
+          title: '<span data-el="ovTitle">You win</span>',
+          body: '<p data-el="ovReason"></p>',
+          actions: [
+            { label: "New deal", attrs: ' data-act="new"' },
+            { label: "Replay deal", attrs: ' data-act="restart"' },
+            { label: "Undo", attrs: ' data-act="undo" data-el="ovUndo"' },
+          ],
+        },
+        wait: { title: "Waiting for host\u2026" },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a card or run, then click a cell, foundation or column to place it.",
+              "Double-click / right-click a top card to send it home.",
+              '<span class="gui-kbd">\u2190 \u2191 \u2192 \u2193</span> move the cursor, <span class="gui-kbd">Enter</span> select / place, <span class="gui-kbd">1\u20138</span> jump to a column.',
+              '<span class="gui-kbd">U</span> undo \u00b7 <span class="gui-kbd">F</span> send home \u00b7 <span class="gui-kbd">A</span> auto home \u00b7 <span class="gui-kbd">G</span> hint',
+              '<span class="gui-kbd">N</span> new deal \u00b7 <span class="gui-kbd">R</span> replay \u00b7 <span class="gui-kbd">Esc</span> deselect',
+              '<span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a card then a destination; use the control buttons for actions.",
+              "Use the Solo / Bot buttons to change mode.",
+            ] },
+            { title: "Rules", items: [
+              "Build the four foundations from Ace to King, one per suit.",
+              "Tableau columns build down in alternating red / black.",
+              "Only a top card, or a correctly ordered run, may move. A run's size is limited by free cells and empty columns.",
+              "Deals #1\u201332000 (except #11982) are all solvable; the deal number is shown in the HUD.",
+              "Play solo, race the bot, or duel a friend in an online room. Pause freezes the bot and all timers.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
@@ -341,7 +220,6 @@ export function mount(root, context = {}) {
     const hudTurn = $('[data-hud="turn"]');
     const cheatFlag = $('[data-hud="cheatflag"]');
     const seatChip = $('[data-hud="seat"]');
-    const segEl = $("[data-seg]");
     const segBtns = $$("[data-mode]");
     const cheatsEl = $('[data-ov="cheat"]');
     const wildRow = $('[data-cheat="wild"]');
@@ -1136,8 +1014,10 @@ export function mount(root, context = {}) {
         hudHome.textContent = me ? String(foundTotal(me)) : "0";
         hudTurn.textContent = turnText();
         cheatFlag.hidden = !(me && me.cheated);
-        segEl.hidden = online;
-        segBtns.forEach((b) => b.classList.toggle("on", b.getAttribute("data-mode") === localMode));
+        segBtns.forEach((b) => {
+            b.hidden = online;
+            b.classList.toggle("on", b.getAttribute("data-mode") === localMode);
+        });
         seatChip.hidden = !online;
         if (online) { seatChip.textContent = "You \u00b7 P" + (mySeat() + 1); seatChip.title = esc(playerName); }
         statusEl.textContent = statusText();
@@ -1150,9 +1030,9 @@ export function mount(root, context = {}) {
         btnHome.disabled = !myTurn();
         btnClear.disabled = !sel && !wildArmed;
         btnCheats.disabled = !play;
-        btnCheats.classList.toggle("armed", wildArmed || cheatsOpen);
+        btnCheats.classList.toggle("on", wildArmed || cheatsOpen);
         restartBtn.disabled = !cn;
-        wildRow.classList.toggle("armed", wildArmed);
+        wildRow.classList.toggle("on", wildArmed);
         renderOpp();
         renderBoard();
         syncUI();
@@ -1170,7 +1050,7 @@ export function mount(root, context = {}) {
         cheatsEl.hidden = !cheatsOpen || helpOpen;
         helpEl.hidden = !helpOpen;
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".fc-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         }
@@ -1401,6 +1281,7 @@ export function mount(root, context = {}) {
             clearAllTimers();
             if (rafId) cancelAnimationFrame(rafId);
             unsubs.forEach((u) => { try { u(); } catch (err) { console.warn(err); } });
+            root.replaceChildren();
         },
     };
 }

@@ -1,9 +1,9 @@
-/*
- * pesta-bintang.js — "Pesta Bintang"
+﻿/*
+ * pesta-bintang.js â€” "Pesta Bintang"
  * Party board game ala Mario Party Superstars (aset & karakter 100% orisinal).
  * Layout mengikuti sistem game-layout-redesign (HUD + board fill + overlay internal).
  */
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "pesta-bintang",
@@ -76,136 +76,6 @@ const BOARD = (() => {
     return spaces;
 })();
 
-const CSS = `
-.ps-app.game-fill{display:flex;flex-direction:column;gap:8px;height:100%;min-height:0;color:#e2e8f0;font:14px/1.45 system-ui,sans-serif}
-.ps-app.game-fill > .ps-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;overflow:auto;border:1px solid rgba(148,163,184,.22);border-radius:12px;padding:0;background:linear-gradient(160deg,#0b1220,#131c33)}
-.ps-root{position:relative;min-height:100%;padding:14px;background:linear-gradient(160deg,#0b1220,#131c33);border-radius:12px}
-.ps-root *{box-sizing:border-box}
-.ps-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ps-chip{display:inline-flex;align-items:center;gap:4px;padding:5px 8px;border:1px solid rgba(148,163,184,.25);border-radius:8px;background:rgba(15,23,42,.55);font-size:10px;white-space:nowrap}
-.ps-chip b{color:#fbbf24;font-weight:700}
-.ps-spacer{flex:1 1 auto}
-.ps-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.ps-icon-btn svg{flex:none;display:block}
-.ps-btn{border:0;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;background:#334155;color:#fff;font-size:14px}
-.ps-btn:disabled{opacity:.45;cursor:default}
-.ps-btn.primary{background:linear-gradient(135deg,#f59e0b,#ec4899)}
-.ps-btn.big{font-size:17px;padding:12px 22px}
-.ps-btn.small{padding:4px 9px;font-size:13px}
-.ps-btn.seg{background:#1e293b}
-.ps-btn.seg.on{background:#f59e0b;color:#111}
-.ps-btn.char{font-size:20px;padding:4px 8px;background:#1e293b;border:2px solid transparent}
-.ps-btn.char.on{border-color:#f59e0b}
-.ps-dim{opacity:.65;font-size:12px}
-.ps-main{display:flex;gap:12px;flex-wrap:wrap}
-.ps-boardcol{flex:1 1 460px;min-width:290px}
-.ps-side{flex:1 1 250px;max-width:340px;display:flex;flex-direction:column;gap:8px}
-.ps-svg{width:100%;height:auto;display:block;border-radius:16px}
-.ps-topbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
-.ps-round b{color:#fbbf24}
-.ps-ordchip{font-size:17px;opacity:.45}
-.ps-ordchip.on{opacity:1}
-.ps-starhint{font-size:12px;opacity:.8}
-.ps-banner{background:rgba(245,158,11,.15);border:1px solid #f59e0b;border-radius:10px;padding:6px 10px;margin:6px 0;font-size:13px}
-.ps-pcard{background:#1e293b;border-radius:12px;padding:8px 10px;border-left:4px solid var(--pc)}
-.ps-pcard.on{outline:2px solid #f59e0b}
-.ps-pchead{display:flex;gap:6px;align-items:center}
-.ps-av{font-size:20px}
-.ps-pstats{margin:3px 0}
-.ps-items{display:flex;gap:4px;align-items:center;min-height:26px}
-.ps-item{font-size:16px}
-.ps-itembtn{background:#0f172a;border:1px solid #f59e0b;border-radius:8px;font-size:16px;padding:2px 6px;cursor:pointer}
-.ps-badge{background:#334155;border-radius:6px;padding:1px 6px;font-size:10px}
-.ps-badge.you{background:#f59e0b;color:#111}
-.ps-turnbox{background:#1e293b;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
-.ps-dice{display:flex;gap:8px}
-.ps-die{width:44px;height:44px;border-radius:10px;background:#fff;color:#111;font-size:24px;font-weight:800;display:grid;place-items:center}
-.ps-dice.roll .ps-die{animation:ps-shake .25s infinite}
-.ps-log{font-size:12px;opacity:.85;display:flex;flex-direction:column;gap:3px;max-height:120px;overflow:hidden}
-.ps-legend{font-size:11px;opacity:.75;margin-top:4px}
-.ps-overlay{position:absolute;inset:0;background:rgba(2,6,23,.75);display:flex;align-items:center;justify-content:center;z-index:30;border-radius:12px;padding:14px}
-.ps-overlay[hidden]{display:none}
-.ps-modal{background:#1e293b;border-radius:14px;padding:18px;max-width:460px;text-align:center;max-height:100%;overflow:auto}
-.ps-card{width:min(620px,100%);max-height:100%;padding:16px;border-radius:14px;background:#1e293b;box-shadow:0 10px 30px rgba(2,6,23,.45);display:flex;flex-direction:column;overflow:hidden}
-.ps-head,.ps-foot{flex:none}
-.ps-help,.ps-cheats{flex:1 1 auto;min-height:0;overflow:auto}
-.ps-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid #334155}
-.ps-note{font-size:11px;opacity:.7}
-.ps-lobrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
-.ps-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
-.ps-slot{background:#1e293b;border-radius:12px;padding:10px;border-left:4px solid var(--pc)}
-.ps-chars{display:flex;gap:4px;margin:6px 0}
-.ps-resrow,.ps-bonusrow{display:flex;justify-content:space-between;gap:10px;padding:6px;border-bottom:1px solid #334155}
-.ps-mghead{display:flex;gap:10px;align-items:center;margin-bottom:8px}
-.ps-mgicon{font-size:30px}
-.ps-mgtimer{flex:1;position:relative;height:16px;background:#0f172a;border-radius:8px;min-width:90px}
-.ps-mgtimebar{height:100%;background:linear-gradient(90deg,#22c55e,#f59e0b);border-radius:8px;width:100%}
-.ps-mgtimer span{position:absolute;right:6px;top:0;font-size:11px}
-.ps-mgintro{text-align:center;padding:16px}
-.ps-bigcount{font-size:56px;font-weight:800;color:#fbbf24}
-.ps-mgpanels{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
-.ps-mgpanel{background:#1e293b;border-radius:12px;padding:10px;border-top:4px solid #64748b}
-.ps-mgphead{display:flex;justify-content:space-between;gap:6px;align-items:center;margin-bottom:6px}
-.ps-mgphead b{font-size:18px;color:#fbbf24}
-.ps-mash{width:100%;padding:13px;font-size:16px}
-.ps-bar{height:18px;background:#0f172a;border-radius:9px;position:relative;overflow:hidden;margin:6px 0}
-.ps-zone{position:absolute;left:42%;width:16%;height:100%;background:rgba(34,197,94,.5)}
-.ps-marker{position:absolute;top:0;width:6px;height:100%;background:#fbbf24;border-radius:3px}
-.ps-spikefill{height:100%;background:#ef4444;width:0}
-.ps-spikefill.hot{background:#22c55e}
-.ps-lives{font-size:12px;min-height:16px}
-.ps-seqbtns{display:flex;gap:6px;justify-content:center;margin:6px 0;flex-wrap:wrap}
-.ps-memseq{font-size:34px;text-align:center;margin:10px 0;letter-spacing:8px}
-.ps-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:8px 0}
-.ps-cell{aspect-ratio:1;background:#334155;border-radius:6px}
-.ps-cell.t0{background:#3b82f6}
-.ps-cell.t1{background:#ef4444}
-.ps-lanes{display:flex;gap:8px;margin:8px 0}
-.ps-lanebox{flex:1;background:#1e293b;border-radius:10px;padding:8px;text-align:center}
-.ps-laneocc{font-size:22px;min-height:32px}
-.ps-rope{height:26px;background:#1e293b;border-radius:13px;position:relative;margin:14px 0}
-.ps-ropemid{position:absolute;left:50%;width:2px;height:100%;background:#64748b}
-.ps-ropemark{position:absolute;top:-6px;font-size:22px;transform:translateX(-50%);left:50%}
-.ps-track{position:relative;background:#1e293b;border-radius:10px;padding:6px 36px 6px 6px;margin:8px 0}
-.ps-trackrow{height:26px;position:relative}
-.ps-runner{position:absolute;font-size:20px;transition:left .2s;left:0}
-.ps-finish{position:absolute;right:6px;top:6px;bottom:6px;font-size:18px}
-.ps-mgflash{text-align:center;min-height:22px;font-size:15px;font-weight:700;color:#fbbf24;margin-top:6px}
-.ps-bombbadge{font-size:12px;font-weight:700;color:#f87171;min-height:16px}
-.ps-teamsinfo{margin:8px 0}
-.ps-podium{display:flex;gap:10px;align-items:flex-end;justify-content:center;margin:12px 0}
-.ps-podcol{text-align:center;flex:1;max-width:120px}
-.ps-podemoji{font-size:30px}
-.ps-podname{font-size:12px;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis}
-.ps-podbar{border-radius:8px 8px 0 0;display:flex;align-items:flex-start;justify-content:center;color:#fff;font-size:20px;font-weight:800;padding-top:4px}
-.ps-table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
-.ps-table td,.ps-table th{padding:5px;border-bottom:1px solid #334155;text-align:left}
-.ps-starpulse{animation:ps-pulse 1.2s infinite}
-.ps-tokenon{filter:drop-shadow(0 0 6px #fbbf24)}
-.ps-wait{padding:30px;text-align:center}
-.ps-rules h4{margin:10px 0 4px}
-.ps-rules ul{margin:4px 0;padding-left:18px;text-align:left}
-@keyframes ps-pulse{50%{opacity:.5}}
-@keyframes ps-shake{25%{transform:rotate(-8deg)}75%{transform:rotate(8deg)}}
-@media(max-width:640px){.ps-side{max-width:none}.ps-mgpanels{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
-
-/* --- layout overrides: HARUS di akhir (lebih spesifik dari pointer:coarse) --- */
-@media(max-width:640px){
-.ps-app.game-fill > .ps-board:not(:has(.ps-overlay:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.ps-app.game-fill > .ps-board:has(.ps-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.ps-app .ps-hud{gap:5px;margin-bottom:0}
-.ps-app .ps-hud .ps-chip{padding:4px 6px;font-size:9px}
-.ps-app .ps-hud .ps-chip[data-chip="players"]{display:none}
-.ps-app .ps-hud .ps-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.ps-app .ps-hud .ps-btn-label,.ps-app .ps-hud .ps-spacer{display:none}
-.ps-app .ps-overlay{padding:8px}
-.ps-app .ps-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.ps-app .ps-help,.ps-app .ps-cheats{scrollbar-width:none}
-.ps-app .ps-help::-webkit-scrollbar,.ps-app .ps-cheats::-webkit-scrollbar{display:none}
-.ps-app .ps-foot{position:static;margin:8px 0 0;padding:10px 0 0;border-top:1px solid #334155}
-.ps-app .ps-note{display:none}
-}
-`;
 
 /* ---------- Mount ---------- */
 export function mount(root, context = {}) {
@@ -230,25 +100,69 @@ export function mount(root, context = {}) {
         }
     } catch (_) { /* localStorage diblokir; bantuan tetap bisa dibuka dengan H */ }
 
-    root.innerHTML = `
-    <div class="game-app ps-app game-fill" data-ps>
-      <style>${CSS}</style>
-      <div class="ps-hud">
-        <span class="ps-chip">PUTARAN <b data-hud="round">0/15</b></span>
-        <span class="ps-chip">GILIRAN <b data-hud="turn">&mdash;</b></span>
-        <span class="ps-chip" data-chip="players">PEMAIN <b data-hud="players">4</b></span>
-        <span class="ps-chip">BINTANG <b data-hud="stars">0</b></span>
-        <span class="ps-chip">KOIN <b data-hud="coins">10</b></span>
-        <span class="ps-chip">STATUS <b data-hud="status">Lobi</b></span>
-        <span class="ps-spacer"></span>
-        <button class="ps-btn ps-icon-btn" type="button" data-help aria-label="Cara main" title="Cara main (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ps-btn-label">Bantuan</span></button>
-        <button class="ps-btn ps-icon-btn" type="button" data-cheats aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="ps-btn-label">Cheat</span></button>
-        <button class="ps-btn ps-icon-btn" type="button" data-pause aria-label="Jeda" title="Jeda (P / Esc)"><span data-hud="pauseicon">${iconSVG("pause", { size: 14 })}</span><span class="ps-btn-label">Jeda</span></button>
-        <button class="ps-btn ps-icon-btn" type="button" data-restart aria-label="Ulangi" title="Ulangi (R)">${iconSVG("refresh", { size: 14 })}<span class="ps-btn-label">Ulangi</span></button>
-        <button class="ps-btn ps-icon-btn" type="button" data-exit aria-label="Keluar game" title="Keluar game">${iconSVG("logOut", { size: 14 })}<span class="ps-btn-label">Keluar</span></button>
-      </div>
-      <section class="game-panel ps-board" data-board></section>
-    </div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "ps-app",
+      dataKey: "ps",
+      boardClass: "ps-board",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip ps-chip">PUTARAN <b data-hud="round">0/15</b></span>' },
+        { raw: '<span class="gui-chip ps-chip" data-chip="players">GILIRAN <b data-hud="turn">Ready</b></span>' },
+        { raw: '<span class="gui-chip ps-chip" data-chip="players">PEMAIN <b data-hud="players">4</b></span>' },
+        { raw: '<span class="gui-chip ps-chip">BINTANG <b data-hud="stars">0</b></span>' },
+        { raw: '<span class="gui-chip ps-chip">KOIN <b data-hud="coins">10</b></span>' },
+        { raw: '<span class="gui-chip ps-chip">STATUS <b data-hud="status">Lobi</b></span>' },
+        { raw: '<span class="gui-chip ps-chip"><input type="range" min="0" max="100" value="80" data-vol="sfx" aria-label="SFX"> SFX</span>' },
+        { raw: '<span class="gui-chip ps-chip"><input type="range" min="0" max="100" value="30" data-vol="music" aria-label="Music"> Musik</span>' },
+      ],
+      board: { type: "builder", build() { return {}; } },
+      overlays: {
+        help: {
+          title: "Cara Main (1 menit)",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Aturan", items: [
+              "Tiap giliran: boleh pakai <b>1 item</b>, lalu lempar dadu <b>1â€“10</b> dan melangkah. Di percabangan, pilih jalur.",
+              "Biru +3 koin Â· Merah âˆ’3 Â· ! = event acak Â· item (maks 3) Â· aman.",
+              "Mendarat / melewati lokasi Bintang: beli 1 Bintang <b>20 koin</b>. Setelah dibeli, Bintang pindah.",
+              "Setelah semua pemain jalan, ada <b>minigame</b>: juara +10 koin, runner-up +5 (tim menang +10/pemain).",
+              "Setelah putaran terakhir: 3 <b>Bintang Bonus</b> (minigame terbanyak, koin terkumpul, event terbanyak). Bintang terbanyak menang!",
+              "Seri? Adu koin â†’ adu kemenangan minigame â†’ sudden death.",
+            ] },
+            { title: "Item", items: [
+              "Dadu Ganda: 2 dadu giliran ini.",
+              "Magnet Koin: curi 5 koin dari pemain berikutnya.",
+              "Tukar Tempat: tukar posisi dengan pemain pilihan.",
+            ] },
+            { title: "Kontrol", items: [
+              "Papan: klik tombol / Spasi / Enter. Bantuan: H Â· Cheat: C Â· Jeda: P / Esc Â· Ulangi: R.",
+              "Minigame hotseat: P1=A, P2=L, P3=â†, P4=â†’ (atau tap tombol masing-masing).",
+              "Online: Spasi / tap tombolmu sendiri. Tombol Aturan di papan membuka panduan ini lagi.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "cheat-close",
+          note: "Hanya untuk bermain santai",
+          cardActions: [
+            { key: "act", value: "cheat", label: "+20 koin", attrs: ' data-k="coins"' },
+            { key: "act", value: "cheat", label: "+1 Bintang", attrs: ' data-k="star"' },
+            { key: "act", value: "cheat", label: "Paksa Minigame", attrs: ' data-k="mg"' },
+            { key: "act", value: "cheat", label: "Lewati Giliran", attrs: ' data-k="skip"' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+      },
+    });
+
+    /* UI-kit alias: the pause Resume maps to the legacy pause action. */
+    const resumeBtn = root.querySelector('[data-ui-action="resume"]');
+    if (resumeBtn) { resumeBtn.dataset.act = "pause"; resumeBtn.dataset.v = "0"; }
     const boardEl = root.querySelector("[data-board]");
 
     /* ---------- Util ---------- */
@@ -256,7 +170,7 @@ export function mount(root, context = {}) {
     const ri = (n) => Math.floor(Math.random() * n);
     const gameDef = (id) => GAMES.find((g) => g.id === id);
     function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = ri(i + 1);[a[i], a[j]] = [a[j], a[i]]; } return a; }
-    /* Timer mentah (tidak ikut jeda) — dipakai gatePause agar tetap menunggu saat game dijeda. */
+    /* Timer mentah (tidak ikut jeda) â€” dipakai gatePause agar tetap menunggu saat game dijeda. */
     function rawSleep(ms) {
         return new Promise((res) => {
             if (destroyed) { res(); return; }
@@ -412,29 +326,29 @@ export function mount(root, context = {}) {
                         s.phase === "bonus" ? "Bintang bonus" :
                             s.phase === "results" ? "Hasil" :
                                 `Putaran ${s.round}/${s.settings.turns}`);
-        const pbtn = root.querySelector("[data-pause]");
-        if (pbtn) {
-            const paused = !!s?.paused;
-            const label = pbtn.querySelector(".ps-btn-label");
-            if (label) label.textContent = paused ? "Lanjut" : "Jeda";
-            pbtn.setAttribute("aria-label", paused ? "Lanjut" : "Jeda");
-            pbtn.setAttribute("title", paused ? "Lanjut (P / Esc)" : "Jeda (P / Esc)");
-            const icon = pbtn.querySelector('[data-hud="pauseicon"]');
-            if (icon && icon.dataset.icon !== (paused ? "play" : "pause")) {
-                icon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
-                icon.dataset.icon = paused ? "play" : "pause";
-            }
-            pbtn.disabled = (online && !room.isHost) || s?.phase === "lobby" || s?.phase === "results";
-            const cbtn = root.querySelector("[data-cheats]");
-            if (cbtn) cbtn.disabled = !canCheat() || s?.phase === "lobby" || s?.phase === "results";
-            const rbtn = root.querySelector("[data-restart]");
-            if (rbtn) rbtn.disabled = online && !room.isHost;
-        }
+        const paused = !!s?.paused;
+        ui.setButton("pause", {
+            label: paused ? "Lanjut" : "Jeda",
+            icon: paused ? "play" : "pause",
+            disabled: (online && !room.isHost) || s?.phase === "lobby" || s?.phase === "results",
+        });
+        root.querySelector("[data-pause]").title = paused ? "Lanjut (P / Esc)" : "Jeda (P / Esc)";
+        const cbtn = root.querySelector("[data-cheats]");
+        if (cbtn) cbtn.disabled = !canCheat() || s?.phase === "lobby" || s?.phase === "results";
+        const rbtn = root.querySelector("[data-restart]");
+        if (rbtn) rbtn.disabled = online && !room.isHost;
+    }
+    function syncKitOverlays() {
+        const setOv = (name, hidden) => { const node = ui.overlay(name); if (node) node.hidden = hidden; };
+        setOv("help", !helpOpen);
+        setOv("cheat", !cheatsOpen || helpOpen || !canCheat());
+        const s = state;
+        setOv("pause", !(s && s.paused && s.phase !== "lobby" && s.phase !== "results" && !helpOpen && !cheatsOpen));
     }
     function render() {
         syncUI();
         if (!boardEl) return;
-        if (!state) { boardEl.innerHTML = '<div class="ps-root"><div class="ps-wait">Menghubungkan ke room\u2026</div></div>'; return; }
+        if (!state) { syncKitOverlays(); boardEl.innerHTML = '<div class="ps-root"><div class="ps-wait">Menghubungkan ke room\u2026</div></div>'; return; }
         const s = state;
         let html;
         if (s.phase === "lobby") html = vLobby();
@@ -443,10 +357,7 @@ export function mount(root, context = {}) {
         else if (s.phase === "bonus") html = vBonus();
         else if (s.phase === "results") html = vResults();
         else html = vBoard();
-        /* Overlay internal selalu hadir; help menimpa semua overlay lainnya. */
-        html += vHelp();
-        html += vCheats();
-        if (s.paused && s.phase !== "lobby" && s.phase !== "results" && !helpOpen && !cheatsOpen) html += vPause();
+        syncKitOverlays();
         /* Saat minigame berlangsung, patch DOM (bukan re-render) agar tombol mash tidak hilang di tengah klik. */
         if (s.phase === "mg" && s.mg && s.mg.phase === "play") {
             const key = `mgplay:${s.mg.id}:${s.mg.round ?? 0}:${s.mg.stage ?? ""}:${s.paused}:${helpOpen}:${cheatsOpen}`;
@@ -1406,7 +1317,7 @@ export function mount(root, context = {}) {
     function onKey(e) {
         if (destroyed || !state) return;
         const c = e.code;
-        /* Prioritas: H → C → P/Esc → R → aksi game. */
+        /* Prioritas: H â†’ C â†’ P/Esc â†’ R â†’ aksi game. */
         if (c === "KeyH") { toggleHelp(); e.preventDefault(); return; }
         if (c === "KeyC") {
             if (!helpOpen && canCheat()) { cheatsOpen = !cheatsOpen; if (cheatsOpen) { /* biarkan state apa adanya */ } render(); }
@@ -1473,6 +1384,7 @@ export function mount(root, context = {}) {
             if (waiter) waiter.done(null);
             if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
             if (AC) { try { AC.close(); } catch { } AC = null; }
+            root.replaceChildren();
         },
     };
 }

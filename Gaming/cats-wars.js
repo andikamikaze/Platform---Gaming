@@ -9,7 +9,7 @@
  * kontrol keyboard + mouse + tombol layar untuk mobile.
  */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "cats-wars",
@@ -46,79 +46,7 @@ const mkRng = (s) => () => {
 };
 const rndSeed = () => (Math.random() * 1e9) | 0;
 
-const CSS = `
-.cw{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#0f172a;width:100%;max-width:none;height:100%;min-height:0;display:flex;flex-direction:column;gap:8px}
-.cw *{box-sizing:border-box}
-.cw [hidden]{display:none!important}
-.cw-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cw-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid #e2e8f0;border-radius:999px;background:#fff;color:#64748b;white-space:nowrap}
-.cw-chip b{color:#0f172a;font-weight:700;font-variant-numeric:tabular-nums}
-.cw-chip.turn{border-color:#0f172a;background:#0f172a;color:#fff}
-.cw-chip.turn b{color:#fff}
-.cw-team i.dot{width:7px;height:7px;border-radius:50%;display:block;flex:none}
-.cw-bar{display:inline-block;width:46px;height:5px;border-radius:3px;background:#e2e8f0;overflow:hidden;vertical-align:middle}
-.cw-bar i{display:block;height:100%;width:100%;transition:width .12s linear}
-.cw-spacer{flex:1 1 auto}
-.cw-btn{border:1px solid #e2e8f0;background:#fff;border-radius:9px;padding:6px 9px;min-height:32px;font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;color:#0f172a;font-family:inherit;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-.cw-btn:hover{background:#f1f5f9}
-.cw-btn.on{background:#0f172a;color:#fff;border-color:#0f172a}
-.cw-btn.pri{background:#f97316;border-color:#f97316;color:#fff;font-weight:700}
-.cw-btn:focus-visible{outline:2px solid #0d9488;outline-offset:2px}
-.cw-btn[disabled]{opacity:.4;cursor:not-allowed}
-.cw-icon-btn svg{flex:none;display:block}
-.cw-board{position:relative;width:100%;aspect-ratio:16/9;border:0;padding:0;border-radius:12px;overflow:hidden;background:#f8fafc;touch-action:none}
-.cw-board canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.cw-ov{position:absolute;inset:0;background:rgba(248,250,252,.93);display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto;z-index:2}
-.cw-ov[hidden]{display:none}
-.cw-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px;max-width:520px;width:100%;max-height:100%;font-size:13px;line-height:1.55;display:flex;flex-direction:column;overflow:hidden}
-.cw-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-bottom:8px}
-.cw-head h3{margin:0;font-size:16px}
-.cw-rows,.cw-cheats,.cw-help{flex:1 1 auto;min-height:0;overflow:auto}
-.cw-foot{flex:none;display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end;margin-top:8px;padding-top:8px;border-top:1px solid #e2e8f0}
-.cw-foot .note{margin-right:auto;color:#64748b;font-size:11px}
-.cw-card p{margin:4px 0}
-.cw-card ul{margin:4px 0 4px 16px;padding:0}
-.cw-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
-.cw-row>b{width:92px;font-weight:600;color:#64748b;font-size:12px;flex:none}
-.cw-cheats{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;align-content:start}
-.cw-cheats .cw-btn{width:100%;justify-content:flex-start}
-.cw-wb{display:flex;gap:6px;overflow-x:auto;padding:2px 0;flex:none;scrollbar-width:thin}
-.cw-wb .cw-btn{flex:0 0 auto;white-space:nowrap}
-.cw-pad{display:none;justify-content:space-between;align-items:center;gap:10px;flex:none;margin-top:2px;user-select:none;-webkit-user-select:none;touch-action:none}
-.cw-pad.on,.cw.touch .cw-pad{display:flex}
-@media (pointer:coarse){.cw-pad{display:flex}}
-.cw-g{display:flex;gap:6px}
-.cw-pad button{width:52px;height:52px;border-radius:14px;border:1px solid #cbd5e1;background:#fff;font-size:18px;color:#0f172a;touch-action:none}
-.cw-pad button:active{background:#e2e8f0}
-.cw-pad .cw-fire{width:96px;background:#f97316;border-color:#f97316;color:#fff;font-weight:700;font-size:14px}
 
-/* --- Batch 02 design polish --- */
-.cw :focus-visible,.cw button:focus-visible{outline:2px solid #0d9488;outline-offset:2px}
-.cw-btn{min-height:44px;padding:8px 12px}
-.cw-pad button{min-height:44px}
-@media (pointer:coarse){.cw button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.cw *,.cw *::before,.cw *::after{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements --- */
-.cw.game-fill > .cw-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.cw.game-fill > .cw-board:not(:has(.cw-ov:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
-.cw.game-fill > .cw-board:has(.cw-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.cw .cw-hud{gap:5px}
-.cw .cw-hud .cw-chip{padding:4px 6px;font-size:9px}
-.cw .cw-hud .cw-chip[data-hud="wins"],.cw .cw-hud .cw-chip[data-hud="banner"]{display:none}
-.cw .cw-hud .cw-bar{width:30px}
-.cw .cw-hud .cw-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.cw .cw-hud .cw-btn-label,.cw .cw-hud .cw-spacer{display:none}
-.cw .cw-ov{padding:8px}
-.cw .cw-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.cw .cw-rows,.cw .cw-cheats,.cw .cw-help{scrollbar-width:none}
-.cw .cw-rows::-webkit-scrollbar,.cw .cw-cheats::-webkit-scrollbar,.cw .cw-help::-webkit-scrollbar{display:none}
-.cw .cw-foot{position:static;margin:0;padding:8px 0 0}
-.cw .cw-foot .note{display:none}
-.cw .cw-row>b{width:auto}
-}
-`;
 
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
@@ -137,107 +65,125 @@ export function mount(root, context = {}) {
     try { seenHelp = localStorage.getItem("catsWarsHelp") === "1"; } catch (_) { }
     if (!seenHelp) { ui.help = true; markHelpSeen(); }
 
-    root.innerHTML = `
-  <style>${CSS}</style>
-  <div class="game-app cw game-fill" data-cw>
-    <div class="cw-hud">
-      <span class="cw-chip" data-status>Siap</span>
-      <span class="cw-chip cw-team" data-team="0"><i class="dot" style="background:#f97316"></i>Oranye <b data-hud="alive0">0</b> <span class="cw-bar"><i data-hud="hp0" style="background:#f97316"></i></span></span>
-      <span class="cw-chip cw-team" data-team="1"><i class="dot" style="background:#0d9488"></i>Teal <b data-hud="alive1">0</b> <span class="cw-bar"><i data-hud="hp1" style="background:#0d9488"></i></span></span>
-      <span class="cw-chip">WAKTU <b data-hud="time">30</b>d</span>
-      <span class="cw-chip">ANGIN <b data-hud="wind">—</b></span>
-      <span class="cw-chip">SENJATA <b data-hud="weapon">—</b></span>
-      <span class="cw-chip" data-hud="powerrow" hidden>DAYA <span class="cw-bar"><i data-hud="power" style="background:#f97316"></i></span></span>
-      <span class="cw-chip" data-hud="banner" hidden></span>
-      <span class="cw-chip" data-hud="wins">MENANG <b data-hud="winsn">0</b></span>
-      <span class="cw-spacer"></span>
-      <button class="cw-btn cw-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cw-btn-label">Help</span></button>
-      <button class="cw-btn cw-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cw-btn-label">Cheats</span></button>
-      <button class="cw-btn cw-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cw-btn-label">Pause</span></button>
-      <button class="cw-btn cw-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cw-btn-label">Restart</span></button>
-      <button class="cw-btn cw-icon-btn" type="button" data-padtoggle aria-label="On-screen buttons" title="On-screen buttons">${iconSVG("gamepad2", { size: 14 })}<span class="cw-btn-label">Pad</span></button>
-      <button class="cw-btn cw-icon-btn" type="button" data-mute aria-label="Mute sound" title="Mute sound">${iconSVG("volume1", { size: 14 })}<span class="cw-btn-label">Suara</span></button>
-      <button class="cw-btn cw-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cw-btn-label">Exit</span></button>
-    </div>
-    <section class="game-panel cw-board" data-board>
-      <canvas width="${W}" height="${H}" data-cv></canvas>
-
-      <div class="cw-ov" data-ov="setup" hidden><div class="cw-card">
-        <div class="cw-head"><h3>Cats Wars</h3></div>
-        <div class="cw-rows">
-          <p style="color:#64748b">Hancurkan semua kucing lawan. Peta dibuat acak dan selalu bisa dilalui.</p>
-          <div class="cw-row" data-local><b>Mode</b>
-            <button class="cw-btn" data-set="mode:ai" type="button">Vs Bot</button>
-            <button class="cw-btn" data-set="mode:local" type="button">2 Pemain lokal</button></div>
-          <div class="cw-row" data-local data-aionly><b>Level bot</b>
-            <button class="cw-btn" data-set="diff:easy" type="button">Mudah</button>
-            <button class="cw-btn" data-set="diff:medium" type="button">Sedang</button>
-            <button class="cw-btn" data-set="diff:hard" type="button">Sulit</button></div>
-          <div class="cw-row"><b>Kucing / tim</b>
-            ${[1, 2, 3, 4, 5].map((n) => `<button class="cw-btn" data-set="cats:${n}" type="button">${n}</button>`).join("")}</div>
-          <div class="cw-row"><b>Waktu giliran</b>
-            ${[20, 30, 45, 60].map((n) => `<button class="cw-btn" data-set="time:${n}" type="button">${n}d</button>`).join("")}</div>
-          <div class="cw-row"><b>Peta</b><button class="cw-btn" data-newmap type="button">🎲 Acak peta</button><span data-seed style="color:#64748b;font-size:12px"></span></div>
-          <p data-wins style="color:#64748b;font-size:12px"></p>
-        </div>
-        <div class="cw-foot"><button class="cw-btn pri" data-start type="button">Mulai</button><button class="cw-btn" data-exit type="button">Keluar</button></div>
-      </div></div>
-
-      <div class="cw-ov" data-ov="wait" hidden><div class="cw-card">
-        <div class="cw-head"><h3>Menunggu host…</h3></div>
-        <div class="cw-rows"><p>Host sedang menyiapkan permainan. Posisi tim kamu akan diacak otomatis.</p></div>
-        <div class="cw-foot"><button class="cw-btn" data-exit type="button">Keluar</button></div>
-      </div></div>
-
-      <div class="cw-ov" data-ov="over" hidden><div class="cw-card">
-        <div class="cw-head"><h3 data-overtitle>Selesai</h3></div>
-        <div class="cw-rows"><p data-oversub></p></div>
-        <div class="cw-foot"><button class="cw-btn pri" data-again type="button">Main lagi</button><button class="cw-btn" data-exit type="button">Keluar</button></div>
-      </div></div>
-
-      <div class="cw-ov" data-ov="pause" hidden><div class="cw-card">
-        <div class="cw-head"><h3>Dijeda</h3></div>
-        <div class="cw-rows"><p>Waktu giliran dan bot dibekukan. Tekan P atau Escape untuk melanjutkan.</p></div>
-        <div class="cw-foot"><button class="cw-btn" data-exit type="button">Keluar</button><button class="cw-btn pri" data-resume type="button">Lanjut</button></div>
-      </div></div>
-
-      <div class="cw-ov" data-ov="help" hidden><div class="cw-card">
-        <div class="cw-head"><h3>Cara bermain</h3><button class="cw-btn" type="button" data-help-close aria-label="Close help">Tutup</button></div>
-        <div class="cw-help">
-          <p><b>Tujuan:</b> habiskan semua kucing lawan. Kucing mati jika HP habis atau jatuh ke air. Tiap giliran memakai satu kucing, ada batas waktu.</p>
-          <p><b>Keyboard:</b></p>
-          <ul><li>← → / A D: jalan (di mode Air Strike: geser target)</li><li>↑ ↓ / W S: atur sudut bidik</li><li>Enter: lompat</li><li>Spasi: tahan untuk isi power, lepas untuk menembak</li><li>1–6 atau Q / E: ganti senjata</li><li>H help · C cheat · P/Escape jeda · R mulai ulang</li></ul>
-          <p><b>Mouse:</b> gerakkan untuk membidik, tahan klik lalu lepas untuk menembak, scroll untuk ganti senjata. Air Strike: klik titik target, lalu Spasi.</p>
-          <p><b>Mobile:</b> pakai tombol layar (◀ ▶ ⤒ ▲ ▼ dan TEMBAK, tahan lalu lepas).</p>
-          <p><b>Senjata:</b> Bazoka (terpengaruh angin), Granat (memantul, meledak 3 detik), Shotgun (3 peluru), Dinamit (taruh lalu lari), Air Strike (5 rudal), Pukulan (jarak dekat).</p>
-          <p><b>Tips:</b> perhatikan panah angin, ambil peti 🟩 (HP) dan 🟫 (amunisi), gali tanah di bawah lawan agar jatuh.</p>
-        </div>
-        <div class="cw-foot"><span class="note">Tekan H untuk membuka lagi</span><button class="cw-btn pri" type="button" data-help-close>Mengerti</button></div>
-      </div></div>
-
-      <div class="cw-ov" data-ov="cheat" hidden><div class="cw-card">
-        <div class="cw-head"><h3>Cheat</h3><button class="cw-btn" type="button" data-cheat-close aria-label="Close cheats">Tutup</button></div>
-        <div class="cw-cheats">
-          <button class="cw-btn" data-ch="god" type="button">Kebal</button><button class="cw-btn" data-ch="inf" type="button">Amunisi tak terbatas</button><button class="cw-btn" data-ch="freeze" type="button">Bekukan waktu</button>
-          <button class="cw-btn" data-ch="noWind" type="button">Tanpa angin</button><button class="cw-btn" data-ch="max" type="button">Power penuh instan</button><button class="cw-btn" data-ch="big" type="button">Ledakan besar</button>
-          <button class="cw-btn" data-ch="heal" type="button">Pulihkan HP</button><button class="cw-btn" data-ch="ammo" type="button">Isi amunisi</button><button class="cw-btn" data-ch="crates" type="button">Jatuhkan peti</button>
-          <button class="cw-btn" data-ch="tp" type="button">Teleport (klik peta)</button><button class="cw-btn" data-ch="skip" type="button">Lewati giliran</button><button class="cw-btn" data-ch="kill" type="button">Habisi lawan</button>
-        </div>
-        <div class="cw-foot"><button class="cw-btn pri" type="button" data-cheat-close>Tutup</button></div>
-      </div></div>
-    </section>
-
-    <div class="cw-wb" data-wb></div>
-
-    <div class="cw-pad" data-pad>
-      <div class="cw-g"><button data-hold="l" type="button" aria-label="Kiri">◀</button><button data-hold="r" type="button" aria-label="Kanan">▶</button><button data-jump type="button" aria-label="Lompat">⤒</button></div>
-      <div class="cw-g"><button data-hold="u" type="button" aria-label="Bidik naik">▲</button><button data-hold="d" type="button" aria-label="Bidik turun">▼</button></div>
-      <button class="cw-fire" data-fire type="button">TEMBAK</button>
-    </div>
-  </div>`;
+    const shell = createGameShell(root, {
+      prefix: "cw",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "winsn", score: "alive0", best: "winsn" },
+        values: { winsn: "0", alive0: "0" },
+      },
+      info: [
+        { raw: '<span class="cw-chip" data-status>Siap</span>' },
+        { raw: '<span class="cw-chip cw-team" data-team="0"><i class="dot" style="background:#f97316"></i>Oranye <span class="cw-bar"><i data-hud="hp0" style="background:#f97316"></i></span></span>' },
+        { raw: '<span class="cw-chip cw-team" data-team="1"><i class="dot" style="background:#0d9488"></i>Teal <b data-hud="alive1">0</b> <span class="cw-bar"><i data-hud="hp1" style="background:#0d9488"></i></span></span>' },
+        { raw: '<span class="cw-chip">WAKTU <b data-hud="time">30</b>d</span>' },
+        { raw: '<span class="cw-chip">ANGIN <b data-hud="wind">—</b></span>' },
+        { raw: '<span class="cw-chip">SENJATA <b data-hud="weapon">—</b></span>' },
+        { raw: '<span class="cw-chip" data-hud="powerrow" hidden>DAYA <span class="cw-bar"><i data-hud="power" style="background:#f97316"></i></span></span>' },
+        { raw: '<span class="cw-chip" data-hud="banner" hidden></span>' },
+        { raw: '<div class="cw-wb" data-wb></div>' },
+      ],
+      controls: [
+        { icon: "gamepad2", label: "Pad", attrs: ' data-padtoggle aria-label="On-screen buttons" title="On-screen buttons"' },
+        { icon: "volume1", label: "Suara", attrs: ' data-mute aria-label="Mute sound" title="Mute sound"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("canvas", { width: W, height: H, "data-cv": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        setup: {
+          title: "Cats Wars",
+          body: `<p class="sub">Hancurkan semua kucing lawan. Peta dibuat acak dan selalu bisa dilalui.</p>
+            <div class="cw-row" data-local><b>Mode</b><button class="cw-btn" data-set="mode:ai" type="button">Vs Bot</button><button class="cw-btn" data-set="mode:local" type="button">2 Pemain lokal</button></div>
+            <div class="cw-row" data-local data-aionly><b>Level bot</b><button class="cw-btn" data-set="diff:easy" type="button">Mudah</button><button class="cw-btn" data-set="diff:medium" type="button">Sedang</button><button class="cw-btn" data-set="diff:hard" type="button">Sulit</button></div>
+            <div class="cw-row"><b>Kucing / tim</b>${[1, 2, 3, 4, 5].map((n) => `<button class="cw-btn" data-set="cats:${n}" type="button">${n}</button>`).join("")}</div>
+            <div class="cw-row"><b>Waktu giliran</b>${[20, 30, 45, 60].map((n) => `<button class="cw-btn" data-set="time:${n}" type="button">${n}d</button>`).join("")}</div>
+            <div class="cw-row"><b>Peta</b><button class="cw-btn" data-newmap type="button">Acak peta</button><span data-seed></span></div>
+            <p data-wins></p>`,
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" data-start type="button">Mulai</button><button class="gui-btn" data-exit type="button">Keluar</button></div></div>',
+        },
+        wait: {
+          title: "Menunggu host…",
+          paragraphs: ["Host sedang menyiapkan permainan. Posisi tim kamu akan diacak otomatis."],
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn" data-exit type="button">Keluar</button></div></div>',
+        },
+        over: {
+          title: '<span data-overtitle>Selesai</span>',
+          body: '<p data-oversub></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" data-again type="button">Main lagi</button><button class="gui-btn" data-exit type="button">Keluar</button></div></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", paragraphs: ["Habiskan semua kucing lawan. Kucing mati jika HP habis atau jatuh ke air. Tiap giliran memakai satu kucing, ada batas waktu."] },
+            { title: "Keyboard", items: [
+              "← → / A D: jalan (di mode Air Strike: geser target)",
+              "↑ ↓ / W S: atur sudut bidik",
+              "Enter: lompat",
+              "Spasi: tahan untuk isi power, lepas untuk menembak",
+              "1–6 atau Q / E: ganti senjata",
+              "H help · C cheat · P/Escape jeda · R mulai ulang",
+            ] },
+            { title: "Mouse & mobile", paragraphs: [
+              "Mouse: gerakkan untuk membidik, tahan klik lalu lepas untuk menembak, scroll untuk ganti senjata. Air Strike: klik titik target, lalu Spasi.",
+              "Mobile: pakai tombol layar (kiri/kanan/lompat/atas/bawah dan TEMBAK, tahan lalu lepas).",
+            ] },
+            { title: "Senjata & tips", items: [
+              "Bazoka (terpengaruh angin), Granat (memantul, meledak 3 detik), Shotgun (3 peluru), Dinamit (taruh lalu lari), Air Strike (5 rudal), Pukulan (jarak dekat).",
+              "Perhatikan panah angin, ambil peti HP dan amunisi, gali tanah di bawah lawan agar jatuh.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Tutup", closeAction: "cheat-close",
+          toggles: [
+            { key: "ch", value: "god", label: "Kebal" },
+            { key: "ch", value: "inf", label: "Amunisi tak terbatas" },
+            { key: "ch", value: "freeze", label: "Bekukan waktu" },
+            { key: "ch", value: "noWind", label: "Tanpa angin" },
+            { key: "ch", value: "max", label: "Power penuh instan" },
+            { key: "ch", value: "big", label: "Ledakan besar" },
+            { key: "ch", value: "tp", label: "Teleport (klik peta)" },
+          ],
+          cardActions: [
+            { key: "ch", value: "heal", label: "Pulihkan HP" },
+            { key: "ch", value: "ammo", label: "Isi amunisi" },
+            { key: "ch", value: "crates", label: "Jatuhkan peti" },
+            { key: "ch", value: "skip", label: "Lewati giliran" },
+            { key: "ch", value: "kill", label: "Habisi lawan" },
+          ],
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          padEl.setAttribute("data-pad", "");
+          const g1 = mk("div", { class: "cw-g" }, padEl);
+          for (const [dir, glyph, label] of [["l", "◀", "Kiri"], ["r", "▶", "Kanan"]]) mk("button", { type: "button", "data-hold": dir, "aria-label": label, text: glyph }, g1);
+          mk("button", { type: "button", "data-jump": "", "aria-label": "Lompat", text: "⤒" }, g1);
+          const g2 = mk("div", { class: "cw-g" }, padEl);
+          for (const [dir, glyph, label] of [["u", "▲", "Bidik naik"], ["d", "▼", "Bidik turun"]]) mk("button", { type: "button", "data-hold": dir, "aria-label": label, text: glyph }, g2);
+          mk("button", { class: "cw-fire", type: "button", "data-fire": "", text: "TEMBAK" }, padEl);
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
     const $$ = (s) => [...root.querySelectorAll(s)];
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     const app = $("[data-cw]");
     const board = $("[data-board]");
     const cv = $("[data-cv]");
@@ -254,6 +200,7 @@ export function mount(root, context = {}) {
         power: $('[data-hud="power"]'),
         banner: $('[data-hud="banner"]'),
         wins: $('[data-hud="winsn"]'),
+        winsBest: $('[data-chip="best"] [data-hud="winsn"]'),
     };
 
     function fitCanvas() {
@@ -910,18 +857,27 @@ export function mount(root, context = {}) {
         const wins = $("[data-wins]");
         if (wins) wins.textContent = winsN ? `Kemenangan vs Bot: ${winsN}` : "";
         if (hud.wins) hud.wins.textContent = String(winsN);
-        $$("[data-ch]").forEach((b) => { const k = b.dataset.ch; if (k in cheats) b.classList.toggle("on", k === "god" ? cheats.god >= 0 : !!cheats[k]); });
+        if (hud.winsBest) hud.winsBest.textContent = String(winsN);
+        $$("[data-ch]").forEach((b) => {
+            const k = b.dataset.ch;
+            if (k in cheats) {
+                const on = k === "god" ? cheats.god >= 0 : !!cheats[k];
+                b.classList.toggle("on", on);
+                const em = b.querySelector("em");
+                if (em) em.textContent = on ? "ON" : "OFF";
+            }
+        });
         const cbtn = $("[data-cheats]");
         if (cbtn) {
             const active = Object.keys(cheats).filter((k) => (typeof cheats[k] === "boolean" ? cheats[k] : k === "god" && cheats[k] >= 0)).length;
             cbtn.classList.toggle("on", active > 0 || ui.cheat);
             cbtn.disabled = online;
-            const label = cbtn.querySelector(".cw-btn-label");
+            const label = cbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = active ? `Cheats ${active}` : "Cheats";
         }
         const pbtn = $("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".cw-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = ui.pause ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", ui.pause ? "Resume" : "Pause");
             pbtn.title = ui.pause ? "Resume (P)" : "Pause (P)";
@@ -932,14 +888,14 @@ export function mount(root, context = {}) {
         const padBtn = $("[data-padtoggle]");
         if (padBtn) {
             padBtn.classList.toggle("on", ui.pad);
-            const label = padBtn.querySelector(".cw-btn-label");
+            const label = padBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = ui.pad ? "Pad on" : "Pad";
         }
         $("[data-pad]").classList.toggle("on", ui.pad);
         const muteBtn = $("[data-mute]");
         if (muteBtn) {
             muteBtn.classList.toggle("on", ui.muted);
-            const label = muteBtn.querySelector(".cw-btn-label");
+            const label = muteBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = ui.muted ? "Bisukan" : "Suara";
             muteBtn.setAttribute("aria-label", ui.muted ? "Unmute sound" : "Mute sound");
         }
@@ -1227,6 +1183,7 @@ export function mount(root, context = {}) {
             window.removeEventListener("resize", onResize);
             if (ro) ro.disconnect();
             try { ac && ac.close(); } catch (_) { }
+            root.replaceChildren();
         },
     };
 }

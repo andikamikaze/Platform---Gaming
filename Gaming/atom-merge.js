@@ -14,6 +14,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "atom-merge",
@@ -26,7 +27,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || room.isHost;
     const isGuest = online && !room.isHost;
@@ -104,210 +105,80 @@ export function mount(root, context = {}) {
         return atoms;
     }
 
-    /* ---------- shell (minimalist, no tutorial, no virtual d-pad) ---------- */
-    root.innerHTML = `
-<style>
-.am{display:flex;flex-direction:column;gap:10px}
-.am-app{color:#e5e9f0}
-.am [hidden]{display:none!important}
-.am :where(h2){margin:0;font-size:1.05rem;font-weight:650;letter-spacing:.02em}
-.am :where(.game-intro){display:flex;align-items:center;justify-content:space-between;gap:10px}
-.am :where(.game-actions){display:flex;gap:8px;flex-wrap:wrap}
-.am :where(.game-action-button){padding:8px 14px;border-radius:10px;border:1px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:inherit;font-size:.8rem;cursor:pointer}
-.am-hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
-.am-spacer{flex:1 1 auto}
-.am-app .am-hbtn{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;min-height:30px;border:1px solid rgba(128,128,128,.35);border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation}
-.am-app .am-hbtn svg{flex:none;display:block}
-.am-app .am-hbtn.on{border-color:#34d399;color:#34d399}
-.am-app .am-hbtn:disabled{opacity:.4;cursor:default}
-.am-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;text-align:left}
-.am-help b{display:block;margin-bottom:4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.6}
-.am-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;opacity:.8}
-.am-meta{display:flex;align-items:stretch;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.am-player{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid rgba(128,128,128,.25);border-radius:12px;min-width:168px;transition:border-color .2s}
-.am-player.is-active{border-color:currentColor}
-.am-pdot{width:7px;height:7px;border-radius:50%;background:rgba(128,128,128,.35);flex:none}
-.am-player.is-active .am-pdot{background:#34d399}
-.am-pseat{font-size:.6rem;letter-spacing:.12em;opacity:.5;flex:none}
-.am-pname{font-weight:600;font-size:.82rem;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.am-pscore{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700;font-size:.9rem}
-.am-pbest{font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(128,128,128,.15);color:inherit}
-.am-queue{display:flex;gap:16px;align-items:center;justify-content:center;padding:0 6px}
-.am-q{display:flex;flex-direction:column;align-items:center;gap:1px}
-.am-q em{font-style:normal;font-size:.6rem;text-transform:uppercase;letter-spacing:.14em;opacity:.5}
-.am-q b{font-size:.95rem}
-.am-tiers{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.am-tier{display:flex;flex-direction:column;align-items:center;min-width:44px;padding:4px 8px;border:1px solid rgba(128,128,128,.22);border-radius:10px;opacity:.4;transition:opacity .2s,border-color .2s}
-.am-tier b{font-size:.85rem;line-height:1.1}
-.am-tier i{font-style:normal;font-size:.58rem;opacity:.6}
-.am-tier.is-reached{opacity:1}
-.am-tier.is-current{border-color:currentColor}
-.am-sep{opacity:.3;font-size:.7rem}
-.am .game-panel{position:relative;padding:0;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:0}
-.am-svg{display:block;width:100%;height:auto;aspect-ratio:520/420;max-height:100%;margin:0 auto;touch-action:none;-webkit-user-select:none;user-select:none}
-.am-svg.is-mine{cursor:crosshair}
-.am-arena{fill:rgba(128,128,128,.05);stroke:rgba(128,128,128,.4);stroke-width:1.5}
-.am-danger{stroke:#e07070;stroke-width:1.2;stroke-dasharray:5 6;opacity:.5}
-.am-guide{stroke:currentColor;opacity:.25;stroke-width:1;stroke-dasharray:3 7}
-.am-skin{stroke:rgba(0,0,0,.18);stroke-width:1.5}
-.am-sym{fill:#20263b;font-weight:700;pointer-events:none;font-family:inherit}
-.am-pop{transform-box:fill-box;transform-origin:center;animation:am-pop .3s ease-out}
-@keyframes am-pop{0%{transform:scale(.4)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
-.am-warn .am-skin{stroke:#e07070;stroke-width:2.5;animation:am-warn .5s ease-in-out infinite}
-@keyframes am-warn{50%{stroke-opacity:.3}}
-.am-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(128,128,128,.14);backdrop-filter:blur(3px)}
-.am-card{display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;padding:18px 22px;border-radius:14px;border:1px solid rgba(128,128,128,.25);background:#fff;color:#20263b;max-width:min(92%,340px);box-shadow:0 4px 12px rgba(0,0,0,.12)}
-.am-card h3{margin:0;font-size:1rem}
-.am-card p{margin:0;font-size:.8rem;opacity:.7}
-.am-wait{font-size:.72rem;opacity:.55}
-.am-cheat-card{align-items:stretch;text-align:left;width:min(92%,320px)}
-.am-cheat-head{display:flex;justify-content:space-between;align-items:center}
-.am-x{border:0;background:none;font-size:1.15rem;cursor:pointer;color:inherit;line-height:1;padding:2px 6px}
-.am-cheat-sec{display:flex;flex-direction:column;gap:6px}
-.am-cheat-sec>span{font-size:.6rem;text-transform:uppercase;letter-spacing:.14em;opacity:.5}
-.am-cheat-els{display:flex;gap:6px;flex-wrap:wrap}
-.am-elbtn{width:34px;height:34px;border-radius:50%;border:1.5px solid rgba(0,0,0,.15);background:var(--c);font-weight:700;font-size:.75rem;cursor:pointer;color:#20263b}
-.am-elbtn.is-on{outline:2px solid #20263b;outline-offset:2px}
-.am-cheat-row{display:flex;gap:6px;flex-wrap:wrap}
-.am-cbtn{flex:1;padding:7px 9px;font-size:.72rem;border-radius:9px;border:1px solid rgba(0,0,0,.18);background:rgba(128,128,128,.08);cursor:pointer;color:inherit;white-space:nowrap}
-.am-cbtn.is-on{background:#20263b;color:#fff;border-color:#20263b}
-@media (max-width:560px){.am-player{min-width:0;flex:1}.am-queue{order:-1;width:100%}}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.am{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.am *,.am *::before,.am *::after{box-sizing:border-box}
-.am :where(svg,canvas,img){max-width:100%;height:auto}
-.am :where(button,[role="button"],select,input){touch-action:manipulation}
-.am :where(button,[role="button"],select,input):focus-visible{outline:2px solid currentColor;outline-offset:2px}
-/* 4px spacing grid: HUD/control rows wrap instead of overflowing on narrow screens. */
-.am :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){flex-wrap:wrap;min-width:0;gap:8px}
-/* Thin borders and calm surfaces instead of heavy elevation. */
-.am :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-/* Clear type hierarchy: 12px metadata, compact headings. */
-.am :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.am :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .am :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .am :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){gap:8px}
-}
-@media (max-width:480px){
-  .am :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .am :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .am *,.am *::before,.am *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* --- layout redesign overrides (keep last) --- */
-@media (max-width:640px){
-.am-app .am-hud{gap:5px 8px;margin-bottom:6px}
-.am-app .am-hbtn{min-width:28px;min-height:28px;padding:4px 6px;font-size:10px}
-.am-app .am-hbtn .am-hlbl,.am-app .am-spacer{display:none}
-.am-app .game-panel{flex:0 0 auto;min-height:min(70dvh,620px)}
-.am-player{min-width:0;padding:4px 8px}
-.am-pname{max-width:72px}
-.am-tier{min-width:34px;padding:3px 5px}
-.am-card{padding:14px}
-}
-</style>
-<div class="game-app am am-app game-fill">
-  <div class="am-hud">
-    <span class="game-status"><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>
-    <div class="am-meta">
-      <div class="am-player" data-player="0">
-        <span class="am-pdot"></span><span class="am-pseat">P1</span>
-        <span class="am-pname" data-pname>-</span>
-        <span class="am-pscore" data-pscore>0</span>
-        <span class="am-pbest" data-pbest>-</span>
-      </div>
-      <div class="am-queue">
-        <span class="am-q"><em>Drop</em><b data-q-cur>H</b></span>
-        <span class="am-q"><em>Next</em><b data-q-next>H</b></span>
-      </div>
-      <div class="am-player" data-player="1">
-        <span class="am-pdot"></span><span class="am-pseat">P2</span>
-        <span class="am-pname" data-pname>-</span>
-        <span class="am-pscore" data-pscore>0</span>
-        <span class="am-pbest" data-pbest>-</span>
-      </div>
-    </div>
-    <div class="am-tiers" data-tiers aria-label="Periodic tiers"></div>
-    <span class="am-spacer"></span>
-    <button class="am-btn am-hbtn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="am-hlbl">Help</span></button>
-    <button class="am-btn am-hbtn" type="button" data-cheat-open ${online ? "hidden" : ""} aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="am-hlbl">Cheats</span></button>
-    <button class="am-btn am-hbtn" type="button" data-pause-btn aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="am-hlbl">Pause</span></button>
-    <button class="am-btn am-hbtn" type="button" data-restart data-restart-hud ${isGuest ? "hidden" : ""} aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="am-hlbl">Restart</span></button>
-    <button class="am-btn am-hbtn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="am-hlbl">Exit</span></button>
-  </div>
+    /* ---------- shell (minimalist, no tutorial, no virtual d-pad) ---------- */  const kitUI = createGameShell(root, {
+    prefix: "am",
+    boardClass: "game-panel",
+    category: context.category || META.category,
+    hud: { },
+    info: [
+    { raw: "<span class=\"game-status gui-chip\"><i class=\"game-status-dot\"></i><span data-status=\"\" aria-live=\"polite\">Ready</span></span>" },
+    { raw: "<div class=\"am-meta gui-chip\">\r\n      <div class=\"am-player\" data-player=\"0\">\r\n        <span class=\"am-pdot\"></span><span class=\"am-pseat\">P1</span>\r\n        <span class=\"am-pname\" data-pname=\"\">-</span>\r\n        <span class=\"am-pscore\" data-pscore=\"\">0</span>\r\n        <span class=\"am-pbest\" data-pbest=\"\">-</span>\r\n      </div>\r\n      <div class=\"am-queue\">\r\n        <span class=\"am-q\"><em>Drop</em><b data-q-cur=\"\">H</b></span>\r\n        <span class=\"am-q\"><em>Next</em><b data-q-next=\"\">H</b></span>\r\n      </div>\r\n      <div class=\"am-player\" data-player=\"1\">\r\n        <span class=\"am-pdot\"></span><span class=\"am-pseat\">P2</span>\r\n        <span class=\"am-pname\" data-pname=\"\">-</span>\r\n        <span class=\"am-pscore\" data-pscore=\"\">0</span>\r\n        <span class=\"am-pbest\" data-pbest=\"\">-</span>\r\n      </div>\r\n    </div>" },
+    { raw: "<div class=\"am-tiers gui-chip\" data-tiers=\"\" aria-label=\"Periodic tiers\"></div>" }
+    ],
+    controls: [
+    { label: "${iconSVG(\"wrench\", { size: 14 })}Cheats", attrs: "type=\"button\" data-cheat-open=\"\" 1=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<svg class=\"am-svg\" viewBox=\"0 0 520 420\" role=\"img\" aria-label=\"Atom Merge arena\">\r\n      <rect class=\"am-arena\" x=\"10\" y=\"1\" width=\"500\" height=\"409\" rx=\"8\"></rect>\r\n      <line class=\"am-danger\" x1=\"10\" y1=\"88\" x2=\"510\" y2=\"88\"></line>\r\n      <line class=\"am-guide\" data-guide=\"\" x1=\"260\" y1=\"60\" x2=\"260\" y2=\"408\" opacity=\"0\"></line>\r\n      <g data-atoms=\"\"></g>\r\n      <g data-drop=\"\" opacity=\"0\">\r\n        <circle class=\"am-skin\" data-drop-cir=\"\" r=\"14\" fill=\"#f2a0a0\"></circle>\r\n        <text class=\"am-sym\" data-drop-txt=\"\" dy=\".34em\" text-anchor=\"middle\" font-size=\"14\">H</text>\r\n      </g>\r\n    </svg>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Goal", items: ["Merge matching atoms: H → He → Li → Be → B → C.","Create Carbon to win; letting atoms rest above the red line loses.","The drop order is fixed: H, H, He, He, Li, Li — every game is solvable."], paragraphs: [] },
+      { title: "Controls", items: ["Move the pointer or drag to aim, release/click to drop.","← / → aim · Space or Enter drop.","C cheats · P pause · R restart · H help."], paragraphs: ["Cheats are available in solo mode only."] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        toggles: [
+      { key: "cheat-toggle", value: "lowGrav", label: "Low gravity" },
+      { key: "cheat-toggle", value: "shield", label: "Overflow shield" }
+        ],
+        cardActions: [
+      { key: "cheat-act", value: "clearTop", label: "Clear above line" },
+      { key: "cheat-act", value: "clearArena", label: "Clear arena" },
+      { key: "cheat-act", value: "win", label: "Win now" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    result: {
+      title: "<span data-result-title></span>",
+      body: "<p data-result-sub=\"\"></p> <button class=\"game-action-button\" type=\"button\" data-restart=\"\">Play again</button> <span data-result-wait=\"\" hidden=\"\">Waiting for host to restart</span>",
+    }
+    },
+  });
 
-  <section class="game-panel" data-board>
-    <svg class="am-svg" viewBox="0 0 520 420" role="img" aria-label="Atom Merge arena">
-      <rect class="am-arena" x="10" y="1" width="500" height="409" rx="8"></rect>
-      <line class="am-danger" x1="10" y1="88" x2="510" y2="88"></line>
-      <line class="am-guide" data-guide x1="260" y1="60" x2="260" y2="408" opacity="0"></line>
-      <g data-atoms></g>
-      <g data-drop opacity="0">
-        <circle class="am-skin" data-drop-cir r="14" fill="#f2a0a0"></circle>
-        <text class="am-sym" data-drop-txt dy=".34em" text-anchor="middle" font-size="14">H</text>
-      </g>
-    </svg>
-    <div class="am-overlay" data-result hidden>
-      <div class="am-card">
-        <h3 data-result-title></h3>
-        <p data-result-sub></p>
-        <button class="game-action-button" type="button" data-restart>Play again</button>
-        <span class="am-wait" data-result-wait hidden>Waiting for host to restart</span>
-      </div>
-    </div>
-    <div class="am-overlay" data-cheats hidden>
-      <div class="am-card am-cheat-card">
-        <div class="am-cheat-head"><h3>Cheats</h3><button class="am-x" type="button" data-cheat-close aria-label="Close">&#215;</button></div>
-        <div class="am-cheat-sec"><span>Next atom</span><div class="am-cheat-els" data-cheat-els></div></div>
-        <div class="am-cheat-sec"><span>Physics</span><div class="am-cheat-row">
-          <button class="am-cbtn" type="button" data-cheat-toggle="lowGrav">Low gravity</button>
-          <button class="am-cbtn" type="button" data-cheat-toggle="shield">Overflow shield</button>
-        </div></div>
-        <div class="am-cheat-sec"><span>Arena</span><div class="am-cheat-row">
-          <button class="am-cbtn" type="button" data-cheat-act="clearTop">Clear above line</button>
-          <button class="am-cbtn" type="button" data-cheat-act="clearArena">Clear arena</button>
-          <button class="am-cbtn" type="button" data-cheat-act="win">Win now</button>
-        </div></div>
-      </div>
-    </div>
-    <div class="am-overlay" data-ov="help" hidden>
-      <div class="am-card">
-        <h3>How to play</h3>
-        <div class="am-help">
-          <div>
-            <b>Goal</b>
-            <ul>
-              <li>Merge matching atoms: H → He → Li → Be → B → C.</li>
-              <li>Create Carbon to win; letting atoms rest above the red line loses.</li>
-              <li>The drop order is fixed: H, H, He, He, Li, Li — every game is solvable.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Controls</b>
-            <ul>
-              <li>Move the pointer or drag to aim, release/click to drop.</li>
-              <li>← / → aim · Space or Enter drop.</li>
-              <li>C cheats · P pause · R restart · H help.</li>
-            </ul>
-            <p>Cheats are available in solo mode only.</p>
-            <button class="game-action-button" type="button" data-help-close>Got it</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="am-overlay" data-ov="pause" hidden>
-      <div class="am-card">
-        <h3>Paused</h3>
-        <p>The simulation and the bot are stopped.</p>
-        <button class="game-action-button" type="button" data-resume>Resume <kbd>P</kbd></button>
-      </div>
-    </div>
-  </section>
-</div>`;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  (() => { const c = root.querySelector('[data-ov="cheat"] .gui-body'); if (c && !root.querySelector('[data-cheat-els]')) c.insertAdjacentHTML('afterbegin', '<div data-cheat-els></div>'); })();
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("am-hlbl"));
+  root.querySelector('[data-ov="result"]')?.setAttribute("data-result", "");
+
 
     /* ---------- refs ---------- */
     const $ = (s, r) => (r || root).querySelector(s);

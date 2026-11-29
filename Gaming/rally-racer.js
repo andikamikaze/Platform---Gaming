@@ -1,4 +1,4 @@
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
  * Rally Racer — game 2D top-down (id harus sama dengan nama file: rally-racer)
@@ -264,95 +264,7 @@ const rankScore = (c) => (c.finished ? 1e9 - c.finishTime : c.prog);
 const rankCars = (cars) => [...cars].sort((a, b) => rankScore(b) - rankScore(a));
 
 /* ---------------------------------------------------------------- game */
-const CSS = `
-.rr *{box-sizing:border-box}
-.rr [hidden]{display:none!important}
-.rr-board{position:relative;width:100%;padding:0;border:0;aspect-ratio:16/9;max-height:74vh;min-height:260px;background:#e4ebdd;border-radius:10px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
-.rr-board canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.rr-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.rr-hud .rr-btn{min-height:32px;padding:6px 10px;font-size:10px}
-.rr-spacer{flex:1 1 auto}
-.rr-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid rgba(128,128,128,.28);border-radius:999px;background:rgba(255,255,255,.65);color:#6b7280;white-space:nowrap}
-.rr-chip b{color:#111827;font-weight:700;font-variant-numeric:tabular-nums}
-.rr-bar{display:block;width:52px;height:5px;border-radius:3px;background:#d1d5db;overflow:hidden}
-.rr-bar i{display:block;height:100%;width:100%;background:#f97316;transition:width .12s linear}
-.rr-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.rr-icon-btn svg{flex:none;display:block}
-.rr-btn{font:inherit;padding:7px 12px;border:1px solid rgba(0,0,0,.18);border-radius:8px;background:#fff;color:#111827;cursor:pointer}
-.rr-btn:hover:not(:disabled){border-color:#ef4444}
-.rr-btn:disabled{opacity:.45;cursor:not-allowed}
-.rr-btn.on{border-color:#ef4444;color:#b91c1c;background:#fff1f2}
-.rr-btn.p{background:#ef4444;border-color:#ef4444;color:#fff}
-.rr-btn.p:hover:not(:disabled){opacity:.9;color:#fff}
-.rr-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:12px;background:rgba(255,255,255,.72);backdrop-filter:blur(3px);overflow:auto}
-.rr-card{display:flex;flex-direction:column;overflow:hidden;margin:auto;width:100%;max-width:min(620px,100%);max-height:100%;background:#fff;color:#111827;border-radius:12px;padding:16px 18px;box-shadow:0 6px 28px rgba(0,0,0,.16);font-size:13px;line-height:1.55}
-.rr-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.rr-head h3{margin:0;font-size:16px;font-weight:600}
-.rr-head .rr-btn{min-height:34px;padding:5px 10px;font-size:11px}
-.rr-menu,.rr-cheats,.rr-help,.rr-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.rr-menu{display:grid;align-content:start;gap:16px;padding-right:2px}
-.rr-opts{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:13px}
-.rr-opts label{display:flex;gap:6px;align-items:center}
-.rr-opts input[type=text],.rr-opts select{font:inherit;padding:5px 8px;border:1px solid rgba(128,128,128,.35);border-radius:8px;background:transparent;color:inherit;width:auto}
-.rr-opts input[type=text]{width:110px}
-.rr-modes{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
-.rr-mode{text-align:left;font:inherit;padding:12px 14px;border:1px solid rgba(128,128,128,.3);border-radius:10px;background:transparent;color:inherit;cursor:pointer;display:grid;gap:3px}
-.rr-mode:hover,.rr-mode:focus-visible{border-color:#ef4444;outline:none}
-.rr-mode b{font-size:14px;font-weight:600}.rr-mode span{font-size:12px;opacity:.65}
-.rr-cheat-grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
-.rr-sep{margin:12px 0 6px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;color:#6b7280;text-transform:uppercase}
-.rr-foot{flex:none;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end;margin-top:12px}
-.rr-foot .rr-note{margin-right:auto}
-.rr-card p{margin:6px 0}
-.rr-card ul{margin:6px 0;padding-left:18px}
-.rr-card kbd{font:inherit;font-size:12px;padding:1px 5px;border:1px solid #d1d5db;border-radius:5px;background:#f3f4f6}
-.rr-line{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #eee}
-.rr-line:last-child{border-bottom:0}
-.rr-tag{color:#b45309;font-size:12px;margin-top:6px}
-.rr-note{color:#6b7280;font-size:11px}
-.rr-help{display:grid;gap:6px 18px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.rr-help b{display:block;margin-top:6px}
-.rr-pad{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;padding:8px 10px 0;pointer-events:none;user-select:none}
-.rr-pad .g{display:flex;gap:8px;align-items:flex-end;pointer-events:auto}
-.rr-pad button{width:56px;height:56px;border-radius:50%;border:1px solid rgba(0,0,0,.22);background:rgba(255,255,255,.62);font:600 14px/1 system-ui,sans-serif;color:#111;touch-action:none;-webkit-tap-highlight-color:transparent}
-.rr-pad button.on{background:#ef4444;color:#fff;border-color:#ef4444}
-.rr-hide{display:none!important}
 
-/* --- Batch 02 design polish --- */
-.rr :focus-visible,.rr button:focus-visible{outline:2px solid #ef4444;outline-offset:2px}
-.rr-opts{gap:12px 16px}
-.rr-btn,.rr-mode{min-height:44px}
-.rr-card{box-shadow:none}
-.rr-pad button{min-height:44px}
-@media (pointer:coarse){.rr button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.rr *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements --- */
-.rr-card{display:flex;flex-direction:column;overflow:hidden}
-.rr-head,.rr-foot{flex:none}
-.rr-menu,.rr-cheats,.rr-help,.rr-stats{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-.rr.game-fill > .rr-board:not(:has(.rr-ov:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
-.rr.game-fill > .rr-board:has(.rr-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.rr .rr-hud{gap:5px;margin-bottom:8px}
-.rr .rr-hud .rr-chip{padding:4px 6px;font-size:9px}
-.rr .rr-hud .rr-chip[data-chip="mode"],
-.rr .rr-hud .rr-chip[data-chip="status"],
-.rr .rr-hud .rr-chip[data-chip="best"],
-.rr .rr-hud .rr-chip[data-chip="spd"],
-.rr .rr-hud .rr-chip[data-chip="surf"],
-.rr .rr-hud .rr-chip[data-chip="dmg"]{display:none}
-.rr .rr-hud .rr-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.rr .rr-hud .rr-btn-label,.rr .rr-hud .rr-spacer{display:none}
-.rr .rr-ov{padding:8px}
-.rr .rr-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.rr .rr-menu,.rr .rr-cheats,.rr .rr-help,.rr .rr-stats{scrollbar-width:none}
-.rr .rr-menu::-webkit-scrollbar,.rr .rr-cheats::-webkit-scrollbar,
-.rr .rr-help::-webkit-scrollbar,.rr .rr-stats::-webkit-scrollbar{display:none}
-.rr .rr-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid #e5e7eb}
-.rr .rr-note{display:none}
-}
-`;
 
 const CHEATS = [
     ["nitro", "Nitro tak terbatas"], ["nodmg", "Tanpa damage"], ["grip", "Grip maksimal"],
@@ -375,110 +287,108 @@ export function mount(root, context = {}) {
     try { seenHelp = store.get("rr.seenHelp") === 1 || localStorage.getItem("rr.seenHelp") === "1"; } catch (_) { seenHelp = true; }
     if (!seenHelp) { helpOpen = true; store.set("rr.seenHelp", 1); }
 
-    root.innerHTML = `<style>${CSS}</style>
-  <div class="game-app rr game-fill" data-rr>
-    <div class="rr-hud">
-      <span class="rr-chip" data-chip="mode">MODE <b data-hud="mode">—</b></span>
-      <span class="rr-chip" data-chip="status">STATUS <b data-status>Siap</b></span>
-      <span class="rr-chip">LAP <b data-hud="lap">—</b></span>
-      <span class="rr-chip">TIME <b data-hud="time">0:00.00</b></span>
-      <span class="rr-chip" data-chip="best">BEST <b data-hud="best">--:--.--</b></span>
-      <span class="rr-chip">POS <b data-hud="pos">—</b></span>
-      <span class="rr-chip" data-chip="spd">SPD <b data-hud="spd">0 km/h</b></span>
-      <span class="rr-chip" data-chip="surf">SURF <b data-hud="surf">—</b></span>
-      <span class="rr-chip" data-chip="nitro">N2O <span class="rr-bar"><i data-hud="nitro"></i></span></span>
-      <span class="rr-chip" data-chip="dmg" hidden>DMG <span class="rr-bar"><i data-hud="dmg"></i></span></span>
-      <span class="rr-spacer"></span>
-      <button class="rr-btn rr-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="rr-btn-label">Help</span></button>
-      <button class="rr-btn rr-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="rr-btn-label">Cheats</span></button>
-      <button class="rr-btn rr-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="rr-btn-label">Pause</span></button>
-      <button class="rr-btn rr-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="rr-btn-label">Restart</span></button>
-      <button class="rr-btn rr-icon-btn" type="button" data-tomenu aria-label="Menu" title="Back to menu">${iconSVG("home", { size: 14 })}<span class="rr-btn-label">Menu</span></button>
-      <button class="rr-btn rr-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="rr-btn-label">Exit game</span></button>
-    </div>
-    <section class="game-panel rr-board" data-board>
-      <canvas data-cv></canvas>
-      <div class="rr-ov" data-ov="select">
-        <div class="rr-card">
-          <div class="rr-head"><h3>Rally Racer</h3><span class="rr-tag">Pilih mode & track</span></div>
-          <div class="rr-menu">
-            <div class="rr-opts">
+    const shell = createGameShell(root, {
+      prefix: "rr",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "lap", score: "time", best: "best" },
+        keyAttrs: {},
+        values: { lap: "—", time: "0:00.00", best: "--:--.--" },
+      },
+      info: [
+        { raw: '<span class="rr-chip" data-chip="mode">MODE <b data-hud="mode">—</b></span>' },
+        { raw: '<span class="rr-chip" data-chip="status">STATUS <b data-status>Siap</b></span>' },
+        { raw: '<span class="rr-chip">POS <b data-hud="pos">—</b></span>' },
+        { raw: '<span class="rr-chip" data-chip="spd">SPD <b data-hud="spd">0 km/h</b></span>' },
+        { raw: '<span class="rr-chip" data-chip="surf">SURF <b data-hud="surf">—</b></span>' },
+        { raw: '<span class="rr-chip" data-chip="nitro">N2O <span class="rr-bar"><i data-hud="nitro"></i></span></span>' },
+        { raw: '<span class="rr-chip" data-chip="dmg" hidden>DMG <span class="rr-bar"><i data-hud="dmg"></i></span></span>' },
+      ],
+      controls: [
+        { icon: "home", label: "Menu", attrs: ' data-tomenu aria-label="Menu" title="Back to menu"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("canvas", { "data-cv": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        select: {
+          title: "Rally Racer",
+          tag: "Pilih mode & track",
+          body: `<div class="rr-menu"><div class="rr-opts">
               <label>Seed <input type="text" data-seed maxlength="24" value="${opt.seed}"></label>
-              <button class="rr-btn" type="button" data-newseed>Acak track</button>
+              <button class="gui-btn" type="button" data-newseed>Acak track</button>
               <label>Bot <select data-ai><option>3</option><option>4</option><option>5</option></select></label>
               <label>Level <select data-diff><option value="easy">Mudah</option><option value="normal" selected>Normal</option><option value="hard">Sulit</option></select></label>
               <label><input type="checkbox" data-mouse> Kemudi mouse</label>
               <label><input type="checkbox" data-touch ${opt.touch ? "checked" : ""}> Tombol virtual</label>
-            </div>
-            <div class="rr-modes">${MODES.map((m) => `<button class="rr-mode" type="button" data-mode="${m.id}"><b>${m.t}</b><span>${m.d}</span></button>`).join("")}</div>
-          </div>
-        </div>
-      </div>
-      <div class="rr-ov" data-ov="wait" hidden>
-        <div class="rr-card">
-          <div class="rr-head"><h3>Menunggu host</h3></div>
-          <p>Balapan dimulai begitu host selesai menyiapkan track.</p>
-        </div>
-      </div>
-      <div class="rr-ov" data-ov="pause" hidden>
-        <div class="rr-card">
-          <div class="rr-head"><h3>Pause</h3></div>
-          <div class="rr-foot"><button class="rr-btn p" data-resume type="button">Lanjut</button><button class="rr-btn" data-restart type="button">Ulangi</button></div>
-        </div>
-      </div>
-      <div class="rr-ov" data-ov="cheat" hidden>
-        <div class="rr-card">
-          <div class="rr-head"><h3>Cheat</h3><button class="rr-btn" data-cheat-close type="button">Tutup</button></div>
-          <div class="rr-cheats">
-            <div class="rr-cheat-grid">${CHEATS.map(([k, n]) => `<button class="rr-btn" type="button" data-ch="${k}">${n} · <b data-chv="${k}">Mati</b></button>`).join("")}</div>
-            <div class="rr-sep">Aksi cepat</div>
-            <div class="rr-foot"><button class="rr-btn" data-chact="repair" type="button">Perbaiki mobil</button><button class="rr-btn" data-chact="nitro" type="button">Isi nitro</button><button class="rr-btn" data-chact="cp" type="button">Loncat ke checkpoint</button></div>
-          </div>
-          <div class="rr-foot"><span class="rr-note">Cheat dipakai = rekor dan papan skor tidak disimpan.</span><button class="rr-btn p" data-cheat-close type="button">Tutup</button></div>
-        </div>
-      </div>
-      <div class="rr-ov" data-ov="results" hidden>
-        <div class="rr-card">
-          <div class="rr-head"><h3 data-out="title">Hasil</h3></div>
-          <div class="rr-stats" data-out="html"></div>
-          <div class="rr-foot" data-out="actions">
-            <button class="rr-btn p" data-restart type="button">Ulangi</button>
-            <button class="rr-btn" data-newtrack type="button">Track baru</button>
-            <button class="rr-btn" data-tomenu type="button">Menu</button>
-          </div>
-        </div>
-      </div>
-      <div class="rr-ov" data-ov="help" hidden>
-        <div class="rr-card">
-          <div class="rr-head"><h3>Cara main</h3><button class="rr-btn" data-help-close type="button">Tutup</button></div>
-          <div class="rr-help">
-            <div>
-              <p>Selesaikan lap secepat mungkin. Lewati checkpoint secara berurutan agar lap dihitung. Track dibuat acak dari seed dan sudah dicek bisa diselesaikan.</p>
-              <p><b>Keyboard</b>: <kbd>W</kbd>/<kbd>↑</kbd> gas, <kbd>S</kbd>/<kbd>↓</kbd> rem, <kbd>A</kbd><kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> belok, <kbd>Space</kbd> rem tangan (drift), <kbd>Shift</kbd> nitro.</p>
-              <p><b>Mouse</b> (aktifkan di menu): arahkan kursor ke tujuan, klik kiri gas, klik kanan rem.</p>
-              <p><b>Mobile</b>: pakai tombol virtual di bawah layar.</p>
-            </div>
-            <div>
-              <b>2 pemain</b>
-              <ul><li>P1 <kbd>WASD</kbd> + <kbd>Shift kiri</kbd> + <kbd>Space</kbd>.</li>
-                <li>P2 <kbd>Panah</kbd> + <kbd>Shift kanan</kbd> + <kbd>Enter</kbd>.</li>
-                <li>Pemain yang tertinggal mendapat bantuan kecepatan kecil.</li></ul>
-              <b>Aturan</b>
-              <ul><li>Keluar jalur memperlambat mobil; pagar luar membuat mobil memantul.</li>
-                <li>Rally stage: permukaan berubah (aspal, kerikil, tanah, salju). Tabrakan merusak mobil, dan co-driver membacakan tikungan di depan.</li>
-                <li>Nitro habis cepat dan terisi pelan saat tidak dipakai.</li></ul>
-              <p><b>Pintasan</b>: <kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> pause · <kbd>R</kbd> ulangi.</p>
-            </div>
-          </div>
-          <div class="rr-foot"><span class="rr-note">Tekan H untuk membuka panduan ini</span><button class="rr-btn p" data-help-close type="button">Mengerti</button></div>
-        </div>
-      </div>
-    </section>
-    <div class="rr-pad rr-hide" data-vkroot>
-      <div class="g"><button data-vk="l" type="button">◀</button><button data-vk="r" type="button">▶</button></div>
-      <div class="g"><button data-vk="hand" type="button">Drift</button><button data-vk="nitro" type="button">N2O</button><button data-vk="brake" type="button">Rem</button><button data-vk="gas" type="button">Gas</button></div>
-    </div>
-  </div>`;
+            </div><div class="rr-modes">${MODES.map((m) => `<button class="rr-mode" type="button" data-mode="${m.id}"><b>${m.t}</b><span>${m.d}</span></button>`).join("")}</div></div>`,
+        },
+        wait: {
+          title: "Menunggu host",
+          paragraphs: ["Balapan dimulai begitu host selesai menyiapkan track."],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Lanjut", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Tutup", closeAction: "cheat-close",
+          toggles: CHEATS.map(([k, n]) => ({ key: "ch", value: k, label: n })),
+          cardActions: [
+            { key: "chact", value: "repair", label: "Perbaiki mobil" },
+            { key: "chact", value: "nitro", label: "Isi nitro" },
+            { key: "chact", value: "cp", label: "Loncat ke checkpoint" },
+          ],
+          note: "Cheat dipakai = rekor dan papan skor tidak disimpan.",
+        },
+        results: {
+          title: '<span data-out="title">Hasil</span>',
+          body: '<div class="rr-stats" data-out="html"></div>',
+          footHTML: '<div class="gui-foot" data-out="actions"><div class="gui-actions"><button class="gui-btn gui-primary" data-restart type="button">Ulangi</button><button class="gui-btn" data-newtrack type="button">Track baru</button><button class="gui-btn" data-tomenu type="button">Menu</button></div></div>',
+        },
+        help: {
+          title: "Cara main",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Goal & keyboard", paragraphs: ["Selesaikan lap secepat mungkin. Lewati checkpoint secara berurutan agar lap dihitung. Track dibuat acak dari seed dan sudah dicek bisa diselesaikan."], items: [
+              '<span class="gui-kbd">W</span>/<span class="gui-kbd">↑</span> gas, <span class="gui-kbd">S</span>/<span class="gui-kbd">↓</span> rem, <span class="gui-kbd">A</span><span class="gui-kbd">D</span>/<span class="gui-kbd">←</span><span class="gui-kbd">→</span> belok, <span class="gui-kbd">Space</span> rem tangan (drift), <span class="gui-kbd">Shift</span> nitro.',
+              '<span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> ulangi.',
+            ] },
+            { title: "Mouse & mobile", items: [
+              "Mouse (aktifkan di menu): arahkan kursor ke tujuan, klik kiri gas, klik kanan rem.",
+              "Mobile: pakai tombol virtual di bawah layar.",
+            ] },
+            { title: "2 pemain", items: [
+              "P1 WASD + Shift kiri + Space.",
+              "P2 Panah + Shift kanan + Enter.",
+              "Pemain yang tertinggal mendapat bantuan kecepatan kecil.",
+            ] },
+            { title: "Aturan", items: [
+              "Keluar jalur memperlambat mobil; pagar luar membuat mobil memantul.",
+              "Rally stage: permukaan berubah (aspal, kerikil, tanah, salju). Tabrakan merusak mobil, dan co-driver membacakan tikungan di depan.",
+              "Nitro habis cepat dan terisi pelan saat tidak dipakai.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan ini",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const rootPad = mk("div", { class: "rr-pad rr-hide", "data-vkroot": "" }, padEl);
+          const g1 = mk("div", { class: "g" }, rootPad);
+          for (const [v, t] of [["l", "◀"], ["r", "▶"]]) mk("button", { type: "button", "data-vk": v, text: t }, g1);
+          const g2 = mk("div", { class: "g" }, rootPad);
+          for (const [v, t] of [["hand", "Drift"], ["nitro", "N2O"], ["brake", "Rem"], ["gas", "Gas"]]) mk("button", { type: "button", "data-vk": v, text: t }, g2);
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
     const cv = $("[data-cv]"), ctx = cv.getContext("2d"), board = $("[data-board]");
@@ -535,14 +445,14 @@ export function mount(root, context = {}) {
         rbtn.disabled = !active;
         mbtn.disabled = !active;
         cbtn.classList.toggle("on", Object.keys(cheat).some((k) => cheat[k]));
-        const plabel = pbtn.querySelector(".rr-btn-label");
+        const plabel = pbtn.querySelector(".gui-btn-label");
         if (plabel) plabel.textContent = ovName === "pause" ? "Resume" : "Pause";
         pbtn.setAttribute("aria-label", ovName === "pause" ? "Resume" : "Pause");
         root.querySelectorAll("[data-ch]").forEach((b) => {
             const on = !!cheat[b.dataset.ch];
             b.classList.toggle("on", on);
-            const v = b.querySelector("[data-chv]");
-            if (v) v.textContent = on ? "Aktif" : "Mati";
+            const v = b.querySelector("em");
+            if (v) v.textContent = on ? "ON" : "OFF";
         });
         syncHud();
         if (inGame) resize();
@@ -954,7 +864,7 @@ export function mount(root, context = {}) {
             window.removeEventListener("blur", onBlur); window.removeEventListener("mouseup", onMouseUp);
             root.removeEventListener("click", handleClick); root.removeEventListener("input", handleInput); root.removeEventListener("change", handleInput);
             void roomData;
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

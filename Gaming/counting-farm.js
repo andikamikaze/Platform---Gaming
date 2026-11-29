@@ -4,6 +4,7 @@
    Jawaban benar = 1 bintang. Bintang terbanyak menang.
    Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "counting-farm", // harus sama dengan nama file (tanpa .js)
@@ -268,9 +269,9 @@ function fenceSvg() {
 
 function animalsSvg(rd) {
     return rd.animals.map((a) =>
-        `<g class="cf-animal" transform="translate(${a.x.toFixed(1)},${a.y.toFixed(1)}) scale(${(a.flip * rd.scale).toFixed(2)},${rd.scale.toFixed(2)})">` +
-        `<g class="cf-in" style="animation-delay:${a.delay}ms">` +
-        `<g class="cf-body" style="animation-delay:${a.bob}ms">${ART[a.kind]()}</g></g></g>`
+        `<g class="cfm-animal" transform="translate(${a.x.toFixed(1)},${a.y.toFixed(1)}) scale(${(a.flip * rd.scale).toFixed(2)},${rd.scale.toFixed(2)})">` +
+        `<g class="cfm-in" style="animation-delay:${a.delay}ms">` +
+        `<g class="cfm-body" style="animation-delay:${a.bob}ms">${ART[a.kind]()}</g></g></g>`
     ).join("");
 }
 
@@ -339,187 +340,91 @@ export function mount(root, context = {}) {
         return cachedRound;
     }
 
-    /* ---------------- shell: HUD bar + board penuh + overlay modal ---------------- */
-    root.innerHTML = `
-<style>
-.cf-app{--cf-line:#e5e7eb;--cf-soft:#fafafa;--cf-ink:#1f2937;--cf-mut:#6b7280;--cf-acc:#16a34a;--cf-acc-soft:#f0fdf4;--cf-warn:#f59e0b;--cf-bad:#dc2626;
-  position:relative;width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;
-  display:flex;flex-direction:column;gap:10px;color:var(--cf-ink);
-  font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.cf-app *{box-sizing:border-box}
-.cf-app [hidden]{display:none!important}
-.cf-app :is(button):focus-visible{outline:2px solid var(--cf-acc);outline-offset:2px}
-.cf-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cf-chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;max-width:100%;padding:5px 10px;border:1px solid var(--cf-line);border-radius:999px;background:#fff;color:var(--cf-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cf-chip b{color:var(--cf-ink);font-variant-numeric:tabular-nums}
-.cf-chip.cf-active{border-color:var(--cf-acc);background:var(--cf-acc-soft);color:#166534}
-.cf-chip.cf-active b{color:#166534}
-.cf-dot{width:8px;height:8px;flex:none;border-radius:50%;background:#9ca3af}
-.cf-star{color:var(--cf-warn)}
-.cf-spacer{flex:1 1 auto;min-width:6px}
-.cf-btn{border:1px solid var(--cf-line);background:#fff;color:var(--cf-ink);border-radius:9px;padding:6px 10px;min-height:32px;
-  font:inherit;font-size:11px;font-weight:700;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
-.cf-btn:hover:not(:disabled){border-color:var(--cf-acc);color:var(--cf-acc)}
-.cf-btn:disabled{opacity:.4;cursor:default}
-.cf-btn.on,.cf-btn.cf-on{border-color:var(--cf-acc);background:var(--cf-acc-soft);color:#166534}
-.cf-btn.primary{background:var(--cf-acc);border-color:var(--cf-acc);color:#fff}
-.cf-btn.primary:hover:not(:disabled){color:#fff;opacity:.92}
-.cf-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.cf-icon-btn svg{flex:none;display:block}
-.cf-btn-label{white-space:nowrap}
-.cf-app.game-fill>.cf-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;border:1px solid var(--cf-line);border-radius:14px;background:#fff;overflow:hidden}
-.cf-paddock{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
-.cf-paddock svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;border-radius:12px}
-.cf-question{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;min-height:40px;font-size:18px;font-weight:700;color:var(--cf-ink);text-align:center;line-height:1.35}
-.cf-qicon{width:36px;height:36px;flex:none}
-.cf-opts{flex:none;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-.cf-opt{min-width:92px;min-height:56px;padding:8px 16px;font:inherit;font-size:36px;font-weight:800;line-height:1.2;color:var(--cf-ink);background:#fff;border:1px solid var(--cf-line);border-radius:12px;cursor:pointer;touch-action:manipulation;transition:border-color .16s,transform .16s,background .16s,opacity .16s;animation:cf-pop .3s cubic-bezier(.34,1.56,.64,1) backwards}
-.cf-opt:hover:not(:disabled){border-color:var(--cf-acc);transform:translateY(-2px)}
-.cf-opt:focus-visible{outline:2px solid var(--cf-acc);outline-offset:2px}
-.cf-opt.cf-sel:not(:disabled){border-color:var(--cf-acc);box-shadow:0 0 0 3px rgba(22,163,74,.15)}
-.cf-opt:disabled{cursor:default;opacity:.6}
-.cf-opt.cf-right{background:var(--cf-acc-soft);border-color:var(--cf-acc);color:#166534;opacity:1}
-.cf-opt.cf-wrong{background:#fef2f2;border-color:var(--cf-bad);color:#991b1b;opacity:1;animation:cf-shake .4s ease}
-.cf-opt.cf-reveal{border-color:var(--cf-warn);box-shadow:0 0 0 3px rgba(245,158,11,.2)}
-.cf-opt.cf-hidden{opacity:.15;pointer-events:none}
-.cf-fb{flex:none;min-height:22px;text-align:center;font-size:13px;font-weight:600;color:var(--cf-mut);line-height:1.4}
-.cf-fb.cf-good{color:var(--cf-acc);animation:cf-pop .35s cubic-bezier(.34,1.56,.64,1)}
-.cf-fb.cf-bad{color:var(--cf-bad)}
-.cf-touch{display:none;gap:12px;justify-content:center;flex:none}
-.cf-tbtn{width:52px;height:52px;border-radius:50%;border:1px solid var(--cf-line);background:#fff;font-size:20px;color:var(--cf-ink);cursor:pointer;touch-action:manipulation}
-.cf-tbtn:active{transform:scale(.94)}
-.cf-tbtn.cf-tok{background:var(--cf-acc);border-color:var(--cf-acc);color:#fff}
-.cf-over{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(255,255,255,.88);backdrop-filter:blur(2px);border-radius:14px}
-.cf-over-card{display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center;width:min(360px,100%);max-height:100%;overflow:hidden;padding:20px 24px;background:#fff;border:1px solid var(--cf-line);border-radius:14px;box-shadow:0 8px 24px rgba(17,24,39,.1)}
-.cf-over-help .cf-over-card{width:min(560px,100%);text-align:left}
-.cf-over-emoji{font-size:40px;line-height:1}
-.cf-over-card h3{margin:0;font-size:19px;color:var(--cf-ink)}
-.cf-over-card p{margin:0;font-size:13px;color:var(--cf-mut);line-height:1.5}
-.cf-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;width:100%}
-.cf-head h3{margin:0;font-size:16px;font-weight:800;color:var(--cf-ink)}
-.cf-body{flex:1 1 auto;min-height:0;overflow:auto;width:100%;font-size:13px;color:var(--cf-mut)}
-.cf-cheats{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;width:100%}
-.cf-help{flex:1 1 auto;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:100%}
-.cf-help b{display:block;margin-bottom:5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--cf-mut);text-transform:uppercase}
-.cf-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;color:#4b5563}
-.cf-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--cf-line);border-bottom-width:2px;border-radius:5px;background:var(--cf-soft);color:var(--cf-ink);font:inherit}
-.cf-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap;width:100%}
-.cf-note{font-size:11px;color:var(--cf-mut)}
-.cf-cheat-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:40px;font-size:12.5px;color:var(--cf-ink)}
-.cf-cheat-row .cf-btn{font-size:11.5px}
-.cf-animal .cf-in{animation:cf-pop .4s cubic-bezier(.34,1.56,.64,1) backwards}
-.cf-animal .cf-body{animation:cf-bob 3s ease-in-out infinite}
-@keyframes cf-pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
-@keyframes cf-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-@keyframes cf-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
-@media (pointer:coarse),(max-width:640px){
-  .cf-app .cf-touch{display:flex}
-  .cf-app .cf-opt{font-size:30px;min-width:76px;padding:8px 12px}
-  .cf-app .cf-question{font-size:16px}
-}
-@media (prefers-reduced-motion:reduce){.cf-app *{animation:none!important;transition-duration:.01ms!important}}
+    /* ---------------- shell (UI kit) ---------------- */
+    createGameShell(root, {
+      prefix: "cfm",
+      category: context.category || META.category,
+      hud: {
+        values: { round: `1/${ROUNDS}` },
+        hiddenChips: ["score", "best", "turn"],
+      },
+      info: [
+        { raw: '<span class="gui-chip"><i class="cfm-dot" data-dot></i><b data-status>Memuat…</b></span>' },
+        { raw: '<span class="gui-chip" data-seat="0"></span>' },
+        { raw: '<span class="gui-chip" data-seat="1"></span>' },
+        { raw: '<span class="gui-chip">Mulai: <b data-hud="first-val">READY</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const paddock = mk("div", { class: "cfm-paddock" }, board);
+          mk("svg", { class: "cfm-svg", "data-paddock": "", viewBox: "0 0 640 420", preserveAspectRatio: "xMidYMid meet", "aria-hidden": "true" }, paddock);
+          mk("div", { class: "cfm-question", "data-question": "" }, board);
+          mk("div", { class: "cfm-opts", "data-opts": "", title: "Keyboard: 1–3, panah + Enter" }, board);
+          mk("div", { class: "cfm-fb", "data-fb": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Hitung hewan di padang, lalu klik angka yang benar atau tekan <span class=\"gui-kbd\">1</span>–<span class=\"gui-kbd\">3</span> / panah + <span class=\"gui-kbd\">Enter</span>.",
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap angka jawaban, atau pakai tombol ◀ ✔ ▶ di bawah papan.",
+              "Gunakan tombol di bar HUD untuk Help, Cheats, Pause, Restart dan Exit.",
+            ] },
+            { title: "Rules", items: [
+              "10 ronde bergilir. Pertanyaan bisa menanyakan jenis hewan tertentu atau jumlah semua hewan.",
+              "Jawaban benar mendapat 1 bintang. Pemain dengan bintang terbanyak menang; seri jika sama.",
+              "Siapa yang jalan duluan dan posisi pemain (mode online) ditentukan secara acak.",
+            ] },
+            { title: "Cheats", items: [
+              "Lihat jawaban, 50:50, jawab otomatis, bot lemah, tambah bintang, lewati giliran (solo).",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ['<span data-cheat-note></span>'],
+          toggles: [
+            { key: "cheat", value: "reveal", label: "Lihat jawaban" },
+            { key: "cheat", value: "auto", label: "Jawab otomatis" },
+            { key: "cheat", value: "weak", label: "Bot lemah" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "fifty", label: "50:50 (buang 1 salah)" },
+            { key: "cheat", value: "star", label: "+1 bintang (kamu)" },
+            { key: "cheat", value: "skip", label: "Lewati giliran" },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span data-res-title></span>',
+          body: '<p data-res-sub></p>',
+          primary: "Main lagi", primaryAction: "restart",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const row = mk("div", { class: "cfm-touch" }, padEl);
+          mk("button", { type: "button", class: "cfm-tbtn", "data-nav": "prev", "aria-label": "Pilihan sebelumnya", text: "◀" }, row);
+          mk("button", { type: "button", class: "cfm-tbtn cfm-tok", "data-nav": "ok", "aria-label": "Pilih jawaban", text: "✔" }, row);
+          mk("button", { type: "button", class: "cfm-tbtn", "data-nav": "next", "aria-label": "Pilihan berikutnya", text: "▶" }, row);
+        },
+      },
+    });
 
-/* --- layout redesign: override terakhir (spesifisitas tinggi) --- */
-@media (max-width:640px){
-  .cf-app.game-fill>.cf-board:not(:has(.cf-over:not([hidden]))){flex:0 0 auto;min-height:0;aspect-ratio:auto}
-  .cf-app.game-fill>.cf-board:has(.cf-over:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .cf-app .cf-paddock{flex:0 0 auto}
-  .cf-app .cf-paddock svg{height:auto;aspect-ratio:640/420}
-  .cf-app .cf-hud{gap:5px;margin-bottom:0}
-  .cf-app .cf-hud .cf-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .cf-app .cf-hud .cf-chip[data-hud="first"]{display:none}
-  .cf-app .cf-hud .cf-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .cf-app .cf-hud .cf-btn-label,.cf-app .cf-hud .cf-spacer{display:none}
-  .cf-app .cf-over{padding:8px}
-  .cf-app .cf-over-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .cf-app .cf-help{grid-template-columns:1fr;gap:8px}
-  .cf-app .cf-cheats,.cf-app .cf-help,.cf-app .cf-body{scrollbar-width:none}
-  .cf-app .cf-cheats::-webkit-scrollbar,.cf-app .cf-help::-webkit-scrollbar,.cf-app .cf-body::-webkit-scrollbar{display:none}
-  .cf-app .cf-foot{padding-top:8px;border-top:1px solid var(--cf-line)}
-  .cf-app .cf-note{display:none}
-}
-@media (pointer:coarse){
-  .cf-app .cf-hud .cf-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .cf-app .cf-over-card .cf-btn{min-height:44px}
-}
-</style>
-<div class="game-app cf-app game-fill" data-cf>
-  <div class="cf-hud">
-    <span class="cf-chip"><i class="cf-dot" data-dot></i><b data-status>Memuat…</b></span>
-    <span class="cf-chip">Ronde <b data-hud="round">1/${ROUNDS}</b></span>
-    <span class="cf-chip" data-seat="0"></span>
-    <span class="cf-chip" data-seat="1"></span>
-    <span class="cf-chip" data-hud="first">Mulai: <b data-hud="first-val">—</b></span>
-    <span class="cf-spacer"></span>
-    <button class="cf-btn cf-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cf-btn-label">Help</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cf-btn-label">Cheats</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cf-btn-label">Pause</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cf-btn-label">Restart</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cf-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cf-board" data-board>
-    <div class="cf-paddock"><svg data-paddock viewBox="0 0 640 420" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg></div>
-    <div class="cf-question" data-question></div>
-    <div class="cf-opts" data-opts title="Keyboard: 1–3, panah + Enter"></div>
-    <div class="cf-fb" data-fb></div>
-    <div class="cf-over" data-over hidden>
-      <div class="cf-over-card">
-        <div class="cf-over-emoji" data-res-emoji>🏆</div>
-        <h3 data-res-title></h3>
-        <p data-res-sub></p>
-        <div class="cf-foot"><span class="cf-note">Press R to restart</span><button class="cf-btn primary" type="button" data-restart>Main lagi</button></div>
-      </div>
-    </div>
-    <div class="cf-over" data-ov="pause" hidden>
-      <div class="cf-over-card">
-        <div class="cf-head"><h3>Paused</h3></div>
-        <div class="cf-body"><p>Papan, bot dan timer sedang dibekukan.</p></div>
-        <div class="cf-foot"><span class="cf-note">Press P or Esc to resume</span><button class="cf-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cf-over" data-ov="cheat" hidden>
-      <div class="cf-over-card">
-        <div class="cf-head"><h3>Cheats</h3><button class="cf-btn" type="button" data-cheat-close aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="cf-cheats" data-cheat-body></div>
-        <div class="cf-foot"><span class="cf-note">Press C to close</span><button class="cf-btn primary" type="button" data-cheat-close>Done</button></div>
-      </div>
-    </div>
-    <div class="cf-over cf-over-help" data-ov="help" hidden>
-      <div class="cf-over-card">
-        <div class="cf-head"><h3>How to play</h3><button class="cf-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="cf-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Hitung hewan di padang, lalu klik angka yang benar atau tekan <span class="cf-kbd">1</span>–<span class="cf-kbd">3</span> / panah + <span class="cf-kbd">Enter</span>.</li>
-              <li><span class="cf-kbd">H</span> help · <span class="cf-kbd">C</span> cheats · <span class="cf-kbd">P</span> pause · <span class="cf-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap angka jawaban, atau pakai tombol ◀ ✔ ▶ di bawah papan.</li>
-              <li>Gunakan tombol di bar HUD untuk Help, Cheats, Pause, Restart dan Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>10 ronde bergilir. Pertanyaan bisa menanyakan jenis hewan tertentu atau jumlah semua hewan.</li>
-              <li>Jawaban benar mendapat 1 bintang. Pemain dengan bintang terbanyak menang; seri jika sama.</li>
-              <li>Siapa yang jalan duluan dan posisi pemain (mode online) ditentukan secara acak.</li>
-              <li>Cheat: lihat jawaban, 50:50, jawab otomatis, bot lemah, tambah bintang, lewati giliran (solo).</li>
-            </ul>
-            <div class="cf-foot"><span class="cf-note">Press H to reopen this guide</span><button class="cf-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="cf-touch">
-    <button type="button" class="cf-tbtn" data-nav="prev" aria-label="Pilihan sebelumnya">◀</button>
-    <button type="button" class="cf-tbtn cf-tok" data-nav="ok" aria-label="Pilih jawaban">✔</button>
-    <button type="button" class="cf-tbtn" data-nav="next" aria-label="Pilihan berikutnya">▶</button>
-  </div>
-</div>`;
+    /* UI-kit alias: tombol standar & aksi cheat memakai data-act lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-cheat]").forEach((b) => { b.dataset.act = "cheat-" + b.dataset.cheat; });
 
     const $ = (s) => root.querySelector(s);
     const boardEl = $("[data-board]");
@@ -534,15 +439,15 @@ export function mount(root, context = {}) {
     const dotEl = $("[data-dot]");
     const cheatBtnEl = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
-    const cheatBodyEl = $("[data-cheat-body]");
+    const cheatBodyEl = $('[data-ov="cheat"]');
+    const cheatNoteEl = $("[data-cheat-note]");
     const ov = {
-        over: $("[data-over]"),
+        over: $('[data-ov="over"]'),
         pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'),
         help: $('[data-ov="help"]'),
     };
     const res = {
-        emoji: $("[data-res-emoji]"),
         title: $("[data-res-title]"),
         sub: $("[data-res-sub]"),
     };
@@ -552,18 +457,18 @@ export function mount(root, context = {}) {
         const rd = currentRound();
         paddockEl.innerHTML = `${scenerySvg()}${animalsSvg(rd)}${fenceSvg()}`;
         questionEl.innerHTML = rd.target
-            ? `<svg class="cf-qicon" viewBox="-44 -42 88 82" aria-hidden="true">${ART[rd.target]()}</svg><span>Berapa banyak ${KIND_LABEL[rd.target]}?</span>`
+            ? `<svg class="cfm-qicon" viewBox="-44 -42 88 82" aria-hidden="true">${ART[rd.target]()}</svg><span>Berapa banyak ${KIND_LABEL[rd.target]}?</span>`
             : "<span>Berapa jumlah semua hewan?</span>";
         optsEl.innerHTML = rd.options.map((v, i) =>
-            `<button type="button" class="cf-opt" data-v="${v}" data-i="${i}" style="animation-delay:${i * 70}ms">${v}</button>`).join("");
+            `<button type="button" class="cfm-opt" data-v="${v}" data-i="${i}" style="animation-delay:${i * 70}ms">${v}</button>`).join("");
     }
 
     function updateSel() {
         if (!optsEl || !state) return;
         const rd = currentRound();
         const myTurn = state.phase === "playing" && state.turn === mySeat();
-        optsEl.querySelectorAll(".cf-opt").forEach((b, i) => {
-            b.classList.toggle("cf-sel", myTurn && i === sel && rd.options[i] !== fiftyHidden);
+        optsEl.querySelectorAll(".cfm-opt").forEach((b, i) => {
+            b.classList.toggle("cfm-sel", myTurn && i === sel && rd.options[i] !== fiftyHidden);
         });
     }
 
@@ -574,32 +479,32 @@ export function mount(root, context = {}) {
         const myTurn = state.phase === "playing" && state.turn === mine;
 
         hudSeat.forEach((chip, s) => {
-            chip.className = `cf-chip${state.turn === s && state.phase !== "over" ? " cf-active" : ""}`;
-            chip.innerHTML = `<span class="cf-star">★</span><b>${state.stars[s]}</b>&nbsp;${esc(seatLabel(s))} (P${s + 1})`;
+            chip.className = `gui-chip cfm-seat${state.turn === s && state.phase !== "over" ? " cfm-active" : ""}`;
+            chip.innerHTML = `<span class="cfm-star">★</span><b>${state.stars[s]}</b>&nbsp;${esc(seatLabel(s))} (P${s + 1})`;
         });
         roundEl.textContent = `${Math.min(state.roundNo, ROUNDS)}/${ROUNDS}`;
         firstEl.textContent = seatLabel(state.starting);
 
-        optsEl.querySelectorAll(".cf-opt").forEach((b, i) => {
+        optsEl.querySelectorAll(".cfm-opt").forEach((b, i) => {
             const v = rd.options[i];
             b.disabled = !myTurn || v === fiftyHidden;
-            b.classList.toggle("cf-right", !!state.lastPick && v === rd.correct);
-            b.classList.toggle("cf-wrong", !!state.lastPick && !state.lastPick.correct && state.lastPick.value === v);
-            b.classList.toggle("cf-reveal", cheats.reveal && state.phase === "playing" && v === rd.correct);
-            b.classList.toggle("cf-hidden", v === fiftyHidden);
+            b.classList.toggle("cfm-right", !!state.lastPick && v === rd.correct);
+            b.classList.toggle("cfm-wrong", !!state.lastPick && !state.lastPick.correct && state.lastPick.value === v);
+            b.classList.toggle("cfm-reveal", cheats.reveal && state.phase === "playing" && v === rd.correct);
+            b.classList.toggle("cfm-hidden", v === fiftyHidden);
         });
         updateSel();
 
-        let fb = "", fbCls = "cf-fb";
+        let fb = "", fbCls = "cfm-fb";
         if (state.phase === "reveal" && state.lastPick) {
             const p = state.lastPick;
             if (p.skipped) fb = "Giliran dilewati.";
             else if (p.correct) {
                 fb = p.seat === mine ? PRAISE[state.roundNo % PRAISE.length] + " +1 ★" : seatLabel(p.seat) + " menjawab benar. +1 ★";
-                if (p.seat === mine) fbCls += " cf-good";
+                if (p.seat === mine) fbCls += " cfm-good";
             } else {
                 fb = (p.seat === mine ? "Belum tepat. " : seatLabel(p.seat) + " salah. ") + "Jawaban: " + rd.correct + ".";
-                if (p.seat === mine) fbCls += " cf-bad";
+                if (p.seat === mine) fbCls += " cfm-bad";
             }
         }
         fbEl.textContent = fb;
@@ -608,7 +513,6 @@ export function mount(root, context = {}) {
         if (state.phase === "over") {
             const draw = state.winner === -1;
             const win = state.winner === mine;
-            res.emoji.textContent = draw ? "🤝" : win ? "🏆" : "🌱";
             res.title.textContent = draw ? "Seri!" : win ? "Kamu menang!" : seatLabel(state.winner) + " menang";
             res.sub.textContent = `${seatLabel(0)} ${state.stars[0]} ★  ·  ${state.stars[1]} ★ ${seatLabel(1)}`;
         }
@@ -641,18 +545,24 @@ export function mount(root, context = {}) {
         const anyOn = cheats.reveal || cheats.auto || cheats.weakBot;
         cheatBtnEl.classList.toggle("on", cheatOpen || anyOn);
         if (!cheatOpen) return;
-        const rd = state ? currentRound() : null;
         const fiftyOk = state && state.phase === "playing" && state.turn === mySeat() && !fiftyHidden && !blocked();
-        const tog = (key, label) =>
-            `<div class="cf-cheat-row"><span>${label}</span><button type="button" class="cf-btn" data-cheat="${key}" ${online ? "disabled" : ""}>${cheats[key === "weak" ? "weakBot" : key] ? "ON" : "OFF"}</button></div>`;
-        cheatBodyEl.innerHTML = `
-<div class="cf-cheat-row"><span>Lihat jawaban</span><button type="button" class="cf-btn" data-cheat="reveal">${cheats.reveal ? "ON" : "OFF"}</button></div>
-<div class="cf-cheat-row"><span>50:50 (buang 1 salah)</span><button type="button" class="cf-btn" data-cheat="fifty" ${fiftyOk ? "" : "disabled"}>Pakai</button></div>
-${tog("auto", "Jawab otomatis")}
-${tog("weak", "Bot lemah")}
-<div class="cf-cheat-row"><span>+1 bintang (kamu)</span><button type="button" class="cf-btn" data-cheat="star" ${online ? "disabled" : ""}>Tambah</button></div>
-<div class="cf-cheat-row"><span>Lewati giliran</span><button type="button" class="cf-btn" data-cheat="skip" ${online ? "disabled" : ""}>Lewati</button></div>
-<p class="cf-note">${online ? "Mode online: hanya cheat tampilan (lihat jawaban & 50:50)." : "Semua cheat tersedia di mode solo vs Bot."}</p>`;
+        const set = (key, on, disabled, hint) => {
+            const b = cheatBodyEl.querySelector(`[data-cheat="${key}"]`);
+            if (!b) return;
+            const em = b.querySelector("em");
+            if (em) em.textContent = hint || (on ? "ON" : "OFF");
+            b.classList.toggle("on", Boolean(on));
+            b.disabled = Boolean(disabled);
+        };
+        set("reveal", cheats.reveal, false);
+        set("auto", cheats.auto, online);
+        set("weak", cheats.weakBot, online);
+        set("fifty", false, !fiftyOk, "USE");
+        set("star", false, online, "USE");
+        set("skip", false, online, "USE");
+        if (cheatNoteEl) cheatNoteEl.textContent = online
+            ? "Mode online: hanya cheat tampilan (lihat jawaban & 50:50)."
+            : "Semua cheat tersedia di mode solo vs Bot.";
     }
 
     /* Overlays saling menekan: help > cheats > pause > result. Label tombol
@@ -665,7 +575,7 @@ ${tog("weak", "Bot lemah")}
         ov.help.hidden = !helpOpen;
         cheatBtnEl.classList.toggle("on", cheatOpen);
         cheatBtnEl.setAttribute("aria-pressed", String(cheatOpen));
-        const label = pauseBtn.querySelector(".cf-btn-label");
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
@@ -929,7 +839,7 @@ ${tog("weak", "Bot lemah")}
     }
 
     function handleHover(event) {
-        const b = event.target.closest(".cf-opt");
+        const b = event.target.closest(".cfm-opt");
         if (!b || b.disabled || blocked() || !state || state.phase !== "playing" || state.turn !== mySeat()) return;
         sel = parseInt(b.dataset.i, 10);
         updateSel();
@@ -1016,6 +926,7 @@ ${tog("weak", "Bot lemah")}
             root.removeEventListener("mouseover", handleHover);
             document.removeEventListener("keydown", handleKey);
             subs.forEach((u) => { try { u(); } catch (_) { } });
+            root.replaceChildren();
         },
     };
 }

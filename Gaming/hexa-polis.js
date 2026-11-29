@@ -1,4 +1,4 @@
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
   Hexa Polis — minimalist hex civilization strategy.
@@ -519,6 +519,7 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("hexaPolisHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
+    /* ---------- shell (UI kit): HUD + board + overlays ---------- */
     const factionCards = Object.keys(FACTIONS).map((id) => {
         const f = FACTIONS[id];
         return '<button class="hx-faction" type="button" data-act="pick" data-f="' + id + '">' +
@@ -526,231 +527,130 @@ export function mount(root, context = {}) {
             "<small>" + f.bonus + "</small></button>";
     }).join("");
 
-    root.innerHTML = `
-<style>
-/* Hexa Polis — single HUD bar, fill-height board, overlay sheets. */
-.hx-app{--ink:#111827;--mut:#6b7280;--line:#e5e7eb;--card:#fff;--bg:#f6f7f9;--accent:#3b82f6;
-  width:100%;height:100%;min-height:0;max-width:100%;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:8px;
-  box-sizing:border-box;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);outline:none}
-.hx-app *{box-sizing:border-box}
-.hx-app [hidden]{display:none!important}
-.hx-app:focus-visible,.hx-app button:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:10px}
-.hx-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.hx-chip{display:inline-flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:11px;color:var(--mut);white-space:nowrap}
-.hx-chip b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.hx-chip small{font-size:10px;color:var(--mut)}
-.hx-chip.hx-sub{max-width:300px;overflow:hidden;text-overflow:ellipsis}
-.hx-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.hx-spacer{flex:1 1 auto;min-width:4px}
-.hx-btn{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 10px;min-height:32px;font-size:11.5px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
-.hx-btn:hover:not(:disabled){border-color:#d1d5db;background:#fafafa}
-.hx-btn:disabled{opacity:.45;cursor:default}
-.hx-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.hx-btn.primary:hover:not(:disabled){filter:brightness(1.06);background:var(--accent)}
-.hx-btn.on{border-color:var(--accent);color:var(--accent)}
-.hx-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.hx-icon-btn svg{flex:none;display:block}
-.hx-btn-label{white-space:nowrap}
-.hx-app.game-fill>.hx-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;flex-direction:column;gap:8px;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.hx-main{display:flex;gap:10px;align-items:stretch;flex:1 1 auto;min-height:0;min-width:0}
-.hx-mapwrap{position:relative;flex:1 1 auto;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;overflow:hidden}
-.hx-mapwrap svg{display:block;width:100%;height:100%;min-height:0;touch-action:manipulation}
-.hx-side{flex:0 0 250px;max-width:250px;min-width:0;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:12.5px;line-height:1.5;overflow:auto}
-.hx-toast{position:absolute;left:50%;transform:translateX(-50%);bottom:8px;max-width:92%;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:11.5px;color:var(--mut);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2}
-.hx-pad{display:none;flex:none;gap:4px;flex-wrap:wrap;justify-content:center;padding:2px}
-@media(pointer:coarse),(max-width:640px){.hx-app .hx-pad{display:flex}}
-.hx-pad button{min-width:38px;min-height:34px;border:1px solid var(--line);background:var(--card);border-radius:8px;font-size:13px;color:var(--ink);cursor:pointer;padding:0 8px}
-.hx-pad button:active{background:#f3f4f6}
-.hx-pad .ok{background:var(--accent);color:#fff;border-color:var(--accent);font-size:11px;font-weight:700}
-.hx-ov{position:absolute;inset:0;background:#f6f7f9d9;display:flex;align-items:center;justify-content:center;padding:12px;z-index:5;border-radius:12px}
-.hx-card{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px;width:min(460px,100%);max-height:100%;overflow:hidden}
-.hx-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.hx-head h3{margin:0;font-size:17px}
-.hx-body{flex:1 1 auto;min-height:0;overflow:auto}
-.hx-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.hx-card p{margin:0 0 10px;color:var(--mut);font-size:12.5px;line-height:1.55}
-.hx-factions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.hx-faction{display:flex;flex-direction:column;gap:4px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px;background:var(--card);cursor:pointer;text-align:left;font:inherit}
-.hx-faction:hover{border-color:#d1d5db;background:#fafafa}
-.hx-faction .nm{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;color:var(--ink)}
-.hx-faction small{color:var(--mut);font-size:11px;line-height:1.4}
-.hx-help{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.hx-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
-.hx-list{margin:0 0 10px;padding-left:16px;color:var(--mut);font-size:12px;line-height:1.6}
-.hx-list b{color:var(--ink)}
-.hx-keys{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:11.5px;color:var(--mut);align-items:center}
-.hx-keys b{color:var(--ink);font-weight:600;background:#f3f4f6;border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-size:10.5px;justify-self:start;white-space:nowrap}
-.hx-cheats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.hx-row{display:flex;gap:8px;justify-content:flex-end;align-items:center}
-.hx-note{color:var(--mut);font-size:11.5px}
-.hx-ptitle{font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--mut);margin:2px 0 8px}
-.hx-bar{height:6px;background:#eef0f3;border-radius:3px;overflow:hidden;margin:6px 0}
-.hx-bar i{display:block;height:100%;border-radius:3px}
-.hx-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0}
-.hx-stat{display:flex;justify-content:space-between;background:#f6f7f9;border-radius:8px;padding:3px 8px;font-size:12px}
-.hx-stat span{color:var(--mut)}
-.hx-train{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:6px 0}
-.hx-train .hx-btn{padding:6px 4px;font-size:11px;display:block}
-.hx-train small{display:block;color:var(--mut);font-weight:500;font-size:10px}
-.hx-brow{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#f6f7f9;border-radius:10px;padding:6px 8px;margin-bottom:6px}
-.hx-brow small{display:block;color:var(--mut);font-size:10.5px}
-.hx-legend{display:flex;flex-direction:column;gap:4px;margin:6px 0}
-.hx-leg{display:flex;gap:7px;align-items:center;font-size:11.5px;color:var(--mut)}
-.hx-leg i{width:11px;height:11px;border-radius:3px;border:1px solid #00000014;flex:none}
-.hx-done{opacity:.45}
-.hx-app [data-g="marks"],.hx-app [data-g="cursor"]{pointer-events:none}
-.hx-app [data-key]{cursor:pointer}
-@media(max-width:420px){.hx-app .hx-factions,.hx-app .hx-cheats{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){.hx-app *{transition-duration:.01ms!important}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media(max-width:900px){.hx-app .hx-chip.hx-sub{display:none}}
-@media(max-width:640px){
-  .hx-app.game-fill>.hx-panel:not(:has(.hx-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-  .hx-app.game-fill>.hx-panel:has(.hx-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .hx-app{gap:6px}
-  .hx-app .hx-hud{gap:4px}
-  .hx-app .hx-hud .hx-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .hx-app .hx-hud .hx-chip.hx-units,.hx-app .hx-hud .hx-chip.hx-cities{display:none}
-  .hx-app .hx-hud .hx-btn-label,.hx-app .hx-hud .hx-spacer{display:none}
-  .hx-app .hx-hud .hx-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .hx-app .hx-main{flex-direction:column;gap:6px}
-  .hx-app .hx-side{flex:none;width:100%;max-width:none;max-height:200px}
-  .hx-ov{padding:8px}
-  .hx-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .hx-help{grid-template-columns:1fr;gap:8px}
-  .hx-body{scrollbar-width:none}
-  .hx-body::-webkit-scrollbar{display:none}
-  .hx-foot{padding-top:8px;border-top:1px solid var(--line)}
-  .hx-note{display:none}
-}
-@media(pointer:coarse){
-  .hx-app .hx-hud .hx-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .hx-app .hx-card .hx-btn{min-height:44px}
-}
-</style>
-<div class="game-app hx-app game-fill" tabindex="0">
-  <div class="hx-hud">
-    <span class="hx-chip">Turn <b data-el="turn">–</b></span>
-    <span class="hx-chip">Gold <b data-el="gold">–</b><small data-el="inc"></small></span>
-    <span class="hx-chip hx-units">Units <b data-el="units">–</b></span>
-    <span class="hx-chip hx-cities">Cities <b data-el="cities">–</b></span>
-    <span class="hx-chip"><i class="hx-dot" data-el="facdot"></i><b data-el="facname">–</b></span>
-    <span class="hx-chip"><i class="hx-dot" data-el="statusdot"></i><b data-el="status">Lobby</b></span>
-    <span class="hx-chip hx-sub" data-el="sub">Capture the enemy capital.</span>
-    <span class="hx-spacer"></span>
-    <button class="hx-btn primary" type="button" data-act="end" data-el="end" title="End turn (E)">End Turn</button>
-    <button class="hx-btn hx-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="hx-btn-label">Help</span></button>
-    ${online ? "" : '<button class="hx-btn hx-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">' + iconSVG("wrench", { size: 14 }) + '<span class="hx-btn-label">Cheats</span></button>'}
-    ${online ? "" : '<button class="hx-btn hx-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">' + iconSVG("pause", { size: 14 }) + '<span class="hx-btn-label">Pause</span></button>'}
-    ${online && !room.isHost ? "" : '<button class="hx-btn hx-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">' + iconSVG("refresh", { size: 14 }) + '<span class="hx-btn-label">Restart</span></button>'}
-    <button class="hx-btn hx-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="hx-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel hx-panel" data-board>
-    <div class="hx-main">
-      <div class="hx-mapwrap">
-        <svg data-el="map" role="img" aria-label="Hex realm map">
-          <g data-g="hexes"></g><g data-g="cities"></g><g data-g="units"></g><g data-g="marks"></g><g data-g="cursor"></g>
-        </svg>
-        <div class="hx-toast" data-el="toast"></div>
-      </div>
-      <aside class="hx-side" data-el="side"></aside>
-    </div>
-
-    <div class="hx-ov" data-ov="faction" hidden>
-      <div class="hx-card">
-        <div class="hx-head"><h3>Choose your faction</h3></div>
-        <div class="hx-body">
-          <p>Capture the enemy capital to win. Spawn sides and the first move are random.</p>
-          <div class="hx-factions">${factionCards}</div>
-        </div>
-        <div class="hx-foot"><button class="hx-btn" type="button" data-act="pick" data-f="random">Surprise me</button></div>
-      </div>
-    </div>
-    <div class="hx-ov" data-ov="wait" hidden>
-      <div class="hx-card">
-        <div class="hx-head"><h3>Waiting for host</h3></div>
-        <div class="hx-body"><p>The host is choosing a faction. Your spawn side will be assigned randomly.</p></div>
-      </div>
-    </div>
-    <div class="hx-ov" data-ov="help" hidden>
-      <div class="hx-card">
-        <div class="hx-head"><h3>How to play</h3><button class="hx-btn" type="button" data-help-close aria-label="Close">Close</button></div>
-        <div class="hx-body hx-help">
-          <div>
-            <b>Desktop</b>
-            <ul class="hx-list">
-              <li>Click a unit or city to inspect it.</li>
-              <li>Click a dot to move, a red ring to attack. Attacking ends that unit's turn.</li>
-              <li><b>WASD / Arrows</b> move the cursor, <b>Enter</b> acts on the cursor hex.</li>
-              <li><b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart · <b>E</b> end turn · <b>N</b> next unit</li>
-            </ul>
-            <b>Mobile</b>
-            <ul class="hx-list">
-              <li>Tap a unit, then a highlighted hex or ring.</li>
-              <li>Use the pad below the map to move the cursor and act.</li>
-              <li>HUD buttons: Help, Cheats, Pause, Restart, End Turn, Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul class="hx-list">
-              <li><b>Goal:</b> capture the enemy capital. If yours falls, you lose.</li>
-              <li>Each turn your cities earn gold. Spend it on units, farms and walls.</li>
-              <li>Move onto an undefended enemy or free city to capture it. Free cities have a guard.</li>
-              <li>Units heal +${HEAL} hp on your city at the start of your turn.</li>
-              <li>Forest: +25% defense, 2 move. Hills: +40% defense. Water &amp; mountains block.</li>
-              <li>Walls give +50% defense to the unit standing in that city.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="hx-foot"><span class="hx-note">Press H to reopen this guide</span><button class="hx-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-    <div class="hx-ov" data-ov="pause" hidden>
-      <div class="hx-card">
-        <div class="hx-head"><h3>Paused</h3></div>
-        <div class="hx-body"><p>The map, bot and timers are frozen. Press P or Esc to resume.</p></div>
-        <div class="hx-foot"><button class="hx-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    ${online ? "" : `
-    <div class="hx-ov" data-ov="cheat" hidden>
-      <div class="hx-card">
-        <div class="hx-head"><h3>Cheats</h3><button class="hx-btn" type="button" data-cheat-close aria-label="Close">Close</button></div>
-        <div class="hx-body">
-          <p>Offline only. Use anything to make the campaign easier.</p>
-          <div class="hx-cheats">
-            <button class="hx-btn" type="button" data-act="cheat" data-kind="gold">+250 Gold</button>
-            <button class="hx-btn" type="button" data-act="cheat" data-kind="heal">Heal all units</button>
-            <button class="hx-btn" type="button" data-act="cheat" data-kind="reveal">Reveal map</button>
-            <button class="hx-btn" type="button" data-act="cheat" data-kind="weaken">Halve enemy HP</button>
-            <button class="hx-btn" type="button" data-act="cheat" data-kind="god" data-el="godlabel">God mode: OFF</button>
-          </div>
-        </div>
-        <div class="hx-foot"><span class="hx-note">Press C to toggle · Esc to close</span></div>
-      </div>
-    </div>`}
-    <div class="hx-ov" data-ov="over" hidden>
-      <div class="hx-card">
-        <div class="hx-head"><h3 data-el="overtitle">Victory</h3></div>
-        <div class="hx-body"><p data-el="overreason"></p><p data-el="overstats"></p></div>
-        <div class="hx-foot">
-          <span class="hx-note" data-el="guestnote" hidden>Waiting for the host to restart…</span>
-          <button class="hx-btn primary" type="button" data-restart data-el="again">Play again</button>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="hx-pad" aria-label="Touch controls">
-    <button type="button" data-act="cycle" title="Next unit">↻</button>
-    <button type="button" data-act="pad" data-dir="up" aria-label="Up">▲</button>
-    <button type="button" data-act="pad" data-dir="left" aria-label="Left">◀</button>
-    <button type="button" class="ok" data-act="ok" aria-label="Select">OK</button>
-    <button type="button" data-act="pad" data-dir="right" aria-label="Right">▶</button>
-    <button type="button" data-act="pad" data-dir="down" aria-label="Down">▼</button>
-    <button type="button" data-act="end" title="End turn">⏭</button>
-  </div>
-</div>`;
+    const ui = createGameShell(root, {
+      prefix: "hx-app",
+      boardClass: "hx-panel",
+      category: context.category || META.category,
+      hud: {
+        chips: [
+          { key: "turn", label: "TURN", el: "turn" },
+          { key: "gold", label: "GOLD", el: "gold" },
+          { key: "score", label: "SCORE" },
+          { key: "best", label: "BEST", priority: "low" },
+        ],
+        hiddenChips: ["score", "best"],
+        values: { turn: "1", gold: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip low">UNITS <b data-el="units">0</b></span>' },
+        { raw: '<span class="gui-chip low">CITIES <b data-el="cities">0</b></span>' },
+        { raw: '<span class="gui-chip"><i class="hx-dot" data-el="facdot"></i><b data-el="facname">Faction</b></span>' },
+        { raw: '<span class="gui-chip"><i class="hx-dot" data-el="statusdot"></i><b data-el="status">Lobby</b></span>' },
+        { raw: '<span class="gui-chip" data-el="inc"></span>' },
+        { raw: '<span class="gui-chip low" data-el="sub">Capture the enemy capital.</span>' },
+      ],
+      controls: [
+        { label: "End Turn", attrs: ' data-act="end" data-el="end" title="End turn (E)"', variant: "primary" },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const main = mk("div", { class: "hx-main" }, board);
+          const wrap = mk("div", { class: "hx-mapwrap" }, main);
+          const map = mk("svg", { "data-el": "map", role: "img", "aria-label": "Hex realm map" }, wrap);
+          for (const name of ["hexes", "cities", "units", "marks", "cursor"]) mk("g", { "data-g": name }, map);
+          mk("div", { class: "hx-toast", "data-el": "toast" }, wrap);
+          mk("aside", { class: "hx-side", "data-el": "side" }, main);
+          return { map };
+        },
+      },
+      overlays: {
+        faction: {
+          title: "Choose your faction",
+          body: '<p>Capture the enemy capital to win. Spawn sides and the first move are random.</p><div class="hx-factions">' + factionCards + '</div>',
+          actions: [{ label: "Surprise me", attrs: ' data-act="pick" data-f="random"' }],
+        },
+        wait: {
+          title: "Waiting for host",
+          body: "<p>The host is choosing a faction. Your spawn side will be assigned randomly.</p>",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a unit or city to inspect it.",
+              "Click a dot to move, a red ring to attack. Attacking ends that unit's turn.",
+              "<b>WASD / Arrows</b> move the cursor, <b>Enter</b> acts on the cursor hex.",
+              "<b>H</b> help \u00b7 <b>C</b> cheats \u00b7 <b>P</b> pause \u00b7 <b>R</b> restart \u00b7 <b>E</b> end turn \u00b7 <b>N</b> next unit",
+            ] },
+            { title: "Mobile", items: [
+              "Tap a unit, then a highlighted hex or ring.",
+              "Use the pad below the map to move the cursor and act.",
+              "HUD buttons: Help, Cheats, Pause, Restart, End Turn, Exit.",
+            ] },
+            { title: "Rules", items: [
+              "<b>Goal:</b> capture the enemy capital. If yours falls, you lose.",
+              "Each turn your cities earn gold. Spend it on units, farms and walls.",
+              "Move onto an undefended enemy or free city to capture it. Free cities have a guard.",
+              "Units heal +" + HEAL + " hp on your city at the start of your turn.",
+              "Forest: +25% defense, 2 move. Hills: +40% defense. Water &amp; mountains block.",
+              "Walls give +50% defense to the unit standing in that city.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          note: "Press C to toggle \u00b7 Esc to close",
+          cardActions: [
+            { key: "act", value: "cheat", label: "+250 Gold", attrs: ' data-kind="gold"' },
+            { key: "act", value: "cheat", label: "Heal all units", attrs: ' data-kind="heal"' },
+            { key: "act", value: "cheat", label: "Reveal map", attrs: ' data-kind="reveal"' },
+            { key: "act", value: "cheat", label: "Halve enemy HP", attrs: ' data-kind="weaken"' },
+            { key: "act", value: "cheat", label: "God mode: OFF", attrs: ' data-kind="god" data-el="godlabel"' },
+          ],
+        },
+        over: {
+          title: '<span data-el="overtitle">Victory</span>',
+          body: '<p data-el="overreason"></p><p data-el="overstats"></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note" data-el="guestnote" hidden>Waiting for the host to restart\u2026</span><button class="gui-btn gui-primary" type="button" data-ui-action="restart" data-restart data-el="again"><span class="gui-btn-label">Play again</span></button></div>',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const arrowBtn = (dir, d) => {
+            const btn = mk("button", { class: "gui-key", type: "button", "data-act": "pad", "data-dir": dir, "aria-label": dir }, padEl);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d }, svg);
+          };
+          arrowBtn("up", "M12 19V5M6 11l6-6 6 6");
+          arrowBtn("left", "M19 12H5M11 6l-6 6 6 6");
+          mk("button", { class: "gui-key", type: "button", "data-act": "ok", "aria-label": "Select", text: "OK" }, padEl);
+          arrowBtn("right", "M5 12h14M13 6l6 6-6 6");
+          arrowBtn("down", "M12 5v14M6 13l6 6 6-6");
+          mk("button", { class: "gui-key", type: "button", "data-act": "cycle", "aria-label": "Next unit", text: "NEXT" }, padEl);
+          mk("button", { class: "gui-key", type: "button", "data-act": "end", "aria-label": "End turn", text: "END" }, padEl);
+        },
+      },
+    });
+    ui.app.tabIndex = 0;
+    if (online) {
+      const cb = root.querySelector("[data-cheats]"), pb = root.querySelector("[data-pause]"), rb = root.querySelector("[data-restart]");
+      if (cb) cb.hidden = true;
+      if (pb) pb.hidden = true;
+      if (rb && !room.isHost) rb.hidden = true;
+    }
+    /* label teks pada toggle god memakai helper agar <em> tidak hilang */
+    const setToggleLabel = (node, text) => {
+        if (!node) return;
+        const first = node.firstChild;
+        if (first && first.nodeType === 3) first.nodeValue = text;
+        else node.textContent = text;
+    };
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
@@ -1085,9 +985,9 @@ export function mount(root, context = {}) {
             toastEl.textContent = state.msg || "Select a unit or city.";
         } else {
             gHex.innerHTML = ""; gCity.innerHTML = ""; gUnit.innerHTML = ""; gMark.innerHTML = ""; gCur.innerHTML = "";
-            hudTurn.textContent = "–"; hudGold.textContent = "–"; hudInc.textContent = "";
-            hudUnits.textContent = "–"; hudCities.textContent = "–";
-            facDot.style.background = "#9ca3af"; facName.textContent = "–";
+            hudTurn.textContent = "0"; hudGold.textContent = "0"; hudInc.textContent = "";
+            hudUnits.textContent = "0"; hudCities.textContent = "0";
+            facDot.style.background = "#9ca3af"; facName.textContent = "None";
             toastEl.textContent = "";
         }
 
@@ -1114,10 +1014,15 @@ export function mount(root, context = {}) {
             againBtn.hidden = online && !room.isHost;
             guestNote.hidden = !(online && !room.isHost);
         }
-        if (godLabel && has) godLabel.textContent = "God mode: " + (state.god[me] ? "ON" : "OFF");
+        if (godLabel && has) {
+            setToggleLabel(godLabel, "God mode: " + (state.god[me] ? "ON" : "OFF"));
+            godLabel.classList.toggle("on", Boolean(state.god[me]));
+            const em = godLabel.querySelector("em");
+            if (em) em.textContent = state.god[me] ? "ON" : "OFF";
+        }
         if (cheatsBtn) cheatsBtn.classList.toggle("on", cheatsOpen);
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".hx-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
@@ -1461,6 +1366,7 @@ export function mount(root, context = {}) {
             svg.removeEventListener("pointermove", onHover);
             clearBotTimer();
             botRemaining = null;
+            root.replaceChildren();
         },
     };
 }

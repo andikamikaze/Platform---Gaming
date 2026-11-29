@@ -4,6 +4,7 @@
    Converted from the classic MGP registrar to ESM so HUD buttons can use iconSVG. */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "mini-gta",
@@ -636,167 +637,110 @@ export function mount(root, context = {}) {
                     s.ammo[k] = Math.max(0, data.ammo[k] | 0);
         return s;
     }
-    app.innerHTML = `
-    <style>
-      .gta{--bg:#0d142b;--line:#ffffff22;--ink:#e5e7eb;--mut:#9ca3af;--acc:#facc15}
-      .gta [hidden]{display:none!important}
-      .gta-hud{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#111a33;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace}
-      .gta-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:999px;background:#ffffff10;color:#c3cde2;white-space:nowrap}
-      .gta-chip b{color:#fff;font-variant-numeric:tabular-nums}
-      .gta-obj{max-width:190px;overflow:hidden;text-overflow:ellipsis;display:inline-block;white-space:nowrap}
-      .gta-obj:before{content:"OBJ ";color:var(--mut)}
-      .gta-spacer{flex:1 1 auto}
-      .gta-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;padding:6px 9px;border:1px solid #ffffff33;border-radius:9px;background:#ffffff12;color:var(--ink);font:600 10px/1 inherit;letter-spacing:.03em;cursor:pointer;white-space:nowrap}
-      .gta-btn:hover{border-color:var(--acc);color:var(--acc)}
-      .gta-btn.on{border-color:var(--acc);color:var(--acc);background:#facc151c}
-      .gta-btn:disabled{opacity:.45;cursor:default}
-      .gta-btn svg{flex:none;display:block}
-      .gta-btn.primary{background:#4f46e5;border-color:#4f46e5;color:#fff}
-      .gta game-app,.game-app.gta{gap:8px}
-      .game-app.gta > .gta-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-      .gta-board{position:relative;width:100%;aspect-ratio:3/2;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
-      .gta-board .city{width:100%;height:100%;display:block;background:#22231f}
-      .gta-board .mini{position:absolute;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:min(150px,38vw);aspect-ratio:150/105;height:auto;background:#0b1020dd;border:1px solid #ffffff33;border-radius:10px;z-index:3;pointer-events:none}
-      .gta-board .toast{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:calc(100% - 16px);background:#151d38ee;color:var(--ink);padding:8px 16px;border-radius:10px;font:600 13px/1.4 inherit;z-index:4;pointer-events:none;opacity:0;transition:opacity .18s;border:1px solid var(--line);box-sizing:border-box;text-align:center}
-      .gta-board .toast.show{opacity:1}
-      .gta-board .arrest{position:absolute;top:12px;left:50%;transform:translateX(-50%);max-width:90%;color:#f87171;font-weight:800;font-size:14px;text-align:center;z-index:3;pointer-events:none}
-      .gta-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:14px;background:rgba(11,16,32,.9);backdrop-filter:blur(3px)}
-      .gta-card{display:flex;flex-direction:column;gap:10px;width:min(460px,100%);max-height:100%;padding:16px;border:1px solid #ffffff22;border-radius:14px;background:#111a33;color:var(--ink);box-shadow:0 12px 32px #0006;text-align:center}
-      .gta-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
-      .gta-head h2,.gta-head h3{margin:0;font-size:1.15rem;font-weight:800;color:#fff}
-      .gta-body{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-      .gta-foot{flex:none;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding-top:4px}
-      .gta-foot .gta-btn{min-height:38px;padding:8px 14px}
-      .gta-win{color:#34d399!important}
-      .gta-lose{color:#fb7185!important}
-      .gta-sub{margin:0;color:var(--mut);font-size:.86rem;line-height:1.55}
-      .gta .keys{text-align:left;font-size:12px;color:var(--mut);line-height:1.7;margin:10px 0}
-      .gta .keys b{color:var(--ink)}
-      .gta-note{font-size:11px;color:var(--mut)}
-      .gta-sep{font:700 9px/1 ui-monospace,monospace;letter-spacing:.12em;color:var(--mut);text-transform:uppercase;margin:10px 0 4px}
-      .gta .shoplist{display:flex;flex-direction:column;gap:8px;margin:12px 0;width:min(300px,100%)}
-      .gta .shoplist button{display:flex;justify-content:space-between;gap:12px;min-height:44px;background:#ffffff10;border:1px solid #ffffff22;color:var(--ink);border-radius:10px;padding:8px 12px;font:600 13px/1.4 inherit;cursor:pointer}
-      .gta .shoplist button:disabled{opacity:.4;cursor:default}
-      .gta-cheats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-      .gta-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 10px;border:1px solid #ffffff2e;border-radius:10px;background:#ffffff10;color:var(--ink);font-size:11px;font-weight:600;text-align:left;cursor:pointer}
-      .gta-toggle:hover{border-color:var(--acc)}
-      .gta-toggle.on{border-color:var(--acc);color:var(--acc);background:#facc151c}
-      .gta .wstars svg{margin:0 1px;vertical-align:-2px}
-      .gta-pad{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#111a33;touch-action:none;user-select:none}
-      .gta-dpad{display:grid;grid-template-columns:repeat(3,40px);grid-template-rows:repeat(2,38px);gap:4px}
-      .gta-dpad [data-k="u"]{grid-area:1/2}
-      .gta-dpad [data-k="l"]{grid-area:2/1}
-      .gta-dpad [data-k="d"]{grid-area:2/2}
-      .gta-dpad [data-k="r"]{grid-area:2/3}
-      .gta-pad button{display:grid;place-items:center;border:1px solid #ffffff33;border-radius:10px;background:#ffffff12;color:var(--ink);font:700 10px/1 inherit;cursor:pointer}
-      .gta-dpad button{width:40px;height:38px}
-      .gta-acts{display:flex;flex-wrap:wrap;gap:6px}
-      .gta-acts button{min-width:52px;min-height:38px;padding:4px 8px}
-      .gta-hint{flex:1 1 100%;text-align:center;font-size:10px;color:var(--mut)}
-      @media (max-width:720px){.gta-board .mini{right:8px;bottom:calc(8px + env(safe-area-inset-bottom));width:min(120px,34vw)}}
-      @media (prefers-reduced-motion:reduce){.gta-board .toast{transition:none}}
-      /* design polish */
-      .gta :focus-visible,.gta button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-      @media (pointer:coarse){.gta button:not(:disabled){min-height:44px}}
-      /* fill height + mobile refinements (last wins) */
-      @media (max-width:640px){
-        .gta.game-fill > .gta-board:not(:has(.gta-ov:not([hidden]))){aspect-ratio:3/2;flex:0 0 auto}
-        .gta.game-fill > .gta-board:has(.gta-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-        .gta .gta-hud{gap:4px;padding:6px}
-        .gta .gta-hud .gta-chip{padding:4px 6px;font-size:9px}
-        .gta .gta-hud .gta-chip[data-hud="arm"],.gta .gta-hud .gta-chip[data-hud="med"]{display:none}
-        .gta .gta-obj{max-width:110px}
-        .gta .gta-hud .gta-btn{min-height:32px;padding:5px 8px;font-size:9px}
-        .gta .gta-hud .gta-btn-label,.gta .gta-hud .gta-spacer{display:none}
-        .gta .gta-ov{padding:8px}
-        .gta .gta-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-        .gta .gta-body,.gta .gta-cheats{scrollbar-width:none}
-        .gta .gta-body::-webkit-scrollbar,.gta .gta-cheats::-webkit-scrollbar{display:none}
-        .gta .gta-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-        .gta .gta-note{display:none}
-        .gta .gta-pad{padding:6px;gap:6px}
-        .gta .gta-dpad button{width:38px;height:38px}
-        .gta .gta-acts button{min-width:44px;min-height:38px;font-size:10px}
-      }
-</style>
-    <div class="game-app gta game-fill" data-gta>
-      <div class="gta-hud">
-        <span class="gta-chip">CASH <b data-hud="cash">$300</b></span>
-        <span class="gta-chip">HP <b data-hud="hp">100</b></span>
-        <span class="gta-chip" data-hud="arm">ARMOR 0</span>
-        <span class="gta-chip" data-hud="med" hidden>MED 1</span>
-        <span class="gta-chip wstars" data-hud="stars" aria-label="Wanted level"></span>
-        <span class="gta-chip"><b data-hud="wep">Pistol</b></span>
-        <span class="gta-chip" data-hud="tchip" hidden>TIME <b data-hud="time">0</b></span>
-        <span class="gta-chip gta-obj" data-hud="obj" hidden></span>
-        <span class="gta-spacer"></span>
-        <button class="gta-btn" type="button" data-act="save" aria-label="Save game" title="Save game">${iconSVG("save", { size: 14 })}<span class="gta-btn-label">Save</span></button>
-        <button class="gta-btn" type="button" data-act="load" aria-label="Load game" title="Load game">${iconSVG("download", { size: 14 })}<span class="gta-btn-label">Load</span></button>
-        <button class="gta-btn" type="button" data-act="mute" aria-label="Toggle sound" title="Toggle sound">${iconSVG("volume", { size: 14 })}<span class="gta-btn-label" data-hud="sound">Sound on</span></button>
-        <button class="gta-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="gta-btn-label">Help</span></button>
-        <button class="gta-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="gta-btn-label">Cheats</span></button>
-        <button class="gta-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="gta-btn-label" data-hud="pauselabel">Pause</span></button>
-        <button class="gta-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="gta-btn-label">Restart</span></button>
-        <button class="gta-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="gta-btn-label">Exit game</span></button>
-      </div>
-      <section class="game-panel gta-board" data-board>
-        <svg class="city" viewBox="0 0 960 640" preserveAspectRatio="xMidYMid slice"><g data-l="static"></g><g data-l="dyn"></g></svg>
-        <div class="arrest" data-arrest hidden>COPS CLOSING IN - BREAK AWAY</div>
-        <svg class="mini" viewBox="0 0 300 210" preserveAspectRatio="none"><g data-l="mstatic"></g><g data-l="mdyn"></g></svg>
-        <div class="toast" data-toast></div>
-        <div class="gta-ov" data-ov="start"><div class="gta-card">
-          <div class="gta-head"><h2>Mini GTA</h2></div>
-          <div class="gta-body"><p class="gta-sub">Vinnie runs the jobs in this town. Walk, drive, shoot and climb from a nobody to the final job. Watch your wanted stars: five levels of heat bring the whole force down on you.</p>
-          <div class="keys"><b>WASD / Arrows</b> move or drive<br><b>Space</b> attack or fire<br><b>E</b> enter or exit cars, shop doors<br><b>Q</b> swap weapon · <b>M</b> medkit<br><b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart</div></div>
-          <div class="gta-foot"><button class="gta-btn primary" type="button" data-act="start">Start game</button></div>
-        </div></div>
-        <div class="gta-ov" data-ov="brief" hidden><div class="gta-card">
-          <div class="gta-head"><h2 data-b="name"></h2></div>
-          <div class="gta-body"><p class="gta-sub" data-b="sub"></p></div>
-          <div class="gta-foot"><button class="gta-btn primary" type="button" data-act="accept">Accept job</button><button class="gta-btn" type="button" data-act="decline">Later</button></div>
-        </div></div>
-        <div class="gta-ov" data-ov="shop" hidden><div class="gta-card">
-          <div class="gta-head"><h2 data-s="title"></h2></div>
-          <div class="gta-body"><div class="shoplist" data-s="list"></div></div>
-          <div class="gta-foot"><button class="gta-btn primary" type="button" data-act="leave">Leave shop</button></div>
-        </div></div>
-        <div class="gta-ov" data-ov="pause" hidden><div class="gta-card">
-          <div class="gta-head"><h3>Paused</h3></div>
-          <div class="gta-body"><p class="gta-sub">The city is frozen. Press P or Resume to continue.</p></div>
-          <div class="gta-foot"><button class="gta-btn primary" type="button" data-act="unpause">Resume</button></div>
-        </div></div>
-        <div class="gta-ov" data-ov="cheat" hidden><div class="gta-card">
-          <div class="gta-head"><h3>Cheats</h3><button class="gta-btn" type="button" data-cheats-close>Close</button></div>
-          <div class="gta-body"><div class="gta-cheats" data-cheatgrid></div><div class="gta-sep">Quick actions</div><div class="gta-cheats" data-cheatacts></div></div>
-          <div class="gta-foot"><span class="gta-note">Press C to close</span><button class="gta-btn primary" type="button" data-cheats-close>Done</button></div>
-        </div></div>
-        <div class="gta-ov" data-ov="help" hidden><div class="gta-card">
-          <div class="gta-head"><h3>How to play</h3><button class="gta-btn" type="button" data-help-close>Close</button></div>
-          <div class="gta-body"><div class="keys"><b>WASD / Arrows</b> move or drive<br><b>Space</b> attack or fire, on foot only<br><b>E</b> enter or exit cars, use shop doors<br><b>Q</b> swap weapon · <b>M</b> use medkit<br><br>Yellow marker: Vinnie's next job.<br>Green markers: side work - street race, taxi, delivery.<br>Colored doors: weapon, vehicle and general shops.<br>Break away from the cops to cool your stars. Getting busted on a marked job fails it.<br><br><b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart</div></div>
-          <div class="gta-foot"><span class="gta-note">Press H to reopen this guide</span><button class="gta-btn primary" type="button" data-help-close>Got it</button></div>
-        </div></div>
-        <div class="gta-ov" data-ov="over" hidden><div class="gta-card">
-          <div class="gta-head"><h2 data-o="title"></h2></div>
-          <div class="gta-body"><p class="gta-sub" data-o="sub"></p></div>
-          <div class="gta-foot"><button class="gta-btn primary" type="button" data-act="restart">Play again</button><button class="gta-btn" data-o="resume" data-act="resume" type="button" hidden>Keep going</button><button class="gta-btn" data-o="respawn" data-act="respawn" type="button" hidden>Respawn</button></div>
-        </div></div>
-      </section>
-      <div class="gta-pad">
-        <div class="gta-dpad">
-          <button type="button" data-k="u" aria-label="Up">${iconSVG("arrowUp", { size: 16 })}</button>
-          <button type="button" data-k="l" aria-label="Left">${iconSVG("arrowLeft", { size: 16 })}</button>
-          <button type="button" data-k="d" aria-label="Down">${iconSVG("arrowDown", { size: 16 })}</button>
-          <button type="button" data-k="r" aria-label="Right">${iconSVG("arrowRight", { size: 16 })}</button>
-        </div>
-        <div class="gta-acts">
-          <button type="button" data-k="fire" aria-label="Fire">FIRE</button>
-          <button type="button" data-k="use" aria-label="Use / enter car">USE</button>
-          <button type="button" data-k="swap" aria-label="Swap weapon">SWAP</button>
-          <button type="button" data-k="med" aria-label="Use medkit">MED</button>
-        </div>
-        <span class="gta-hint">E use · Q swap · M medkit · Space fire</span>
-      </div>
-    </div>`;
+    /* ---------- UI kit shell ---------- */
+    createGameShell(root, {
+      prefix: "gta",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["level", "score", "hp", "lives", "combo"] },
+      info: [
+        { raw: '<span class="gui-chip">CASH <b data-hud="cash">$300</b></span>' },
+        { raw: '<span class="gui-chip">HP <b data-hud="hp">100</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="arm">ARMOR 0</span>' },
+        { raw: '<span class="gui-chip" data-hud="med" hidden>MED 1</span>' },
+        { raw: '<span class="gui-chip wstars" data-hud="stars" aria-label="Wanted level"></span>' },
+        { raw: '<span class="gui-chip"><b data-hud="wep">Pistol</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="tchip" hidden>TIME <b data-hud="time">0</b></span>' },
+        { raw: '<span class="gui-chip gta-obj" data-hud="obj" hidden></span>' },
+      ],
+      controls: [
+        { label: "Save", icon: "save", attrs: ' data-act="save"' },
+        { label: "Load", icon: "download", attrs: ' data-act="load"' },
+        { label: "Sound", icon: "volume", attrs: ' data-act="mute" data-hud="sound"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const city = mk("svg", { class: "city", viewBox: "0 0 960 640", preserveAspectRatio: "xMidYMid slice" }, board);
+          mk("g", { "data-l": "static" }, city);
+          mk("g", { "data-l": "dyn" }, city);
+          mk("div", { class: "arrest", "data-arrest": "", hidden: "" }, board);
+          const mini = mk("svg", { class: "mini", viewBox: "0 0 300 210", preserveAspectRatio: "none" }, board);
+          mk("g", { "data-l": "mstatic" }, mini);
+          mk("g", { "data-l": "mdyn" }, mini);
+          mk("div", { class: "toast", "data-toast": "" }, board);
+          return { city };
+        },
+      },
+      overlays: {
+        start: {
+          title: "Mini GTA",
+          body: '<p class="sub">Vinnie runs the jobs in this town. Walk, drive, shoot and climb from a nobody to the final job. Watch your wanted stars: five levels of heat bring the whole force down on you.</p>' +
+            '<div class="keys"><b>WASD / Arrows</b> move or drive<br><b>Space</b> attack or fire<br><b>E</b> enter or exit cars, shop doors<br><b>Q</b> swap weapon · <b>M</b> medkit<br><b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart</div>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start">Start game</button></div></div>',
+        },
+        brief: {
+          title: '<span data-b="name"></span>',
+          body: '<p class="sub" data-b="sub"></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="accept">Accept job</button><button class="gui-btn" type="button" data-act="decline">Later</button></div></div>',
+        },
+        shop: {
+          title: '<span data-s="title"></span>',
+          body: '<div class="shoplist" data-s="list"></div>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="leave">Leave shop</button></div></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          body: '<div class="gui-cheats" data-cheatgrid></div><div class="gui-sep">Quick actions</div><div class="gui-cheats" data-cheatacts></div>',
+          note: "Press C to close",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Controls", items: [
+              "<b>WASD / Arrows</b> move or drive · <b>Space</b> attack or fire (on foot only) · <b>E</b> enter or exit cars, use shop doors",
+              "<b>Q</b> swap weapon · <b>M</b> use medkit",
+            ] },
+            { title: "The city", items: [
+              "Yellow marker: Vinnie's next job. Green markers: side work — street race, taxi, delivery.",
+              "Colored doors: weapon, vehicle and general shops.",
+              "Break away from the cops to cool your stars. Getting busted on a marked job fails it.",
+            ] },
+            { title: "Shortcuts", items: ["<b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart"] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        over: {
+          title: '<span data-o="title"></span>',
+          body: '<p class="sub" data-o="sub"></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="restart">Play again</button><button class="gui-btn" data-o="resume" data-act="resume" type="button" hidden>Keep going</button><button class="gui-btn" data-o="respawn" data-act="respawn" type="button" hidden>Respawn</button></div></div>',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const dpad = mk("div", { class: "gta-dpad" }, padEl);
+          for (const [key, label, icon] of [["u", "Up", "arrowUp"], ["l", "Left", "arrowLeft"], ["d", "Down", "arrowDown"], ["r", "Right", "arrowRight"]]) {
+            const b = mk("button", { type: "button", "data-k": key, "aria-label": label }, dpad);
+            b.innerHTML = iconSVG(icon, { size: 16 });
+          }
+          const acts = mk("div", { class: "gta-acts" }, padEl);
+          for (const [key, label] of [["fire", "Fire"], ["use", "Use"], ["swap", "Swap"], ["med", "Medkit"]]) {
+            mk("button", { type: "button", "data-k": key, "aria-label": label, text: label.toUpperCase() }, acts);
+          }
+          mk("span", { class: "gta-hint", text: "E use · Q swap · M medkit · Space fire" }, padEl);
+        },
+      },
+    });
+    /* UI-kit alias: tombol standar memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelector(".game-app")?.classList.add("touch");
+
             const $ = (s) => app.querySelector(s);
             const hud = {
                 cash: $('[data-hud="cash"]'),
@@ -938,7 +882,8 @@ export function mount(root, context = {}) {
                 ov.cheat.hidden = !cheatsOpen || helpOpen;
                 ov.help.hidden = !helpOpen;
                 paused = helpOpen || cheatsOpen || userPaused || phase !== "play";
-                hud.pauselabel.textContent = userPaused ? "Resume" : "Pause";
+                const plabel = btn.pause.querySelector(".gui-btn-label");
+                if (plabel) plabel.textContent = userPaused ? "Resume" : "Pause";
                 btn.pause.setAttribute("aria-label", userPaused ? "Resume" : "Pause");
                 btn.pause.classList.toggle("on", userPaused);
                 btn.cheats.classList.toggle("on", cheatsOpen);
@@ -1349,7 +1294,8 @@ export function mount(root, context = {}) {
                 else if (a === "load") doLoad();
                 else if (a === "mute") {
                     muted = !muted;
-                    hud.sound.textContent = muted ? "Sound off" : "Sound on";
+                    const slabel = btn.mute.querySelector(".gui-btn-label");
+                    if (slabel) slabel.textContent = muted ? "Sound off" : "Sound on";
                 }
             }
             document.addEventListener("keydown", onKeyDown);

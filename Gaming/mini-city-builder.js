@@ -6,6 +6,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "mini-city-builder",
@@ -456,138 +457,23 @@ export function mount(root, context = {}) {
         landmark: '<path d="M12 3 L15 9 L15 19 H9 L9 9 Z" fill="#f59e0b"/><circle cx="12" cy="3" r="2" fill="#fbbf24"/>',
     };
 
-    root.innerHTML = `
-<style>
-.mcb{--bg:#f6f7f8;--card:#ffffff;--ink:#1f2430;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;
-  --ok:#16a34a;--warn:#d97706;--bad:#dc2626;--mcb-r:#16a34a;--mcb-c:#2563eb;--mcb-i:#d97706;--mcb-o:#7c3aed;
-  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
-  background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px;gap:10px}
-.mcb [hidden]{display:none!important}
-.mcb *{box-sizing:border-box}
-/* HUD bar: all status info + icon controls above the board */
-.mcb .mcb-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 11px/1 system-ui,sans-serif}
-.mcb-chip{display:inline-flex;align-items:center;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 8px;
-  font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap}
-.mcb-chip b{color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums}
-.mcb-chip i{font-style:normal;font-size:10px;font-weight:700}
-.mcb-chip i.pos{color:var(--ok)} .mcb-chip i.neg{color:var(--bad)}
-.mcb-chip.mcb-strikes{background:#fef2f2;color:var(--bad)} .mcb-chip.mcb-strikes b{color:var(--bad)}
-.mcb-chip.mcb-rival i{color:var(--muted);font-weight:600}
-.mcb-chip .game-status-dot{width:8px;height:8px;border-radius:50%;background:#9ca3af;flex:none}
-.game-status-dot.on{background:var(--ok)}
-.game-status-dot.wait{background:var(--warn);animation:mcbPulse 1.1s ease-in-out infinite}
-@keyframes mcbPulse{50%{opacity:.35}}
-.mcb-spacer{flex:1 1 auto}
-.mcb .mcb-btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;
-  padding:8px 12px;min-height:44px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
-.mcb .mcb-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
-.mcb .mcb-btn:disabled{opacity:.45;cursor:default}
-.mcb .mcb-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.mcb .mcb-btn.primary:hover:not(:disabled){color:#fff;opacity:.9}
-.mcb .mcb-btn.toggled{border-color:var(--bad);color:var(--bad);background:#fef2f2}
-.mcb-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.mcb-icon-btn svg{flex:none;display:block}
-/* Board: arena + content, overlays are direct children */
-.mcb-board{position:relative;display:flex;flex-direction:column;padding:0;border:0;background:transparent;border-radius:12px;overflow:hidden}
-.mcb-main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;align-items:start;flex:1 1 auto;min-height:0}
-.mcb-card{display:flex;flex-direction:column;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
-.mcb-playcol{min-height:0;align-items:center}
-.mcb-cardhead{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px;font-weight:700}
-.mcb-sub{font-weight:500;color:var(--muted);font-size:11px;margin-left:auto}
-.mcb-svg{width:100%;max-width:min(560px,72vh);height:auto;aspect-ratio:1;display:block;border-radius:8px;touch-action:manipulation}
-.mcb-opp-svg{width:100%;max-width:180px;height:auto;aspect-ratio:1;display:block;border-radius:8px;margin:0 auto}
-.mcb-cell{transition:fill .12s ease}
-.mcb-cell.ok{fill:#f0fdf4;stroke:#bbf7d0}
-.mcb-cell.ok:hover{fill:#bbf7d0;cursor:pointer}
-.mcb-cell.no:hover{fill:#fee2e2;cursor:not-allowed}
-.mcb-cell.demo:hover{fill:#fecaca;cursor:pointer}
-.mcb-note{width:100%;min-height:18px;font-size:12px;color:var(--muted);line-height:1.4}
-.mcb-side{display:flex;flex-direction:column;gap:12px;min-height:0}
-.mcb-demands{display:grid;gap:8px}
-.mcb-drow{display:grid;grid-template-columns:20px 1fr 30px;gap:8px;align-items:center;font-size:12px}
-.mcb-dletter{width:20px;height:20px;border-radius:6px;display:flex;align-items:center;justify-content:center;
-  font-size:11px;font-weight:800;color:#fff}
-.mcb-dtrack{height:6px;border-radius:99px;background:var(--line);overflow:hidden}
-.mcb-dfill{height:100%;border-radius:99px;transition:width .2s ease}
-.mcb-dval{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;font-size:11.5px}
-.mcb-pal{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.mcb-palbtn{display:grid;grid-template-columns:24px 1fr auto;align-items:center;gap:8px;text-align:left;
-  border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 10px;font:inherit;
-  min-height:44px;font-size:12px;font-weight:600;color:var(--ink);cursor:pointer}
-.mcb-palbtn svg{width:22px;height:22px;display:block}
-.mcb-palbtn .cost{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
-.mcb-palbtn.on{border-color:var(--accent);background:#eff6ff}
-.mcb-palbtn:disabled{opacity:.45;cursor:default}
-.mcb-palbtn kbd{font:600 9.5px/1 system-ui;border:1px solid var(--line);border-radius:4px;padding:2px 4px;
-  color:var(--muted);background:var(--bg);margin-left:4px}
-.mcb-controls{display:flex;flex-wrap:wrap;gap:8px}
-.mcb-controls .mcb-btn{flex:1}
-/* Touch pad is a SIBLING after the board, never inside it */
-.mcb-pad{display:none;align-items:center;justify-content:center;gap:12px;margin-top:2px}
-.mcb.pad-on .mcb-pad{display:flex}
-.mcb-dpad{display:grid;grid-template-areas:". u ." "l o r" ". d .";gap:8px}
-.mcb-dpad button,.mcb-vc{width:46px;height:46px;border:1px solid var(--line);background:var(--card);border-radius:10px;
-  font-size:16px;color:var(--ink);cursor:pointer;touch-action:manipulation}
-.mcb-dpad button:active,.mcb-vc:active{background:#eff6ff;border-color:var(--accent)}
-.mcb-vc.ok{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:800}
-/* Overlays: flex column cards with scrollable body + sticky footer */
-.mcb-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;
-  background:rgba(246,247,248,.88);backdrop-filter:blur(3px);border-radius:12px;padding:12px}
-.mcb-ovcard{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;
-  max-width:480px;width:100%;max-height:100%;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.06)}
-.mcb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:8px}
-.mcb-head h3{margin:0;font-size:16px;letter-spacing:-.01em}
-.mcb-head h3.win{color:var(--ok)} .mcb-head h3.lose{color:var(--bad)}
-.mcb-scroll{flex:1 1 auto;min-height:0;overflow:auto}
-.mcb-scroll p,.mcb-scroll li{font-size:12.5px;line-height:1.55;color:var(--muted);margin:8px 0}
-.mcb-scroll ul{margin:8px 0;padding-left:18px}
-.mcb-scroll b{color:var(--ink)}
-.mcb-foot{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex:none;margin-top:12px}
-.mcb-cheatlist{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.mcb-cheatlist .mcb-btn{flex:none}
-.mcb button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media (max-width:860px){.mcb-main{grid-template-columns:1fr}.mcb-pal{grid-template-columns:repeat(4,1fr)}
-  .mcb-palbtn{grid-template-columns:1fr;justify-items:center;text-align:center;gap:4px;padding:8px 4px}.mcb-palbtn kbd{display:none}}
-@media (max-width:480px){.mcb-pal{grid-template-columns:1fr 1fr}}
-@media (prefers-reduced-motion:reduce){.mcb *{transition:none!important;animation:none!important}}
-@media (pointer:coarse){.mcb button:not(:disabled){min-height:44px}}
-
-/* --- fill height + mobile refinements (LAST: beats pointer:coarse 44px) --- */
-.mcb .mcb-hud .mcb-btn{min-height:32px;padding:5px 9px;font-size:9px}
-@media (max-width:640px){
- .mcb.game-fill > .mcb-board{flex:0 0 auto;aspect-ratio:auto;min-height:0}
- .mcb.game-fill > .mcb-board:has(.mcb-ov:not([hidden])){min-height:min(70dvh,620px)}
- .mcb-main{grid-template-columns:1fr}
- .mcb-side{flex-direction:row;flex-wrap:wrap}
- .mcb-side .mcb-card{flex:1 1 240px}
- .mcb .mcb-hud{gap:5px}
- .mcb .mcb-hud .mcb-chip{padding:4px 6px;font-size:9px}
- .mcb .mcb-hud .mcb-chip.mcb-rival i{display:none}
- .mcb .mcb-hud .mcb-btn-label,.mcb .mcb-hud .mcb-spacer{display:none}
- .mcb .mcb-ov{padding:8px}
- .mcb .mcb-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
- .mcb .mcb-scroll{scrollbar-width:none}
- .mcb .mcb-scroll::-webkit-scrollbar{display:none}
- .mcb .mcb-foot{justify-content:center}
-}
-</style>
-<div class="game-app mcb game-fill${padOn ? " pad-on" : ""}" data-mcb>
-  <div class="mcb-hud">
-    <span class="mcb-chip"><i class="game-status-dot" data-dot></i><b data-status>Ready</b></span>
-    <span class="mcb-chip">CASH <b data-hud="money">0</b><i data-hud="net"></i></span>
-    <span class="mcb-chip">POP <b data-hud="pop">0</b>/${TARGET}</span>
-    <span class="mcb-chip">HAPPY <b data-hud="happy">0</b>%</span>
-    <span class="mcb-chip">ROUND <b data-hud="round">1</b>/${ROUNDS}</span>
-    <span class="mcb-chip mcb-strikes" data-hud="strikes" hidden>S <b data-hud="strikesv">0</b>/${STRIKES}</span>
-    <span class="mcb-chip mcb-rival">RIVAL <b data-opp="pop">0</b><i data-opp="money">0</i><i data-opp="happy">0</i>% <i>S<b data-opp="strikes">0</b></i></span>
-    <span class="mcb-spacer"></span>
-    <button class="mcb-btn mcb-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="mcb-btn-label">Help</span></button>
-    <button class="mcb-btn mcb-icon-btn" type="button" data-cheats data-cheatsbtn aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="mcb-btn-label">Cheats</span></button>
-    <button class="mcb-btn mcb-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="mcb-btn-label">Pause</span></button>
-    <button class="mcb-btn mcb-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="mcb-btn-label">Restart</span></button>
-    <button class="mcb-btn mcb-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="mcb-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel mcb-board" data-board>
+    createGameShell(root, {
+      prefix: "mcb",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["day", "score", "best", "target"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="game-status-dot" data-dot></i><b data-status>Ready</b></span>' },
+        { raw: '<span class="gui-chip">CASH <b data-hud="money">0</b><i data-hud="net"></i></span>' },
+        { raw: '<span class="gui-chip">POP <b data-hud="pop">0</b>/' + TARGET + '</span>' },
+        { raw: '<span class="gui-chip">HAPPY <b data-hud="happy">0</b>%</span>' },
+        { raw: '<span class="gui-chip">ROUND <b data-hud="round">1</b>/' + ROUNDS + '</span>' },
+        { raw: '<span class="gui-chip mcb-strikes" data-hud="strikes" hidden>S <b data-hud="strikesv">0</b>/' + STRIKES + '</span>' },
+        { raw: '<span class="gui-chip mcb-rival">RIVAL <b data-opp="pop">0</b><i data-opp="money">0</i><i data-opp="happy">0</i>% <i>S<b data-opp="strikes">0</b></i></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board) {
+          board.insertAdjacentHTML("beforeend", `
     <div class="mcb-main">
       <div class="mcb-card mcb-playcol">
         <div class="mcb-cardhead"><span data-me-title>Your city</span><span class="mcb-sub">build beside roads</span></div>
@@ -608,88 +494,86 @@ export function mount(root, context = {}) {
           <div class="mcb-controls">
             <button type="button" class="mcb-btn primary" data-act="pass">Pass</button>
             <button type="button" class="mcb-btn" data-act="demolish" aria-pressed="false">Demolish</button>
-            <button type="button" class="mcb-btn" data-act="pad" aria-pressed="${padOn}">Pad</button>
+            <button type="button" class="mcb-btn" data-act="pad" aria-pressed="false">Pad</button>
           </div>
         </div>
       </div>
-    </div>
+    </div>`);
+          return {};
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play", closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", items: [
+              `First mayor to <b>${TARGET} citizens</b> wins. After ${ROUNDS} rounds the bigger city wins; ${STRIKES} bankruptcies and you're out.`,
+              "One action per turn — build, demolish (half refund) or pass. After both mayors act, taxes collect and both cities grow.",
+            ] },
+            { title: "City rules", items: [
+              "Everything must touch a road. Roads extend from existing roads; water is blocked.",
+              "Follow the demand bars: R housing, C shops, I factories, O offices. High demand = faster growth and better income.",
+              "Happiness fills housing. Parks and landmarks raise it, factories drag it down. Jobs attract residents.",
+            ] },
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">Click</span> build · <span class="gui-kbd">Right-click</span> demolish · <span class="gui-kbd">wheel</span> cycle · <span class="gui-kbd">1–8</span> pick building',
+              '<span class="gui-kbd">arrows</span> / <span class="gui-kbd">WASD</span> move · <span class="gui-kbd">Enter</span> build · <span class="gui-kbd">X</span> demolish · <span class="gui-kbd">Space</span> pass',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap the grid, or use the on-screen pad to cycle, move, build and demolish. Enable the pad with the Pad button.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats", closeLabel: "Close", closeAction: "close-cheats",
+          paragraph: "",
+          paragraphs: ["Offline only — using any cheat marks this match. Cheats don't spend your turn."],
+          cardActions: [
+            ["money", "+500 cash"], ["fill", "Fill all housing"], ["happy", "Max happiness"],
+            ["free", "Free builds"], ["upkeep", "No upkeep"], ["win", "Win now"],
+          ].map(([value, label]) => ({ key: "cheat", value, label, attrs: ` data-cheatlabel="${value}"` })),
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span data-over-title>City report</span>',
+          body: '<p data-over-reason></p><p data-over-stats></p>',
+          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-restart data-rematchbtn>New match</button><button class="gui-btn" type="button" data-exit>Exit game</button></div>',
+        },
+        waiting: {
+          title: "Waiting for host…",
+          paragraphs: ["The match will appear here once the host starts it."],
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          mk("button", { class: "mcb-vc", type: "button", "data-vc": "cycle", "aria-label": "Cycle building", text: "⟳" }, padEl);
+          const dpad = mk("div", { class: "mcb-dpad" }, padEl);
+          for (const [vc, area, glyph, label] of [
+            ["up", "u", "▲", "Move up"], ["left", "l", "◀", "Move left"],
+            ["ok", "o", "✓", "Build here"], ["right", "r", "▶", "Move right"],
+            ["down", "d", "▼", "Move down"],
+          ]) {
+            const attrs = { type: "button", "data-vc": vc, "aria-label": label, text: glyph };
+            if (vc === "ok") attrs.class = "mcb-vc ok";
+            mk("button", attrs, dpad);
+          }
+          mk("button", { class: "mcb-vc", type: "button", "data-vc": "del", "aria-label": "Demolish here", text: "⌫" }, padEl);
+        },
+      },
+    });
 
-    <div class="mcb-ov" data-ov="help" hidden>
-      <div class="mcb-ovcard">
-        <div class="mcb-head"><h3>How to play</h3><button class="mcb-btn" type="button" data-help-close>Close</button></div>
-        <div class="mcb-scroll">
-          <ul>
-            <li><b>Goal:</b> first mayor to <b>${TARGET} citizens</b> wins. After ${ROUNDS} rounds the bigger city wins; ${STRIKES} bankruptcies and you're out.</li>
-            <li><b>One action per turn</b> — build, demolish (half refund) or pass. After both mayors act, taxes collect and both cities grow.</li>
-            <li><b>Everything must touch a road.</b> Roads extend from existing roads; water is blocked.</li>
-            <li><b>Follow the demand bars:</b> R housing, C shops, I factories, O offices. High demand = faster growth and better income.</li>
-            <li><b>Happiness fills housing.</b> Parks and landmarks raise it, factories drag it down. Jobs attract residents.</li>
-            <li><b>Desktop:</b> click = build · right-click = demolish · wheel = cycle · 1–8 pick building · arrows or W/A/S move · Enter build · X demolish · D demolish mode · Space pass · Q/E cycle · H help · C cheats · P pause · R restart.</li>
-            <li><b>Mobile:</b> tap the grid or use the on-screen pad (⟳ cycle, ▲◀▶▼ move, ✓ build, ⌫ demolish). Enable the pad with the Pad button.</li>
-          </ul>
-        </div>
-        <div class="mcb-foot"><span class="mcb-sub">Press H to reopen this guide</span><button class="mcb-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-
-    <div class="mcb-ov" data-ov="cheats" hidden>
-      <div class="mcb-ovcard">
-        <div class="mcb-head"><h3>Cheats</h3><button class="mcb-btn" type="button" data-close-cheats>Close</button></div>
-        <div class="mcb-scroll">
-          <p>Offline only — using any cheat marks this match. Cheats don't spend your turn.</p>
-          <div class="mcb-cheatlist">
-            <button type="button" class="mcb-btn" data-cheat="money">+500 cash</button>
-            <button type="button" class="mcb-btn" data-cheat="fill">Fill all housing</button>
-            <button type="button" class="mcb-btn" data-cheat="happy" data-cheatlabel="happy">Max happiness: off</button>
-            <button type="button" class="mcb-btn" data-cheat="free" data-cheatlabel="free">Free builds: off</button>
-            <button type="button" class="mcb-btn" data-cheat="upkeep" data-cheatlabel="upkeep">No upkeep: off</button>
-            <button type="button" class="mcb-btn" data-cheat="win">Win now</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="mcb-ov" data-ov="pause" hidden>
-      <div class="mcb-ovcard">
-        <div class="mcb-head"><h3>Paused</h3></div>
-        <div class="mcb-scroll"><p>The bot and the turn clock are frozen. Resume when you're ready.</p></div>
-        <div class="mcb-foot"><button class="mcb-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="mcb-ov" data-ov="over" hidden>
-      <div class="mcb-ovcard">
-        <div class="mcb-head"><h3 data-over-title>City report</h3></div>
-        <div class="mcb-scroll">
-          <p data-over-reason></p>
-          <p data-over-stats></p>
-        </div>
-        <div class="mcb-foot">
-          <button type="button" class="mcb-btn primary" data-restart data-rematchbtn>New match</button>
-          <button type="button" class="mcb-btn" data-exit>Exit game</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="mcb-ov" data-ov="waiting" hidden>
-      <div class="mcb-ovcard">
-        <div class="mcb-head"><h3>Waiting for host…</h3></div>
-        <div class="mcb-scroll"><p>The match will appear here once the host starts it.</p></div>
-      </div>
-    </div>
-  </section>
-  <div class="mcb-pad" aria-label="Touch controls">
-    <button type="button" class="mcb-vc" data-vc="cycle" aria-label="Cycle building">⟳</button>
-    <div class="mcb-dpad">
-      <button type="button" data-vc="up" style="grid-area:u" aria-label="Move up">▲</button>
-      <button type="button" data-vc="left" style="grid-area:l" aria-label="Move left">◀</button>
-      <button type="button" class="mcb-vc ok" data-vc="ok" style="grid-area:o" aria-label="Build here">✓</button>
-      <button type="button" data-vc="right" style="grid-area:r" aria-label="Move right">▶</button>
-      <button type="button" data-vc="down" style="grid-area:d" aria-label="Move down">▼</button>
-    </div>
-    <button type="button" class="mcb-vc" data-vc="del" aria-label="Demolish here">⌫</button>
-  </div>
-</div>`;
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    const cheatsHudBtn = root.querySelector("[data-cheats]");
+    if (cheatsHudBtn) cheatsHudBtn.dataset.cheatsbtn = "";
+    const setToggleLabel = (node, text) => {
+        if (!node) return;
+        const first = node.firstChild;
+        if (first && first.nodeType === 3) first.nodeValue = text;
+        else node.textContent = text;
+    };
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
@@ -852,7 +736,7 @@ export function mount(root, context = {}) {
         if (cbtn) cbtn.classList.toggle("on", state.cheated);
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const plabel = pbtn.querySelector(".mcb-btn-label");
+            const plabel = pbtn.querySelector(".gui-btn-label");
             if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pbtn.disabled = online;
@@ -865,7 +749,7 @@ export function mount(root, context = {}) {
         const labels = { happy: "Max happiness", free: "Free builds", upkeep: "No upkeep" };
         root.querySelectorAll("[data-cheatlabel]").forEach((btn) => {
             const k = btn.dataset.cheatlabel;
-            btn.textContent = `${labels[k]}: ${flags[k] ? "on" : "off"}`;
+            if (k in flags) setToggleLabel(btn, `${labels[k]}: ${flags[k] ? "on" : "off"}`);
             btn.classList.toggle("toggled", flags[k]);
         });
 
@@ -969,7 +853,7 @@ export function mount(root, context = {}) {
             const a = act.dataset.act;
             if (a === "pass") { if (state && state.phase === "playing" && state.turn === mySeat()) submitAction({ t: "pass" }); }
             else if (a === "demolish") { demolishMode = !demolishMode; render(); note(demolishMode ? "Tap a building to demolish it (half refund)." : "Demolish mode off."); }
-            else if (a === "pad") { padOn = !padOn; appEl.classList.toggle("pad-on", padOn); render(); }
+            else if (a === "pad") { padOn = !padOn; appEl.classList.toggle("touch", padOn); render(); }
             return;
         }
         const pick = el.closest("[data-pick]");
@@ -1058,7 +942,7 @@ export function mount(root, context = {}) {
         if (k >= "1" && k <= "8") { selType = TYPES[Number(k) - 1]; demolishMode = false; render(); note(`${B[selType].label} — cost ${B[selType].cost}.`); return; }
         if (k === "x" || k === "X" || k === "Delete" || k === "Backspace") { event.preventDefault(); tryDemolish(cursor.x, cursor.y); return; }
         if (k === "d" || k === "D") { demolishMode = !demolishMode; render(); return; }
-        if (k === "v" || k === "V") { padOn = !padOn; appEl.classList.toggle("pad-on", padOn); render(); return; }
+        if (k === "v" || k === "V") { padOn = !padOn; appEl.classList.toggle("touch", padOn); render(); return; }
         if (k === "q" || k === "Q") { cycleType(-1); return; }
         if (k === "e" || k === "E") { cycleType(1); return; }
     }
@@ -1101,7 +985,7 @@ export function mount(root, context = {}) {
             boardEl.removeEventListener("wheel", handleWheel);
             window.removeEventListener("keydown", handleKey);
             unsubs.forEach((u) => { try { u(); } catch (_) { } });
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

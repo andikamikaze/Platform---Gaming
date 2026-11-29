@@ -5,7 +5,7 @@
   3. Regenerate manifest: node tools/build-games-manifest.mjs
 */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "rise-of-empires",
@@ -269,247 +269,123 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("riseOfEmpiresHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    root.innerHTML = `
-<style>
-.roe-app{--p0:#8b5cf6;--p1:#fb7185;--bg:#0b1020;--panel:#111a30;--line:#ffffff14;--txt:#e5e7eb;--mut:#94a3b8;--gold:#fbbf24;--ok:#34d399;--bad:#f87171;position:relative;display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:0;max-width:1180px;margin:0 auto;padding:10px;box-sizing:border-box;color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.roe-app *{box-sizing:border-box}
-.roe-app [hidden]{display:none!important}
-.roe-app button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.roe-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
-.roe-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.roe-chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 10px;min-height:28px;font-size:11px;white-space:nowrap}
-.roe-chip i{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
-.roe-chip b{font-weight:700;font-variant-numeric:tabular-nums}
-.roe-chip small{color:var(--mut);font-size:10px}
-.roe-res-compact{display:none}
-.roe-spacer{flex:1 1 auto;min-width:6px}
-.roe-ctrls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.roe-btn,.roe-tabs button{border:1px solid var(--line);background:#182148;color:var(--txt);border-radius:8px;padding:6px 10px;min-height:32px;font-size:11px;font-weight:700;cursor:pointer;transition:border-color .15s,background .15s;white-space:nowrap}
-.roe-btn:hover:not(:disabled),.roe-tabs button:hover{border-color:#ffffff45}
-.roe-btn.primary{background:var(--ok);border-color:transparent;color:#052e22}
-.roe-btn.on,.roe-tabs button.on{border-color:var(--gold);background:#2a2f52;color:#fff}
-.roe-btn:disabled,.roe-tabs button:disabled,.roe-end:disabled,.roe-mini:disabled{opacity:.38;cursor:default}
-.roe-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.roe-icon-btn svg{flex:none;display:block}
-.roe-btn-label{white-space:nowrap}
-.roe-tabs{display:flex;gap:6px}
-.roe-end{display:inline-flex;align-items:center;gap:5px;background:var(--ok);color:#052e22;border:none;border-radius:8px;padding:7px 12px;min-height:32px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
-.roe-end svg{flex:none;display:block}
-.roe-danger{color:var(--bad)}
-.roe-btn.armed{background:#7f1d1d;border-color:var(--bad)}
-.roe-main{display:flex;gap:12px;flex:1 1 auto;min-height:0}
-.roe-app.game-fill>.roe-main>.roe-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;padding:0;overflow:hidden;display:flex;min-width:0;background:#0d1530;border:1px solid var(--line);border-radius:12px}
-.roe-view{flex:1;display:flex;min-width:0;min-height:0}
-.roe-view svg{width:100%;height:100%;display:block;touch-action:manipulation}
-.roe-node{cursor:pointer}
-.roe-node:hover .roe-hit{stroke:#fbbf24;stroke-width:1.5}
-.roe-slot{cursor:pointer}
-.roe-sheet{position:absolute;left:0;right:0;bottom:0;background:#0e1630f2;border-top:1px solid #ffffff22;padding:12px 16px;max-height:72%;overflow:auto;z-index:5}
-.roe-sheet h3{margin:0 0 8px;font-size:14px}
-.roe-sheet .info{font-size:11.5px;color:var(--mut);line-height:1.5}
-.roe-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
-.roe-bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px;margin-top:8px}
-.roe-bgrid button{text-align:left;border:1px solid var(--line);background:#131d3d;color:var(--txt);border-radius:8px;padding:8px 12px;min-height:44px;font-size:11.5px;font-weight:700;cursor:pointer}
-.roe-bgrid button small{display:block;color:var(--gold);font-weight:600;font-size:10px;margin-top:4px}
-.roe-side{flex:0 0 280px;display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
-.roe-card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
-.roe-card h3{margin:0 0 8px;font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--mut)}
-.roe-trow{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px}
-.roe-trow .nm{flex:1;min-width:0}
-.roe-trow small{color:var(--mut);font-size:10px}
-.roe-mini{border:1px solid var(--line);background:#182148;color:var(--txt);border-radius:6px;padding:6px 8px;min-height:32px;font-size:10.5px;font-weight:700;cursor:pointer}
-.roe-mrow{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;padding:2px 0;align-items:center}
-.roe-log{font-size:11px;color:var(--mut);line-height:1.5}
-.roe-log b{color:var(--txt);font-weight:600}
-.roe-log .r{color:var(--gold);font-weight:700;margin-right:4px}
-.roe-note{flex:none;font-size:11px;color:var(--mut);line-height:1.4;padding:2px 0}
-.roe-app kbd{background:#0b1020;border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:10px;font-family:inherit}
-.roe-pad{display:none;gap:8px;justify-content:space-between;align-items:flex-end;padding:2px 10px 4px;flex:none}
-.roe-app.pad-on .roe-pad{display:flex}
-.roe-dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px}
-.roe-dpad button{border:1px solid #ffffff2a;background:#131d3dcc;color:var(--txt);border-radius:8px;font-size:15px;cursor:pointer}
-.roe-ab{display:flex;gap:8px}
-.roe-ab button{width:50px;height:50px;border-radius:50%;border:1px solid #ffffff2a;background:#131d3dcc;color:var(--txt);font-size:15px;font-weight:800;cursor:pointer}
-.roe-ab .a{background:#065f46dd}
-.roe-overlay{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:#05070fd9;padding:16px}
-.roe-modal{display:flex;flex-direction:column;overflow:hidden;width:min(600px,100%);max-height:100%;background:#0f1830;border:1px solid #ffffff22;border-radius:14px}
-.roe-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px 8px}
-.roe-head h2{margin:0;font-size:18px}
-.roe-body{flex:1 1 auto;min-height:0;overflow:auto;padding:0 20px 12px}
-.roe-foot{flex:none;display:flex;gap:8px;justify-content:flex-end;padding:12px 20px 16px;border-top:1px solid var(--line)}
-.roe-modal h4{margin:12px 0 4px;font-size:12px;color:var(--gold);text-transform:uppercase;letter-spacing:.5px}
-.roe-modal p,.roe-modal li{font-size:12.5px;color:#cbd5e1;line-height:1.55;margin:4px 0}
-.roe-modal ol,.roe-modal ul{padding-left:18px;margin:4px 0}
-.roe-legend{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
-.roe-legend span{border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11px;color:var(--mut)}
-.roe-cheats{flex:1 1 auto;min-height:0;overflow:auto;padding:0 20px 12px}
-.roe-cheatgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.roe-cheatgrid button{border:1px solid #f59e0b44;background:#1d1a33;color:var(--txt);border-radius:10px;padding:10px;font-size:12px;font-weight:700;cursor:pointer;text-align:left}
-.roe-cheatgrid button small{display:block;color:var(--mut);font-weight:500;font-size:10.5px;margin-top:2px}
-.roe-endtitle.win{color:var(--ok)} .roe-endtitle.lose{color:var(--bad)}
-.game-status .game-status-dot{background:#64748b}
-.roe-app.myturn .game-status .game-status-dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
-.roe-app.wait .game-status .game-status-dot{background:var(--gold);animation:roe-blink 1s infinite}
-@keyframes roe-blink{50%{opacity:.3}}
-@keyframes roe-dash{to{stroke-dashoffset:-16}}
-.roe-route{animation:roe-dash 1.2s linear infinite}
-@media(max-width:900px){
-.roe-main{flex-direction:column}
-.roe-side{flex:0 0 auto;max-height:200px}
-}
-@media(prefers-reduced-motion:reduce){.roe-route{animation:none}.roe-app.wait .game-status .game-status-dot{animation:none}.roe-app *{transition-duration:.01ms!important}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media (max-width:640px){
-.roe-app{gap:6px;padding:6px}
-.roe-hud{gap:5px}
-.roe-chips{gap:4px}
-.roe-app .roe-hud .roe-chip{padding:3px 6px;min-height:0;font-size:9px}
-.roe-app .roe-hud .roe-chip small{display:none}
-.roe-app .roe-hud .roe-chip[data-hud="wounded"],
-.roe-app .roe-hud .roe-chip[data-hud="round"],
-.roe-app .roe-hud .roe-chip[data-hud="best"],
-.roe-app .roe-hud .roe-chip[data-hud="food"],
-.roe-app .roe-hud .roe-chip[data-hud="wood"],
-.roe-app .roe-hud .roe-chip[data-hud="stone"],
-.roe-app .roe-hud .roe-chip[data-hud="gold"]{display:none}
-.roe-app .roe-hud .roe-chip[data-hud="res"]{display:inline-flex;gap:4px}
-.roe-app .roe-hud .roe-chip[data-hud="status"]{padding:3px 5px}
-.roe-app .roe-hud .roe-chip[data-hud="status"] span{display:none}
-.roe-app .roe-hud .roe-btn,
-.roe-app .roe-hud .roe-tabs button{min-height:32px;padding:5px 8px;font-size:9px}
-.roe-app .roe-hud .roe-btn-label,
-.roe-app .roe-hud .roe-spacer{display:none}
-.roe-app.game-fill>.roe-main>.roe-board:not(:has(.roe-overlay:not([hidden]))){aspect-ratio:15/11;flex:0 0 auto}
-.roe-app.game-fill>.roe-main>.roe-board:has(.roe-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.roe-side{max-height:170px}
-.roe-overlay{padding:8px}
-.roe-modal{width:100%;height:100%;max-height:100%;padding:0;border-radius:12px}
-.roe-body,.roe-cheats{scrollbar-width:none}
-.roe-body::-webkit-scrollbar,.roe-cheats::-webkit-scrollbar{display:none}
-.roe-foot{padding:10px 12px 12px}
-.roe-note{display:none}
-}
-@media (pointer:coarse){
-.roe-app .roe-hud .roe-btn,
-.roe-app .roe-hud .roe-tabs button{min-height:32px;padding:5px 8px;font-size:9px}
-.roe-pad .roe-dpad button{min-height:44px}
-}
-</style>
-<div class="game-app roe-app game-fill" data-app>
-  <!-- single HUD bar: info left, controls right; no intro / footer row -->
-  <div class="roe-hud">
-    <div class="roe-chips" data-chips></div>
-    <span class="roe-spacer"></span>
-    <div class="roe-ctrls">
-      <div class="roe-tabs">
-        <button type="button" data-act="tab" data-tab="map" class="on" aria-label="Peta (1)" title="Peta (1)">${iconSVG("map", { size: 14 })}<span class="roe-btn-label">Peta <kbd>1</kbd></span></button>
-        <button type="button" data-act="tab" data-tab="city" aria-label="Kota (2)" title="Kota (2)">${iconSVG("home", { size: 14 })}<span class="roe-btn-label">Kota <kbd>2</kbd></span></button>
-      </div>
-      <button class="roe-end" type="button" data-act="end" data-end aria-label="Akhiri Giliran (E)" title="Akhiri Giliran (E)">${iconSVG("flag", { size: 14 })}<span class="roe-btn-label">Akhiri Giliran</span></button>
-      <button class="roe-btn roe-icon-btn" type="button" data-act="padToggle" data-padbtn aria-label="Tombol virtual" title="Tombol virtual (mobile)">${iconSVG("gamepad2", { size: 14 })}<span class="roe-btn-label">Pad</span></button>
-      <button class="roe-btn roe-icon-btn roe-danger" type="button" data-act="surrender" data-surr aria-label="Menyerah" title="Menyerah">🏳<span class="roe-btn-label">Menyerah</span></button>
-      <button class="roe-btn roe-icon-btn" type="button" data-help aria-label="Bantuan" title="Bantuan (H)">${iconSVG("helpCircle", { size: 14 })}<span class="roe-btn-label">Bantuan</span></button>
-      <button class="roe-btn roe-icon-btn" type="button" data-cheats aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="roe-btn-label">Cheat</span></button>
-      <button class="roe-btn roe-icon-btn" type="button" data-pause aria-label="Jeda" title="Jeda (P)">${iconSVG("pause", { size: 14 })}<span class="roe-btn-label">Jeda</span></button>
-      <button class="roe-btn roe-icon-btn" type="button" data-restart data-newmap aria-label="Peta baru" title="Peta baru (R)">${iconSVG("refresh", { size: 14 })}<span class="roe-btn-label">Peta baru</span></button>
-      <button class="roe-btn roe-icon-btn" type="button" data-exit aria-label="Keluar game" title="Keluar game">${iconSVG("logOut", { size: 14 })}<span class="roe-btn-label">Keluar</span></button>
-    </div>
-  </div>
-  <div class="roe-main">
-    <!-- board = arena + overlays only (no stage wrapper) -->
-    <section class="game-panel roe-board" data-board>
-      <div class="roe-view" data-view></div>
-      <div class="roe-sheet" data-sheet hidden></div>
-      <div class="roe-overlay" data-helpov hidden>
-        <div class="roe-modal">
-          <div class="roe-head"><h2>Cara Bermain</h2><button class="roe-btn" type="button" data-help-close aria-label="Tutup bantuan" title="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-          <div class="roe-body">
-            <p><b>Tujuan:</b> ratakan kota lawan (HP 100 → 0). Kamu bermain sebagai kekaisaran <b data-helpcolor></b>; posisi spawn & siapa jalan duluan diacak tiap pertandingan.</p>
-            <h4>Alur giliran (sesederhana ini)</h4>
-            <ol>
-              <li><b>Bangun di Kota</b> — ketuk slot kosong, pilih bangunan. Ketuk bangunan untuk upgrade. Town Center membuka level bangunan lain.</li>
-              <li><b>Latih pasukan</b> — di kartu "Pasukan" (butuh Barracks). Instan, tanpa antrean.</li>
-              <li><b>Ketuk node peta</b> — pilih porsi pasukan (25/50/100%), tekan <b>Kirim</b>. Pasukan otomatis berjalan, mengumpulkan / bertempur, lalu pulang.</li>
-              <li><b>Akhiri Giliran</b> — produksi masuk, hospital menyembuhkan, pasukan bergerak & bertempur. Lalu giliran lawan.</li>
-            </ol>
-            <h4>Peta</h4>
-            <ul>
-              <li>Ladang / Hutan / Tambang / Emas: kirim pasukan untuk mengumpulkan (tier makin tinggi = hasil makin besar).</li>
-              <li>Camp Barbar: kalahkan untuk loot. Respawn setelah ${RESPAWN} ronde.</li>
-              <li>Kota lawan: menangkan siege untuk merusak HP kota (siege memberi damage ekstra). HP 0 = menang.</li>
-            </ul>
-            <h4>Counter pasukan</h4>
-            <div class="roe-legend"><span>Infanteri ➜ Kavaleri</span><span>Kavaleri ➜ Pemanah</span><span>Pemanah ➜ Infanteri</span><span>Siege ×2 vs tembok</span></div>
-            <p>Korban perang 60% menjadi <b>pasukan luka</b> dan sembuh otomatis di Hospital — jangan takut bertempur.</p>
-            <h4>Kontrol</h4>
-            <ul>
-              <li><b>Mouse:</b> klik node/slot, klik ganda node = kirim 50% pasukan otomatis, klik kanan = tutup panel.</li>
-              <li><b>Keyboard:</b> <kbd>←↑→↓</kbd>/<kbd>WASD</kbd> pilih • <kbd>Enter</kbd>/<kbd>Spasi</kbd> konfirmasi • <kbd>E</kbd> giliran • <kbd>1</kbd>/<kbd>2</kbd> Peta/Kota • <kbd>H</kbd> bantuan • <kbd>C</kbd> cheat • <kbd>P</kbd> jeda • <kbd>R</kbd> peta baru • <kbd>Esc</kbd> tutup.</li>
-              <li><b>Mobile:</b> tombol virtual D-pad + A/B di bawah peta (atau tombol 🎮), semua aksi bisa disentuh.</li>
-            </ul>
-          </div>
-          <div class="roe-foot"><button class="roe-btn primary" type="button" data-act="closeHelp" data-help-close>Mulai bermain</button></div>
-        </div>
-      </div>
-      <div class="roe-overlay" data-cheatov hidden>
-        <div class="roe-modal">
-          <div class="roe-head"><h2>⚡ Cheat (mode AI)</h2><button class="roe-btn" type="button" data-act="closeCheat" aria-label="Tutup cheat" title="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-          <div class="roe-cheats">
-            <p>Cheat hanya tersedia saat bermain melawan bot, agar multiplayer tetap adil.</p>
-            <div class="roe-cheatgrid">
-              <button type="button" data-act="cheat" data-cheat="res">+1000 semua sumber daya<small>Isi ulang gudang</small></button>
-              <button type="button" data-act="cheat" data-cheat="troops">+20 setiap pasukan<small>Langsung di kota</small></button>
-              <button type="button" data-act="cheat" data-cheat="heal">Pulihkan kota & luka<small>HP 100, semua luka sembuh</small></button>
-              <button type="button" data-act="cheat" data-cheat="build">Bangunan level max<small>Semua slot terisi level 5</small></button>
-              <button type="button" data-act="cheat" data-cheat="weaken">Lemahkan lawan<small>Pasukan & HP bot dipotong 50%</small></button>
-              <button type="button" data-act="cheat" data-cheat="win">Menang instan<small>Akhiri pertandingan</small></button>
-              <button type="button" data-act="cheat" data-cheat="passive">Bot pasif: <span data-passive>OFF</span><small>Bot hanya produksi, tidak menyerang</small></button>
-            </div>
-          </div>
-          <div class="roe-foot"><button class="roe-btn" type="button" data-act="closeCheat">Tutup</button></div>
-        </div>
-      </div>
-      <div class="roe-overlay" data-pauseov hidden>
-        <div class="roe-modal" style="text-align:center">
-          <div class="roe-head"><h2>Dijeda</h2></div>
-          <div class="roe-body"><p>Bot dan penghitung waktu dibekukan. Tekan <kbd>P</kbd> atau <kbd>Esc</kbd> untuk melanjutkan.</p></div>
-          <div class="roe-foot" style="justify-content:center"><button class="roe-btn primary" type="button" data-resume>Lanjutkan</button></div>
-        </div>
-      </div>
-      <div class="roe-overlay" data-endov hidden>
-        <div class="roe-modal" style="text-align:center">
-          <div class="roe-head"><h2 class="roe-endtitle" data-endtitle></h2></div>
-          <div class="roe-body"><p data-endsub></p><p data-endwait hidden style="color:var(--mut)">Menunggu host memulai match baru…</p></div>
-          <div class="roe-foot" style="justify-content:center">
-            <button class="roe-btn primary" type="button" data-act="restart" data-rematch>Match baru (peta acak)</button>
-            <button class="roe-btn" type="button" data-act="closeEnd">Lihat peta</button>
-          </div>
-        </div>
-      </div>
-    </section>
-    <aside class="roe-side" data-side></aside>
-  </div>
-  <div class="roe-note" data-note></div>
-  <!-- touch pad is a sibling after the board, never an overlay on it -->
-  <div class="roe-pad" data-pad>
-    <div class="roe-dpad">
-      <span></span><button type="button" data-act="pad" data-k="up">▲</button><span></span>
-      <button type="button" data-act="pad" data-k="left">◀</button><span></span><button type="button" data-act="pad" data-k="right">▶</button>
-      <span></span><button type="button" data-act="pad" data-k="down">▼</button><span></span>
-    </div>
-    <div class="roe-ab">
-      <button type="button" class="b" data-act="pad" data-k="b">B</button>
-      <button type="button" class="a" data-act="pad" data-k="a">A</button>
-    </div>
-  </div>
-</div>`;
+    /* ---------------- shell (UI kit): HUD + board + overlays ---------------- */
+    createGameShell(root, {
+      prefix: "roe-app",
+      dataKey: "app",
+      boardClass: "roe-board",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "gold", "score", "best"] },
+      info: [
+        { raw: '<div class="roe-chips" data-chips></div>' },
+      ],
+      controls: [
+        { label: "Peta", icon: "map", attrs: ' data-act="tab" data-tab="map"' },
+        { label: "Kota", icon: "home", attrs: ' data-act="tab" data-tab="city"' },
+        { label: "Akhiri Giliran", icon: "flag", attrs: ' data-act="end" data-end"' },
+        { label: "Pad", icon: "gamepad2", attrs: ' data-act="padToggle" data-padbtn"' },
+        { label: "Menyerah", variant: "ghost", attrs: ' data-act="surrender" data-surr"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("div", { class: "roe-view", "data-view": "" }, board);
+          mk("div", { class: "roe-sheet", "data-sheet": "", hidden: "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        help: {
+          title: "Cara Bermain",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", paragraphs: [
+              "Ratakan kota lawan (HP 100 \u2192 0). Kamu bermain sebagai kekaisaran <b data-helpcolor></b>; posisi spawn & siapa jalan duluan diacak tiap pertandingan.",
+            ] },
+            { title: "Alur giliran", items: [
+              "<b>Bangun di Kota</b> \u2014 ketuk slot kosong, pilih bangunan. Ketuk bangunan untuk upgrade. Town Center membuka level bangunan lain.",
+              "<b>Latih pasukan</b> \u2014 di kartu Pasukan (butuh Barracks). Instan, tanpa antrean.",
+              "<b>Ketuk node peta</b> \u2014 pilih porsi pasukan (25/50/100%), tekan Kirim. Pasukan otomatis berjalan, mengumpulkan / bertempur, lalu pulang.",
+              "<b>Akhiri Giliran</b> \u2014 produksi masuk, hospital menyembuhkan, pasukan bergerak & bertempur. Lalu giliran lawan.",
+            ] },
+            { title: "Peta", items: [
+              "Ladang / Hutan / Tambang / Emas: kirim pasukan untuk mengumpulkan (tier makin tinggi = hasil makin besar).",
+              "Camp Barbar: kalahkan untuk loot. Respawn setelah " + RESPAWN + " ronde.",
+              "Kota lawan: menangkan siege untuk merusak HP kota (siege memberi damage ekstra). HP 0 = menang.",
+            ] },
+            { title: "Counter pasukan", items: [
+              "Infanteri \u2192 Kavaleri \u00b7 Kavaleri \u2192 Pemanah \u00b7 Pemanah \u2192 Infanteri \u00b7 Siege \u00d72 vs tembok.",
+              "Korban perang 60% menjadi <b>pasukan luka</b> dan sembuh otomatis di Hospital \u2014 jangan takut bertempur.",
+            ] },
+            { title: "Kontrol", items: [
+              "<b>Mouse:</b> klik node/slot, klik ganda node = kirim 50% pasukan otomatis, klik kanan = tutup panel.",
+              '<b>Keyboard:</b> <span class="gui-kbd">arrows</span>/<span class="gui-kbd">WASD</span> pilih \u00b7 <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Spasi</span> konfirmasi \u00b7 <span class="gui-kbd">E</span> giliran \u00b7 <span class="gui-kbd">1</span>/<span class="gui-kbd">2</span> Peta/Kota \u00b7 <span class="gui-kbd">H</span> bantuan \u00b7 <span class="gui-kbd">C</span> cheat \u00b7 <span class="gui-kbd">P</span> jeda \u00b7 <span class="gui-kbd">R</span> peta baru \u00b7 <span class="gui-kbd">Esc</span> tutup.',
+              "<b>Mobile:</b> tombol virtual D-pad + A/B di bawah peta (atau tombol Pad), semua aksi bisa disentuh.",
+            ] },
+          ],
+          primary: "Mulai bermain", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheat (mode AI)",
+          closeLabel: "Tutup", closeAction: "closeCheat",
+          note: "Cheat hanya tersedia saat bermain melawan bot, agar multiplayer tetap adil.",
+          cardActions: [
+            { key: "cheat", value: "res", label: "+1000 semua sumber daya", attrs: ' data-act="cheat"' },
+            { key: "cheat", value: "troops", label: "+20 setiap pasukan", attrs: ' data-act="cheat"' },
+            { key: "cheat", value: "heal", label: "Pulihkan kota & luka", attrs: ' data-act="cheat"' },
+            { key: "cheat", value: "build", label: "Bangunan level max", attrs: ' data-act="cheat"' },
+            { key: "cheat", value: "weaken", label: "Lemahkan lawan", attrs: ' data-act="cheat"' },
+            { key: "cheat", value: "win", label: "Menang instan", attrs: ' data-act="cheat"' },
+            { key: "cheat", value: "passive", label: "Bot pasif: OFF", attrs: ' data-act="cheat" data-passive' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span class="roe-endtitle" data-endtitle></span>',
+          body: '<p data-endsub></p><p data-endwait hidden>Menunggu host memulai match baru\u2026</p>',
+          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-ui-action="restart" data-restart data-act="restart"><span class="gui-btn-label">Match baru (peta acak)</span></button><button class="gui-btn" type="button" data-act="closeEnd"><span class="gui-btn-label">Lihat peta</span></button></div>',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const arrow = (k, d) => {
+            const btn = mk("button", { class: "gui-key", type: "button", "data-act": "pad", "data-k": k, "aria-label": k }, padEl);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d }, svg);
+          };
+          mk("span", {}, padEl);
+          arrow("up", "M12 19V5M6 11l6-6 6 6");
+          mk("span", {}, padEl);
+          arrow("left", "M19 12H5M11 6l-6 6 6 6");
+          mk("span", {}, padEl);
+          arrow("right", "M5 12h14M13 6l6 6-6 6");
+          mk("span", {}, padEl);
+          arrow("down", "M12 5v14M6 13l6 6 6-6");
+          mk("span", {}, padEl);
+          mk("button", { class: "gui-key", type: "button", "data-act": "pad", "data-k": "b", "aria-label": "Cancel", text: "B" }, padEl);
+          mk("button", { class: "gui-key", type: "button", "data-act": "pad", "data-k": "a", "aria-label": "Confirm", text: "A" }, padEl);
+        },
+      },
+      onBuild(ui) {
+        const side = ui.mk("aside", { class: "roe-side", "data-side": "" }, ui.app);
+        ui.mk("div", { class: "roe-note", "data-note": "" }, ui.app);
+      },
+    });
+    /* alias aksi standar kit ke convention lama (data-act) */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    const setToggleLabel = (node, text) => {
+        if (!node) return;
+        const first = node.firstChild;
+        if (first && first.nodeType === 3) first.nodeValue = text;
+        else node.textContent = text;
+    };
 
     const $ = (s) => root.querySelector(s);
     const appEl = $("[data-app]"), viewEl = $("[data-view]"), sheetEl = $("[data-sheet]"),
         sideEl = $("[data-side]"), chipsEl = $("[data-chips]"), noteEl = $("[data-note]"),
         endBtn = $("[data-end]"), surrBtn = $("[data-surr]"),
-        helpOv = $("[data-helpov]"), cheatOv = $("[data-cheatov]"), endOv = $("[data-endov]"),
-        pauseOv = $("[data-pauseov]");
+        helpOv = $('[data-ov="help"]'), cheatOv = $('[data-ov="cheat"]'), endOv = $('[data-ov="over"]'),
+        pauseOv = $('[data-ov="pause"]');
 
     /* ---------------- state & helpers ---------------- */
 
@@ -983,9 +859,9 @@ export function mount(root, context = {}) {
         for (const k of RESK)
             h += `<span class="roe-chip" data-hud="${k}"><i style="background:${dot[k]}"></i>${nm[k]} <b>${Math.floor(me.res[k])}</b><small>/${cap}</small></span>`;
         h += `<span class="roe-chip roe-res-compact" data-hud="res">${RESK.map((k) => `<i style="background:${dot[k]}"></i><b>${Math.floor(me.res[k])}</b>`).join("")}</span>`;
-        h += `<span class="roe-chip">⚔ Pasukan <b>${tot(me.army)}</b>${tot(outUnits(me)) ? `<small>+${tot(outUnits(me))} di lapangan</small>` : ""}</span>`;
-        h += `<span class="roe-chip">🏰 HP <b style="color:${me.hp > 40 ? "var(--ok)" : "var(--bad)"}">${me.hp}</b></span>`;
-        if (tot(me.wounded)) h += `<span class="roe-chip" data-hud="wounded">🩹 Luka <b>${tot(me.wounded)}</b><small>/${hospCap(me)}</small></span>`;
+        h += `<span class="roe-chip">Pasukan <b>${tot(me.army)}</b>${tot(outUnits(me)) ? `<small>+${tot(outUnits(me))} di lapangan</small>` : ""}</span>`;
+        h += `<span class="roe-chip">HP <b style="color:${me.hp > 40 ? "var(--ok)" : "var(--bad)"}">${me.hp}</b></span>`;
+        if (tot(me.wounded)) h += `<span class="roe-chip" data-hud="wounded">Luka <b>${tot(me.wounded)}</b><small>/${hospCap(me)}</small></span>`;
         h += `<span class="roe-chip" style="border-color:${P_COLOR[1 - playerIndex]}55">Lawan HP <b>${en.hp}</b></span>`;
         h += `<span class="roe-chip game-status" data-hud="status"><i class="game-status-dot"></i><span>${statusTxt}</span></span>`;
         h += `<span class="roe-chip" data-hud="round">R${state.round} · Peta #${state.seed}</span>`;
@@ -1146,13 +1022,13 @@ export function mount(root, context = {}) {
             const c = bl ? trainCostFor(bl, k, 1) : TRAIN_COST[k];
             const lock = k === "sie" && bl < 2;
             const ok = myTurn && bl > 0 && !lock && canPay(me, c);
-            h += `<div class="roe-trow"><span class="nm">${TROOPS[k].label} <b>${me.army[k]}</b>${me.wounded[k] ? ` <small>🩹${me.wounded[k]}</small>` : ""}<small> ${c.food}m ${c.wood}k ${c.stone ? c.stone + "b" : ""}${lock ? " • Barracks Lv2" : ""}</small></span><button class="roe-mini" type="button" data-act="train" data-kind="${k}" data-n="1" ${ok ? "" : "disabled"}>×${BATCH}</button><button class="roe-mini" type="button" data-act="train" data-kind="${k}" data-n="3" ${myTurn && bl > 0 && !lock && canPay(me, trainCostFor(bl, k, 3)) ? "" : "disabled"}>×${BATCH * 3}</button></div>`;
+            h += `<div class="roe-trow"><span class="nm">${TROOPS[k].label} <b>${me.army[k]}</b>${me.wounded[k] ? ` <small>luka ${me.wounded[k]}</small>` : ""}<small> ${c.food}m ${c.wood}k ${c.stone ? c.stone + "b" : ""}${lock ? " • Barracks Lv2" : ""}</small></span><button class="roe-mini" type="button" data-act="train" data-kind="${k}" data-n="1" ${ok ? "" : "disabled"}>×${BATCH}</button><button class="roe-mini" type="button" data-act="train" data-kind="${k}" data-n="3" ${myTurn && bl > 0 && !lock && canPay(me, trainCostFor(bl, k, 3)) ? "" : "disabled"}>×${BATCH * 3}</button></div>`;
         }
         h += `</div><div class="roe-card"><h3>Barisan (${me.marches.length}/${MAX_MARCH})</h3>`;
         if (!me.marches.length) h += `<p style="font-size:11px;color:var(--mut);margin:2px 0">Tidak ada pasukan di lapangan.</p>`;
         for (const m of me.marches) {
             const dest = m.phase === "back" ? cityNode(playerIndex) : nodeById(m.target);
-            const icon = m.phase === "back" ? "🏠" : RES_OF[dest?.type] ? "⛏" : "⚔";
+            const icon = m.phase === "back" ? "[kembali]" : RES_OF[dest?.type] ? "[kumpul]" : "[serang]";
             h += `<div class="roe-mrow"><span>${icon} ${dest ? NODE_LABEL[dest.type] : "?"} • ${tot(m.units)} pasukan • ${m.eta} giliran</span>${m.phase === "out" ? `<button class="roe-mini" type="button" data-act="recall" data-id="${m.id}" ${myTurn ? "" : "disabled"}>Tarik</button>` : ""}</div>`;
         }
         h += `</div><div class="roe-card"><h3>Catatan</h3><div class="roe-log">`;
@@ -1176,18 +1052,20 @@ export function mount(root, context = {}) {
         appEl.classList.toggle("myturn", myTurn);
         appEl.classList.toggle("wait", !myTurn && state.winner === null);
         appEl.classList.toggle("pad-on", ui.pad);
-        endBtn.disabled = !myTurn || ui.help || ui.cheat || ui.paused;
-        surrBtn.classList.toggle("armed", ui.surrArm);
-        surrBtn.title = ui.surrArm ? "Ketuk lagi untuk konfirmasi menyerah" : "Menyerah";
-        surrBtn.disabled = state.winner !== null;
+        if (endBtn) endBtn.disabled = !myTurn || ui.help || ui.cheat || ui.paused;
+        if (surrBtn) {
+            surrBtn.classList.toggle("armed", ui.surrArm);
+            surrBtn.title = ui.surrArm ? "Ketuk lagi untuk konfirmasi menyerah" : "Menyerah";
+            surrBtn.disabled = state.winner !== null;
+        }
         noteEl.textContent = hint();
-        for (const b of root.querySelectorAll(".roe-tabs button")) b.classList.toggle("on", b.dataset.tab === ui.tab);
+        for (const b of root.querySelectorAll('[data-act="tab"]')) b.classList.toggle("on", b.dataset.tab === ui.tab);
         const cheatsBtn = $("[data-cheats]");
         if (cheatsBtn) { cheatsBtn.disabled = online; cheatsBtn.classList.toggle("on", ui.cheat && !online); }
-        $("[data-newmap]").hidden = online && !room.isHost;
+        const newMapBtn = $("[data-newmap]"); if (newMapBtn) newMapBtn.hidden = online && !room.isHost;
         const pauseBtn = $("[data-pause]");
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".roe-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = ui.paused ? "Lanjut" : "Jeda";
             pauseBtn.setAttribute("aria-label", ui.paused ? "Lanjut" : "Jeda");
             pauseBtn.disabled = online;
@@ -1201,13 +1079,19 @@ export function mount(root, context = {}) {
         cheatOv.hidden = !ui.cheat || online || ui.help;
         pauseOv.hidden = !ui.paused || ui.help || ui.cheat;
         $("[data-helpcolor]").textContent = P_NAME_COLOR[playerIndex];
-        $("[data-passive]").textContent = state.cheats.botPassive ? "ON" : "OFF";
+        const passiveBtn = $("[data-passive]");
+        if (passiveBtn) {
+            setToggleLabel(passiveBtn, "Bot pasif: " + (state.cheats.botPassive ? "ON" : "OFF"));
+            passiveBtn.classList.toggle("on", Boolean(state.cheats.botPassive));
+            const em = passiveBtn.querySelector("em");
+            if (em) em.textContent = state.cheats.botPassive ? "ON" : "OFF";
+        }
         const showEnd = state.winner !== null && !ui.endClosed;
         endOv.hidden = !showEnd || ui.help || ui.cheat || ui.paused;
         if (showEnd) {
             const win = state.winner === playerIndex;
             const t = $("[data-endtitle]");
-            t.textContent = win ? "👑 Kemenangan!" : "💀 Kekalahan";
+            t.textContent = win ? "Kemenangan!" : "Kekalahan";
             t.className = "roe-endtitle " + (win ? "win" : "lose");
             const me = state.players[playerIndex];
             $("[data-endsub]").textContent = `${state.reason} Ronde ${state.round} • ${me.stats.wins} menang dari ${me.stats.battles} pertempuran.`;
@@ -1459,6 +1343,7 @@ export function mount(root, context = {}) {
             clearAllTimers();
             ui.botTimer = null;
             ui.surrTimer = null;
+            root.replaceChildren();
         },
     };
 }

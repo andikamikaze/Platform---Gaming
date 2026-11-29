@@ -5,7 +5,7 @@
   - Setelah mengubah META, jalankan: node tools/build-games-manifest.mjs
 */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "tower-guard",
@@ -297,210 +297,111 @@ export function mount(root, context = {}) {
         return s === mySeat() ? (playerName || "You") : "Rival";
     };
 
-    /* ---------------- UI shell: HUD + fill board + overlays ---------------- */
-    root.innerHTML = `
-<div class="game-app tg-app game-fill${("ontouchstart" in window) ? " tg-touch" : ""}">
-  <style>
-  .tg-app{--line:#ffffff14;--mut:#8fa0b8;--txt:#e7edf6;--panel:#0f172a;--bg:#0b1220;--acc:#6366f1;display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;gap:8px;width:100%;max-width:100%;padding:10px;box-sizing:border-box;color:var(--txt);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none;touch-action:manipulation}
-  .tg-app *{box-sizing:border-box}
-  .tg-app [hidden]{display:none!important}
-  .tg-app button{font:inherit;color:var(--txt);background:#111a2e;border:1px solid var(--line);border-radius:8px;padding:6px 9px;min-height:34px;font-size:10px;font-weight:650;cursor:pointer}
-  .tg-app button:hover:not(:disabled){border-color:#ffffff3a}
-  .tg-app button:disabled{opacity:.38;cursor:default}
-  .tg-app button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-
-  /* HUD bar: all match info + controls live here */
-  .tg-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 7px;border:1px solid var(--line);border-radius:11px;background:#0f172a}
-  .tg-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid var(--line);border-radius:999px;color:var(--mut);font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;font-variant-numeric:tabular-nums}
-  .tg-chip b{color:var(--txt);font-weight:700}
-  .tg-chip i.tg-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--acc)}
-  .tg-spacer{flex:1 1 auto;min-width:4px}
-  .tg-hud-sep{width:1px;align-self:stretch;background:var(--line);margin:0 2px}
-  .tg-btn.on{border-color:var(--acc);color:var(--acc)}
-  .tg-app .tg-btn[data-on="1"],.tg-app .tg-btn.tg-primary{background:var(--acc);border-color:var(--acc);color:#fff}
-  .tg-icon-btn{display:inline-flex;align-items:center;gap:5px}
-  .tg-icon-btn svg{flex:none;display:block}
-  .tg-picon{display:inline-flex}
-  .tg-btn-label{white-space:nowrap}
-  .tg-btn-short{display:none}
-
-  /* Board = arena only; SVG + overlays are direct children */
-  .tg-app.game-fill > .game-panel.tg-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-  .tg-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
-  .tg-board svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-  .tg-free{cursor:pointer}
-  .tg-free:hover{fill:#1c2b4d}
-  .tg-tower{cursor:pointer}
-  .tg-shot{animation:tg-fade .2s linear forwards}
-  @keyframes tg-fade{from{opacity:1}to{opacity:0}}
-  .tg-toast{position:absolute;left:12px;right:12px;bottom:10px;z-index:3;margin:0 auto;max-width:520px;text-align:center;font-size:12px;color:var(--txt);background:#0b1220e6;border:1px solid var(--line);border-radius:999px;padding:5px 12px;pointer-events:none}
-
-  /* Overlays as flex columns */
-  .tg-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:14px;background:#0b1220d9;border-radius:12px}
-  .tg-card{display:flex;flex-direction:column;overflow:hidden;width:min(600px,100%);max-height:100%;padding:16px 18px;background:var(--panel);border:1px solid var(--line);border-radius:14px;text-align:left}
-  .tg-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-  .tg-head h3{margin:0;font-size:16px}
-  .tg-head h3.tg-sub{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
-  .tg-help,.tg-cheats,.tg-stats{flex:1 1 auto;min-height:0;overflow:auto}
-  .tg-cheats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;align-content:start}
-  .tg-cheatrow{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
-  .tg-card p,.tg-card li{font-size:12.5px;color:#c3cede}
-  .tg-card p{margin:4px 0}
-  .tg-card ul{margin:4px 0 8px;padding-left:18px}
-  .tg-help > div > b{display:block;margin:10px 0 4px;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
-  .tg-card table{width:100%;border-collapse:collapse;font-size:12px}
-  .tg-card td,.tg-card th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left}
-  .tg-card kbd{background:#1e293b;border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:11px}
-  .tg-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;margin-top:8px;border-top:1px solid var(--line)}
-  .tg-note{font-size:10.5px;color:var(--mut)}
-  .tg-win{color:#34d399}.tg-lose{color:#f87171}
-
-  /* Touch pad is a sibling AFTER the board, never inside it */
-  .tg-pad{display:none;grid-template-columns:repeat(3,48px);grid-auto-rows:48px;gap:6px;justify-content:center;flex:none}
-  .tg-pad button{padding:0;min-height:44px;font-size:17px;font-weight:700}
-  .tg-pad button[data-pad="build"]{background:var(--acc);border-color:var(--acc);color:#fff;font-size:10px}
-  .tg-app.tg-touch .tg-pad{display:grid}
-  @media (pointer:coarse){.tg-app .tg-pad{display:grid}.tg-app button:not(:disabled){min-height:44px}}
-  @media (prefers-reduced-motion:reduce){.tg-app .tg-shot{animation:none}.tg-app *{transition-duration:.01ms!important}}
-
-  /* --- fill height + mobile refinements (last, beat pointer:coarse 44px) --- */
-  @media (max-width:640px){
-  .tg-app{gap:6px;padding:6px}
-  .tg-app.game-fill > .game-panel.tg-board[data-board]:not(:has(.tg-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:16/10}
-  .tg-app.game-fill > .game-panel.tg-board[data-board]:has(.tg-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .tg-app .tg-hud{gap:4px;padding:5px 6px}
-  .tg-app .tg-hud .tg-chip{padding:3px 5px;font-size:8px;gap:3px}
-  .tg-app .tg-hud .tg-chip b{display:inline-block;max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
-  .tg-app .tg-hud .tg-chip-low,.tg-app .tg-hud .tg-chip-status{display:none}
-  .tg-app .tg-hud .tg-btn{min-height:30px;padding:3px 5px;font-size:9px}
-  .tg-app .tg-icon-btn{gap:3px}
-  .tg-app .tg-hud .tg-btn-short{display:inline}
-  .tg-app .tg-hud .tg-btn-label,.tg-app .tg-hud .tg-spacer,.tg-app .tg-hud .tg-hud-sep{display:none}
-  .tg-app .tg-pad{grid-template-columns:repeat(3,44px);grid-auto-rows:44px}
-  .tg-app .tg-ov{padding:8px}
-  .tg-app .tg-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .tg-app .tg-help,.tg-app .tg-cheats,.tg-app .tg-stats{scrollbar-width:none}
-  .tg-app .tg-help::-webkit-scrollbar,.tg-app .tg-cheats::-webkit-scrollbar,.tg-app .tg-stats::-webkit-scrollbar{display:none}
-  .tg-app .tg-foot{position:static;margin:8px 0 0;padding:8px 0 0}
-  .tg-app .tg-note{display:none}
-  }
-  @media (pointer:coarse){
-  .tg-app .tg-hud .tg-btn{min-height:30px;padding:3px 5px;font-size:9px}
-  .tg-app .tg-card .tg-btn{min-height:44px}
-  }
-  </style>
-
-  <div class="tg-hud">
-    <span class="tg-chip">GOLD <b data-hud="gold">70</b></span>
-    <span class="tg-chip">LIVES <b data-hud="lives">12</b></span>
-    <span class="tg-chip">WAVE <b data-hud="wave">0/8</b></span>
-    <span class="tg-chip tg-chip-low">MAP <b data-hud="map">—</b></span>
-    <span class="tg-chip">TURN <b data-hud="turn">—</b></span>
-    <span class="tg-chip">SCORE <b data-hud="score">0 · 0</b></span>
-    <span class="tg-chip tg-chip-status"><i class="tg-dot"></i><b data-hud="status">Ready</b></span>
-    <span class="tg-spacer"></span>
-    ${TOWER_KEYS.map((k, i) => `<button class="tg-btn" type="button" data-act="pick" data-t="${k}" aria-label="Build ${TOWERS[k].name}" title="${TOWERS[k].name} — ${TOWERS[k].cost}g (${i + 1})"><span class="tg-btn-label">${i + 1}·${TOWERS[k].name}</span><span class="tg-btn-short">${i + 1}</span></button>`).join("")}
-    <button class="tg-btn" type="button" data-act="sell" aria-label="Sell tool" title="Sell tool (X)"><span class="tg-btn-label">X·Sell</span><span class="tg-btn-short">X</span></button>
-    <button class="tg-btn tg-primary" type="button" data-act="ready" aria-label="Ready" title="Ready (E / Enter)"><span class="tg-btn-label">Ready</span><span class="tg-btn-short">GO</span></button>
-    <button class="tg-btn tg-chip-low" type="button" data-act="shuffle" aria-label="Shuffle map" title="Shuffle map"><span class="tg-btn-label">Shuffle</span><span class="tg-btn-short">↻</span></button>
-    <button class="tg-btn" type="button" data-act="speed" aria-label="Speed" title="Speed (F)"><span class="tg-btn-label">1x</span><span class="tg-btn-short">1x</span></button>
-    <span class="tg-hud-sep"></span>
-    <button class="tg-btn tg-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="tg-btn-label">Help</span></button>
-    <button class="tg-btn tg-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="tg-btn-label">Cheats</span></button>
-    <button class="tg-btn tg-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span class="tg-picon">${iconSVG("pause", { size: 14 })}</span><span class="tg-btn-label">Pause</span></button>
-    <button class="tg-btn tg-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="tg-btn-label">Restart</span></button>
-    <button class="tg-btn tg-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="tg-btn-label">Exit game</span></button>
-  </div>
-
-  <section class="game-panel tg-board" data-board>
-    <svg viewBox="0 0 ${VBW} ${VBH}" data-el="svg" aria-hidden="true">
-      <g data-el="grid"></g><g data-el="towers"></g><g data-el="enemies"></g><g data-el="shots"></g><g data-el="ghost"></g>
-    </svg>
-    <div class="tg-toast" data-el="toast">Place towers, then press Ready</div>
-
-    <div class="tg-ov" data-ov="help" hidden>
-      <div class="tg-card">
-        <div class="tg-head"><h3>How to play</h3><button class="tg-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="tg-help">
-          <div>
-            <b>Rules</b>
-            <p>Musuh berjalan dari <b>START</b> ke <b>EXIT</b>. Setiap musuh yang lolos mengurangi <b>Lives</b> (shared). Habis 12 lives = kalah. Bertahan 8 wave = menang.</p>
-            <b>Towers</b>
-            <table><tr><th>Tower</th><th>Cost</th><th>Trait</th></tr>
-              <tr><td>Arrow</td><td>30g</td><td>Murah, tembak cepat, single target.</td></tr>
-              <tr><td>Frost</td><td>40g</td><td>Memperlambat musuh ke 55% selama 1.3 detik.</td></tr>
-              <tr><td>Cannon</td><td>55g</td><td>Splash damage — kuat untuk gerombolan.</td></tr></table>
-            <b>Duel & giliran</b>
-            <ul>
-              <li>Fase build: bergiliran membangun <b>1 tower per giliran</b>, atau tekan <b>Ready</b>. Wave mulai saat keduanya Ready.</li>
-              <li>Siapa yang mulai duluan diacak (coin flip); mulai wave berikutnya bergantian.</li>
-              <li>Gold dari kill masuk ke pemilik tower, wave bonus untuk keduanya. Saat wave berjalan, keduanya boleh membangun bebas.</li>
-              <li>Pemenang duel = gold kill (<b>Score</b>) tertinggi. Jual tower sendiri: refund 60% (tool Sell / klik kanan).</li>
-            </ul>
-          </div>
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> pilih tower · <kbd>X</kbd> sell · <kbd>WASD</kbd>/<kbd>←↑↓→</kbd> geser kursor</li>
-              <li><kbd>Space</kbd> bangun · <kbd>Enter</kbd>/<kbd>E</kbd> Ready · <kbd>F</kbd> speed 1x/2x</li>
-              <li><kbd>H</kbd> bantuan · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> match baru · <kbd>Esc</kbd> tutup panel</li>
-              <li>Mouse: hover = preview range, klik = bangun, klik kanan tower sendiri = jual.</li>
-            </ul>
-            <b>Mobile</b>
-            <p>Tap sel untuk bangun. Gunakan D-pad di bawah papan untuk menggeser kursor dan tombol BUILD.</p>
-          </div>
-        </div>
-        <div class="tg-foot"><span class="tg-note">Press H to reopen this guide</span><button class="tg-btn tg-primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-
-    <div class="tg-ov" data-ov="cheats" hidden>
-      <div class="tg-card">
-        <div class="tg-head"><h3>Cheats</h3><button class="tg-btn" type="button" data-cheats-close aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="tg-cheats">
-          <div class="tg-cheatrow">
-            <button class="tg-btn" type="button" data-cheat="gold">+150 gold (kamu)</button>
-            <button class="tg-btn" type="button" data-cheat="lives">Refill lives</button>
-            <button class="tg-btn" type="button" data-cheat="clear">Skip / clear wave</button>
-          </div>
-          <div class="tg-cheatrow">
-            <button class="tg-btn" type="button" data-cheat="free">Free build: OFF</button>
-            <button class="tg-btn" type="button" data-cheat="rapid">Rapid fire: OFF</button>
-            <button class="tg-btn" type="button" data-cheat="power">Double damage: OFF</button>
-            <button class="tg-btn" type="button" data-cheat="slow">Slow enemies: OFF</button>
-          </div>
-        </div>
-        <div class="tg-foot"><span class="tg-note">Cheats mark the result screen</span><button class="tg-btn tg-primary" type="button" data-cheats-close>Close</button></div>
-      </div>
-    </div>
-
-    <div class="tg-ov" data-ov="pause" hidden>
-      <div class="tg-card">
-        <div class="tg-head"><h3>Paused</h3></div>
-        <div class="tg-stats"><p>Simulasi, bot, dan timer dihentikan. Penanda waktu digeser saat resume agar tidak loncat.</p></div>
-        <div class="tg-foot"><span class="tg-note">Press P or Esc</span><button class="tg-btn tg-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="tg-ov" data-ov="over" hidden>
-      <div class="tg-card">
-        <div class="tg-head"><h3 data-ov="title">—</h3></div>
-        <div class="tg-stats">
-          <p data-ov="reason"></p>
-          <p data-ov="duel"></p>
-          <p data-ov="best"></p>
-        </div>
-        <div class="tg-foot"><span class="tg-note">New map & coin flip</span><button class="tg-btn tg-primary" type="button" data-restart>Play again</button></div>
-      </div>
-    </div>
-  </section>
-
-  <div class="tg-pad" aria-label="Virtual controls">
-    <span></span><button type="button" data-pad="up">▲</button><span></span>
-    <button type="button" data-pad="left">◀</button><button type="button" data-pad="build">BUILD</button><button type="button" data-pad="right">▶</button>
-    <span></span><button type="button" data-pad="down">▼</button><span></span>
-  </div>
-</div>`;
+    const ui = createGameShell(root, {
+      prefix: "tg-app",
+      boardClass: "tg-board",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["best"],
+        values: { turn: "Ready", gold: "70", score: "0 \u00b7 0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip">LIVES <b data-hud="lives">12</b></span>' },
+        { raw: '<span class="gui-chip">WAVE <b data-hud="wave">0/8</b></span>' },
+        { raw: '<span class="gui-chip low">MAP <b data-hud="map">Random</b></span>' },
+        { raw: '<span class="gui-chip"><i class="tg-dot"></i><b data-hud="status">Ready</b></span>' },
+      ],
+      controls: [
+        { label: "Arrow", attrs: ' data-act="pick" data-t="arrow" title="Arrow \u2014 30g (1)"' },
+        { label: "Frost", attrs: ' data-act="pick" data-t="frost" title="Frost \u2014 40g (2)"' },
+        { label: "Cannon", attrs: ' data-act="pick" data-t="cannon" title="Cannon \u2014 55g (3)"' },
+        { label: "Sell", attrs: ' data-act="sell" title="Sell tool (X)"' },
+        { label: "Ready", attrs: ' data-act="ready" title="Ready (E / Enter)"', variant: "primary" },
+        { label: "Shuffle", attrs: ' data-act="shuffle" title="Shuffle map"' },
+        { label: "1x", attrs: ' data-act="speed" title="Speed (F)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            viewBox: `0 0 ${VBW} ${VBH}`, "data-el": "svg", "aria-hidden": "true",
+          }, board);
+          for (const name of ["grid", "towers", "enemies", "shots", "ghost"]) mk("g", { "data-el": name }, svg);
+          mk("div", { class: "tg-toast", "data-el": "toast", text: "Place towers, then press Ready" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Rules", paragraphs: [
+              "Enemy units walk from <b>START</b> to <b>EXIT</b>. Every leak costs one shared <b>Life</b>; lose all 12 and you lose. Survive 8 waves to win.",
+            ], items: [
+              "Build phase: take turns placing <b>one tower per turn</b>, or press <b>Ready</b>. The wave starts once both players are ready.",
+              "Who goes first is decided by a coin flip; the first builder alternates each wave.",
+              "Kill gold goes to the tower owner; wave bonuses go to both players. During a wave both players may build freely.",
+              "Duel winner is the highest kill <b>Score</b>. Sell one of your towers for a 60% refund (Sell tool / right-click).",
+            ] },
+            { title: "Towers", paragraphs: [
+              "<b>Arrow</b> \u2014 30g. Cheap, fast, single target.",
+              "<b>Frost</b> \u2014 40g. Slows enemies to 55% for 1.3 seconds.",
+              "<b>Cannon</b> \u2014 55g. Splash damage, strong against groups.",
+            ] },
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">1</span> <span class="gui-kbd">2</span> <span class="gui-kbd">3</span> select tower \u00b7 <span class="gui-kbd">X</span> sell \u00b7 <span class="gui-kbd">WASD</span> / arrows move cursor',
+              '<span class="gui-kbd">Space</span> build \u00b7 <span class="gui-kbd">Enter</span> / <span class="gui-kbd">E</span> Ready \u00b7 <span class="gui-kbd">F</span> speed 1x/2x',
+              '<span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause \u00b7 <span class="gui-kbd">R</span> new match \u00b7 <span class="gui-kbd">Esc</span> close panel',
+              "Mouse: hover for range preview, click to build, right-click your own tower to sell.",
+            ] },
+            { title: "Mobile", paragraphs: [
+              "Tap a free cell to build. Use the D-pad below the board to move the cursor and the BUILD button to place a tower.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          note: "Cheats mark the result screen",
+          toggles: [
+            { key: "cheat", value: "free", label: "Free build: OFF" },
+            { key: "cheat", value: "rapid", label: "Rapid fire: OFF" },
+            { key: "cheat", value: "power", label: "Double damage: OFF" },
+            { key: "cheat", value: "slow", label: "Slow enemies: OFF" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "gold", label: "+150 gold (you)" },
+            { key: "cheat", value: "lives", label: "Refill lives" },
+            { key: "cheat", value: "clear", label: "Skip / clear wave" },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span data-ov="title">Result</span>',
+          body: '<p data-ov="reason"></p><p data-ov="duel"></p><p data-ov="best"></p>',
+          note: "New map & coin flip",
+          primary: "Play again", primaryAction: "restart",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const arrow = (dir, d) => {
+            const btn = mk("button", { class: "gui-key", type: "button", "data-pad": dir, "aria-label": dir }, padEl);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d }, svg);
+          };
+          arrow("up", "M12 19V5M6 11l6-6 6 6");
+          arrow("left", "M19 12H5M11 6l-6 6 6 6");
+          mk("button", { class: "gui-key", type: "button", "data-pad": "build", "aria-label": "Build tower", text: "BUILD" }, padEl);
+          arrow("right", "M5 12h14M13 6l6 6-6 6");
+          arrow("down", "M12 5v14M6 13l6 6 6-6");
+        },
+      },
+    });
+    if ("ontouchstart" in window) ui.app.classList.add("tg-touch");
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
@@ -522,12 +423,17 @@ export function mount(root, context = {}) {
     const cheatBtns = {}; root.querySelectorAll("[data-cheat]").forEach((b) => (cheatBtns[b.dataset.cheat] = b));
 
     function toast(t) { toastEl.textContent = t; }
-    function setLabel(btn, text, short) {
+    function setLabel(btn, text) {
         if (!btn) return;
-        const label = btn.querySelector(".tg-btn-label");
-        if (label) label.textContent = text; else btn.textContent = text;
-        const sh = btn.querySelector(".tg-btn-short");
-        if (sh && short != null) sh.textContent = short;
+        const label = btn.querySelector(".gui-btn-label");
+        if (label) label.textContent = text;
+    }
+    /* cheat toggles keep their <em> state badge; only the text node changes */
+    function setToggleLabel(node, text) {
+        if (!node) return;
+        const first = node.firstChild;
+        if (first && first.nodeType === 3) first.nodeValue = text;
+        else node.textContent = text;
     }
     function syncOverlays() {
         const hasState = Boolean(state);
@@ -666,42 +572,40 @@ export function mount(root, context = {}) {
         hud.wave.textContent = state.wave + "/" + WAVES;
         hud.map.textContent = state.mapName;
         hud.score.textContent = `${seatName(0)} ${state.earned[0]} · ${seatName(1)} ${state.earned[1]}`;
-        hud.turn.textContent = state.over ? "—" : state.phase === "wave" ? "Wave running" : (state.ready[me] ? "Waiting…" : seatName(state.turn) + (state.turn === me ? " (you)" : ""));
+        hud.turn.textContent = state.over ? "Final" : state.phase === "wave" ? "Wave running" : (state.ready[me] ? "Waiting…" : seatName(state.turn) + (state.turn === me ? " (you)" : ""));
         hud.status.textContent = state.over ? (state.won ? "Victory" : "Defeat")
             : paused ? "Paused"
                 : state.phase === "wave" ? "Wave " + state.wave + " incoming"
                     : state.turn === me ? "Your turn to build" : seatName(state.turn) + " is building…";
 
         TOWER_KEYS.forEach((k) => {
-            pickBtns[k].dataset.on = tool === k ? "1" : "";
+            pickBtns[k].classList.toggle("on", tool === k);
             pickBtns[k].disabled = state.gold[me] < costOf(state, k) || state.over;
         });
-        sellBtn.dataset.on = tool === "sell" ? "1" : "";
+        sellBtn.classList.toggle("on", tool === "sell");
         readyBtn.disabled = state.phase !== "build" || state.ready[me] || state.over;
-        setLabel(readyBtn, state.phase === "wave" ? "Wave " + state.wave + "…" : state.ready[me] ? "Ready ✓" : "Ready", "GO");
+        setLabel(readyBtn, state.phase === "wave" ? "Wave " + state.wave + "…" : state.ready[me] ? "Ready!" : "Ready");
         shuffleBtn.hidden = !(state.phase === "build" && state.wave === 0 && !state.over);
         pauseBtn.disabled = online || state.over;
-        setLabel(pauseBtn, paused ? "Resume" : "Pause");
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+        ui.setButton("pause", {
+            label: paused ? "Resume" : "Pause",
+            icon: paused ? "play" : "pause",
+            active: paused,
+        });
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-        pauseBtn.dataset.on = paused ? "1" : "";
-        const iconKey = paused ? "play" : "pause";
-        if (lastPauseIcon !== iconKey) {
-            lastPauseIcon = iconKey;
-            const pic = pauseBtn.querySelector(".tg-picon");
-            if (pic) pic.innerHTML = iconSVG(iconKey, { size: 14 });
-        }
         speedBtn.disabled = online || state.over;
-        setLabel(speedBtn, speed + "x", speed + "x");
+        setLabel(speedBtn, speed + "x");
         [["free", "Free build"], ["rapid", "Rapid fire"], ["power", "Double damage"], ["slow", "Slow enemies"]].forEach(([k, label]) => {
-            cheatBtns[k].textContent = label + ": " + (state.cheats[k] ? "ON" : "OFF");
-            cheatBtns[k].dataset.on = state.cheats[k] ? "1" : "";
+            setToggleLabel(cheatBtns[k], label + ": " + (state.cheats[k] ? "ON" : "OFF"));
+            cheatBtns[k].classList.toggle("on", Boolean(state.cheats[k]));
+            const em = cheatBtns[k].querySelector("em");
+            if (em) em.textContent = state.cheats[k] ? "ON" : "OFF";
         });
         const cbtn = root.querySelector("[data-cheats]");
         if (cbtn) {
             const active = Object.keys(state.cheats).filter((k) => state.cheats[k]).length;
             cbtn.classList.toggle("on", active > 0);
-            const label = cbtn.querySelector(".tg-btn-label");
+            const label = cbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = active ? "Cheats " + active : "Cheats";
         }
 
@@ -1033,6 +937,7 @@ export function mount(root, context = {}) {
             svg.removeEventListener("mousemove", handleMove);
             svg.removeEventListener("mouseleave", handleLeave);
             unsubs.forEach((fn) => { try { fn(); } catch (_) { } });
+            root.replaceChildren();
         },
     };
 }

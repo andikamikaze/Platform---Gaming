@@ -4,7 +4,7 @@
   2. Jalankan: node tools/build-games-manifest.mjs
 */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "pipe-connect",
@@ -281,245 +281,139 @@ export function mount(root, context = {}) {
         dst: '<svg viewBox="0 0 40 40" width="34" height="34" fill="none" stroke="#059669" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="20" cy="20" r="10" fill="#fff"/><path d="M20 20l5-5"/><circle cx="20" cy="20" r="2" fill="#059669" stroke="none"/></svg>',
     };
 
-    /* ================= shell (design minimalis) ================= */
-    root.innerHTML = `
-<style>
-.pc-app{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0f172a;display:flex;flex-direction:column;gap:10px;width:100%;max-width:560px;margin:0 auto;padding:4px 0;min-width:0}
-.pc-app .pc-chip.pc-status{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#64748b;background:#fff;border:1px solid #e2e8f0;border-radius:999px;padding:5px 10px;white-space:nowrap}
-.pc-app .game-status-dot{width:8px;height:8px;border-radius:50%;background:#94a3b8;display:inline-block;flex:none}
-.pc-app .pc-status.pc-s-turn .game-status-dot{background:#0284c7}
-.pc-app .pc-status.pc-s-wait .game-status-dot{background:#d97706}
-.pc-app .pc-status.pc-s-win .game-status-dot{background:#059669}
-.pc-app .pc-status.pc-s-bad .game-status-dot{background:#e11d48}
-.pc-app .game-panel{position:relative;background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:14px;display:flex;flex-direction:column;box-shadow:0 1px 2px rgba(15,23,42,.04);min-width:0}
-.pc-app .pc-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.pc-app .pc-chip{font-size:12px;color:#64748b;background:#f8fafc;border:1px solid #eef2f7;border-radius:999px;padding:5px 10px;font-weight:600;white-space:nowrap}
-.pc-app .pc-chip b{color:#0f172a;font-variant-numeric:tabular-nums}
-.pc-app .pc-chip.pc-you{color:#0284c7;border-color:#bae6fd;background:#f0f9ff}
-.pc-app .pc-chip.pc-cheat{color:#d97706;border-color:#fde68a;background:#fffbeb}
-.pc-app .pc-chip.pc-msg-chip{flex:1 1 150px;min-width:0;overflow:hidden;text-overflow:ellipsis;background:transparent;border-color:transparent;color:#64748b}
-.pc-app .pc-chip.pc-msg-chip.pc-good{color:#0284c7}
-.pc-app .pc-chip.pc-msg-chip.pc-bad{color:#e11d48}
-.pc-app .pc-board-wrap{width:100%;max-width:460px;max-height:100%;margin:0 auto;aspect-ratio:1/1;background:#fbfcfe;border:1px solid #e8eef5;border-radius:14px;padding:6px;display:flex;align-items:center;justify-content:center}
-.pc-app .pc-board-svg{width:100%;height:100%;display:block;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.pc-app .pc-hit rect{cursor:pointer}
-.pc-app .pc-pad{display:none;justify-content:center;align-items:center;gap:24px;padding:2px 0}
-@media (hover:none),(max-width:720px){.pc-app .pc-pad{display:flex}}
-.pc-app.pc-pad-on .pc-pad{display:flex}
-.pc-app .pc-dpad{display:grid;grid-template-areas:". u ." "l . r" ". d .";gap:6px}
-.pc-app .pc-u{grid-area:u}.pc-app .pc-d{grid-area:d}.pc-app .pc-l{grid-area:l}.pc-app .pc-r{grid-area:r}
-.pc-app .pc-pad-btn{width:46px;height:46px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;color:#334155;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
-.pc-app .pc-pad-btn:active{background:#f0f9ff;border-color:#bae6fd}
-.pc-app .pc-pad-btn:disabled{opacity:.4;cursor:default}
-.pc-app .pc-rot{width:56px;height:56px;border-radius:16px}
-.pc-app .pc-rot-main{background:#0284c7;color:#fff;border-color:#0284c7}
-.pc-app .pc-rot-main:active{background:#0369a1}
-.pc-app .pc-pad-col{display:flex;flex-direction:column;gap:8px;align-items:center}
-.pc-app .pc-pad-cap{font-size:10.5px;color:#94a3b8;font-weight:600}
-.pc-app .pc-spacer{flex:1 1 auto}
-.pc-app .pc-btn{border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:10px;padding:7px 10px;min-height:32px;font-size:11.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;justify-content:center;font-family:inherit}
-.pc-app .pc-btn:hover{background:#f8fafc}
-.pc-app .pc-btn:disabled{opacity:.45;cursor:default}
-.pc-app .pc-btn.on{color:#0284c7;border-color:#bae6fd;background:#f0f9ff}
-.pc-app .pc-btn-main{background:#0f172a;color:#fff;border-color:#0f172a}
-.pc-app .pc-btn-main:hover{background:#1e293b}
-.pc-app .pc-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.pc-app .pc-icon-btn svg{flex:none;display:block}
-.pc-app .pc-kbd{background:#f1f5f9;border:1px solid #e2e8f0;border-bottom-width:2px;border-radius:6px;padding:1px 6px;font-size:11px;font-family:ui-monospace,SFMono-Regular,monospace;color:#475569}
-.pc-app .pc-ov{position:absolute;inset:0;background:rgba(248,250,252,.93);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5;border-radius:18px;animation:pc-fade .22s ease-out}
-.pc-app [hidden]{display:none !important}
-.pc-app .pc-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;max-width:410px;width:100%;box-shadow:0 4px 12px rgba(15,23,42,.10);max-height:100%;overflow:hidden;display:flex;flex-direction:column;gap:12px}
-.pc-app .pc-head,.pc-app .pc-foot{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.pc-app .pc-head{justify-content:space-between}
-.pc-app .pc-foot{justify-content:flex-end}
-.pc-app .pc-help,.pc-app .pc-cheats{flex:1 1 auto;min-height:0;overflow:auto}
-.pc-app .pc-card h3{margin:0;font-size:18px;letter-spacing:-.01em}
-.pc-app .pc-card h3.pc-win{color:#059669}
-.pc-app .pc-card h3.pc-lose{color:#e11d48}
-.pc-app .pc-ov-sub{margin:0;font-size:13.5px;color:#64748b;line-height:1.55}
-.pc-app .pc-draw{font-size:13px;color:#334155;background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;padding:10px 12px;line-height:1.6}
-.pc-app .pc-row{display:flex;gap:8px;flex-wrap:wrap}
-.pc-app .pc-sec{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin:4px 0 0}
-.pc-app .pc-tut-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
-.pc-app .pc-tut-item{display:flex;align-items:center;gap:8px;border:1px solid #eef2f7;border-radius:10px;padding:7px 9px;background:#f8fafc;font-size:11.5px;color:#475569;font-weight:600}
-.pc-app .pc-cheat-row{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #eef2f7;border-radius:12px;padding:10px 12px;background:#f8fafc}
-.pc-app .pc-cheat-row b{font-size:13px;display:block}
-.pc-app .pc-cheat-row small{font-size:11.5px;color:#64748b;line-height:1.4;display:block;margin-top:2px}
-.pc-app .pc-pill{font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px;background:#e2e8f0;color:#64748b}
-.pc-app .pc-pill.pc-on{background:#fef3c7;color:#d97706}
-.pc-app .pc-note{font-size:11.5px;color:#d97706;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;line-height:1.5}
-@keyframes pc-fade{from{opacity:0}to{opacity:1}}
-@keyframes pc-cw{from{transform:rotate(-90deg)}to{transform:rotate(0deg)}}
-@keyframes pc-ccw{from{transform:rotate(90deg)}to{transform:rotate(0deg)}}
-.pc-app .pc-anim-cw{transform-box:fill-box;transform-origin:center;animation:pc-cw .18s ease-out}
-.pc-app .pc-anim-ccw{transform-box:fill-box;transform-origin:center;animation:pc-ccw .18s ease-out}
-@keyframes pc-pulse{0%,100%{opacity:.55}50%{opacity:.12}}
-.pc-app .pc-halo{animation:pc-pulse 2.2s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.pc-app *{animation:none !important}}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.pc-app{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.pc-app *,.pc-app *::before,.pc-app *::after{box-sizing:border-box}
-.pc-app :where(svg,canvas,img){max-width:100%;height:auto}
-.pc-app :where(button,[role="button"],select,input){touch-action:manipulation}
-.pc-app :where(button,[role="button"],select,input):focus-visible{outline:2px solid #0284c7;outline-offset:2px}
-/* 4px spacing grid: HUD/control rows wrap instead of overflowing on narrow screens. */
-.pc-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){flex-wrap:wrap;min-width:0;gap:8px}
-/* Thin borders and calm surfaces instead of heavy elevation. */
-.pc-app :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-/* Clear type hierarchy: 12px metadata, compact headings. */
-.pc-app :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.pc-app :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .pc-app :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .pc-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){gap:8px}
-}
-@media (max-width:480px){
-  .pc-app :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .pc-app :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .pc-app *,.pc-app *::before,.pc-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* --- layout shell: fill height + HUD/overlay refinements (keep last) --- */
-.pc-app.game-fill > .pc-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:flex;align-items:center;justify-content:center}
-@media (max-width:640px){
-.pc-app{gap:8px}
-.pc-app.game-fill > .pc-board:not(:has(.pc-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:1/1}
-.pc-app.game-fill > .pc-board:has(.pc-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.pc-app .pc-hud{gap:5px}
-.pc-app .pc-hud .pc-chip{padding:4px 6px;font-size:9px}
-.pc-app .pc-hud .pc-chip[data-hud="best"],.pc-app .pc-hud .pc-chip[data-hud="msg"]{display:none}
-.pc-app .pc-hud .pc-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.pc-app .pc-hud .pc-btn-label,.pc-app .pc-hud .pc-spacer{display:none}
-.pc-app .pc-ov{padding:8px}
-.pc-app .pc-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.pc-app .pc-help,.pc-app .pc-cheats{scrollbar-width:none}
-.pc-app .pc-help::-webkit-scrollbar,.pc-app .pc-cheats::-webkit-scrollbar{display:none}
-.pc-app .pc-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid #e2e8f0}
-.pc-app .pc-note{display:none}
-}
-</style>
-<div class="game-app pc-app game-fill" data-pc>
-  <div class="pc-hud">
-    <span class="pc-chip pc-status" data-status-wrap><i class="game-status-dot"></i><span data-status aria-live="polite">Siap</span></span>
-    <span class="pc-chip">SISA <b data-hud="turns">–</b></span>
-    <span class="pc-chip">ALIRAN <b data-hud="flow">–</b></span>
-    <span class="pc-chip pc-you">KAMU <b data-hud="seat">–</b></span>
-    <span class="pc-chip" data-best-chip>REKOR <b data-hud="best">–</b></span>
-    <span class="pc-chip pc-cheat" data-cheat-badge hidden>cheat aktif</span>
-    <span class="pc-chip pc-msg-chip" data-hud="msg" aria-live="polite"></span>
-    <span class="pc-spacer"></span>
-    <button class="pc-btn pc-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pc-btn-label">Help</span></button>
-    <button class="pc-btn pc-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="pc-btn-label">Cheats</span></button>
-    <button class="pc-btn pc-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="pc-btn-label">Pause</span></button>
-    <button class="pc-btn pc-icon-btn" type="button" data-act="pad" aria-label="Toggle touch pad" title="Touch pad" aria-pressed="false">${iconSVG("gamepad2", { size: 14 })}<span class="pc-btn-label">Pad</span></button>
-    <button class="pc-btn pc-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="pc-btn-label">Restart</span></button>
-    <button class="pc-btn pc-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="pc-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel pc-board" data-board>
-    <div class="pc-board-wrap">
-      <svg class="pc-board-svg" viewBox="-34 -34 ${BOARD + 68} ${BOARD + 68}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Papan Pipe Connect" tabindex="0">
-        <g data-g="board"></g>
-        <g data-g="cursor"></g>
-        <g data-g="hit" class="pc-hit"></g>
-      </svg>
-    </div>
-    <div class="pc-ov" data-ov="start" hidden>
-      <div class="pc-card" role="dialog" aria-modal="true" aria-label="Mulai permainan">
-        <div class="pc-head"><h3>Pipe Connect</h3></div>
-        <p class="pc-ov-sub" data-start-desc></p>
-        <div class="pc-draw" data-start-draw></div>
-        <div class="pc-foot">
-          <button type="button" class="pc-btn" data-help>Cara bermain</button>
-          <button type="button" class="pc-btn pc-btn-main" data-act="start">Mulai</button>
-        </div>
-      </div>
-    </div>
-    <div class="pc-ov" data-ov="result" hidden>
-      <div class="pc-card" role="dialog" aria-modal="true" aria-label="Hasil permainan">
-        <div class="pc-head"><h3 data-res-title>Selesai</h3></div>
-        <p class="pc-ov-sub" data-res-reason></p>
-        <div class="pc-foot">
-          <button type="button" class="pc-btn" data-act="dismiss">Lihat papan</button>
-          <button type="button" class="pc-btn pc-btn-main" data-act="restart">Main lagi</button>
-        </div>
-      </div>
-    </div>
-    <div class="pc-ov" data-ov="pause" hidden>
-      <div class="pc-card" role="dialog" aria-modal="true" aria-label="Permainan dijeda">
-        <div class="pc-head"><h3>Dijeda</h3></div>
-        <p class="pc-ov-sub">Timer dan bot dihentikan. Lanjutkan saat kamu siap.</p>
-        <div class="pc-foot"><button type="button" class="pc-btn pc-btn-main" data-act="resume">Lanjut</button></div>
-      </div>
-    </div>
-    <div class="pc-ov" data-ov="help" hidden>
-      <div class="pc-card" role="dialog" aria-modal="true" aria-label="Cara bermain">
-        <div class="pc-head"><h3>Cara bermain</h3><button class="pc-btn" type="button" data-help-close>Tutup</button></div>
-        <div class="pc-help">
-        <p class="pc-sec">Tujuan</p>
-        <p class="pc-ov-sub">Sambungkan air dari katup <b>START</b> (biru, berdenyut, terkunci) ke meteran <b>FINISH</b> (hijau, terkunci). Pipa yang teraliri air berubah biru; petak limbah (kuning) terkunci. Setiap putaran mengurangi satu langkah bersama.</p>
-        <p class="pc-sec">Giliran</p>
-        <p class="pc-ov-sub">Lawan bot / pemain room: bergiliran memutar satu pipa. <b>Pemain yang putarannya membuat air sampai ke meteran menang.</b> Giliran pertama diundi acak; di mode room, posisi P1/P2 juga diundi. Jika langkah habis, semua kalah.</p>
-        <p class="pc-sec">Kontrol desktop</p>
-        <p class="pc-ov-sub">Klik kiri: putar searah jarum jam · klik kanan: berlawanan.<br>
-        <span class="pc-kbd">←↑↓→</span>/<span class="pc-kbd">WASD</span> pilih sel · <span class="pc-kbd">Spasi</span>/<span class="pc-kbd">Enter</span>/<span class="pc-kbd">E</span> putar · <span class="pc-kbd">Q</span> putar balik · <span class="pc-kbd">V</span> bocoran solusi · <span class="pc-kbd">R</span> papan baru.<br>
-        <span class="pc-kbd">H</span> panduan · <span class="pc-kbd">C</span> cheat · <span class="pc-kbd">P</span> jeda · <span class="pc-kbd">Esc</span> tutup overlay/lanjut.</p>
-        <p class="pc-sec">Kontrol mobile</p>
-        <p class="pc-ov-sub">Ketuk pipa untuk memutar, atau pilih sel dengan D-pad lalu tekan tombol putar biru (searah jarum jam) / putih (berlawanan).</p>
-        <p class="pc-sec">Jenis pipa & petak</p>
-        <div class="pc-tut-grid">
-          <div class="pc-tut-item">${MINI.straight}Lurus</div>
-          <div class="pc-tut-item">${MINI.elbow}Belok</div>
-          <div class="pc-tut-item">${MINI.tee}Cabang-T</div>
-          <div class="pc-tut-item">${MINI.cross}Silang</div>
-          <div class="pc-tut-item">${MINI.cap}Buntu</div>
-          <div class="pc-tut-item">${MINI.wet}Teraliri air</div>
-          <div class="pc-tut-item">${MINI.src}Katup START</div>
-          <div class="pc-tut-item">${MINI.dst}Meteran FINISH</div>
-          <div class="pc-tut-item">${MINI.waste}Limbah: terkunci, air tidak bisa lewat</div>
-        </div>
-        <p class="pc-sec">Tips</p>
-        <p class="pc-ov-sub">Telusuri glow biru dari START untuk menemukan sambungan yang putus. Katup, meteran, dan limbah tidak bisa diputar. Lawan bisa saja "mencuri" kemenangan dari sambungan yang kamu siapkan — hati-hati!</p>
-        </div>
-        <div class="pc-foot"><span class="pc-note">Tekan H untuk membuka panduan ini lagi</span><button type="button" class="pc-btn pc-btn-main" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-    <div class="pc-ov" data-ov="cheat" hidden>
-      <div class="pc-card" role="dialog" aria-modal="true" aria-label="Menu cheat">
-        <div class="pc-head"><h3>Cheat</h3><button class="pc-btn" type="button" data-act="close-cheat">Tutup</button></div>
-        <div class="pc-cheats">
-        <div class="pc-cheat-row"><div><b>+15 langkah</b><small>Tambah jatah langkah bersama.</small></div><button type="button" class="pc-btn" data-cheat="turns">Pakai</button></div>
-        <div class="pc-cheat-row"><div><b>Perbaiki 1 pipa</b><small>Satu pipa jalur langsung diputar ke orientasi benar (tanpa耗费 langkah).</small></div><button type="button" class="pc-btn" data-cheat="fix">Pakai</button></div>
-        <div class="pc-cheat-row"><div><b>Lihat solusi</b><small>Bayangan hijau menunjukkan orientasi benar pipa jalur (hanya di layarmu). Tekan <span class="pc-kbd">V</span> untuk toggle cepat.</small></div><button type="button" class="pc-btn" data-cheat="hint"><span class="pc-pill" data-cs="hint">OFF</span></button></div>
-        <div class="pc-cheat-row" data-freeze-row><div><b>Bekukan bot</b><small>Bot melewati semua gilirannya — main santai sendiri.</small></div><button type="button" class="pc-btn" data-cheat="freeze"><span class="pc-pill" data-cs="freeze">OFF</span></button></div>
-        <div class="pc-cheat-row"><div><b>Langkah tak terbatas</b><small>Putaran tidak lagi mengurangi jatah langkah.</small></div><button type="button" class="pc-btn" data-cheat="unlimited"><span class="pc-pill" data-cs="unlimited">OFF</span></button></div>
-        <div class="pc-cheat-row"><div><b>Menang instan</b><small>Semua pipa jalur langsung tersambung atas namamu.</small></div><button type="button" class="pc-btn" data-cheat="win">Pakai</button></div>
-        <p class="pc-note" data-cheat-note>Cheat menandai papan dengan badge "cheat aktif".</p>
-        </div>
-        <div class="pc-foot"><button class="pc-btn" type="button" data-help>Tutorial</button><button type="button" class="pc-btn pc-btn-main" data-act="close-cheat">Tutup</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="pc-pad">
-    <div class="pc-dpad">
-      <button type="button" class="pc-pad-btn pc-u" data-pad="up" aria-label="Pilih sel atas">${IC.up}</button>
-      <button type="button" class="pc-pad-btn pc-l" data-pad="left" aria-label="Pilih sel kiri">${IC.left}</button>
-      <button type="button" class="pc-pad-btn pc-r" data-pad="right" aria-label="Pilih sel kanan">${IC.right}</button>
-      <button type="button" class="pc-pad-btn pc-d" data-pad="down" aria-label="Pilih sel bawah">${IC.down}</button>
-    </div>
-    <div class="pc-pad-col">
-      <div style="display:flex;gap:10px">
-        <button type="button" class="pc-pad-btn pc-rot" data-pad="ccw" aria-label="Putar berlawanan jarum jam">${IC.ccw}</button>
-        <button type="button" class="pc-pad-btn pc-rot pc-rot-main" data-pad="cw" aria-label="Putar searah jarum jam">${IC.cw}</button>
-      </div>
-      <span class="pc-pad-cap">putar pipa terpilih</span>
-    </div>
-  </div>
-</div>`;
+    /* ================= shell (UI kit bersama) ================= */
+    const ui = createGameShell(root, {
+      prefix: "pc",
+      boardClass: "pc-board",
+      category: context.category || META.category,
+      hud: {
+        keys: { moves: "turns" },
+        values: { level: 1, time: "—", score: 0 },
+      },
+      info: [
+        { raw: '<span class="gui-chip pc-status" data-status-wrap><i class="game-status-dot"></i><span data-status aria-live="polite">Siap</span></span>' },
+        { raw: '<span class="gui-chip">ALIRAN <b data-hud="flow">–</b></span>' },
+        { raw: '<span class="gui-chip pc-you">KAMU <b data-hud="seat">–</b></span>' },
+        { raw: '<span class="gui-chip pc-cheat" data-cheat-badge hidden>cheat aktif</span>' },
+        { raw: '<span class="gui-chip pc-msg-chip" data-hud="msg" aria-live="polite"></span>' },
+      ],
+      controls: [
+        { label: "Pad", icon: "gamepad2", attrs: ' data-act="pad" aria-pressed="false"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "pc-board-wrap" }, board);
+          const svg = mk("svg", {
+            class: "pc-board-svg", viewBox: `-34 -34 ${BOARD + 68} ${BOARD + 68}`,
+            preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Papan Pipe Connect", tabindex: "0",
+          }, wrap);
+          mk("g", { "data-g": "board" }, svg);
+          mk("g", { "data-g": "cursor" }, svg);
+          mk("g", { class: "pc-hit", "data-g": "hit" }, svg);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Pipe Connect",
+          body: '<p class="pc-ov-sub" data-start-desc></p><div class="pc-draw" data-start-draw></div>',
+          primary: "Mulai", primaryAction: "start",
+          actions: [{ label: "Cara bermain", attrs: ' data-help' }],
+        },
+        result: {
+          title: '<span data-res-title>Selesai</span>',
+          body: '<p class="pc-ov-sub" data-res-reason></p>',
+          primary: "Main lagi", primaryAction: "restart",
+          actions: [{ label: "Lihat papan", attrs: ' data-act="dismiss"' }],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", paragraphs: [
+              "Sambungkan air dari katup <b>START</b> (biru, berdenyut, terkunci) ke meteran <b>FINISH</b> (hijau, terkunci). Pipa yang teraliri air berubah biru; petak limbah (kuning) terkunci. Setiap putaran mengurangi satu langkah bersama.",
+            ] },
+            { title: "Giliran", paragraphs: [
+              "Lawan bot / pemain room: bergiliran memutar satu pipa. <b>Pemain yang putarannya membuat air sampai ke meteran menang.</b> Giliran pertama diundi acak; di mode room, posisi P1/P2 juga diundi. Jika langkah habis, semua kalah.",
+            ] },
+            { title: "Kontrol desktop", paragraphs: [
+              'Klik kiri: putar searah jarum jam · klik kanan: berlawanan.<br>' +
+              '<span class="gui-kbd">←↑↓→</span>/<span class="gui-kbd">WASD</span> pilih sel · <span class="gui-kbd">Spasi</span>/<span class="gui-kbd">Enter</span>/<span class="gui-kbd">E</span> putar · <span class="gui-kbd">Q</span> putar balik · <span class="gui-kbd">V</span> bocoran solusi · <span class="gui-kbd">R</span> papan baru.<br>' +
+              '<span class="gui-kbd">H</span> panduan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">Esc</span> tutup overlay/lanjut.',
+            ] },
+            { title: "Kontrol mobile", paragraphs: [
+              "Ketuk pipa untuk memutar, atau pilih sel dengan D-pad lalu tekan tombol putar biru (searah jarum jam) / putih (berlawanan).",
+            ] },
+            { title: "Jenis pipa & petak", paragraphs: [
+              `<div class="pc-tut-grid">` +
+              `<div class="pc-tut-item">${MINI.straight}Lurus</div>` +
+              `<div class="pc-tut-item">${MINI.elbow}Belok</div>` +
+              `<div class="pc-tut-item">${MINI.tee}Cabang-T</div>` +
+              `<div class="pc-tut-item">${MINI.cross}Silang</div>` +
+              `<div class="pc-tut-item">${MINI.cap}Buntu</div>` +
+              `<div class="pc-tut-item">${MINI.wet}Teraliri air</div>` +
+              `<div class="pc-tut-item">${MINI.src}Katup START</div>` +
+              `<div class="pc-tut-item">${MINI.dst}Meteran FINISH</div>` +
+              `<div class="pc-tut-item">${MINI.waste}Limbah: terkunci, air tidak bisa lewat</div>` +
+              `</div>`,
+            ] },
+            { title: "Tips", paragraphs: [
+              'Telusuri glow biru dari START untuk menemukan sambungan yang putus. Katup, meteran, dan limbah tidak bisa diputar. Lawan bisa saja "mencuri" kemenangan dari sambungan yang kamu siapkan — hati-hati!',
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan ini lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Tutup", closeAction: "close-cheat",
+          toggles: [
+            { key: "cheat", value: "hint", label: "Lihat solusi", hint: "OFF" },
+            { key: "cheat", value: "freeze", label: "Bekukan bot", hint: "OFF", attrs: " data-freeze-row" },
+            { key: "cheat", value: "unlimited", label: "Langkah tak terbatas", hint: "OFF" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "turns", label: "+15 langkah" },
+            { key: "cheat", value: "fix", label: "Perbaiki 1 pipa" },
+            { key: "cheat", value: "win", label: "Menang instan" },
+          ],
+          note: 'Cheat menandai papan dengan badge "cheat aktif".',
+          noteAttrs: ' data-cheat-note',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const dpad = mk("div", { class: "pc-dpad" }, padEl);
+          for (const [dir, cls] of [["up", "u"], ["left", "l"], ["right", "r"], ["down", "d"]]) {
+            const b = mk("button", {
+              type: "button", class: "pc-pad-btn pc-" + cls, "data-pad": dir,
+              "aria-label": "Pilih sel " + dir,
+            }, dpad);
+            b.innerHTML = IC[dir];
+          }
+          const col = mk("div", { class: "pc-pad-col" }, padEl);
+          const row = mk("div", { class: "pc-row" }, col);
+          for (const [dir, label] of [["ccw", "Putar berlawanan jarum jam"], ["cw", "Putar searah jarum jam"]]) {
+            const b = mk("button", {
+              type: "button", class: "pc-pad-btn pc-rot" + (dir === "cw" ? " pc-rot-main" : ""),
+              "data-pad": dir, "aria-label": label,
+            }, row);
+            b.innerHTML = IC[dir];
+          }
+          mk("span", { class: "pc-pad-cap", text: "putar pipa terpilih" }, col);
+        },
+      },
+    });
+    if (window.matchMedia && (window.matchMedia("(hover: none)").matches || window.matchMedia("(max-width: 720px)").matches)) {
+      ui.app.classList.add("touch");
+    }
 
-    /* ================= refs & lokal ================= */
+
     const $ = (s) => root.querySelector(s);
     const boardG = $('[data-g="board"]');
     const cursorG = $('[data-g="cursor"]');
@@ -536,7 +430,7 @@ export function mount(root, context = {}) {
         pause: $('[data-ov="pause"]'), help: $('[data-ov="help"]'),
         cheat: $('[data-ov="cheat"]'),
     };
-    const appWrap = $(".pc-app");
+    const appWrap = ui.app;
     let sel = { r: 2, c: 1 };
     let hintOn = false, helpOpen = false, cheatOpen = false, dismissed = false;
     let paused = false;
@@ -565,7 +459,7 @@ export function mount(root, context = {}) {
     }
     function msg(text, mood) {
         msgEl.textContent = text;
-        msgEl.className = "pc-chip pc-msg-chip" + (mood ? " pc-" + mood : "");
+        msgEl.className = "gui-chip pc-msg-chip" + (mood ? " pc-" + mood : "");
     }
 
     const mySeat = () => (state ? state.seatOf[playerIndex] : 0);
@@ -696,8 +590,9 @@ export function mount(root, context = {}) {
             hud.turns.textContent = state.unlimited ? "∞" : state.turns;
             hud.seat.textContent = "P" + (mySeat() + 1);
             $('[data-cheat-badge]').hidden = !state.cheated;
-            $('[data-best-chip]').hidden = online;
+            ui.chip("best").hidden = online;
             hud.best.textContent = readBest() || "–";
+            ui.setChip("score", state.moves);
             let st = "Siap", cls = "";
             if (state.phase === "playing") {
                 if (isMyTurn()) { st = "Giliranmu"; cls = "pc-s-turn"; }
@@ -708,10 +603,10 @@ export function mount(root, context = {}) {
             } else if (state.phase === "lost") { st = "Langkah habis"; cls = "pc-s-bad"; }
             if (paused) { st = "Dijeda"; cls = "pc-s-wait"; }
             statusEl.textContent = st;
-            statusWrap.className = "pc-chip pc-status" + (cls ? " " + cls : "");
+            statusWrap.className = "gui-chip pc-status" + (cls ? " " + cls : "");
         } else {
             statusEl.textContent = "Menunggu host…";
-            statusWrap.className = "pc-chip pc-status pc-s-wait";
+            statusWrap.className = "gui-chip pc-status pc-s-wait";
             hud.turns.textContent = "–"; hud.flow.textContent = "–"; hud.seat.textContent = "–";
         }
         renderBoard();
@@ -726,7 +621,7 @@ export function mount(root, context = {}) {
             $('[data-start-draw]').innerHTML = online
                 ? `Posisi diacak: kamu <b>P${mySeat() + 1}</b>, lawan <b>P${(1 - mySeat()) + 1}</b>.<br>Giliran pertama (undian): <b>${first}</b>.`
                 : `Giliran pertama (undian): <b>${first}</b>.`;
-            const b = ov.start.querySelector('[data-act="start"]');
+            const b = ov.start.querySelector('[data-start]');
             b.disabled = !canStartOrRestart();
             b.textContent = canStartOrRestart() ? "Mulai" : "Menunggu host…";
         }
@@ -749,7 +644,7 @@ export function mount(root, context = {}) {
                     ? "Lawan menyambungkan aliran lebih dulu. Papan baru, undian baru — coba lagi."
                     : "Bot menyambungkan aliran lebih dulu. Awasi pipa yang hampir tersambung, atau pakai cheat.";
             }
-            const rb = ov.result.querySelector('[data-act="restart"]');
+            const rb = ov.result.querySelector('[data-restart]');
             rb.disabled = !canStartOrRestart();
             rb.textContent = canStartOrRestart() ? "Main lagi" : "Tunggu host…";
         }
@@ -761,26 +656,27 @@ export function mount(root, context = {}) {
         /* tombol & pad */
         const rb = root.querySelector("[data-restart]");
         if (rb) rb.disabled = !canStartOrRestart();
+        ui.setButton("pause", {
+            label: paused ? "Resume" : "Pause",
+            icon: paused ? "play" : "pause",
+        });
         const pbtn = root.querySelector("[data-pause]");
-        if (pbtn) {
-            const label = pbtn.querySelector(".pc-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pbtn.title = paused ? "Resume (P)" : "Pause (P)";
-        }
+        if (pbtn) pbtn.title = paused ? "Resume (P)" : "Pause (P)";
         const cbtn = root.querySelector("[data-cheats]");
         if (cbtn) cbtn.classList.toggle("on", Boolean(state && state.cheated) || hintOn);
         const padBtn = root.querySelector('[data-act="pad"]');
-        if (padBtn) padBtn.setAttribute("aria-pressed", String(appWrap.classList.contains("pc-pad-on")));
+        if (padBtn) padBtn.setAttribute("aria-pressed", String(appWrap.classList.contains("touch")));
         const rotDisabled = paused || !isMyTurn();
         root.querySelector('[data-pad="cw"]').disabled = rotDisabled;
         root.querySelector('[data-pad="ccw"]').disabled = rotDisabled;
 
         /* label cheat */
         const pill = (k, on) => {
-            const el = root.querySelector(`[data-cs="${k}"]`);
-            el.textContent = on ? "ON" : "OFF";
-            el.className = "pc-pill" + (on ? " pc-on" : "");
+            const el = ov.cheat.querySelector(`[data-cheat="${k}"]`);
+            if (!el) return;
+            const em = el.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            el.classList.toggle("on", on);
         };
         pill("hint", hintOn);
         pill("freeze", Boolean(state && state.botFrozen));
@@ -971,7 +867,9 @@ export function mount(root, context = {}) {
         }
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-restart]")) { restartGame(); return; }
-        if (t.closest('[data-act="resume"]')) { togglePause(false); return; }
+        if (t.closest("[data-start]")) { submitAction({ type: "start" }); return; }
+        if (t.closest("[data-resume]")) { togglePause(false); return; }
+        if (t.closest("[data-close-cheat]")) { cheatOpen = false; render(); return; }
         if (helpOpen || paused) return;
 
         const pad = t.closest("[data-pad]");
@@ -1006,7 +904,7 @@ export function mount(root, context = {}) {
         else if (a === "restart") restartGame();
         else if (a === "close-cheat") { cheatOpen = false; render(); }
         else if (a === "dismiss") { dismissed = true; render(); }
-        else if (a === "pad") { appWrap.classList.toggle("pc-pad-on"); render(); }
+        else if (a === "pad") { appWrap.classList.toggle("touch"); render(); }
     }
 
     function handleContext(event) {
@@ -1110,6 +1008,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("mouseover", handleHover);
             document.removeEventListener("keydown", handleKey);
             unsubs.forEach((u) => { try { u(); } catch { /* abaikan */ } });
+            root.replaceChildren();
         },
     };
 }

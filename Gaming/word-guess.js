@@ -21,7 +21,7 @@
   - Hint kata terbuka otomatis setelah 2 tebakan salah.
 */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "word-guess", // harus sama dengan nama file (tanpa .js)
@@ -416,268 +416,105 @@ export function mount(root, context = {}) {
         };
     }
 
-    /* ---------- markup + gaya (minimalis, scoped .wg) ---------- */
-    root.innerHTML = `
-<style>
-.wg{--wg-ink:#0f172a;--wg-mut:#64748b;--wg-line:#e2e8f0;--wg-bg:#f8fafc;--wg-acc:#4f46e5;--wg-hit:#059669;--wg-miss:#dc2626;color:var(--wg-ink);
-  width:100%;max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:10px;
-  font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.wg *{box-sizing:border-box}
-.wg [hidden]{display:none!important}
-.wg button:focus-visible{outline:2px solid var(--wg-acc);outline-offset:2px}
+    /* ---------- shell (UI kit bersama) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "wg",
+      category: context.category || META.category,
+      hud: { keys: { level: "round", score: "miss" }, hiddenChips: ["best", "time"] },
+      info: [
+        { raw: '<span class="gui-chip" data-hud="statuschip"><i class="wg-dot" data-dot></i><b data-hud="status">Ready</b></span>' },
+        { raw: '<span class="gui-chip" data-chip-seat hidden>You are <b data-seatno>P1</b></span>' },
+        { raw: '<span class="gui-chip wg-seat-chip" data-pchip="0"><i class="wg-dot"></i><span data-name>Player 1</span> <b data-score>0</b></span>' },
+        { raw: '<span class="gui-chip wg-seat-chip" data-pchip="1"><i class="wg-dot"></i><span data-name>Player 2</span> <b data-score>0</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const play = mk("div", { class: "wg-play" }, board);
+          const main = mk("div", { class: "wg-main" }, play);
+          const left = mk("div", { class: "wg-left" }, main);
+          const fig = mk("svg", { class: "wg-fig", viewBox: "0 0 220 250", role: "img", "aria-label": "Miss figure" }, left);
+          const base = mk("g", { stroke: "#cbd5e1", "stroke-width": "6", "stroke-linecap": "round", fill: "none" }, fig);
+          [[20, 238, 130, 238], [50, 238, 50, 18], [50, 18, 152, 18], [50, 62, 92, 18], [152, 18, 152, 44]]
+            .forEach(([x1, y1, x2, y2]) => mk("line", { x1: String(x1), y1: String(y1), x2: String(x2), y2: String(y2) }, base));
+          const parts = mk("g", { stroke: "#0f172a", "stroke-width": "4", "stroke-linecap": "round", fill: "none" }, fig);
+          mk("circle", { class: "wg-part", cx: "152", cy: "62", r: "18" }, parts);
+          [[152, 80, 152, 140], [152, 96, 122, 122], [152, 96, 182, 122], [152, 140, 128, 186], [152, 140, 176, 186]]
+            .forEach(([x1, y1, x2, y2]) => mk("line", { class: "wg-part", x1: String(x1), y1: String(y1), x2: String(x2), y2: String(y2) }, parts));
+          mk("div", { class: "wg-hintbox", "data-hintbox": "" }, left);
+          const right = mk("div", { class: "wg-right" }, main);
+          mk("div", { class: "wg-slots", "data-slots": "" }, right);
+          mk("div", { class: "wg-last", "data-last": "" }, right);
+          mk("div", { class: "wg-keys", "data-keys": "" }, right);
+          mk("div", { class: "wg-banner", "data-banner": "", hidden: "" }, play);
+          mk("div", { class: "wg-toast", "data-toast": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Word Guess",
+          headExtra: '<span class="gui-note">5 rounds · 6 shared misses</span>',
+          body: '<p>Take turns guessing the hidden word. A correct letter scores points and keeps your turn; a miss draws the figure and passes the turn. Six shared misses end the round. The category is always shown, and the hint unlocks after two misses.</p>' +
+            '<p class="wg-mode" data-start-mode></p><p class="wg-wait" data-start-wait hidden>Waiting for the host to start...</p>',
+          primary: "Start game", primaryAction: "start",
+          actions: [{ label: "How to play", variant: "ghost", attrs: ' data-act="help"' }],
+        },
+        over: {
+          title: '<span data-over-title>Game over</span>',
+          body: '<p data-over-reason></p><p class="wg-final" data-over-scores></p>' +
+            '<span class="wg-badge" data-over-badge hidden>Assisted run - cheats were used</span>' +
+            '<p class="wg-wait" data-over-wait hidden>Waiting for the host to restart...</p>',
+          primary: "Play again", primaryAction: "again",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "close-help",
+          sections: [
+            { title: "Rules", items: [
+              "Five rounds. Each round hides one real word, randomly generated and verified to be solvable within six misses.",
+              "Turns. A coin toss decides who starts. A correct letter keeps your turn; a miss passes it. The starting player alternates each round.",
+              "Scoring. +1 point per revealed letter, +2 bonus for completing the word. Highest total after five rounds wins.",
+              "Misses. Six shared misses end the round and reveal the word. Nobody gets the bonus.",
+              "Hints. The category is shown from the start; the hint unlocks automatically after two wrong guesses.",
+              "Cheats. Offline only. Open the Cheats panel for assists; using them tags the result as assisted.",
+            ] },
+            { title: "Controls", paragraphs: [
+              'Tap the letter pad or type A-Z. <span class="gui-kbd">Enter</span> starts a game, <span class="gui-kbd">Esc</span> closes panels. Hold <span class="gui-kbd">Shift</span> for <span class="gui-kbd">H</span> help, <span class="gui-kbd">C</span> cheats, <span class="gui-kbd">P</span> pause and <span class="gui-kbd">R</span> restart while it is your turn (plain letters are guesses). Press <span class="gui-kbd">?</span> for this guide at any time.',
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "close-help",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close-cheat",
+          paragraphs: ['<p>Assists for offline play. Using any of them tags the final result as assisted and blocks the best score. The game is frozen while this panel is open.</p>'],
+          cardActions: [
+            { key: "cheat", value: "reveal", label: "Reveal a letter" },
+            { key: "cheat", value: "peek", label: "Peek at the word" },
+            { key: "cheat", value: "erase", label: "Erase a miss" },
+            { key: "cheat", value: "skip", label: "New word" },
+            { key: "cheat", value: "stun", label: "Stun the bot" },
+          ],
+        },
+        peek: {
+          title: "Peek",
+          closeLabel: "Close now", closeAction: "close-peek",
+          body: '<div class="wg-peek-word" data-peek-word></div><p>Memorize it - this panel closes automatically.</p>',
+        },
+      },
+    });
 
-/* --- single HUD bar: info left, icon buttons right --- */
-.wg .wg-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.wg .wg-hud-info,.wg .wg-hud-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.wg .wg-hud-actions{margin-left:auto}
-.wg .wg-spacer{flex:1 1 auto}
-.wg .wg-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--wg-line);background:var(--wg-bg);border-radius:999px;color:var(--wg-mut);white-space:nowrap}
-.wg .wg-chip b{color:var(--wg-ink);font-variant-numeric:tabular-nums}
-.wg .wg-dot{width:7px;height:7px;border-radius:50%;background:var(--wg-line);flex:none}
-.wg .wg-chip.wg-seat-chip{border-radius:8px;transition:border-color .2s,box-shadow .2s}
-.wg .wg-chip.wg-seat-chip.wg-turn{border-color:var(--wg-acc);box-shadow:0 0 0 3px rgba(79,70,229,.12)}
-.wg .wg-chip.wg-seat-chip.wg-turn .wg-dot{background:var(--wg-acc)}
-.wg .wg-seat-chip b{font-size:13px}
-.wg .wg-btn{appearance:none;border:1px solid var(--wg-acc);border-radius:8px;background:var(--wg-acc);color:#fff;font:700 12px/1.2 inherit;padding:8px 12px;min-height:34px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.wg .wg-btn:hover:not(:disabled){filter:brightness(1.08)}
-.wg .wg-btn:disabled{opacity:.45;cursor:default}
-.wg .wg-btn.ghost{background:var(--wg-bg);color:var(--wg-ink);border-color:var(--wg-line)}
-.wg .wg-btn.wg-on{border-color:var(--wg-acc);color:var(--wg-acc);background:#eef2ff}
-.wg .wg-icon-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;font-size:11px}
-.wg .wg-icon-btn svg{flex:none;display:block}
-
-/* --- board fills remaining height; play area stays proportional --- */
-.wg .wg-board{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:0;padding:14px;background:var(--wg-bg);border:1px solid var(--wg-line);border-radius:12px;overflow:hidden}
-.wg .wg-play{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;max-width:840px;max-height:100%;margin:auto;overflow:auto;padding:2px}
-.wg .wg-main{display:flex;gap:16px;align-items:center;justify-content:center;flex-wrap:wrap;width:100%}
-.wg .wg-left{display:flex;flex-direction:column;align-items:center;gap:12px;width:190px;flex:none}
-.wg svg.wg-fig{width:150px;height:auto;max-height:min(34vh,250px)}
-.wg .wg-part{opacity:0;transition:opacity .3s}
-.wg .wg-part.wg-on{opacity:1}
-.wg .wg-hintbox{width:100%;background:var(--wg-bg);border:1px solid var(--wg-line);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--wg-mut);line-height:1.55}
-.wg .wg-hintbox b{color:var(--wg-ink)}
-.wg .wg-hintbox .wg-unlocked{color:var(--wg-acc)}
-.wg .wg-right{flex:1 1 320px;min-width:0;max-width:560px;display:flex;flex-direction:column;align-items:center;gap:12px}
-.wg .wg-slots{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;min-height:52px}
-.wg .wg-slot{width:34px;height:48px;border-bottom:2px solid #cbd5e1;display:grid;place-items:center;font-size:24px;font-weight:800}
-.wg .wg-slot span{opacity:0;transform:translateY(4px);transition:opacity .18s,transform .18s}
-.wg .wg-slot.wg-in{border-color:var(--wg-ink)}
-.wg .wg-slot.wg-in span{opacity:1;transform:none}
-.wg .wg-slot.wg-new span{animation:wg-pop .25s ease-out}
-.wg .wg-slot.wg-reveal span{opacity:1;transform:none;color:var(--wg-miss)}
-@keyframes wg-pop{0%{transform:scale(.4)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
-.wg .wg-last{font-size:12.5px;color:var(--wg-mut);min-height:18px;text-align:center}
-.wg .wg-keys{display:grid;grid-template-columns:repeat(9,1fr);gap:8px;width:100%;max-width:430px}
-.wg .wg-key{height:44px;border:1px solid var(--wg-line);border-radius:8px;background:var(--wg-bg);color:var(--wg-ink);font:700 15px/1 inherit;cursor:pointer;transition:background .15s,border-color .15s,color .15s,transform .05s;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.wg .wg-key:hover:not(:disabled){border-color:var(--wg-acc);color:var(--wg-acc)}
-.wg .wg-key:active:not(:disabled){transform:scale(.94)}
-.wg .wg-key:focus-visible{outline:2px solid var(--wg-acc);outline-offset:2px}
-.wg .wg-key:disabled{cursor:default}
-.wg .wg-key.wg-off{opacity:.45}
-.wg .wg-key.wg-hit{background:#ecfdf5;border-color:#a7f3d0;color:var(--wg-hit);opacity:1}
-.wg .wg-key.wg-miss{background:#fef2f2;border-color:#fecaca;color:#f87171;text-decoration:line-through;opacity:.75}
-.wg .wg-banner{background:var(--wg-bg);border:1px solid var(--wg-line);border-radius:10px;padding:10px 12px;text-align:center;font-size:13px;color:var(--wg-mut)}
-.wg .wg-banner b{color:var(--wg-ink)}
-.wg .wg-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#0f172a;color:#f8fafc;padding:6px 14px;border-radius:8px;font-size:12px;font-weight:600;opacity:0;transition:opacity .2s;z-index:7;pointer-events:none;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
-.wg .wg-toast.wg-on{opacity:1}
-
-/* --- overlay modal: fixed head/foot, scrollable body --- */
-.wg .wg-ov{position:absolute;inset:0;background:rgba(248,250,252,.93);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:5;padding:12px;overflow:auto}
-.wg .wg-ov[data-ov="help"]{z-index:50}
-.wg .wg-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;padding:16px 20px;background:var(--wg-bg);border:1px solid var(--wg-line);border-radius:12px;box-shadow:0 4px 16px rgba(15,23,42,.06);overflow:hidden;text-align:center}
-.wg .wg-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;text-align:left}
-.wg .wg-head h3{margin:0;font-size:20px}
-.wg .wg-head .wg-btn{padding:5px 9px;min-height:30px}
-.wg .wg-body{flex:1 1 auto;min-height:0;overflow:auto}
-.wg .wg-body p{margin:0 0 12px;font-size:13.5px;color:var(--wg-mut);line-height:1.6}
-.wg .wg-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
-.wg .wg-foot .wg-btn{margin-top:0;width:auto}
-.wg .wg-note{font-size:11px;color:var(--wg-mut)}
-.wg .wg-card > .wg-btn{display:block;width:100%;margin-top:8px}
-.wg .wg-mode{font-size:12.5px;color:var(--wg-acc);font-weight:600}
-.wg .wg-wait{font-style:italic}
-.wg ol.wg-help{text-align:left;font-size:13px;color:var(--wg-mut);line-height:1.65;padding-left:18px;margin:0}
-.wg ol.wg-help li{margin-bottom:7px}
-.wg ol.wg-help b,.wg .wg-body b{color:var(--wg-ink)}
-.wg .wg-final{font-size:15px;color:var(--wg-ink);font-weight:700}
-.wg .wg-badge{display:inline-block;font-size:11.5px;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:999px;padding:4px 10px;margin:0 0 12px}
-.wg .wg-cheats{display:flex;flex-direction:column;gap:8px}
-.wg .wg-cheat-btn{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--wg-line);background:var(--wg-bg);border-radius:8px;padding:10px 12px;min-height:44px;font:600 13px/1.3 inherit;color:var(--wg-ink);cursor:pointer;text-align:left;touch-action:manipulation}
-.wg .wg-cheat-btn:hover{border-color:var(--wg-acc)}
-.wg .wg-cheat-btn small{color:var(--wg-mut);font-weight:400}
-.wg .wg-peek-word{font-size:30px;font-weight:800;letter-spacing:6px;margin:12px 0;color:var(--wg-acc)}
-@media (pointer:coarse){.wg .wg-key{height:46px;font-size:16px}}
-@media (prefers-reduced-motion:reduce){.wg *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (PALING AKHIR) --- */
-.wg .wg-icon-btn svg{flex:none;display:block}
-.wg .wg-head,.wg .wg-foot{flex:none}
-.wg .wg-body{flex:1 1 auto;min-height:0;overflow:auto}
-.wg.game-fill > .wg-board:not(:has(.wg-ov:not([hidden]))){flex:1 1 auto;min-height:0}
-.wg.game-fill > .wg-board:has(.wg-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-@media (max-width:640px){
-  .wg .wg-board{padding:10px}
-  .wg .wg-play{gap:10px}
-  .wg .wg-main{flex-direction:column;align-items:center}
-  .wg .wg-left{width:100%;max-width:300px}
-  .wg svg.wg-fig{width:130px;max-height:26vh}
-  .wg .wg-keys{grid-template-columns:repeat(7,1fr)}
-  .wg .wg-hud{gap:5px;margin-bottom:0}
-  .wg .wg-hud .wg-hud-info,.wg .wg-hud .wg-hud-actions{gap:5px}
-  .wg .wg-hud .wg-hud-actions{margin-left:auto}
-  .wg .wg-hud .wg-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .wg .wg-hud .wg-chip[data-chip-seat]{display:none}
-  .wg .wg-hud .wg-btn{min-height:32px;padding:5px 8px;font-size:9px}
-  .wg .wg-hud .wg-btn-label,.wg .wg-hud .wg-spacer{display:none}
-  .wg .wg-ov{padding:8px}
-  .wg .wg-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .wg .wg-body{scrollbar-width:none}
-  .wg .wg-body::-webkit-scrollbar{display:none}
-  .wg .wg-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--wg-line)}
-  .wg .wg-note{display:none}
-}
-</style>
-<div class="game-app wg game-fill" data-wg>
-  <div class="wg-hud">
-    <div class="wg-hud-info">
-      <span class="wg-chip" data-hud="statuschip"><i class="wg-dot" data-dot></i><b data-hud="status">Ready</b></span>
-      <span class="wg-chip">Round <b data-hud="round">-</b></span>
-      <span class="wg-chip">Misses <b data-hud="miss">-</b></span>
-      <span class="wg-chip" data-chip-seat hidden>You are <b data-seatno>P1</b></span>
-      <span class="wg-chip wg-seat-chip" data-pchip="0"><i class="wg-dot"></i><span data-name>Player 1</span> <b data-score>0</b></span>
-      <span class="wg-chip wg-seat-chip" data-pchip="1"><i class="wg-dot"></i><span data-name>Player 2</span> <b data-score>0</b></span>
-    </div>
-    <span class="wg-spacer"></span>
-    <div class="wg-hud-actions">
-      <button class="wg-btn wg-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="wg-btn-label">Help</span></button>
-      <button class="wg-btn wg-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="wg-btn-label">Cheats</span></button>
-      <button class="wg-btn wg-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P / Esc)">${iconSVG("pause", { size: 14 })}<span class="wg-btn-label">Pause</span></button>
-      <button class="wg-btn wg-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="wg-btn-label">Restart</span></button>
-      <button class="wg-btn wg-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="wg-btn-label">Exit game</span></button>
-    </div>
-  </div>
-
-  <section class="game-panel wg-board" data-board>
-    <div class="wg-play">
-      <div class="wg-main">
-        <div class="wg-left">
-          <svg class="wg-fig" viewBox="0 0 220 250" role="img" aria-label="Miss figure">
-            <g stroke="#cbd5e1" stroke-width="6" stroke-linecap="round" fill="none">
-              <line x1="20" y1="238" x2="130" y2="238"/>
-              <line x1="50" y1="238" x2="50" y2="18"/>
-              <line x1="50" y1="18" x2="152" y2="18"/>
-              <line x1="50" y1="62" x2="92" y2="18"/>
-              <line x1="152" y1="18" x2="152" y2="44" stroke-width="4"/>
-            </g>
-            <g stroke="#0f172a" stroke-width="4" stroke-linecap="round" fill="none">
-              <circle class="wg-part" cx="152" cy="62" r="18"/>
-              <line class="wg-part" x1="152" y1="80" x2="152" y2="140"/>
-              <line class="wg-part" x1="152" y1="96" x2="122" y2="122"/>
-              <line class="wg-part" x1="152" y1="96" x2="182" y2="122"/>
-              <line class="wg-part" x1="152" y1="140" x2="128" y2="186"/>
-              <line class="wg-part" x1="152" y1="140" x2="176" y2="186"/>
-            </g>
-          </svg>
-          <div class="wg-hintbox" data-hintbox></div>
-        </div>
-        <div class="wg-right">
-          <div class="wg-slots" data-slots></div>
-          <div class="wg-last" data-last></div>
-          <div class="wg-keys" data-keys></div>
-        </div>
-      </div>
-      <div class="wg-banner" data-banner hidden></div>
-    </div>
-
-    <div class="wg-toast" data-toast></div>
-
-    <div class="wg-ov" data-ov="start">
-      <div class="wg-card" role="dialog" aria-label="Start game">
-        <div class="wg-head"><h3>Word Guess</h3><span class="wg-note">5 rounds · 6 shared misses</span></div>
-        <div class="wg-body">
-          <p>Take turns guessing the hidden word. A correct letter scores points and keeps your turn; a miss draws the figure and passes the turn. Six shared misses end the round. The category is always shown, and the hint unlocks after two misses.</p>
-          <p class="wg-mode" data-start-mode></p>
-          <p class="wg-wait" data-start-wait hidden>Waiting for the host to start...</p>
-        </div>
-        <div class="wg-foot">
-          <span class="wg-note">Press H for the guide</span>
-          <button class="wg-btn" type="button" data-act="start">Start game</button>
-          <button class="wg-btn ghost" type="button" data-act="help">How to play</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="wg-ov" data-ov="over" hidden>
-      <div class="wg-card" role="dialog" aria-label="Game results">
-        <div class="wg-head"><h3 data-over-title>Game over</h3></div>
-        <div class="wg-body">
-          <p data-over-reason></p>
-          <p class="wg-final" data-over-scores></p>
-          <span class="wg-badge" data-over-badge hidden>Assisted run - cheats were used</span>
-          <p class="wg-wait" data-over-wait hidden>Waiting for the host to restart...</p>
-        </div>
-        <div class="wg-foot">
-          <span class="wg-note">Best is kept on this device</span>
-          <button class="wg-btn" type="button" data-act="again">Play again</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="wg-ov" data-ov="pause" hidden>
-      <div class="wg-card" role="dialog" aria-label="Paused">
-        <div class="wg-head"><h3>Paused</h3></div>
-        <div class="wg-body"><p>The bot, the round timer and pending toasts are frozen. Online rounds never pause.</p></div>
-        <div class="wg-foot"><span class="wg-note">Press P or Esc to resume</span><button class="wg-btn" type="button" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-
-    <div class="wg-ov" data-ov="help" hidden>
-      <div class="wg-card" role="dialog" aria-label="How to play">
-        <div class="wg-head"><h3>How to play</h3><button class="wg-btn" type="button" data-act="close-help" aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="wg-body">
-          <ol class="wg-help">
-            <li><b>Five rounds.</b> Each round hides one real word, randomly generated and verified to be solvable within six misses.</li>
-            <li><b>Turns.</b> A coin toss decides who starts. A correct letter keeps your turn; a miss passes it. The starting player alternates each round.</li>
-            <li><b>Scoring.</b> +1 point per revealed letter, +2 bonus for completing the word. Highest total after five rounds wins.</li>
-            <li><b>Misses.</b> Six shared misses end the round and reveal the word. Nobody gets the bonus.</li>
-            <li><b>Hints.</b> The category is shown from the start; the hint unlocks automatically after two wrong guesses.</li>
-            <li><b>Cheats.</b> Offline only. Open the Cheats panel for assists; using them tags the result as assisted.</li>
-          </ol>
-          <p>Tap the letter pad or type A-Z. Enter starts a game, Esc closes panels. Hold <b>Shift</b> for <b>H</b> help, <b>C</b> cheats, <b>P</b> pause and <b>R</b> restart while it is your turn (plain letters are guesses). Press <b>?</b> for this guide at any time.</p>
-        </div>
-        <div class="wg-foot"><span class="wg-note">Press H to reopen this guide</span><button class="wg-btn" type="button" data-act="close-help">Got it</button></div>
-      </div>
-    </div>
-
-    <div class="wg-ov" data-ov="cheats" hidden>
-      <div class="wg-card" role="dialog" aria-label="Cheats">
-        <div class="wg-head"><h3>Cheats</h3><button class="wg-btn" type="button" data-act="close-cheat" aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="wg-body">
-          <p>Assists for offline play. Using any of them tags the final result as assisted and blocks the best score. The game is frozen while this panel is open.</p>
-          <div class="wg-cheats">
-            <button class="wg-cheat-btn" type="button" data-cheat="reveal"><span>Reveal a letter</span><small>free correct letter, no points</small></button>
-            <button class="wg-cheat-btn" type="button" data-cheat="peek"><span>Peek at the word</span><small>shown for 2.5 seconds</small></button>
-            <button class="wg-cheat-btn" type="button" data-cheat="erase"><span>Erase a miss</span><small>remove one wrong guess</small></button>
-            <button class="wg-cheat-btn" type="button" data-cheat="skip"><span>New word</span><small>redeal this round</small></button>
-            <button class="wg-cheat-btn" type="button" data-cheat="stun"><span>Stun the bot</span><small>bot misses its next 2 guesses</small></button>
-          </div>
-        </div>
-        <div class="wg-foot"><span class="wg-note">Solo only</span><button class="wg-btn ghost" type="button" data-act="close-cheat">Close</button></div>
-      </div>
-    </div>
-
-    <div class="wg-ov" data-ov="peek" hidden>
-      <div class="wg-card" role="dialog" aria-label="Peek">
-        <div class="wg-head"><h3>Peek</h3><button class="wg-btn" type="button" data-act="close-peek" aria-label="Close peek">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="wg-body">
-          <div class="wg-peek-word" data-peek-word></div>
-          <p>Memorize it - this panel closes automatically.</p>
-        </div>
-        <div class="wg-foot"><span class="wg-note">Assisted run</span><button class="wg-btn ghost" type="button" data-act="close-peek">Close now</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* UI-kit alias: tombol overlay memakai data-act lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      const a = b.dataset.uiAction;
+      if (["start", "again", "resume", "close-help", "close-cheat", "close-peek"].includes(a)) b.dataset.act = a;
+    });
 
     /* ---------- refs ---------- */
     const $ = (s, r) => (r || root).querySelector(s);
@@ -944,15 +781,11 @@ export function mount(root, context = {}) {
         ovHelp.hidden = !helpOpen;
 
         /* tombol HUD */
-        btnHelp.classList.toggle("wg-on", helpOpen);
+        btnHelp.classList.toggle("on", helpOpen);
         btnCheats.disabled = online;
         btnCheats.title = online ? "Cheats are disabled in online rooms" : "Open cheat panel (C)";
-        btnCheats.classList.toggle("wg-on", cheatsOpen);
-        btnPause.disabled = online;
-        btnPause.classList.toggle("wg-on", paused);
-        const pLabel = btnPause.querySelector(".wg-btn-label");
-        if (pLabel) pLabel.textContent = paused ? "Resume" : "Pause";
-        btnPause.setAttribute("aria-label", paused ? "Resume" : "Pause");
+        btnCheats.classList.toggle("on", cheatsOpen);
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", disabled: online, active: paused });
         btnPause.setAttribute("title", paused ? "Resume (P / Esc)" : "Pause (P / Esc)");
         btnRestart.disabled = !canStart();
 
@@ -1321,7 +1154,7 @@ export function mount(root, context = {}) {
                     off();
                 } catch (err) { /* abaikan */ }
             });
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

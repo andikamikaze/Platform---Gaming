@@ -5,6 +5,7 @@
 /* =============================================================== */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "coin-flip", // harus sama dengan nama file (tanpa .js)
@@ -146,224 +147,149 @@ export function mount(root, context = {}) {
         );
     }
 
-    /* ---------- shell: HUD + fill-height board + overlays ---------- */
-    root.innerHTML = `
-<style>
-.cf-app{--line:#ffffff14;--muted:#8b93a7;--ink:#e8edf7;--accent:#eab308;--good:#7dd8a5;--bad:#e89090;color:var(--ink);display:flex;flex-direction:column;gap:10px;width:100%;max-width:760px;height:100%;min-height:0;margin:0 auto;min-width:0;user-select:none;-webkit-user-select:none}
-.cf-app [hidden]{display:none!important}
-.cf-app .cf-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cf-app .cf-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:#ffffff07;color:var(--muted);white-space:nowrap;letter-spacing:.08em;text-transform:uppercase}
-.cf-app .cf-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.cf-app .cf-status i{width:6px;height:6px;border-radius:50%;background:var(--good);flex:none}
-.cf-app .cf-spacer{flex:1 1 auto}
-.cf-app .cf-btn{appearance:none;border:1px solid var(--line);background:#ffffff0a;color:var(--ink);border-radius:9px;padding:7px 11px;min-height:36px;font:inherit;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;touch-action:manipulation;transition:border-color .15s ease,background .15s ease,transform .1s ease}
-.cf-app .cf-btn:hover:not(:disabled){border-color:#eab30866}
-.cf-app .cf-btn:active{transform:scale(.98)}
-.cf-app .cf-btn:disabled{opacity:.4;cursor:default}
-.cf-app .cf-btn.primary{border-color:#eab30855;background:#eab3081a;color:#fde68a}
-.cf-app .cf-btn.ghost{background:transparent}
-.cf-app .cf-btn.on{border-color:var(--accent);color:#fde68a}
-.cf-app .cf-btn.sm{min-height:32px;padding:5px 10px;font-size:9px}
-.cf-app .cf-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.cf-app .cf-icon-btn svg{flex:none;display:block}
-.cf-app .cf-callset{display:flex;gap:6px}
-.cf-app .cf-call{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:5px 10px;background:#ffffff07;border:1px solid var(--line);border-radius:9px;color:var(--ink);font:inherit;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;transition:border-color .15s ease,background .15s ease,transform .1s ease}
-.cf-app .cf-call svg{width:22px;height:22px;flex:none}
-.cf-app .cf-call:active{transform:scale(.98)}
-.cf-app .cf-call.sel{border-color:var(--accent);background:#eab30814;color:#fde68a}
-.cf-app .cf-call:disabled{opacity:.45;cursor:default}
-.cf-app .cf-flipbtn{min-height:36px;padding:6px 12px;border:1px solid #eab30855;background:#eab3081a;color:#fde68a;border-radius:9px;font:inherit;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;transition:background .15s ease,transform .1s ease}
-.cf-app .cf-flipbtn:active{transform:scale(.99)}
-.cf-app .cf-flipbtn:disabled{opacity:.4;cursor:default}
-.cf-app kbd{font:600 9px/1 inherit;letter-spacing:.05em;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:2px 5px;margin-left:2px}
-.cf-app .cf-panel{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;flex:1 1 auto;min-height:0;width:100%;padding:14px 12px;border:1px solid var(--line);border-radius:12px;background:#0a0f1f80;overflow:hidden}
-.cf-app .cf-score{display:grid;grid-template-columns:repeat(2,minmax(0,220px));gap:12px;width:100%;max-width:460px}
-.cf-app .cf-seat{background:#ffffff07;border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0;transition:border-color .16s ease,background .16s ease}
-.cf-app .cf-seat.active{border-color:#eab30866;background:#eab3080d}
-.cf-app .cf-seat-top{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);flex-wrap:wrap;min-width:0}
-.cf-app .cf-seat.active .cf-seat-top{color:#fde68a}
-.cf-app .cf-tag{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 5px}
-.cf-app .cf-turn{width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:auto;opacity:0;transition:opacity .16s ease;flex:none}
-.cf-app .cf-seat.active .cf-turn{opacity:1}
-.cf-app .cf-big{font-size:28px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
-.cf-app .cf-big span{font-size:13px;color:var(--muted);font-weight:600}
-.cf-app .cf-mini{font-size:11px;color:var(--muted)}
-.cf-app .cf-rec{font-size:10px;color:var(--muted);opacity:.8}
-.cf-app .cf-dots{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
-.cf-app .cf-dot{width:8px;height:8px;border-radius:50%;background:#ffffff14;border:1px solid #ffffff1f}
-.cf-app .cf-dot.hit{background:var(--good);border-color:transparent}
-.cf-app .cf-dot.miss{background:var(--bad);border-color:transparent}
-.cf-app .cf-scene{position:relative;width:144px;height:144px;perspective:900px;flex:none}
-.cf-app .cf-coin3d{position:absolute;inset:0;transform-style:preserve-3d;will-change:transform;cursor:pointer}
-.cf-app .cf-side{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
-.cf-app .cf-side svg{width:100%;height:100%;display:block;filter:drop-shadow(0 10px 14px #00000059)}
-.cf-app .cf-back{transform:rotateX(180deg)}
-.cf-app .cf-shadow{position:absolute;left:50%;bottom:-8px;width:104px;height:12px;margin-left:-52px;border-radius:50%;background:#00000080;filter:blur(5px)}
-.cf-app .cf-face{font-size:11px;font-weight:700;letter-spacing:.3em;color:var(--muted);min-height:16px}
-.cf-app .cf-peek{font-size:10px;font-weight:700;letter-spacing:.18em;color:#fde68a;border:1px dashed #eab30866;border-radius:8px;padding:3px 8px}
-.cf-app .cf-banner{min-height:20px;font-size:13px;font-weight:600;color:var(--muted);text-align:center;line-height:1.4}
-.cf-app .cf-banner.good{color:var(--good)}
-.cf-app .cf-banner.bad{color:var(--bad)}
-.cf-app .cf-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;border-radius:inherit;padding:14px;background:#0a0f1fd9;backdrop-filter:blur(3px)}
-.cf-app .cf-card{display:flex;flex-direction:column;gap:10px;width:min(430px,100%);max-height:100%;overflow:hidden;padding:18px;background:#101830;border:1px solid var(--line);border-radius:12px;text-align:center}
-.cf-app .cf-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.cf-app .cf-head h3{margin:0;font-size:19px}
-.cf-app .cf-head h3.good{color:var(--good)}
-.cf-app .cf-head h3.bad{color:var(--bad)}
-.cf-app .cf-head b{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#fde68a}
-.cf-app .cf-body,.cf-app .cf-cheat-body,.cf-app .cf-help{flex:1 1 auto;min-height:0;overflow:auto}
-.cf-app .cf-body p{margin:0;font-size:12px;color:var(--muted);line-height:1.5}
-.cf-app .cf-foot{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
-.cf-app .cf-note{margin-right:auto;font-size:10px;color:var(--muted);line-height:1.4}
-.cf-app .cf-cheat-body{display:flex;flex-direction:column;gap:6px;text-align:left}
-.cf-app .cf-cheat-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
-.cf-app .cf-cheat-row b{display:block;font-size:12px}
-.cf-app .cf-cheat-row small{display:block;font-size:10px;color:var(--muted)}
-.cf-app .cf-cheat-btn{flex:none;min-width:64px;min-height:44px;border-radius:9px;border:1px solid var(--line);background:#ffffff0a;color:var(--ink);font-size:11px;font-weight:700;cursor:pointer}
-.cf-app .cf-cheat-btn.on{border-color:var(--accent);background:#eab3081a;color:#fde68a}
-.cf-app .cf-cheat-btn:disabled{opacity:.4;cursor:default}
-.cf-app .cf-cheat-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);vertical-align:middle}
-.cf-app .cf-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;text-align:left}
-.cf-app .cf-help b{display:block;margin-bottom:6px;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#fde68a}
-.cf-app .cf-help ul{margin:0 0 12px;padding-left:16px;font-size:11px;line-height:1.6;color:var(--muted)}
-.cf-app .cf-call:focus-visible,.cf-app .cf-flipbtn:focus-visible,.cf-app .cf-coin3d:focus-visible,.cf-app .cf-btn:focus-visible,.cf-app .cf-cheat-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media (hover:none){.cf-app kbd{display:none}}
-@media (pointer:coarse){.cf-app .cf-cheat-btn{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.cf-app .cf-seat,.cf-app .cf-turn,.cf-app .cf-call,.cf-app .cf-flipbtn,.cf-app .cf-btn{transition:none}.cf-app .cf-call:active,.cf-app .cf-flipbtn:active,.cf-app .cf-btn:active{transform:none}}
-/* --- layout overrides (keep last) --- */
-.cf-app.game-fill > .cf-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.cf-app.game-fill > .cf-panel:not(:has(.cf-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.cf-app.game-fill > .cf-panel:has(.cf-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.cf-app .cf-hud{gap:5px}
-.cf-app .cf-hud .cf-chip{padding:4px 6px;font-size:9px}
-.cf-app .cf-hud .cf-chip[data-hud="first"],.cf-app .cf-hud .cf-chip[data-hud="streak"],.cf-app .cf-hud .cf-chip[data-hud="record"]{display:none}
-.cf-app .cf-hud .cf-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.cf-app .cf-hud .cf-btn-label,.cf-app .cf-spacer{display:none}
-.cf-app .cf-hud .cf-call{min-height:32px;padding:4px 7px;font-size:9px}
-.cf-app .cf-hud .cf-call svg{width:18px;height:18px}
-.cf-app .cf-hud .cf-flipbtn{min-height:32px;padding:5px 8px;font-size:9px}
-.cf-app .cf-panel{padding:12px 8px;gap:10px}
-.cf-app .cf-score{max-width:100%}
-.cf-app .cf-scene{width:128px;height:128px}
-.cf-app .cf-ov{padding:8px}
-.cf-app .cf-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.cf-app .cf-body,.cf-app .cf-cheat-body,.cf-app .cf-help{scrollbar-width:none}
-.cf-app .cf-body::-webkit-scrollbar,.cf-app .cf-cheat-body::-webkit-scrollbar,.cf-app .cf-help::-webkit-scrollbar{display:none}
-.cf-app .cf-note{display:none}
-}
-</style>
-<div class="game-app cf-app game-fill" data-cf>
-  <div class="cf-hud">
-    <span class="cf-chip cf-status"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <span class="cf-chip">YOU <b data-hud="you">0/${TARGET}</b></span>
-    <span class="cf-chip">RIVAL <b data-hud="rival">0/${TARGET}</b></span>
-    <span class="cf-chip">LEFT <b data-hud="left">${MAX_FLIPS}</b></span>
-    <span class="cf-chip" data-hud="first">FIRST —</span>
-    <span class="cf-chip" data-hud="streak" hidden>STREAK 0</span>
-    <span class="cf-chip" data-hud="record" hidden>BEST ${record}</span>
-    <span class="cf-chip" data-chip>vs Bot</span>
-    <span class="cf-spacer"></span>
-    <div class="cf-callset" role="group" aria-label="Choose heads or tails">
-      <button class="cf-call" type="button" data-call="heads" aria-label="Call heads (1)">${callIconSvg("heads")}<span>Heads</span><kbd>1</kbd></button>
-      <button class="cf-call" type="button" data-call="tails" aria-label="Call tails (2)">${callIconSvg("tails")}<span>Tails</span><kbd>2</kbd></button>
-    </div>
-    <button class="cf-flipbtn" type="button" data-act="flip" disabled>Flip <kbd>Space</kbd></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cf-btn-label">Help</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cf-btn-label">Cheats</span><span class="cf-cheat-dot" data-cheat-dot hidden></span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span class="cf-icon">${iconSVG("pause", { size: 14 })}</span><span class="cf-btn-label">Pause</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-restart data-restart-label aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cf-btn-label">Restart</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cf-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cf-panel" data-board>
-    <div class="cf-score">
-      <div class="cf-seat" data-seat="0">
-        <div class="cf-seat-top"><span data-name>You</span><span class="cf-tag" data-tag hidden></span><span class="cf-turn"></span></div>
-        <div class="cf-big"><b data-score>0</b><span>/${TARGET}</span></div>
-        <div class="cf-mini" data-mini>${MAX_FLIPS} left</div>
-        <div class="cf-dots" data-dots></div>
-        <div class="cf-rec" data-rec hidden></div>
-      </div>
-      <div class="cf-seat" data-seat="1">
-        <div class="cf-seat-top"><span data-name>Bot</span><span class="cf-tag" data-tag hidden></span><span class="cf-turn"></span></div>
-        <div class="cf-big"><b data-score>0</b><span>/${TARGET}</span></div>
-        <div class="cf-mini" data-mini>${MAX_FLIPS} left</div>
-        <div class="cf-dots" data-dots></div>
-        <div class="cf-rec" data-rec hidden></div>
-      </div>
-    </div>
-    <div class="cf-scene">
-      <div class="cf-shadow" data-el="shadow"></div>
-      <div class="cf-coin3d" data-el="coin" data-act="flip" role="button" aria-label="Flip the coin">
-        <div class="cf-side cf-front">${coinFaceSvg("heads", "cfGoldH" + uid)}</div>
-        <div class="cf-side cf-back">${coinFaceSvg("tails", "cfGoldT" + uid)}</div>
-      </div>
-    </div>
-    <div class="cf-face" data-el="face">HEADS</div>
-    <div class="cf-peek" data-el="peek" hidden></div>
-    <div class="cf-banner" data-el="banner" aria-live="polite"></div>
-    <div class="cf-ov" data-el="over" hidden>
-      <div class="cf-card">
-        <div class="cf-head"><h3 data-over-title></h3></div>
-        <div class="cf-body"><p data-over-sub></p></div>
-        <div class="cf-foot"><span class="cf-note">R to restart</span><button class="cf-btn primary" type="button" data-act="restart" data-restart-label><span class="cf-btn-label">Restart</span></button><button class="cf-btn" type="button" data-exit>Exit game</button></div>
-      </div>
-    </div>
-    <div class="cf-ov" data-el="pause" hidden>
-      <div class="cf-card">
-        <div class="cf-head"><h3>Paused</h3></div>
-        <div class="cf-body"><p>Timers, bot moves and the coin animation are frozen.</p></div>
-        <div class="cf-foot"><span class="cf-note">P or Esc to resume</span><button class="cf-btn primary" type="button" data-act="pause">Resume</button></div>
-      </div>
-    </div>
-    <div class="cf-ov" data-el="cheats" hidden>
-      <div class="cf-card">
-        <div class="cf-head"><b>Cheats</b><button class="cf-btn ghost sm" type="button" data-act="cheats-close" aria-label="Close cheats">Close</button></div>
-        <div class="cf-cheat-body">
-          <div class="cf-cheat-row"><div><b>Peek next flip</b><small>Reveal your next outcome</small></div><button class="cf-cheat-btn" type="button" data-cheat="peek">Use</button></div>
-          <div class="cf-cheat-row"><div><b>Rig next flip</b><small>Your next flip matches your call</small></div><button class="cf-cheat-btn" type="button" data-cheat="rig">Arm</button></div>
-          <div class="cf-cheat-row"><div><b>Lucky coin</b><small>All your flips are correct</small></div><button class="cf-cheat-btn" type="button" data-cheat="lucky">Off</button></div>
-          <div class="cf-cheat-row" data-jinx-row><div><b>Jinx the bot</b><small>Bot always misses</small></div><button class="cf-cheat-btn" type="button" data-cheat="jinx">Off</button></div>
-          <div class="cf-cheat-row"><div><b>+4 flips</b><small>Extend your flip budget</small></div><button class="cf-cheat-btn" type="button" data-cheat="flips">Use</button></div>
-          <div class="cf-cheat-row"><div><b>Instant win</b><small>End the session in your favor</small></div><button class="cf-cheat-btn" type="button" data-cheat="win">Use</button></div>
-        </div>
-        <div class="cf-foot"><span class="cf-note">C to close</span><button class="cf-btn primary" type="button" data-act="cheats-close">Done</button></div>
-      </div>
-    </div>
-    <div class="cf-ov" data-el="help" hidden>
-      <div class="cf-card">
-        <div class="cf-head"><h3>How to play</h3><button class="cf-btn ghost sm" type="button" data-act="help-close" aria-label="Close help">Close</button></div>
-        <div class="cf-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><kbd>1</kbd> heads · <kbd>2</kbd> tails · click the coin to flip.</li>
-              <li><kbd>Space</kbd> / <kbd>Enter</kbd> flip · <kbd>R</kbd> restart.</li>
-              <li><kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> / <kbd>Esc</kbd> pause.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap Heads or Tails in the HUD, then Flip (or tap the coin).</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Race to 8 correct calls within 12 flips each; a toss decides who starts.</li>
-              <li>Turns alternate; a correct call scores, a miss does not.</li>
-              <li>First to 8 wins; if both run out, the higher score wins (draw possible).</li>
-              <li>Your best streak is saved on this device.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="cf-foot"><span class="cf-note">Press H to reopen this guide</span><button class="cf-btn primary" type="button" data-act="help-close">Got it</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell: shared HUD + board + overlays ---------- */
+    const ui = createGameShell(root, {
+      prefix: "cf-app",
+      dataKey: "cf",
+      category: context.category || META.category,
+      boardClass: "cf-panel",
+      hud: {
+        keys: { score: "you", best: "record", turn: "first" },
+        hiddenChips: ["bet"],
+        values: { you: "0/" + TARGET, record: "0", first: "" },
+      },
+      info: [
+        { raw: '<span class="gui-chip" data-status>Ready</span>' },
+        { raw: '<span class="gui-chip">RIVAL <b data-hud="rival">0/' + TARGET + '</b></span>' },
+        { raw: '<span class="gui-chip">LEFT <b data-hud="left">' + MAX_FLIPS + '</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="streak" hidden>STREAK 0</span>' },
+        { raw: '<span class="gui-chip" data-chip>vs Bot</span>' },
+      ],
+      controls: [
+        { label: "Heads", attrs: ' data-call="heads" aria-label="Call heads (1)"' },
+        { label: "Tails", attrs: ' data-call="tails" aria-label="Call tails (2)"' },
+        { label: "Flip", attrs: ' data-act="flip" aria-label="Flip the coin"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const score = mk("div", { class: "cf-score" }, board);
+          for (const i of [0, 1]) {
+            const seat = mk("div", { class: "cf-seat", "data-seat": String(i) }, score);
+            const top = mk("div", { class: "cf-seat-top" }, seat);
+            mk("span", { "data-name": "" }, top);
+            mk("span", { class: "cf-tag", "data-tag": "", hidden: "" }, top);
+            mk("span", { class: "cf-turn" }, top);
+            const big = mk("div", { class: "cf-big" }, seat);
+            mk("b", { "data-score": "" }, big);
+            mk("span", { text: "/" + TARGET }, big);
+            mk("div", { class: "cf-mini", "data-mini": "" }, seat);
+            mk("div", { class: "cf-dots", "data-dots": "" }, seat);
+            mk("div", { class: "cf-rec", "data-rec": "", hidden: "" }, seat);
+          }
+          const scene = mk("div", { class: "cf-scene" }, board);
+          mk("div", { class: "cf-shadow", "data-el": "shadow" }, scene);
+          const coin = mk("div", { class: "cf-coin3d", "data-el": "coin", "data-act": "flip", role: "button", "aria-label": "Flip the coin" }, scene);
+          mk("div", { class: "cf-side cf-front" }, coin).insertAdjacentHTML("beforeend", coinFaceSvg("heads", "cfGoldH" + uid));
+          mk("div", { class: "cf-side cf-back" }, coin).insertAdjacentHTML("beforeend", coinFaceSvg("tails", "cfGoldT" + uid));
+          mk("div", { class: "cf-face", "data-el": "face", text: "HEADS" }, board);
+          mk("div", { class: "cf-peek", "data-el": "peek", hidden: "" }, board);
+          mk("div", { class: "cf-banner", "data-el": "banner", "aria-live": "polite" }, board);
+          return { coin };
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-over-title></span>',
+          body: '<p><span data-over-sub></span></p>',
+          note: "R to restart",
+          primary: "Restart", primaryAction: "restart", primaryAttrs: ' data-restart-label',
+          actions: [{ label: "Exit game", attrs: ' data-exit' }],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          note: "C to close",
+          toggles: [
+            { key: "cheat", value: "peek", label: "Peek next flip" },
+            { key: "cheat", value: "rig", label: "Rig next flip" },
+            { key: "cheat", value: "lucky", label: "Lucky coin" },
+            { key: "cheat", value: "jinx", label: "Jinx the bot", attrs: ' data-jinx-row' },
+            { key: "cheat", value: "flips", label: "+4 flips" },
+            { key: "cheat", value: "win", label: "Instant win" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">1</span> heads · <span class="gui-kbd">2</span> tails · click the coin to flip.',
+              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> flip · <span class="gui-kbd">R</span> restart.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> / <span class="gui-kbd">Esc</span> pause.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap Heads or Tails in the controls, then Flip (or tap the coin).",
+            ] },
+            { title: "Rules", items: [
+              "Race to 8 correct calls within 12 flips each; a toss decides who starts.",
+              "Turns alternate; a correct call scores, a miss does not.",
+              "First to 8 wins; if both run out, the higher score wins (draw possible).",
+              "Your best streak is saved on this device.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
+    /* alias legacy conventions onto kit-generated controls */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-ov]").forEach((el) => { el.dataset.el = el.dataset.ov; });
+    root.querySelectorAll("[data-restart]").forEach((b) => { b.dataset.restartLabel = ""; });
+    root.querySelectorAll("[data-call]").forEach((b) => {
+      b.classList.add("cf-call");
+      const label = b.querySelector(".gui-btn-label");
+      if (label) label.insertAdjacentHTML("beforebegin", callIconSvg(b.dataset.call));
+    });
+    root.querySelectorAll("[data-ov='cheats'] .gui-toggle").forEach((b) => {
+      if (b.firstChild && b.firstChild.nodeType === 3) {
+        const label = document.createElement("span");
+        label.className = "gui-btn-label";
+        label.textContent = b.firstChild.textContent;
+        b.firstChild.replaceWith(label);
+      }
+    });
+    const cheatDot = document.createElement("span");
+    cheatDot.className = "cf-cheat-dot";
+    cheatDot.dataset.cheatDot = "";
+    cheatDot.hidden = true;
+    $hudCheats().appendChild(cheatDot);
+    function $hudCheats() { return root.querySelector("[data-gui-hud] [data-cheats]"); }
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
+    /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
+    const setHudButton = (action, { label, icon, active, disabled } = {}) => {
+        const b = root.querySelector('[data-ui-action="' + action + '"]');
+        if (!b) return;
+        if (label !== undefined) {
+            const span = b.querySelector(".gui-btn-label");
+            if (span) span.textContent = label;
+            b.setAttribute("aria-label", label);
+        }
+        if (icon) {
+            const svg = b.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+        }
+        if (active !== undefined) b.classList.toggle("on", active);
+        if (disabled !== undefined) b.disabled = disabled;
+    };
+
     const statusEl = $("[data-status]");
     const chipEl = $("[data-chip]");
     const coinEl = $('[data-el="coin"]');
@@ -378,7 +304,6 @@ export function mount(root, context = {}) {
     const cheatsEl = $('[data-el="cheats"]');
     const helpEl = $('[data-el="help"]');
     const pauseBtn = $("[data-pause]");
-    const cheatDot = $("[data-cheat-dot]");
     const jinxRow = $("[data-jinx-row]");
     const hud = {
         you: $('[data-hud="you"]'),
@@ -388,7 +313,7 @@ export function mount(root, context = {}) {
         streak: $('[data-hud="streak"]'),
         record: $('[data-hud="record"]'),
     };
-    const flipBtn = $(".cf-flipbtn");
+    const flipBtn = $('[data-act="flip"]');
     const callBtns = Array.prototype.slice.call(root.querySelectorAll(".cf-call"));
     const cheatBtns = Array.prototype.slice.call(root.querySelectorAll("[data-cheat]"));
     const restartBtns = Array.prototype.slice.call(root.querySelectorAll("[data-restart-label]"));
@@ -616,12 +541,8 @@ export function mount(root, context = {}) {
     }
 
     function syncPauseButton() {
-        const label = pauseBtn.querySelector(".cf-btn-label");
-        if (label) label.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+        setHudButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-        const icon = pauseBtn.querySelector(".cf-icon");
-        if (icon) icon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
     }
 
     /* ---------- render ---------- */
@@ -633,9 +554,9 @@ export function mount(root, context = {}) {
             hud.you.textContent = "0/" + TARGET;
             hud.rival.textContent = "0/" + TARGET;
             hud.left.textContent = String(MAX_FLIPS);
-            hud.first.textContent = "FIRST —";
+            hud.first.textContent = "";
             hud.streak.textContent = "STREAK 0";
-            hud.record.textContent = "BEST " + record;
+            hud.record.textContent = String(record);
             callBtns.forEach((b) => { b.disabled = true; });
             flipBtn.disabled = true;
             overEl.hidden = true;
@@ -666,11 +587,11 @@ export function mount(root, context = {}) {
         hud.you.textContent = myS.correct + "/" + state.target;
         hud.rival.textContent = state.seats[1 - mine].correct + "/" + state.target;
         hud.left.textContent = String(Math.max(0, myS.budget - myS.used));
-        hud.first.textContent = "FIRST " + seatLabel(state.first).toUpperCase();
+        hud.first.textContent = seatLabel(state.first).toUpperCase();
         hud.streak.textContent = "STREAK " + myS.streak;
-        hud.record.textContent = "BEST " + record;
+        hud.record.textContent = String(record);
         restartBtns.forEach((b) => {
-            const label = b.querySelector(".cf-btn-label");
+            const label = b.querySelector(".gui-btn-label");
             if (label) label.textContent = online ? "Rematch" : "Restart";
             b.setAttribute("aria-label", online ? "Rematch" : "Restart");
             b.setAttribute("title", online ? "Rematch (R)" : "Restart (R)");
@@ -755,24 +676,19 @@ export function mount(root, context = {}) {
         cheatsEl.hidden = !cheatOpen || helpOpen;
         jinxRow.hidden = online;
         const cheatOk = state.phase === "call";
+        const setCheatState = (b, on) => {
+            b.classList.toggle("on", on);
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+        };
         cheatBtns.forEach((b) => {
             const k = b.dataset.cheat;
             b.disabled = !cheatOk;
-            if (k === "lucky") {
-                b.classList.toggle("on", myS.lucky);
-                b.textContent = myS.lucky ? "On" : "Off";
-                b.setAttribute("aria-pressed", myS.lucky ? "true" : "false");
-            } else if (k === "jinx") {
-                const on = state.seats[1].jinx;
-                b.classList.toggle("on", on);
-                b.textContent = on ? "On" : "Off";
-                b.setAttribute("aria-pressed", on ? "true" : "false");
-            } else if (k === "rig") {
-                b.classList.toggle("on", myS.rig);
-                b.textContent = myS.rig ? "Armed" : "Arm";
-            } else if (k === "peek") {
-                b.classList.toggle("on", myS.peek);
-            }
+            if (k === "lucky") setCheatState(b, myS.lucky);
+            else if (k === "jinx") setCheatState(b, state.seats[1].jinx);
+            else if (k === "rig") setCheatState(b, myS.rig);
+            else if (k === "peek") setCheatState(b, myS.peek);
         });
         cheatDot.hidden = !(myS.rig || myS.lucky || myS.peek || (!online && state.seats[1].jinx));
 
@@ -842,7 +758,7 @@ export function mount(root, context = {}) {
             const a = btn.dataset.act;
             if (a === "flip") { tryFlip(); return; }
             if (a === "restart") { restartGame(); return; }
-            if (a === "pause") { togglePause(false); return; }
+            if (a === "pause" || a === "resume") { togglePause(false); return; }
             if (a === "cheats") { toggleCheats(); return; }
             if (a === "cheats-close") { toggleCheats(false); return; }
             if (a === "help-close") { toggleHelp(false); return; }

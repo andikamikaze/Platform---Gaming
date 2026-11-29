@@ -2,7 +2,7 @@
 /* Escape Room — balapan keluar ruangan (solo vs bot / online 2 pemain).
    Level dibangkitkan acak & divalidasi selalu bisa diselesaikan.        */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "escape-room", // harus sama dengan nama file (tanpa .js)
@@ -205,247 +205,123 @@ export function mount(root, context = {}) {
     const seatLabel = (s) => (s === mySeat() ? (online ? playerName : "Kamu") : online ? "Lawan" : "Bot");
 
     /* ---------------- shell (minimalis) ---------------- */
-    root.innerHTML = `
-<div class="game-app er-root game-fill" data-er>
-<style>
-.er-root{--bg:#0f1216;--panel:#14181f;--line:#2a3140;--txt:#e6e9ef;--sub:#8b93a7;--ac:#5eead4;--warn:#f87171;color:var(--txt);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;gap:12px}
-.er-root [hidden]{display:none!important}
-.er-root .er-hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;font-size:11px}
-.er-root .er-chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:11px;color:var(--sub);white-space:nowrap}
-.er-root .er-chip b{color:var(--txt);font-weight:700;font-variant-numeric:tabular-nums}
-.er-root .er-ap i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--line);margin-left:3px}
-.er-root .er-ap i.on{background:var(--ac)}
-.er-root .er-spacer{flex:1 1 8px}
-.er-root .er-items{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1 1 100%;min-height:30px}
-.er-root .er-item{min-height:32px;border:1px solid var(--line);background:var(--panel);color:var(--txt);border-radius:9px;padding:5px 10px;font-size:11px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
-.er-root .er-item.armed{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac);color:var(--ac)}
-.er-root .er-none{color:var(--sub);font-size:11px}
-.er-root .er-btn{min-height:38px;border:1px solid var(--line);background:transparent;color:var(--txt);border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
-.er-root .er-btn:hover{border-color:var(--ac)}
-.er-root .er-btn.primary{background:var(--ac);border-color:var(--ac);color:#06231f}
-.er-root .er-btn:disabled{opacity:.4;cursor:default}
-.er-root .er-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.er-root .er-icon-btn svg{flex:none;display:block}
-.er-root .er-btn.on{border-color:var(--ac);color:var(--ac)}
-.er-root .er-panel{position:relative;width:100%;padding:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:hidden;min-height:0}
-.er-root .er-scene{display:block;width:100%;height:100%;touch-action:none}
-.er-root .er-obj{cursor:pointer;transform-box:fill-box;transform-origin:center;transition:filter .15s}
-.er-root .er-obj *{transform-box:fill-box;transform-origin:center}
-.er-root .er-obj:hover{filter:brightness(1.3)}
-.er-root .er-sel{filter:drop-shadow(0 0 5px rgba(94,234,212,.55))}
-.er-root .er-lab{fill:#667089;font-size:10px;font-family:inherit}
-.er-root .er-sel .er-lab{fill:var(--ac)}
-.er-root .er-tiny{fill:var(--ac);font-size:10px;letter-spacing:2px;font-family:inherit}
-.er-root .er-locki{stroke:#8b93a7;stroke-width:1.5;fill:none}
-.er-root .er-dot{fill:var(--ac);animation:erPulse 2s ease-in-out infinite}
-.er-root .er-drawer,.er-root .er-cushion,.er-root .er-ventgrid,.er-root .er-doorpanel{transition:transform .5s ease,opacity .5s}
-.er-root .er-open .er-drawer{transform:translateX(16px)}
-.er-root .er-looted .er-cushion{transform:rotate(-9deg) translateY(-3px)}
-.er-root .er-open .er-ventgrid{transform:rotate(-14deg) translate(4px,6px);opacity:.45}
-.er-root .er-toast{position:absolute;top:8px;left:50%;transform:translateX(-50%);max-width:88%;background:#111831ee;border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:12px;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity .2s;z-index:5}
-.er-root .er-toast.show{opacity:1}
-.er-root .er-ov{position:absolute;inset:0;display:grid;place-items:center;padding:12px;overflow:auto;background:rgba(10,12,16,.78);z-index:6;animation:erFade .2s ease}
-.er-root .er-card{width:min(420px,100%);max-height:100%;display:flex;flex-direction:column;gap:10px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;text-align:center}
-.er-root .er-card h2{margin:0;font-size:20px;font-weight:700}
-.er-root .er-card p{margin:0;color:var(--sub);font-size:13px;line-height:1.55}
-.er-root .er-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-.er-root .er-head h2{font-size:16px}
-.er-root .er-scroll,.er-root .er-help,.er-root .er-cheatgrid,.er-root .er-list{flex:1 1 auto;min-height:0;overflow:auto}
-.er-root .er-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;text-align:left}
-.er-root .er-help b{display:block;margin:0 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--sub)}
-.er-root .er-help ul{margin:0 0 12px;padding-left:16px;font-size:12px;line-height:1.7;color:var(--sub)}
-.er-root .er-kbd{display:inline-block;padding:0 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--bg);color:var(--txt);font:600 11px/1.5 ui-monospace,monospace}
-.er-root .er-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.er-root .er-note{font-size:11px;color:var(--sub)}
-.er-root .er-lvrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0}
-.er-root .er-lv{min-height:44px;border:1px solid var(--line);background:transparent;color:var(--txt);border-radius:9px;padding:8px 0;width:44px;font-size:13px;font-weight:600;cursor:pointer}
-.er-root .er-lv:hover{border-color:var(--ac)}
-.er-root .er-lv.on{border-color:var(--ac);color:var(--ac)}
-.er-root .er-win{color:var(--ac)}.er-root .er-lose{color:var(--warn)}
-.er-root .er-digitbar{display:flex;gap:8px;justify-content:center;margin-bottom:4px}
-.er-root .er-digitbar span{width:40px;height:48px;border-radius:10px;background:var(--bg);border:1px solid var(--line);display:grid;place-items:center;font-size:22px;font-weight:700}
-.er-root .er-padgrid{display:grid;grid-template-columns:repeat(3,minmax(0,64px));gap:8px;justify-content:center;margin:8px 0}
-.er-root .er-padgrid button{min-height:44px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--txt);font-weight:700;font-size:15px;cursor:pointer}
-.er-root .er-padgrid button:hover{border-color:var(--ac)}
-.er-root .er-list{text-align:left;margin:0;padding:0 0 0 18px;list-style:none;font-size:13px;line-height:1.8;color:var(--txt)}
-.er-root .er-list b{color:var(--ac);font-weight:600}
-.er-root .er-list .dim{color:var(--sub)}
-.er-root .er-cheatgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;text-align:left}
-.er-root .er-cheatgrid .er-btn{padding:8px;font-size:12px}
-.er-root .er-code{font-size:15px;color:var(--ac);letter-spacing:4px;margin-bottom:8px;font-weight:700}
-.er-root .er-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-.er-root .er-touch{display:none;gap:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel);flex-wrap:wrap;justify-content:center}
-.er-root .er-touch button{flex:1;min-width:56px;min-height:44px;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--txt);font-size:11px;font-weight:700;cursor:pointer}
-.er-root .er-touch button:active{border-color:var(--ac);color:var(--ac)}
-.er-root :is(button,input):focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-@media (pointer:coarse),(max-width:720px){.er-root .er-touch{display:flex}}
-.er-root .er-fx-clue,.er-root .er-fx-item{animation:erPop .55s ease}
-.er-root .er-fx-unlock{animation:erUnlock .6s ease}
-.er-root .er-fx-deny{animation:erShake .4s ease}
-.er-root .er-fx-uv{animation:erGlow 1s ease}
-.er-root .er-fx-win .er-doorpanel{animation:erDoor 1s ease forwards}
-.er-root .er-fx-badcode{animation:erShake .4s ease}
-.er-root .er-fx-coin{animation:erPop .6s ease}
-@keyframes erPop{0%{transform:scale(.92)}45%{transform:scale(1.06)}100%{transform:scale(1)}}
-@keyframes erShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
-@keyframes erUnlock{0%{transform:rotate(0)}35%{transform:rotate(-2.5deg)}70%{transform:rotate(1.5deg)}100%{transform:rotate(0)}}
-@keyframes erGlow{0%,100%{filter:none}50%{filter:drop-shadow(0 0 10px rgba(94,234,212,.9))}}
-@keyframes erDoor{to{transform:perspective(600px) rotateY(-62deg);opacity:.55}}
-@keyframes erFade{from{opacity:0}to{opacity:1}}
-@keyframes erPulse{0%,100%{opacity:.35}50%{opacity:1}}
-/* --- layout akhir: override mobile + HUD (paling akhir) --- */
-@media (max-width:640px){
-.er-root{gap:6px}
-.er-root.game-fill > .er-panel[data-board]:not(:has(.er-ov:not([hidden]))){aspect-ratio:720/440;flex:0 0 auto}
-.er-root.game-fill > .er-panel[data-board]:has(.er-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.er-root .er-hud{gap:5px}
-.er-root .er-hud .er-chip{padding:4px 6px;font-size:9px;min-height:26px}
-.er-root .er-hud .er-chip[data-el="statusChip"],.er-root .er-hud .er-chip[data-el="bestChip"],.er-root .er-hud .er-chip[data-hud="round"]{display:none}
-.er-root .er-hud .er-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.er-root .er-hud .er-btn-label,.er-root .er-hud .er-spacer{display:none}
-.er-root .er-hud .er-items{min-height:26px}
-.er-root .er-hud .er-item{min-height:30px;padding:4px 8px;font-size:10px}
-.er-root .er-ov{padding:8px}
-.er-root .er-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.er-root .er-help{grid-template-columns:1fr;gap:8px}
-.er-root .er-cheatgrid,.er-root .er-list,.er-root .er-help{scrollbar-width:none}
-.er-root .er-cheatgrid::-webkit-scrollbar,.er-root .er-list::-webkit-scrollbar,.er-root .er-help::-webkit-scrollbar{display:none}
-.er-root .er-note{display:none}
-.er-root .er-card .er-btn{min-height:44px}
-}
-@media (pointer:coarse){.er-root .er-hud .er-btn{min-height:32px;padding:5px 8px;font-size:9px}}
-@media (prefers-reduced-motion:reduce){.er-root *{animation:none!important;transition:none!important}}
-</style>
-<div class="er-hud">
-  <span class="er-chip">LV <b data-hud="level">–</b></span>
-  <span class="er-chip">RONDE <b data-hud="round">–</b>/${MAX_ROUNDS}</span>
-  <span class="er-chip">WAKTU <b data-hud="time">0:00</b></span>
-  <span class="er-chip">GILIRAN <b data-hud="turn">–</b><span class="er-ap" data-hud="ap"></span></span>
-  <span class="er-chip" data-el="bestChip">BEST <b data-hud="best">–</b></span>
-  <span class="er-chip" data-el="statusChip"><b data-sub>—</b> · <span data-status>Siap</span></span>
-  <span class="er-spacer"></span>
-  <button class="er-btn er-icon-btn" type="button" data-act="notes" aria-label="Catatan" title="Catatan (N)">${iconSVG("notebook", { size: 14 })}<span class="er-btn-label">Catatan</span></button>
-  <button class="er-btn er-icon-btn" type="button" data-act="end" data-el="endBtn" aria-label="Akhiri giliran" title="Akhiri giliran (E)">${iconSVG("next", { size: 14 })}<span class="er-btn-label">Akhiri</span></button>
-  <button class="er-btn er-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="er-btn-label">Help</span></button>
-  <button class="er-btn er-icon-btn" type="button" data-cheats data-el="cheatBtn" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="er-btn-label">Cheats</span></button>
-  <button class="er-btn er-icon-btn" type="button" data-pause data-el="pauseBtn" aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="er-btn-label">Pause</span></button>
-  <button class="er-btn er-icon-btn" type="button" data-restart data-el="restartBtn" aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="er-btn-label">Restart</span></button>
-  <button class="er-btn er-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="er-btn-label">Exit game</span></button>
-  <div class="er-items" data-el="items"></div>
-</div>
-<section class="game-panel er-panel" data-board>
-  <svg class="er-scene" viewBox="0 0 720 440" preserveAspectRatio="xMidYMid meet" aria-label="Ruang escape room" data-el="scene"><g data-el="world"></g></svg>
-  <div class="er-toast" data-el="toast"></div>
-  <div class="er-ov" data-ov="start">
-    <div class="er-card">
-      <h2>Escape Room</h2>
-      <p data-el="startInfo"></p>
-      <div class="er-lvrow" data-el="levels">
-        <button class="er-lv" type="button" data-level="1">1</button><button class="er-lv" type="button" data-level="2">2</button><button class="er-lv" type="button" data-level="3">3</button><button class="er-lv" type="button" data-level="4">4</button><button class="er-lv" type="button" data-level="5">5</button>
-      </div>
-      <button class="er-btn primary" type="button" data-act="start" data-el="startBtn">Mulai</button>
-    </div>
-  </div>
-  <div class="er-ov" data-ov="over" hidden>
-    <div class="er-card">
-      <h2 data-el="ovTitle"></h2>
-      <p data-el="ovSub"></p>
-      <div class="er-actions">
-        <button class="er-btn primary" type="button" data-act="next" data-el="nextBtn">Level berikutnya</button>
-        <button class="er-btn" type="button" data-act="replay">Ulangi level</button>
-      </div>
-    </div>
-  </div>
-  <div class="er-ov" data-ov="keypad" hidden>
-    <div class="er-card" data-el="padCard">
-      <div class="er-head"><h2>Keypad pintu</h2><button class="er-btn" type="button" data-act="close" aria-label="Tutup">Tutup</button></div>
-      <p data-el="padMsg">Masukkan 4 digit.</p>
-      <div class="er-digitbar"><span data-d="0"></span><span data-d="1"></span><span data-d="2"></span><span data-d="3"></span></div>
-      <div class="er-padgrid" data-el="pad">
-        <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
-        <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
-        <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
-        <button type="button" data-k="clr">CLR</button><button type="button" data-k="0">0</button><button type="button" data-k="ok">OK</button>
-      </div>
-    </div>
-  </div>
-  <div class="er-ov" data-ov="notes" hidden>
-    <div class="er-card">
-      <div class="er-head"><h2>Catatan</h2><button class="er-btn" type="button" data-act="close" aria-label="Tutup">Tutup</button></div>
-      <ul class="er-list" data-el="noteList"></ul>
-    </div>
-  </div>
-  <div class="er-ov" data-ov="cheats" hidden>
-    <div class="er-card">
-      <div class="er-head"><h2>Cheat</h2><button class="er-btn" type="button" data-act="close" aria-label="Tutup">Tutup</button></div>
-      <p>Hanya tersedia saat bermain melawan bot.</p>
-      <div class="er-scroll">
-        <div class="er-cheatgrid">
-          <button class="er-btn" type="button" data-cheat="clues">Semua petunjuk</button>
-          <button class="er-btn" type="button" data-cheat="order">Buka urutan</button>
-          <button class="er-btn" type="button" data-cheat="items">Semua item</button>
-          <button class="er-btn" type="button" data-cheat="unlock">Buka semua wadah</button>
-          <button class="er-btn" type="button" data-cheat="code">Lihat kode</button>
-          <button class="er-btn" type="button" data-cheat="autofill">Isi keypad otomatis</button>
-          <button class="er-btn" type="button" data-cheat="ap">AP penuh</button>
-          <button class="er-btn" type="button" data-cheat="freeze" data-el="freezeBtn">Bekukan bot</button>
-          <button class="er-btn" type="button" data-cheat="win">Menang instan</button>
-        </div>
-        <div class="er-code" data-el="cheatCode" hidden></div>
-      </div>
-    </div>
-  </div>
-  <div class="er-ov" data-ov="pause" hidden>
-    <div class="er-card">
-      <div class="er-head"><h2>Dijeda</h2></div>
-      <p>Bot dan penghitung waktu dibekukan.</p>
-      <div class="er-foot"><span class="er-note">P / Esc untuk lanjut</span><button class="er-btn primary" type="button" data-act="resume">Lanjut</button></div>
-    </div>
-  </div>
-  <div class="er-ov" data-ov="help" hidden>
-    <div class="er-card">
-      <div class="er-head"><h2>Cara bermain</h2><button class="er-btn" type="button" data-help-close aria-label="Tutup">Tutup</button></div>
-      <div class="er-help">
-        <div>
-          <b>Desktop</b>
-          <ul>
-            <li>Klik objek atau <span class="er-kbd">←</span> <span class="er-kbd">→</span> untuk memilih, <span class="er-kbd">Enter</span> memeriksa.</li>
-            <li><span class="er-kbd">I</span> paksa periksa · <span class="er-kbd">U</span> pakai item · <span class="er-kbd">K</span> keypad.</li>
-            <li><span class="er-kbd">N</span> catatan · <span class="er-kbd">E</span> akhir giliran · <span class="er-kbd">R</span> ulang.</li>
-            <li><span class="er-kbd">H</span> bantuan · <span class="er-kbd">C</span> cheat · <span class="er-kbd">P</span> jeda · <span class="er-kbd">Esc</span> tutup.</li>
-          </ul>
-          <b>Sentuhan</b>
-          <ul>
-            <li>Gunakan tombol di bawah papan: ◀ ▶ AKSI ITEM PAD CAT GILIRAN.</li>
-            <li>Semua informasi ada di bar atas; ketuk ikon untuk Help, Cheats, Pause, Restart, Exit.</li>
-          </ul>
-        </div>
-        <div>
-          <b>Aturan</b>
-          <ul>
-            <li>Kumpulkan empat digit petunjuk, lalu buka pintu lewat keypad sebelum bot.</li>
-            <li>Petunjuk tersembunyi di jam, buku, bunga, poster dan wadah terkunci; baca di Catatan.</li>
-            <li>Kunci ada di karpet/sofa/sampah. Obeng, linggis dan senter UV dari wadah.</li>
-            <li>Urutan petunjuk tersimpan di lukisan atau wadah tertentu.</li>
-            <li>Setiap aksi memakai 1 AP; salah kode −2 AP. Pemenang memakai giliran paling sedikit.</li>
-          </ul>
-          <div class="er-foot"><span class="er-note">Tekan H untuk membuka panduan ini</span><button class="er-btn primary" type="button" data-help-close>Mengerti</button></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-<div class="er-touch">
-  <button type="button" data-virt="prev">◀</button>
-  <button type="button" data-virt="act">AKSI</button>
-  <button type="button" data-virt="next">▶</button>
-  <button type="button" data-virt="item">ITEM</button>
-  <button type="button" data-virt="pad">PAD</button>
-  <button type="button" data-virt="notes">CAT</button>
-  <button type="button" data-virt="end">GILIRAN</button>
-  <button type="button" data-virt="cheat" data-el="touchCheat">CHEAT</button>
-</div>
-</div>`;
+    /* ---------------- shell (UI kit bersama) ---------------- */
+    const shell = createGameShell(root, {
+      prefix: "er",
+      boardClass: "er-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["score", "hp", "items"],
+        keys: { time: "time" },
+      },
+      info: [
+        { raw: '<span class="gui-chip">RONDE <b data-hud="round">–</b>/${MAX_ROUNDS}</span>' },
+        { raw: '<span class="gui-chip">GILIRAN <b data-hud="turn">–</b><span class="er-ap" data-hud="ap"></span></span>' },
+        { raw: '<span class="gui-chip" data-el="bestChip">BEST <b data-hud="best">–</b></span>' },
+        { raw: '<span class="gui-chip" data-el="statusChip"><b data-sub>—</b> · <span data-status>Siap</span></span>' },
+        { raw: '<span class="gui-chip" data-el="items"></span>' },
+      ],
+      controls: [
+        { label: "Catatan", icon: "notebook", attrs: ' data-act="notes"' },
+        { label: "Akhiri", icon: "next", attrs: ' data-act="end" data-el="endBtn"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "er-scene", viewBox: "0 0 720 440",
+            preserveAspectRatio: "xMidYMid meet",
+            "aria-label": "Ruang escape room", "data-el": "scene",
+          }, board);
+          mk("g", { "data-el": "world" }, svg);
+          mk("div", { class: "er-toast", "data-el": "toast" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        start: {
+          title: "Escape Room",
+          body: '<p data-el="startInfo"></p><div class="er-lvrow" data-el="levels"><button class="er-lv" type="button" data-level="1">1</button><button class="er-lv" type="button" data-level="2">2</button><button class="er-lv" type="button" data-level="3">3</button><button class="er-lv" type="button" data-level="4">4</button><button class="er-lv" type="button" data-level="5">5</button></div>',
+          primary: "Mulai", primaryAction: "start",
+          primaryAttrs: ' data-el="startBtn" data-act="start"',
+        },
+        over: {
+          title: '<span data-el="ovTitle"></span>',
+          body: '<p data-el="ovSub"></p>',
+          actions: [
+            { label: "Level berikutnya", attrs: ' data-act="next" data-el="nextBtn"' },
+            { label: "Ulangi level", attrs: ' data-act="replay"' },
+          ],
+        },
+        keypad: {
+          title: "Keypad pintu",
+          closeLabel: "Tutup", closeAction: "close",
+          body: '<p data-el="padMsg">Masukkan 4 digit.</p>' +
+            '<div class="er-digitbar"><span data-d="0"></span><span data-d="1"></span><span data-d="2"></span><span data-d="3"></span></div>' +
+            '<div class="er-padgrid" data-el="pad"><button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button><button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button><button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button><button type="button" data-k="clr">clr</button><button type="button" data-k="0">0</button><button type="button" data-k="ok">ok</button></div>',
+        },
+        notes: {
+          title: "Catatan",
+          closeLabel: "Tutup", closeAction: "close",
+          body: '<ul class="er-list" data-el="noteList"></ul>',
+        },
+        cheats: {
+          title: "Cheat",
+          closeLabel: "Tutup", closeAction: "close",
+          paragraphs: ["Hanya tersedia saat bermain melawan bot."],
+          cardActions: [{ key: "cheat", value: "clues", label: "Semua petunjuk"}, { key: "cheat", value: "order", label: "Buka urutan"}, { key: "cheat", value: "items", label: "Semua item"}, { key: "cheat", value: "unlock", label: "Buka semua wadah"}, { key: "cheat", value: "code", label: "Lihat kode"}, { key: "cheat", value: "autofill", label: "Isi keypad otomatis"}, { key: "cheat", value: "ap", label: "AP penuh"}, { key: "cheat", value: "freeze", label: "Bekukan bot", attrs: ' data-el="freezeBtn"' }, { key: "cheat", value: "win", label: "Menang instan"}],
+          footHTML: '<div class="gui-foot"><div class="er-code" data-el="cheatCode" hidden></div></div>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              'Klik objek atau <span class="gui-kbd">←</span> <span class="gui-kbd">→</span> untuk memilih, <span class="gui-kbd">Enter</span> memeriksa.',
+              '<span class="gui-kbd">I</span> paksa periksa · <span class="gui-kbd">U</span> pakai item · <span class="gui-kbd">K</span> keypad.',
+              '<span class="gui-kbd">N</span> catatan · <span class="gui-kbd">E</span> akhir giliran · <span class="gui-kbd">R</span> ulang.',
+              '<span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">Esc</span> tutup.',
+            ] },
+            { title: "Sentuhan", items: [
+              "Gunakan tombol di bawah papan: prev / aksi / next / item / pad / catatan / giliran.",
+              "Semua informasi ada di bar atas; ketuk ikon untuk Help, Cheats, Pause, Restart, Exit.",
+            ] },
+            { title: "Aturan", items: [
+              "Kumpulkan empat digit petunjuk, lalu buka pintu lewat keypad sebelum bot.",
+              "Petunjuk tersembunyi di jam, buku, bunga, poster dan wadah terkunci; baca di Catatan.",
+              "Kunci ada di karpet/sofa/sampah. Obeng, linggis dan senter UV dari wadah.",
+              "Urutan petunjuk tersimpan di lukisan atau wadah tertentu.",
+              "Setiap aksi memakai 1 AP; salah kode −2 AP. Pemenang memakai giliran paling sedikit.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan ini",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const row = mk("div", { class: "gui-actions" }, padEl);
+          for (const [virt, label] of [
+            ["prev", "PREV"], ["act", "AKSI"], ["next", "NEXT"], ["item", "ITEM"],
+            ["pad", "PAD"], ["notes", "CAT"], ["end", "GILIRAN"], ["cheat", "CHEAT"],
+          ]) {
+            const attrs = { class: "gui-key", type: "button", "data-virt": virt, "aria-label": label };
+            if (virt === "cheat") attrs["data-el"] = "touchCheat";
+            const b = mk("button", attrs, row);
+            b.textContent = label;
+          }
+        },
+      },
+    });
+
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      const elMap = { cheats: "cheatBtn", pause: "pauseBtn", restart: "restartBtn" };
+      const elName = elMap[b.dataset.uiAction];
+      if (elName) b.dataset.el = elName;
+      if (b.dataset.uiAction === "restart" && !b.dataset.act) b.dataset.act = "restart";
+    });
+    root.querySelectorAll("[data-close]").forEach((b) => { b.dataset.act = "close"; });
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
@@ -467,6 +343,14 @@ export function mount(root, context = {}) {
     const cheatBtn = $('[data-el="cheatBtn"]');
     const endBtn = $('[data-el="endBtn"]');
     const restartBtn = $('[data-el="restartBtn"]');
+    const padCardEl = ov.keypad?.querySelector(".gui-card");
+    if (padCardEl) padCardEl.dataset.el = "padCard";
+    const setToggleLabel = (node, text) => {
+      if (!node) return;
+      const first = node.firstChild;
+      if (first && first.nodeType === 3) first.nodeValue = text;
+      else node.textContent = text;
+    };
     const show = (el) => el.removeAttribute("hidden");
     const hide = (el) => el.setAttribute("hidden", "");
 
@@ -900,7 +784,7 @@ export function mount(root, context = {}) {
             $('[data-el="nextBtn"]').disabled = state.level >= LEVELS;
         }
         if (cheatsOpen) {
-            $('[data-el="freezeBtn"]').textContent = state && state.cheatFreeze ? "Aktifkan bot" : "Bekukan bot";
+            setToggleLabel($('[data-el="freezeBtn"]'), state && state.cheatFreeze ? "Aktifkan bot" : "Bekukan bot");
             const cc = $('[data-el="cheatCode"]');
             cheatCodeShown && state && state.layout ? (cc.textContent = state.layout.code, show(cc)) : hide(cc);
         }
@@ -1122,7 +1006,7 @@ export function mount(root, context = {}) {
             sceneSvg.removeEventListener("pointerover", onHover);
             clearTimers(); clearInterval(clockTimer);
             offs.forEach((off) => { try { off(); } catch { /* abaikan */ } });
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

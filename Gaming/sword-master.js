@@ -3,6 +3,7 @@
  * Template: export META + mount(root, context). Jalankan: node tools/build-games-manifest.mjs
  */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "sword-master", name: "Sword Master", category: "rpg", catLabel: "RPG",
@@ -226,185 +227,95 @@ export function mount(root, context = {}) {
     function loadBest() { try { return JSON.parse(localStorage.getItem(META.bestKey) || "null"); } catch (_) { return null; } }
     function saveBest(v) { try { localStorage.setItem(META.bestKey, JSON.stringify(v)); } catch (_) { } }
 
-    /* ---------- markup ---------- */
-    root.innerHTML = `
-<div class="game-app sm-root game-fill" data-sm>
-<style>
-.sm-root{--ink:#1c1917;--mut:#78716c;--line:#e7e5e4;--paper:#fafaf9;--red:#dc2626;--grn:#059669;--amb:#d97706;--blu:#2563eb;color:#e5e7eb;display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;flex:1 1 auto;overflow-x:clip}
-.sm-root *{box-sizing:border-box}
-.sm-root [hidden]{display:none!important}
-.sm-root .sm-panel{padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:14px;max-width:760px;width:100%;margin:0 auto;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;position:relative;display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.sm-root .sm-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut)}
-.sm-root .sm-hud .sm-bar{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:11px;font-weight:700;letter-spacing:.5px;color:var(--mut)}
-.sm-root .sm-bar b{color:var(--ink)}
-.sm-root .sm-chip{border:1px solid var(--line);border-radius:999px;padding:4px 12px;background:#fff}
-.sm-root .sm-spacer{flex:1 1 auto}
-.sm-root .sm-screen{flex:1 1 auto;min-height:0;overflow:auto}
-.sm-root .sm-center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:300px;text-align:center}
-.sm-root h3{margin:0;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:.5px}
-.sm-root .sm-sub{font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--mut);margin:0}
-.sm-root button{font:600 13px/1.2 ui-sans-serif,system-ui,sans-serif;cursor:pointer}
-.sm-root button:focus-visible{outline:2px solid var(--blu);outline-offset:2px}
-.sm-root .sm-btn{padding:12px 20px;min-height:44px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);font-weight:700;letter-spacing:.5px}
-.sm-root .sm-ghost{padding:10px 16px;min-height:44px;border-radius:10px;border:1px solid #d6d3d1;background:#fff;color:#44403c}
-.sm-root button:disabled{opacity:.4;cursor:default}
-.sm-root .sm-row{display:flex;gap:8px 12px;flex-wrap:wrap;justify-content:center;align-items:center}
-/* map */
-.sm-root .sm-map{width:100%;height:auto;display:block}
-.sm-root .sm-node{cursor:pointer}
-.sm-root .sm-node circle{fill:#fff;stroke:#d6d3d1;stroke-width:2}
-.sm-root .sm-node.open circle{stroke:var(--ink);stroke-width:3}
-.sm-root .sm-node.done circle{fill:var(--line)}
-.sm-root .sm-node.dim{opacity:.35;cursor:default}
-.sm-root .sm-node text{font-size:13px;font-weight:800;fill:var(--ink);text-anchor:middle;pointer-events:none}
-.sm-root .sm-edge{stroke:#d6d3d1;stroke-width:2;fill:none}
-/* combat */
-.sm-root .sm-foes{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:8px 0 16px}
-.sm-root .sm-foe{border:1px solid var(--line);border-radius:12px;padding:12px 16px;min-width:130px;text-align:center;background:#fff;cursor:pointer}
-.sm-root .sm-foe.target{border-color:var(--red);box-shadow:0 0 0 2px #dc262622}
-.sm-root .sm-foe.dead{opacity:.3}
-.sm-root .sm-foe .nm{font-weight:800;font-size:13px}
-.sm-root .sm-foe .intent{font-size:12px;font-weight:800;color:var(--red);margin:4px 0}
-.sm-root .sm-hpbar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:4px 0}
-.sm-root .sm-hpbar i{display:block;height:100%;background:var(--red)}
-.sm-root .sm-stat{font-size:10px;font-weight:700;color:var(--mut);letter-spacing:.5px}
-.sm-root .sm-you{display:flex;gap:12px 16px;align-items:center;justify-content:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px;margin-top:8px}
-.sm-root .sm-hand{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:12px 0}
-.sm-root .sm-card{width:118px;min-height:120px;border:1px solid #d6d3d1;border-radius:10px;background:#fff;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px;position:relative}
-.sm-root .sm-card.attack{border-top:3px solid var(--red)}
-.sm-root .sm-card.skill{border-top:3px solid var(--blu)}
-.sm-root .sm-card.power{border-top:3px solid var(--amb)}
-.sm-root .sm-card .cost{position:absolute;top:-8px;left:-8px;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--paper);font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
-.sm-root .sm-card .cn{font-weight:800;font-size:12px;margin-top:4px}
-.sm-root .sm-card .ct{font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--mut)}
-.sm-root .sm-card .cx{font-size:10px;line-height:1.3;color:#44403c}
-.sm-root .sm-card.off{opacity:.45}
-.sm-root .sm-card.up .cn{color:var(--grn)}
-.sm-root .sm-piles{display:flex;gap:12px 16px;flex-wrap:wrap;justify-content:center;font-size:11px;font-weight:700;color:var(--mut)}
-.sm-root .sm-potions{display:flex;gap:8px}
-.sm-root .sm-pot{width:34px;height:34px;border-radius:50%;border:1px solid #d6d3d1;background:#fff;font-size:10px;font-weight:800;color:var(--grn)}
-.sm-root .sm-pot.empty{opacity:.3}
-.sm-root .sm-log{text-align:center;font-size:12px;font-weight:700;color:var(--mut);min-height:20px;line-height:1.45;margin-top:8px}
-.sm-root .sm-relics{display:flex;gap:8px;flex-wrap:wrap}
-.sm-root .sm-relic{font-size:10px;font-weight:700;border:1px solid var(--line);border-radius:999px;padding:4px 8px;background:#fff;color:#57534e}
-.sm-root .sm-list{display:flex;flex-direction:column;gap:8px;max-height:240px;overflow:auto;width:100%;max-width:420px}
-.sm-root .sm-list button{text-align:left;padding:12px;border-radius:9px;border:1px solid var(--line);background:#fff}
-.sm-root .sm-hud .sm-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;min-height:32px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:10px;font-weight:700;letter-spacing:.04em;white-space:nowrap}
-.sm-root .sm-hud .sm-btn:hover:not(:disabled){border-color:var(--ink)}
-.sm-root .sm-hud .sm-btn.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.sm-root .sm-hud .sm-btn svg{flex:none;display:block}
-.sm-root .sm-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(250,250,249,.9);backdrop-filter:blur(2px)}
-.sm-root .sm-ovcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:12px;max-width:min(420px,100%);max-height:100%;overflow:hidden;text-align:center}
-.sm-root .sm-ovcard h3{font-size:20px}
-.sm-root .sm-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
-.sm-root .sm-body{flex:1 1 auto;min-height:0;overflow:auto;font-size:13px;line-height:1.6;color:#57534e;text-align:left}
-.sm-root .sm-cheats{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1 1 auto;min-height:0;overflow:auto;width:100%}
-.sm-root .sm-cheats button{padding:12px;min-height:44px;border-radius:9px;border:1px solid #d6d3d1;background:#fff}
-.sm-root .sm-cheats button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.sm-root .sm-foot{flex:none;display:flex;gap:10px;align-items:center;justify-content:space-between;width:100%;margin-top:4px}
-.sm-root .sm-note{font-size:10px;font-weight:600;color:var(--mut);text-align:left}
-.sm-root .sm-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;flex:1 1 auto;min-height:0;overflow:auto;width:100%;text-align:left}
-.sm-root .sm-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
-.sm-root .sm-help ul{margin:0 0 12px;padding-left:16px;font:600 11px/1.7 ui-monospace,monospace;color:#57534e}
-.sm-root .sm-kbd{font:700 10px/1 ui-monospace,monospace;border:1px solid #d6d3d1;border-radius:5px;padding:2px 5px;color:var(--mut);background:#f5f5f4}
-@media (max-width:560px){
-.sm-root .sm-panel{padding:12px}
-.sm-root h3{font-size:20px}
-.sm-root .sm-card{width:96px;min-height:112px}
-.sm-root .sm-foe{min-width:112px;padding:10px}
-.sm-root .sm-center{gap:12px;min-height:300px}
-}
-@media (pointer:coarse){.sm-root .sm-kbd{display:none}.sm-root .sm-card{width:104px}.sm-root .sm-pot{width:44px;height:44px}.sm-root button{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.sm-root *{animation:none!important;transition:none!important}}
-/* --- fill height + mobile refinements (last, beat pointer:coarse 44px) --- */
-.sm-root.game-fill>.sm-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.sm-root.game-fill>.sm-panel[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.sm-root .sm-hud{gap:5px}
-.sm-root .sm-hud .sm-chip{padding:4px 6px;font-size:9px}
-.sm-root .sm-hud .sm-chip[data-hud="asc"],.sm-root .sm-hud .sm-chip[data-hud="deck"]{display:none}
-.sm-root .sm-hud .sm-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.sm-root .sm-hud .sm-btn-label,.sm-root .sm-hud .sm-spacer{display:none}
-.sm-root .sm-ov{padding:8px}
-.sm-root .sm-ovcard{width:100%;max-width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.sm-root .sm-cheats,.sm-root .sm-body,.sm-root .sm-help{scrollbar-width:none}
-.sm-root .sm-cheats::-webkit-scrollbar,.sm-root .sm-body::-webkit-scrollbar,.sm-root .sm-help::-webkit-scrollbar{display:none}
-.sm-root .sm-help{grid-template-columns:1fr;gap:8px}
-.sm-root .sm-foot{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
-.sm-root .sm-note{display:none}
-}
-@media (pointer:coarse){
-.sm-root .sm-hud .sm-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-}
-</style>
-<div class="sm-hud">
-  <span class="sm-chip" data-hud="status">READY</span>
-  <span class="sm-bar" data-bar></span>
-  <span class="sm-spacer"></span>
-  <button class="sm-btn sm-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="sm-btn-label">Help</span></button>
-  <button class="sm-btn sm-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="sm-btn-label">Cheats</span></button>
-  <button class="sm-btn sm-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span class="sm-picon">${iconSVG("pause", { size: 14 })}</span><span class="sm-btn-label">Pause</span></button>
-  <button class="sm-btn sm-icon-btn" type="button" data-end aria-label="End turn" title="End turn (E)">${iconSVG("arrowRight", { size: 14 })}<span class="sm-btn-label">End turn</span></button>
-  <button class="sm-btn sm-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="sm-btn-label">Restart</span></button>
-  <button class="sm-btn sm-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="sm-btn-label">Exit game</span></button>
-</div>
-<section class="game-panel sm-panel" data-board>
-  <div class="sm-screen" data-screen></div>
-  <div class="sm-ov" data-ov="cheats" hidden><div class="sm-ovcard">
-    <div class="sm-head"><h3>Cheats</h3><button class="sm-btn" type="button" data-cheat-close aria-label="Close cheats">Close</button></div>
-    <div class="sm-cheats">
-      <button type="button" data-act="toggle" data-cheat="god">Invincible</button>
-      <button type="button" data-act="toggle" data-cheat="energy">∞ Energy</button>
-      <button type="button" data-act="toggle" data-cheat="gold">∞ Gold</button>
-      <button type="button" data-act="cheat-heal">Full heal</button>
-      <button type="button" data-act="cheat-gold">+999 gold</button>
-      <button type="button" data-act="cheat-relic">+ Relic</button>
-      <button type="button" data-act="cheat-win">Win fight</button>
-    </div>
-    <div class="sm-foot"><span class="sm-note">Host only · C or Esc to close</span></div>
-  </div></div>
-  <div class="sm-ov" data-ov="pause" hidden><div class="sm-ovcard">
-    <div class="sm-head"><h3>Paused</h3></div>
-    <div class="sm-body"><p>The run and the enemy timer are frozen. Press P or Esc to resume.</p></div>
-    <div class="sm-foot"><span class="sm-note">P or Esc resumes</span><button class="sm-btn primary" type="button" data-resume>Resume</button></div>
-  </div></div>
-  <div class="sm-ov" data-ov="help" hidden><div class="sm-ovcard">
-    <div class="sm-head"><h3>How to play</h3><button class="sm-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-    <div class="sm-help">
-      <div>
-        <b>Desktop</b>
-        <ul>
-          <li>Click a card to play it; click a foe to target it.</li>
-          <li><span class="sm-kbd">1</span>–<span class="sm-kbd">9</span> play hand cards · <span class="sm-kbd">Z</span>/<span class="sm-kbd">X</span>/<span class="sm-kbd">V</span> use potions.</li>
-          <li><span class="sm-kbd">E</span> or <span class="sm-kbd">Enter</span> ends your turn.</li>
-          <li><span class="sm-kbd">H</span> help · <span class="sm-kbd">C</span> cheats · <span class="sm-kbd">P</span> pause · <span class="sm-kbd">R</span> restart.</li>
-        </ul>
-        <b>Mobile</b>
-        <ul>
-          <li>Tap cards, foes and potions directly.</li>
-          <li>Use the End turn button in the top bar.</li>
-        </ul>
-      </div>
-      <div>
-        <b>Rules</b>
-        <ul>
-          <li>Climb three acts: pick a connected path on the map, then fight, shop, rest or take an event.</li>
-          <li>Spend Energy to play cards. Block absorbs damage; Strength, Vulnerable and Poison change the math.</li>
-          <li>Win a fight to earn gold and pick one of three cards. Bosses also drop relics.</li>
-          <li>Reach the third boss to win. Best progress is saved locally.</li>
-          <li>Cheats are host-only and mark the run as cheated.</li>
-        </ul>
-        <div class="sm-foot"><span class="sm-note">Press H to reopen this guide</span><button class="sm-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </div></div>
-</section>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "swm",
+      boardClass: "swm-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["hero", "score"],
+        values: { act: "–", gold: "–" },
+      },
+      info: [
+        { raw: '<span class="gui-chip swm-status" data-hud="status">READY</span>' },
+        { raw: '<span class="gui-chip">HP <b data-hud="hp">–</b></span>' },
+        { raw: '<span class="gui-chip">ASC <b data-hud="asc">–</b></span>' },
+        { raw: '<span class="gui-chip">DECK <b data-hud="deck">–</b></span>' },
+        { raw: '<span class="gui-chip swm-relics" data-hud="relics"></span>' },
+        { raw: '<span class="gui-chip" data-turnchip hidden>TURN <b data-hud="turn">–</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="side" hidden>–</span>' },
+      ],
+      controls: [
+        { label: "End turn", icon: "arrowRight", attrs: ' data-act="end" data-end title="End turn (E)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          return { screen: mk("div", { class: "swm-screen", "data-screen": "" }, board) };
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a card to play it; click a foe to target it.",
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">9</span> play hand cards · <span class="gui-kbd">Z</span>/<span class="gui-kbd">X</span>/<span class="gui-kbd">V</span> use potions.',
+              '<span class="gui-kbd">E</span> or <span class="gui-kbd">Enter</span> ends your turn.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap cards, foes and potions directly.",
+              "Use the End turn button above the board.",
+            ] },
+            { title: "Rules", items: [
+              "Climb three acts: pick a connected path on the map, then fight, shop, rest or take an event.",
+              "Spend Energy to play cards. Block absorbs damage; Strength, Vulnerable and Poison change the math.",
+              "Win a fight to earn gold and pick one of three cards. Bosses also drop relics.",
+              "Reach the third boss to win. Best progress is saved locally.",
+              "Cheats are host-only and mark the run as cheated.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          note: "Host only · C or Esc to close",
+          toggles: [
+            { key: "act", value: "toggle", label: "Invincible", attrs: ' data-cheat="god"' },
+            { key: "act", value: "toggle", label: "Unlimited Energy", attrs: ' data-cheat="energy"' },
+            { key: "act", value: "toggle", label: "Unlimited Gold", attrs: ' data-cheat="gold"' },
+          ],
+          cardActions: [
+            { key: "act", value: "cheat-heal", label: "Full heal" },
+            { key: "act", value: "cheat-gold", label: "+999 gold" },
+            { key: "act", value: "cheat-relic", label: "+ Relic" },
+            { key: "act", value: "cheat-win", label: "Win fight" },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+    });
+
     const $ = s => root.querySelector(s);
-    const barEl = $('[data-bar]'), screenEl = $('[data-screen]'), statusEl = $('[data-hud="status"]');
+    const infoEl = key => root.querySelector('[data-hud="' + key + '"]');
+    const screenEl = $('[data-screen]'), statusEl = infoEl("status"), relicsEl = infoEl("relics");
+    const pvpChips = [$("[data-turnchip]"), infoEl("side")].map(el => el && el.closest(".gui-chip"));
     const cheatBtn = $('[data-cheats]'), pauseBtn = $('[data-pause]'), endBtn = $('[data-end]'), restartBtn = $('[data-restart]');
     const ov = { cheats: $('[data-ov="cheats"]'), pause: $('[data-ov="pause"]'), help: $('[data-ov="help"]') };
     if (online) { cheatBtn.hidden = true; restartBtn.disabled = true; }
+    function setInfo(key, value) { const el = infoEl(key); if (el) el.textContent = value; }
+    function clearInfo() {
+      ["act", "hp", "gold", "asc", "deck"].forEach(k => setInfo(k, "–"));
+      if (relicsEl) relicsEl.innerHTML = "";
+    }
+    function showPvpChips(on) { pvpChips.forEach(el => { if (el) el.hidden = !on; }); }
 
     /* ================= AI RUN ================= */
     function newRun(asc) {
@@ -705,10 +616,10 @@ export function mount(root, context = {}) {
     /* ================= RENDER ================= */
     const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     function statLine(u) { const p = []; if (u.block) p.push('BLK ' + u.block); if (u.str) p.push('STR ' + u.str); if (u.vuln) p.push('VULN ' + u.vuln); if (u.weak) p.push('WEAK ' + u.weak); if (u.poison) p.push('PSN ' + u.poison); if (u.metal) p.push('METAL ' + u.metal); if (u.demon) p.push('DEMON ' + u.demon); return p.join(' · '); }
-    function hpBar(u) { return `<div class="sm-hpbar"><i style="width:${clamp(100 * u.hp / u.maxHp, 0, 100)}%"></i></div><div class="sm-stat">${Math.max(0, u.hp)}/${u.maxHp}</div>`; }
+    function hpBar(u) { return `<div class="swm-hpbar"><i style="width:${clamp(100 * u.hp / u.maxHp, 0, 100)}%"></i></div><div class="swm-stat">${Math.max(0, u.hp)}/${u.maxHp}</div>`; }
     function cardHtml(inst, playable, act) {
         const c = CARDS[inst.id], cost = costOf(inst);
-        return `<button class="sm-card ${c.type} ${inst.up ? 'up' : ''} ${playable ? '' : 'off'}" data-${act}="${inst.uid}" ${playable ? '' : 'disabled'}>
+        return `<button class="swm-card ${c.type} ${inst.up ? 'up' : ''} ${playable ? '' : 'off'}" data-${act}="${inst.uid}" ${playable ? '' : 'disabled'}>
       <span class="cost">${cost === -1 ? 'X' : cost}</span><span class="cn">${esc(c.name)}${inst.up ? '+' : ''}</span>
       <span class="ct">${c.type}</span><span class="cx">${esc(cardText(inst))}</span></button>`;
     }
@@ -718,12 +629,13 @@ export function mount(root, context = {}) {
         if (S.mode === 'pvp') { if (!S.sides) { renderStart(); return; } renderPvp(); return; }
         const r = S.run;
         statusEl.textContent = r.screen === 'combat' ? 'In combat' : r.screen === 'map' ? `Act ${r.act}` : r.screen === 'win' ? 'Victory' : r.screen === 'over' ? 'Defeated' : 'Ready';
-        barEl.innerHTML = `<span class="sm-chip" data-hud="act">ACT <b>${r.act}/${ACTS}</b></span>
-      <span class="sm-chip" data-hud="hp">HP <b>${Math.max(0, r.hp)}/${r.maxHp}</b></span>
-      <span class="sm-chip" data-hud="gold">GOLD <b>${cheats.gold ? '∞' : r.gold}</b></span>
-      <span class="sm-chip" data-hud="asc">ASC <b>${r.asc}</b></span>
-      <span class="sm-chip" data-hud="deck">DECK <b>${r.deck.length}</b></span>
-      <span class="sm-relics">${r.relics.map(id => `<span class="sm-relic" title="${esc(RELICS[id].text)}">${esc(RELICS[id].name)}</span>`).join('')}</span>`;
+        showPvpChips(false);
+        setInfo("act", r.act + "/" + ACTS);
+        setInfo("hp", Math.max(0, r.hp) + "/" + r.maxHp);
+        setInfo("gold", cheats.gold ? "∞" : r.gold);
+        setInfo("asc", r.asc);
+        setInfo("deck", r.deck.length);
+        if (relicsEl) relicsEl.innerHTML = r.relics.map(id => `<span class="swm-relic" title="${esc(RELICS[id].text)}">${esc(RELICS[id].name)}</span>`).join('');
         if (r.removeMode) { renderRemove(); return; }
         switch (r.screen) {
             case 'map': renderMap(); break; case 'combat': renderCombat(); break; case 'reward': renderReward(); break;
@@ -732,16 +644,16 @@ export function mount(root, context = {}) {
         }
     }
     function renderStart() {
-        statusEl.textContent = 'Ready'; barEl.innerHTML = '';
+        statusEl.textContent = 'Ready'; clearInfo(); showPvpChips(false);
         const best = loadBest(); const bestTxt = best ? `Best: Act ${best.act} · A${best.asc}` : 'No record yet';
         if (online) {
-            screenEl.innerHTML = `<div class="sm-center"><h3>Sword Master</h3><p class="sm-sub">Card duel · open hand</p>
-        <button class="sm-btn" data-act="start">Start duel</button></div>`;
+            screenEl.innerHTML = `<div class="swm-center"><h3>Sword Master</h3><p class="swm-sub">Card duel · open hand</p>
+        <button class="swm-btn" data-act="start">Start duel</button></div>`;
         } else {
-            screenEl.innerHTML = `<div class="sm-center"><h3>Sword Master</h3><p class="sm-sub">${esc(bestTxt)}</p>
-        <div class="sm-row"><span class="sm-sub">Ascension</span>
-        <select data-asc class="sm-ghost">${[0, 1, 2, 3, 4, 5].map(a => `<option value="${a}">${a}</option>`).join('')}</select></div>
-        <button class="sm-btn" data-act="start">Begin run</button></div>`;
+            screenEl.innerHTML = `<div class="swm-center"><h3>Sword Master</h3><p class="swm-sub">${esc(bestTxt)}</p>
+        <div class="swm-row"><span class="swm-sub">Ascension</span>
+        <select data-asc class="swm-ghost">${[0, 1, 2, 3, 4, 5].map(a => `<option value="${a}">${a}</option>`).join('')}</select></div>
+        <button class="swm-btn" data-act="start">Begin run</button></div>`;
         }
     }
     function renderMap() {
@@ -750,98 +662,102 @@ export function mount(root, context = {}) {
         const open = reachable(); const openSet = new Set(open.map(n => n.row + ',' + n.lane));
         let edges = '';
         for (let row = 0; row < m.rows - 1; row++)for (const l of m.nodes[row]) for (const x of (m.edges[row + ',' + l] || []))
-            edges += `<path class="sm-edge" d="M${X(l)},${Y(row)} L${X(x)},${Y(row + 1)}"/>`;
+            edges += `<path class="swm-edge" d="M${X(l)},${Y(row)} L${X(x)},${Y(row + 1)}"/>`;
         const ICON = { fight: '⚔', elite: '★', rest: '⌂', shop: '$', event: '?', boss: '☠' };
         let nodes = '';
         for (let row = 0; row < m.rows; row++)for (const l of m.nodes[row]) {
             const key = row + ',' + l, t = m.types[key];
             const done = r.pos && (row < r.pos.row || (row === r.pos.row && l === r.pos.lane));
             const cls = openSet.has(key) ? 'open' : done ? 'done' : 'dim';
-            nodes += `<g class="sm-node ${cls}" data-node="${key}"><circle cx="${X(l)}" cy="${Y(row)}" r="16"/><text x="${X(l)}" y="${Y(row) + 4}">${ICON[t]}</text></g>`;
+            nodes += `<g class="swm-node ${cls}" data-node="${key}"><circle cx="${X(l)}" cy="${Y(row)}" r="16"/><text x="${X(l)}" y="${Y(row) + 4}">${ICON[t]}</text></g>`;
         }
         const bossY = Y(m.rows) - rowH + 10; const bossOpen = atTop();
-        nodes += `<g class="sm-node ${bossOpen ? 'open' : 'dim'}" data-boss="1"><circle cx="${X(1)}" cy="${bossY}" r="20"/><text x="${X(1)}" y="${bossY + 5}">☠</text></g>`;
-        edges += `<path class="sm-edge" d="M${X(1)},${Y(m.rows - 1)} L${X(1)},${bossY}"/>`;
-        screenEl.innerHTML = `<svg class="sm-map" viewBox="0 0 ${W} ${top + m.rows * rowH + 20}">${edges}${nodes}</svg>
-      <p class="sm-sub" style="text-align:center;margin-top:8px">${bossOpen ? 'Face the boss' : 'Choose a path upward'}</p>`;
+        nodes += `<g class="swm-node ${bossOpen ? 'open' : 'dim'}" data-boss="1"><circle cx="${X(1)}" cy="${bossY}" r="20"/><text x="${X(1)}" y="${bossY + 5}">☠</text></g>`;
+        edges += `<path class="swm-edge" d="M${X(1)},${Y(m.rows - 1)} L${X(1)},${bossY}"/>`;
+        screenEl.innerHTML = `<svg class="swm-map" viewBox="0 0 ${W} ${top + m.rows * rowH + 20}">${edges}${nodes}</svg>
+      <p class="swm-sub" style="text-align:center;margin-top:8px">${bossOpen ? 'Face the boss' : 'Choose a path upward'}</p>`;
     }
     function renderCombat() {
         const c = S.run.combat;
         const alive = aliveEnemies();
         const foes = c.enemies.map((e, i) => {
             const isT = alive.indexOf(e) === Math.min(c.target, alive.length - 1);
-            return `<div class="sm-foe ${e.hp <= 0 ? 'dead' : ''} ${isT && e.hp > 0 ? 'target' : ''}" data-enemy="${i}">
+            return `<div class="swm-foe ${e.hp <= 0 ? 'dead' : ''} ${isT && e.hp > 0 ? 'target' : ''}" data-enemy="${i}">
         <div class="nm">${esc(e.name)}</div><div class="intent">${e.hp > 0 ? intentText(e, c.p) : '—'}</div>
-        ${hpBar(e)}<div class="sm-stat">${statLine(e)}</div></div>`;
+        ${hpBar(e)}<div class="swm-stat">${statLine(e)}</div></div>`;
         }).join('');
         const hand = c.hand.map(uid => {
             const inst = c.byId[uid]; const cost = costOf(inst); const x = CARDS[inst.id].cost === -1;
             const ok = c.phase === 'player' && (x ? c.energy > 0 : cost <= c.energy); return cardHtml(inst, ok, 'card');
         }).join('');
-        const pots = S.run.potions.map((id, i) => `<button class="sm-pot ${id ? '' : 'empty'}" data-pot="${i}" ${id && c.phase === 'player' ? '' : 'disabled'} title="${id ? esc(POTIONS[id].text) : ''}">${id ? '●' : '○'}</button>`).join('');
-        screenEl.innerHTML = `<div class="sm-foes">${foes}</div>
-      <div class="sm-you"><div><b>YOU</b> ${hpBar(c.p)}<div class="sm-stat">${statLine(c.p)}</div></div>
-      <div class="sm-stat">ENERGY <b style="font-size:18px;color:var(--ink)">${c.energy}/${c.maxEnergy}</b></div>
-      <div class="sm-potions">${pots}</div></div>
-      <div class="sm-hand">${hand}</div>
-      <div class="sm-piles"><span>Draw ${c.draw.length}</span><span>Discard ${c.discard.length}</span><span>Exhaust ${c.exhaust.length}</span>
-      <button class="sm-btn" data-act="end" ${c.phase === 'player' ? '' : 'disabled'}>End turn <span class="sm-kbd">E</span></button></div>
-      <div class="sm-log">${esc(c.log || '')}</div>`;
+        const pots = S.run.potions.map((id, i) => `<button class="swm-pot ${id ? '' : 'empty'}" data-pot="${i}" ${id && c.phase === 'player' ? '' : 'disabled'} title="${id ? esc(POTIONS[id].text) : ''}">${id ? '●' : '○'}</button>`).join('');
+        screenEl.innerHTML = `<div class="swm-foes">${foes}</div>
+      <div class="swm-you"><div><b>YOU</b> ${hpBar(c.p)}<div class="swm-stat">${statLine(c.p)}</div></div>
+      <div class="swm-stat">ENERGY <b style="font-size:18px;color:var(--swm-ink)">${c.energy}/${c.maxEnergy}</b></div>
+      <div class="swm-potions">${pots}</div></div>
+      <div class="swm-hand">${hand}</div>
+      <div class="swm-piles"><span>Draw ${c.draw.length}</span><span>Discard ${c.discard.length}</span><span>Exhaust ${c.exhaust.length}</span>
+      <button class="swm-btn" data-act="end" ${c.phase === 'player' ? '' : 'disabled'}>End turn <span class="swm-kbd">E</span></button></div>
+      <div class="swm-log">${esc(c.log || '')}</div>`;
     }
     function renderReward() {
         const rw = S.run.reward;
         const cards = rw.cards.map((id, i) => cardHtml(mkInstPreview(id), !rw.picked, 'pick')).join('');
-        screenEl.innerHTML = `<div class="sm-center"><h3>${rw.kind === 'boss' ? 'Boss slain' : rw.kind === 'elite' ? 'Elite slain' : 'Victory'}</h3>
-      <p class="sm-sub">+${rw.gold} gold${rw.relic ? ` · relic: ${esc(RELICS[rw.relic].name)}` : ''}</p>
-      <p class="sm-sub">Add a card (or skip)</p><div class="sm-row">${cards}</div>
-      <button class="sm-ghost" data-act="skip" ${rw.picked ? 'disabled' : ''}>Skip card</button></div>`;
+        screenEl.innerHTML = `<div class="swm-center"><h3>${rw.kind === 'boss' ? 'Boss slain' : rw.kind === 'elite' ? 'Elite slain' : 'Victory'}</h3>
+      <p class="swm-sub">+${rw.gold} gold${rw.relic ? ` · relic: ${esc(RELICS[rw.relic].name)}` : ''}</p>
+      <p class="swm-sub">Add a card (or skip)</p><div class="swm-row">${cards}</div>
+      <button class="swm-ghost" data-act="skip" ${rw.picked ? 'disabled' : ''}>Skip card</button></div>`;
     }
     function mkInstPreview(id) { return { uid: 'p' + id, id, up: false, ramp: 0 }; }
     function renderShop() {
         const s = S.run.shop;
-        const cards = s.cards.map((it, i) => `<div style="text-align:center">${cardHtml(mkInstPreview(it.id), !it.sold, 'buyc')}<div class="sm-sub">${it.sold ? 'SOLD' : it.price + 'g'}</div></div>`).join('');
-        const relic = s.relic ? `<button class="sm-ghost" data-act="buyrelic" ${s.relic.sold ? 'disabled' : ''}>${esc(RELICS[s.relic.id].name)} — ${s.relic.sold ? 'SOLD' : s.relic.price + 'g'}</button>` : '';
-        const pots = s.pots.map((it, i) => `<button class="sm-ghost" data-act="buyp" data-i="${i}" ${it.sold ? 'disabled' : ''}>${esc(POTIONS[it.id].name)} — ${it.sold ? 'SOLD' : it.price + 'g'}</button>`).join('');
-        screenEl.innerHTML = `<div class="sm-center"><h3>Shop</h3><div class="sm-row">${cards}</div>
-      <div class="sm-row">${relic}${pots}</div>
-      <div class="sm-row"><button class="sm-ghost" data-act="buyremove" ${s.removed ? 'disabled' : ''}>Remove a card — ${s.removePrice}g</button>
-      <button class="sm-btn" data-act="leaveshop">Leave</button></div></div>`;
+        const cards = s.cards.map((it, i) => `<div style="text-align:center">${cardHtml(mkInstPreview(it.id), !it.sold, 'buyc')}<div class="swm-sub">${it.sold ? 'SOLD' : it.price + 'g'}</div></div>`).join('');
+        const relic = s.relic ? `<button class="swm-ghost" data-act="buyrelic" ${s.relic.sold ? 'disabled' : ''}>${esc(RELICS[s.relic.id].name)} — ${s.relic.sold ? 'SOLD' : s.relic.price + 'g'}</button>` : '';
+        const pots = s.pots.map((it, i) => `<button class="swm-ghost" data-act="buyp" data-i="${i}" ${it.sold ? 'disabled' : ''}>${esc(POTIONS[it.id].name)} — ${it.sold ? 'SOLD' : it.price + 'g'}</button>`).join('');
+        screenEl.innerHTML = `<div class="swm-center"><h3>Shop</h3><div class="swm-row">${cards}</div>
+      <div class="swm-row">${relic}${pots}</div>
+      <div class="swm-row"><button class="swm-ghost" data-act="buyremove" ${s.removed ? 'disabled' : ''}>Remove a card — ${s.removePrice}g</button>
+      <button class="swm-btn" data-act="leaveshop">Leave</button></div></div>`;
     }
     function renderRest() {
         const r = S.run;
         if (r.rest.smith) {
             const list = r.deck.filter(c => !c.up).map(c => `<button data-smith="${c.uid}">${esc(CARDS[c.id].name)} → ${esc(CARDS[c.id].name)}+</button>`).join('');
-            screenEl.innerHTML = `<div class="sm-center"><h3>Smith</h3><p class="sm-sub">Upgrade a card</p><div class="sm-list">${list || '<span class="sm-sub">All upgraded</span>'}</div><button class="sm-ghost" data-act="restback">Back</button></div>`;
+            screenEl.innerHTML = `<div class="swm-center"><h3>Smith</h3><p class="swm-sub">Upgrade a card</p><div class="swm-list">${list || '<span class="swm-sub">All upgraded</span>'}</div><button class="swm-ghost" data-act="restback">Back</button></div>`;
         } else {
-            screenEl.innerHTML = `<div class="sm-center"><h3>Rest Site</h3>
-        <div class="sm-row"><button class="sm-btn" data-act="restheal">Rest (heal ${r.asc >= 3 ? 25 : 30}%)</button>
-        <button class="sm-ghost" data-act="smith">Smith (upgrade)</button></div></div>`;
+            screenEl.innerHTML = `<div class="swm-center"><h3>Rest Site</h3>
+        <div class="swm-row"><button class="swm-btn" data-act="restheal">Rest (heal ${r.asc >= 3 ? 25 : 30}%)</button>
+        <button class="swm-ghost" data-act="smith">Smith (upgrade)</button></div></div>`;
         }
     }
     function renderEvent() {
         const ev = S.run.event, E = EVENTS[ev.idx];
-        const ch = ev.done ? `<p class="sm-sub">${esc(ev.msg)}</p><button class="sm-btn" data-act="leaveevent">Continue</button>`
-            : `<div class="sm-row">${E.choices.map((c, i) => `<button class="sm-ghost" data-choice="${i}">${esc(c.label)}</button>`).join('')}</div>`;
-        screenEl.innerHTML = `<div class="sm-center"><h3>${esc(E.title)}</h3>${ch}</div>`;
+        const ch = ev.done ? `<p class="swm-sub">${esc(ev.msg)}</p><button class="swm-btn" data-act="leaveevent">Continue</button>`
+            : `<div class="swm-row">${E.choices.map((c, i) => `<button class="swm-ghost" data-choice="${i}">${esc(c.label)}</button>`).join('')}</div>`;
+        screenEl.innerHTML = `<div class="swm-center"><h3>${esc(E.title)}</h3>${ch}</div>`;
     }
     function renderRemove() {
         const list = S.run.deck.map(c => `<button data-remove="${c.uid}">${esc(CARDS[c.id].name)}${c.up ? '+' : ''} — ${esc(cardText(c))}</button>`).join('');
-        screenEl.innerHTML = `<div class="sm-center"><h3>Remove a card</h3><div class="sm-list">${list}</div><button class="sm-ghost" data-act="cancelremove">Cancel</button></div>`;
+        screenEl.innerHTML = `<div class="swm-center"><h3>Remove a card</h3><div class="swm-list">${list}</div><button class="swm-ghost" data-act="cancelremove">Cancel</button></div>`;
     }
     function renderEnd(won) {
         const best = loadBest();
-        screenEl.innerHTML = `<div class="sm-center"><h3>${won ? 'Victory!' : 'Defeated'}</h3>
-      <p class="sm-sub">${won ? `All ${ACTS} acts cleared · Ascension ${S.run.asc}` : `Fell in Act ${S.run.act}`}${cheated ? ' · cheated' : ''}</p>
-      <p class="sm-sub">${best ? `Best: Act ${best.act} · A${best.asc}` : ''}</p>
-      <button class="sm-btn" data-act="restart">New run</button></div>`;
+        screenEl.innerHTML = `<div class="swm-center"><h3>${won ? 'Victory!' : 'Defeated'}</h3>
+      <p class="swm-sub">${won ? `All ${ACTS} acts cleared · Ascension ${S.run.asc}` : `Fell in Act ${S.run.act}`}${cheated ? ' · cheated' : ''}</p>
+      <p class="swm-sub">${best ? `Best: Act ${best.act} · A${best.asc}` : ''}</p>
+      <button class="swm-btn" data-act="restart">New run</button></div>`;
     }
     function renderPvp() {
         if (S.screen === 'over') {
             const won = S.winner === viewSeat();
-            barEl.innerHTML = ''; statusEl.textContent = won ? 'Victory' : 'Defeated';
-            screenEl.innerHTML = `<div class="sm-center"><h3>${won ? 'Victory!' : 'Defeated'}</h3><p class="sm-sub">${esc(S.sides[S.winner].name)} wins</p><button class="sm-btn" data-act="start">Rematch</button></div>`;
+            clearInfo(); showPvpChips(true);
+            statusEl.textContent = won ? 'Victory' : 'Defeated';
+            setInfo("side", won ? "Victory" : "Defeated");
+            screenEl.innerHTML = `<div class="swm-center"><h3>${won ? 'Victory!' : 'Defeated'}</h3><p class="swm-sub">${esc(S.sides[S.winner].name)} wins</p><button class="swm-btn" data-act="start">Rematch</button></div>`;
             return;
         }
+        clearInfo();
+        showPvpChips(true);
         const me = viewSeat(), mine = S.active === me;
         statusEl.textContent = mine ? 'Your turn' : 'Foe turn';
         const sideHtml = (side, idx) => {
@@ -849,15 +765,16 @@ export function mount(root, context = {}) {
                 const inst = side.byId[uid]; const cost = costOf(inst); const x = CARDS[inst.id].cost === -1;
                 const ok = mine && idx === me && (x ? side.energy > 0 : cost <= side.energy); return cardHtml(inst, ok, 'pcard');
             }).join('');
-            return `<div style="border:1px solid ${idx === S.active ? 'var(--ink)' : 'var(--line)'};border-radius:14px;padding:10px;margin:6px 0">
-        <div class="sm-row" style="justify-content:space-between"><b>${esc(side.name)}${idx === me ? ' (you)' : ''}</b>
-        <span class="sm-stat">EN ${side.energy}/${side.maxEnergy} · ${statLine(side)}</span></div>
-        ${hpBar(side)}<div class="sm-hand">${hand}</div>
-        <div class="sm-piles"><span>Draw ${side.draw.length}</span><span>Discard ${side.discard.length}</span></div></div>`;
+            return `<div style="border:1px solid ${idx === S.active ? 'var(--swm-ink)' : 'var(--swm-line)'};border-radius:14px;padding:10px;margin:6px 0">
+        <div class="swm-row" style="justify-content:space-between"><b>${esc(side.name)}${idx === me ? ' (you)' : ''}</b>
+        <span class="swm-stat">EN ${side.energy}/${side.maxEnergy} · ${statLine(side)}</span></div>
+        ${hpBar(side)}<div class="swm-hand">${hand}</div>
+        <div class="swm-piles"><span>Draw ${side.draw.length}</span><span>Discard ${side.discard.length}</span></div></div>`;
         };
-        barEl.innerHTML = `<span class="sm-chip">TURN <b>${S.turn}</b></span><span class="sm-chip">${mine ? 'Your turn' : 'Opponent'}</span>`;
+        setInfo("turn", S.turn);
+        setInfo("side", mine ? "Your turn" : "Opponent");
         screenEl.innerHTML = sideHtml(S.sides[1 - me], 1 - me) + sideHtml(S.sides[me], me) +
-            `<div class="sm-row"><button class="sm-btn" data-act="pend" ${mine ? '' : 'disabled'}>End turn</button></div><div class="sm-log">${esc(S.log || '')}</div>`;
+            `<div class="swm-row"><button class="swm-btn" data-act="pend" ${mine ? '' : 'disabled'}>End turn</button></div><div class="swm-log">${esc(S.log || '')}</div>`;
     }
 
     /* ================= ACTIONS / EVENTS ================= */
@@ -899,12 +816,12 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
         ov.cheats.hidden = !cheatsOpen || helpOpen;
         ov.pause.hidden = !paused || helpOpen || cheatsOpen;
-        const label = pauseBtn.querySelector('.sm-btn-label');
+        const label = pauseBtn.querySelector('.gui-btn-label');
         if (label) label.textContent = paused ? 'Resume' : 'Pause';
         pauseBtn.setAttribute('aria-label', paused ? 'Resume' : 'Pause');
         pauseBtn.setAttribute('title', (paused ? 'Resume' : 'Pause') + ' (P)');
-        const picon = pauseBtn.querySelector('.sm-picon');
-        if (picon) picon.innerHTML = iconSVG(paused ? 'play' : 'pause', { size: 14 });
+        const picon = pauseBtn.querySelector("svg");
+        if (picon) picon.outerHTML = iconSVG(paused ? 'play' : 'pause', { size: 14 });
         const canEnd = Boolean(S && S.mode === 'ai' && S.run.combat && S.run.combat.phase === 'player');
         endBtn.disabled = paused || helpOpen || cheatsOpen || !canEnd;
         restartBtn.disabled = online || !S;
@@ -959,7 +876,12 @@ export function mount(root, context = {}) {
         const rm = t.closest('[data-remove]'); if (rm) { removeCard(Number(rm.dataset.remove)); return; }
     }
     function refreshCheats() {
-        root.querySelectorAll('[data-act="toggle"]').forEach(b => b.classList.toggle('on', Boolean(cheats[b.dataset.cheat])));
+        root.querySelectorAll('[data-act="toggle"]').forEach(b => {
+            const on = Boolean(cheats[b.dataset.cheat]);
+            b.classList.toggle('on', on);
+            const em = b.querySelector('em');
+            if (em) em.textContent = on ? 'ON' : 'OFF';
+        });
         cheatBtn.classList.toggle('on', Object.values(cheats).some(Boolean));
     }
     function onKey(e) {
@@ -1016,8 +938,8 @@ export function mount(root, context = {}) {
         }
     }
     // initial paint
-    if (online && S && S.screen === 'start') { renderStart(); statusEl.textContent = 'Ready'; barEl.innerHTML = ''; }
+    if (online && S && S.screen === 'start') { renderStart(); statusEl.textContent = 'Ready'; }
     else paint();
 
-    return { destroy() { timers.forEach(id => clearTimeout(id)); timers.clear(); document.removeEventListener('keydown', onKey); root.removeEventListener('click', handleClick); unsubs.forEach(u => { try { u(); } catch (_) { } }); } };
+    return { destroy() { timers.forEach(id => clearTimeout(id)); timers.clear(); document.removeEventListener('keydown', onKey); root.removeEventListener('click', handleClick); unsubs.forEach(u => { try { u(); } catch (_) { } }); root.replaceChildren(); } };
 }

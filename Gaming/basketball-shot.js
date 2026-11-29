@@ -1,5 +1,6 @@
 /* ==== games/basketball-shot.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* Template-compatible module: export function mount(root, context).
    Register its metadata + module path in GAMES inside app.js, e.g.:
@@ -224,239 +225,139 @@ export function mount(root, context = {}) {
     const anim = { active: false, id: 0, by: 0, x0: 0, ball: null, made: false, madeSteps: 0, steps: 0, acc: 0, trail: [] };
     const cleanups = [];
 
-    /* ------------------------------ markup ------------------------------ */
-    root.innerHTML = `
-<style>
-.bsh{--panel:#101a30;--court:#0f1830;--line:#24304d;--ink:#e8eefb;--mut:#8ea0c0;--acc:#fbbf24;--good:#34d399;--bad:#f87171;
-  color:var(--ink);display:flex;flex-direction:column;gap:8px;width:100%;height:100%;min-height:0}
-.bsh *{box-sizing:border-box}
-.bsh [hidden]{display:none!important}
-.bsh-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.bsh-info{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
-.bsh-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.bsh-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--mut);white-space:nowrap}
-.bsh-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-.bsh .game-status{display:inline-flex;align-items:center;gap:7px;min-height:32px}
-.bsh .game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--good);flex:none}
-.bsh-spacer{flex:1 1 auto}
-.bsh-btn{appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;min-height:36px;padding:0 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;transition:border-color .16s,background .16s}
-.bsh-btn:hover{border-color:var(--mut)}
-.bsh-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.bsh-btn:disabled{opacity:.35;cursor:default}
-.bsh-btn.acc,.bsh-btn.on{border-color:var(--acc);color:var(--acc)}
-.bsh .bsh-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.bsh .bsh-icon-btn svg{flex:none;display:block}
-.bsh-side{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--mut)}
-.bsh-side .bsh-dot{width:8px;height:8px;border-radius:50%;border:1px solid var(--mut);flex:none}
-.bsh-side.on{color:var(--ink)}
-.bsh-side.on .bsh-dot{background:var(--acc);border-color:var(--acc)}
-.bsh-side b{font-size:15px;font-variant-numeric:tabular-nums;color:var(--ink)}
-.bsh-side .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:96px}
-.bsh-ctrl{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
-.bsh-angle{min-width:52px;text-align:center;font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
-.bsh-angle b{color:var(--ink);font-size:15px}
-.bsh-power{width:96px;height:8px;border-radius:999px;background:var(--panel);border:1px solid var(--line);overflow:hidden}
-.bsh-power i{display:block;height:100%;width:0;background:var(--good)}
-.bsh-power i.mid{background:var(--acc)}
-.bsh-power i.high{background:var(--bad)}
-.bsh-shoot{min-width:108px;height:44px;letter-spacing:.1em}
-.bsh-shoot.armed{background:var(--acc);color:#1a1206;border-color:var(--acc)}
-.bsh-board{position:relative;width:100%;flex:1 1 auto;min-height:0;border:1px solid var(--line);border-radius:10px;background:var(--court);overflow:hidden}
-.bsh-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
-.bsh-flash{position:absolute;left:0;right:0;top:15%;text-align:center;font-size:22px;font-weight:800;color:var(--acc);pointer-events:none;letter-spacing:.02em}
-.bsh-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(7,11,22,.74);backdrop-filter:blur(3px);z-index:5;padding:16px}
-.bsh-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 20px;width:min(420px,100%);max-height:100%;display:flex;flex-direction:column;gap:12px;text-align:center;overflow:hidden}
-.bsh-card h3{margin:0;font-size:18px}
-.bsh-card h3.win{color:var(--good)}
-.bsh-card h3.lose{color:var(--bad)}
-.bsh-card .sub{margin:0;color:var(--mut);font-size:13px;line-height:1.5}
-.bsh-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-.bsh-head h3{font-size:15px}
-.bsh-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-.bsh-cheats,.bsh-help{display:grid;gap:8px;flex:1 1 auto;min-height:0;overflow:auto}
-.bsh-help{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;text-align:left}
-.bsh-help>div{display:flex;flex-direction:column;min-width:0}
-.bsh-help b{display:block;margin-bottom:5px;color:var(--mut);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
-.bsh-help ul{margin:0 0 10px;padding-left:16px;color:var(--mut);font-size:12px;line-height:1.6}
-.bsh-help .bsh-foot{margin-top:auto;padding-top:10px}
-.bsh-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--court);color:var(--ink);font:inherit}
-.bsh-note{color:var(--mut);font-size:11px;line-height:1.5}
-.bsh-card .bsh-btn{min-height:44px}
-.bsh-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;text-align:left;min-height:44px}
-.bsh-switch{position:relative;width:40px;height:22px;border-radius:999px;border:1px solid var(--line);background:var(--court);cursor:pointer;flex:none;padding:0;transition:border-color .16s,background .16s}
-.bsh-switch:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.bsh-switch:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--mut);transition:left .16s,background .16s}
-.bsh-switch[aria-pressed="true"]{border-color:var(--acc);background:rgba(251,191,36,.15)}
-.bsh-switch[aria-pressed="true"]:after{left:20px;background:var(--acc)}
-@media (pointer:coarse){.bsh-switch{width:48px;height:28px}.bsh-switch:after{width:22px;height:22px}.bsh-switch[aria-pressed="true"]:after{left:24px}}
-@media (prefers-reduced-motion:reduce){.bsh *{animation-duration:.01ms!important;transition-duration:.01ms!important}}
-/* --- layout redesign overrides (keep last) --- */
-.bsh.game-fill > .bsh-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.bsh.game-fill > .bsh-board:not(:has(.bsh-overlay:not([hidden]))){aspect-ratio:880/520;flex:0 0 auto}
-.bsh.game-fill > .bsh-board:has(.bsh-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.bsh .bsh-hud{gap:5px;margin-bottom:0;flex-direction:column;align-items:stretch}
-.bsh .bsh-info{gap:5px;flex-wrap:wrap}
-.bsh .bsh-tools{gap:5px;flex-wrap:nowrap;justify-content:space-between}
-.bsh .bsh-hud .bsh-chip{padding:4px 6px;font-size:9px}
-.bsh .bsh-hud .bsh-chip[data-hud="first"],.bsh .bsh-hud .game-status{display:none}
-.bsh .bsh-hud .bsh-btn{min-height:32px;padding:5px 4px;font-size:9px}
-.bsh .bsh-hud .bsh-btn-label,.bsh .bsh-spacer{display:none}
-.bsh .bsh-hud .bsh-ctrl{gap:3px}
-.bsh .bsh-angle{min-width:28px;font-size:10px}
-.bsh .bsh-angle b{font-size:12px}
-.bsh .bsh-power{width:32px}
-.bsh .bsh-shoot{min-width:58px;height:32px;padding:0 5px;font-size:10px}
-.bsh .bsh-side .nm{max-width:58px}
-.bsh-overlay{padding:8px}
-.bsh .bsh-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.bsh .bsh-cheats,.bsh .bsh-help{scrollbar-width:none}
-.bsh .bsh-cheats::-webkit-scrollbar,.bsh .bsh-help::-webkit-scrollbar{display:none}
-.bsh .bsh-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.bsh .bsh-note{display:none}
-}
-</style>
-<div class="game-app bsh game-fill" data-bsh>
-  <div class="bsh-hud">
-    <div class="bsh-info">
-    <span class="bsh-chip game-status"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <span class="bsh-chip bsh-score">
-      <span class="bsh-side" data-side="0"><i class="bsh-dot"></i><span class="nm" data-nm="0">-</span><b data-pts="0">0</b></span>
-      <span class="bsh-sep">:</span>
-      <span class="bsh-side" data-side="1"><b data-pts="1">0</b><span class="nm" data-nm="1">-</span><i class="bsh-dot"></i></span>
-    </span>
-    <span class="bsh-chip" data-round>Round 1/${ROUNDS}</span>
-    <span class="bsh-chip" data-hud="first">FIRST &mdash;</span>
-    <span class="bsh-spacer"></span>
-    </div>
-    <div class="bsh-tools">
-    <div class="bsh-ctrl">
-      <button class="bsh-btn" type="button" data-hold="dn" aria-label="Angle down">&minus;</button>
-      <span class="bsh-angle"><b data-angle>52</b>&deg;</span>
-      <button class="bsh-btn" type="button" data-hold="up" aria-label="Angle up">+</button>
-      <span class="bsh-power"><i data-power></i></span>
-      <button class="bsh-btn acc bsh-shoot" type="button" data-shoot>SHOOT</button>
-    </div>
-    <button class="bsh-btn bsh-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bsh-btn-label">Help</span></button>
-    <button class="bsh-btn bsh-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bsh-btn-label">Cheats</span></button>
-    <button class="bsh-btn bsh-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bsh-btn-label">Pause</span></button>
-    <button class="bsh-btn bsh-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bsh-btn-label">Restart</span></button>
-    <button class="bsh-btn bsh-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bsh-btn-label">Exit game</span></button>
-    </div>
-  </div>
-  <section class="game-panel bsh-board" data-board>
-      <svg class="bsh-svg" data-svg viewBox="0 0 ${VW} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Basketball court">
-        <rect x="0" y="${FLOOR}" width="${WORLD}" height="${H - FLOOR}" fill="#131f3a"/>
-        <line x1="0" y1="${FLOOR}" x2="${WORLD}" y2="${FLOOR}" stroke="#2c3a5c" stroke-width="2"/>
-        <line x1="${THREE_X}" y1="336" x2="${THREE_X}" y2="${FLOOR}" stroke="#2c3a5c" stroke-width="2" stroke-dasharray="6 8"/>
-        <text x="${THREE_X - 14}" y="352" text-anchor="end" font-size="11" fill="#5c6f96" letter-spacing="2">3 PTS</text>
-        <text x="${THREE_X + 14}" y="352" text-anchor="start" font-size="11" fill="#5c6f96" letter-spacing="2">2 PTS</text>
-        <rect x="${BOARD_X + 8}" y="120" width="10" height="${FLOOR - 120}" fill="#22304f"/>
-        <rect x="${BOARD_X}" y="${BOARD_TOP}" width="8" height="${BOARD_BOT - BOARD_TOP}" fill="#0f1830" stroke="#94a3b8" stroke-width="2"/>
-        <rect x="${BOARD_X + 1.5}" y="252" width="5" height="48" fill="none" stroke="#ef4444" stroke-width="1.5"/>
-        <path d="M${RIM_X + RIM_W} ${RIM_Y + 3} L${BOARD_X} ${RIM_Y + 10}" stroke="#f87171" stroke-width="4"/>
-        <line x1="${RIM_X}" y1="${RIM_Y}" x2="${RIM_X + RIM_W}" y2="${RIM_Y}" stroke="#f87171" stroke-width="5" stroke-linecap="round"/>
-        <g stroke="#64748b" stroke-width="1.2" opacity="0.55" fill="none">
-          <line x1="${RIM_X + 3}" y1="${RIM_Y + 6}" x2="${RIM_X + 12}" y2="${RIM_Y + 52}"/>
-          <line x1="${RIM_X + 19}" y1="${RIM_Y + 6}" x2="${RIM_X + 21}" y2="${RIM_Y + 52}"/>
-          <line x1="${RIM_X + 36}" y1="${RIM_Y + 6}" x2="${RIM_X + 34}" y2="${RIM_Y + 52}"/>
-          <line x1="${RIM_X + 52}" y1="${RIM_Y + 6}" x2="${RIM_X + 46}" y2="${RIM_Y + 52}"/>
-          <line x1="${RIM_X + 69}" y1="${RIM_Y + 6}" x2="${RIM_X + 58}" y2="${RIM_Y + 52}"/>
-          <line x1="${RIM_X + 5}" y1="${RIM_Y + 26}" x2="${RIM_X + 67}" y2="${RIM_Y + 26}"/>
-          <line x1="${RIM_X + 8}" y1="${RIM_Y + 42}" x2="${RIM_X + 62}" y2="${RIM_Y + 42}"/>
-        </g>
-        <g data-el="spot" visibility="hidden">
-          <polygon points="-7,${FLOOR} 7,${FLOOR} 0,${FLOOR - 11}" fill="#fbbf24"/>
-          <text data-el="spotTxt" y="${FLOOR + 27}" text-anchor="middle" font-size="11" fill="#8ea0c0" letter-spacing="1.5"></text>
-        </g>
-        <g data-el="player" visibility="hidden" stroke="#38bdf8" fill="#38bdf8" stroke-width="5" stroke-linecap="round">
-          <circle cx="0" cy="362" r="9" stroke="none"/>
-          <line x1="0" y1="374" x2="0" y2="424" stroke-width="7"/>
-          <line x1="0" y1="380" x2="-11" y2="352"/>
-          <line x1="0" y1="380" x2="11" y2="348"/>
-          <line x1="0" y1="424" x2="-9" y2="468"/>
-          <line x1="0" y1="424" x2="9" y2="468"/>
-        </g>
-        <polyline data-el="preview" fill="none" stroke="#34d399" stroke-width="2" stroke-dasharray="3 6" opacity="0.8" points=""/>
-        <polyline data-el="trail" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0.3" points=""/>
-        <g data-el="aimG" visibility="hidden">
-          <line data-el="aimLine" x1="18" y1="0" x2="52" y2="0" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
-          <polygon data-el="aimHead" points="52,-6 66,0 52,6" fill="#fde047"/>
-        </g>
-        <text data-el="angleTxt" text-anchor="middle" font-size="13" font-weight="700" fill="#fde047" visibility="hidden"></text>
-        <g data-el="ballG" visibility="hidden">
-          <g data-el="ballRot">
-            <circle r="${R}" fill="#fb923c" stroke="#9a3412" stroke-width="1.5"/>
-            <path d="M-${R} 0H${R}M0 -${R}V${R}" stroke="#9a3412" stroke-width="1.5" fill="none"/>
-            <path d="M-6.5 -11.2A14.5 14.5 0 0 0 -6.5 11.2M6.5 -11.2A14.5 14.5 0 0 1 6.5 11.2" stroke="#9a3412" stroke-width="1.5" fill="none"/>
+    /* ------------------------------ shell (UI kit) ------------------------------ */
+    const ui = createGameShell(root, {
+      prefix: "bsh",
+      category: context.category || META.category,
+      hud: {
+        labels: {
+          help: "Help", cheats: "Cheats", pause: "Pause", restart: "Restart", exit: "Exit game",
+        },
+        values: { round: "Round 1/" + ROUNDS, score: "0", best: "0", time: "Aim" },
+      },
+      info: [
+        { raw: '<span class="gui-chip bsh-status"><i class="bsh-dot"></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip bsh-side" data-side="0"><i class="bsh-dot"></i><span class="nm" data-nm="0">-</span><b data-pts="0">0</b></span>' },
+        { raw: '<span class="gui-chip bsh-side" data-side="1"><b data-pts="1">0</b><span class="nm" data-nm="1">-</span><i class="bsh-dot"></i></span>' },
+        { raw: '<span class="gui-chip" data-round>Round 1/' + ROUNDS + '</span>' },
+        { raw: '<span class="gui-chip low" data-hud="first">FIRST &mdash;</span>' },
+        { raw: '<span class="gui-chip bsh-angle"><b data-angle>52</b>&deg;</span>' },
+        { raw: '<span class="gui-chip bsh-power"><i data-power></i></span>' },
+      ],
+      controls: [
+        { icon: "minus", attrs: ' data-hold="dn" aria-label="Angle down"' },
+        { icon: "plus", attrs: ' data-hold="up" aria-label="Angle up"' },
+        { label: "Shoot", variant: "gui-primary", attrs: ' data-shoot' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", `        <svg class="bsh-svg" data-svg viewBox="0 0 ${VW} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Basketball court">
+          <rect x="0" y="${FLOOR}" width="${WORLD}" height="${H - FLOOR}" fill="#131f3a"/>
+          <line x1="0" y1="${FLOOR}" x2="${WORLD}" y2="${FLOOR}" stroke="#2c3a5c" stroke-width="2"/>
+          <line x1="${THREE_X}" y1="336" x2="${THREE_X}" y2="${FLOOR}" stroke="#2c3a5c" stroke-width="2" stroke-dasharray="6 8"/>
+          <text x="${THREE_X - 14}" y="352" text-anchor="end" font-size="11" fill="#5c6f96" letter-spacing="2">3 PTS</text>
+          <text x="${THREE_X + 14}" y="352" text-anchor="start" font-size="11" fill="#5c6f96" letter-spacing="2">2 PTS</text>
+          <rect x="${BOARD_X + 8}" y="120" width="10" height="${FLOOR - 120}" fill="#22304f"/>
+          <rect x="${BOARD_X}" y="${BOARD_TOP}" width="8" height="${BOARD_BOT - BOARD_TOP}" fill="#0f1830" stroke="#94a3b8" stroke-width="2"/>
+          <rect x="${BOARD_X + 1.5}" y="252" width="5" height="48" fill="none" stroke="#ef4444" stroke-width="1.5"/>
+          <path d="M${RIM_X + RIM_W} ${RIM_Y + 3} L${BOARD_X} ${RIM_Y + 10}" stroke="#f87171" stroke-width="4"/>
+          <line x1="${RIM_X}" y1="${RIM_Y}" x2="${RIM_X + RIM_W}" y2="${RIM_Y}" stroke="#f87171" stroke-width="5" stroke-linecap="round"/>
+          <g stroke="#64748b" stroke-width="1.2" opacity="0.55" fill="none">
+            <line x1="${RIM_X + 3}" y1="${RIM_Y + 6}" x2="${RIM_X + 12}" y2="${RIM_Y + 52}"/>
+            <line x1="${RIM_X + 19}" y1="${RIM_Y + 6}" x2="${RIM_X + 21}" y2="${RIM_Y + 52}"/>
+            <line x1="${RIM_X + 36}" y1="${RIM_Y + 6}" x2="${RIM_X + 34}" y2="${RIM_Y + 52}"/>
+            <line x1="${RIM_X + 52}" y1="${RIM_Y + 6}" x2="${RIM_X + 46}" y2="${RIM_Y + 52}"/>
+            <line x1="${RIM_X + 69}" y1="${RIM_Y + 6}" x2="${RIM_X + 58}" y2="${RIM_Y + 52}"/>
+            <line x1="${RIM_X + 5}" y1="${RIM_Y + 26}" x2="${RIM_X + 67}" y2="${RIM_Y + 26}"/>
+            <line x1="${RIM_X + 8}" y1="${RIM_Y + 42}" x2="${RIM_X + 62}" y2="${RIM_Y + 42}"/>
           </g>
-        </g>
-      </svg>
-      <div class="bsh-flash" data-flash></div>
-      <div class="bsh-overlay" data-over data-ov="over" hidden>
-        <div class="bsh-card">
-          <h3 data-over-title></h3>
-          <p class="sub" data-over-sub></p>
-          <div class="bsh-foot">
-            <span class="bsh-note" data-over-wait hidden>Waiting for host&hellip;</span>
-            <button class="bsh-btn acc" type="button" data-act="rematch" data-over-rematch>Rematch</button>
-          </div>
-        </div>
-      </div>
-      <div class="bsh-overlay" data-ov="cheat" hidden>
-        <div class="bsh-card">
-          <div class="bsh-head"><h3>Cheats</h3><button class="bsh-btn" type="button" data-act="closeCheats">Close</button></div>
-          <div class="bsh-cheats">
-            <div class="bsh-cheatrow"><span>Trajectory preview</span><button class="bsh-switch" type="button" data-cheat="preview" aria-pressed="false" aria-label="Trajectory preview"></button></div>
-            <div class="bsh-cheatrow"><span>Slow power bar</span><button class="bsh-switch" type="button" data-cheat="slow" aria-pressed="false" aria-label="Slow power bar"></button></div>
-            <div class="bsh-cheatrow"><span>Bot always misses</span><button class="bsh-switch" type="button" data-cheat="blind" aria-pressed="false" aria-label="Bot always misses"></button></div>
-          </div>
-          <div class="bsh-foot"><span class="bsh-note">Host / solo only</span><button class="bsh-btn acc" type="button" data-act="perfect">Perfect shot</button></div>
-        </div>
-      </div>
-      <div class="bsh-overlay" data-ov="pause" hidden>
-        <div class="bsh-card">
-          <div class="bsh-head"><h3>Paused</h3></div>
-          <p class="sub">Flight, timers and the bot are frozen.</p>
-          <div class="bsh-foot"><span class="bsh-note">Press P or Esc to resume</span><button class="bsh-btn acc" type="button" data-resume>Resume</button></div>
-        </div>
-      </div>
-      <div class="bsh-overlay" data-ov="help" hidden>
-        <div class="bsh-card">
-          <div class="bsh-head"><h3>How to play</h3><button class="bsh-btn" type="button" data-help-close>Close</button></div>
-          <div class="bsh-help">
-            <div>
-              <b>Desktop</b>
-              <ul>
-                <li>Move the mouse over the court to aim, hold left click to charge, release to shoot.</li>
-                <li><span class="bsh-kbd">&uarr;</span> / <span class="bsh-kbd">&darr;</span> or <span class="bsh-kbd">W</span> / <span class="bsh-kbd">S</span> adjust the angle.</li>
-                <li><span class="bsh-kbd">Space</span> hold to charge and release to shoot.</li>
-                <li><span class="bsh-kbd">H</span> help &middot; <span class="bsh-kbd">C</span> cheats &middot; <span class="bsh-kbd">P</span> pause &middot; <span class="bsh-kbd">R</span> restart.</li>
-              </ul>
-              <b>Mobile</b>
-              <ul>
-                <li>Drag on the court to aim; use the angle buttons and charge the bar.</li>
-                <li>Tap SHOOT (or drag then release) to take the shot.</li>
-              </ul>
-            </div>
-            <div>
-              <b>Rules</b>
-              <ul>
-                <li>Alternate shots with the bot; five rounds per player, then sudden death up to eight.</li>
-                <li>Shots inside the three-point arc are worth 3, behind it worth 2.</li>
-                <li>Every generated spot is verified solvable &mdash; find the right angle and power.</li>
-                <li>The player with the higher score when the rounds end wins.</li>
-              </ul>
-              <div class="bsh-foot"><span class="bsh-note">Press H to reopen this guide</span><button class="bsh-btn acc" type="button" data-help-close>Got it</button></div>
-            </div>
-          </div>
-        </div>
-      </div>
-  </section>
-</div>`;
+          <g data-el="spot" visibility="hidden">
+            <polygon points="-7,${FLOOR} 7,${FLOOR} 0,${FLOOR - 11}" fill="#fbbf24"/>
+            <text data-el="spotTxt" y="${FLOOR + 27}" text-anchor="middle" font-size="11" fill="#8ea0c0" letter-spacing="1.5"></text>
+          </g>
+          <g data-el="player" visibility="hidden" stroke="#38bdf8" fill="#38bdf8" stroke-width="5" stroke-linecap="round">
+            <circle cx="0" cy="362" r="9" stroke="none"/>
+            <line x1="0" y1="374" x2="0" y2="424" stroke-width="7"/>
+            <line x1="0" y1="380" x2="-11" y2="352"/>
+            <line x1="0" y1="380" x2="11" y2="348"/>
+            <line x1="0" y1="424" x2="-9" y2="468"/>
+            <line x1="0" y1="424" x2="9" y2="468"/>
+          </g>
+          <polyline data-el="preview" fill="none" stroke="#34d399" stroke-width="2" stroke-dasharray="3 6" opacity="0.8" points=""/>
+          <polyline data-el="trail" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0.3" points=""/>
+          <g data-el="aimG" visibility="hidden">
+            <line data-el="aimLine" x1="18" y1="0" x2="52" y2="0" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
+            <polygon data-el="aimHead" points="52,-6 66,0 52,6" fill="#fde047"/>
+          </g>
+          <text data-el="angleTxt" text-anchor="middle" font-size="13" font-weight="700" fill="#fde047" visibility="hidden"></text>
+          <g data-el="ballG" visibility="hidden">
+            <g data-el="ballRot">
+              <circle r="${R}" fill="#fb923c" stroke="#9a3412" stroke-width="1.5"/>
+              <path d="M-${R} 0H${R}M0 -${R}V${R}" stroke="#9a3412" stroke-width="1.5" fill="none"/>
+              <path d="M-6.5 -11.2A14.5 14.5 0 0 0 -6.5 11.2M6.5 -11.2A14.5 14.5 0 0 1 6.5 11.2" stroke="#9a3412" stroke-width="1.5" fill="none"/>
+            </g>
+          </g>
+        </svg>`);
+          mk("div", { class: "bsh-flash", "data-flash": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-over-title></span>',
+          body: '<p class="bsh-sub" data-over-sub></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note" data-over-wait hidden>Waiting for host&hellip;</span><button class="gui-btn gui-primary" type="button" data-ui-action="rematch" data-act="rematch" data-over-rematch>Rematch</button></div>',
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "closeCheats",
+          toggles: [
+            { key: "cheat", value: "preview", label: "Trajectory preview" },
+            { key: "cheat", value: "slow", label: "Slow power bar" },
+            { key: "cheat", value: "blind", label: "Bot always misses" },
+          ],
+          cardActions: [{ key: "act", value: "perfect", label: "Perfect shot" }],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Move the mouse over the court to aim, hold left click to charge, release to shoot.",
+              '<span class="gui-kbd">&uarr;</span> / <span class="gui-kbd">&darr;</span> or <span class="gui-kbd">W</span> / <span class="gui-kbd">S</span> adjust the angle.',
+              '<span class="gui-kbd">Space</span> hold to charge and release to shoot.',
+              '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span> pause &middot; <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: [
+              "Drag on the court to aim; use the angle buttons and charge the bar.",
+              "Tap SHOOT (or drag then release) to take the shot.",
+            ] },
+            { title: "Rules", items: [
+              "Alternate shots with the bot; five rounds per player, then sudden death up to eight.",
+              "Shots inside the three-point arc are worth 3, behind it worth 2.",
+              "Every generated spot is verified solvable - find the right angle and power.",
+              "The player with the higher score when the rounds end wins.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
-    /* ------------------------------- refs ------------------------------- */
+    /* legacy aliases for existing click handlers */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      if (b.dataset.uiAction === "closeCheats") b.dataset.act = "closeCheats";
+    });
+    const overAlias = root.querySelector('[data-ov="over"]');
+    if (overAlias) overAlias.dataset.over = "";    /* ------------------------------- refs ------------------------------- */
     const $ = (s) => root.querySelector(s);
+    const setHud = (key, val) => {
+        const node = root.querySelector('[data-hud="' + key + '"]');
+        if (node && node.textContent !== String(val)) node.textContent = String(val);
+    };
     const fx = (n) => (Math.round(n * 10) / 10).toFixed(1);
     const svg = $("[data-svg]");
     const flashEl = $("[data-flash]");
@@ -823,6 +724,10 @@ export function mount(root, context = {}) {
         }
         statusEl.textContent = status;
         firstEl.textContent = "FIRST " + (st ? st.names[st.first] : "-");
+        setHud("round", roundEl.textContent);
+        setHud("score", st ? String(st.scores[mine]) : "0");
+        setHud("best", st ? String(Math.max(st.scores[0], st.scores[1])) : "0");
+        setHud("time", st && st.phase === "over" ? "Final" : st && (st.phase === "flight" || anim.active) ? "Flight" : "Aim");
 
         const spot = curSpot();
         const showField = !!st && !!spot && st.phase !== "over";
@@ -856,14 +761,18 @@ export function mount(root, context = {}) {
         }
         cheatsBtn.hidden = online;
         cheatsBtn.classList.toggle("on", Object.keys(cheats).some((k) => cheats[k]));
-        const pauseLabel = pauseBtn.querySelector(".bsh-btn-label");
+        const pauseLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pauseLabel) pauseLabel.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseEl.hidden = !paused || cheatOpen || helpOpen;
         cheatsEl.hidden = online || !cheatOpen || helpOpen || paused;
         helpEl.hidden = !helpOpen;
         switchEls.forEach((sw) => {
-            sw.setAttribute("aria-pressed", String(cheats[sw.dataset.cheat]));
+            const on = !!cheats[sw.dataset.cheat];
+            sw.setAttribute("aria-pressed", String(on));
+            sw.classList.toggle("on", on);
+            const em = sw.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
         });
         perfectBtn.disabled = online || !canAim() || pending;
         syncFreeze();
@@ -1170,7 +1079,7 @@ export function mount(root, context = {}) {
             Array.from(liveTimers).forEach(cancelTimer);
             cleanups.forEach((fn) => { try { fn(); } catch (err) { /* ignore */ } });
             root.removeEventListener("click", handleClick);
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

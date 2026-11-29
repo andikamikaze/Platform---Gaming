@@ -5,6 +5,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "alien-siege", // harus sama dengan nama file (tanpa .js)
@@ -991,123 +992,70 @@ export function mount(root, context = {}) {
         };
     }
 
-    /* ============================ UI ============================ */
-    const CSS = `
-.as-app{--bg:#0b1016;--pn:#0e141b;--ln:#1f2a37;--tx:#e5e9f0;--mu:#7b8796;--ac:#38bdf8;--bad:#f87171;--dh:96px;color:var(--tx);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.as-board{position:relative;padding:0;border:0;border-radius:12px;overflow:hidden}
-.as-hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:10px;padding:8px 12px;background:var(--pn);border:1px solid var(--ln);border-radius:10px}
-.as-app .as-btn{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;min-height:30px;font:inherit;font-size:11px;font-weight:600;color:var(--tx);background:var(--bg);border:1px solid var(--ln);border-radius:8px;cursor:pointer;touch-action:manipulation}
-.as-app .as-btn:hover{border-color:var(--ac)}
-.as-app .as-btn.on{border-color:var(--ac);color:var(--ac)}
-.as-app .as-btn.off{opacity:.45}
-.as-app .as-btn svg{flex:none;display:block}
-.as-spacer{flex:1 1 auto}
-.as{--bg:#0b1016;--pn:#0e141b;--ln:#1f2a37;--tx:#e5e9f0;--mu:#7b8796;--ac:#38bdf8;--bad:#f87171;--th:0px;--dh:96px;position:absolute;inset:0;width:100%;height:100%;background:var(--bg);color:var(--tx);border:1px solid var(--ln);border-radius:12px;overflow:hidden;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
-.as canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
-.as button{font:inherit;color:var(--tx);background:var(--pn);border:1px solid var(--ln);border-radius:8px;padding:6px 12px;cursor:pointer;touch-action:manipulation;transition:border-color .15s,background .15s}
-.as button:hover{border-color:var(--ac)}
-.as button:focus-visible,.as input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-.as button.on{border-color:var(--ac);color:var(--ac)}
-.as button.off{opacity:.4}
-.as button[hidden]{display:none}
-.as button.pri{background:var(--ac);border-color:var(--ac);color:#04121c;font-weight:600}
-.as h3{margin:0 0 4px;font-size:18px;font-weight:600}
-.as p{margin:0 0 8px;line-height:1.5}
-.as small{font-size:11px}
-.as .mu{color:var(--mu)}
-.as input{background:var(--bg);color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:8px 12px;font:inherit;width:140px;max-width:100%;-webkit-user-select:text;user-select:text}
-.as-res{display:flex;flex-wrap:wrap;gap:4px 14px}
-.as-status{font-size:11px;color:var(--mu);white-space:nowrap}
-.as-r{display:inline-flex;align-items:center;gap:6px;color:var(--mu)}
-.as-r i{width:7px;height:7px;border-radius:50%;background:var(--c)}
-.as-r b{color:var(--tx);font-weight:600;min-width:2ch}
-.as-r.warn b,.as-r.warn small{color:var(--bad)}
-.as-wave{flex:1;min-width:150px;text-align:center}
-.as-wave small{display:block;color:var(--mu)}
-.as-tb{display:flex;gap:4px;flex-wrap:wrap}
-.as .as-mini{left:auto;right:12px;top:calc(var(--th) + 8px);width:150px;height:103px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);cursor:pointer}
-.as-hint{position:absolute;left:12px;top:calc(var(--th) + 8px);max-width:calc(100% - 180px);color:var(--mu);line-height:1.4}
-.as-toast{position:absolute;left:50%;top:calc(var(--th) + 12px);transform:translateX(-50%);background:var(--pn);border:1px solid var(--ac);border-radius:8px;padding:6px 12px;opacity:0;pointer-events:none;transition:opacity .18s;max-width:70%;text-align:center;z-index:2}
-.as-toast.show{opacity:1}
-.as-sel{position:absolute;left:12px;bottom:calc(var(--dh) + 12px);max-width:calc(100% - 24px);background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:8px 12px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
-.as-sel:empty{display:none}
-.as-sel button{padding:4px 10px}
-.as-dock{position:absolute;left:0;right:0;bottom:0;background:var(--pn);border-top:1px solid var(--ln);padding:8px 12px}
-.as-tabs{display:flex;gap:4px;margin-bottom:8px;flex-wrap:wrap}
-.as-tabs button{padding:4px 12px}
-.as-items{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;touch-action:pan-x;scrollbar-width:thin}
-.as-it{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-width:104px}
-.as-it b{font-weight:600}
-.as-it i{font-style:normal;color:var(--mu);font-size:11px}
-.as-vc{position:absolute;bottom:calc(var(--dh) + 64px);display:none;gap:8px}
-.as.touch .as-vc{display:grid}
-.as-vcl{left:12px;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px)}
-.as-vcr{right:12px;grid-template-columns:repeat(2,54px)}
-.as-vc button{padding:0;opacity:.9;background:rgba(14,20,27,.85)}
-.as-vcl .u{grid-area:1/2}.as-vcl .l{grid-area:2/1}.as-vcl .r{grid-area:2/3}.as-vcl .dn{grid-area:3/2}
-.as-ov{position:absolute;inset:0;background:rgba(6,9,13,.8);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;touch-action:pan-y;z-index:3}
-.as-ov[hidden]{display:none}
-.as-card{width:min(540px,100%);max-height:100%;overflow:auto;background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:20px 24px}
-.as-row{margin-top:12px}
-.as-row>span{display:block;color:var(--mu);margin-bottom:4px}
-.as-seg{display:flex;flex-wrap:wrap;gap:8px}
-.as-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;align-items:center}
-.as-st{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin-top:12px}
-.as-stars{font-size:22px;letter-spacing:4px;color:#facc15}
-.as-coin{width:54px;height:54px;border-radius:50%;border:2px solid var(--ac);margin:12px auto;animation:asf .6s linear infinite}
-@keyframes asf{to{transform:rotateY(360deg)}}
-@media (pointer:coarse){.as-tabs button,.as-sel button{min-height:44px}}
-@media (max-width:640px){
-.as-app .as-board{flex:0 0 auto;min-height:min(72dvh,620px)}
-.as-app .as-hud{gap:5px 8px;padding:6px 8px;margin-bottom:8px}
-.as-app .as-hud .as-rl,.as-app .as-hud .as-status,.as-app .as-spacer{display:none}
-.as-app .as-hud .as-btn{min-width:26px;min-height:28px;padding:4px 6px;font-size:10px}
-.as-app .as-hud .as-btn-label{display:none}
-.as-wave{order:3;flex-basis:100%;min-width:0;text-align:left}
-.as .as-mini{width:110px;height:76px}
-.as-hint{max-width:calc(100% - 130px)}
-.as-card{padding:16px}
-.as-vcl{left:6px;grid-template-columns:repeat(3,36px);grid-template-rows:repeat(3,36px);gap:3px}
-.as-vcr{right:6px;grid-template-columns:repeat(2,44px);gap:3px}
-.as-vc button{min-width:36px;min-height:36px;font-size:11px}
-}
-@media (prefers-reduced-motion:reduce){.as *{transition-duration:.01ms!important}.as-coin{animation:none}}
-`;
-    root.innerHTML = `<style>${CSS}</style>
-  <div class="game-app as-app game-fill">
-    <div class="as-hud">
-      <div class="as-res" data-res></div>
-      <div class="as-wave" data-wave></div>
-      <span class="as-status" data-status>Siap</span>
-      <span class="as-spacer"></span>
-      <div class="as-tb">
-        <button class="as-btn" type="button" data-act="early" title="Call the next wave early for bonus Credits">${iconSVG("forward", { size: 14 })}<span class="as-btn-label">Wave+</span></button>
-        <button class="as-btn" type="button" data-act="help" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="as-btn-label">Help</span></button>
-        <button class="as-btn" type="button" data-act="cheat" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="as-btn-label">Cheats</span></button>
-        <button class="as-btn" type="button" data-act="pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="as-btn-label">Pause</span></button>
-        <button class="as-btn" type="button" data-act="restart" title="Restart mission">${iconSVG("refresh", { size: 14 })}<span class="as-btn-label">Restart</span></button>
-        <button class="as-btn" type="button" data-exit title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="as-btn-label">Exit</span></button>
-        <button class="as-btn" type="button" data-act="snd" data-snd title="Sound">${iconSVG("volume", { size: 14 })}<span class="as-btn-label">Sound</span></button>
-        <button class="as-btn" type="button" data-act="touch" title="Toggle touch controls">${iconSVG("smartphone", { size: 14 })}<span class="as-btn-label">Touch</span></button>
-      </div>
-    </div>
-    <section class="game-panel as-board" data-board>
-      <div class="as" data-as>
-        <canvas data-cv></canvas>
-        <div class="as-hint" data-hint></div>
-        <canvas class="as-mini" data-mini width="150" height="103"></canvas>
-        <div class="as-toast" data-toast></div>
-        <div class="as-sel" data-sel></div>
-        <div class="as-vc as-vcl"><button class="u" data-hold="up">▲</button><button class="l" data-hold="left">◀</button><button class="r" data-hold="right">▶</button><button class="dn" data-hold="down">▼</button></div>
-        <div class="as-vc as-vcr"><button data-act="vc:all">All</button><button data-act="vc:q">Q</button><button data-act="vc:stop">Stop</button><button data-act="vc:box" data-box>Box</button><button data-act="vc:zin">+</button><button data-act="vc:zout">−</button><button data-act="vc:cancel">Batal</button></div>
-        <div class="as-dock" data-dock><div class="as-tabs" data-tabs></div><div class="as-items" data-items></div></div>
-        <div class="as-ov" data-ov hidden></div>
-      </div>
-    </section>
-  </div>`;
+    /* ---------------- shell (UI kit): HUD + board + overlays ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "as-app",
+      boardClass: "as-board",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "gold", "score", "best"] },
+      info: [
+        { raw: '<div class="as-res" data-res></div>' },
+        { raw: '<div class="as-wave" data-wave></div>' },
+        { raw: '<span class="as-status" data-status>Siap</span>' },
+      ],
+      controls: [
+        { label: "Wave+", icon: "forward", attrs: ' data-act="early" title="Call the next wave early for bonus Credits"' },
+        { label: "Sound", icon: "volume", attrs: ' data-act="snd" data-snd title="Sound"' },
+        { label: "Touch", icon: "smartphone", attrs: ' data-act="touch" title="Toggle touch controls"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const stage = mk("div", { class: "as", "data-as": "" }, board);
+          mk("canvas", { "data-cv": "" }, stage);
+          mk("div", { class: "as-hint", "data-hint": "" }, stage);
+          mk("canvas", { class: "as-mini", "data-mini": "", width: 150, height: 103 }, stage);
+          mk("div", { class: "as-toast", "data-toast": "" }, stage);
+          mk("div", { class: "as-sel", "data-sel": "" }, stage);
+          const left = mk("div", { class: "as-vc as-vcl" }, stage);
+          const hold = (cls, dir, d) => {
+            const btn = mk("button", { class: cls, "data-hold": dir, "aria-label": dir }, left);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d }, svg);
+          };
+          hold("u", "up", "M12 19V5M6 11l6-6 6 6");
+          hold("l", "left", "M19 12H5M11 6l-6 6 6 6");
+          hold("r", "right", "M5 12h14M13 6l6 6-6 6");
+          hold("dn", "down", "M12 5v14M6 13l6 6 6-6");
+          const right = mk("div", { class: "as-vc as-vcr" }, stage);
+          for (const [act, label, extra] of [
+            ["vc:all", "All", {}], ["vc:q", "Q", {}], ["vc:stop", "Stop", {}],
+            ["vc:box", "Box", { "data-box": "" }], ["vc:zin", "+", {}], ["vc:zout", "\u2212", {}], ["vc:cancel", "Batal", {}],
+          ]) mk("button", { type: "button", "data-act": act, text: label, ...extra }, right);
+          const dock = mk("div", { class: "as-dock", "data-dock": "" }, stage);
+          mk("div", { class: "as-tabs", "data-tabs": "" }, dock);
+          mk("div", { class: "as-items", "data-items": "" }, dock);
+          return { stage };
+        },
+      },
+      overlays: {
+        setup: { title: "Alien Siege", body: '<div data-ovbody="setup"></div>' },
+        help: { title: "How to play", closeLabel: "Close", closeAction: "close", body: '<div data-ovbody="help"></div>' },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: { title: "Cheats", closeLabel: "Close", closeAction: "close", body: '<div data-ovbody="cheat"></div>' },
+        result: { title: "Mission result", body: '<div data-ovbody="result"></div>' },
+        toss: { title: "Coin toss", body: '<div data-ovbody="toss"></div>' },
+      },
+    });
+    /* alias: tombol standar kit memakai data-ui-action, game memakai data-act */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      b.dataset.act = b.dataset.uiAction === "cheats" ? "cheat" : b.dataset.uiAction;
+    });
+
     const $ = (s) => root.querySelector(s);
     const stage = $("[data-as]"), cv = $("[data-cv]"), ctx = cv.getContext("2d"), mini = $("[data-mini]"), mctx = mini.getContext("2d");
-    const dockEl = $("[data-dock]"), ovEl = $("[data-ov]"), selEl = $("[data-sel]"), toastEl = $("[data-toast]"), waveEl = $("[data-wave]"), hintEl = $("[data-hint]"), statusEl = $("[data-status]");
+    const dockEl = $("[data-dock]"), selEl = $("[data-sel]"), toastEl = $("[data-toast]"), waveEl = $("[data-wave]"), hintEl = $("[data-hint]"), statusEl = $("[data-status]");
+    const OV_NAMES = ["setup", "help", "pause", "cheat", "result", "toss"];
     const rEl = {};
     $("[data-res]").innerHTML = RK.map((k) => `<span class="as-r" data-rw="${k}" title="${RLABEL[k]}" style="--c:${RCOL[k]}"><i></i><span class="as-rl">${k.toUpperCase()}</span> <b data-r="${k}">0</b>${k === "e" ? ' <small data-net></small>' : ""}</span>`).join("");
     RK.forEach((k) => (rEl[k] = $(`[data-r="${k}"]`)));
@@ -1551,7 +1499,7 @@ export function mount(root, context = {}) {
         if (sndBtn && sndBtn.dataset.iconState !== String(audioOn)) {
             sndBtn.dataset.iconState = String(audioOn);
             sndBtn.classList.toggle("on", audioOn);
-            const label = sndBtn.querySelector(".as-btn-label");
+            const label = sndBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = audioOn ? "Sound" : "Muted";
             const ico = sndBtn.querySelector("svg");
             if (ico) ico.outerHTML = iconSVG(audioOn ? "volume" : "volumeX", { size: 14 });
@@ -1563,7 +1511,7 @@ export function mount(root, context = {}) {
                 pauseBtn.dataset.iconState = want;
                 const ico = pauseBtn.querySelector("svg");
                 if (ico) ico.outerHTML = iconSVG(want, { size: 14 });
-                const label = pauseBtn.querySelector(".as-btn-label");
+                const label = pauseBtn.querySelector(".gui-btn-label");
                 if (label) label.textContent = want === "play" ? "Resume" : "Pause";
             }
         }
@@ -1669,8 +1617,26 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- overlay ---------- */
-    function setOv(k, html) { ovK = k; ovEl.hidden = false; ovEl.innerHTML = `<div class="as-card">${html}</div>`; ptr = null; }
-    function closeOv() { ovK = ""; ovEl.hidden = true; ovEl.innerHTML = ""; if (!state) ovSetup(); }
+    function setOv(k, html) {
+        ovK = k;
+        for (const name of OV_NAMES) {
+            const node = $(`[data-ov="${name}"]`);
+            if (node) node.hidden = name !== k;
+        }
+        if (k !== "pause" && html) {
+            const body = $(`[data-ovbody="${k}"]`);
+            if (body) body.innerHTML = html;
+        }
+        ptr = null;
+    }
+    function closeOv() {
+        ovK = "";
+        for (const name of OV_NAMES) {
+            const node = $(`[data-ov="${name}"]`);
+            if (node) node.hidden = true;
+        }
+        if (!state) ovSetup();
+    }
     const seg = (name, opts, cur) => `<div class="as-seg">${opts.map(([v, l]) => `<button class="${cur === v ? "on" : ""}" data-act="set:${name}:${v}">${l}</button>`).join("")}</div>`;
     function ovSetup() {
         if (online && !isHost) { setOv("setup", `<h3>Alien Siege · Co-op</h3><p class="mu">Menunggu host memulai misi…</p><div class="as-btns"><button data-act="help">Cara bermain</button></div>`); return; }
@@ -1687,12 +1653,7 @@ export function mount(root, context = {}) {
         setOv("help", `<h3>${t}</h3><p>${body}</p><p class="mu">Halaman ${helpPg + 1} dari ${HELP.length}</p>
       <div class="as-btns"><button data-act="hp:-1" ${helpPg ? "" : "disabled"}>Sebelumnya</button><button data-act="hp:1" ${helpPg < HELP.length - 1 ? "" : "disabled"}>Berikutnya</button><button class="pri" data-act="close">Tutup</button></div>`);
     }
-    function ovPause() {
-        setOv("pause", `<h3>Jeda</h3><p class="mu">${online ? "Di mode co-op permainan tetap berjalan." : "Permainan dihentikan."}</p>
-      ${online ? "" : `<div class="as-row"><span>Kecepatan game</span><div class="as-seg">${[1, 2, 3].map((n) => `<button class="${speed === n ? "on" : ""}" data-act="spd:${n}">x${n}</button>`).join("")}</div></div>`}
-      <div class="as-row"><span>Suara</span><div class="as-seg"><button class="${audioOn ? "on" : ""}" data-act="snd">${audioOn ? "Aktif" : "Senyap"}</button></div></div>
-      <div class="as-btns"><button class="pri" data-act="close">Lanjutkan</button><button data-act="help">Cara bermain</button>${isHost ? '<button data-act="again">Level baru</button>' : ""}<button data-exit>Keluar</button></div>`);
-    }
+    function ovPause() { setOv("pause", ""); }
     function ovCheat() {
         const cf = state.cheats, t = (k, n) => `<button class="${cf[k] ? "on" : ""}" data-act="ch:${k}">${n}</button>`;
         setOv("cheat", `<h3>Cheat</h3><p class="mu">Memakai cheat menonaktifkan penyimpanan skor terbaik dan bintang.</p><div class="as-seg">
@@ -1751,7 +1712,7 @@ export function mount(root, context = {}) {
             case "pause": if (ovK === "pause") closeOv(); else if (state) ovPause(); break;
             case "help": helpPg = 0; ovHelp(); break;
             case "hp": helpPg = clamp(helpPg + Number(p1), 0, HELP.length - 1); ovHelp(); break;
-            case "close": closeOv(); break;
+            case "close": case "resume": closeOv(); break;
             case "cheat": if (state) ovCheat(); break;
             case "touch": touchUI = !touchUI; if (touchUI && state) toast("Tap=pilih · double-tap=gerak · tahan lalu geser=box select"); break;
             case "set": setup[p1] = p2; ovSetup(); break;
@@ -1852,6 +1813,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKey); document.removeEventListener("keyup", onKey); document.removeEventListener("visibilitychange", onVis);
             if (ro) ro.disconnect();
             try { if (actx) actx.close(); } catch (e) { /* abaikan */ }
+            root.replaceChildren();
         },
         _debug: { get state() { return state; }, get map() { return map; }, canPlace: (k, x, y, o = 0) => canPlace(D[k], x, y, o), snap: () => snap(), hyd: (z) => hydrate(z), step: (n = 1) => { for (let i = 0; i < n; i++) stepSim(STEP); }, act: (a, who = 0) => applyAction(a, who), begin: (o = {}) => { Object.assign(setup, o); beginGame(); closeOv(); }, ui: () => refreshUI(), click: (act) => handleClick({ target: { closest: (s) => (s === "[data-act]" ? { dataset: { act } } : s === "[data-exit]" ? null : null) } }), net: onNetState },
     };

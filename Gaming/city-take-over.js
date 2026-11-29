@@ -1,6 +1,6 @@
 /* ==== GAME: city-take-over.js ==== */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "city-take-over", // harus sama dengan nama file (tanpa .js)
@@ -275,177 +275,85 @@ export function mount(root, context = {}) {
        timers nor guest interpolation jump forward after a resume. */
     const nowMs = () => performance.now() - timeAnchor;
 
-    const cheatHtml = online ? "" : `
-    <div class="ct-ov" data-ov="cheat" hidden>
-      <div class="ct-card">
-        <div class="ct-head"><h3>Cheats</h3><button class="ct-btn" type="button" data-cheat-close aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="ct-cheats">
-          <button class="ct-btn" type="button" data-cheat-do data-cheat="troops">+100 troops (all your cities)</button>
-          <button class="ct-btn" type="button" data-cheat-do data-cheat="upgrade">Max upgrade (all your cities)</button>
-          <button class="ct-btn" type="button" data-cheat-do data-cheat="weaken">Rival garrison down to 1</button>
-          <button class="ct-btn" type="button" data-cheat-do data-cheat="capture">Capture city under cursor</button>
-          <button class="ct-btn" type="button" data-cheat-do data-cheat="freeze"><span data-lbl="freeze">Freeze bot: off</span></button>
-          <button class="ct-btn" type="button" data-cheat-do data-cheat="turbo"><span data-lbl="turbo">Turbo growth \u00d75: off</span></button>
-        </div>
-        <div class="ct-foot"><span class="ct-note">Offline games only</span><button class="ct-btn primary" type="button" data-cheat-close>Close</button></div>
-      </div>
-    </div>`;
-
-    root.innerHTML = `
-<style>
-/* City Take Over — single HUD bar, fill-height board, overlay sheets. */
-.ct-app{--ct-acc:#4ade80;width:100%;height:100%;min-height:0;margin:0 auto;padding:2px 10px 10px;display:flex;flex-direction:column;gap:8px;outline:none;color:#e2e8f0;font:14px/1.5 ui-sans-serif,system-ui,sans-serif}
-.ct-app *{box-sizing:border-box}
-.ct-app [hidden]{display:none!important}
-.ct-app button:focus-visible{outline:2px solid var(--ct-acc);outline-offset:2px}
-.ct-app .ct-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ct-app .ct-chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:5px 9px;border:1px solid #1e293b;border-radius:999px;background:#111a2c;color:#cbd5e1;white-space:nowrap}
-.ct-app .ct-chip b{color:#f1f5f9;font-variant-numeric:tabular-nums}
-.ct-app .ct-chip.ct-dim{color:#64748b}
-.ct-app .ct-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;background:#64748b}
-.ct-app .ct-spacer{flex:1 1 auto;min-width:6px}
-.ct-app .ct-btn{font:inherit;font-size:11px;padding:6px 10px;min-height:32px;border:1px solid #24324d;border-radius:9px;background:#16213a;color:#e2e8f0;cursor:pointer;transition:background .15s,border-color .15s}
-.ct-app .ct-btn:hover:not(:disabled){background:#1d2b4a;border-color:var(--ct-acc)}
-.ct-app .ct-btn:disabled{opacity:.4;cursor:default}
-.ct-app .ct-btn.on{border-color:var(--ct-acc);color:var(--ct-acc)}
-.ct-app .ct-btn.primary{background:#e2e8f0;border-color:#e2e8f0;color:#0b1220;font-weight:700}
-.ct-app .ct-btn.primary:hover{background:#cbd5e1}
-.ct-app .ct-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.ct-app .ct-icon-btn svg{flex:none;display:block}
-.ct-app .ct-btn-label{white-space:nowrap}
-.ct-app.game-fill>.ct-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:1px solid #1e293b;border-radius:12px;background:#0b1220;overflow:hidden}
-.ct-app .ct-map{position:absolute;inset:0;display:block;width:100%;height:100%;background:#0b1220;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.ct-app .ct-map [data-i]{cursor:pointer}
-.ct-app .ct-map text{pointer-events:none;font-family:ui-sans-serif,system-ui,sans-serif}
-.ct-app .ct-u{fill:#e2e8f0;font-size:12px;font-weight:700;text-anchor:middle;font-variant-numeric:tabular-nums}
-.ct-app .ct-tn{font-size:10px;font-weight:800;text-anchor:middle;paint-order:stroke;stroke:#0b1220;stroke-width:3px}
-.ct-app .ct-fx{font-size:12px;font-weight:800;text-anchor:middle;paint-order:stroke;stroke:#0b1220;stroke-width:3px}
-.ct-app .ct-path{stroke-dasharray:5 7;animation:ct-dash 1.1s linear infinite}
-@keyframes ct-dash{to{stroke-dashoffset:-24}}
-.ct-app .ct-aim{stroke-dasharray:3 5}
-.ct-app .ct-selring{animation:ct-pulse 1s ease-in-out infinite alternate}
-@keyframes ct-pulse{from{stroke-opacity:.35}to{stroke-opacity:1}}
-.ct-app .ct-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(11,18,32,.88);border-radius:12px}
-.ct-app .ct-card{display:flex;flex-direction:column;overflow:hidden;width:min(430px,100%);max-height:100%;padding:16px;border:1px solid #334155;border-radius:14px;background:#111a2c;color:#e2e8f0;box-shadow:0 10px 30px rgba(0,0,0,.35)}
-.ct-app .ct-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px}
-.ct-app .ct-head h3{margin:0;font-size:17px;font-weight:700}
-.ct-app .ct-head h3.win{color:var(--ct-acc)}
-.ct-app .ct-head h3.lose{color:#f87171}
-.ct-app .ct-cheats,.ct-app .ct-help,.ct-app .ct-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.ct-app .ct-cheats{display:flex;flex-direction:column;gap:6px}
-.ct-app .ct-cheats .ct-btn{width:100%;text-align:left}
-.ct-app .ct-cheats .ct-btn.on{border-color:var(--ct-acc);color:var(--ct-acc)}
-.ct-app .ct-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.ct-app .ct-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:#94a3b8;text-transform:uppercase}
-.ct-app .ct-help ul{margin:0 0 10px;padding-left:16px;font-size:11.5px;line-height:1.65;color:#cbd5e1}
-.ct-app .ct-kbd{display:inline-block;padding:1px 5px;border:1px solid #334155;border-bottom-width:2px;border-radius:5px;background:#0b1220;color:#e2e8f0;font:600 10px/1.4 ui-monospace,monospace}
-.ct-app .ct-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px;padding-top:10px;border-top:1px solid #334155}
-.ct-app .ct-note{font-size:11px;color:#94a3b8}
-.ct-app .ct-why{margin:0;font-size:13px;color:#94a3b8}
-@media (prefers-reduced-motion:reduce){.ct-app .ct-path,.ct-app .ct-selring{animation:none}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media (max-width:640px){
-  .ct-app.game-fill>.ct-panel:not(:has(.ct-ov:not([hidden]))){aspect-ratio:800/520;flex:0 0 auto}
-  .ct-app.game-fill>.ct-panel:has(.ct-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .ct-app{gap:5px;padding:2px 6px 6px}
-  .ct-app .ct-hud{gap:4px}
-  .ct-app .ct-hud .ct-chip{padding:4px 6px;min-height:0;font-size:9px}
-  .ct-app .ct-hud .ct-chip[data-hud="init"]{display:none}
-  .ct-app .ct-hud .ct-btn{min-height:32px;padding:5px 8px;font-size:9px}
-  .ct-app .ct-hud .ct-btn-label,.ct-app .ct-hud .ct-spacer{display:none}
-  .ct-app .ct-ov{padding:8px}
-  .ct-app .ct-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .ct-app .ct-help{grid-template-columns:1fr;gap:8px}
-  .ct-app .ct-cheats,.ct-app .ct-help,.ct-app .ct-stats{scrollbar-width:none}
-  .ct-app .ct-cheats::-webkit-scrollbar,.ct-app .ct-help::-webkit-scrollbar,.ct-app .ct-stats::-webkit-scrollbar{display:none}
-  .ct-app .ct-note{display:none}
-}
-@media (pointer:coarse){
-  .ct-app .ct-hud .ct-btn{min-height:32px;padding:5px 8px;font-size:9px}
-  .ct-app .ct-card .ct-btn{min-height:44px}
-}
-</style>
-<div class="game-app ct-app game-fill" data-ct>
-  <div class="ct-hud">
-    <span class="ct-chip"><i class="ct-dot" data-dot="you"></i>YOU <b data-hud="youC">1</b>c &middot; <b data-hud="youU">25</b>u</span>
-    <span class="ct-chip"><i class="ct-dot" data-dot="foe"></i>RIVAL <b data-hud="foeC">1</b>c &middot; <b data-hud="foeU">25</b>u</span>
-    <span class="ct-chip ct-dim"><b data-hud="time">0s</b></span>
-    <span class="ct-chip" data-hud="init">FIRST &mdash;</span>
-    <span class="ct-chip" data-status>Ready</span>
-    <span class="ct-spacer"></span>
-    <button class="ct-btn" type="button" data-act="cycle" title="Next city (\u2190/\u2192)">\u25b8 Next</button>
-    <button class="ct-btn" type="button" data-act="recruit" title="Recruit +12 (G)"><span data-lbl="recruit">Recruit +12</span></button>
-    <button class="ct-btn" type="button" data-act="upgrade" title="Upgrade city (U)"><span data-lbl="upgrade">Upgrade</span></button>
-    <button class="ct-btn" type="button" data-act="pct" title="Send fraction (F)"><span data-lbl="pct">Send 50%</span></button>
-    <button class="ct-btn ct-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ct-btn-label">Help</span></button>
-    <button class="ct-btn ct-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)" ${online ? "disabled" : ""}>${iconSVG("wrench", { size: 14 })}<span class="ct-btn-label">Cheats</span></button>
-    <button class="ct-btn ct-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14 })}<span class="ct-btn-label">Pause</span></button>
-    <button class="ct-btn ct-icon-btn" type="button" data-restart aria-label="Restart" title="New map (R)">${iconSVG("refresh", { size: 14 })}<span class="ct-btn-label">Restart</span></button>
-    <button class="ct-btn ct-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ct-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel ct-panel" data-board>
-    <svg class="ct-map" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="City take over map">
-      <defs>
-        <pattern id="ct-grid-${uid}" width="40" height="40" patternUnits="userSpaceOnUse">
-          <path d="M40 0H0V40" fill="none" stroke="#94a3b8" stroke-opacity=".06"/>
-        </pattern>
-      </defs>
-      <rect width="${W}" height="${H}" fill="url(#ct-grid-${uid})"/>
-      <g data-g="paths"></g>
-      <g data-g="cities"></g>
-      <g data-g="troops"></g>
-      <g data-g="fx"></g>
-    </svg>
-    ${cheatHtml}
-    <div class="ct-ov" data-ov="over" hidden>
-      <div class="ct-card">
-        <div class="ct-head"><h3 data-over-title>Victory</h3></div>
-        <div class="ct-stats"><p class="ct-why" data-over-sub></p></div>
-        <div class="ct-foot"><span class="ct-note">Press R for a new map</span><button class="ct-btn primary" type="button" data-act="rematch"><span data-lbl="newmap">New map</span></button></div>
-      </div>
-    </div>
-    <div class="ct-ov" data-ov="pause" hidden>
-      <div class="ct-card">
-        <div class="ct-head"><h3>Paused</h3></div>
-        <div class="ct-stats"><p class="ct-why">The map, bot and timers are frozen.</p></div>
-        <div class="ct-foot"><span class="ct-note">Press P or Esc to resume</span><button class="ct-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="ct-ov" data-ov="help" hidden>
-      <div class="ct-card">
-        <div class="ct-head"><h3>How to play</h3><button class="ct-btn" type="button" data-help-close aria-label="Close">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="ct-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click one of your cities to select it, then click another city to send troops.</li>
-              <li>Click your selected city again (or <span class="ct-kbd">G</span>) to recruit +12; <span class="ct-kbd">U</span> upgrades it.</li>
-              <li><span class="ct-kbd">&larr; &rarr;</span> / <span class="ct-kbd">A D</span> cycle city &middot; <span class="ct-kbd">&uarr; &darr;</span> / <span class="ct-kbd">W S</span> cycle target &middot; <span class="ct-kbd">Enter</span> send.</li>
-              <li><span class="ct-kbd">F</span> toggles 50% / 100% send &middot; <span class="ct-kbd">Esc</span> clears selection.</li>
-              <li><span class="ct-kbd">H</span> help &middot; <span class="ct-kbd">C</span> cheats &middot; <span class="ct-kbd">P</span> pause &middot; <span class="ct-kbd">R</span> / <span class="ct-kbd">N</span> new map</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap one of your cities, then tap a destination to march or reinforce.</li>
-              <li>Use the HUD buttons for all actions; the map keeps its aspect ratio.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Every owned city produces troops over time; higher levels produce faster.</li>
-              <li>Upgrades spend troops; recruitment adds a one-off +12 with a short cooldown.</li>
-              <li>Arriving troops reinforce your cities or subtract from a rival / neutral garrison; a depleted city changes owner.</li>
-              <li>The map is point-symmetric and fair. Capture every city to win.</li>
-              <li>Cheats and pause are offline-only; online rooms stay in sync with the host.</li>
-            </ul>
-            <div class="ct-foot"><span class="ct-note">Press H to reopen this guide</span><button class="ct-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    createGameShell(root, {
+      prefix: "ct-app",
+      dataKey: "ct",
+      boardClass: "ct-panel",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "gold", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="ct-dot" data-dot="you"></i>YOU <b data-hud="youC">1</b>c &middot; <b data-hud="youU">25</b>u</span>' },
+        { raw: '<span class="gui-chip"><i class="ct-dot" data-dot="foe"></i>RIVAL <b data-hud="foeC">1</b>c &middot; <b data-hud="foeU">25</b>u</span>' },
+        { raw: '<span class="gui-chip ct-dim"><b data-hud="time">0s</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="init">FIRST &mdash;</span>' },
+        { raw: '<span class="gui-chip" data-status>Ready</span>' },
+      ],
+      controls: [
+        { label: "Next", attrs: ' data-act="cycle" title="Next city (\u2190/\u2192)"' },
+        { label: "Recruit +12", attrs: ' data-act="recruit" title="Recruit +12 (G)"' },
+        { label: "Upgrade", attrs: ' data-act="upgrade" title="Upgrade city (U)"' },
+        { label: "Send 50%", attrs: ' data-act="pct" title="Send fraction (F)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "ct-map", viewBox: `0 0 ${W} ${H}`,
+            preserveAspectRatio: "xMidYMid meet", role: "img",
+            "aria-label": "City take over map",
+          }, board);
+          for (const name of ["paths", "cities", "troops", "fx"]) mk("g", { "data-g": name }, svg);
+          return { svg };
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click one of your cities to select it, then click another city to send troops.",
+              'Click your selected city again (or <span class="gui-kbd">G</span>) to recruit +12; <span class="gui-kbd">U</span> upgrades it.',
+              '<span class="gui-kbd">&larr; &rarr;</span> / <span class="gui-kbd">A D</span> cycle city &middot; <span class="gui-kbd">&uarr; &darr;</span> / <span class="gui-kbd">W S</span> cycle target &middot; <span class="gui-kbd">Enter</span> send.',
+              '<span class="gui-kbd">F</span> toggles 50% / 100% send &middot; <span class="gui-kbd">Esc</span> clears selection.',
+              '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span> pause &middot; <span class="gui-kbd">R</span> / <span class="gui-kbd">N</span> new map',
+            ] },
+            { title: "Mobile", items: [
+              "Tap one of your cities, then tap a destination to march or reinforce.",
+              "Use the controls above the map for all actions; the map keeps its aspect ratio.",
+            ] },
+            { title: "Rules", items: [
+              "Every owned city produces troops over time; higher levels produce faster.",
+              "Upgrades spend troops; recruitment adds a one-off +12 with a short cooldown.",
+              "Arriving troops reinforce your cities or subtract from a rival / neutral garrison; a depleted city changes owner.",
+              "The map is point-symmetric and fair. Capture every city to win.",
+              "Cheats and pause are offline-only; online rooms stay in sync with the host.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          note: "Offline games only",
+          cardActions: [
+            { key: "cheat", value: "troops", label: "+100 troops (all your cities)", attrs: ' data-cheat-do' },
+            { key: "cheat", value: "upgrade", label: "Max upgrade (all your cities)", attrs: ' data-cheat-do' },
+            { key: "cheat", value: "weaken", label: "Rival garrison down to 1", attrs: ' data-cheat-do' },
+            { key: "cheat", value: "capture", label: "Capture city under cursor", attrs: ' data-cheat-do' },
+            { key: "cheat", value: "freeze", label: "Freeze bot: off", attrs: ' data-cheat-do data-lbl="freeze"' },
+            { key: "cheat", value: "turbo", label: "Turbo growth \u00d75: off", attrs: ' data-cheat-do data-lbl="turbo"' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span data-over-title>Victory</span>',
+          body: '<p class="ct-why" data-over-sub></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Press R for a new map</span><button class="gui-btn gui-primary" type="button" data-ui-action="rematch" data-act="rematch"><span class="gui-btn-label" data-lbl="newmap">New map</span></button></div>',
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
     const $$ = (s) => root.querySelectorAll(s);
@@ -462,9 +370,17 @@ export function mount(root, context = {}) {
         dotYou: $('[data-dot="you"]'), dotFoe: $('[data-dot="foe"]'),
     };
     const lbl = {
-        recruit: $('[data-lbl="recruit"]'), upgrade: $('[data-lbl="upgrade"]'),
-        pct: $('[data-lbl="pct"]'),
+        recruit: $('[data-act="recruit"] .gui-btn-label'),
+        upgrade: $('[data-act="upgrade"] .gui-btn-label'),
+        pct: $('[data-act="pct"] .gui-btn-label'),
         freeze: $('[data-lbl="freeze"]'), turbo: $('[data-lbl="turbo"]'),
+    };
+    /* cheat toggle labels keep their <em> state badge; only the text node changes */
+    const setToggleLabel = (node, text) => {
+        if (!node) return;
+        const first = node.firstChild;
+        if (first && first.nodeType === 3) first.nodeValue = text;
+        else node.textContent = text;
     };
     const btn = {
         cycle: $('[data-act="cycle"]'),
@@ -614,10 +530,13 @@ export function mount(root, context = {}) {
             el.disabled = online && !isHost && !state.over;
         });
         if (!online && lbl.freeze) {
-            lbl.freeze.textContent = "Freeze bot: " + (state.aiOn ? "off" : "on");
-            lbl.turbo.textContent = "Turbo growth \u00d75: " + (state.boost === 1 ? "off" : "on");
-            lbl.freeze.parentElement.classList.toggle("on", !state.aiOn);
-            lbl.turbo.parentElement.classList.toggle("on", state.boost !== 1);
+            setToggleLabel(lbl.freeze, "Freeze bot: " + (state.aiOn ? "off" : "on"));
+            setToggleLabel(lbl.turbo, "Turbo growth \u00d75: " + (state.boost === 1 ? "off" : "on"));
+            lbl.freeze.classList.toggle("on", !state.aiOn);
+            lbl.turbo.classList.toggle("on", state.boost !== 1);
+            const fe = lbl.freeze.querySelector("em"), te = lbl.turbo.querySelector("em");
+            if (fe) fe.textContent = state.aiOn ? "OFF" : "ON";
+            if (te) te.textContent = state.boost === 1 ? "OFF" : "ON";
         }
 
         /* status & overlay akhir */
@@ -649,7 +568,7 @@ export function mount(root, context = {}) {
         if (cbtn) cbtn.classList.toggle("on", cheatOpen);
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".ct-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pbtn.disabled = online;
@@ -893,6 +812,7 @@ export function mount(root, context = {}) {
             mapEl.removeEventListener("contextmenu", handleCtx);
             document.removeEventListener("keydown", handleKey);
             unsubs.forEach((f) => { try { f(); } catch (_) { /* noop */ } });
+            root.replaceChildren();
         },
     };
 }

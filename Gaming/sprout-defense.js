@@ -5,6 +5,7 @@
  * Jalankan: node tools/build-games-manifest.mjs
  */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "sprout-defense", // harus sama dengan nama file (tanpa .js)
@@ -286,123 +287,7 @@ function vsState(sides) {
 }
 
 /* ====================== UI ====================== */
-const CSS = `
-.sd-app{--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--bg:#fafaf7;--ac:#16a34a;--zc:#7c3aed;display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-width:0;min-height:0;overflow-x:clip;padding:10px;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;user-select:none;-webkit-user-select:none;touch-action:manipulation}
-.sd-app *{box-sizing:border-box}
-.sd-app [hidden]{display:none!important}
-.sd-app button{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
-.sd-app button:hover:not(:disabled){border-color:#9ca3af}
-.sd-app button:focus-visible,.sd-app input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-.sd-app button.pri,.sd-app button.primary{background:var(--ac);border-color:var(--ac);color:#fff}
-.sd-app button:disabled{opacity:.4;cursor:not-allowed}
-.sd-app .mut{color:var(--mut)}
-.sd-app h1{margin:6px 0 2px;font-size:26px;letter-spacing:-.02em}
-.sd-app h3{margin:0 0 8px;font-size:18px}
-.sd-app.game-fill>.game-panel.sd-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
 
-/* HUD: info + icon controls */
-.sd-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--line);border-radius:12px;background:#fff;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.sd-chip{display:inline-flex;align-items:center;gap:5px;padding:6px 9px;border:1px solid var(--line);border-radius:999px;background:#f8fafc;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
-.sd-chip b{color:var(--ink);font-weight:700}
-.sd-chip [data-hud="info"]{display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sd-chip i.sd-dot{display:inline-block;width:9px;height:9px;border-radius:50%}
-.sd-spacer{flex:1 1 auto}
-.sd-btn{font-size:10px;font-weight:700;letter-spacing:.02em;padding:6px 8px;min-height:34px}
-.sd-btn.on{background:#dcfce7;border-color:var(--ac)}
-.sd-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.sd-icon-btn svg{flex:none;display:block}
-.sd-btn-label{white-space:nowrap}
-.sd-app .sd-hud .sd-btn[data-a="padt"] .sd-btn-label,
-.sd-app .sd-hud .sd-btn[data-a="snd"] .sd-btn-label,
-.sd-app .sd-hud .sd-btn[data-a="go"] .sd-btn-label,
-.sd-app .sd-hud .sd-btn[data-exit] .sd-btn-label{display:none}
-.sd-picon,.sd-sicon{display:inline-flex}
-
-/* board = arena only; canvas + overlays are direct children */
-.sd-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:0;border:1px solid var(--line);border-radius:12px;background:#fafaf7;overflow:hidden}
-.sd-cv{display:block;max-width:100%;max-height:100%;border-radius:10px;touch-action:none;cursor:crosshair}
-.sd-bn{position:absolute;left:50%;top:10px;z-index:3;transform:translateX(-50%);max-width:94%;background:#111827e6;color:#fff;padding:6px 12px;border-radius:999px;font-size:13px;text-align:center;pointer-events:none;opacity:0;transition:opacity .2s}
-.sd-bn.on{opacity:1}
-
-/* deck + touch pad are siblings after the board */
-.sd-deck{display:flex;flex-direction:column;gap:6px;flex:none;max-height:150px;overflow:auto;padding:2px}
-.sd-row{display:flex;gap:6px;min-width:0}
-.sd-card{position:relative;overflow:hidden;flex:1 1 0;min-width:0;display:flex!important;flex-direction:column;align-items:flex-start;justify-content:center;padding:6px 8px!important;text-align:left;min-height:46px}
-.sd-card b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.sd-card small{color:var(--mut)}
-.sd-card .sw{position:absolute;right:8px;top:8px;width:10px;height:10px;border-radius:50%}
-.sd-card.sel{border-color:var(--ac)!important;box-shadow:0 0 0 2px #16a34a33}
-.sd-card.zb.sel{border-color:var(--zc)!important;box-shadow:0 0 0 2px #7c3aed33}
-.sd-card.off{opacity:.55}
-.sd-card em{position:absolute;left:0;bottom:0;width:100%;height:0;background:#0000001f;pointer-events:none}
-.sd-pads{display:none;justify-content:space-between;gap:10px;flex:none;padding:2px}
-.sd-app.pad .sd-pads{display:flex}
-.sd-pad{display:flex;gap:10px;align-items:center}
-.sd-dp{display:grid;grid-template:repeat(3,40px)/repeat(3,40px);gap:4px}
-.sd-dp button{padding:0}
-.sd-dp .u{grid-area:1/2}.sd-dp .l{grid-area:2/1}.sd-dp .r{grid-area:2/3}.sd-dp .d{grid-area:3/2}
-.sd-ab{display:flex;flex-direction:column;gap:4px}
-.sd-ab button{padding:7px 12px}
-
-/* menu + modal overlays */
-.sd-menuwrap{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;overflow:auto;padding:14px;background:var(--bg);border-radius:12px}
-.sd-menu{text-align:center;padding:10px 4px;width:100%}
-.sd-logo{width:56px;height:56px;margin:0 auto;border-radius:16px;background:#dcfce7;display:grid;place-items:center}
-.sd-logo svg{width:36px;height:36px}
-.sd-list{display:grid;gap:8px;max-width:360px;margin:18px auto}
-.sd-big{display:flex;flex-direction:column;align-items:flex-start;padding:12px 14px!important;text-align:left}
-.sd-big span{color:var(--mut);font-size:12px}
-.sd-lv{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;max-width:420px;margin:16px auto}
-.sd-lv button{padding:14px 0;font-weight:600}
-.sd-row2{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:10px 0}
-.sd-app input{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;width:120px;text-align:center;user-select:text}
-.sd-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:#fafaf7ee;border-radius:12px}
-.sd-ovcard{display:flex;flex-direction:column;overflow:hidden;width:min(520px,100%);max-height:100%;padding:16px;background:#fff;border:1px solid var(--line);border-radius:14px}
-.sd-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
-.sd-head h3{margin:0}
-.sd-body,.sd-cheats,.sd-help,.sd-grid{flex:1 1 auto;min-height:0;overflow:auto}
-.sd-body p{margin:8px 0 2px}
-.sd-body ul,.sd-help ul{margin:4px 0 10px;padding-left:18px}
-.sd-cheats{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start;margin:10px 0}
-.sd-cheats .on{border-color:var(--ac);background:#dcfce7}
-.sd-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.sd-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;margin-top:8px;border-top:1px solid var(--line)}
-.sd-note{font-size:11px;color:var(--mut)}
-.sd-u{display:grid;grid-template-columns:12px 100px 38px 1fr;gap:8px;align-items:center;padding:3px 0;font-size:13px}
-.sd-u i{width:10px;height:10px;border-radius:50%}
-.sd-u small{color:var(--mut)}
-.sd-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#f8fafc;font:600 10px/1.4 ui-monospace,monospace}
-
-/* --- Batch 02 design polish --- */
-.sd-app :focus-visible,.sd-app button:focus-visible,.sd-app input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
-.sd-app .sd-hud .sd-btn,.sd-app .sd-ab button{min-height:44px}
-.sd-app .sd-dp button{min-height:44px;min-width:44px}
-@media (pointer:coarse){.sd-app button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.sd-app *,.sd-app *::before,.sd-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- fill height + mobile refinements (last, beat pointer:coarse 44px) --- */
-@media (max-width:640px){
-  .sd-app.game-fill>.game-panel.sd-board[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .sd-app .sd-hud{gap:5px;padding:5px 6px;margin-bottom:0}
-  .sd-app .sd-hud .sd-chip{padding:4px 6px;font-size:9px}
-  .sd-app .sd-hud .sd-chip[data-hud="level"],.sd-app .sd-hud .sd-chip[data-hud="side"]{display:none}
-  .sd-app .sd-hud .sd-btn-label,.sd-app .sd-hud .sd-spacer{display:none}
-  .sd-app .sd-hud .sd-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .sd-app .sd-deck{max-height:108px}
-  .sd-app .sd-card{min-height:44px;padding:4px 6px!important}
-  .sd-app .sd-card b{font-size:11px}
-  .sd-app .sd-ov{padding:8px}
-  .sd-app .sd-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .sd-app .sd-body,.sd-app .sd-cheats,.sd-app .sd-help,.sd-app .sd-grid{scrollbar-width:none}
-  .sd-app .sd-body::-webkit-scrollbar,.sd-app .sd-cheats::-webkit-scrollbar,.sd-app .sd-help::-webkit-scrollbar,.sd-app .sd-grid::-webkit-scrollbar{display:none}
-  .sd-app .sd-foot{position:static;margin:0;padding:8px 0 0}
-  .sd-app .sd-note{display:none}
-}
-@media (pointer:coarse){
-  .sd-app .sd-hud .sd-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .sd-app .sd-ovcard .sd-btn{min-height:44px}
-}
-`;
 
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
@@ -432,37 +317,87 @@ export function mount(root, context = {}) {
     }
     let raf = 0, last = 0, acc = 0, syncT = 0, botT = 1.5, hudT = 0, destroyed = false, cv = null, ctx = null, pauseAt = 0, ro = null;
 
-    root.innerHTML = `
-    <style>${CSS}</style>
-    <div class="game-app sd-app game-fill" data-sd>
-      <div class="sd-hud">
-        <span class="sd-chip" data-hud="mode">MENU</span>
-        <span class="sd-chip">LV <b data-hud="level">—</b></span>
-        <span class="sd-chip"><i class="sd-dot" style="background:#facc15"></i>SUN <b data-hud="sun">0</b></span>
-        <span class="sd-chip" data-hud="brains" hidden><i class="sd-dot" style="background:#7c3aed"></i>BRAINS <b data-hud="brainsv">0</b></span>
-        <span class="sd-chip"><span data-hud="info">READY</span></span>
-        <span class="sd-chip" data-hud="side" hidden></span>
-        <span class="sd-chip" data-hud="status">${T("sReady")}</span>
-        <span class="sd-spacer"></span>
-        <button class="sd-btn sd-icon-btn" type="button" data-a="help" aria-label="${T("help")}" title="${T("help")} (H)">${iconSVG("helpCircle", { size: 14 })}<span class="sd-btn-label">Help</span></button>
-        <button class="sd-btn sd-icon-btn" type="button" data-a="cheat" data-cheats aria-label="${T("cheat")}" title="${T("cheat")} (C)">${iconSVG("wrench", { size: 14 })}<span class="sd-btn-label">Cheats</span></button>
-        <button class="sd-btn sd-icon-btn" type="button" data-a="pause" data-pause aria-label="${T("pause")}" title="${T("pause")} (P)"><span class="sd-picon">${iconSVG("pause", { size: 14 })}</span><span class="sd-btn-label">Pause</span></button>
-        <button class="sd-btn sd-icon-btn" type="button" data-a="restart" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="sd-btn-label">Restart</span></button>
-        <button class="sd-btn sd-icon-btn" type="button" data-a="padt" aria-label="Virtual pad" title="Virtual pad">${iconSVG("gamepad2", { size: 14 })}<span class="sd-btn-label">Pad</span></button>
-        <button class="sd-btn sd-icon-btn" type="button" data-a="snd" aria-label="Sound" title="Sound"><span class="sd-sicon">${iconSVG("volume", { size: 14 })}</span><span class="sd-btn-label">Sound</span></button>
-        <button class="sd-btn sd-icon-btn" type="button" data-a="go" data-v="menu" aria-label="${T("menu")}" title="${T("menu")}">${iconSVG("home", { size: 14 })}<span class="sd-btn-label">Menu</span></button>
-        <button class="sd-btn sd-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="sd-btn-label">Exit game</span></button>
-      </div>
-      <section class="game-panel sd-board" data-board>
-        <canvas class="sd-cv" data-cv hidden></canvas>
-        <div class="sd-bn" data-bn hidden></div>
-        <div class="sd-menuwrap" data-menu></div>
-        <div class="sd-ov" data-ov hidden></div>
-      </section>
-      <div class="sd-deck" data-deck hidden></div>
-      <div class="sd-pads" data-pads hidden></div>
-    </div>`;
+    /* ---- shell (UI kit) ---- */
+    const shell = createGameShell(root, {
+      prefix: "sd",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        /* Game ini tidak punya skor/best per-run: LEVEL = nomor level,
+           SCORE = sumber daya Sinar (satu-satunya counter progres), dan
+           BEST = campaign terbaik (save.cleared). */
+        keys: { level: "level", score: "sun", best: "best" },
+        values: { level: "—", sun: 0, best: save.cleared },
+      },
+      info: [
+        { raw: '<span class="sd-chip" data-hud="mode">MENU</span>' },
+        { raw: '<span class="sd-chip" data-hud="brains" hidden><i class="sd-dot" style="background:#7c3aed"></i>BRAINS <b data-hud="brainsv">0</b></span>' },
+        { raw: '<span class="sd-chip"><span data-hud="info">READY</span></span>' },
+        { raw: '<span class="sd-chip" data-hud="side" hidden></span>' },
+        { raw: `<span class="sd-chip" data-hud="status">${T("sReady")}</span>` },
+      ],
+      controls: [
+        { icon: "gamepad2", label: "Pad", attrs: ' data-a="padt" aria-label="Virtual pad" title="Virtual pad"' },
+        { icon: "volume", label: "Sound", attrs: ' data-a="snd" aria-label="Sound" title="Sound"' },
+        { icon: "home", label: "Menu", attrs: ' data-a="go" data-v="menu" aria-label="' + T("menu") + '" title="' + T("menu") + '"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("canvas", { class: "sd-cv", "data-cv": "", hidden: "" }, board);
+          mk("div", { class: "sd-bn", "data-bn": "", hidden: "" }, board);
+          mk("div", { class: "sd-menuwrap", "data-menu": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        panel: { title: "Sprout Defense" },
+        help: {
+          title: "Help",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: ["Grow plants, collect sun and defend against waves of zombies."] },
+            { title: "Controls", items: [
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart.',
+              "Use the on-screen card/pad buttons to place plants or send zombies.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "OK", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          cardActions: [
+            { key: "act", value: "sun", label: "+Sun" },
+            { key: "act", value: "kill", label: "Clear zombies" },
+          ],
+          note: "Cheats are available in local play only.",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          mk("div", { class: "sd-deck", "data-deck": "", hidden: "" }, padEl);
+          mk("div", { class: "sd-pads", "data-pads": "", hidden: "" }, padEl);
+        },
+      },
+    });
     const q = (s) => root.querySelector(s);
+    /* UI-kit alias: standar tombol memakai data-a seperti game lama. */
+    const aAlias = { help: "help", cheats: "cheat", pause: "pause", restart: "restart" };
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+        if (aAlias[b.dataset.uiAction]) b.dataset.a = aAlias[b.dataset.uiAction];
+    });
+    const pBtn0 = q("[data-pause]");
+    if (pBtn0 && pBtn0.querySelector("svg")) {
+        const ico = document.createElement("span");
+        ico.className = "sd-picon";
+        pBtn0.querySelector("svg").replaceWith(ico);
+    }
     const board = q("[data-board]");
     const setStatus = (k) => { const e = q('[data-hud="status"]'); if (e) e.textContent = T(k); };
     function fitCanvas() {
@@ -527,6 +462,7 @@ export function mount(root, context = {}) {
         ui.helpOpen = false; ui.cheatsOpen = false; ui.paused = false;
         setStatus(!me ? "sWin" : won ? "sWin" : "sLose"); beep(won ? 780 : 120, 0.35, won ? "sine" : "sawtooth");
         if (ui.gm.kind === "campaign" && s.winner === "plants" && !ui.cheated && ui.gm.no + 1 > save.cleared) { save.cleared = ui.gm.no + 1; persist(); }
+        const bestEl = q('[data-hud="best"]'); if (bestEl) bestEl.textContent = String(save.cleared);
         sync();
     }
 
@@ -705,10 +641,10 @@ export function mount(root, context = {}) {
         q("[data-deck]").hidden = !inGame;
         q("[data-pads]").hidden = !inGame;
         q("[data-sd]").classList.toggle("pad", ui.pad && inGame);
-        const ov = q("[data-ov]");
+        const ov = q('[data-ov="panel"]');
         ov.innerHTML = overlayHTML();
         ov.hidden = !ov.innerHTML;
-        const pBtn = q("[data-pause]"), pLabel = pBtn.querySelector(".sd-btn-label"), pIcon = q(".sd-picon");
+        const pBtn = q("[data-pause]"), pLabel = pBtn.querySelector(".gui-btn-label"), pIcon = q(".sd-picon");
         const label = ui.paused ? T("resume") : T("pause");
         pBtn.disabled = !(inGame && !online && state?.phase === "play");
         if (pLabel) pLabel.textContent = label;
@@ -738,7 +674,7 @@ export function mount(root, context = {}) {
     function hud() {
         const s = state, t = s.n * DT, e = (x) => q(x);
         const pv = s.mode === "pvp";
-        e('[data-hud="sun"]').textContent = Math.floor(s.res.plants);
+        e('[data-hud="sun"]').textContent = String(Math.floor(s.res.plants));
         const bc = e('[data-hud="brains"]'); bc.hidden = !pv;
         if (pv) e('[data-hud="brainsv"]').textContent = Math.floor(s.res.zombies);
         const left = Math.max(0, s.limit - t);
@@ -747,7 +683,7 @@ export function mount(root, context = {}) {
             : T("wave", Math.min(s.wi, s.waves.length), s.waves.length) + (s.lv?.kind === "random" ? ` · #${s.lv.seed}` : "");
         const kinds = { campaign: T("campaign"), random: T("random"), bot: T("vsbot"), local: T("local"), online: "PvP" };
         e('[data-hud="mode"]').textContent = kinds[ui.gm.kind] || ui.gm.kind || "—";
-        e('[data-hud="level"]').textContent = s.lv ? s.lv.no + 1 : "—";
+        e('[data-hud="level"]').textContent = s.lv ? String(s.lv.no + 1) : "—";
         const me = ui.ctl.length === 1 ? ui.ctl[0].side : null, sc = e('[data-hud="side"]');
         sc.hidden = !me;
         if (me) {
@@ -966,6 +902,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerdown", onPointer);
             root.removeEventListener("pointermove", onPointer);
             document.removeEventListener("keydown", onKey);
+            root.replaceChildren();
         },
     };
 }

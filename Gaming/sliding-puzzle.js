@@ -9,6 +9,7 @@ CSS transform transition. No canvas, no emoji, no assets.
 ============================================================= */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "sliding-puzzle",
@@ -21,7 +22,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { onExit = () => {} } = context;
+    const { onExit = () => {} , category = META.category} = context;
     const NS = "http://www.w3.org/2000/svg";
     const $ = (s, r) => (r || root).querySelector(s);
     const mk = (tag, attrs, parent) => {
@@ -136,192 +137,81 @@ export function mount(root, context = {}) {
     let timerSeq = 0;
     const tileEls = {}; // value -> <g>
 
-    /* ---------- markup ---------- */
-    root.innerHTML = `
-<style>
-.slp-app{--ink:#e5e7eb;--mut:#94a3b8;--line:#ffffff1a;--accent:#8b5cf6;display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;flex:1 1 auto;overflow-x:clip;-webkit-tap-highlight-color:transparent;color:var(--ink)}
-.slp-app *{box-sizing:border-box}
-.slp-app [hidden]{display:none!important}
-.slp-app :where(button,[role="button"]){touch-action:manipulation}
-.slp-app button:focus-visible,.slp-app .slp-tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.slp-app.game-fill>.slp-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.slp-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#111a33;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.slp-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:#ffffff0d;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
-.slp-chip b{color:var(--ink);font-weight:700}
-.slp-spacer{flex:1 1 auto}
-.slp-btn{font:inherit;font-size:11px;font-weight:700;letter-spacing:.04em;padding:8px 12px;min-height:36px;border:1px solid var(--line);border-radius:9px;background:#ffffff0d;color:var(--ink);text-transform:uppercase;cursor:pointer;transition:border-color .12s,background .12s}
-.slp-btn:hover:not(:disabled){border-color:var(--accent)}
-.slp-btn:disabled{opacity:.45;cursor:not-allowed}
-.slp-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.slp-btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.slp-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.slp-icon-btn svg{flex:none;display:block}
-.slp-btn-label{white-space:nowrap}
-.slp-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:10px;border:1px solid var(--line);border-radius:12px;background:#111831;overflow:hidden}
-.slp-wrap{width:100%;height:100%;min-height:0;display:flex;align-items:center;justify-content:center}
-.slp-svg{display:block;width:100%;height:100%;max-width:min(100%,520px);max-height:100%;touch-action:manipulation}
-.slp-bg{fill:#111831;stroke:#ffffff14;stroke-width:1}
-.slp-tile{cursor:pointer;transition:transform .13s ease}
-.slp-r{fill:#6d28d9;stroke:#8b5cf6;stroke-width:1;transition:fill .15s}
-.slp-tile:hover .slp-r{fill:#7c3aed}
-.slp-ok .slp-r{fill:#047857;stroke:#10b981}
-.slp-hint .slp-r{fill:#b45309;stroke:#fbbf24}
-.slp-t{fill:#ffffff;pointer-events:none}
-.slp-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(17,24,49,.9);backdrop-filter:blur(2px)}
-.slp-card{display:flex;flex-direction:column;width:min(460px,100%);max-height:100%;padding:16px;border:1px solid var(--line);border-radius:14px;background:#151d38;box-shadow:0 10px 30px rgba(0,0,0,.3)}
-.slp-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-.slp-head h3{margin:0;font-size:15px;font-weight:700;line-height:1.25;letter-spacing:-.01em}
-.slp-title.mgp-win{color:#86efac}
-.slp-body,.slp-cheats,.slp-help{flex:1 1 auto;min-height:0;overflow:auto;font-size:13px;line-height:1.6;color:#c3cde2}
-.slp-body p{margin:0}
-.slp-cheats{display:flex;flex-direction:column;gap:8px}
-.slp-cheats .slp-btn{width:100%;text-align:left}
-.slp-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.slp-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
-.slp-help ul{margin:0 0 10px;padding-left:16px}
-.slp-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#ffffff0d;color:var(--ink);font:600 10px/1.4 ui-monospace,monospace}
-.slp-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px}
-.slp-note{font-size:10px;line-height:1.45;color:var(--mut)}
-.slp-pad{display:none;justify-content:space-between;align-items:center;gap:12px;user-select:none}
-.slp-dpad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,44px);gap:4px}
-.slp-dpad [data-dir="up"]{grid-area:1/2}
-.slp-dpad [data-dir="left"]{grid-area:2/1}
-.slp-dpad [data-dir="right"]{grid-area:2/3}
-.slp-dpad [data-dir="down"]{grid-area:3/2}
-.slp-dbtn{display:grid;place-items:center;min-width:46px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:#111a33;color:var(--ink);touch-action:manipulation;cursor:pointer}
-.slp-dbtn svg{width:1.15em;height:1.15em;display:block}
-@media (pointer:coarse){.slp-app .slp-pad{display:flex}}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.slp-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){flex-wrap:wrap;min-width:0;gap:8px}
-.slp-app :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.slp-app :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.slp-app :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .slp-app :where([class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .slp-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){gap:8px}
-}
-@media (max-width:480px){
-  .slp-app :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .slp-app :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .slp-app *,.slp-app *::before,.slp-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* --- fill height + mobile refinements (last, beat pointer:coarse 44px) --- */
-@media (max-width:640px){
-  .slp-app.game-fill>.slp-board[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .slp-app .slp-hud{gap:5px;margin-bottom:0}
-  .slp-app .slp-hud .slp-chip{padding:4px 6px;font-size:9px}
-  .slp-app .slp-hud .slp-chip[data-hud="size"]{display:none}
-  .slp-app .slp-hud .slp-btn-label,.slp-app .slp-hud .slp-spacer{display:none}
-  .slp-app .slp-hud .slp-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .slp-app .slp-ov{padding:8px}
-  .slp-app .slp-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .slp-app .slp-help{grid-template-columns:1fr;gap:8px}
-  .slp-app .slp-body,.slp-app .slp-cheats,.slp-app .slp-help{scrollbar-width:none}
-  .slp-app .slp-body::-webkit-scrollbar,.slp-app .slp-cheats::-webkit-scrollbar,.slp-app .slp-help::-webkit-scrollbar{display:none}
-  .slp-app .slp-foot{padding-top:8px;border-top:1px solid var(--line)}
-  .slp-app .slp-note{display:none}
-}
-@media (pointer:coarse){
-  .slp-app .slp-hud .slp-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .slp-app .slp-card .slp-btn{min-height:44px}
-}
-</style>
-<div class="game-app slp-app game-fill" data-slp>
-  <div class="slp-hud">
-    <span class="slp-chip">MOVES <b data-hud="moves">0</b></span>
-    <span class="slp-chip">TIME <b data-hud="time">0:00</b></span>
-    <span class="slp-chip" data-hud="size">SIZE 3×3</span>
-    <span class="slp-chip" data-hud="status">READY</span>
-    <span class="slp-spacer"></span>
-    <button class="slp-btn slp-icon-btn" type="button" data-size aria-label="Board size: 3 by 3" title="Board size (S)">${icon("grid")}<span class="slp-btn-label" data-size-label>3×3</span></button>
-    <button class="slp-btn slp-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${icon("helpCircle")}<span class="slp-btn-label">Help</span></button>
-    <button class="slp-btn slp-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${icon("wrench")}<span class="slp-btn-label">Cheats</span></button>
-    <button class="slp-btn slp-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span class="slp-picon">${icon("pause")}</span><span class="slp-btn-label">Pause</span></button>
-    <button class="slp-btn slp-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${icon("refresh")}<span class="slp-btn-label">Restart</span></button>
-    <button class="slp-btn slp-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${icon("logOut")}<span class="slp-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel slp-board" data-board>
-    <div class="slp-wrap">
-      <svg class="slp-svg" viewBox="0 0 108 108" role="img" aria-label="Sliding puzzle board">
-        <rect class="slp-bg" x="0.5" y="0.5" width="107" height="107" rx="10"></rect>
-        <g class="slp-tiles"></g>
-      </svg>
-    </div>
-    <div class="slp-ov" data-ov="over" hidden>
-      <div class="slp-card">
-        <div class="slp-head"><h3 class="slp-title" data-ov="title">You win</h3></div>
-        <div class="slp-body"><p data-ov="reason">...</p></div>
-        <div class="slp-foot">
-          <span class="slp-note">R restarts · Esc closes</span>
-          <button class="slp-btn primary" type="button" data-act="again">Play again</button>
-        </div>
-      </div>
-    </div>
-    <div class="slp-ov" data-ov="pause" hidden>
-      <div class="slp-card">
-        <div class="slp-head"><h3>Paused</h3></div>
-        <div class="slp-body"><p>The board and the clock are frozen. Press P or Esc to resume.</p></div>
-        <div class="slp-foot"><span class="slp-note">P or Esc resumes</span><button class="slp-btn primary" type="button" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-    <div class="slp-ov" data-ov="cheat" hidden>
-      <div class="slp-card">
-        <div class="slp-head"><h3>Cheats</h3><button class="slp-btn" type="button" data-cheat-close aria-label="Close cheats">Close</button></div>
-        <div class="slp-cheats">
-          <button class="slp-btn" type="button" data-cheat="solve">Solve the board</button>
-          <button class="slp-btn" type="button" data-cheat="hint">Highlight a misplaced tile</button>
-          <button class="slp-btn" type="button" data-cheat="shuffle">New shuffle</button>
-          <button class="slp-btn" type="button" data-cheat="time">Reset the clock</button>
-        </div>
-        <div class="slp-foot"><span class="slp-note">Cheats close the panel after use</span></div>
-      </div>
-    </div>
-    <div class="slp-ov" data-ov="help" hidden>
-      <div class="slp-card">
-        <div class="slp-head"><h3>How to play</h3><button class="slp-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="slp-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a tile next to the gap to slide it.</li>
-              <li>Arrow keys slide the tile below / above / beside the gap.</li>
-              <li><span class="slp-kbd">S</span> changes board size, <span class="slp-kbd">R</span> restarts.</li>
-              <li><span class="slp-kbd">H</span> help · <span class="slp-kbd">C</span> cheats · <span class="slp-kbd">P</span> pause · <span class="slp-kbd">Esc</span> close.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a tile or use the on-screen arrow pad.</li>
-              <li>Size, Cheats and Pause sit in the top bar.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Arrange the tiles in order, 1 in the top left through to the last tile in the bottom right.</li>
-              <li>Green tiles already sit in their final spot.</li>
-              <li>The clock starts on your first move.</li>
-              <li>Every shuffle is guaranteed solvable.</li>
-            </ul>
-            <div class="slp-foot"><span class="slp-note">Press H to reopen this guide</span><button class="slp-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="slp-pad" aria-label="Direction pad">
-    <div class="slp-dpad">
-      <button class="slp-dbtn" type="button" data-dir="up" aria-label="Slide tile up">${icon("arrowUp")}</button>
-      <button class="slp-dbtn" type="button" data-dir="left" aria-label="Slide tile left">${icon("arrowLeft")}</button>
-      <button class="slp-dbtn" type="button" data-dir="right" aria-label="Slide tile right">${icon("arrowRight")}</button>
-      <button class="slp-dbtn" type="button" data-dir="down" aria-label="Slide tile down">${icon("arrowDown")}</button>
-    </div>
-    <span class="slp-note">Arrow keys work too</span>
-  </div>
-</div>`;
+    /* ---------- markup ---------- */  const kitUI = createGameShell(root, {
+    prefix: "slp",
+    boardClass: "slp-board",
+    category: context.category || META.category,
+    hud: { keys: { time: "time", moves: "moves" }, },
+    info: [
+    { raw: "<span class=\"slp-chip gui-chip\" data-hud=\"size\">SIZE 3×3</span>" },
+    { raw: "<span class=\"slp-chip gui-chip\" data-hud=\"status\">READY</span>" }
+    ],
+    controls: [
+    { label: "3×3", attrs: "type=\"button\" data-size=\"\" data-size-label=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"slp-wrap\">\r\n      <svg class=\"slp-svg\" viewBox=\"0 0 108 108\" role=\"img\" aria-label=\"Sliding puzzle board\">\r\n        <rect class=\"slp-bg\" x=\"0.5\" y=\"0.5\" width=\"107\" height=\"107\" rx=\"10\"></rect>\r\n        <g class=\"slp-tiles\"></g>\r\n      </svg>\r\n    </div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Desktop", items: ["Click a tile next to the gap to slide it.","Arrow keys slide the tile below / above / beside the gap.","<span class=\"gui-kbd\">S</span> changes board size, <span class=\"gui-kbd\">R</span> restarts.","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">Esc</span> close."], paragraphs: [] },
+      { title: "Mobile", items: ["Tap a tile or use the on-screen arrow pad.","Size, Cheats and Pause sit in the top bar."], paragraphs: [] },
+      { title: "Rules", items: ["Arrange the tiles in order, 1 in the top left through to the last tile in the bottom right.","Green tiles already sit in their final spot.","The clock starts on your first move.","Every shuffle is guaranteed solvable."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "cheat", value: "solve", label: "Solve the board" },
+      { key: "cheat", value: "hint", label: "Highlight a misplaced tile" },
+      { key: "cheat", value: "shuffle", label: "New shuffle" },
+      { key: "cheat", value: "time", label: "Reset the clock" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    over: {
+      title: "<span data-ov=\"title\">You win</span>",
+      body: "<div ></div> <div class=\"slp-body\"><p data-ov=\"reason\">...</p></div> <div > <span >R restarts · Esc closes</span> <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"again\">Play again</button> </div>",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("aria-label", "Direction pad");
+      padEl.insertAdjacentHTML("beforeend", "<div class=\"slp-dpad\">\r\n      <button class=\"slp-dbtn\" type=\"button\" data-dir=\"up\" aria-label=\"Slide tile up\">${icon(\"arrowUp\")}</button>\r\n      <button class=\"slp-dbtn\" type=\"button\" data-dir=\"left\" aria-label=\"Slide tile left\">${icon(\"arrowLeft\")}</button>\r\n      <button class=\"slp-dbtn\" type=\"button\" data-dir=\"right\" aria-label=\"Slide tile right\">${icon(\"arrowRight\")}</button>\r\n      <button class=\"slp-dbtn\" type=\"button\" data-dir=\"down\" aria-label=\"Slide tile down\">${icon(\"arrowDown\")}</button>\r\n    </div>\r\n    <span class=\"slp-note\">Arrow keys work too</span>");
+    },
+  },
+  });
+
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("slp-btn-label"));
+
 
     /* ---------- element refs ---------- */
     const svg = $(".slp-svg");

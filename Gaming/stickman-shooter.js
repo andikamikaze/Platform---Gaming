@@ -17,6 +17,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "stickman-shooter",
@@ -592,252 +593,128 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- UI (desain minimalis, layout: HUD -> arena -> kontrol) ---------- */
-    root.innerHTML = `
-<div class="game-app ss-app game-fill" data-ss>
-<style>
-.ss-app{--line:#e2e8f0;--ink:#0f172a;--mut:#64748b;display:flex;flex:1 1 auto;flex-direction:column;gap:8px;min-width:0;min-height:0;overflow-x:clip;padding:8px 10px;background:#f8fafc;color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;user-select:none;-webkit-user-select:none;touch-action:manipulation}
-.ss-app *{box-sizing:border-box}
-.ss-app [hidden]{display:none!important}
-.ss-app button{font:inherit;color:var(--ink);background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:6px 10px;cursor:pointer}
-.ss-app button:hover:not(:disabled){background:#f8fafc}
-.ss-app button:disabled{opacity:.45;cursor:not-allowed}
-.ss-app button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-.ss-app.game-fill>.game-panel.ss-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-
-/* HUD bar: all match info + icon controls above the board */
-.ss-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--line);border-radius:12px;background:#fff;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ss-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid var(--line);border-radius:99px;background:#f8fafc;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
-.ss-chip b{color:var(--ink);font-weight:700}
-.ss-chip.ss-time b{font-size:13px}
-.ss-chip.ss-time.hot b{color:#e11d48}
-.ss-spacer{flex:1 1 auto}
-.ss-pcard{max-width:200px;min-width:0}
-.ss-pcard b[data-name]{max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ss-dot{width:9px;height:9px;border-radius:50%;flex:none}
-.ss-pcard[data-seat="0"] .ss-dot{background:#2563eb}
-.ss-pcard[data-seat="1"] .ss-dot{background:#e11d48}
-.ss-you{font-size:8px;font-weight:700;letter-spacing:.06em;background:#eff6ff;color:#2563eb;border-radius:4px;padding:1px 4px;flex:none}
-.ss-hpbar{display:inline-block;width:42px;height:7px;background:#e2e8f0;border-radius:99px;overflow:hidden;flex:none}
-.ss-hpbar i{display:block;height:100%;width:100%;border-radius:99px;transition:width .18s ease}
-.ss-pcard[data-seat="0"] .ss-hpbar i{background:#2563eb}
-.ss-pcard[data-seat="1"] .ss-hpbar i{background:#e11d48}
-.ss-hpbar i.low{background:#f59e0b!important;animation:ssPulse .6s infinite alternate}
-.ss-pips{display:inline-flex;gap:3px;align-items:center}
-.ss-pips i{width:6px;height:6px;border-radius:50%;background:#e2e8f0}
-.ss-pcard[data-seat="0"] .ss-pips i.on{background:#2563eb}
-.ss-pcard[data-seat="1"] .ss-pips i.on{background:#e11d48}
-.ss-btn{font-size:10px;font-weight:700;letter-spacing:.02em;min-height:34px}
-.ss-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.ss-icon-btn svg{flex:none;display:block}
-.ss-btn-label{white-space:nowrap}
-.ss-app .ss-hud .ss-btn[data-pad] .ss-btn-label,
-.ss-app .ss-hud .ss-btn[data-exit] .ss-btn-label{display:none}
-.ss-picon{display:inline-flex}
-.ss-primary{background:#2563eb!important;color:#fff!important;border-color:#2563eb!important}
-.ss-primary:hover{background:#1d4ed8!important}
-
-/* board = arena only; SVG + HUD mods are direct children, no stage wrapper */
-.ss-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#eef2f7;line-height:0}
-.ss-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
-.ss-svg text{font-family:inherit}
-.ss-vignette{position:absolute;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 60px 18px rgba(225,29,72,.55)}
-.ss-count{position:absolute;inset:0;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;pointer-events:none;line-height:1.1}
-.ss-count b{font-size:76px;font-weight:800;color:var(--ink);animation:ssPop .8s ease infinite;text-shadow:0 2px 0 #fff}
-.ss-count span{font-size:12px;color:var(--mut);background:rgba(255,255,255,.9);padding:3px 10px;border-radius:99px;border:1px solid var(--line)}
-.ss-init{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid var(--line);color:var(--ink);font-size:12px;font-weight:600;padding:4px 12px;border-radius:99px;pointer-events:none;box-shadow:0 2px 8px rgba(15,23,42,.08);line-height:1.4;white-space:nowrap}
-.ss-banner{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);pointer-events:none;font-size:26px;font-weight:800;color:var(--ink);background:rgba(255,255,255,.93);border:1px solid var(--line);padding:8px 22px;border-radius:14px;box-shadow:0 8px 24px rgba(15,23,42,.12);white-space:nowrap;line-height:1.3}
-.ss-banner.show{animation:ssBanner 1.5s ease forwards}
-@keyframes ssBanner{0%{opacity:0;transform:translate(-50%,-50%) scale(.7)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.06)}20%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(.96)}}
-@keyframes ssPop{0%{transform:scale(.82)}30%{transform:scale(1.08)}100%{transform:scale(1)}}
-@keyframes ssPulse{from{opacity:1}to{opacity:.5}}
-
-/* modal overlays: fixed head/foot, scrollable body */
-.ss-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(241,245,249,.9);backdrop-filter:blur(3px);line-height:1.5;padding:14px;overflow:auto}
-.ss-ov[data-ov="pause"]{z-index:7}
-.ss-ov[data-ov="cheats"]{z-index:8}
-.ss-ov[data-ov="help"]{z-index:9}
-.ss-card{display:flex;flex-direction:column;overflow:hidden;width:min(520px,100%);max-height:100%;padding:16px 20px;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 32px rgba(15,23,42,.1);text-align:center;margin:auto}
-.ss-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
-.ss-head h3{margin:0;font-size:18px}
-.ss-head .ss-btn{min-height:32px;padding:4px 8px}
-.ss-body{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.ss-foot{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding-top:10px;margin-top:10px;border-top:1px solid var(--line)}
-.ss-note{font-size:11px;color:#94a3b8}
-.ss-ovsub{margin:0 0 10px;font-size:13px;color:var(--mut)}
-.ss-quick{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:12px}
-.ss-quick span{font-size:11px;background:#f8fafc;border:1px solid var(--line);border-radius:99px;padding:3px 9px;color:#475569}
-.ss-best{font-size:12px;color:var(--mut);margin:10px 0 0}
-.ss-wait{font-size:12.5px;color:#2563eb;margin:10px 0 0;animation:ssPulse .8s infinite alternate}
-.ss-help ul{margin:6px 0 10px;padding-left:18px;font-size:12.5px;color:#334155;display:flex;flex-direction:column;gap:7px}
-.ss-help kbd{background:#f1f5f9;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11px;font-family:inherit}
-.ss-cheatnote{font-size:11px;color:#94a3b8;font-weight:500}
-.ss-cheats{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:4px 0 8px;text-align:left}
-.ss-cheats label{display:flex;gap:7px;align-items:center;font-size:12px;background:#f8fafc;border:1px solid var(--line);border-radius:9px;padding:7px 9px;cursor:pointer}
-.ss-cheats input{accent-color:#2563eb}
-
-/* touch pad is a sibling AFTER the board, never inside it */
-.ss-touch{display:none;justify-content:space-between;gap:10px;align-items:center;flex:none}
-.ss-touch.force{display:flex}
-@media (pointer:coarse),(max-width:760px){.ss-touch{display:flex}}
-.ss-tcluster{display:flex;gap:10px}
-.ss-tbtn{width:58px;height:58px;border-radius:50%;border:1px solid #cbd5e1;background:#fff;font-size:20px;color:var(--ink);display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;box-shadow:0 2px 6px rgba(15,23,42,.06);font-family:inherit;padding:0}
-.ss-tbtn:active{background:#eff6ff;border-color:#2563eb;transform:scale(.94)}
-.ss-tfire{width:72px;height:72px;background:#e11d48;border-color:#e11d48;color:#fff;font-size:26px}
-.ss-tfire:active{background:#be123c;border-color:#be123c}
-
-/* --- Batch 02 design polish --- */
-.ss-app button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-.ss-tbtn{min-width:44px;min-height:44px}
-@media (prefers-reduced-motion:reduce){.ss-app *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (LAST: beat pointer:coarse 44px) --- */
-@media (max-width:640px){
-  .ss-app{gap:6px;padding:6px}
-  .ss-app.game-fill>.game-panel.ss-board[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .ss-app .ss-hud{gap:5px;padding:5px 6px}
-  .ss-app .ss-hud .ss-chip{padding:4px 6px;font-size:9px}
-  .ss-app .ss-hud .ss-chip[data-modelabel],.ss-app .ss-hud .ss-chip[data-status],.ss-app .ss-hud .ss-bestchip,.ss-app .ss-hud .ss-you,.ss-app .ss-hud .ss-pips{display:none}
-  .ss-app .ss-hud .ss-btn-label,.ss-app .ss-hud .ss-spacer{display:none}
-  .ss-app .ss-hud .ss-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .ss-app .ss-banner{font-size:17px;padding:6px 14px}
-  .ss-app .ss-count b{font-size:56px}
-  .ss-app .ss-cheats{grid-template-columns:1fr}
-  .ss-app .ss-ov{padding:8px}
-  .ss-app .ss-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .ss-app .ss-body,.ss-app .ss-cheats,.ss-app .ss-help{scrollbar-width:none}
-  .ss-app .ss-body::-webkit-scrollbar,.ss-app .ss-cheats::-webkit-scrollbar,.ss-app .ss-help::-webkit-scrollbar{display:none}
-  .ss-app .ss-foot{position:static;margin:0;padding:8px 0 0}
-  .ss-app .ss-note{display:none}
-}
-@media (pointer:coarse){
-  .ss-app .ss-hud .ss-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .ss-app .ss-hud .ss-btn-label,.ss-app .ss-hud .ss-spacer{display:none}
-}
-</style>
-  <div class="ss-hud">
-    <span class="ss-chip" data-modelabel>VS BOT</span>
-    <span class="ss-chip"><b data-round>Ronde 1</b></span>
-    <span class="ss-chip ss-time">&#9201; <b data-timer>60</b></span>
-    <span class="ss-chip ss-pcard" data-pcard="0" data-seat="0"><i class="ss-dot"></i><b data-name="0">Kamu</b><span class="ss-you" data-you="0">KAMU</span><span class="ss-hpbar"><i data-hp="0"></i></span><span class="ss-pips" data-pips="0"></span><b data-score="0">0</b></span>
-    <span class="ss-chip ss-pcard" data-pcard="1" data-seat="1"><i class="ss-dot"></i><b data-name="1">Bot</b><span class="ss-you" data-you="1" hidden>KAMU</span><span class="ss-hpbar"><i data-hp="1"></i></span><span class="ss-pips" data-pips="1"></span><b data-score="1">0</b></span>
-    <span class="ss-chip" data-status>Siap</span>
-    <span class="ss-chip ss-bestchip">BEST <b data-hudbest>0</b></span>
-    <span class="ss-spacer"></span>
-    <button class="ss-btn ss-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ss-btn-label">Help</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ss-btn-label">Cheats</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span class="ss-picon">${iconSVG("pause", { size: 14 })}</span><span class="ss-btn-label">Pause</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ss-btn-label">Restart</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-pad aria-label="Virtual pad" title="Virtual pad">${iconSVG("gamepad2", { size: 14 })}<span class="ss-btn-label">Pad</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ss-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel ss-board" data-board>
-    <svg class="ss-svg" viewBox="0 0 960 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena duel stickman side-scrolling">
-      <defs>
-        <linearGradient id="ssSky${uid}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#f8fafc"/><stop offset="1" stop-color="#e8eef5"/>
-        </linearGradient>
-      </defs>
-      <rect x="0" y="0" width="960" height="420" fill="url(#ssSky${uid})"/>
-      <circle cx="858" cy="64" r="26" fill="#fde68a" opacity="0.9"/>
-      <g data-g="clouds"></g>
-      <g data-g="far"></g>
-      <g data-g="near"></g>
-      <g data-g="world"><g data-g="static"></g><g data-g="crates"></g><g data-g="dyn"></g><g data-g="fx"></g></g>
-      <g data-g="edge"></g>
-    </svg>
-    <div class="ss-vignette" data-vig></div>
-    <div class="ss-count" data-count hidden></div>
-    <div class="ss-init" data-init hidden></div>
-    <div class="ss-banner" data-banner hidden></div>
-    <div class="ss-ov" data-ov="lobby">
-      <div class="ss-card">
-        <div class="ss-head"><h3>Stickman Shooter</h3><button class="ss-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}</button></div>
-        <div class="ss-body">
-          <p class="ss-ovsub" data-lobbyinfo></p>
-          <div class="ss-quick"><span>🎯 Bidik otomatis</span><span>📦 Peti = tameng</span><span>⚡ Undian jalan duluan</span><span>🏆 Menang 3 ronde</span></div>
-          <p class="ss-best">Skor terbaik: <b data-best>0</b></p>
-          <p class="ss-wait" data-wait hidden>Menunggu host memulai&hellip;</p>
-        </div>
-        <div class="ss-foot"><button class="ss-btn ss-primary" type="button" data-act="start">Mulai duel</button></div>
-      </div>
-    </div>
-    <div class="ss-ov" data-ov="end" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><h3 data-endtitle>Selesai</h3></div>
-        <div class="ss-body">
-          <p class="ss-ovsub" data-endinfo></p>
-          <p class="ss-best" data-endbest></p>
-          <p class="ss-wait" data-wait2 hidden>Menunggu host memulai ulang&hellip;</p>
-        </div>
-        <div class="ss-foot">
-          <button class="ss-btn ss-primary" type="button" data-act="rematch">Main lagi</button>
-          <button class="ss-btn" type="button" data-exit>Keluar</button>
-        </div>
-      </div>
-    </div>
-    <div class="ss-ov" data-ov="help" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><h3>📖 Cara Main</h3><button class="ss-btn" type="button" data-help-close aria-label="Close">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="ss-body ss-help">
-          <ul>
-            <li><b>Tujuan:</b> habiskan 100 HP lawan. Pertama menang <b>3 ronde</b> jadi juara. Waktu ronde 60 detik &mdash; jika habis, HP terbanyak menang.</li>
-            <li><b>Gerak:</b> <kbd>A</kbd>/<kbd>D</kbd> atau <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> &middot; <b>Lompat:</b> <kbd>W</kbd>/<kbd>&uarr;</kbd> &middot; <b>Tembak:</b> tahan <kbd>Spasi</kbd> atau klik/tahan di arena.</li>
-            <li><b>Bidik otomatis:</b> tembakan selalu mengarah ke lawan &mdash; cukup bergerak, melompat &amp; menembak. Gerakkan mouse di arena untuk bidik manual sesaat.</li>
-            <li><b>Peti:</b> menahan peluru dan bisa hancur. Lompati peti tinggi lalu tembak dari udara.</li>
-            <li><b>⚡ Giliran awal:</b> tiap ronde diundi acak siapa yang boleh bergerak duluan selama 1,3 detik (lawan terkunci 🔒).</li>
-            <li><b>👥 Multiplayer:</b> posisi kiri/kanan diacak saat pertandingan dimulai.</li>
-            <li><b>📱 Mobile:</b> gunakan tombol virtual di bawah arena (tombol Pad di HUD untuk menampilkannya di desktop).</li>
-            <li><b>🧪 Cheat:</b> tombol Cheats (atau <kbd>C</kbd>) saat latihan vs Bot; nonaktif di multiplayer.</li>
-            <li><b>⏸ Jeda:</b> <kbd>P</kbd> membekukan waktu &amp; bot; <kbd>R</kbd> mengulang pertandingan.</li>
-          </ul>
-        </div>
-        <div class="ss-foot"><span class="ss-note">Tekan H untuk membuka panduan</span><button class="ss-btn ss-primary" type="button" data-help-close>Mengerti!</button></div>
-      </div>
-    </div>
-    <div class="ss-ov" data-ov="cheats" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><h3>🧪 Cheat <span class="ss-cheatnote">(khusus latihan vs Bot)</span></h3><button class="ss-btn" type="button" data-cheats-close aria-label="Close">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="ss-body ss-cheats">
-          <label><input type="checkbox" data-cheat="god"> 🛡️ Kebal (God Mode)</label>
-          <label><input type="checkbox" data-cheat="rapid"> 🔥 Tembak cepat</label>
-          <label><input type="checkbox" data-cheat="oneshot"> 💥 Sekali tembak KO</label>
-          <label><input type="checkbox" data-cheat="speed"> 👟 Lari kencang</label>
-          <label><input type="checkbox" data-cheat="slowbot"> 🐌 Bot lamban</label>
-          <label><input type="checkbox" data-cheat="aimbot"> 🎯 Aimbot prediksi</label>
-          <label><input type="checkbox" data-cheat="trigger"> 🤖 Auto-tembak</label>
-        </div>
-        <div class="ss-foot">
-          <button class="ss-btn" type="button" data-cheatcmd="heal">❤️ Pulihkan HP</button>
-          <button class="ss-btn" type="button" data-cheatcmd="win">🏆 Menangkan ronde</button>
-          <button class="ss-btn ss-primary" type="button" data-cheats-close>Tutup</button>
-        </div>
-      </div>
-    </div>
-    <div class="ss-ov" data-ov="pause" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><h3>⏸ Jeda</h3></div>
-        <div class="ss-body"><p class="ss-ovsub">Waktu, peluru dan bot dibekukan. Tekan P atau Esc untuk lanjut.</p></div>
-        <div class="ss-foot">
-          <button class="ss-btn" type="button" data-restart>Restart</button>
-          <button class="ss-btn ss-primary" type="button" data-pause-resume>Lanjut</button>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="ss-touch" data-touch>
-    <div class="ss-tcluster">
-      <button class="ss-tbtn" type="button" data-k="l" aria-label="Gerak kiri">&#9664;</button>
-      <button class="ss-tbtn" type="button" data-k="r" aria-label="Gerak kanan">&#9654;</button>
-    </div>
-    <div class="ss-tcluster">
-      <button class="ss-tbtn" type="button" data-k="j" aria-label="Lompat">&#10514;</button>
-      <button class="ss-tbtn ss-tfire" type="button" data-k="f" aria-label="Tembak">&#9679;</button>
-    </div>
-  </div>
-</div>`;
+    /* ---------- UI (UI kit) ---------- */
+    const shell = createGameShell(root, {
+      prefix: "ss",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        /* Tidak ada data-hud lama untuk skor/level: LEVEL = nomor ronde,
+           SCORE = skor kursi lokal, BEST = best tersimpan (data-hudbest). */
+        keys: { level: "level", score: "score", best: "best" },
+        keyAttrs: { best: " data-hudbest" },
+        values: { level: 1, score: 0, best },
+      },
+      info: [
+        { raw: '<span class="ss-chip" data-modelabel>VS BOT</span>' },
+        { raw: '<span class="ss-chip ss-time">⏱ <b data-timer>60</b></span>' },
+        { raw: '<span class="ss-chip ss-pcard" data-pcard="0" data-seat="0"><i class="ss-dot"></i><b data-name="0">Kamu</b><span class="ss-you" data-you="0">KAMU</span><span class="ss-hpbar"><i data-hp="0"></i></span><span class="ss-pips" data-pips="0"></span><b data-score="0">0</b></span>' },
+        { raw: '<span class="ss-chip ss-pcard" data-pcard="1" data-seat="1"><i class="ss-dot"></i><b data-name="1">Bot</b><span class="ss-you" data-you="1" hidden>KAMU</span><span class="ss-hpbar"><i data-hp="1"></i></span><span class="ss-pips" data-pips="1"></span><b data-score="1">0</b></span>' },
+        { raw: '<span class="ss-chip" data-status>Siap</span>' },
+      ],
+      controls: [
+        { icon: "gamepad2", label: "Pad", attrs: ' data-pad aria-label="Virtual pad" title="Virtual pad"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", `
+            <svg class="ss-svg" viewBox="0 0 960 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena duel stickman side-scrolling">
+              <defs><linearGradient id="ssSky${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8fafc"/><stop offset="1" stop-color="#e8eef5"/></linearGradient></defs>
+              <rect x="0" y="0" width="960" height="420" fill="url(#ssSky${uid})"/>
+              <circle cx="858" cy="64" r="26" fill="#fde68a" opacity="0.9"/>
+              <g data-g="clouds"></g><g data-g="far"></g><g data-g="near"></g>
+              <g data-g="world"><g data-g="static"></g><g data-g="crates"></g><g data-g="dyn"></g><g data-g="fx"></g></g>
+              <g data-g="edge"></g>
+            </svg>`);
+          mk("div", { class: "ss-vignette", "data-vig": "" }, board);
+          mk("div", { class: "ss-count", "data-count": "", hidden: "" }, board);
+          mk("div", { class: "ss-init", "data-init": "", hidden: "" }, board);
+          mk("div", { class: "ss-banner", "data-banner": "", hidden: "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        lobby: {
+          title: "Stickman Shooter",
+          body: '<p class="ss-ovsub" data-lobbyinfo></p><div class="ss-quick"><span>Bidik otomatis</span><span>Peti = tameng</span><span>Undian jalan duluan</span><span>Menang 3 ronde</span></div><p class="ss-best">Skor terbaik: <b data-best>0</b></p><p class="ss-wait" data-wait hidden>Menunggu host memulai…</p>',
+          primary: "Mulai duel", primaryAction: "start",
+        },
+        end: {
+          title: '<span data-endtitle>Selesai</span>',
+          body: '<p class="ss-ovsub" data-endinfo></p><p class="ss-best" data-endbest></p><p class="ss-wait" data-wait2 hidden>Menunggu host memulai ulang…</p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="rematch">Main lagi</button><button class="gui-btn" type="button" data-exit>Keluar</button></div></div>',
+        },
+        help: {
+          title: "Cara Main",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", items: [
+              "Habiskan 100 HP lawan. Pertama menang 3 ronde jadi juara. Waktu ronde 60 detik — jika habis, HP terbanyak menang.",
+            ] },
+            { title: "Kontrol", items: [
+              '<span class="gui-kbd">A</span>/<span class="gui-kbd">D</span> atau arrows · Lompat: <span class="gui-kbd">W</span>/<span class="gui-kbd">↑</span> · Tembak: tahan <span class="gui-kbd">Spasi</span> atau klik/tahan di arena.',
+              "Bidik otomatis: tembakan selalu mengarah ke lawan. Gerakkan mouse di arena untuk bidik manual sesaat.",
+              "Mobile: gunakan tombol virtual di bawah arena (tombol Pad di HUD untuk menampilkannya di desktop).",
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">R</span> mengulang.',
+            ] },
+            { title: "Aturan", items: [
+              "Peti: menahan peluru dan bisa hancur. Lompati peti tinggi lalu tembak dari udara.",
+              "Giliran awal: tiap ronde diundi acak siapa yang boleh bergerak duluan selama 1,3 detik.",
+              "Multiplayer: posisi kiri/kanan diacak saat pertandingan dimulai.",
+              "Cheat: tombol Cheats (atau C) saat latihan vs Bot; nonaktif di multiplayer.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan",
+          primary: "Mengerti!", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: [
+            { key: "cheat", value: "god", label: "Kebal (God Mode)" },
+            { key: "cheat", value: "rapid", label: "Tembak cepat" },
+            { key: "cheat", value: "oneshot", label: "Sekali tembak KO" },
+            { key: "cheat", value: "speed", label: "Lari kencang" },
+            { key: "cheat", value: "slowbot", label: "Bot lamban" },
+            { key: "cheat", value: "aimbot", label: "Aimbot prediksi" },
+            { key: "cheat", value: "trigger", label: "Auto-tembak" },
+          ],
+          cardActions: [
+            { key: "cheatcmd", value: "heal", label: "Pulihkan HP" },
+            { key: "cheatcmd", value: "win", label: "Menangkan ronde" },
+          ],
+          note: "Khusus latihan vs Bot",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          padEl.setAttribute("data-touch", "");
+          const pad = mk("div", { class: "ss-touch" }, padEl);
+          const c1 = mk("div", { class: "ss-tcluster" }, pad);
+          for (const [k, label, text] of [["l", "Gerak kiri", "◀"], ["r", "Gerak kanan", "▶"]]) mk("button", { class: "ss-tbtn", type: "button", "data-k": k, "aria-label": label, text }, c1);
+          const c2 = mk("div", { class: "ss-tcluster" }, pad);
+          mk("button", { class: "ss-tbtn", type: "button", "data-k": "j", "aria-label": "Lompat", text: "↟" }, c2);
+          mk("button", { class: "ss-tbtn ss-tfire", type: "button", "data-k": "f", "aria-label": "Tembak", text: "●" }, c2);
+        },
+      },
+    });
 
     /* ---------- referensi elemen ---------- */
     const q = function (s) { return root.querySelector(s); };
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelector("[data-resume]")?.setAttribute("data-pause-resume", "");
+    const pb0 = q("[data-pause]");
+    if (pb0 && pb0.querySelector("svg")) {
+        const ico = document.createElement("span");
+        ico.className = "ss-picon";
+        pb0.querySelector("svg").replaceWith(ico);
+    }
     const svg = q(".ss-svg");
     const board = q("[data-board]");
     const cloudsG = q('[data-g="clouds"]'), farG = q('[data-g="far"]'), nearG = q('[data-g="near"]');
@@ -849,7 +726,7 @@ export function mount(root, context = {}) {
     const touchEl = q("[data-touch]"), cheatBtn = q("[data-cheats]");
     const pauseBtn = q("[data-pause]"), pauseIcon = q(".ss-picon"), restartBtn = q("[data-restart]");
     const hud = {
-        status: q("[data-status]"), round: q("[data-round]"), timer: q("[data-timer]"), mode: q("[data-modelabel]"),
+        status: q("[data-status]"), levelHud: q('[data-hud="level"]'), scoreHud: q('[data-hud="score"]'), timer: q("[data-timer]"), mode: q("[data-modelabel]"),
         cards: [q('[data-pcard="0"]'), q('[data-pcard="1"]')],
         names: [q('[data-name="0"]'), q('[data-name="1"]')],
         you: [q('[data-you="0"]'), q('[data-you="1"]')],
@@ -857,7 +734,7 @@ export function mount(root, context = {}) {
         pips: [q('[data-pips="0"]'), q('[data-pips="1"]')],
         score: [q('[data-score="0"]'), q('[data-score="1"]')],
         lobbyinfo: q("[data-lobbyinfo]"), wait: q("[data-wait]"), wait2: q("[data-wait2]"),
-        best: q("[data-best]"), bestHud: q("[data-hudbest]"), endtitle: q("[data-endtitle]"), endinfo: q("[data-endinfo]"), endbest: q("[data-endbest]"),
+        best: q("[data-best]"), bestHud: q("[data-hudbest] b"), endtitle: q("[data-endtitle]"), endinfo: q("[data-endinfo]"), endbest: q("[data-endbest]"),
         startBtn: q('[data-act="start"]'), rematchBtn: q('[data-act="rematch"]'),
     };
     const SEAT_FILL = ["#2563eb", "#e11d48"];
@@ -1068,7 +945,8 @@ export function mount(root, context = {}) {
             }
             setText(hud.score[slot], String(view.score[seat]));
         }
-        setText(hud.round, "Ronde " + Math.max(1, view.round));
+        setText(hud.levelHud, String(Math.max(1, view.round)));
+        setText(hud.scoreHud, String(view.score[meSeat] || 0));
         const tsec = Math.max(0, Math.ceil(view.roundT));
         setText(hud.timer, String(tsec));
         hud.timer.parentElement.classList.toggle("hot", view.phase === "play" && tsec < 10);
@@ -1128,7 +1006,7 @@ export function mount(root, context = {}) {
         const phaseHidden = helpOpen || cheatsOpen || paused;
         ovLobby.hidden = phase !== "lobby" || phaseHidden;
         ovEnd.hidden = phase !== "matchEnd" || phaseHidden;
-        const label = pauseBtn.querySelector(".ss-btn-label");
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label && label.textContent !== (paused ? "Resume" : "Pause")) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
@@ -1300,7 +1178,15 @@ export function mount(root, context = {}) {
     }
     function handleChange(e) {
         const c = e.target.closest("[data-cheat]");
-        if (c && !online) cheats[c.dataset.cheat] = c.checked;
+        if (c && !online) {
+            const k = c.dataset.cheat;
+            if (k in cheats) {
+                cheats[k] = !cheats[k];
+                c.classList.toggle("on", cheats[k]);
+                const em = c.querySelector("em");
+                if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+            }
+        }
     }
 
     document.addEventListener("keydown", onKeyDown);
@@ -1402,7 +1288,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);
             for (const u of unsubs) { if (typeof u === "function") { try { u(); } catch (e) { } } }
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

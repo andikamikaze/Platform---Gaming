@@ -18,6 +18,7 @@ export const META = {
 };
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* ============================================================
    PURE LOGIC — seeded, deterministik, bisa dites (export _test)
@@ -261,247 +262,128 @@ export function mount(root, context = {}) {
         };
     }
 
-    /* ---------- DOM ---------- */
-    root.innerHTML = `
-<style>
-.ws-app{--ws-ink:#111827;--ws-muted:#6b7280;--ws-line:#e5e7eb;--ws-soft:#f6f7f9;--ws-p0:#4f46e5;--ws-p0bg:#eef2ff;--ws-p1:#d97706;--ws-p1bg:#fff7ed;--ws-cell:34px;--ws-gap:3px;color:var(--ws-ink)}
-.ws-app *{box-sizing:border-box}
-.ws-app [hidden]{display:none!important}
-.ws-app.game-fill{display:flex;flex-direction:column}
-.ws-app .ws-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ws-app .ws-hud-info,.ws-app .ws-hud-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.ws-app .ws-hud-actions{margin-left:auto}
-.ws-app .ws-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--ws-line);border-radius:999px;background:#fff;color:var(--ws-muted);white-space:nowrap}
-.ws-app .ws-chip b{color:var(--ws-ink);font-weight:700;font-variant-numeric:tabular-nums}
-.ws-app .ws-dot{width:8px;height:8px;border-radius:50%;background:#9ca3af;flex:none}
-.ws-app[data-turn="me"] .ws-dot{background:#16a34a}
-.ws-app[data-turn="other"] .ws-dot{background:#f59e0b}
-.ws-app .ws-chip.ws-turnme{background:var(--ws-p0bg);border-color:transparent;color:var(--ws-p0)}
-.ws-app .ws-chip.ws-turnme b{color:var(--ws-p0)}
-.ws-app .ws-btn{border:1px solid var(--ws-line);background:#fff;color:var(--ws-ink);border-radius:9px;padding:8px 12px;min-height:38px;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;font-family:inherit}
-.ws-app .ws-btn:hover{border-color:var(--ws-p0);color:var(--ws-p0)}
-.ws-app .ws-btn.on{border-color:var(--ws-p0);color:var(--ws-p0);background:var(--ws-p0bg)}
-.ws-app .ws-btn.primary{background:var(--ws-p0);border-color:var(--ws-p0);color:#fff}
-.ws-app .ws-btn.primary:hover{color:#fff;opacity:.92}
-.ws-app .ws-btn:disabled{opacity:.45;cursor:not-allowed}
-.ws-app .ws-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.ws-app .ws-icon-btn svg{flex:none;display:block}
-.ws-app .ws-cheatbadge{font-size:9px;font-weight:800;letter-spacing:.08em;color:#b45309;background:#fef3c7;border-radius:6px;padding:2px 6px}
-.ws-app .ws-spacer{flex:1 1 auto}
-.ws-app .ws-board{position:relative;flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px;border:1px solid var(--ws-line);border-radius:12px;background:#fbfcfe;overflow:hidden}
-.ws-app .ws-main{display:flex;gap:16px;align-items:center;justify-content:center;flex-wrap:wrap;width:100%;height:100%;min-height:0}
-.ws-app .ws-boardcol{display:flex;flex-direction:column;gap:8px;align-items:center;min-width:0}
-.ws-app .ws-grid{display:grid;grid-template-columns:repeat(10,var(--ws-cell));grid-auto-rows:var(--ws-cell);gap:var(--ws-gap);padding:8px;background:var(--ws-soft);border:1px solid var(--ws-line);border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none}
-.ws-app .ws-grid:focus-visible{outline:2px solid var(--ws-p0);outline-offset:2px}
-.ws-app .ws-cell{display:grid;place-items:center;background:#fff;border-radius:8px;box-shadow:inset 0 0 0 1px var(--ws-line);font-weight:700;font-size:15px;cursor:pointer;color:var(--ws-ink)}
-.ws-app .ws-cell:hover{background:#f3f4f6}
-.ws-app .ws-f0{background:var(--ws-p0bg);color:var(--ws-p0);box-shadow:inset 0 0 0 1px #c7d2fe;cursor:default}
-.ws-app .ws-f1{background:var(--ws-p1bg);color:var(--ws-p1);box-shadow:inset 0 0 0 1px #fed7aa;cursor:default}
-.ws-app .ws-reveal{box-shadow:inset 0 0 0 1.5px #a5b4fc;background:#fafaff}
-.ws-app .ws-hint{box-shadow:inset 0 0 0 2px #f59e0b}
-.ws-app .ws-hintpulse{animation:wsPulse 1s ease-in-out 3}
-@keyframes wsPulse{50%{background:#fef3c7}}
-.ws-app .ws-sel{background:var(--ws-p0)!important;color:#fff!important;box-shadow:none}
-.ws-app .ws-cur{outline:2px solid var(--ws-ink);outline-offset:-2px}
-.ws-app .ws-good{background:#dcfce7!important;color:#166534!important;box-shadow:none}
-.ws-app .ws-bad{background:#fee2e2!important;color:#b91c1c!important;box-shadow:none}
-.ws-app .ws-msg{min-height:18px;margin:0;font-size:12.5px;color:var(--ws-muted);text-align:center}
-.ws-app .ws-side{display:flex;flex-direction:column;gap:12px;width:220px;min-width:0}
-.ws-app .ws-side h3{margin:0 0 8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ws-muted)}
-.ws-app .ws-list,.ws-app .ws-hints{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-.ws-app .ws-item{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;letter-spacing:.08em}
-.ws-app .ws-item .ws-dot{width:8px;height:8px;border-radius:50%;flex:none}
-.ws-app .ws-item.ws-done{color:#9ca3af;text-decoration:line-through}
-.ws-app .ws-coord{margin-left:auto;font-style:normal;font-weight:600;font-size:10.5px;color:var(--ws-p0);letter-spacing:0}
-.ws-app .ws-hintchip{font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 8px}
-.ws-app .ws-padwrap{display:none;flex-direction:column;gap:8px;align-items:center;margin-top:10px}
-@media (pointer:coarse){.ws-app .ws-padwrap{display:flex}}
-.ws-app.ws-pad-on .ws-padwrap{display:flex}
-.ws-app .ws-pad{display:grid;grid-template-areas:". u ." "l ok r" ". d .";gap:8px}
-.ws-app .ws-padbtn{width:48px;height:44px;border:1px solid var(--ws-line);background:#fff;border-radius:10px;font-size:15px;cursor:pointer;touch-action:manipulation;color:var(--ws-ink)}
-.ws-app .ws-padbtn:focus-visible{outline:2px solid var(--ws-p0);outline-offset:2px}
-.ws-app .ws-padbtn:active{background:var(--ws-soft)}
-.ws-app .ws-up{grid-area:u}.ws-app .ws-left{grid-area:l}.ws-app .ws-right{grid-area:r}.ws-app .ws-down{grid-area:d}
-.ws-app .ws-ok{grid-area:ok;background:var(--ws-p0);border-color:var(--ws-p0);color:#fff;font-weight:700;font-size:13px}
-.ws-app .ws-padcancel{border:1px solid var(--ws-line);background:#fff;color:var(--ws-muted);font-size:11px;cursor:pointer;font-weight:600;border-radius:9px;padding:7px 12px;min-height:38px;font-family:inherit}
-.ws-app .ws-padcancel:focus-visible{outline:2px solid var(--ws-p0);outline-offset:2px}
-.ws-app .ws-padcancel:disabled{opacity:.4;cursor:default}
-.ws-app .ws-ov{position:absolute;inset:0;z-index:6;display:grid;place-items:center;padding:12px;background:rgba(249,250,251,.9);backdrop-filter:blur(3px);overflow:auto}
-.ws-app .ws-ov[data-ov="help"]{z-index:50}
-.ws-app .ws-card{display:flex;flex-direction:column;width:100%;max-width:460px;max-height:100%;padding:16px 18px;background:#fff;border:1px solid var(--ws-line);border-radius:12px;box-shadow:0 4px 16px rgba(15,23,42,.06);overflow:hidden}
-.ws-app .ws-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:8px}
-.ws-app .ws-head h3{margin:0;font-size:19px}
-.ws-app .ws-body{flex:1 1 auto;min-height:0;overflow:auto}
-.ws-app .ws-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
-.ws-app .ws-card p{margin:0 0 8px;font-size:13px;line-height:1.6;color:#374151}
-.ws-app .ws-rules{margin:12px 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:#374151}
-.ws-app .ws-meta,.ws-app .ws-note{font-size:12px;color:var(--ws-muted)}
-.ws-app .ws-ovbtns{display:flex;gap:8px;flex-wrap:wrap}
-.ws-app .ws-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--ws-soft);font-size:13px;font-weight:600}
-.ws-app .ws-toggle,.ws-app .ws-mini{border:1px solid var(--ws-line);background:#fff;border-radius:999px;padding:6px 12px;min-height:38px;font-size:12px;font-weight:700;cursor:pointer;color:var(--ws-ink);font-family:inherit}
-.ws-app .ws-toggle:focus-visible,.ws-app .ws-mini:focus-visible{outline:2px solid var(--ws-p0);outline-offset:2px}
-.ws-app .ws-toggle.ws-on{background:var(--ws-p0);border-color:var(--ws-p0);color:#fff}
-.ws-app .ws-mini:disabled,.ws-app .ws-toggle:disabled{opacity:.4;cursor:default}
-.ws-app .ws-help h4{margin:12px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--ws-muted)}
-.ws-app .ws-help ul{margin:0;padding-left:18px;font-size:12.5px;line-height:1.6;color:#374151}
-.ws-app kbd{border:1px solid var(--ws-line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;font-size:11px;background:var(--ws-soft);font-family:inherit}
-@media (max-width:760px){
-.ws-app{--ws-cell:min(8.2vw,32px);--ws-gap:2px}
-.ws-app .ws-cell{font-size:13px;border-radius:6px}
-.ws-app .ws-grid{padding:6px;border-radius:12px}
-.ws-app .ws-main{gap:12px}
-.ws-app .ws-side{width:100%;max-width:420px}
-.ws-app .ws-list{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-}
-@media (max-width:390px){.ws-app{--ws-cell:min(7.6vw,30px)}.ws-app .ws-side{max-width:100%}}
-@media (prefers-reduced-motion:reduce){.ws-app *{animation:none!important;transition:none!important}}
+    /* ---------- shell (UI kit bersama) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "wse",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["level", "score", "time"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="wse-dot"></i><b data-status>Ready</b></span>' },
+        { raw: '<span class="gui-chip">FOUND <b data-found>0/6</b></span>' },
+        { raw: '<span class="gui-chip">TIME <b data-time>0:00</b></span>' },
+        { raw: '<span class="gui-chip" data-turnchip>Ready</span>' },
+        { raw: '<span class="gui-chip wse-chip" data-hud="pchip0"><i class="wse-dot" style="background:#4f46e5"></i><span data-name0>Player 1</span> · <b data-score0>0</b></span>' },
+        { raw: '<span class="gui-chip wse-chip" data-hud="pchip1"><i class="wse-dot" style="background:#d97706"></i><span data-name1>Player 2</span> · <b data-score1>0</b></span>' },
+        { raw: '<b class="wse-cheatbadge" data-cheatbadge hidden>CHEATS</b>' },
+      ],
+      controls: [
+        { label: "D-pad", icon: "gamepad2", attrs: ' data-act="pad" aria-label="Toggle D-pad" title="Toggle D-pad (G)" aria-pressed="false"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const main = mk("div", { class: "wse-main" }, board);
+          const col = mk("div", { class: "wse-boardcol" }, main);
+          mk("div", { class: "wse-grid", "data-grid": "", tabindex: "0", "aria-label": "Word search grid" }, col);
+          mk("p", { class: "wse-msg", "data-msg": "", "aria-live": "polite" }, col);
+          const side = mk("aside", { class: "wse-side" }, main);
+          const words = mk("div", {}, side);
+          mk("h3", { text: "Hidden words" }, words);
+          mk("ul", { class: "wse-list", "data-list": "" }, words);
+          const hints = mk("div", { "data-hintwrap": "", hidden: "" }, side);
+          mk("h3", { text: "Hints" }, hints);
+          mk("ul", { class: "wse-hints", "data-hints": "" }, hints);
+          return {};
+        },
+      },
+      overlays: {
+        intro: {
+          title: "Word Search",
+          headExtra: '<span class="gui-note" data-intro-meta></span>',
+          body: '<p>Six words hide in the grid — forwards, backwards, across, down, diagonally. Take turns with your rival; each found word scores a point. Most words wins.</p>' +
+            '<ul class="wse-rules"><li>Correct word = 1 point, then the turn passes.</li>' +
+            '<li>Wrong line = turn passes. Two misses in a row reveal a hint.</li>' +
+            '<li>Arrows / WASD + Enter · drag or click both ends · D-pad below the board.</li></ul>',
+          primary: "Start game", primaryAction: "start",
+          actions: [{ label: "How to play", attrs: ' data-act="help"' }],
+        },
+        over: {
+          title: '<span data-over-title>Finished</span>',
+          body: '<p data-over-sub></p>',
+          primary: "Play again", primaryAction: "restart",
+          actions: [{ label: "Exit game", attrs: " data-exit" }],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheatsclose",
+          paragraphs: ['<p>Casual helpers. Reveal and Lazy bot are local-only; the rest go through normal game actions.</p>'],
+          toggles: [
+            { key: "cheat", value: "reveal", label: "Reveal hidden words", attrs: ' data-act="cheat-reveal"' },
+            { key: "cheat", value: "lazy", label: "Lazy bot (slower & clumsy)", attrs: ' data-act="cheat-lazy"' },
+          ],
+          cardActions: [
+            { key: "act", value: "cheat-hint", label: "Hint now" },
+            { key: "act", value: "cheat-find", label: "Auto-find one word" },
+            { key: "act", value: "cheat-solve", label: "Solve everything" },
+            { key: "act", value: "cheat-skip", label: "Skip bot turn" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "helpclose",
+          sections: [
+            { title: "Goal", paragraphs: [
+              "Find the six hidden words in the 10×10 grid. Words run in straight lines — horizontal, vertical, diagonal — and may read backwards. Each word you lock in scores one point; the highest score when all six are found wins.",
+            ] },
+            { title: "Turns & hints", paragraphs: [
+              "Players alternate turns (the starting player is a coin toss). A correct selection scores and passes the turn. A wrong selection also passes the turn — and after <b>two misses in a row</b>, a hint reveals where one hidden word starts (its first cell pulses amber).",
+            ] },
+            { title: "Desktop", paragraphs: [
+              'Mouse: drag from the first letter to the last, or click the first letter then the last.<br>Keyboard: <span class="gui-kbd">↑</span><span class="gui-kbd">↓</span><span class="gui-kbd">←</span><span class="gui-kbd">→</span> or <span class="gui-kbd">WASD</span> move the cursor · <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> set the start, then the end · <span class="gui-kbd">Esc</span> cancel · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> new game · <span class="gui-kbd">G</span> D-pad · <span class="gui-kbd">?</span> this guide.',
+            ] },
+            { title: "Mobile", paragraphs: [
+              "Drag on the grid, or tap the first letter then the last. Prefer buttons? Toggle the D-pad in the control bar: arrows move the cursor, OK sets start/end, Cancel selection resets.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "helpclose",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const wrap = mk("div", { class: "wse-padwrap" }, padEl);
+          const pad = mk("div", { class: "wse-pad", "data-pad": "" }, wrap);
+          const dirs = [
+            ["arrowUp", "up", "u", "wse-up", "Move up"],
+            ["arrowLeft", "left", "l", "wse-left", "Move left"],
+            ["arrowRight", "right", "r", "wse-right", "Move right"],
+            ["arrowDown", "down", "d", "wse-down", "Move down"],
+          ];
+          for (const [icon, dir, , cls, label] of dirs) {
+            const b = mk("button", { type: "button", class: "wse-padbtn " + cls, "data-dir": dir, "aria-label": label }, pad);
+            b.innerHTML = iconSVG(icon, { size: 16 });
+          }
+          const ok = mk("button", { type: "button", class: "wse-padbtn wse-ok", "data-act": "pad-ok", "aria-label": "Select", text: "OK" }, pad);
+          void ok;
+          mk("button", { class: "wse-btn wse-padcancel", type: "button", "data-act": "pad-cancel", text: "Cancel selection" }, wrap);
+          return {};
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (PALING AKHIR) --- */
-.ws-icon-btn svg{flex:none;display:block}
-.ws-card{overflow:hidden}
-.ws-head,.ws-foot{flex:none}
-.ws-body{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-.ws-app.game-fill > .ws-board:not(:has(.ws-ov:not([hidden]))){flex:1 1 auto;min-height:0}
-.ws-app.game-fill > .ws-board:has(.ws-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-.ws-app .ws-hud{gap:5px;margin-bottom:8px}
-.ws-app .ws-hud-info,.ws-app .ws-hud-actions{gap:5px}
-.ws-app .ws-hud .ws-chip{padding:4px 6px;font-size:9px;min-height:0}
-.ws-app .ws-hud .ws-chip[data-hud="pchip1"],.ws-app .ws-hud .ws-chip[data-hud="bestchip"]{display:none}
-.ws-app .ws-hud .ws-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.ws-app .ws-hud .ws-btn-label,.ws-app .ws-hud .ws-spacer{display:none}
-.ws-app .ws-main{gap:10px}
-.ws-app .ws-ov{padding:8px}
-.ws-app .ws-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.ws-app .ws-body{scrollbar-width:none}
-.ws-app .ws-body::-webkit-scrollbar{display:none}
-.ws-app .ws-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--ws-line)}
-.ws-app .ws-note{display:none}
-}
-@media (max-width:390px){.ws-app{--ws-cell:min(7.6vw,30px)}.ws-app .ws-side{max-width:100%}}
-</style>
-<div class="game-app ws-app game-fill" data-turn="idle" data-ws>
-  <div class="ws-hud">
-    <div class="ws-hud-info">
-      <span class="ws-chip"><i class="ws-dot"></i><b data-status>Ready</b></span>
-      <span class="ws-chip">FOUND <b data-found>0/6</b></span>
-      <span class="ws-chip">TIME <b data-time>0:00</b></span>
-      <span class="ws-chip" data-turnchip>Ready</span>
-      <span class="ws-chip" data-hud="pchip0"><i class="ws-dot" style="background:var(--ws-p0)"></i><span data-name0>Player 1</span> · <b data-score0>0</b></span>
-      <span class="ws-chip" data-hud="pchip1"><i class="ws-dot" style="background:var(--ws-p1)"></i><span data-name1>Player 2</span> · <b data-score1>0</b></span>
-      <span class="ws-chip" data-hud="bestchip">BEST <b data-best>—</b></span>
-      <b class="ws-cheatbadge" data-cheatbadge hidden>CHEATS</b>
-    </div>
-    <span class="ws-spacer"></span>
-    <div class="ws-hud-actions">
-      <button class="ws-btn ws-icon-btn" type="button" data-act="pad" aria-label="Toggle D-pad" title="Toggle D-pad (G)" aria-pressed="false">${iconSVG("gamepad2", { size: 14 })}<span class="ws-btn-label">D-pad</span></button>
-      <button class="ws-btn ws-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ws-btn-label">Help</span></button>
-      <button class="ws-btn ws-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ws-btn-label">Cheats</span></button>
-      <button class="ws-btn ws-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="ws-btn-label">Pause</span></button>
-      <button class="ws-btn ws-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ws-btn-label">Restart</span></button>
-      <button class="ws-btn ws-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ws-btn-label">Exit game</span></button>
-    </div>
-  </div>
-
-  <section class="game-panel ws-board" data-board>
-    <div class="ws-main">
-      <div class="ws-boardcol">
-        <div class="ws-grid" data-grid tabindex="0" aria-label="Word search grid"></div>
-        <p class="ws-msg" data-msg aria-live="polite"></p>
-      </div>
-      <aside class="ws-side">
-        <div><h3>Hidden words</h3><ul class="ws-list" data-list></ul></div>
-        <div data-hintwrap hidden><h3>Hints</h3><ul class="ws-hints" data-hints></ul></div>
-      </aside>
-    </div>
-
-    <div class="ws-ov" data-ov="intro">
-      <div class="ws-card">
-        <div class="ws-head"><h3>Word Search</h3><span class="ws-meta" data-intro-meta></span></div>
-        <div class="ws-body">
-          <p>Six words hide in the grid — forwards, backwards, across, down, diagonally. Take turns with your rival; each found word scores a point. Most words wins.</p>
-          <ul class="ws-rules">
-            <li>✔ Correct word = 1 point, then the turn passes.</li>
-            <li>✘ Wrong line = turn passes. Two misses in a row reveal a hint.</li>
-            <li>⌨ Arrows/WASD + Enter · 🖱 drag or click both ends · 📱 D-pad below the board.</li>
-          </ul>
-        </div>
-        <div class="ws-foot"><span class="ws-note">Press H for the guide</span><div class="ws-ovbtns">
-          <button class="ws-btn primary" type="button" data-act="start">Start game</button>
-          <button class="ws-btn" type="button" data-act="help">How to play</button>
-        </div></div>
-      </div>
-    </div>
-
-    <div class="ws-ov" data-ov="over" hidden>
-      <div class="ws-card">
-        <div class="ws-head"><h3 data-over-title>Finished</h3></div>
-        <div class="ws-body"><p data-over-sub></p></div>
-        <div class="ws-foot"><span class="ws-note">Best is kept on this device</span><div class="ws-ovbtns">
-          <button class="ws-btn primary" type="button" data-restart>Play again</button>
-          <button class="ws-btn" type="button" data-exit>Exit game</button>
-        </div></div>
-      </div>
-    </div>
-
-    <div class="ws-ov" data-ov="pause" hidden>
-      <div class="ws-card">
-        <div class="ws-head"><h3>Paused</h3></div>
-        <div class="ws-body"><p>The clock, the bot and pending timers are frozen. Online rounds never pause.</p></div>
-        <div class="ws-foot"><span class="ws-note">Press P or Esc to resume</span><button class="ws-btn primary" type="button" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-
-    <div class="ws-ov" data-ov="cheats" hidden>
-      <div class="ws-card">
-        <div class="ws-head"><h3>Cheats</h3><button class="ws-btn" type="button" data-act="cheatsclose" aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="ws-body">
-          <p>Casual helpers. “Reveal” &amp; “Lazy bot” are local-only; the rest go through normal game actions.</p>
-          <div class="ws-cheatrow"><span>Reveal hidden words</span><button type="button" class="ws-toggle" data-act="cheat-reveal" data-cheat="reveal">Off</button></div>
-          <div class="ws-cheatrow" data-row-lazy><span>Lazy bot (slower &amp; clumsy)</span><button type="button" class="ws-toggle" data-act="cheat-lazy" data-cheat="lazy">Off</button></div>
-          <div class="ws-cheatrow"><span>Hint now</span><button type="button" class="ws-mini" data-act="cheat-hint">Use</button></div>
-          <div class="ws-cheatrow"><span>Auto-find one word</span><button type="button" class="ws-mini" data-act="cheat-find">Find</button></div>
-          <div class="ws-cheatrow"><span>Solve everything</span><button type="button" class="ws-mini" data-act="cheat-solve">Solve</button></div>
-          <div class="ws-cheatrow" data-row-skip><span>Skip bot turn</span><button type="button" class="ws-mini" data-act="cheat-skip">Skip</button></div>
-        </div>
-        <div class="ws-foot"><span class="ws-note">Solo helpers are local-only</span><button class="ws-btn" type="button" data-act="cheatsclose">Close</button></div>
-      </div>
-    </div>
-
-    <div class="ws-ov" data-ov="help" hidden>
-      <div class="ws-card">
-        <div class="ws-head"><h3>How to play</h3><button class="ws-btn" type="button" data-act="helpclose" aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="ws-body ws-help">
-          <h4>Goal</h4>
-          <p>Find the six hidden words in the 10×10 grid. Words run in straight lines — horizontal, vertical, diagonal — and may read backwards. Each word you lock in scores one point; the highest score when all six are found wins.</p>
-          <h4>Turns &amp; hints</h4>
-          <p>Players alternate turns (the starting player is a coin toss). A correct selection scores and passes the turn. A wrong selection also passes the turn — and after <b>two misses in a row</b>, a hint reveals where one hidden word starts (its first cell pulses amber).</p>
-          <h4>Desktop — mouse &amp; keyboard</h4>
-          <p>Mouse: drag from the first letter to the last, or click the first letter then the last.<br>
-          Keyboard: <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>WASD</kbd> move the cursor · <kbd>Enter</kbd>/<kbd>Space</kbd> set the start, then the end · <kbd>Esc</kbd> cancel · <kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> new game · <kbd>G</kbd> D-pad · <kbd>?</kbd> this guide.</p>
-          <h4>Mobile</h4>
-          <p>Drag on the grid, or tap the first letter then the last. Prefer buttons? Toggle the D-pad in the HUD: arrows move the cursor, <b>OK</b> sets start/end, <b>Cancel selection</b> resets.</p>
-        </div>
-        <div class="ws-foot"><span class="ws-note">Press H to reopen this guide</span><button class="ws-btn primary" type="button" data-act="helpclose">Got it</button></div>
-      </div>
-    </div>
-  </section>
-
-  <div class="ws-padwrap">
-    <div class="ws-pad" data-pad>
-      <button type="button" class="ws-padbtn ws-up" data-dir="up" aria-label="Move up">▲</button>
-      <button type="button" class="ws-padbtn ws-left" data-dir="left" aria-label="Move left">◀</button>
-      <button type="button" class="ws-padbtn ws-ok" data-act="pad-ok" aria-label="Select">OK</button>
-      <button type="button" class="ws-padbtn ws-right" data-dir="right" aria-label="Move right">▶</button>
-      <button type="button" class="ws-padbtn ws-down" data-dir="down" aria-label="Move down">▼</button>
-    </div>
-    <button type="button" class="ws-btn ws-padcancel" data-act="pad-cancel">Cancel selection</button>
-  </div>
-</div>`;
+    /* UI-kit alias: tombol overlay & kontrol memakai data-act lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      const a = b.dataset.uiAction;
+      if (["start", "restart", "resume", "helpclose", "cheatsclose"].includes(a)) b.dataset.act = a;
+    });
 
     /* ---------- refs ---------- */
     const $ = (s, r) => (r || root).querySelector(s);
-    const wrapper = $(".ws-app");
+    const wrapper = ui.app;
     const gridEl = $("[data-grid]");
     const listEl = $("[data-list]");
     const hintsEl = $("[data-hints]");
@@ -512,8 +394,8 @@ export function mount(root, context = {}) {
     const foundEl = $("[data-found]");
     const timeEl = $("[data-time]");
     const turnChip = $("[data-turnchip]");
-    const bestEl = $("[data-best]");
-    const bestChip = $('[data-hud="bestchip"]');
+    const bestEl = $('[data-hud="best"]');
+    const bestChip = $('[data-chip="best"]');
     const nameEls = [$("[data-name0]"), $("[data-name1]")];
     const scoreEls = [$("[data-score0]"), $("[data-score1]")];
     const ovIntro = $('[data-ov="intro"]');
@@ -534,15 +416,13 @@ export function mount(root, context = {}) {
         solve: $('[data-act="cheat-solve"]'),
         skip: $('[data-act="cheat-skip"]'),
     };
-    const rowLazy = $("[data-row-lazy]");
-    const rowSkip = $("[data-row-skip]");
 
     const cellEls = [];
     for (let r = 0; r < SIZE; r++) {
         cellEls.push([]);
         for (let c = 0; c < SIZE; c++) {
             const d = document.createElement("div");
-            d.className = "ws-cell";
+            d.className = "wse-cell";
             d.dataset.cell = "1";
             d.dataset.r = r;
             d.dataset.c = c;
@@ -658,29 +538,29 @@ export function mount(root, context = {}) {
         for (let r = 0; r < SIZE; r++)
             for (let c = 0; c < SIZE; c++) {
                 const k = key(r, c);
-                let cls = "ws-cell";
-                if (owner[k] !== undefined) cls += owner[k] === 0 ? " ws-f0" : " ws-f1";
-                else if (reveal.has(k)) cls += " ws-reveal";
-                if (hintSet.has(k)) cls += " ws-hint" + (pulseSet.has(k) ? " ws-hintpulse" : "");
-                if (sel.has(k) && owner[k] === undefined) cls += " ws-sel";
+                let cls = "wse-cell";
+                if (owner[k] !== undefined) cls += owner[k] === 0 ? " wse-f0" : " wse-f1";
+                else if (reveal.has(k)) cls += " wse-reveal";
+                if (hintSet.has(k)) cls += " wse-hint" + (pulseSet.has(k) ? " wse-hintpulse" : "");
+                if (sel.has(k) && owner[k] === undefined) cls += " wse-sel";
                 if (activeFlash && activeFlash.set.has(k)) cls += " " + activeFlash.cls;
-                if (myTurn && cursor[0] === r && cursor[1] === c) cls += " ws-cur";
+                if (myTurn && cursor[0] === r && cursor[1] === c) cls += " wse-cur";
                 cellEls[r][c].className = cls;
             }
 
         listEl.innerHTML = puzzle.placed.map((p, i) => {
             const o = state.foundBy[i];
             const dot = o === -1 ? "" :
-                '<i class="ws-dot" style="background:' + (o === 0 ? "var(--ws-p0)" : "var(--ws-p1)") + '"></i>';
+                '<i class="wse-dot" style="background:' + (o === 0 ? "var(--wse-p0)" : "var(--wse-p1)") + '"></i>';
             const coord = cheats.reveal && o === -1
-                ? '<em class="ws-coord">R' + (p.cells[0][0] + 1) + "C" + (p.cells[0][1] + 1) + "</em>" : "";
-            return '<li class="ws-item' + (o !== -1 ? " ws-done" : "") + '">' + dot +
+                ? '<em class="wse-coord">R' + (p.cells[0][0] + 1) + "C" + (p.cells[0][1] + 1) + "</em>" : "";
+            return '<li class="wse-item' + (o !== -1 ? " wse-done" : "") + '">' + dot +
                 "<span>" + p.word + "</span>" + coord + "</li>";
         }).join("");
 
         hintWrap.hidden = state.hints.length === 0;
         hintsEl.innerHTML = state.hints.map((h) =>
-            '<li class="ws-hintchip"><b>' + h.word + "</b> starts at R" + (h.r + 1) + "·C" + (h.c + 1) + "</li>"
+            '<li class="wse-hintchip"><b>' + h.word + "</b> starts at R" + (h.r + 1) + "·C" + (h.c + 1) + "</li>"
         ).join("");
 
         const s = scores();
@@ -698,7 +578,7 @@ export function mount(root, context = {}) {
             ? (myTurn ? "Your turn" : seatName(state.turn) + "’s turn")
             : (state.phase === "over" ? "Finished" : "Ready");
         turnChip.textContent = turnText;
-        turnChip.classList.toggle("ws-turnme", myTurn);
+        turnChip.classList.toggle("wse-turnme", myTurn);
         statusEl.textContent = state.phase === "play" && !myTurn && !online
             ? "Bot is thinking…" : turnText;
         wrapper.dataset.turn = myTurn ? "me" : (state.phase === "play" ? "other" : "idle");
@@ -740,12 +620,16 @@ export function mount(root, context = {}) {
                 (!online && best != null ? " · Best " + fmt(best) + recordNote : "");
         }
 
-        cheatBtns.reveal.textContent = cheats.reveal ? "On" : "Off";
-        cheatBtns.reveal.classList.toggle("ws-on", cheats.reveal);
-        cheatBtns.lazy.textContent = cheats.lazy ? "On" : "Off";
-        cheatBtns.lazy.classList.toggle("ws-on", cheats.lazy);
-        rowLazy.hidden = online;
-        rowSkip.hidden = online;
+        const setCheatToggle = (b, on) => {
+            if (!b) return;
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            b.classList.toggle("on", on);
+        };
+        setCheatToggle(cheatBtns.reveal, cheats.reveal);
+        setCheatToggle(cheatBtns.lazy, cheats.lazy);
+        cheatBtns.lazy.hidden = online;
+        cheatBtns.skip.hidden = online;
         cheatBtns.hint.disabled = !myTurn;
         cheatBtns.find.disabled = !myTurn || unfoundList().length === 0;
         cheatBtns.solve.disabled = !myTurn;
@@ -758,7 +642,7 @@ export function mount(root, context = {}) {
     function syncHudButtons() {
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".ws-btn-label");
+            const label = pbtn.querySelector(".wse-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pbtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
@@ -768,11 +652,11 @@ export function mount(root, context = {}) {
         if (cbtn) {
             const active = cheats.reveal || cheats.lazy;
             cbtn.classList.toggle("on", active || cheatOpen);
-            const label = cbtn.querySelector(".ws-btn-label");
+            const label = cbtn.querySelector(".wse-btn-label");
             if (label) label.textContent = cheatOpen ? "Close cheats" : (active ? "Cheats •" : "Cheats");
         }
         const padbtn = root.querySelector('[data-act="pad"]');
-        if (padbtn) padbtn.setAttribute("aria-pressed", String(wrapper.classList.contains("ws-pad-on")));
+        if (padbtn) padbtn.setAttribute("aria-pressed", String(wrapper.classList.contains("wse-pad-on")));
     }
 
     /* ---------- canonical state flow (host-authoritative) ---------- */
@@ -785,7 +669,7 @@ export function mount(root, context = {}) {
         const lm = state.lastMove;
         if (lm && lm.ts > 0 && lm.ts !== seenMoveTs) {
             seenMoveTs = lm.ts;
-            if (lm.cells && lm.cells.length) flashCells(lm.cells, lm.ok ? "ws-good" : "ws-bad");
+            if (lm.cells && lm.cells.length) flashCells(lm.cells, lm.ok ? "wse-good" : "wse-bad");
         }
         render();
         scheduleBot();
@@ -1019,7 +903,7 @@ export function mount(root, context = {}) {
         scheduleBot();
     }
     function togglePad() {
-        const on = wrapper.classList.toggle("ws-pad-on");
+        const on = wrapper.classList.toggle("wse-pad-on");
         const b = root.querySelector('[data-act="pad"]');
         if (b) b.setAttribute("aria-pressed", String(on));
     }
@@ -1157,6 +1041,7 @@ export function mount(root, context = {}) {
             stopPadRepeat();
             offs.forEach((off) => { try { off(); } catch (_) { } });
             state = null;
+            root.replaceChildren();
         },
     };
 }

@@ -16,6 +16,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "pattern-party", // harus sama dengan nama file (tanpa .js)
@@ -257,265 +258,121 @@ export function mount(root, context = {}) {
             .join("") +
         '<div class="pp-tile pp-hole filled">' + shapeSvg("circle", "blue") + "</div>";
 
-    root.innerHTML = `
-<style>
-.pp-app{--pp-accent:#6d28d9;--pp-soft:#ede9fe;--pp-paper:#ffffff;--pp-ink:#0f172a;--pp-muted:#64748b;--pp-line:#e2e8f0;--pp-ok:#10b981;--pp-bad:#ef4444;--pp-tile:clamp(52px,11vw,84px);color:var(--pp-ink);width:100%}
-.pp-app *{box-sizing:border-box}
-.pp-app [hidden]{display:none!important}
-.pp-app .game-intro{flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--pp-paper);border:1px solid var(--pp-line);border-radius:10px}
-.pp-app .game-intro>div{min-width:0;flex:1 1 240px}
-.pp-app .game-intro p{font-size:12px;line-height:1.5;color:var(--pp-muted)}
-.pp-app .pp-panel{position:relative;background:#fff;border:1px solid var(--pp-line);border-radius:12px;padding:clamp(12px,3vw,20px);display:flex;flex-direction:column;gap:12px}
-.pp-app .pp-top{display:flex;align-items:stretch;gap:8px}
-.pp-app .pp-card{flex:1;min-width:0;border:1px solid var(--pp-line);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column;gap:4px;background:#fff;transition:border-color .16s,box-shadow .16s}
-.pp-app .pp-card.is-turn{border-color:var(--pp-accent);box-shadow:0 0 0 3px var(--pp-soft)}
-.pp-app .pp-card.is-turn .pp-name{color:var(--pp-accent)}
-.pp-app .pp-name{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--pp-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pp-app .pp-score{font-size:24px;font-weight:800;line-height:1.1}
-.pp-app .pp-mid{flex:1.2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0}
-.pp-app .pp-round{font-size:11px;font-weight:700;color:var(--pp-muted);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
-.pp-app .pp-dots{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;max-width:100%}
-.pp-app .pp-dot{width:9px;height:9px;border-radius:50%;background:var(--pp-line);box-sizing:border-box}
-.pp-app .pp-dot.ok{background:var(--pp-ok)}
-.pp-app .pp-dot.bad{background:var(--pp-bad)}
-.pp-app .pp-dot.now{background:#fff;border:2px solid var(--pp-accent)}
-.pp-app .pp-stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px 0 4px;min-height:340px}
-.pp-app .pp-tag{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--pp-accent);background:var(--pp-soft);padding:6px 12px;border-radius:999px;text-align:center;max-width:100%;line-height:1.4}
-.pp-app .pp-row{display:flex;gap:clamp(6px,1.6vw,12px);justify-content:center;max-width:100%}
-.pp-app .pp-tile{width:var(--pp-tile);height:var(--pp-tile);border-radius:12px;background:#f8fafc;border:1px solid var(--pp-line);display:flex;align-items:center;justify-content:center;position:relative;flex:0 0 auto;box-sizing:border-box}
-.pp-app .pp-tile svg{width:66%;height:66%;display:block}
-.pp-app .pp-hole{background:#fff;border:1px dashed #94a3b8}
-.pp-app .pp-q{font-size:calc(var(--pp-tile)*.42);font-weight:800;color:#94a3b8;line-height:1}
-.pp-app .pp-hole.filled{border-style:solid;border-color:var(--pp-ok);background:#ecfdf5}
-.pp-app .pp-pop{animation:pp-pop .45s cubic-bezier(.34,1.56,.64,1)}
-.pp-app .pp-prompt{font-size:13px;font-weight:600;color:var(--pp-muted);text-align:center}
-.pp-app .pp-opt{cursor:pointer;padding:0;font:inherit;color:inherit;-webkit-tap-highlight-color:transparent;transition:transform .16s ease,border-color .16s,box-shadow .16s,opacity .16s}
-.pp-app .pp-opt:not(:disabled):hover{transform:translateY(-2px);border-color:#cbd5e1}
-.pp-app .pp-opt:focus-visible{outline:3px solid var(--pp-accent);outline-offset:2px}
-.pp-app .pp-opt.sel,.pp-app .pp-opt.hint{border-color:var(--pp-accent);box-shadow:0 0 0 3px var(--pp-soft)}
-.pp-app .pp-opt.cut{opacity:.28;filter:grayscale(1)}
-.pp-app .pp-opt.right{border-color:var(--pp-ok);background:#ecfdf5;box-shadow:0 0 0 3px #10b98133}
-.pp-app .pp-opt.wrong{border-color:var(--pp-bad);background:#fef2f2;box-shadow:0 0 0 3px #ef444433;animation:pp-shake .5s ease}
-.pp-app .pp-opt.dim{opacity:.4}
-.pp-app .pp-opt:disabled{cursor:default}
-.pp-app .pp-kbd{position:absolute;top:5px;left:7px;font-size:10px;font-weight:700;color:var(--pp-muted);border:1px solid var(--pp-line);border-radius:5px;padding:1px 4px;background:#fff;line-height:1.2}
-.pp-app .pp-fb{min-height:24px;font-size:14px;font-weight:700;text-align:center;line-height:1.4}
-.pp-app .pp-fb.ok{color:var(--pp-ok)}
-.pp-app .pp-fb.bad{color:var(--pp-bad)}
-.pp-app .pp-fb.wait{color:var(--pp-muted);font-weight:600}
-.pp-app .pp-burst{position:absolute;inset:0;pointer-events:none;overflow:visible}
-.pp-app .pp-star{position:absolute;width:26px;height:26px;animation:pp-fly .9s ease-out forwards}
-.pp-app .pp-star svg{width:100%;height:100%;display:block}
-.pp-app .pp-toast{position:absolute;top:4px;left:50%;transform:translateX(-50%);background:var(--pp-ink);color:#fff;font-size:12.5px;font-weight:700;padding:6px 12px;border-radius:9px;opacity:0;pointer-events:none;white-space:nowrap;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;z-index:5}
-.pp-app .pp-toast.show{animation:pp-toast 2.4s ease forwards}
-.pp-app .pp-pad{display:none;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap}
-.pp-app .pp-pad-btn{width:54px;height:54px;border-radius:50%;border:1px solid var(--pp-line);background:#fff;font-size:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--pp-ink);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.pp-app .pp-pad-btn:active{transform:scale(.94)}
-.pp-app .pp-pad-btn:disabled{opacity:.4;cursor:default}
-.pp-app .pp-pad-ok{width:auto;min-width:104px;min-height:48px;border-radius:999px;background:var(--pp-accent);border-color:var(--pp-accent);color:#fff;font-weight:800;font-size:14px;letter-spacing:.08em}
-.pp-app .pp-toolbar{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
-.pp-app .pp-btn{font:inherit;font-size:13.5px;font-weight:600;color:var(--pp-ink);background:#fff;border:1px solid var(--pp-line);border-radius:9px;padding:8px 12px;min-height:40px;cursor:pointer;transition:background .16s,transform .16s;-webkit-tap-highlight-color:transparent}
-.pp-app .pp-btn:hover{background:#f8fafc}
-.pp-app .pp-btn:focus-visible{outline:3px solid var(--pp-accent);outline-offset:2px}
-.pp-app .pp-btn.primary{background:var(--pp-accent);border-color:var(--pp-accent);color:#fff;font-weight:700}
-.pp-app .pp-btn.primary:hover{background:#5b21b6}
-.pp-app .pp-btn.tiny{font-size:12.5px;padding:6px 12px}
-.pp-app .pp-cheat-dot{width:7px;height:7px;border-radius:50%;background:var(--pp-bad);display:inline-block;margin-left:6px;vertical-align:middle}
-.pp-app .pp-ov{position:absolute;inset:0;background:rgba(255,255,255,.93);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:10;border-radius:12px;padding:12px}
-.pp-app .pp-ov-card{max-width:460px;width:100%;max-height:100%;overflow:auto;background:#fff;border:1px solid var(--pp-line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;text-align:center}
-.pp-app .pp-ov-card h3{margin:0;font-size:20px;font-weight:800}
-.pp-app .pp-ov-card p{margin:0;color:var(--pp-muted);font-size:13px;line-height:1.55}
-.pp-app .pp-ov-actions{display:flex;flex-direction:column;gap:8px}
-.pp-app .pp-howto{display:flex;flex-direction:column;gap:8px;text-align:left}
-.pp-app .pp-step{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;line-height:1.5;color:var(--pp-ink)}
-.pp-app .pp-step .num{flex:0 0 auto;width:22px;height:22px;border-radius:50%;background:var(--pp-soft);color:var(--pp-accent);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800}
-.pp-app .pp-demo{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;padding:4px 0}
-.pp-app .pp-demo .pp-tile{width:44px;height:44px;border-radius:10px}
-.pp-app .pp-keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:12.5px;color:var(--pp-ink);text-align:left;align-items:center}
-.pp-app kbd{border:1px solid var(--pp-line);border-bottom-width:2px;border-radius:6px;padding:1px 6px;background:#f8fafc;font:inherit;font-weight:700;font-size:11px;white-space:nowrap;justify-self:start}
-.pp-app .pp-cheats{display:flex;flex-direction:column;gap:8px;text-align:left}
-.pp-app .pp-cheat{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--pp-line);border-radius:10px;padding:8px 12px;cursor:pointer;min-height:44px}
-.pp-app .pp-cheat input{margin-top:3px;accent-color:var(--pp-accent);width:16px;height:16px;flex:0 0 auto}
-.pp-app .pp-cheat .t{display:block;font-size:13px;font-weight:700}
-.pp-app .pp-cheat .d{display:block;font-size:12px;color:var(--pp-muted);line-height:1.4}
-.pp-app .pp-cheat.off{opacity:.45;cursor:not-allowed}
-.pp-app .pp-note{font-size:11.5px;color:var(--pp-muted);line-height:1.5}
-@media (pointer:coarse),(max-width:720px){.pp-app .pp-pad{display:flex}.pp-app .pp-kbd{display:none}}
-@media (max-width:560px){
-  .pp-app .pp-top{flex-wrap:wrap}
-  .pp-app .pp-mid{order:-1;flex-basis:100%}
-  .pp-app .pp-score{font-size:22px}
-  .pp-app .pp-stage{min-height:320px}
-  .pp-app{--pp-tile:clamp(48px,12vw,64px)}
-}
-@media (pointer:coarse){.pp-app .pp-btn,.pp-app .pp-pad-btn{min-height:44px}}
-@keyframes pp-pop{0%{transform:scale(.2);opacity:0}60%{transform:scale(1.2)}100%{transform:scale(1);opacity:1}}
-@keyframes pp-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
-@keyframes pp-fly{0%{transform:translate(-50%,-50%) scale(.3) rotate(0deg);opacity:1}100%{transform:translate(calc(-50% + var(--pp-dx,0px)),calc(-50% + var(--pp-dy,0px))) scale(1.2) rotate(210deg);opacity:0}}
-@keyframes pp-toast{0%{opacity:0;transform:translate(-50%,-6px)}12%{opacity:1;transform:translate(-50%,0)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,0)}}
-@media (prefers-reduced-motion:reduce){.pp-app *{animation:none!important;transition-duration:.01ms!important}}
+    /* ---------------- shell (UI kit) ---------------- */
+    createGameShell(root, {
+      prefix: "pp",
+      boardClass: "pp-panel",
+      category: context.category || META.category,
+      hud: {
+        values: { round: `1 / ${ROUNDS}` },
+        hiddenChips: ["score", "best", "turn"],
+      },
+      info: [
+        { raw: '<span class="gui-chip pp-status"><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>' },
+        { raw: '<span class="gui-chip" data-card="0"><b data-name="0">You</b> <b data-score="0">0</b></span>' },
+        { raw: '<span class="gui-chip" data-card="1"><b data-name="1">Bot</b> <b data-score="1">0</b></span>' },
+        { raw: '<span class="gui-chip pp-dots" data-dots></span>' },
+        { raw: '<span class="gui-chip">RULE <b data-tag></b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const stage = mk("div", { class: "pp-stage", "data-stage": "" }, board);
+          mk("div", { class: "pp-row", "data-seq": "" }, stage);
+          mk("div", { class: "pp-prompt", text: "Which tile comes next?" }, stage);
+          mk("div", { class: "pp-row pp-opts", "data-opts": "", role: "group", "aria-label": "Answer tiles" }, stage);
+          mk("div", { class: "pp-fb", "data-fb": "", "aria-live": "polite" }, stage);
+          mk("div", { class: "pp-burst", "data-burst": "" }, stage);
+          mk("div", { class: "pp-toast", "data-toast": "" }, stage);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Pattern Party",
+          body: `<p>Look at the row of tiles, find the repeating rule, and pick the tile that finishes it. ${ROUNDS} rounds, one pick each — choose carefully!</p>
+            <div class="pp-ov-actions" data-start-local>
+              <button type="button" class="gui-btn gui-primary" data-act="start" data-opp="bot">Play vs Bot</button>
+              <button type="button" class="gui-btn" data-act="start" data-opp="solo">Solo practice (score ${NEED}+)</button>
+            </div>
+            <div class="pp-ov-actions" data-start-host hidden>
+              <button type="button" class="gui-btn gui-primary" data-act="start" data-opp="duel">Start match</button>
+              <p class="pp-note">Seats and the first turn are randomized every match.</p>
+            </div>
+            <div data-start-wait hidden>
+              <p><b>Waiting for the host to start…</b></p>
+              <p class="pp-note">Seats and the first turn are random — you might go first!</p>
+            </div>
+            <p class="pp-note" data-best-line hidden></p>`,
+          actions: [{ label: "How to play", attrs: ' data-act="help"' }],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Find the rule", paragraphs: [
+              "Four tiles follow a secret rule — shapes, colors, or both. The dashed box is the missing tile.",
+              "Find the rule. Example: circle, square, circle, square… the next tile is a circle.",
+              demoRow,
+              `Tap the matching tile below, or press <span class="gui-kbd">1</span>–<span class="gui-kbd">3</span>. One pick per round — no second try!`,
+              `${ROUNDS} rounds. Solo: score ${NEED}+ to win. Vs Bot / online duel: turns alternate (who starts is random) — most points wins.`,
+            ] },
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">1</span> <span class="gui-kbd">2</span> <span class="gui-kbd">3</span> pick a tile · <span class="gui-kbd">←</span> <span class="gui-kbd">→</span> move the selection · <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> confirm',
+              '<span class="gui-kbd">R</span> restart · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheat lab · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause or close',
+            ] },
+            { title: "Mobile", items: [
+              "Tap tiles directly or use the PICK pad under the board.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheat lab",
+          closeLabel: "Close", closeAction: "cheats-close",
+          paragraphs: ['<p class="pp-note">Hint, 50/50 and Auto only change your own screen. “+1 point” changes the real score — your rival will see it in an online duel.</p>'],
+          toggles: [
+            { key: "cheat", value: "hint", label: "Answer hint" },
+            { key: "cheat", value: "fifty", label: "50 / 50" },
+            { key: "cheat", value: "auto", label: "Auto answer" },
+            { key: "cheat", value: "weak", label: "Clumsy bot", attrs: " data-weak-row" },
+          ],
+          cardActions: [{ key: "cheatact", value: "cheat-point", label: "+1 point for me" }],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span data-over-title>Party time!</span>',
+          body: '<p data-over-scores></p><p data-over-sub></p><p class="pp-note" data-over-best hidden></p><p class="pp-note">Seats and the first turn are re-randomized every match.</p>',
+          primary: "Rematch", primaryAction: "restart",
+          actions: [{ label: "Change mode", attrs: ' data-act="lobby" data-lobby-btn' }],
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "left", "aria-label": "Select previous tile", text: "◀" }, padEl);
+          mk("button", { type: "button", class: "pp-pad-btn pp-pad-ok", "data-pad": "ok", "aria-label": "Pick selected tile", text: "PICK" }, padEl);
+          mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "right", "aria-label": "Select next tile", text: "▶" }, padEl);
+        },
+      },
+    });
 
-/* --- layout redesign: HUD + fill board + modal overlays (keep last) --- */
-.pp-app .pp-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.pp-app .pp-hud .pp-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--pp-line);border-radius:999px;background:var(--pp-paper);color:var(--pp-muted);white-space:nowrap}
-.pp-app .pp-hud .pp-chip b{color:var(--pp-ink);font-weight:700;font-variant-numeric:tabular-nums}
-.pp-app .pp-hud .pp-chip.is-turn{border-color:var(--pp-accent);box-shadow:0 0 0 3px var(--pp-soft)}
-.pp-app .pp-hud .pp-chip.is-turn b{color:var(--pp-accent)}
-.pp-app .pp-hud .pp-dots{gap:4px;padding:6px 9px;flex-wrap:nowrap}
-.pp-app .pp-hud .pp-spacer{flex:1 1 auto}
-.pp-app .pp-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.pp-app .pp-icon-btn svg{flex:none;display:block}
-.pp-app .pp-hud .pp-icon-btn.on{border-color:var(--pp-accent);color:var(--pp-accent)}
-.pp-app.game-fill > .pp-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;overflow:hidden}
-.pp-app .pp-stage{flex:1 1 auto;min-height:0;justify-content:center;padding:8px 0 4px}
-.pp-app .pp-ov-card{display:flex;flex-direction:column;overflow:hidden;max-height:100%;width:min(480px,100%);text-align:center;padding:14px 16px}
-.pp-app .pp-head,.pp-app .pp-foot{flex:none}
-.pp-app .pp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left}
-.pp-app .pp-head h3{margin:0}
-.pp-app .pp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px;padding-top:10px;border-top:1px solid var(--pp-line)}
-.pp-app .pp-body,.pp-app .pp-howto,.pp-app .pp-cheats,.pp-app .pp-keys{flex:1 1 auto;min-height:0;overflow:auto}
-.pp-app .pp-howto,.pp-app .pp-cheats,.pp-app .pp-keys{text-align:left}
-.pp-app .pp-keys{grid-template-columns:auto 1fr}
-@media (max-width:640px){
- .pp-app.game-fill > .pp-panel:not(:has(.pp-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
- .pp-app.game-fill > .pp-panel:has(.pp-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
- .pp-app .pp-hud{gap:5px;margin-bottom:8px}
- .pp-app .pp-hud .pp-chip{padding:4px 6px;font-size:9px;min-height:24px}
- .pp-app .pp-hud .pp-chip[data-hud="rulewrap"],.pp-app .pp-hud .pp-chip[data-hud="roundwrap"]{display:none}
- .pp-app .pp-hud .pp-btn{min-height:32px;padding:5px 9px;font-size:9px}
- .pp-app .pp-hud .pp-btn-label,.pp-app .pp-hud .pp-spacer{display:none}
- .pp-app .pp-stage{min-height:0}
- .pp-app .pp-ov{padding:8px}
- .pp-app .pp-ov-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
- .pp-app .pp-body,.pp-app .pp-howto,.pp-app .pp-cheats,.pp-app .pp-keys{scrollbar-width:none}
- .pp-app .pp-body::-webkit-scrollbar,.pp-app .pp-howto::-webkit-scrollbar,.pp-app .pp-cheats::-webkit-scrollbar,.pp-app .pp-keys::-webkit-scrollbar{display:none}
- .pp-app .pp-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--pp-line)}
- .pp-app .pp-note{display:none}
-}
-</style>
-<div class="game-app pp-app game-fill" data-pp>
-  <div class="pp-hud">
-    <span class="pp-chip pp-status"><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>
-    <span class="pp-chip" data-hud="roundwrap">ROUND <b data-round>1 / ${ROUNDS}</b></span>
-    <span class="pp-chip" data-card="0"><b data-name="0">You</b> <b data-score="0">0</b></span>
-    <span class="pp-chip" data-card="1"><b data-name="1">Bot</b> <b data-score="1">0</b></span>
-    <span class="pp-chip pp-dots" data-dots></span>
-    <span class="pp-chip" data-hud="rulewrap">RULE <b data-tag></b></span>
-    <span class="pp-spacer"></span>
-    <button class="pp-btn pp-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pp-btn-label">Help</span></button>
-    <button class="pp-btn pp-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="pp-btn-label">Cheats</span><span class="pp-cheat-dot" data-cheat-dot hidden></span></button>
-    <button class="pp-btn pp-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="pp-btn-label">Pause</span></button>
-    <button class="pp-btn pp-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="pp-btn-label">Restart</span></button>
-    <button class="pp-btn pp-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="pp-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel pp-panel" data-board>
-    <div class="pp-stage" data-stage>
-      <div class="pp-row" data-seq></div>
-      <div class="pp-prompt">Which tile comes next?</div>
-      <div class="pp-row pp-opts" data-opts role="group" aria-label="Answer tiles"></div>
-      <div class="pp-fb" data-fb aria-live="polite"></div>
-      <div class="pp-burst" data-burst></div>
-      <div class="pp-toast" data-toast></div>
-    </div>
-
-    <div class="pp-ov" data-ov="start">
-      <div class="pp-ov-card">
-        <div class="pp-head"><h3>Pattern Party</h3></div>
-        <div class="pp-body">
-          <p>Look at the row of tiles, find the repeating rule, and pick the tile that finishes it. ${ROUNDS} rounds, one pick each — choose carefully!</p>
-          <div class="pp-ov-actions" data-start-local>
-            <button type="button" class="pp-btn primary" data-act="start" data-opp="bot">Play vs Bot</button>
-            <button type="button" class="pp-btn" data-act="start" data-opp="solo">Solo practice (score ${NEED}+)</button>
-          </div>
-          <div class="pp-ov-actions" data-start-host hidden>
-            <button type="button" class="pp-btn primary" data-act="start" data-opp="duel">Start match</button>
-            <p class="pp-note">Seats and the first turn are randomized every match.</p>
-          </div>
-          <div data-start-wait hidden>
-            <p><b>Waiting for the host to start…</b></p>
-            <p class="pp-note">Seats and the first turn are random — you might go first!</p>
-          </div>
-        </div>
-        <div class="pp-foot"><span class="pp-note" data-best-line hidden></span><button type="button" class="pp-btn tiny" data-act="help">How to play</button></div>
-      </div>
-    </div>
-
-    <div class="pp-ov" data-ov="help" hidden>
-      <div class="pp-ov-card">
-        <div class="pp-head"><h3>How to play</h3><button type="button" class="pp-btn tiny" data-help-close aria-label="Close help">Close</button></div>
-        <div class="pp-body pp-howto">
-          <div class="pp-step"><b class="num">1</b><span>Four tiles follow a secret rule — shapes, colors, or both. The dashed box is the missing tile.</span></div>
-          <div class="pp-step"><b class="num">2</b><span>Find the rule. Example: circle, square, circle, square… the next tile is a <b>circle</b>.</span></div>
-          <div class="pp-demo">${demoRow}</div>
-          <div class="pp-step"><b class="num">3</b><span>Tap the matching tile below, or press <b>1–3</b>. One pick per round — no second try!</span></div>
-          <div class="pp-step"><b class="num">4</b><span>${ROUNDS} rounds. Solo: score ${NEED}+ to win. Vs Bot / online duel: turns alternate (who starts is random) — most points wins.</span></div>
-          <div class="pp-keys">
-            <kbd>1 · 2 · 3</kbd><span>Pick a tile</span>
-            <kbd>← →</kbd><span>Move the selection</span>
-            <kbd>Enter / Space</kbd><span>Confirm selection</span>
-            <kbd>R</kbd><span>Restart match</span>
-            <kbd>H</kbd><span>Toggle this help</span>
-            <kbd>C</kbd><span>Toggle the cheat lab</span>
-            <kbd>P / Esc</kbd><span>Pause / close overlays</span>
-          </div>
-          <p class="pp-note">On touch screens, tap tiles directly or use the ◀ PICK ▶ pad under the board.</p>
-        </div>
-        <div class="pp-foot"><span class="pp-note">Press H to reopen this guide</span><button type="button" class="pp-btn primary" data-help-close>Got it</button></div>
-      </div>
-    </div>
-
-    <div class="pp-ov" data-ov="cheat" hidden>
-      <div class="pp-ov-card">
-        <div class="pp-head"><h3>Cheat lab</h3><button type="button" class="pp-btn tiny" data-cheats-close aria-label="Close cheats">Close</button></div>
-        <div class="pp-body pp-cheats">
-          <p>Little helpers to make the party easier. Toggle anytime with <kbd>C</kbd>.</p>
-          <label class="pp-cheat"><input type="checkbox" data-cheat="hint"><span><span class="t">Answer hint</span><span class="d">A soft violet ring marks the correct tile on your turn.</span></span></label>
-          <label class="pp-cheat"><input type="checkbox" data-cheat="fifty"><span><span class="t">50 / 50</span><span class="d">Fades out one wrong tile every round.</span></span></label>
-          <label class="pp-cheat"><input type="checkbox" data-cheat="auto"><span><span class="t">Auto answer</span><span class="d">Plays the correct tile for you after a short pause.</span></span></label>
-          <label class="pp-cheat" data-weak-row><input type="checkbox" data-cheat="weak"><span><span class="t">Clumsy bot</span><span class="d">The bot always misses (vs Bot mode only).</span></span></label>
-          <p class="pp-note">Hint, 50/50 and Auto only change your own screen. “+1 point” changes the real score — your rival will see it in an online duel. Play fair-ish!</p>
-        </div>
-        <div class="pp-foot"><button type="button" class="pp-btn" data-act="cheat-point">+1 point for me</button><button type="button" class="pp-btn primary" data-cheats-close>Back to the game</button></div>
-      </div>
-    </div>
-
-    <div class="pp-ov" data-ov="pause" hidden>
-      <div class="pp-ov-card">
-        <div class="pp-head"><h3>Paused</h3></div>
-        <div class="pp-body"><p>The board, bot and all timers are frozen. Resume when you are ready — nothing jumps ahead.</p></div>
-        <div class="pp-foot"><span class="pp-note">P or Esc to resume</span><button type="button" class="pp-btn primary" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="pp-ov" data-ov="over" hidden>
-      <div class="pp-ov-card">
-        <div class="pp-head"><h3 data-over-title>Party time!</h3></div>
-        <div class="pp-body">
-          <p data-over-scores></p>
-          <p data-over-sub></p>
-          <p class="pp-note" data-over-best hidden></p>
-          <p class="pp-note">Seats and the first turn are re-randomized every match.</p>
-        </div>
-        <div class="pp-foot">
-          <button type="button" class="pp-btn" data-act="lobby" data-lobby-btn>Change mode</button>
-          <button type="button" class="pp-btn primary" data-act="restart">Rematch</button>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="pp-pad" aria-label="Touch controls">
-    <button type="button" class="pp-pad-btn" data-pad="left" aria-label="Select previous tile">◀</button>
-    <button type="button" class="pp-pad-btn pp-pad-ok" data-pad="ok" aria-label="Pick selected tile">PICK</button>
-    <button type="button" class="pp-pad-btn" data-pad="right" aria-label="Select next tile">▶</button>
-  </div>
-</div>`;
+    /* UI-kit alias: tombol standar & aksi cheat memakai data-act/data-cheat lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.act = b.dataset.cheatact; });
+    const cheatDot = document.createElement("span");
+    cheatDot.className = "pp-cheat-dot";
+    cheatDot.dataset.cheatDot = "";
+    cheatDot.hidden = true;
+    const cheatsBtnHost = root.querySelector("[data-cheats]");
+    if (cheatsBtnHost) cheatsBtnHost.appendChild(cheatDot);
 
     /* ---------------- refs ---------------- */
     const statusEl = $("[data-status]");
     const cards = [$('[data-card="0"]'), $('[data-card="1"]')];
     const names = [$('[data-name="0"]'), $('[data-name="1"]')];
     const scores = [$('[data-score="0"]'), $('[data-score="1"]')];
-    const roundEl = $("[data-round]");
+    const roundEl = $('[data-hud="round"]');
     const dotsEl = $("[data-dots]");
     const tagEl = $("[data-tag]");
     const seqEl = $("[data-seq]");
@@ -541,7 +398,6 @@ export function mount(root, context = {}) {
     const overBest = $("[data-over-best]");
     const bestLine = $("[data-best-line]");
     const restartBtn = $("[data-restart]");
-    const cheatDot = $("[data-cheat-dot]");
     const lobbyBtn = $("[data-lobby-btn]");
     const padBtns = $$("[data-pad]");
     const cheatInputs = $$("[data-cheat]");
@@ -683,7 +539,7 @@ export function mount(root, context = {}) {
         cards[1].classList.toggle("is-turn", Boolean(playing && !solo && st.turn === 1));
 
         /* round + progress dots */
-        roundEl.textContent = st && st.phase !== "lobby" ? "Round " + st.round + " / " + ROUNDS : ROUNDS + " rounds";
+        roundEl.textContent = st && st.phase !== "lobby" ? st.round + " / " + ROUNDS : ROUNDS + " rounds";
         dotsEl.innerHTML = Array.from({ length: ROUNDS }, (_, i) => {
             let c = "pp-dot";
             if (st && st.phase !== "lobby") {
@@ -743,7 +599,7 @@ export function mount(root, context = {}) {
         padBtns.forEach((b) => { b.disabled = !mine || paused; });
         restartBtn.hidden = !st || st.phase === "lobby";
         cheatDot.hidden = !(cheats.hint || cheats.fifty || cheats.auto || cheats.weak);
-        const pauseLabel = pauseBtn.querySelector(".pp-btn-label");
+        const pauseLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pauseLabel) pauseLabel.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.hidden = online;
@@ -767,9 +623,11 @@ export function mount(root, context = {}) {
         cheatInputs.forEach((inp) => {
             const k = inp.dataset.cheat;
             const off = k === "weak" && (online || !st || st.mode !== "bot");
-            inp.checked = cheats[k];
+            const em = inp.querySelector("em");
+            if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+            inp.classList.toggle("on", Boolean(cheats[k]));
+            inp.setAttribute("aria-pressed", String(Boolean(cheats[k])));
             inp.disabled = off;
-            inp.closest(".pp-cheat").classList.toggle("off", off);
         });
 
         bestLine.hidden = best <= 0;
@@ -781,12 +639,12 @@ export function mount(root, context = {}) {
             let title, sub;
             if (st.mode === "solo") {
                 const win = s0 >= NEED;
-                title = win ? "Party time! 🎉" : "Keep practicing!";
+                title = win ? "Party time!" : "Keep practicing!";
                 sub = win ? "You solved " + s0 + " of " + ROUNDS + " — the party is on!" : "You solved " + s0 + " of " + ROUNDS + ". Reach " + NEED + " to win.";
                 if (s0 > best) { best = s0; saveBest(); }
             } else {
                 const me = st.scores[my], op = st.scores[1 - my];
-                title = me > op ? "You win! 🎉" : me < op ? (st.mode === "bot" ? "Bot wins!" : "Rival wins!") : "It's a tie!";
+                title = me > op ? "You win!" : me < op ? (st.mode === "bot" ? "Bot wins!" : "Rival wins!") : "It's a tie!";
                 sub = me > op ? "Pattern champion — nice eyes!" : me < op ? "Rematch and flip the table!" : "Evenly matched. One more match?";
             }
             overTitle.textContent = title;
@@ -1001,7 +859,7 @@ export function mount(root, context = {}) {
         if (el.hasAttribute("data-resume")) { setPaused(false); return; }
         if (el.hasAttribute("data-restart")) { helpOpen = false; cheatOpen = false; paused = false; submitAction({ type: "restart" }); return; }
         if (el.dataset.cheat) {
-            cheats[el.dataset.cheat] = el.checked;
+            cheats[el.dataset.cheat] = !cheats[el.dataset.cheat];
             if (el.dataset.cheat === "fifty" && el.checked && sel === cutIdx()) moveSel(1);
             render();
             return;
@@ -1114,6 +972,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
             subs.forEach((u) => { try { u(); } catch (err) { /* ignore */ } });
+            root.replaceChildren();
         },
     };
 }

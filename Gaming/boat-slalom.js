@@ -3,7 +3,7 @@
  * Jalankan: node tools/build-games-manifest.mjs
  */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "boat-slalom",
@@ -212,147 +212,90 @@ export function mount(root, context = {}) {
         };
     }
 
-    /* ================= DOM + CSS (HUD bar + fill board, scoped .bs2) ================= */
-    root.innerHTML = `
-<style>
-.bs2{--bs-line:rgba(148,163,184,.14);--bs-dim:#94a3b8;--bs-txt:#e2e8f0;--bs-acc:#38bdf8;color:var(--bs-txt);line-height:1.5}
-.bs2 [hidden]{display:none!important}
-.bs2 .bs-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.bs2 .bs-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--bs-line);border-radius:999px;background:rgba(255,255,255,.02);color:var(--bs-dim);white-space:nowrap}
-.bs2 .bs-chip b{color:var(--bs-txt);font-weight:700;font-variant-numeric:tabular-nums}
-.bs2 .bs-dot{width:7px;height:7px;border-radius:50%;background:#475569;display:inline-block;flex:none}
-.bs2 .bs-dot.on{background:#4ade80}
-.bs2 .bs-dot.wait{background:#fbbf24}
-.bs2 .bs-spacer{flex:1 1 auto}
-.bs2 .bs-btn{appearance:none;border:1px solid var(--bs-line);background:rgba(255,255,255,.02);color:#cbd5e1;border-radius:9px;min-height:32px;padding:6px 10px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
-.bs2 .bs-btn:hover{border-color:rgba(56,189,248,.5);color:#f8fafc}
-.bs2 .bs-btn.on{border-color:rgba(56,189,248,.7);color:var(--bs-acc);background:rgba(56,189,248,.12)}
-.bs2 .bs-btn.primary{background:var(--bs-acc);border-color:var(--bs-acc);color:#082f49}
-.bs2 .bs-btn:disabled{opacity:.45;cursor:not-allowed}
-.bs2 .bs-icon-btn svg{flex:none;display:block}
-.bs2 .bs-board{position:relative;flex:1 1 auto;min-height:0;width:100%;padding:0;border:1px solid var(--bs-line);border-radius:12px;background:#0b1220;overflow:hidden;touch-action:none}
-.bs2 .bs-board svg{display:block;width:100%;height:100%}
-.bs2 .bs-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:14px;background:rgba(4,10,18,.74);backdrop-filter:blur(3px)}
-.bs2 .bs-card{width:min(420px,100%);max-height:100%;display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid var(--bs-line);border-radius:14px;background:#0b1220;box-shadow:0 12px 30px rgba(0,0,0,.35);text-align:center;overflow:hidden}
-.bs2 .bs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.bs2 .bs-head h3{margin:0;font:700 11px/1 ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--bs-dim)}
-.bs2 .bs-big{font-size:22px;font-weight:700;letter-spacing:.06em}
-.bs2 .bs-big.win{color:#4ade80}.bs2 .bs-big.lose{color:#f87171}
-.bs2 .bs-sub{font-size:13px;color:#a9b6c8;line-height:1.55}
-.bs2 .bs-rows,.bs2 .bs-cheats,.bs2 .bs-help{flex:1 1 auto;min-height:0;overflow:auto}
-.bs2 .bs-rows{width:100%;display:flex;flex-direction:column;gap:8px;margin:4px 0;text-align:left}
-.bs2 .bs-row{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:8px 12px;border:1px solid var(--bs-line);border-radius:10px;color:#a9b6c8}
-.bs2 .bs-row b{font-variant-numeric:tabular-nums;color:var(--bs-txt)}
-.bs2 .bs-row.w{border-color:rgba(74,222,128,.4);color:#cbd5e1}
-.bs2 .bs-cheats{width:100%;display:flex;flex-direction:column;gap:8px;text-align:left}
-.bs2 .bs-cheat{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 12px;min-height:44px;border:1px solid var(--bs-line);border-radius:10px;background:rgba(255,255,255,.02);color:#cbd5e1;font-size:13px;cursor:pointer;flex:none}
-.bs2 .bs-cheat i{width:36px;height:20px;border-radius:10px;background:#334155;position:relative;flex:none;transition:background .15s}
-.bs2 .bs-cheat i::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#94a3b8;transition:left .15s,background .15s}
-.bs2 .bs-cheat.on i{background:#0ea5e9}
-.bs2 .bs-cheat.on i::after{left:19px;background:#f0f9ff}
-.bs2 .bs-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;text-align:left}
-.bs2 .bs-help b{display:block;margin-bottom:6px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--bs-dim)}
-.bs2 .bs-help ul{margin:0 0 12px;padding-left:16px;font:600 11px/1.7 ui-monospace,monospace;color:#a9b6c8}
-.bs2 .bs-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--bs-line);border-bottom-width:2px;border-radius:5px;background:rgba(255,255,255,.04);color:var(--bs-txt);font:inherit}
-.bs2 .bs-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:2px}
-.bs2 .bs-note{font:600 10px/1.4 ui-monospace,monospace;color:var(--bs-dim)}
-.bs2 .bs-wait{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--bs-dim)}
-.bs2 .bs-count{position:absolute;inset:0;display:grid;place-items:center;font-size:46px;font-weight:700;color:#f8fafc;pointer-events:none;z-index:4;text-shadow:0 2px 18px rgba(0,0,0,.5)}
-.bs2 .bs-touch{display:none;gap:8px;flex:none}
-.bs2 .bs-vbtn{flex:1;min-height:56px;border:1px solid var(--bs-line);border-radius:10px;background:rgba(255,255,255,.03);color:#cbd5e1;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
-.bs2 .bs-vbtn:active{background:rgba(56,189,248,.15);border-color:rgba(56,189,248,.4)}
-.bs2 .bs-vbtn svg{width:24px;height:24px}
-@media (pointer:coarse),(max-width:640px){.bs2 .bs-touch{display:flex}}
-@media (max-width:640px){
-.bs2.game-fill > .bs-board:not(:has(.bs-ov:not([hidden]))){aspect-ratio:460/640;flex:0 0 auto}
-.bs2.game-fill > .bs-board:has(.bs-ov:not([hidden])){aspect-ratio:auto;min-height:min(70dvh,620px);flex:0 0 auto}
-.bs2 .bs-ov{padding:8px}
-.bs2 .bs-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.bs2 .bs-rows,.bs2 .bs-cheats,.bs2 .bs-help{scrollbar-width:none}
-.bs2 .bs-rows::-webkit-scrollbar,.bs2 .bs-cheats::-webkit-scrollbar,.bs2 .bs-help::-webkit-scrollbar{display:none}
-.bs2 .bs-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--bs-line)}
-}
-@media (prefers-reduced-motion:reduce){.bs2 .bs-cheat,.bs2 .bs-cheat i,.bs2 .bs-cheat i::after{transition:none}}
+    /* ================= shell (UI kit) ================= */
+    const cheats = { slow: false, wide: false, free: false, ghost: false, auto: false, turbo: false, showGhost: true };
+    const CHEAT_LIST = [
+        ["slow", "Slow motion"], ["wide", "Wide gates"], ["free", "No penalties"],
+        ["ghost", "Ghost hull"], ["auto", "Auto-steer"], ["turbo", "Turbo engine"],
+        ["showGhost", "Rival ghost"],
+    ];
 
-/* --- Batch 02 polish + fill refinements (last, highest specificity) --- */
-.bs2 .bs-hud{gap:8px}
-.bs2 .bs-card{box-shadow:none}
-.bs2 .bs-btn{min-height:44px;padding:10px 16px;font-size:11px}
-@media (pointer:coarse){.bs2 button:not(:disabled){min-height:44px}}
-@media (max-width:640px){
-.bs2 .bs-hud{gap:5px;margin-bottom:8px}
-.bs2 .bs-hud .bs-chip{padding:4px 6px;font-size:9px}
-.bs2 .bs-hud .bs-chip[data-hud="first"]{display:none}
-.bs2 .bs-hud .bs-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.bs2 .bs-hud .bs-btn-label,.bs2 .bs-hud .bs-spacer{display:none}
-}
-</style>
-<div class="game-app bs2 game-fill" data-bs>
-  <div class="bs-hud">
-    <span class="bs-chip"><i class="bs-dot" data-dot></i><span data-hud="status">Ready</span></span>
-    <span class="bs-chip">ROUND <b data-hud="round">1</b></span>
-    <span class="bs-chip">GATE <b><span data-hud="gate">0</span>/${GATES}</b></span>
-    <span class="bs-chip">TIME <b><span data-hud="time">0.0</span>s</b></span>
-    <span class="bs-chip">PEN <b><span data-hud="pen">0</span>s</b></span>
-    <span class="bs-chip" data-hud="first">FIRST —</span>
-    <span class="bs-spacer"></span>
-    <button class="bs-btn bs-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bs-btn-label">Help</span></button>
-    <button class="bs-btn bs-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bs-btn-label">Cheats</span></button>
-    <button class="bs-btn bs-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bs-btn-label">Pause</span></button>
-    <button class="bs-btn bs-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bs-btn-label">Restart</span></button>
-    <button class="bs-btn bs-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bs-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel bs-board" data-board>
-    <svg viewBox="0 0 460 640" preserveAspectRatio="xMidYMid meet" data-svg aria-hidden="true"></svg>
-    <div class="bs-count" data-count hidden></div>
-    <div class="bs-ov" data-ov="status" hidden></div>
-    <div class="bs-ov" data-ov="cheat" hidden>
-      <div class="bs-card">
-        <div class="bs-head"><h3>Cheats</h3><button class="bs-btn" type="button" data-close-cheats aria-label="Close cheats" title="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="bs-cheats" data-cheatlist></div>
-      </div>
-    </div>
-    <div class="bs-ov" data-ov="pause" hidden>
-      <div class="bs-card">
-        <div class="bs-big">PAUSED</div>
-        <div class="bs-sub">The clock, effects and rival bot are on hold.</div>
-        <div class="bs-foot"><button class="bs-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="bs-ov" data-ov="help" hidden>
-      <div class="bs-card">
-        <div class="bs-head"><h3>How to play</h3><button class="bs-btn" type="button" data-help-close aria-label="Close help" title="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="bs-help">
-          <div>
-            <b>Controls</b>
-            <ul>
-              <li><span class="bs-kbd">←</span> <span class="bs-kbd">→</span> or <span class="bs-kbd">A</span> <span class="bs-kbd">D</span> — steer</li>
-              <li>Tap left / right of the river or the on-screen buttons</li>
-              <li><span class="bs-kbd">Space</span> / <span class="bs-kbd">Enter</span> — start or rematch</li>
-              <li><span class="bs-kbd">H</span> help · <span class="bs-kbd">C</span> cheats · <span class="bs-kbd">P</span> pause · <span class="bs-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul><li>Use the two steering buttons below the river; the HUD turns icon-only.</li></ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Pass cleanly between the buoys of all ${GATES} gates.</li>
-              <li>Buoy hit +1s, gate missed +3s, patrol boat +2s added to your time.</li>
-              <li>Runs alternate; the lowest total time (time + penalties) wins.</li>
-              <li>A ghost of the rival's best run is shown on your second run.</li>
-            </ul>
-            <div class="bs-foot"><span class="bs-note">Press H to reopen this guide</span><button class="bs-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="bs-touch">
-    <button class="bs-vbtn" type="button" data-dir="-1" aria-label="Steer left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
-    <button class="bs-vbtn" type="button" data-dir="1" aria-label="Steer right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button>
-  </div>
-</div>`;
+    const ui = createGameShell(root, {
+      prefix: "bs2",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["lap", "pos"],
+        values: { time: "0.0", pen: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip"><i class="bs-dot" data-dot></i><span data-hud="status">Ready</span></span>' },
+        { key: "round", label: "ROUND", value: "1" },
+        { key: "gate", label: "GATE", value: "0" },
+        { raw: '<span class="gui-chip low" data-hud="first">FIRST —</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { viewBox: `0 0 ${VB_W} ${VB_H}`, preserveAspectRatio: "xMidYMid meet", "data-svg": "", "aria-hidden": "true" }, board);
+          mk("div", { class: "bs-count", "data-count": "", hidden: "" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        status: {
+          title: "Race",
+          body: '<div data-el="statusBody"></div>',
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close-cheats",
+          toggles: CHEAT_LIST.map(([k, label]) => ({ key: "cheat", value: k, label, on: k === "showGhost" })),
+          note: "Run held while cheats are open",
+          noteAttrs: ' data-el="cheatNote" hidden',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Controls", items: [
+              '<span class="gui-kbd">←</span> <span class="gui-kbd">→</span> or <span class="gui-kbd">A</span> <span class="gui-kbd">D</span> — steer',
+              "Tap left / right of the river or the on-screen buttons",
+              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> — start or rematch',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Use the two steering buttons below the river; the HUD turns icon-only.",
+            ] },
+            { title: "Rules", items: [
+              `Pass cleanly between the buoys of all ${GATES} gates.`,
+              "Buoy hit +1s, gate missed +3s, patrol boat +2s added to your time.",
+              "Runs alternate; the lowest total time (time + penalties) wins.",
+              "A ghost of the rival's best run is shown on your second run.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const row = mk("div", { class: "gui-actions" }, padEl);
+          for (const [dir, label, path] of [
+            ["-1", "Steer left", "M14.5 5.5 8 12l6.5 6.5"],
+            ["1", "Steer right", "M9.5 5.5 16 12l-6.5 6.5"],
+          ]) {
+            const btn = mk("button", { class: "gui-key", type: "button", "data-dir": dir, "aria-label": label }, row);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d: path }, svg);
+          }
+        },
+      },
+    });
+
 
     const $ = (s) => root.querySelector(s);
     const svgEl = $('[data-svg]'), board = $('[data-board]');
@@ -364,8 +307,12 @@ export function mount(root, context = {}) {
         pause: $('[data-ov="pause"]'),
         help: $('[data-ov="help"]'),
     };
+    const statusBody = $('[data-el="statusBody"]');
     const countEl = $('[data-count]'), dotEl = $('[data-dot]');
-    const cheatList = $('[data-cheatlist]'), pauseBtn = $('[data-pause]'), cheatsBtn = $('[data-cheats]');
+    const cheatNote = $('[data-el="cheatNote"]');
+    const cheatRows = {};
+    root.querySelectorAll("[data-cheat]").forEach((b) => { cheatRows[b.dataset.cheat] = b; });
+    const pauseBtn = $('[data-pause]'), cheatsBtn = $('[data-cheats]');
 
     /* ================= runtime ================= */
     let alive = true;
@@ -384,12 +331,6 @@ export function mount(root, context = {}) {
         helpOpen = true;
         try { localStorage.setItem("boatSlalomHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
-    const cheats = { slow: false, wide: false, free: false, ghost: false, auto: false, turbo: false, showGhost: true };
-    const CHEAT_LIST = [
-        ["slow", "Slow motion"], ["wide", "Wide gates"], ["free", "No penalties"],
-        ["ghost", "Ghost hull"], ["auto", "Auto-steer"], ["turbo", "Turbo engine"],
-        ["showGhost", "Rival ghost"],
-    ];
     const unsubs = [];
 
     /* ================= scene ================= */
@@ -635,33 +576,34 @@ export function mount(root, context = {}) {
     }
 
     /* ================= UI overlay / status ================= */
+    const sub = (text) => `<p class="bs-sub">${text}</p>`;
     const card = (title, cls, subs, btn) =>
-        `<div class="bs-card"><div class="bs-big ${cls}">${title}</div>${subs.map(s => `<div class="bs-sub">${s}</div>`).join("")}${btn || ""}</div>`;
+        `<div class="bs-big ${cls}">${title}</div>${subs.join("")}${btn || ""}`;
 
     function syncUI() {
         let html = "", status = "Ready", dot = "";
         const me = mySeat();
         if (!state) {
-            html = card("CONNECTING", "", ["Waiting for room state…"]);
+            html = card("CONNECTING", "", [sub("Waiting for room state…")]);
             status = "Connecting"; dot = "wait";
         } else if (localRun) {
             status = "Racing"; dot = "on";
         } else if (state.phase === "ready") {
             const cur = curSeat(), myTurn = cur === me, first = state.turn === 0;
             const rival = state.results[1 - me];
-            const subs = [online ? `You are P${me + 1} · Round ${state.round}` : `Round ${state.round}`];
+            const subs = [sub(online ? `You are P${me + 1} · Round ${state.round}` : `Round ${state.round}`)];
             let line = myTurn ? (first ? "You start first" : "Second run") : (first ? "Rival starts first" : "Rival runs second");
             if (rival) line += ` · Rival ${fmt(rival.total)}s`;
-            subs.push(line);
+            subs.push(sub(line));
             html = card(
                 myTurn ? "YOUR RUN" : "RIVAL STARTS", "", subs,
-                myTurn ? `<button class="bs-btn primary" type="button" data-act="start">Start</button>` : `<div class="bs-wait">Waiting…</div>`
+                myTurn ? `<button class="gui-btn gui-primary" type="button" data-act="start"><span class="gui-btn-label">Start</span></button>` : sub("Waiting…")
             );
             status = myTurn ? "Your turn" : "Rival's turn"; dot = myTurn ? "on" : "wait";
         } else if (state.phase === "running") {
             html = curSeat() === me
-                ? card("FINISHING", "", ["Sending result…"])
-                : card("RIVAL ON COURSE", "", ["Waiting for result…"]);
+                ? card("FINISHING", "", [sub("Sending result…")])
+                : card("RIVAL ON COURSE", "", [sub("Waiting for result…")]);
             status = "Racing"; dot = "wait";
         } else {
             const r0 = state.results[0], r1 = state.results[1];
@@ -673,17 +615,17 @@ export function mount(root, context = {}) {
             const row = (seat, r) => {
                 const label = online ? `P${seat + 1}${seat === me ? " · You" : ""}` : (seat === 0 ? "You" : "Rival");
                 const win = r && r.total === Math.min(t0, t1);
-                return `<div class="bs-row${win ? " w" : ""}"><span>${label}${r?.assisted ? " *" : ""}</span><b>${r ? fmt(r.total) + "s" : "—"}</b></div>`;
+                return `<div class="gui-stat-box"><u>${label}${r?.assisted ? " *" : ""}</u><b>${r ? fmt(r.total) + "s" : "—"}</b></div>`;
             };
             const mine = state.results[me];
-            const subs = [`<div class="bs-rows">${row(0, r0)}${row(1, r1)}</div>`];
-            if (mine) subs.push(`Clean ${mine.clean} · Buoy ${mine.hits} · Miss ${mine.missed} · Patrol ${mine.patrolHits}`);
-            if (r0?.assisted || r1?.assisted) subs.push("* assisted run");
-            html = card(title, cls, subs, `<button class="bs-btn primary" type="button" data-act="rematch">Rematch</button>`);
+            const subs = [`<div class="gui-stats">${row(0, r0)}${row(1, r1)}</div>`];
+            if (mine) subs.push(sub(`Clean ${mine.clean} · Buoy ${mine.hits} · Miss ${mine.missed} · Patrol ${mine.patrolHits}`));
+            if (r0?.assisted || r1?.assisted) subs.push(sub("* assisted run"));
+            html = card(title, cls, subs, `<button class="gui-btn gui-primary" type="button" data-act="rematch"><span class="gui-btn-label">Rematch</span></button>`);
             status = "Finished";
         }
         ov.status.hidden = !html || cheatsOpen || helpOpen || paused;
-        if (!ov.status.hidden) ov.status.innerHTML = html;
+        if (!ov.status.hidden) statusBody.innerHTML = html;
 
         hudStatus.textContent = status;
         dotEl.className = "bs-dot " + dot;
@@ -694,7 +636,7 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
         ov.help.hidden = !helpOpen;
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".bs-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtn.classList.toggle("on", paused);
@@ -702,7 +644,7 @@ export function mount(root, context = {}) {
         if (cheatsBtn) {
             const active = Object.keys(cheats).filter((k) => k !== "showGhost" && cheats[k]).length;
             cheatsBtn.classList.toggle("on", active > 0);
-            const label = cheatsBtn.querySelector(".bs-btn-label");
+            const label = cheatsBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = active > 0 ? `Cheats ${active}` : "Cheats";
         }
         syncCheats();
@@ -710,10 +652,14 @@ export function mount(root, context = {}) {
 
     function syncCheats() {
         ov.cheat.hidden = !cheatsOpen || helpOpen;
-        if (!cheatsOpen) return;
-        cheatList.innerHTML = CHEAT_LIST.map(([k, label]) =>
-            `<button class="bs-cheat${cheats[k] ? " on" : ""}" type="button" data-cheat="${k}"><span>${label}</span><i></i></button>`
-        ).join("") + (localRun ? `<div class="bs-note">Run held while cheats are open</div>` : "");
+        if (cheatNote) cheatNote.hidden = !localRun;
+        for (const k in cheatRows) {
+            const btn = cheatRows[k], on = Boolean(cheats[k]);
+            btn.classList.toggle("on", on);
+            btn.setAttribute("aria-pressed", String(on));
+            const em = btn.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        }
     }
 
     /* ================= render scene per frame ================= */
@@ -967,6 +913,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keyup", onKey);
             root.removeEventListener("click", handleClick);
             unsubs.forEach((u) => { try { u(); } catch (_) { } });
+            root.replaceChildren();
         },
     };
 }

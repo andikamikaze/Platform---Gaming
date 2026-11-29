@@ -7,6 +7,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "food-match-swipe",
@@ -252,223 +253,106 @@ export function mount(root, context = {}) {
     let roomData = (room && room.room) || null;
     let state = null;
 
-    /* ---------- shell (minimal layout, no forced tutorial) ---------- */
-    root.innerHTML = `
-<style>
-.fms{display:flex;flex-direction:column;gap:8px;outline:none;min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.fms [hidden]{display:none!important}
-.fms *,.fms *::before,.fms *::after{box-sizing:border-box}
-/* ---------- HUD: all match info lives here, board is arena only ---------- */
-.fms-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
-.fms-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid #ffffff1f;border-radius:999px;background:#ffffff08;color:#94a3b8;white-space:nowrap}
-.fms-chip b{color:#e2e8f0;font-weight:700;font-variant-numeric:tabular-nums}
-.fms-chip.good{color:#34d399;border-color:#34d39966}
-.fms-chip.bad{color:#f87171;border-color:#f8717166}
-.fms-pchip{--acc:#38bdf8;transition:border-color .2s,background .2s}
-.fms-pchip[data-p="1"]{--acc:#f472b6}
-.fms-pchip.fms-active{border-color:var(--acc);background:#ffffff12}
-.fms-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);flex:none}
-.fms-goal{display:inline-flex;align-items:center;gap:3px}
-.fms-goal svg{display:block;width:13px;height:13px}
-.fms-turn{font-size:8px;letter-spacing:.1em;color:var(--acc);border:1px solid var(--acc);border-radius:999px;padding:1px 5px;opacity:0}
-.fms-active .fms-turn{opacity:1}
-.fms-vs{color:#64748b;font-size:9px;letter-spacing:.1em}
-.fms-spacer{flex:1 1 auto}
-.fms-btn{border:1px solid #ffffff1f;background:#ffffff08;color:#cbd5e1;border-radius:9px;padding:6px 10px;min-height:30px;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}
-.fms-btn:hover{background:#ffffff16}
-.fms-btn:disabled{opacity:.4;cursor:not-allowed}
-.fms-btn.primary{border-color:#38bdf8;background:#38bdf8;color:#0b1220}
-.fms-btn.primary:hover{background:#7dd3fc}
-.fms-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.fms-icon-btn svg{flex:none;display:block}
-.fms-danger{border-color:#f8717166;color:#f87171}
-/* ---------- fill-height board (SVG keeps its square ratio via preserveAspectRatio) ---------- */
-.fms-board{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:0;padding:8px;background:#0b1220;border:1px solid #ffffff12;border-radius:16px;overflow:hidden}
-.fms-svg{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
-.fms-svg [data-r]{cursor:pointer}
-.fms-tile{transition:transform .3s cubic-bezier(.25,.8,.3,1.05);will-change:transform;pointer-events:none}
-.fms-tin{transform-origin:0px 0px}
-.fms-pop{animation:fmsPop .3s ease-out forwards}
-@keyframes fmsPop{0%{transform:scale(1);opacity:1}55%{transform:scale(1.22);opacity:.9}100%{transform:scale(0);opacity:0}}
-.fms-shake{animation:fmsShake .32s}
-@keyframes fmsShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}50%{transform:translateX(4px)}75%{transform:translateX(-3px)}}
-.fms-hint{animation:fmsPulse 1s ease-in-out infinite}
-@keyframes fmsPulse{0%,100%{opacity:.25}50%{opacity:.9}}
-/* ---------- touch pad is a sibling AFTER the board ---------- */
-.fms-pad{display:none;grid-template-areas:". u ." "l o r" ". d .";gap:6px;margin-top:2px;justify-content:center}
-.fms.pad-on .fms-pad{display:grid}
-@media (pointer:coarse){.fms-pad{display:grid}}
-.fms-padbtn{width:52px;height:44px;border-radius:12px;border:1px solid #ffffff1f;background:#ffffff08;color:#e2e8f0;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;padding:0}
-.fms-padbtn:active{background:#ffffff18}
-.fms-padbtn[data-pad="up"]{grid-area:u}
-.fms-padbtn[data-pad="left"]{grid-area:l}
-.fms-padbtn[data-pad="ok"]{grid-area:o;border-color:#38bdf8;color:#38bdf8}
-.fms-padbtn[data-pad="right"]{grid-area:r}
-.fms-padbtn[data-pad="down"]{grid-area:d}
-/* ---------- overlays: help / cheats / pause / result ---------- */
-.fms-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:12px;background:#0b1220d9;backdrop-filter:blur(3px);border-radius:inherit;animation:fmsFade .25s ease-out}
-@keyframes fmsFade{from{opacity:0}to{opacity:1}}
-.fms-card{display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;padding:18px;max-width:min(420px,100%);max-height:100%;overflow:hidden;border:1px solid #ffffff16;border-radius:14px;background:#0f172a}
-.fms-head{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
-.fms-card h3{margin:0;font-size:18px}
-.fms-card p{margin:0;font-size:12.5px;color:#94a3b8}
-.fms-cheats,.fms-help,.fms-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.fms-cheats{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
-.fms-help{font-size:12px;color:#94a3b8;line-height:1.5}
-.fms-help ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:5px;text-align:left}
-.fms-foot,.fms-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.fms-best{font-size:12px;color:#64748b}
-.fms-note{font-size:10px;color:#64748b}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.fms :where(svg,canvas,img){max-width:100%}
-.fms :where(button,[role="button"],select,input){touch-action:manipulation}
-.fms :where(button,[role="button"],select,input):focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
-.fms :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){flex-wrap:wrap;min-width:0;gap:8px}
-.fms :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.fms :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.fms :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .fms :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .fms :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){gap:8px}
-}
-@media (max-width:480px){
-  .fms :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .fms :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .fms *,.fms *::before,.fms *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* --- fill height + mobile refinements LAST (beat pointer:coarse 44px) --- */
-.fms .fms-hud .fms-btn{min-height:32px;padding:5px 9px;font-size:9px}
-@media (max-width:640px){
-  .fms.game-fill > .fms-board:not(:has(.fms-ov:not([hidden]))){aspect-ratio:1/1;flex:0 0 auto}
-  .fms.game-fill > .fms-board:has(.fms-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .fms .fms-hud{gap:5px}
-  .fms .fms-hud .fms-chip{padding:4px 6px;font-size:9px}
-  .fms .fms-hud .fms-chip[data-hud="start"],.fms .fms-hud .fms-vs{display:none}
-  .fms .fms-hud .fms-chip[data-hud="msg"]{max-width:130px;overflow:hidden;text-overflow:ellipsis}
-  .fms .fms-hud .fms-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .fms .fms-hud .fms-btn-label,.fms .fms-hud .fms-spacer{display:none}
-  .fms .fms-ov{padding:8px}
-  .fms .fms-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .fms .fms-cheats,.fms .fms-help,.fms .fms-stats{scrollbar-width:none}
-  .fms .fms-cheats::-webkit-scrollbar,.fms .fms-help::-webkit-scrollbar,.fms .fms-stats::-webkit-scrollbar{display:none}
-  .fms .fms-note{display:none}
-}
-@media (max-width:480px){
-  .fms .fms-hud{gap:4px}
-  .fms .fms-hud .fms-vs,
-  .fms .fms-hud .fms-chip[data-hud="goal"],
-  .fms .fms-hud .fms-chip[data-hud="start"],
-  .fms .fms-hud .fms-chip[data-hud="status"]{display:none}
-  .fms .fms-hud .fms-pchip > span:not(.fms-goal):not(.fms-turn){display:none}
-  .fms .fms-hud .fms-chip[data-hud="msg"]{max-width:100px}
-  .fms .fms-hud .fms-btn{min-width:28px;padding:4px 6px;gap:3px}
-}
-</style>
-<div class="game-app fms game-fill" data-fms>
-  <div class="fms-hud">
-    <span class="fms-chip fms-pchip" data-p="0">
-      <i class="fms-dot"></i><b data-pname>P1</b>
-      <span class="fms-goal"><span data-pgoal></span><b data-pcol>0</b>/${TARGET}</span>
-      <span>MOV <b data-pmoves>${MOVES}</b></span>
-      <span>PTS <b data-pscore>0</b></span>
-      <span class="fms-turn">TURN</span>
-    </span>
-    <span class="fms-vs">VS</span>
-    <span class="fms-chip fms-pchip" data-p="1">
-      <i class="fms-dot"></i><b data-pname>P2</b>
-      <span class="fms-goal"><span data-pgoal></span><b data-pcol>0</b>/${TARGET}</span>
-      <span>MOV <b data-pmoves>${MOVES}</b></span>
-      <span>PTS <b data-pscore>0</b></span>
-      <span class="fms-turn">TURN</span>
-    </span>
-    <span class="fms-chip" data-hud="status">Ready</span>
-    <span class="fms-chip fms-goal" data-hud="goal">GOAL <span data-hudgoal></span></span>
-    <span class="fms-chip" data-hud="msg" hidden></span>
-    <span class="fms-chip" data-hud="start">START —</span>
-    <span class="fms-spacer"></span>
-    <button class="fms-btn fms-icon-btn" type="button" data-act="pad" aria-label="Toggle D-pad" title="Toggle D-pad">${iconSVG("gamepad2", { size: 14 })}<span class="fms-btn-label">D-pad</span></button>
-    <button class="fms-btn fms-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="fms-btn-label">Help</span></button>
-    <button class="fms-btn fms-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="fms-btn-label">Cheats</span></button>
-    <button class="fms-btn fms-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-ico="pause">${iconSVG("pause", { size: 14 })}</span><span data-ico="play" hidden>${iconSVG("play", { size: 14 })}</span><span class="fms-btn-label">Pause</span></button>
-    <button class="fms-btn fms-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="fms-btn-label">Restart</span></button>
-    <button class="fms-btn fms-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="fms-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel fms-board" data-board>
-    <svg class="fms-svg" data-svg viewBox="0 0 ${BOARD} ${BOARD}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Food Match board">
-      <g data-g="grid"></g>
-      <g data-g="tiles"></g>
-      <g data-g="marks"></g>
-      <g data-g="hit"></g>
-    </svg>
-    <div class="fms-ov" data-ov="over" hidden>
-      <div class="fms-card">
-        <div class="fms-head"><h3 data-ovtitle>Game over</h3></div>
-        <p data-ovreason></p>
-        <p class="fms-best" data-ovbest></p>
-        <div class="fms-foot">
-          <button type="button" class="fms-btn" data-act="restart" data-again>Play again</button>
-          <button type="button" class="fms-btn" data-exit>Exit game</button>
-        </div>
-        <p data-ovwait hidden>Waiting for the host to restart...</p>
-      </div>
-    </div>
-    <div class="fms-ov" data-ov="cheat" hidden>
-      <div class="fms-card">
-        <div class="fms-head"><h3>Cheats</h3><button class="fms-btn" type="button" data-act="cheat-close">Close</button></div>
-        <p>Offline only. Using cheats disables best-score saving.</p>
-        <div class="fms-cheats">
-          <button type="button" class="fms-btn" data-cheat="moves">+5 moves</button>
-          <button type="button" class="fms-btn" data-cheat="goal">+5 goal</button>
-          <button type="button" class="fms-btn" data-cheat="hint">Hint</button>
-          <button type="button" class="fms-btn" data-cheat="shuffle">Reshuffle</button>
-          <button type="button" class="fms-btn" data-cheat="skip">Skip bot turn</button>
-          <button type="button" class="fms-btn" data-cheat="unlimited" data-unl>Unlimited moves: off</button>
-          <button type="button" class="fms-btn fms-danger" data-cheat="win">Instant win</button>
-        </div>
-      </div>
-    </div>
-    <div class="fms-ov" data-ov="pause" hidden>
-      <div class="fms-card">
-        <div class="fms-head"><h3>Paused</h3></div>
-        <p>Timers and the bot are frozen.</p>
-        <div class="fms-foot">
-          <button type="button" class="fms-btn" data-exit>Exit game</button>
-          <button type="button" class="fms-btn primary" data-act="resume">Resume</button>
-        </div>
-      </div>
-    </div>
-    <div class="fms-ov" data-ov="help" hidden>
-      <div class="fms-card">
-        <div class="fms-head"><h3>How to play</h3><button class="fms-btn" type="button" data-help-close>Close</button></div>
-        <div class="fms-help">
-          <ul>
-            <li>Swap two adjacent treats to line up 3 or more of a kind.</li>
-            <li>Cleared goal treats fill your counter; cascades multiply score.</li>
-            <li>Turns alternate. First to ${TARGET} goal treats wins; ${MOVES} moves each.</li>
-            <li>Mouse: drag a treat, or click two neighbors. Keyboard: arrows move the cursor, Space selects, an arrow swaps, Esc cancels. Touch: swipe, tap-tap, or use the D-pad.</li>
-            <li>Shortcuts: H help · C cheats · P pause · R restart.</li>
-          </ul>
-        </div>
-        <div class="fms-foot"><span class="fms-note">Press H to reopen this guide</span><button type="button" class="fms-btn primary" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="fms-pad" data-padwrap>
-    <button type="button" class="fms-padbtn" data-pad="up" aria-label="Up"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg></button>
-    <button type="button" class="fms-padbtn" data-pad="left" aria-label="Left"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg></button>
-    <button type="button" class="fms-padbtn" data-pad="ok" aria-label="Select or swap"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg></button>
-    <button type="button" class="fms-padbtn" data-pad="right" aria-label="Right"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg></button>
-    <button type="button" class="fms-padbtn" data-pad="down" aria-label="Down"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg></button>
-  </div>
-</div>`;
+    /* ---------- shell (UI kit bersama) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "fms",
+      boardClass: "fms-board",
+      category: context.category || META.category,
+      hud: {
+        values: { level: 1, time: "—" },
+      },
+      info: [
+        { raw: `<span class="gui-chip fms-pchip" data-p="0">
+          <i class="fms-dot"></i><b data-pname>P1</b>
+          <span class="fms-goal"><span data-pgoal></span><b data-pcol>0</b>/${TARGET}</span>
+          <span>MOV <b data-pmoves>${MOVES}</b></span>
+          <span>PTS <b data-pscore>0</b></span>
+          <span class="fms-turn">TURN</span>
+        </span>` },
+        { raw: `<span class="gui-chip fms-pchip" data-p="1">
+          <i class="fms-dot"></i><b data-pname>P2</b>
+          <span class="fms-goal"><span data-pgoal></span><b data-pcol>0</b>/${TARGET}</span>
+          <span>MOV <b data-pmoves>${MOVES}</b></span>
+          <span>PTS <b data-pscore>0</b></span>
+          <span class="fms-turn">TURN</span>
+        </span>` },
+        { raw: '<span class="gui-chip fms-vs">VS</span>' },
+        { raw: '<span class="gui-chip" data-hud="status">Ready</span>' },
+        { raw: '<span class="gui-chip fms-goal">GOAL <span data-hudgoal></span></span>' },
+        { raw: '<span class="gui-chip" data-hud="msg" hidden></span>' },
+        { raw: '<span class="gui-chip" data-hud="start">START —</span>' },
+      ],
+      controls: [
+        { label: "D-pad", icon: "gamepad2", attrs: ' data-act="pad" aria-pressed="false"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "fms-svg", "data-svg": "", viewBox: `0 0 ${BOARD} ${BOARD}`,
+            preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Food Match board",
+          }, board);
+          for (const ref of ["grid", "tiles", "marks", "hit"]) mk("g", { "data-g": ref }, svg);
+          return {};
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-ovtitle>Game over</span>',
+          body: '<p data-ovreason></p><p class="fms-best" data-ovbest></p><p data-ovwait hidden>Waiting for the host to restart...</p>',
+          primary: "Play again", primaryAction: "restart", primaryAttrs: ' data-again',
+          actions: [{ label: "Exit game", attrs: ' data-exit' }],
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ['<p>Offline only. Using cheats disables best-score saving.</p>'],
+          cardActions: [
+            { key: "cheat", value: "moves", label: "+5 moves" },
+            { key: "cheat", value: "goal", label: "+5 goal" },
+            { key: "cheat", value: "hint", label: "Hint" },
+            { key: "cheat", value: "shuffle", label: "Reshuffle" },
+            { key: "cheat", value: "skip", label: "Skip bot turn" },
+            { key: "cheat", value: "unlimited", label: "Unlimited moves", hint: "OFF", attrs: " data-unl" },
+            { key: "cheat", value: "win", label: "Instant win" },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Rules", items: [
+              "Swap two adjacent treats to line up 3 or more of a kind.",
+              "Cleared goal treats fill your counter; cascades multiply score.",
+              `Turns alternate. First to ${TARGET} goal treats wins; ${MOVES} moves each.`,
+              "Mouse: drag a treat, or click two neighbors. Keyboard: arrows move the cursor, Space selects, an arrow swaps, Esc cancels. Touch: swipe, tap-tap, or use the D-pad.",
+              "Shortcuts: H help · C cheats · P pause · R restart.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const dirs = [
+            ["up", "arrowUp", "Up"], ["left", "arrowLeft", "Left"],
+            ["ok", "circleDot", "Select or swap"], ["right", "arrowRight", "Right"],
+            ["down", "arrowDown", "Down"],
+          ];
+          for (const [pad, ico, label] of dirs) {
+            const b = mk("button", { type: "button", class: "fms-padbtn", "data-pad": pad, "aria-label": label }, padEl);
+            b.innerHTML = iconSVG(ico, { size: 18 });
+          }
+        },
+      },
+    });
 
-    /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
-    const app = $("[data-fms]");
     const gridG = $('[data-g="grid"]');
     const tilesG = $('[data-g="tiles"]');
     const marksG = $('[data-g="marks"]');
@@ -727,10 +611,13 @@ export function mount(root, context = {}) {
             status = canAct() ? "Your turn" : online ? state.players[state.turn].name + " to move" : "Bot thinking...";
         }
         statusEl.textContent = status;
+        ui.setChip("score", state.players[mySeat()].score);
+        ui.setChip("best", best);
+        ui.setChip("moves", state.players[state.turn].moves);
         const msgText = (state.msg && state.msg.text) || "";
         msgEl.textContent = msgText;
         msgEl.hidden = !msgText;
-        msgEl.className = "fms-chip" + (state.msg && state.msg.mood ? " " + state.msg.mood : "");
+        msgEl.className = "gui-chip" + (state.msg && state.msg.mood ? " fms-" + state.msg.mood : "");
         flipEl.textContent = online
             ? "You are Player " + (mySeat() + 1) + " \u00b7 Player " + (state.startPlayer + 1) + " starts"
             : state.startPlayer === 0 ? "Coin flip: you start" : "Coin flip: Bot starts";
@@ -742,16 +629,15 @@ export function mount(root, context = {}) {
         restartBtn.hidden = online && !room.isHost;
         againBtn.hidden = online && !room.isHost;
         ovWait.hidden = !(online && !room.isHost);
-        unlBtn.textContent = "Unlimited moves: " + (state.unlimited ? "on" : "off");
+        const unlEm = unlBtn.querySelector("em");
+        if (unlEm) unlEm.textContent = state.unlimited ? "ON" : "OFF";
+        unlBtn.classList.toggle("on", state.unlimited);
         pauseBtn.disabled = online;
         pauseBtn.title = online ? "Pause unavailable online" : "Pause (P)";
-        const label = pauseBtn.querySelector(".fms-btn-label");
-        if (label) label.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        const pauseIco = pauseBtn.querySelector('[data-ico="pause"]');
-        const playIco = pauseBtn.querySelector('[data-ico="play"]');
-        if (pauseIco) pauseIco.hidden = paused;
-        if (playIco) playIco.hidden = !paused;
+        ui.setButton("pause", {
+          label: paused ? "Resume" : "Pause",
+          icon: paused ? "play" : "pause",
+        });
         /* Overlays suppress one another: help > cheats > pause > result. */
         ov.help.hidden = !helpOpen;
         ov.cheat.hidden = !cheatsOpen || helpOpen;
@@ -1048,7 +934,7 @@ export function mount(root, context = {}) {
     function flashLocal(text) {
         msgEl.textContent = text;
         msgEl.hidden = false;
-        msgEl.className = "fms-chip bad";
+        msgEl.className = "gui-chip fms-bad";
     }
 
     function trySwapLocal(r1, c1, r2, c2) {
@@ -1232,9 +1118,9 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
-        if (t.closest('[data-act="cheat-close"]')) { toggleCheats(false); return; }
+        if (t.closest("[data-cheat-close]")) { toggleCheats(false); return; }
         if (t.closest("[data-pause]")) { setPause(!paused); return; }
-        if (t.closest('[data-act="resume"]')) { setPause(false); return; }
+        if (t.closest("[data-resume]")) { setPause(false); return; }
         const pad = t.closest("[data-pad]");
         if (pad) {
             if (!blocked()) {
@@ -1249,7 +1135,7 @@ export function mount(root, context = {}) {
         }
         const ch = t.closest("[data-cheat]");
         if (ch) { applyCheat(ch.dataset.cheat); return; }
-        if (t.closest('[data-act="pad"]')) { app.classList.toggle("pad-on"); return; }
+        if (t.closest('[data-act="pad"]')) { ui.app.classList.toggle("touch"); return; }
         if (t.closest('[data-act="restart"]')) { restartGame(); }
     }
 
@@ -1327,6 +1213,7 @@ export function mount(root, context = {}) {
                 try { u(); } catch (e) { /* ignore */ }
             });
             tileEls.clear();
+            root.replaceChildren();
         },
     };
 }

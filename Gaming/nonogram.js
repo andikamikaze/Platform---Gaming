@@ -9,6 +9,7 @@ no canvas, no emoji, no assets.
 ============================================================= */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "nonogram",
@@ -21,7 +22,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { onExit = () => { } } = context;
+    const { onExit = () => { } , category = META.category} = context;
     const NS = "http://www.w3.org/2000/svg";
     const $ = (s, r) => (r || root).querySelector(s);
     const mk = (tag, attrs, parent) => {
@@ -34,189 +35,78 @@ export function mount(root, context = {}) {
     const MAX_MISTAKES = 5;
     const HELP_KEY = "nonogramHelpSeen";
 
-    const icon = (name) => iconSVG(name, { size: 14 });
+    const icon = (name) => iconSVG(name, { size: 14 });  const kitUI = createGameShell(root, {
+    prefix: "nono",
+    boardClass: "nono-board",
+    category: context.category || META.category,
+    hud: { keys: { level: "level", time: "time" }, },
+    info: [
+    { raw: "<span class=\"nono-chip gui-chip\" data-hud=\"size\">SIZE 5×5</span>" },
+    { raw: "<span class=\"nono-chip gui-chip\" data-hud=\"filled\">FILLED 0</span>" },
+    { raw: "<span class=\"nono-chip gui-chip\">MISTAKES <b data-hud=\"mis\">0/5</b></span>" },
+    { raw: "<span class=\"nono-chip gui-chip\" data-hud=\"status\">READY</span>" }
+    ],
+    controls: [
+    { label: "X mode: off", attrs: "type=\"button\" data-xmode=\"\" data-xlabel=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"nono-wrap\">\r\n      <svg id=\"nonogram-svg\" viewBox=\"0 0 240 240\" role=\"img\" aria-label=\"Nonogram board\">\r\n        <g class=\"nono-clues\"></g>\r\n        <g class=\"nono-cells\"></g>\r\n        <g class=\"nono-fx\"></g>\r\n      </svg>\r\n    </div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Desktop", items: ["Click a cell to fill it; right-click to mark it empty (X).","Arrow keys move the cursor; <span class=\"gui-kbd\">Space</span> / <span class=\"gui-kbd\">Enter</span> acts on it.","<span class=\"gui-kbd\">X</span> toggles X mode, <span class=\"gui-kbd\">R</span> restarts.","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">Esc</span> close."], paragraphs: [] },
+      { title: "Mobile", items: ["Tap a cell to fill it; turn on X mode to tap empty marks.","The X-mode, Cheats and Pause buttons sit in the top bar."], paragraphs: [] },
+      { title: "Rules", items: ["Each clue is the length of an unbroken run of filled cells in that row or column, in order.","A clue dims when that line already matches it exactly.","Five wrong fills end the run; the hidden picture is revealed faintly.","Finish the picture to unlock the next, larger board."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "cheat", value: "cell", label: "Reveal one correct cell" },
+      { key: "cheat", value: "row", label: "Complete one row" },
+      { key: "cheat", value: "solve", label: "Solve the picture" },
+      { key: "cheat", value: "mistakes", label: "Clear mistakes" },
+      { key: "cheat", value: "time", label: "Reset the clock" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    over: {
+      title: "<span data-ov=\"title\">Picture complete</span>",
+      body: "<div ></div> <div class=\"nono-body\"><p data-ov=\"reason\">...</p></div> <div > <span >R restarts · Esc closes</span> <span> <button class=\"gui-btn\" type=\"button\" data-act=\"again\">Play again</button> <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"next\" data-next=\"\">Next level</button> </span> </div>",
+    }
+    },
+  });
 
-    root.innerHTML = `
-<style>
-.nono-app{--ink:#e5e7eb;--mut:#94a3b8;--line:#ffffff1a;--accent:#f59e0b;min-width:0;min-height:0;flex:1 1 auto;gap:10px;overflow-x:clip;-webkit-tap-highlight-color:transparent;color:var(--ink)}
-.nono-app *{box-sizing:border-box}
-.nono-app [hidden]{display:none!important}
-.nono-app :where(button,[role="button"]){touch-action:manipulation}
-.nono-app button:focus-visible,.nono-app .nono-cell:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.nono-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.nono-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:#ffffff0d;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
-.nono-chip b{color:var(--ink);font-size:12px}
-.nono-spacer{flex:1 1 auto}
-.nono-btn{font:inherit;font-size:12px;font-weight:600;padding:7px 11px;min-height:36px;border:1px solid var(--line);border-radius:8px;background:#ffffff0d;color:var(--ink);cursor:pointer;transition:border-color .12s,background .12s}
-.nono-btn:hover:not(:disabled){border-color:#94a3b8}
-.nono-btn:disabled{opacity:.4;cursor:default}
-.nono-btn.primary{background:var(--accent);border-color:var(--accent);color:#201400}
-.nono-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.nono-icon-btn svg{flex:none;display:block}
-.nono-btn-label{white-space:nowrap}
-.nono-btn.nono-on{background:var(--accent);border-color:var(--accent);color:#201400}
-.nono-app.game-fill>.nono-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.nono-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:10px;border:1px solid var(--line);border-radius:12px;background:#0d142b;overflow:hidden}
-.nono-wrap{width:100%;height:100%;min-height:0;display:flex;align-items:center;justify-content:center}
-#nonogram-svg{display:block;width:100%;height:100%;max-width:min(100%,620px);max-height:100%;touch-action:manipulation}
-.nono-cell{cursor:pointer}
-.nono-empty{fill:#31406a;stroke:#41548a;stroke-width:1;transition:fill .12s}
-.nono-empty:hover{fill:#3d4f82}
-.nono-fill{fill:#0c1226;stroke:#0c1226;stroke-width:1;cursor:default}
-.nono-x{stroke:#8fa0c4;stroke-width:2;stroke-linecap:round;pointer-events:none}
-.nono-clue{fill:#d7deeb;font-weight:600;pointer-events:none;transition:opacity .15s}
-.nono-clue.nono-dim{opacity:.3}
-.nono-tint{fill:#f59e0b;stroke:#f59e0b;stroke-width:1;cursor:default}
-.nono-ghost{opacity:.32}
-.nono-err{fill:#ef4444;pointer-events:none;animation:nonoFlash .5s ease-out forwards}
-.nono-cursor{fill:none;stroke:#f59e0b;stroke-width:2;pointer-events:none}
-@keyframes nonoFlash{0%{opacity:1}70%{opacity:.85}100%{opacity:0}}
-.nono-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(11,16,32,.9);backdrop-filter:blur(2px)}
-.nono-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;padding:16px;border:1px solid var(--line);border-radius:14px;background:#111a33;box-shadow:0 10px 30px rgba(0,0,0,.3)}
-.nono-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-.nono-head h3{margin:0;font-size:15px;font-weight:700;line-height:1.25;letter-spacing:-.01em}
-.nono-body,.nono-cheats,.nono-help{flex:1 1 auto;min-height:0;overflow:auto;font-size:13px;line-height:1.6;color:#c3cde2}
-.nono-body p{margin:0 0 8px}
-.nono-title.mgp-win{color:#86efac}
-.nono-title.mgp-lose{color:#fca5a5}
-.nono-cheats{display:flex;flex-direction:column;gap:8px}
-.nono-cheats .nono-btn{width:100%;text-align:left}
-.nono-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.nono-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
-.nono-help ul{margin:0 0 10px;padding-left:16px}
-.nono-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#ffffff0d;color:var(--ink);font:600 10px/1.4 ui-monospace,monospace}
-.nono-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px}
-.nono-note{font-size:10px;line-height:1.45;color:var(--mut)}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.nono-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){flex-wrap:wrap;min-width:0;gap:8px}
-.nono-app :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.nono-app :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.nono-app :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .nono-app :where([class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .nono-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){gap:8px}
-}
-@media (max-width:480px){
-  .nono-app :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .nono-app :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .nono-app *,.nono-app *::before,.nono-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* --- fill-height + mobile refinements (last, beat pointer:coarse 44px) --- */
-@media (max-width:640px){
-  .nono-app.game-fill>.nono-board[data-board]:not(:has(.nono-ov:not([hidden]))){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .nono-app.game-fill>.nono-board[data-board]:has(.nono-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .nono-app .nono-hud{gap:5px;margin-bottom:0}
-  .nono-app .nono-hud .nono-chip{padding:4px 6px;font-size:9px}
-  .nono-app .nono-hud .nono-chip[data-hud="size"],.nono-app .nono-hud .nono-chip[data-hud="filled"]{display:none}
-  .nono-app .nono-hud .nono-btn-label,.nono-app .nono-hud .nono-spacer{display:none}
-  .nono-app .nono-hud .nono-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .nono-app .nono-ov{padding:8px}
-  .nono-app .nono-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .nono-app .nono-help{grid-template-columns:1fr;gap:8px}
-  .nono-app .nono-body,.nono-app .nono-cheats,.nono-app .nono-help{scrollbar-width:none}
-  .nono-app .nono-body::-webkit-scrollbar,.nono-app .nono-cheats::-webkit-scrollbar,.nono-app .nono-help::-webkit-scrollbar{display:none}
-  .nono-app .nono-foot{padding-top:8px;border-top:1px solid var(--line)}
-  .nono-app .nono-note{display:none}
-}
-@media (pointer:coarse){
-  .nono-app .nono-hud .nono-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .nono-app .nono-card .nono-btn{min-height:44px}
-}
-</style>
-<div class="game-app nono-app game-fill" data-nono>
-  <div class="nono-hud">
-    <span class="nono-chip">LV <b data-hud="level">1</b></span>
-    <span class="nono-chip" data-hud="size">SIZE 5×5</span>
-    <span class="nono-chip" data-hud="filled">FILLED 0</span>
-    <span class="nono-chip">MISTAKES <b data-hud="mis">0/5</b></span>
-    <span class="nono-chip">TIME <b data-hud="time">0:00</b></span>
-    <span class="nono-chip" data-hud="status">READY</span>
-    <span class="nono-spacer"></span>
-    <button class="nono-btn nono-icon-btn" type="button" data-xmode aria-label="X mode: off" title="X mode (X)">${icon("x")}<span class="nono-btn-label" data-xlabel>X mode: off</span></button>
-    <button class="nono-btn nono-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${icon("helpCircle")}<span class="nono-btn-label">Help</span></button>
-    <button class="nono-btn nono-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${icon("wrench")}<span class="nono-btn-label">Cheats</span></button>
-    <button class="nono-btn nono-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span class="nono-picon">${icon("pause")}</span><span class="nono-btn-label">Pause</span></button>
-    <button class="nono-btn nono-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${icon("refresh")}<span class="nono-btn-label">Restart</span></button>
-    <button class="nono-btn nono-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${icon("logOut")}<span class="nono-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel nono-board" data-board>
-    <div class="nono-wrap">
-      <svg id="nonogram-svg" viewBox="0 0 240 240" role="img" aria-label="Nonogram board">
-        <g class="nono-clues"></g>
-        <g class="nono-cells"></g>
-        <g class="nono-fx"></g>
-      </svg>
-    </div>
-    <div class="nono-ov" data-ov="over" hidden>
-      <div class="nono-card">
-        <div class="nono-head"><h3 class="nono-title" data-ov="title">Picture complete</h3></div>
-        <div class="nono-body"><p data-ov="reason">...</p></div>
-        <div class="nono-foot">
-          <span class="nono-note">R restarts · Esc closes</span>
-          <span>
-            <button class="nono-btn" type="button" data-act="again">Play again</button>
-            <button class="nono-btn primary" type="button" data-act="next" data-next>Next level</button>
-          </span>
-        </div>
-      </div>
-    </div>
-    <div class="nono-ov" data-ov="pause" hidden>
-      <div class="nono-card">
-        <div class="nono-head"><h3>Paused</h3></div>
-        <div class="nono-body"><p>The board and timer are frozen. Press P or Esc to resume.</p></div>
-        <div class="nono-foot"><span class="nono-note">P or Esc resumes</span><button class="nono-btn primary" type="button" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-    <div class="nono-ov" data-ov="cheat" hidden>
-      <div class="nono-card">
-        <div class="nono-head"><h3>Cheats</h3><button class="nono-btn" type="button" data-cheat-close aria-label="Close cheats">Close</button></div>
-        <div class="nono-cheats">
-          <button class="nono-btn" type="button" data-cheat="cell">Reveal one correct cell</button>
-          <button class="nono-btn" type="button" data-cheat="row">Complete one row</button>
-          <button class="nono-btn" type="button" data-cheat="solve">Solve the picture</button>
-          <button class="nono-btn" type="button" data-cheat="mistakes">Clear mistakes</button>
-          <button class="nono-btn" type="button" data-cheat="time">Reset the clock</button>
-        </div>
-        <div class="nono-foot"><span class="nono-note">Cheats close the panel after use</span></div>
-      </div>
-    </div>
-    <div class="nono-ov" data-ov="help" hidden>
-      <div class="nono-card">
-        <div class="nono-head"><h3>How to play</h3><button class="nono-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="nono-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a cell to fill it; right-click to mark it empty (X).</li>
-              <li>Arrow keys move the cursor; <span class="nono-kbd">Space</span> / <span class="nono-kbd">Enter</span> acts on it.</li>
-              <li><span class="nono-kbd">X</span> toggles X mode, <span class="nono-kbd">R</span> restarts.</li>
-              <li><span class="nono-kbd">H</span> help · <span class="nono-kbd">C</span> cheats · <span class="nono-kbd">P</span> pause · <span class="nono-kbd">Esc</span> close.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a cell to fill it; turn on X mode to tap empty marks.</li>
-              <li>The X-mode, Cheats and Pause buttons sit in the top bar.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Each clue is the length of an unbroken run of filled cells in that row or column, in order.</li>
-              <li>A clue dims when that line already matches it exactly.</li>
-              <li>Five wrong fills end the run; the hidden picture is revealed faintly.</li>
-              <li>Finish the picture to unlock the next, larger board.</li>
-            </ul>
-            <div class="nono-foot"><span class="nono-note">Press H to reopen this guide</span><button class="nono-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("nono-btn-label"));
+
 
     const svg = $("#nonogram-svg");
     const gClues = $(".nono-clues");

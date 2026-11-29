@@ -1,5 +1,5 @@
 /* ==== GAME: hill-climb.js ==== */
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /* Hill Climb — balapan bukit 2D side-scrolling realtime (SVG murni).
    Format template: export META + export mount(root, context).
    Mode "ai"  : pemain vs bot (garage, upgrade, cheat tersedia).
@@ -136,187 +136,103 @@ export function mount(root, context = {}) {
     }
     const uid = Math.random().toString(36).slice(2, 8);
 
-    /* ---------- shell UI: HUD bar + fill board + overlays ---------- */
-    root.innerHTML = `
-<style>
-.hc{--line:rgba(255,255,255,.14);--ink:#eef2f7;--mut:#a9b6c8;--acc:#34d399;line-height:1.5}
-.hc [hidden]{display:none!important}
-.hc .hc-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:9px 10px;background:#0b1220;border:1px solid var(--line);border-radius:12px;color:var(--ink);font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace}
-.hc .hc-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;min-height:28px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.04);font-variant-numeric:tabular-nums;white-space:nowrap}
-.hc .hc-chip b{font-weight:700}
-.hc .hc-coin{width:10px;height:10px;border-radius:50%;background:#f59e0b;display:inline-block;flex:none}
-.hc .hc-gap.up{color:#34d399}.hc .hc-gap.down{color:#f87171}
-.hc .hc-spacer{flex:1 1 auto}
-.hc .hc-fuel{width:min(110px,24vw);height:8px;padding:0;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden}
-.hc .hc-fuel i{display:block;height:100%;width:100%;background:var(--acc);transition:width .15s linear}
-.hc .hc-fuel.low i{background:#ef4444}
-.hc .hc-progress{position:relative;width:120px;height:6px;padding:0;border:0;background:rgba(255,255,255,.08);border-radius:3px}
-.hc .hc-progress b{position:absolute;top:50%;left:0;width:11px;height:11px;border-radius:50%;transform:translate(-50%,-50%);transition:left .12s linear}
-.hc .hc-progress b[data-dot="0"]{background:#ef4444}
-.hc .hc-progress b[data-dot="1"]{background:#3b82f6}
-.hc .hc-progress b.me{box-shadow:0 0 0 2px #fff}
-.hc .hc-fin{position:absolute;right:-4px;top:-9px;font-size:13px;line-height:1}
-.hc .hc-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.hc .hc-icon-btn svg{flex:none;display:block}
-.hc button{font-family:inherit}
-.hc .hc-btn{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);border-radius:9px;min-height:32px;padding:5px 10px;font-weight:600;font-size:10px;cursor:pointer;transition:background .15s}
-.hc .hc-btn:hover{background:rgba(255,255,255,.12)}
-.hc .hc-btn.on{border-color:var(--acc);color:var(--acc)}
-.hc .hc-btn:disabled{opacity:.4;cursor:default}
-.hc .hc-btn.buy{margin-left:auto;min-height:32px;padding:4px 10px;font-size:11px}
-.hc .hc-btn.primary{display:block;width:100%;margin-top:12px;min-height:44px;padding:0 16px;font-size:14px;background:var(--acc);border-color:transparent;color:#052e16}
-.hc .hc-btn.primary:hover{background:#4ade80}
-.hc.game-fill > .hc-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.hc .hc-board{position:relative;width:100%;aspect-ratio:16/9;padding:0;border:0;border-radius:12px;overflow:hidden;background:linear-gradient(#f7fbff,#e3eef9)}
-.hc .hc-board svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
-.hc .hc-toast{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;font-size:clamp(34px,7vw,60px);font-weight:800;letter-spacing:.04em;color:#0f172a;text-shadow:0 2px 0 #fff;opacity:0;transition:opacity .15s}
-.hc .hc-toast.show{opacity:1}
-.hc .hc-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;background:rgba(8,13,26,.55);backdrop-filter:blur(3px);padding:16px}
-.hc .hc-card{display:flex;flex-direction:column;width:min(94%,440px);max-height:100%;overflow:hidden;background:#0f172a;border:1px solid var(--line);border-radius:12px;padding:16px;color:var(--ink);text-align:left}
-.hc .hc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:8px}
-.hc .hc-head h3{margin:0;font-size:17px}
-.hc .hc-head h3.hc-win{color:#34d399}.hc .hc-head h3.hc-lose{color:#f87171}
-.hc .hc-tag{font:600 9px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 8px;white-space:nowrap}
-.hc .hc-body{flex:1 1 auto;min-height:0;overflow:auto}
-.hc .hc-foot{flex:none;margin-top:12px}
-.hc .hc-sub{color:var(--mut);font-size:12px;margin:0 0 12px;line-height:1.55}
-.hc .hc-row{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:12px}
-.hc .hc-lbl{width:92px;flex:none;color:var(--mut)}
-.hc .hc-pips{display:flex;gap:4px}
-.hc .hc-pips i{width:11px;height:11px;border-radius:3px;background:rgba(255,255,255,.12)}
-.hc .hc-pips i.on{background:var(--acc)}
-.hc .hc-max{margin-left:auto;color:#34d399;font-weight:700;font-size:12px}
-.hc .hc-bank{margin-left:auto;color:#fbbf24}
-.hc .hc-cheats label{display:flex;gap:8px;align-items:center;min-height:36px;margin:4px 0;cursor:pointer}
-.hc .hc-cheats input{accent-color:var(--acc)}
-.hc .hc-cheats .once{display:flex;gap:8px;margin-top:12px}
-.hc .hc-cheats .once button{flex:1;min-height:40px;padding:0 4px;font-size:11px}
-.hc .hc-help > b{display:block;margin:10px 0 4px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;color:var(--mut);text-transform:uppercase}
-.hc .hc-help ul{margin:0 0 8px;padding-left:16px;font-size:11px;line-height:1.6;color:var(--ink)}
-.hc .hc-note{font-size:10px;color:var(--mut)}
-.hc .hc-pad{display:flex;gap:12px;justify-content:center;padding:10px;background:#0b1220}
-.hc .hc-pedal{flex:1;max-width:260px;min-height:60px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.05);color:var(--ink);font-weight:800;font-size:14px;letter-spacing:.06em;display:flex;align-items:center;justify-content:center;gap:8px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
-.hc .hc-pedal kbd{font-size:10px;font-weight:600;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
-.hc .hc-pedal.on{background:var(--acc);color:#052e16;border-color:transparent}
-.hc .hc-pedal.on kbd{color:#052e16;border-color:rgba(5,46,22,.4)}
-@media (hover:none){.hc .hc-pedal kbd{display:none}}
-@media (prefers-reduced-motion:reduce){
-.hc .hc-fuel i,.hc .hc-progress b,.hc .hc-btn,.hc .hc-toast{transition:none}
-.hc .hc-boom,.hc .hc-pop{animation:none;opacity:0}
-}
-@keyframes hc-boom{from{transform:scale(.4);opacity:.95}to{transform:scale(2.2);opacity:0}}
-.hc .hc-boom{animation:hc-boom .5s ease-out forwards;transform-box:fill-box;transform-origin:center}
-@keyframes hc-pop{from{transform:scale(.6);opacity:1}to{transform:scale(1.8);opacity:0}}
-.hc .hc-pop{animation:hc-pop .35s ease-out forwards;transform-box:fill-box;transform-origin:center}
+    /* ---------- shell UI (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "hc",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["lap", "time", "pos", "pen"] },
+      info: [
+        { key: "round", label: "RND", value: "1" },
+        { raw: '<span class="gui-chip"><span class="gui-chip-label">DIST</span> <b data-hud="dist">0</b> m</span>' },
+        { raw: '<span class="gui-chip low hc-gap" data-hud="gap">+0 m</span>' },
+        { raw: '<span class="gui-chip"><i class="hc-coin"></i><b data-hud="coins">0</b></span>' },
+        { raw: '<span class="gui-chip low" data-hud="status">Ready</span>' },
+        { raw: '<span class="gui-chip hc-fuel" data-fuel><i data-fuelbar></i></span>' },
+        { raw: '<span class="gui-chip hc-progress low"><b data-dot="0"></b><b data-dot="1"></b></span>' },
+      ],
+      controls: [
+        { label: "Garage", icon: "settings", attrs: ' data-garage data-solo aria-label="Garage" title="Garage"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { "data-svg": "", viewBox: "0 0 960 420", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Hill Climb race" }, board);
+          const defs = mk("defs", {}, svg);
+          const grad = mk("linearGradient", { id: `hc-sky-${uid}`, x1: "0", y1: "0", x2: "0", y2: "1" }, defs);
+          mk("stop", { offset: "0", "stop-color": "#f7fbff" }, grad);
+          mk("stop", { offset: "1", "stop-color": "#e3eef9" }, grad);
+          mk("g", { "data-sky": "" }, svg);
+          mk("g", { "data-par": "0" }, svg);
+          mk("g", { "data-par": "1" }, svg);
+          const cam = mk("g", { "data-cam": "" }, svg);
+          mk("path", { "data-ground": "", fill: "#3f6212", stroke: "#65a30d", "stroke-width": "3" }, cam);
+          mk("g", { "data-marks": "" }, cam);
+          mk("g", { "data-flag": "" }, cam);
+          mk("g", { "data-items": "" }, cam);
+          mk("g", { "data-car": "1" }, cam);
+          mk("g", { "data-car": "0" }, cam);
+          const tag = mk("g", { "data-tag": "" }, cam);
+          mk("rect", { x: "-17", y: "-12", width: "34", height: "14", rx: "7", fill: "#0f172a", opacity: ".85" }, tag);
+          mk("text", { x: "0", y: "-2", "text-anchor": "middle", "font-size": "9", "font-weight": "700", fill: "#fff", "font-family": "inherit", text: "YOU" }, tag);
+          mk("g", { "data-fx": "" }, cam);
+          mk("div", { class: "hc-toast", "data-toast": "" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        stage: {
+          title: '<span data-el="stageTitle">Garage</span>',
+          body: '<div data-el="stageBody"></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [["infFuel", "Unlimited fuel"], ["noCrash", "No crash"], ["turbo", "Turbo engine"],
+                    ["magnet", "Pickup magnet"], ["lowGrav", "Low gravity"]]
+            .map(([value, label]) => ({ key: "cheat", value, label })),
+          cardActions: [["refill", "Refill"], ["skip", "+250 m"], ["win", "Win"]]
+            .map(([value, label]) => ({ key: "cheat-once", value, label })),
+          note: "Cheats disable best time",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<b>D</b> / <b>→</b> — gas; <b>A</b> / <b>←</b> — brake / reverse',
+              "In the air: gas = nose down, brake = nose up — land level to avoid a crash.",
+              "Press or hold the left / right half of the track to brake / gas.",
+              '<b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Use the BRAKE / GAS pedals below the track, or hold its left / right half.",
+            ] },
+            { title: "Rules", items: [
+              "Reach the finish before the rival. A coin toss decides who starts 0.9s earlier.",
+              "Coins fill the bank for garage upgrades; cans refill fuel. Running dry means DNF.",
+              "Crashes only stun you. Best time is saved on a clean win (no cheats).",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const row = mk("div", { class: "gui-actions" }, padEl);
+          for (const [key, label, kbd] of [["brake", "BRAKE", "A"], ["gas", "GAS", "D"]]) {
+            const btn = mk("button", { class: "gui-key hc-pedal", type: "button", "data-pedal": key, "aria-label": label }, row);
+            mk("span", { text: label }, btn);
+            mk("kbd", { text: kbd }, btn);
+          }
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (last: beats pointer:coarse 44px) --- */
-.hc .hc-hud .hc-chip[data-hud="status"]{color:var(--mut)}
-@media (max-width:1100px){
-.hc .hc-hud .hc-progress,.hc .hc-hud .hc-chip[data-hud="status"]{display:none}
-.hc .hc-hud .hc-btn[data-garage] .hc-btn-label,.hc .hc-hud .hc-btn[data-restart] .hc-btn-label{display:none}
-}
-@media (max-width:640px){
-.hc.game-fill > .hc-board:not(:has(.hc-ov:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
-.hc.game-fill > .hc-board:has(.hc-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.hc .hc-hud{gap:5px;margin-bottom:8px;padding:7px}
-.hc .hc-hud .hc-chip{padding:4px 6px;font-size:9px;gap:5px}
-.hc .hc-hud .hc-chip[data-hud="gap"],.hc .hc-hud .hc-progress{display:none}
-.hc .hc-hud .hc-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.hc .hc-hud .hc-btn-label,.hc .hc-hud .hc-spacer{display:none}
-.hc .hc-lbl{width:76px}
-.hc .hc-ov{padding:8px}
-.hc .hc-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.hc .hc-body{scrollbar-width:none}
-.hc .hc-body::-webkit-scrollbar{display:none}
-.hc .hc-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.hc .hc-note{display:none}
-.hc .hc-pad{gap:8px;padding:8px}
-}
-</style>
-<div class="game-app hc game-fill" data-hc>
-  <div class="hc-hud">
-    <span class="hc-chip">RND <b data-hud="round">1</b></span>
-    <span class="hc-chip"><b data-hud="dist">0</b> m</span>
-    <span class="hc-chip hc-gap" data-hud="gap">+0 m</span>
-    <span class="hc-chip"><i class="hc-coin"></i><b data-hud="coins">0</b></span>
-    <span class="hc-chip" data-hud="status">Ready</span>
-    <span class="hc-chip hc-fuel" data-fuel><i data-fuelbar></i></span>
-    <span class="hc-chip hc-progress"><b data-dot="0"></b><b data-dot="1"></b><span class="hc-fin">🏁</span></span>
-    <span class="hc-spacer"></span>
-    <button class="hc-btn hc-icon-btn" type="button" data-garage data-solo aria-label="Garage" title="Garage">${iconSVG("settings", { size: 14 })}<span class="hc-btn-label">Garage</span></button>
-    <button class="hc-btn hc-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="hc-btn-label">Help</span></button>
-    <button class="hc-btn hc-icon-btn" type="button" data-cheats data-solo aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="hc-btn-label">Cheats</span></button>
-    <button class="hc-btn hc-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="hc-btn-label">Pause</span></button>
-    <button class="hc-btn hc-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="hc-btn-label">Restart</span></button>
-    <button class="hc-btn hc-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="hc-btn-label">Exit</span></button>
-  </div>
-  <section class="game-panel hc-board" data-board>
-    <svg data-svg viewBox="0 0 960 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Hill Climb race">
-      <defs>
-        <linearGradient id="hc-sky-${uid}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#f7fbff"/><stop offset="1" stop-color="#e3eef9"/>
-        </linearGradient>
-      </defs>
-      <g data-sky></g>
-      <g data-par="0"></g>
-      <g data-par="1"></g>
-      <g data-cam>
-        <path data-ground fill="#3f6212" stroke="#65a30d" stroke-width="3"/>
-        <g data-marks></g>
-        <g data-flag></g>
-        <g data-items></g>
-        <g data-car="1"></g>
-        <g data-car="0"></g>
-        <g data-tag><rect x="-17" y="-12" width="34" height="14" rx="7" fill="#0f172a" opacity=".85"/><text x="0" y="-2" text-anchor="middle" font-size="9" font-weight="700" fill="#fff" font-family="inherit">YOU</text></g>
-        <g data-fx></g>
-      </g>
-    </svg>
-    <div class="hc-toast" data-toast></div>
-    <div class="hc-ov" data-ov="stage" hidden><div class="hc-card" data-card></div></div>
-    <div class="hc-ov" data-ov="pause" hidden>
-      <div class="hc-card">
-        <div class="hc-head"><h3>Paused</h3></div>
-        <div class="hc-foot"><button class="hc-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="hc-ov" data-ov="cheat" hidden>
-      <div class="hc-card">
-        <div class="hc-head"><h3>Cheats</h3><button class="hc-btn" type="button" data-cheat-close>Close</button></div>
-        <div class="hc-body hc-cheats" data-cheat-list></div>
-        <div class="hc-foot"><span class="hc-note">Cheats disable best time</span></div>
-      </div>
-    </div>
-    <div class="hc-ov" data-ov="help" hidden>
-      <div class="hc-card">
-        <div class="hc-head"><h3>How to play</h3><button class="hc-btn" type="button" data-help-close>Close</button></div>
-        <div class="hc-body hc-help">
-          <b>Desktop</b>
-          <ul>
-            <li><b>D</b> / <b>→</b> — gas; <b>A</b> / <b>←</b> — brake / reverse</li>
-            <li>In the air: gas = nose down, brake = nose up — land level to avoid a crash.</li>
-            <li>Press or hold the left / right half of the track to brake / gas.</li>
-            <li><b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart</li>
-          </ul>
-          <b>Mobile</b>
-          <ul>
-            <li>Use the BRAKE / GAS pedals below the track, or hold its left / right half.</li>
-          </ul>
-          <b>Rules</b>
-          <ul>
-            <li>Reach the finish before the rival. A coin toss decides who starts 0.9s earlier.</li>
-            <li>Coins fill the bank for garage upgrades; cans refill fuel. Running dry means DNF.</li>
-            <li>Crashes only stun you. Best time is saved on a clean win (no cheats).</li>
-          </ul>
-        </div>
-        <div class="hc-foot"><button class="hc-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="hc-pad">
-    <button class="hc-pedal" type="button" data-pedal="brake">◀ BRAKE <kbd>A</kbd></button>
-    <button class="hc-pedal" type="button" data-pedal="gas">GAS ▶ <kbd>D</kbd></button>
-  </div>
-</div>`;
 
     /* ---------- referensi DOM & util ---------- */
     const $ = (s) => root.querySelector(s);
@@ -329,12 +245,13 @@ export function mount(root, context = {}) {
     const spokes = [[], []];
     const dots = [$('[data-dot="0"]'), $('[data-dot="1"]')];
     const fuelBox = $("[data-fuel]"), fuelBar = $("[data-fuelbar]");
-    const toastEl = $("[data-toast]"), cheatsEl = $("[data-cheat-list]");
+    const toastEl = $("[data-toast]");
     const ov = {
         stage: $('[data-ov="stage"]'), pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'), help: $('[data-ov="help"]'),
     };
-    const card = $("[data-card]"), statusEl = $('[data-hud="status"]');
+    const stageBody = $('[data-el="stageBody"]'), stageTitle = $('[data-el="stageTitle"]');
+    const statusEl = $('[data-hud="status"]');
     const hud = { round: $('[data-hud="round"]'), dist: $('[data-hud="dist"]'), gap: $('[data-hud="gap"]'), coins: $('[data-hud="coins"]') };
     const pedalEls = { gas: $('[data-pedal="gas"]'), brake: $('[data-pedal="brake"]') };
 
@@ -801,19 +718,17 @@ export function mount(root, context = {}) {
             const next = cur < 3 ? u.cost[cur + 1] : null;
             rows += `<div class="hc-row"><span class="hc-lbl">${u.label}</span><span class="hc-pips">${pips}</span>` +
                 (next != null
-                    ? `<button class="hc-btn buy" type="button" data-buy="${k}" ${session.bank < next ? "disabled" : ""}>${next}c</button>`
+                    ? `<button class="gui-btn gui-btn-small hc-buy" type="button" data-buy="${k}" ${session.bank < next ? "disabled" : ""}><span class="gui-btn-label">${next}c</span></button>`
                     : `<span class="hc-max">MAX</span>`) + `</div>`;
         }
-        return `<div class="hc-head"><h3>Garage</h3><span class="hc-tag">ROUND ${state.round + 1}</span></div>
-<div class="hc-body"><p class="hc-sub">Track #${hex} · Best ${best ? best.toFixed(1) + "s" : "—"}</p>
+        return `<p class="sub">Track #${hex} · Best ${best ? best.toFixed(1) + "s" : "—"}</p>
 ${rows}
-<div class="hc-row"><span class="hc-lbl">Bank</span><b class="hc-bank">${session.bank} coins</b></div></div>
-<div class="hc-foot"><button class="hc-btn primary" type="button" data-act="start">Start race</button></div>`;
+<p class="sub">Bank <b class="hc-bank">${session.bank} coins</b></p>
+<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start"><span class="gui-btn-label">Start race</span></button></div>`;
     }
     function lobbyHTML(ready) {
-        return `<div class="hc-head"><h3>Race lobby</h3><span class="hc-tag">${mySeat() === 0 ? "RED CAR" : "BLUE CAR"}</span></div>
-<div class="hc-body"><p class="hc-sub">${ready ? "Both players connected." : "Waiting for player…"}</p></div>
-<div class="hc-foot"><button class="hc-btn primary" type="button" data-act="start" ${room.isHost && !ready ? "disabled" : ""}>${room.isHost ? "Start race" : "Request start"}</button></div>`;
+        return `<p class="sub">${mySeat() === 0 ? "RED CAR" : "BLUE CAR"} · ${ready ? "Both players connected." : "Waiting for player…"}</p>
+<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start" ${room.isHost && !ready ? "disabled" : ""}><span class="gui-btn-label">${room.isHost ? "Start race" : "Request start"}</span></button></div>`;
     }
     function resultHTML() {
         const win = state.winner === mySeat();
@@ -822,15 +737,14 @@ ${rows}
         const who = online ? "Rival" : "Bot";
         const stallNote = state.reason === "stall" ? (win ? "Rival ran dry. " : "You ran dry. ") : "";
         const bestLine = !online && win && best ? ` · Best ${best.toFixed(1)}s` : "";
-        return `<div class="hc-head"><h3 class="${win ? "hc-win" : "hc-lose"}">${win ? "You win!" : who + " wins"}</h3><span class="hc-tag">ROUND ${state.round + 1}</span></div>
-<div class="hc-body"><p class="hc-sub">${stallNote}Time ${state.winTime != null ? state.winTime.toFixed(1) : "—"}s · Coins ${state.coins[mySeat()]} · Gap ${gap} m${bestLine}</p></div>
-<div class="hc-foot"><button class="hc-btn primary" type="button" data-act="start">${online && !room.isHost ? "Request rematch" : "Rematch"}</button>
-${!online ? `<button class="hc-btn" type="button" data-act="garage" style="display:block;width:100%;margin-top:8px">Garage</button>` : ""}</div>`;
+        return `<p class="sub">${stallNote}Time ${state.winTime != null ? state.winTime.toFixed(1) : "—"}s · Coins ${state.coins[mySeat()]} · Gap ${gap} m${bestLine}</p>
+<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start"><span class="gui-btn-label">${online && !room.isHost ? "Request rematch" : "Rematch"}</span></button>
+${!online ? `<button class="gui-btn" type="button" data-act="garage"><span class="gui-btn-label">Garage</span></button>` : ""}</div>`;
     }
     function syncHudButtons() {
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".hc-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pbtn.title = paused ? "Resume (P)" : "Pause (P)";
@@ -840,7 +754,7 @@ ${!online ? `<button class="hc-btn" type="button" data-act="garage" style="displ
         if (cbtn) {
             const active = Object.values(cheats).filter(Boolean).length;
             cbtn.classList.toggle("on", active > 0);
-            const label = cbtn.querySelector(".hc-btn-label");
+            const label = cbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = active > 0 ? `Cheats ${active}` : "Cheats";
         }
         const gbtn = root.querySelector("[data-garage]");
@@ -860,8 +774,19 @@ ${!online ? `<button class="hc-btn" type="button" data-act="garage" style="displ
             ov.cheat.hidden = !cheatsOpen || helpOpen;
             ov.help.hidden = !helpOpen;
             if (!ov.stage.hidden) {
-                if (!state) card.innerHTML = `<div class="hc-head"><h3>Waiting for host…</h3></div>`;
-                else card.innerHTML = state.phase === "garage" ? garageHTML() : state.phase === "lobby" ? lobbyHTML(ready) : resultHTML();
+                if (!state) {
+                    stageTitle.textContent = "Waiting for host…";
+                    stageBody.innerHTML = "";
+                } else if (state.phase === "garage") {
+                    stageTitle.textContent = "Garage";
+                    stageBody.innerHTML = garageHTML();
+                } else if (state.phase === "lobby") {
+                    stageTitle.textContent = "Race lobby";
+                    stageBody.innerHTML = lobbyHTML(ready);
+                } else {
+                    stageTitle.textContent = state.winner === mySeat() ? "You win!" : "Race over";
+                    stageBody.innerHTML = resultHTML();
+                }
             }
         }
         syncHudButtons();
@@ -1015,13 +940,6 @@ ${!online ? `<button class="hc-btn" type="button" data-act="garage" style="displ
     on(svg, "contextmenu", (e) => e.preventDefault());
 
     /* ---------- cheat (solo saja) ---------- */
-    function buildCheats() {
-        cheatsEl.innerHTML = [
-            ["infFuel", "Unlimited fuel"], ["noCrash", "No crash"], ["turbo", "Turbo engine"],
-            ["magnet", "Pickup magnet"], ["lowGrav", "Low gravity"],
-        ].map(([k, label]) => `<label><input type="checkbox" data-cheat="${k}" ${cheats[k] ? "checked" : ""}>${label}</label>`).join("") +
-            `<div class="once"><button class="hc-btn" type="button" data-cheat-once="refill">Refill</button><button class="hc-btn" type="button" data-cheat-once="skip">+250 m</button><button class="hc-btn" type="button" data-cheat-once="win">Win</button></div>`;
-    }
     function cheatOnce(k) {
         if (!state || state.phase !== "race") return;
         const c = state.cars[0];
@@ -1031,13 +949,6 @@ ${!online ? `<button class="hc-btn" type="button" data-act="garage" style="displ
             c.x = Math.min(track.len - 1, c.x + 250);
             c.air = false; c.y = track.groundY(c.x) - 17; c.a = deg(track.slopeAt(c.x));
         } else if (k === "win") c.x = track.len;
-        syncStatus();
-    }
-    function handleChange(e) {
-        const cb = e.target.closest("[data-cheat]");
-        if (!cb || online) return;
-        cheats[cb.dataset.cheat] = cb.checked;
-        if (cb.checked) cheated = true;
         syncStatus();
     }
 
@@ -1054,6 +965,18 @@ ${!online ? `<button class="hc-btn" type="button" data-act="garage" style="displ
         if (t.closest("[data-exit]")) { onExit(); return; }
         if (t.closest("[data-restart]")) { toggleHelp(false); toggleCheats(false); if (paused) setPaused(false); submitAction({ type: "start" }); return; }
         if (t.closest("[data-garage]")) { if (paused) setPaused(false); submitAction({ type: "garage" }); return; }
+        const cheatToggle = t.closest("[data-cheat]");
+        if (cheatToggle && !online) {
+            const k = cheatToggle.dataset.cheat, on = !cheats[k];
+            cheats[k] = on;
+            if (on) cheated = true;
+            cheatToggle.classList.toggle("on", on);
+            cheatToggle.setAttribute("aria-pressed", String(on));
+            const em = cheatToggle.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            syncStatus();
+            return;
+        }
         const once = t.closest("[data-cheat-once]");
         if (once && !online) { cheatOnce(once.dataset.cheatOnce); return; }
         if (helpOpen || cheatsOpen || paused) return;
@@ -1082,11 +1005,9 @@ ${!online ? `<button class="hc-btn" type="button" data-act="garage" style="displ
     }
 
     /* ---------- init ---------- */
-    buildCheats();
     if (online) root.querySelectorAll("[data-solo]").forEach((el) => { el.hidden = true; });
     fit();
     root.addEventListener("click", handleClick);
-    root.addEventListener("change", handleChange);
     on(document, "keydown", onKeyDown);
     on(document, "keyup", onKeyUp);
     on(window, "blur", releaseAll);
@@ -1119,12 +1040,12 @@ ${!online ? `<button class="hc-btn" type="button" data-act="garage" style="displ
             timers.forEach((id) => clearTimeout(id));
             timers.clear(); timerFns.clear(); timerDue.clear(); frozenTimers.length = 0;
             root.removeEventListener("click", handleClick);
-            root.removeEventListener("change", handleChange);
             for (const [el, type, fn, opts] of bound) el.removeEventListener(type, fn, opts);
             bound.length = 0;
             if (ro) { ro.disconnect(); ro = null; }
             for (const u of subs) { try { u(); } catch (e) { } }
             subs.length = 0;
+            root.replaceChildren();
         },
     };
 }

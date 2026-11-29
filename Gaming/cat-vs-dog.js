@@ -4,7 +4,7 @@
  * Setelah menyalin/mengubah file ini, jalankan: node tools/build-games-manifest.mjs
  */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "cat-vs-dog", // harus sama dengan nama file (tanpa .js)
@@ -180,234 +180,117 @@ export function mount(root, context = {}) {
 
     const uid = Math.random().toString(36).slice(2, 7);
 
-    /* ================= markup (minimalis, tanpa tutorial, tanpa tombol virtual arah) ================= */
-    root.innerHTML = `
-<style>
-.cvd{--line:#e2e8f0;--ink:#0f172a;--mut:#64748b;--acc:#6366f1;color:var(--ink)}
-.cvd [hidden]{display:none!important}
-.cvd-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cvd-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--mut);white-space:nowrap}
-.cvd-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.cvd-status-dot{width:7px;height:7px;border-radius:50%;background:#94a3b8;flex:none}
-.cvd-side{display:inline-flex;align-items:center;gap:6px;min-width:0}
-.cvd-name{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--mut);white-space:nowrap}
-.cvd-dot{width:7px;height:7px;border-radius:50%;background:#cbd5e1;flex:none;transition:background .2s}
-.cvd-dot.on{background:var(--acc)}
-.cvd-hpbar{width:58px;height:5px;border-radius:3px;background:#eef2f7;overflow:hidden;flex:none}
-.cvd-hpbar i{display:block;height:100%;border-radius:3px;background:#34d399;transition:width .35s}
-.cvd-hpbar.lo i{background:#ef4444}
-.cvd-hpnum{min-width:22px;text-align:right;font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
-.cvd-windrow{display:inline-flex;align-items:center;gap:5px;min-height:12px}
-.cvd-wval{font-size:11px;color:#0284c7;font-variant-numeric:tabular-nums}
-.cvd-spacer{flex:1 1 auto}
-.cvd-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:border-color .15s,color .15s}
-.cvd-btn:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
-.cvd-btn:disabled{opacity:.4;cursor:default}
-.cvd-btn.on{border-color:var(--acc);color:var(--acc);background:#eef0ff}
-.cvd-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.cvd-icon-btn svg{flex:none;display:block}
-.cvd-ghost{color:var(--mut)}
-.cvd-board{position:relative;width:100%;aspect-ratio:900/420;padding:0;border:1px solid var(--line);border-radius:16px;background:#f8fafc;overflow:hidden}
-.cvd-board > svg{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
-.cvd-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(248,250,252,.88);backdrop-filter:blur(3px)}
-.cvd-card{display:flex;flex-direction:column;width:min(92%,380px);max-height:100%;padding:18px 20px;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:#fff;text-align:center;box-shadow:0 8px 30px rgba(15,23,42,.06)}
-.cvd-card.wide{width:min(94%,560px)}
-.cvd-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px;text-align:left}
-.cvd-head h3{margin:0;font-size:16px}
-.cvd-body{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.cvd-body > p{margin:0 0 12px;font-size:12px;line-height:1.6;color:var(--mut)}
-.cvd-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px;text-align:left}
-.cvd-picks{display:flex;gap:10px;justify-content:center}
-.cvd-pick{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px solid var(--line);border-radius:14px;background:#fff;padding:14px 20px;font-size:12px;font-weight:600;color:var(--ink);cursor:pointer}
-.cvd-pick:hover{border-color:var(--acc)}
-.cvd-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.cvd-cheats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.cvd-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:10px;font-size:12px}
-.cvd-switch{appearance:none;-webkit-appearance:none;width:34px;height:20px;border-radius:10px;background:#e2e8f0;position:relative;cursor:pointer;transition:background .15s;flex:none;margin:0}
-.cvd-switch:checked{background:var(--acc)}
-.cvd-switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
-.cvd-switch:checked::after{left:16px}
-.cvd-note{font-size:10px;color:#94a3b8;margin:8px 0 0}
-.cvd-cheatacts{display:flex;gap:8px;margin-top:10px}
-.cvd-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.cvd-help b{display:block;margin-bottom:6px;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
-.cvd-help ul{margin:0 0 12px;padding-left:16px;font-size:11px;line-height:1.7;color:var(--mut)}
-.cvd-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#f8fafc;color:var(--ink);font:inherit}
-.cvd-pop{font:700 15px system-ui,sans-serif;fill:#0f172a;paint-order:stroke;stroke:#fff;stroke-width:3px;text-anchor:middle;pointer-events:none;animation:cvd-rise .9s ease-out forwards}
-@keyframes cvd-rise{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-28px)}}
-.cvd-shake{animation:cvd-shake .4s ease}
-@keyframes cvd-shake{0%,100%{transform:translateX(0)}30%{transform:translateX(-5px)}70%{transform:translateX(5px)}}
-.cvd-charge{font:800 12px system-ui,sans-serif;fill:#ef4444;text-anchor:middle;paint-order:stroke;stroke:#fff;stroke-width:3px}
-
-/* --- Batch 02 design polish --- */
-.cvd :focus-visible,.cvd button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.cvd-btn,.cvd-pick{min-height:44px}
-.cvd-card{box-shadow:none}
-@media (pointer:coarse){.cvd button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.cvd *,.cvd *::before,.cvd *::after{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (letak terakhir) --- */
-.cvd.game-fill > .cvd-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.cvd .cvd-head,.cvd .cvd-foot{flex:none}
-.cvd .cvd-body,.cvd .cvd-cheats,.cvd .cvd-help{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-.cvd.game-fill > .cvd-board:not(:has(.cvd-ov:not([hidden]))){aspect-ratio:900/420;flex:0 0 auto}
-.cvd.game-fill > .cvd-board:has(.cvd-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.cvd .cvd-hud{gap:5px;margin-bottom:8px}
-.cvd .cvd-hud .cvd-chip{padding:4px 6px;font-size:9px}
-.cvd .cvd-hud .cvd-name,.cvd .cvd-hud .cvd-hpnum{display:none}
-.cvd .cvd-hud .cvd-hpbar{width:40px}
-.cvd .cvd-hud .cvd-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.cvd .cvd-hud .cvd-btn-label,.cvd .cvd-hud .cvd-spacer{display:none}
-.cvd .cvd-ov{padding:8px}
-.cvd .cvd-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.cvd .cvd-body,.cvd .cvd-cheats,.cvd .cvd-help{scrollbar-width:none}
-.cvd .cvd-body::-webkit-scrollbar,.cvd .cvd-cheats::-webkit-scrollbar,.cvd .cvd-help::-webkit-scrollbar{display:none}
-.cvd .cvd-help{grid-template-columns:1fr}
-.cvd .cvd-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.cvd .cvd-note{display:none}
-}
-</style>
-<div class="game-app cvd game-fill" data-cvd>
-  <div class="cvd-hud">
-    <span class="cvd-chip status"><i class="cvd-status-dot" data-status-dot></i><b data-status>Menyiapkan…</b></span>
-    <span class="cvd-chip cvd-side">
-      <span class="cvd-name"><i class="cvd-dot" data-dot="L"></i><span data-name="L">Kucing</span></span>
-      <span class="cvd-hpbar"><i data-hp="L" style="width:100%"></i></span>
-      <b class="cvd-hpnum" data-hpnum="L">100</b>
-    </span>
-    <span class="cvd-chip">ANGIN <span class="cvd-windrow" data-wind></span></span>
-    <span class="cvd-chip cvd-side">
-      <b class="cvd-hpnum" data-hpnum="R">100</b>
-      <span class="cvd-hpbar"><i data-hp="R" style="width:100%"></i></span>
-      <span class="cvd-name"><span data-name="R">Anjing</span><i class="cvd-dot" data-dot="R"></i></span>
-    </span>
-    <span class="cvd-chip" data-hud="angle">ANGLE <b data-ang>45°</b></span>
-    <span class="cvd-chip" data-hud="power">POWER <b data-pow>70</b></span>
-    <button class="cvd-btn cvd-ability" type="button" data-ability aria-label="Ability" title="Ability (A)">${iconSVG("target", { size: 14 })}<span data-ability-label>Ability</span></button>
-    <span class="cvd-spacer"></span>
-    <button class="cvd-btn cvd-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cvd-btn-label">Help</span></button>
-    <button class="cvd-btn cvd-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cvd-btn-label">Cheats</span></button>
-    <button class="cvd-btn cvd-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cvd-btn-label">Pause</span></button>
-    <button class="cvd-btn cvd-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cvd-btn-label">Restart</span></button>
-    <button class="cvd-btn cvd-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cvd-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cvd-board" data-board>
-    <svg data-svg viewBox="150 0 900 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena Cat vs Dog">
-        <defs>
-          <linearGradient id="cvd-sky-${uid}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#f8fafc"/><stop offset="1" stop-color="#eef2f7"/>
-          </linearGradient>
-        </defs>
-        <rect width="1200" height="420" fill="url(#cvd-sky-${uid})"/>
-        <g data-g="par">
-          <circle cx="140" cy="70" r="22" fill="#fef3c7" stroke="#fde68a" stroke-width="2"/>
-          <ellipse cx="340" cy="88" rx="34" ry="11" fill="#fff" opacity=".9"/>
-          <ellipse cx="760" cy="60" rx="28" ry="9" fill="#fff" opacity=".85"/>
-          <ellipse cx="1020" cy="120" rx="30" ry="10" fill="#fff" opacity=".9"/>
-        </g>
-        <rect y="368" width="1200" height="52" fill="#e2e8f0"/>
-        <line x1="0" y1="368" x2="1200" y2="368" stroke="#cbd5e1" stroke-width="2"/>
-        <g data-g="wall">
-          <rect x="592" y="250" width="16" height="118" fill="#cbd5e1" stroke="#94a3b8" stroke-width="1"/>
-          <line x1="592" y1="280" x2="608" y2="280" stroke="#94a3b8" stroke-width=".75" opacity=".6"/>
-          <line x1="592" y1="310" x2="608" y2="310" stroke="#94a3b8" stroke-width=".75" opacity=".6"/>
-          <line x1="592" y1="340" x2="608" y2="340" stroke="#94a3b8" stroke-width=".75" opacity=".6"/>
-          <rect x="588" y="246" width="24" height="6" rx="2" fill="#94a3b8"/>
-        </g>
-        <g data-g="chars"></g>
-        <g data-g="aim"></g>
-        <g data-g="proj"></g>
-        <g data-g="fx"></g>
-      </svg>
-      <div class="cvd-ov" data-ov="pick" hidden>
-        <div class="cvd-card">
-          <div class="cvd-head"><h3>Pilih karakter</h3><span class="cvd-note">Cat vs Dog</span></div>
-          <div class="cvd-body cvd-picks">
-            <button class="cvd-pick" type="button" data-pick="cat">
-              <svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true"><circle cx="24" cy="27" r="13" fill="#fbbf24"/><path d="M16 19l-2-9 8 4M32 19l2-9-8 4" fill="#fbbf24" stroke="#d97706" stroke-width="1.5"/><circle cx="19" cy="26" r="2" fill="#0f172a"/><circle cx="29" cy="26" r="2" fill="#0f172a"/><path d="M20 33q4 4 8 0" fill="none" stroke="#0f172a" stroke-width="1.8"/></svg>
-              Kucing
-            </button>
-            <button class="cvd-pick" type="button" data-pick="dog">
-              <svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true"><circle cx="24" cy="27" r="13" fill="#cbd5e1"/><path d="M15 22q-5-3-6 4M33 22q5-3 6 4" fill="none" stroke="#64748b" stroke-width="2.5"/><circle cx="19" cy="26" r="2" fill="#0f172a"/><circle cx="29" cy="26" r="2" fill="#0f172a"/><ellipse cx="24" cy="33" rx="4" ry="3" fill="#0f172a"/></svg>
-              Anjing
-            </button>
-          </div>
-        </div>
-      </div>
-      <div class="cvd-ov" data-ov="wait" hidden>
-        <div class="cvd-card">
-          <div class="cvd-head"><h3>Menunggu host…</h3></div>
-          <div class="cvd-body"><p>Lawan akan mengirim state pertandingan.</p></div>
-        </div>
-      </div>
-      <div class="cvd-ov" data-ov="over" hidden>
-        <div class="cvd-card">
-          <div class="cvd-head"><h3 data-over-title></h3><span class="cvd-note">Hasil</span></div>
-          <div class="cvd-body"><p data-over-sub></p></div>
-          <div class="cvd-foot">
-            <span class="cvd-note">Satu pertandingan lagi?</span>
-            <span class="cvd-row">
-              <button class="cvd-btn" type="button" data-act="rematch">Rematch</button>
-              <button class="cvd-btn cvd-ghost" type="button" data-act="repick" data-repick>Ganti karakter</button>
-            </span>
-          </div>
-        </div>
-      </div>
-      <div class="cvd-ov" data-ov="cheats" hidden>
-        <div class="cvd-card wide">
-          <div class="cvd-head"><h3>Cheats</h3><button class="cvd-btn" type="button" data-close aria-label="Close cheats">Tutup</button></div>
-          <div class="cvd-body">
-            <div class="cvd-cheats">
-              <label class="cvd-cheatrow">HP abadi<input class="cvd-switch" type="checkbox" data-cheat="god"></label>
-              <label class="cvd-cheatrow">One-hit KO<input class="cvd-switch" type="checkbox" data-cheat="ohko"></label>
-              <label class="cvd-cheatrow">Angin selalu 0<input class="cvd-switch" type="checkbox" data-cheat="noWind"></label>
-              <label class="cvd-cheatrow">Lintasan penuh<input class="cvd-switch" type="checkbox" data-cheat="fullAim"></label>
-              <label class="cvd-cheatrow">Ability selalu siap<input class="cvd-switch" type="checkbox" data-cheat="ready"></label>
-              <label class="cvd-cheatrow" data-botmiss-row>Bot sering meleset<input class="cvd-switch" type="checkbox" data-cheat="botMiss"></label>
-            </div>
-            <p class="cvd-note" data-cheat-note hidden>Mode online: cheat HP/damage hanya berlaku di sisi host.</p>
-          </div>
-          <div class="cvd-foot"><span class="cvd-note">C / Esc untuk menutup</span><button class="cvd-btn" type="button" data-act="autoaim">Auto-aim</button></div>
-        </div>
-      </div>
-      <div class="cvd-ov" data-ov="pause" hidden>
-        <div class="cvd-card">
-          <div class="cvd-head"><h3>Paused</h3><span class="cvd-note">Solo</span></div>
-          <div class="cvd-body"><p>Bola, bot dan timer dibekukan. Tekan <span class="cvd-kbd">P</span> atau <span class="cvd-kbd">Esc</span> untuk lanjut.</p></div>
-          <div class="cvd-foot"><span class="cvd-note">Pertandingan ditahan</span><button class="cvd-btn" type="button" data-resume>Resume</button></div>
-        </div>
-      </div>
-      <div class="cvd-ov" data-ov="help" hidden>
-        <div class="cvd-card wide">
-          <div class="cvd-head"><h3>How to play</h3><button class="cvd-btn" type="button" data-help-close aria-label="Close help">Tutup</button></div>
-          <div class="cvd-body cvd-help">
-            <div>
-              <b>Kontrol</b>
-              <ul>
-                <li><span class="cvd-kbd">←</span> / <span class="cvd-kbd">→</span> sudut, <span class="cvd-kbd">↑</span> / <span class="cvd-kbd">↓</span> kekuatan (Shift = 5).</li>
-                <li><span class="cvd-kbd">Space</span> / <span class="cvd-kbd">Enter</span> lempar · <span class="cvd-kbd">A</span> ability.</li>
-                <li>Seret di arena untuk bidik, lepas untuk melempar; scroll mengubah kekuatan.</li>
-                <li><span class="cvd-kbd">H</span> help · <span class="cvd-kbd">C</span> cheats · <span class="cvd-kbd">P</span> pause · <span class="cvd-kbd">R</span> restart.</li>
-              </ul>
-            </div>
-            <div>
-              <b>Aturan</b>
-              <ul>
-                <li>Pilih kucing atau anjing; giliran pertama diacak.</li>
-                <li>Lempar ke lawan sambil memperhitungkan angin dan tembok tengah.</li>
-                <li>Kucing: Nine Lives memulihkan 22 HP. Anjing: Power Bark menggandakan damage.</li>
-                <li>Ability memiliki cooldown beberapa giliran; cheats tersedia di mode solo.</li>
-              </ul>
-              <div class="cvd-foot"><span class="cvd-note">Tekan H untuk membuka lagi</span><button class="cvd-btn" type="button" data-help-close>Mengerti</button></div>
-            </div>
-          </div>
-        </div>
-      </div>
-  </section>
-</div>`;
+    /* ================= shell (UI kit) ================= */
+    const ui = createGameShell(root, {
+      prefix: "cvd",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        values: { level: "1", score: "0", best: "—" },
+      },
+      info: [
+        { raw: '<span class="cvd-chip status"><i class="cvd-status-dot" data-status-dot></i><b data-status>Menyiapkan…</b></span>' },
+        { raw: '<span class="cvd-chip cvd-side"><span class="cvd-name"><i class="cvd-dot" data-dot="L"></i><span data-name="L">Kucing</span></span><span class="cvd-hpbar"><i data-hp="L" style="width:100%"></i></span><b class="cvd-hpnum" data-hpnum="L">100</b></span>' },
+        { raw: '<span class="cvd-chip">ANGIN <span class="cvd-windrow" data-wind></span></span>' },
+        { raw: '<span class="cvd-chip cvd-side"><b class="cvd-hpnum" data-hpnum="R">100</b><span class="cvd-hpbar"><i data-hp="R" style="width:100%"></i></span><span class="cvd-name"><span data-name="R">Anjing</span><i class="cvd-dot" data-dot="R"></i></span></span>' },
+        { raw: '<span class="cvd-chip" data-hud="angle">ANGLE <b data-ang>45°</b></span>' },
+        { raw: '<span class="cvd-chip" data-hud="power">POWER <b data-pow>70</b></span>' },
+      ],
+      controls: [
+        { icon: "target", label: "Ability", attrs: ' data-ability aria-label="Ability" title="Ability (A)"' },
+        { label: "Auto-aim", attrs: ' data-act="autoaim"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", `
+            <svg data-svg viewBox="150 0 900 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena Cat vs Dog">
+              <defs>
+                <linearGradient id="cvd-sky-${uid}" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#f8fafc"/><stop offset="1" stop-color="#eef2f7"/>
+                </linearGradient>
+              </defs>
+              <rect width="1200" height="420" fill="url(#cvd-sky-${uid})"/>
+              <g data-g="par">
+                <circle cx="140" cy="70" r="22" fill="#fef3c7" stroke="#fde68a" stroke-width="2"/>
+                <ellipse cx="340" cy="88" rx="34" ry="11" fill="#fff" opacity=".9"/>
+                <ellipse cx="760" cy="60" rx="28" ry="9" fill="#fff" opacity=".85"/>
+                <ellipse cx="1020" cy="120" rx="30" ry="10" fill="#fff" opacity=".9"/>
+              </g>
+              <rect y="368" width="1200" height="52" fill="#e2e8f0"/>
+              <line x1="0" y1="368" x2="1200" y2="368" stroke="#cbd5e1" stroke-width="2"/>
+              <g data-g="wall">
+                <rect x="592" y="250" width="16" height="118" fill="#cbd5e1" stroke="#94a3b8" stroke-width="1"/>
+                <line x1="592" y1="280" x2="608" y2="280" stroke="#94a3b8" stroke-width=".75" opacity=".6"/>
+                <line x1="592" y1="310" x2="608" y2="310" stroke="#94a3b8" stroke-width=".75" opacity=".6"/>
+                <line x1="592" y1="340" x2="608" y2="340" stroke="#94a3b8" stroke-width=".75" opacity=".6"/>
+                <rect x="588" y="246" width="24" height="6" rx="2" fill="#94a3b8"/>
+              </g>
+              <g data-g="chars"></g><g data-g="aim"></g><g data-g="proj"></g><g data-g="fx"></g>
+            </svg>`);
+          return {};
+        },
+      },
+      overlays: {
+        pick: {
+          title: "Pilih karakter",
+          tag: "Cat vs Dog",
+          body: '<div class="cvd-picks"><button class="cvd-pick" type="button" data-pick="cat"><svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true"><circle cx="24" cy="27" r="13" fill="#fbbf24"/><path d="M16 19l-2-9 8 4M32 19l2-9-8 4" fill="#fbbf24" stroke="#d97706" stroke-width="1.5"/><circle cx="19" cy="26" r="2" fill="#0f172a"/><circle cx="29" cy="26" r="2" fill="#0f172a"/><path d="M20 33q4 4 8 0" fill="none" stroke="#0f172a" stroke-width="1.8"/></svg>Kucing</button><button class="cvd-pick" type="button" data-pick="dog"><svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true"><circle cx="24" cy="27" r="13" fill="#cbd5e1"/><path d="M15 22q-5-3-6 4M33 22q5-3 6 4" fill="none" stroke="#64748b" stroke-width="2.5"/><circle cx="19" cy="26" r="2" fill="#0f172a"/><circle cx="29" cy="26" r="2" fill="#0f172a"/><ellipse cx="24" cy="33" rx="4" ry="3" fill="#0f172a"/></svg>Anjing</button></div>',
+        },
+        wait: {
+          title: "Menunggu host…",
+          paragraphs: ["Lawan akan mengirim state pertandingan."],
+        },
+        over: {
+          title: '<span data-over-title></span>',
+          tag: "Hasil",
+          body: '<p data-over-sub></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Satu pertandingan lagi?</span><div class="gui-actions"><button class="gui-btn" type="button" data-act="rematch">Rematch</button><button class="gui-btn" type="button" data-act="repick" data-repick>Ganti karakter</button></div></div>',
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Tutup", closeAction: "close",
+          toggles: [
+            { key: "cheat", value: "god", label: "HP abadi" },
+            { key: "cheat", value: "ohko", label: "One-hit KO" },
+            { key: "cheat", value: "noWind", label: "Angin selalu 0" },
+            { key: "cheat", value: "fullAim", label: "Lintasan penuh" },
+            { key: "cheat", value: "ready", label: "Ability selalu siap" },
+            { key: "cheat", value: "botMiss", label: "Bot sering meleset", attrs: ' data-botmiss-row' },
+          ],
+          cardActions: [{ key: "act", value: "autoaim", label: "Auto-aim" }],
+          note: "Mode online: cheat HP/damage hanya berlaku di sisi host.", noteAttrs: ' data-cheat-note',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Kontrol", items: [
+              '<span class="gui-kbd">←</span> / <span class="gui-kbd">→</span> sudut, <span class="gui-kbd">↑</span> / <span class="gui-kbd">↓</span> kekuatan (Shift = 5).',
+              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> lempar · <span class="gui-kbd">A</span> ability.',
+              "Seret di arena untuk bidik, lepas untuk melempar; scroll mengubah kekuatan.",
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Aturan", items: [
+              "Pilih kucing atau anjing; giliran pertama diacak.",
+              "Lempar ke lawan sambil memperhitungkan angin dan tembok tengah.",
+              "Kucing: Nine Lives memulihkan 22 HP. Anjing: Power Bark menggandakan damage.",
+              "Ability memiliki cooldown beberapa giliran; cheats tersedia di mode solo.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     const svg = $("[data-svg]");
     const charsG = $('[data-g="chars"]');
     const aimG = $('[data-g="aim"]');
@@ -420,7 +303,7 @@ export function mount(root, context = {}) {
     const angEl = $("[data-ang]");
     const powEl = $("[data-pow]");
     const abilityBtn = $("[data-ability]");
-    const abilityLabel = $("[data-ability-label]");
+    const abilityLabel = $("[data-ability] .gui-btn-label");
     const pauseBtn = $("[data-pause]");
     const cheatsBtn = $("[data-cheats]");
     const ovPick = $('[data-ov="pick"]');
@@ -532,12 +415,12 @@ export function mount(root, context = {}) {
         if (cheatsBtn) {
             const active = Object.keys(cheats).filter((k) => cheats[k]).length;
             cheatsBtn.classList.toggle("on", active > 0);
-            const label = cheatsBtn.querySelector(".cvd-btn-label");
+            const label = cheatsBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = active > 0 ? "Cheats " + active : "Cheats";
             cheatsBtn.hidden = online;
         }
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".cvd-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             const text = paused ? "Resume" : "Pause";
             if (label) label.textContent = text;
             pauseBtn.setAttribute("aria-label", text);
@@ -802,6 +685,26 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { setPaused(); return; }
         if (t.closest("[data-resume]")) { setPaused(false); return; }
         if (t.closest("[data-restart]")) { restart(); return; }
+        const cheatToggle = t.closest("[data-cheat]");
+        if (cheatToggle) {
+            const k = cheatToggle.dataset.cheat;
+            if (k in cheats) {
+                cheats[k] = !cheats[k];
+                cheatToggle.classList.toggle("on", cheats[k]);
+                const em = cheatToggle.querySelector("em");
+                if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+                render();
+            }
+            return;
+        }
+        if (t.closest('[data-act="autoaim"]')) {
+            if (canAim()) {
+                const p = planShot(mySide(), state.wind, 0, 0);
+                aim.angle = p.angle; aim.power = p.power;
+                renderRead(); renderAim();
+            }
+            return;
+        }
         if (helpOpen || cheatsOpen || paused) return;
         const pick = t.closest("[data-pick]");
         if (pick) { submitAction({ type: "pick", char: pick.dataset.pick }); return; }
@@ -941,6 +844,7 @@ export function mount(root, context = {}) {
             svg.removeEventListener("pointercancel", onPointerUp);
             svg.removeEventListener("wheel", onWheel);
             unsubs.forEach((fn) => { try { fn(); } catch (_) { } });
+            root.replaceChildren();
         },
     };
 }

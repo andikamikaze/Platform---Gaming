@@ -9,6 +9,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "block-fill", // harus sama dengan nama file (tanpa .js)
@@ -122,7 +123,7 @@ function completion(prefix, L, ws) {
 }
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
     let state = null;
@@ -138,200 +139,82 @@ export function mount(root, context = {}) {
         }
     } catch (_) { /* storage blocked */ }
 
-    /* ---------- scoped styles + shell ---------- */
-    root.innerHTML = `
-<style>
-.bf-app{--ink:#0f172a;--sub:#64748b;--line:#e2e8f0;--accent:#6366f1;--accent-soft:#eef2ff;--foe:#f59e0b;--start:#10b981;--end:#f43f5e;color:var(--ink);font-family:inherit}
-.bf-app [hidden]{display:none!important}
-.bf-app *,.bf-app *::before,.bf-app *::after{box-sizing:border-box}
-.bf-app :where(svg,canvas,img){max-width:100%;height:auto}
-.bf-app :where(button,[role="button"],select,input){touch-action:manipulation}
-.bf-app :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.bf-app .bf-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--sub)}
-.bf-app .bf-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;white-space:nowrap}
-.bf-app .bf-chip b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.bf-app .bf-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
-.bf-app .bf-dot-you{background:var(--accent)}
-.bf-app .bf-dot-foe{background:var(--foe)}
-.bf-app .bf-spacer{flex:1 1 auto}
-.bf-app .bf-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:8px 14px;font-size:13px;cursor:pointer;font-family:inherit}
-.bf-app .bf-btn.bf-primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-.bf-app .bf-btn:disabled{opacity:.45;cursor:default}
-.bf-app .bf-icon-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:6px 10px;font-size:10px;font-weight:700;letter-spacing:.04em}
-.bf-app .bf-icon-btn svg{flex:none;display:block}
-.bf-app .bf-icon-btn.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
-.bf-app .bf-panel{position:relative;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
-.bf-app.game-fill > .bf-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.bf-app .bf-boards{display:flex;flex:1 1 auto;min-height:0;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap}
-.bf-app .bf-main{flex:0 1 420px;width:100%;max-width:420px;min-width:200px}
-.bf-app svg.bf-svg{width:100%;height:auto;display:block;touch-action:none;transition:opacity .2s}
-.bf-app svg.bf-svg.bf-wait{opacity:.55}
-.bf-app .bf-side{display:flex;flex-direction:column;align-items:center;gap:8px;width:132px}
-.bf-app .bf-side-label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--sub)}
-.bf-app .bf-mini{width:120px;pointer-events:none}
-.bf-app .bf-turnpill{font-size:12px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);color:var(--sub);background:#f8fafc;text-align:center}
-.bf-app .bf-turnpill.bf-mine{background:var(--accent-soft);color:var(--accent);border-color:transparent;font-weight:600}
-.bf-app .bf-cell{fill:#f8fafc;stroke:#e2e8f0;stroke-width:1;transition:fill .12s}
-.bf-app .bf-main .bf-cell:not(.bf-on):not(.bf-wall):hover{fill:#eef2ff}
-.bf-app .bf-cell.bf-s{fill:#ecfdf5}
-.bf-app .bf-cell.bf-e{fill:#fff1f2}
-.bf-app .bf-cell.bf-wall{fill:#e2e8f0;stroke:#dbe3ec}
-.bf-app .bf-cell.bf-on{fill:#eef2ff}
-.bf-app .bf-x{stroke:#94a3b8;stroke-width:3;stroke-linecap:round;opacity:.55;fill:none}
-.bf-app .bf-line{fill:none;stroke:var(--accent);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;opacity:.95;pointer-events:none}
-.bf-app .bf-mini .bf-line{stroke:var(--foe);stroke-width:12}
-.bf-app .bf-ghost{fill:none;stroke:#c7d2fe;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:2 9;pointer-events:none}
-.bf-app .bf-head{fill:#fff;stroke:var(--accent);stroke-width:3;pointer-events:none}
-.bf-app .bf-mini .bf-head{stroke:var(--foe)}
-.bf-app .bf-ico-s{fill:var(--start)}
-.bf-app .bf-ico-e{fill:var(--end)}
-.bf-app .bf-ico-glyph{fill:#fff;pointer-events:none}
-.bf-app .bf-ico-pole{stroke:#fff;stroke-width:2.6;stroke-linecap:round;fill:none;pointer-events:none}
-.bf-app .bf-pad{display:none;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px);gap:6px;justify-content:center;margin-top:10px}
-.bf-app .bf-pad button{border:1px solid var(--line);background:#fff;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--ink);cursor:pointer}
-.bf-app .bf-pad button:active{background:var(--accent-soft)}
-.bf-app .bf-pad button:disabled{opacity:.4}
-.bf-app .bf-pad [data-pad="up"]{grid-area:1/2}
-.bf-app .bf-pad [data-pad="left"]{grid-area:2/1}
-.bf-app .bf-pad [data-pad="undo"]{grid-area:2/2}
-.bf-app .bf-pad [data-pad="right"]{grid-area:2/3}
-.bf-app .bf-pad [data-pad="down"]{grid-area:3/2}
-@media (pointer:coarse){.bf-app .bf-pad{display:grid}}
-.bf-app .bf-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;font-size:12px;padding:6px 14px;border-radius:999px;pointer-events:none;z-index:5;white-space:nowrap}
-.bf-app .bf-overlay{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(248,250,252,.9);backdrop-filter:blur(3px)}
-.bf-app .bf-card{width:min(420px,100%);max-height:100%;overflow:hidden;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;text-align:center;box-shadow:0 4px 12px rgba(15,23,42,.08)}
-.bf-app .bf-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px}
-.bf-app .bf-head h3{margin:0;font-size:16px}
-.bf-app .bf-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px}
-.bf-app .bf-note{font-size:11px;color:var(--sub)}
-.bf-app .bf-card p{margin:0 0 12px;font-size:13px;color:var(--sub)}
-.bf-app .bf-cheats,.bf-app .bf-help,.bf-app .bf-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.bf-app .bf-cheats{display:grid;gap:6px}
-.bf-app .bf-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;text-align:left}
-.bf-app .bf-help b{display:block;margin-bottom:6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--sub)}
-.bf-app .bf-help ul{margin:0 0 12px;padding-left:16px;font-size:12px;line-height:1.7;color:var(--sub)}
-.bf-app .bf-help kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#f8fafc;color:var(--ink);font:inherit}
-.bf-app .bf-card-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.bf-app .bf-cheatrow{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:0;text-align:left}
-.bf-app .bf-cheatrow span{color:var(--sub);font-size:12px}
-.bf-app .bf-cheatrow.bf-active{border-color:var(--accent);color:var(--accent)}
-.bf-app .bf-cheatrow.bf-active span{color:var(--accent)}
-@media (max-width:560px){.bf-app .bf-side{flex-direction:row;width:100%;justify-content:center}.bf-app .bf-mini{width:88px}}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.bf-app{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.bf-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){flex-wrap:wrap;min-width:0;gap:8px}
-.bf-app :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.bf-app :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.bf-app :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (prefers-reduced-motion:reduce){.bf-app *,.bf-app *::before,.bf-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-@media (pointer:coarse){.bf-app :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}}
+    /* ---------- scoped styles + shell ---------- */  const kitUI = createGameShell(root, {
+    prefix: "bf",
+    boardClass: "bf-panel",
+    category: context.category || META.category,
+    hud: { keys: { level: "level", score: "you", time: "time" }, },
+    info: [
+    { raw: "<span class=\"bf-chip gui-chip\"><i class=\"bf-dot bf-dot-foe\"></i><span data-foe-name=\"\">Bot</span> <b data-hud-foe=\"\">0/0</b></span>" },
+    { raw: "<span class=\"bf-chip gui-chip\" data-hud-status=\"\">Ready</span>" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"bf-boards\" data-boards=\"\">\r\n      <div class=\"bf-main\"><svg class=\"bf-svg\" data-svg-main=\"\" role=\"img\" aria-label=\"Block Fill board\"></svg></div>\r\n      <div class=\"bf-side\">\r\n        <span class=\"bf-side-label\" data-side-label=\"\">Bot</span>\r\n        <svg class=\"bf-svg bf-mini\" data-svg-mini=\"\" aria-hidden=\"true\"></svg>\r\n        <div class=\"bf-turnpill\" data-turnpill=\"\">—</div>\r\n      </div>\r\n    </div>\r\n    <div class=\"bf-toast\" data-toast=\"\" hidden=\"\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Controls", items: ["<span class=\"gui-kbd\">Click / drag</span> cells from START to END","<span class=\"gui-kbd\">Arrows</span> move · <span class=\"gui-kbd\">Backspace</span> undo","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart","On mobile, use the D-pad below the board"], paragraphs: [] },
+      { title: "Rules", items: ["Fill every unblocked cell in one continuous stroke.","Start at the green S and finish at the red E.","Step only onto adjacent cells; E opens last.","A coin toss decides who moves first; you alternate one cell per turn.","First to complete the path wins the level."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        paragraphs: ["<span data-ch-ghost=\"\">Off</span>","<span data-ch-freeze=\"\">Off</span>"],
+        cardActions: [
+      { key: "cheat", value: "ghost", label: "Show solution Off" },
+      { key: "cheat", value: "freeze", label: "Freeze bot Off" },
+      { key: "cheat", value: "hint", label: "Play best move" },
+      { key: "cheat", value: "solve", label: "Auto-finish level" },
+      { key: "cheat", value: "clear", label: "Clear my path" },
+      { key: "cheat", value: "skip", label: "Skip level" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    win: {
+      title: "<span data-win-title>Level clear</span>",
+      body: "<div ></div> <p data-win-sub=\"\"></p> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-next=\"\">Next level</button> <button class=\"gui-btn\" type=\"button\" data-replay=\"\">Replay</button> </div>",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("data-pad", "");
+      padEl.insertAdjacentHTML("beforeend", "<button type=\"button\" data-pad=\"up\" aria-label=\"Up\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n    <button type=\"button\" data-pad=\"left\" aria-label=\"Left\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 6l-6 6 6 6\"></path></svg></button>\r\n    <button type=\"button\" data-pad=\"undo\" aria-label=\"Undo\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 14L4 9l5-5\"></path><path d=\"M4 9h10a6 6 0 0 1 0 12h-3\"></path></svg></button>\r\n    <button type=\"button\" data-pad=\"right\" aria-label=\"Right\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 6l6 6-6 6\"></path></svg></button>\r\n    <button type=\"button\" data-pad=\"down\" aria-label=\"Down\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 10l6 6 6-6\"></path></svg></button>");
+    },
+  },
+  });
 
-/* --- fill height + mobile refinements (LAST: beat pointer:coarse 44px) --- */
-@media (max-width:640px){
-.bf-app.game-fill > .bf-panel[data-board]:not(:has(.bf-overlay:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.bf-app.game-fill > .bf-panel[data-board]:has(.bf-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.bf-app .bf-hud{gap:5px}
-.bf-app .bf-hud .bf-chip{padding:4px 6px;font-size:9px}
-.bf-app .bf-hud .bf-chip[data-hud-status]{display:none}
-.bf-app .bf-hud .bf-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.bf-app .bf-hud .bf-btn-label,.bf-app .bf-hud .bf-spacer{display:none}
-.bf-app .bf-overlay{padding:8px}
-.bf-app .bf-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.bf-app .bf-cheats,.bf-app .bf-help,.bf-app .bf-stats{scrollbar-width:none}
-.bf-app .bf-cheats::-webkit-scrollbar,.bf-app .bf-help::-webkit-scrollbar,.bf-app .bf-stats::-webkit-scrollbar{display:none}
-}
-</style>
-<div class="game-app bf-app game-fill" data-bf>
-  <div class="bf-hud">
-    <span class="bf-chip">LV <b data-hud-level>1</b></span>
-    <span class="bf-chip" title="${playerName}"><i class="bf-dot bf-dot-you"></i>You <b data-hud-you>0/0</b></span>
-    <span class="bf-chip"><i class="bf-dot bf-dot-foe"></i><span data-foe-name>Bot</span> <b data-hud-foe>0/0</b></span>
-    <span class="bf-chip" data-hud-status>Ready</span>
-    <span class="bf-chip">TIME <b data-hud-time>0:00</b></span>
-    <span class="bf-spacer"></span>
-    <button class="bf-btn bf-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bf-btn-label">Help</span></button>
-    <button class="bf-btn bf-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bf-btn-label">Cheats</span></button>
-    <button class="bf-btn bf-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bf-btn-label">Pause</span></button>
-    <button class="bf-btn bf-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bf-btn-label">Restart</span></button>
-    <button class="bf-btn bf-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bf-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel bf-panel" data-board>
-    <div class="bf-boards" data-boards>
-      <div class="bf-main"><svg class="bf-svg" data-svg-main role="img" aria-label="Block Fill board"></svg></div>
-      <div class="bf-side">
-        <span class="bf-side-label" data-side-label>Bot</span>
-        <svg class="bf-svg bf-mini" data-svg-mini aria-hidden="true"></svg>
-        <div class="bf-turnpill" data-turnpill>—</div>
-      </div>
-    </div>
-    <div class="bf-toast" data-toast hidden></div>
-    <div class="bf-overlay" data-win hidden>
-      <div class="bf-card">
-        <div class="bf-head"><h3 data-win-title>Level clear</h3></div>
-        <p data-win-sub></p>
-        <div class="bf-foot bf-card-actions">
-          <button class="bf-btn bf-primary" type="button" data-next>Next level</button>
-          <button class="bf-btn" type="button" data-replay>Replay</button>
-        </div>
-      </div>
-    </div>
-    <div class="bf-overlay" data-ov="cheat" hidden>
-      <div class="bf-card">
-        <div class="bf-head"><h3>Cheats</h3><button class="bf-btn" type="button" data-cheats-close aria-label="Close">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="bf-cheats">
-          <button class="bf-btn bf-cheatrow" type="button" data-cheat="ghost">Show solution <span data-ch-ghost>Off</span></button>
-          <button class="bf-btn bf-cheatrow" type="button" data-cheat="freeze">Freeze bot <span data-ch-freeze>Off</span></button>
-          <button class="bf-btn bf-cheatrow" type="button" data-cheat="hint">Play best move</button>
-          <button class="bf-btn bf-cheatrow" type="button" data-cheat="solve">Auto-finish level</button>
-          <button class="bf-btn bf-cheatrow" type="button" data-cheat="clear">Clear my path</button>
-          <button class="bf-btn bf-cheatrow" type="button" data-cheat="skip">Skip level</button>
-        </div>
-        <div class="bf-foot"><span class="bf-note">Available vs bot only</span><button class="bf-btn bf-primary" type="button" data-cheats-close>Done</button></div>
-      </div>
-    </div>
-    <div class="bf-overlay" data-ov="pause" hidden>
-      <div class="bf-card">
-        <div class="bf-head"><h3>Paused</h3></div>
-        <div class="bf-help"><p>The timer and the bot are frozen while paused.</p></div>
-        <div class="bf-foot"><span class="bf-note" data-pause-time></span><button class="bf-btn bf-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="bf-overlay" data-ov="help" hidden>
-      <div class="bf-card">
-        <div class="bf-head"><h3>How to play</h3><button class="bf-btn" type="button" data-help-close aria-label="Close">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="bf-help">
-          <div>
-            <b>Controls</b>
-            <ul>
-              <li><kbd>Click / drag</kbd> cells from START to END</li>
-              <li><kbd>Arrows</kbd> move · <kbd>Backspace</kbd> undo</li>
-              <li><kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> restart</li>
-              <li>On mobile, use the D-pad below the board</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Fill every unblocked cell in one continuous stroke.</li>
-              <li>Start at the green S and finish at the red E.</li>
-              <li>Step only onto adjacent cells; E opens last.</li>
-              <li>A coin toss decides who moves first; you alternate one cell per turn.</li>
-              <li>First to complete the path wins the level.</li>
-            </ul>
-            <div class="bf-foot"><span class="bf-note">Press H to reopen this guide</span><button class="bf-btn bf-primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="bf-pad" data-pad>
-    <button type="button" data-pad="up" aria-label="Up"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg></button>
-    <button type="button" data-pad="left" aria-label="Left"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg></button>
-    <button type="button" data-pad="undo" aria-label="Undo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
-    <button type="button" data-pad="right" aria-label="Right"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg></button>
-    <button type="button" data-pad="down" aria-label="Down"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg></button>
-  </div>
-</div>`;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("bf-btn-label", "bf-side-label"));
+  root.querySelectorAll("[data-hud]").forEach((el) => el.setAttribute("data-hud-" + el.dataset.hud, ""));
+  root.querySelector('[data-ov="win"]')?.setAttribute("data-win", "");
+
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);

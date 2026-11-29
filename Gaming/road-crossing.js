@@ -1,6 +1,7 @@
 /* ==== js/games/road-crossing.js ==== */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
   Road Crossing — race bergaya Crossy Road.
@@ -234,257 +235,141 @@ export function mount(root, context = {}) {
     const god = (a) => !online && cheats.god && a === playerIndex;
 
     /* ---------- shell (UI minimalis) ---------- */
-    root.innerHTML = `
-<style>
-.rc-app{--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--card:#fff;--soft:#f6f8fa;--accent:#16a34a;
-  font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);
-  display:flex;flex-direction:column;align-items:stretch;gap:10px;width:100%;min-height:0}
-.rc-app *{box-sizing:border-box}
-.rc-app [hidden]{display:none!important}
-.rc-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;
-  font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
-.rc-chip{display:inline-flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-.rc-chip small{color:var(--muted);font-weight:600}
-.rc-dot{width:9px;height:9px;border-radius:50%;flex:none}
-.rc-status-dot{width:8px;height:8px;border-radius:50%;background:#94a3b8;display:inline-block;flex:none}
-.rc-chip[data-state="running"] .rc-status-dot{background:#16a34a;animation:rc-pulse 1.2s infinite}
-.rc-chip[data-state="finished"] .rc-status-dot{background:#f59e0b}
-@keyframes rc-pulse{50%{opacity:.35}}
-.rc-heart{width:12px;height:12px;color:#ef4444;flex:none}
-.rc-bar{display:inline-block;width:44px;height:5px;border-radius:999px;background:var(--line);overflow:hidden;vertical-align:middle}
-.rc-bar i{display:block;height:100%;width:0;border-radius:999px;transition:width .25s}
-.rc-badge{font-size:10px;font-weight:700;letter-spacing:.06em;color:#b45309;background:#fef3c7;border-radius:999px;padding:5px 8px}
-.rc-spacer{flex:1 1 auto}
-.rc-btn{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 14px;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,transform .05s;font-family:inherit}
-.rc-btn:hover{background:var(--soft)}
-.rc-btn:active{transform:scale(.97)}
-.rc-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.rc-btn.primary:hover{background:#1e293b}
-.rc-btn[disabled]{opacity:.45;cursor:not-allowed}
-.rc-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.rc-icon-btn svg{flex:none;display:block}
-.rc-btnrow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.rc-app.game-fill > .rc-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;width:100%;border-radius:18px;overflow:hidden;border:1px solid var(--line);box-shadow:0 12px 32px rgba(2,6,23,.10);background:#9fd964}
-.rc-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
-.rc-blink{animation:rc-blink .5s steps(2) infinite}
-@keyframes rc-blink{50%{opacity:.2}}
-.rc-toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;z-index:6;pointer-events:none;white-space:nowrap}
-.rc-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(248,250,252,.88);backdrop-filter:blur(3px);padding:14px}
-.rc-card{display:flex;flex-direction:column;overflow:hidden;max-height:100%;width:min(440px,100%);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 16px 40px rgba(2,6,23,.14);text-align:center}
-.rc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.rc-head h3{margin:0;font-size:19px;letter-spacing:-.01em}
-.rc-foot{flex:none;display:flex;flex-direction:column;gap:8px;margin-top:14px}
-.rc-card p{margin:0 0 12px;font-size:13px;line-height:1.5;color:var(--muted)}
-.rc-role{display:inline-block;font-size:11.5px;font-weight:700;background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:4px 10px;margin:0 0 12px}
-.rc-bullets,.rc-help,.rc-stats,.rc-cheat-body{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.rc-bullets{font-size:12.5px;color:#334155;margin:0 0 14px;padding-left:16px;line-height:1.6}
-.rc-help h5{margin:12px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-.rc-help ul{margin:0;padding-left:16px;font-size:12.5px;line-height:1.6;color:#334155}
-.rc-legend{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:12px;color:#334155}
-.rc-legend svg{width:36px;height:22px;display:block}
-.rc-cheat-body{padding-right:2px}
-.rc-cheat-row{display:flex;align-items:center;gap:8px;font-size:12.5px;padding:6px 0;cursor:pointer;text-align:left}
-.rc-cheat-row input{accent-color:var(--accent);width:15px;height:15px;margin:0}
-.rc-cheat-body .rc-btnrow{margin-top:10px}
-.rc-note{font-size:10.5px;line-height:1.4;color:var(--muted)}
-.rc-stats{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 14px;font-size:12px;color:var(--muted)}
-.rc-stats div{background:var(--soft);border-radius:10px;padding:8px}
-.rc-stats b{display:block;font-size:16px;color:var(--ink)}
-.rc-count{font-size:64px;font-weight:800;letter-spacing:-.03em;line-height:1}
-.rc-win{color:#16a34a}.rc-lose{color:#dc2626}
-.rc-controls{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.rc-dpad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,46px);gap:5px}
-.rc-dbtn{border:1px solid var(--line);background:var(--card);border-radius:12px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#334155;touch-action:none;padding:0}
-.rc-dbtn:hover{background:var(--soft)}
-.rc-dbtn:active{background:#e2e8f0}
-.rc-dbtn svg{width:20px;height:20px}
-.rc-side{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
-.rc-hint{font-size:11px;color:var(--muted)}
-
-/* --- Batch 02 design polish --- */
-.rc-app :focus-visible,.rc-app button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.rc-chip{padding:6px 11px}
-.rc-btn{min-height:44px;padding:10px 16px}
-.rc-dbtn{min-width:44px;min-height:44px}
-@media (pointer:coarse){.rc-app button:not(:disabled){min-height:44px;min-width:44px}}
-@media (prefers-reduced-motion:reduce){.rc-app *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (last: highest specificity) --- */
-.rc-app.game-fill > .rc-board{width:100%;max-width:none}
-.rc-app .rc-hud{gap:6px}
-.rc-app .rc-hud .rc-chip{padding:4px 8px;font-size:10px}
-.rc-app .rc-hud .rc-chip .rc-bar{width:32px}
-.rc-app .rc-hud .rc-btn{min-height:36px;padding:7px 10px;font-size:11px}
-@media (max-width:640px){
-.rc-app.game-fill > .rc-board:not(:has(.rc-ov:not([hidden]))){aspect-ratio:400/560;flex:0 0 auto}
-.rc-app.game-fill > .rc-board:has(.rc-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.rc-app .rc-hud{gap:5px;margin-bottom:0}
-.rc-app .rc-hud .rc-chip{padding:4px 6px;font-size:9px}
-.rc-app .rc-hud .rc-chip[data-first-chip]{display:none}
-.rc-app .rc-hud .rc-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.rc-app .rc-hud .rc-btn-label,.rc-app .rc-hud .rc-spacer{display:none}
-.rc-app .rc-ov{padding:8px}
-.rc-app .rc-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.rc-app .rc-bullets,.rc-app .rc-help,.rc-app .rc-stats,.rc-app .rc-cheat-body{scrollbar-width:none}
-.rc-app .rc-bullets::-webkit-scrollbar,.rc-app .rc-help::-webkit-scrollbar,.rc-app .rc-stats::-webkit-scrollbar,.rc-app .rc-cheat-body::-webkit-scrollbar{display:none}
-.rc-app .rc-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.rc-app .rc-note{display:none}
-.rc-app .rc-controls{gap:8px}
-}
-</style>
-<div class="game-app rc-app game-fill" data-rc>
-  <div class="rc-hud">
-    <span class="rc-chip"><i class="rc-dot" data-dot="0"></i><span data-name="0">You</span><b data-score="0">0</b><small>/${TARGET}</small>
-      <svg class="rc-heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.7-10-9.3C.6 8.6 2.6 5 6 5c2.2 0 3.7 1.2 6 3.6C14.3 6.2 15.8 5 18 5c3.4 0 5.4 3.6 4 6.7C19.5 16.3 12 21 12 21z"/></svg><b data-lives="0">${LIVES}</b>
-      <span class="rc-bar"><i data-bar="0"></i></span></span>
-    <span class="rc-chip"><i class="rc-dot" data-dot="1"></i><span data-name="1">Rival</span><b data-score="1">0</b><small>/${TARGET}</small>
-      <svg class="rc-heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.7-10-9.3C.6 8.6 2.6 5 6 5c2.2 0 3.7 1.2 6 3.6C14.3 6.2 15.8 5 18 5c3.4 0 5.4 3.6 4 6.7C19.5 16.3 12 21 12 21z"/></svg><b data-lives="1">${LIVES}</b>
-      <span class="rc-bar"><i data-bar="1"></i></span></span>
-    <span class="rc-chip"><small>TIME</small><b data-timer>0:00</b></span>
-    <span class="rc-chip" data-status-wrap data-state="ready"><i class="rc-status-dot"></i><span data-status>Ready</span></span>
-    <span class="rc-chip" data-first-chip>FIRST <b data-first>—</b></span>
-    <span class="rc-chip"><small>BEST</small><b data-best>0</b></span>
-    <span class="rc-chip rc-badge" data-cheatbadge hidden>CHEATS</span>
-    <span class="rc-spacer"></span>
-    <button class="rc-btn rc-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="rc-btn-label">Help</span></button>
-    <button class="rc-btn rc-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)" data-btncheats>${iconSVG("wrench", { size: 14 })}<span class="rc-btn-label">Cheats</span></button>
-    <button class="rc-btn rc-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" data-btnpause><span class="rc-ico" data-pause-ico>${iconSVG("pause", { size: 14 })}</span><span class="rc-btn-label" data-pause-label>Pause</span></button>
-    <button class="rc-btn rc-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="rc-btn-label">Restart</span></button>
-    <button class="rc-btn rc-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="rc-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel rc-board" data-board>
-      <svg class="rc-svg" data-svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Road Crossing board">
-        <defs><linearGradient id="rc-danger" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#ef4444" stop-opacity="0"/><stop offset="1" stop-color="#ef4444" stop-opacity=".55"/>
-        </linearGradient></defs>
-        <g data-g="rows"></g><g data-g="items"></g><g data-g="players"></g><g data-g="fx"></g>
-        <rect data-g="danger" x="0" y="${H - 60}" width="${W}" height="60" fill="url(#rc-danger)" opacity="0"/>
-        <rect data-g="hit" x="0" y="0" width="${W}" height="${H}" fill="transparent"/>
-      </svg>
-      <div class="rc-toast" data-toast hidden></div>
-
-      <div class="rc-ov" data-ov="intro">
-        <div class="rc-card">
-          <div class="rc-head"><h3>Road Crossing</h3></div>
-          <span class="rc-role" data-role>Preparing the race…</span>
-          <ul class="rc-bullets">
-            <li>Race to row <b>${TARGET}</b> before your rival. ${LIVES} lives each.</li>
-            <li>The camera <b>never stops</b> — fall behind and you lose a life.</li>
-            <li>Cross roads through gaps, ride logs, wait out trains.</li>
-          </ul>
-          <p class="rc-note">Your best row is shown in the HUD.</p>
-          <div class="rc-foot"><div class="rc-btnrow">
-            <button class="rc-btn primary" type="button" data-act="start">Start race</button>
-            <button class="rc-btn" type="button" data-help>How to play</button>
-          </div></div>
-        </div>
-      </div>
-
-      <div class="rc-ov" data-ov="count" hidden>
-        <div class="rc-card" style="background:transparent;border:0;box-shadow:none">
-          <div class="rc-count" data-count>3</div>
-          <p class="rc-note" data-countnote style="margin-top:8px"></p>
-        </div>
-      </div>
-
-      <div class="rc-ov" data-ov="pause" hidden>
-        <div class="rc-card">
-          <div class="rc-head"><h3>Paused</h3></div>
-          <p>The camera is waiting. Take a breath.</p>
-          <div class="rc-foot"><button class="rc-btn primary" type="button" data-pause>Resume</button></div>
-        </div>
-      </div>
-
-      <div class="rc-ov" data-ov="end" hidden>
-        <div class="rc-card">
-          <div class="rc-head"><h3 data-endtitle>Finished</h3></div>
-          <p data-endreason></p>
-          <div class="rc-stats" data-endstats></div>
-          <p class="rc-note" data-endbest></p>
-          <div class="rc-foot"><div class="rc-btnrow">
-            <button class="rc-btn primary" type="button" data-act="restart">Rematch</button>
-            <button class="rc-btn" type="button" data-exit>Exit game</button>
-          </div></div>
-        </div>
-      </div>
-
-      <div class="rc-ov" data-ov="help" hidden>
-        <div class="rc-card">
-          <div class="rc-head"><h3>How to play</h3><button class="rc-btn" type="button" data-close="help" aria-label="Close help">Close</button></div>
-          <div class="rc-help">
-          <h5>Goal</h5>
-          <ul>
-            <li>Be the first to reach row <b>${TARGET}</b> (checkered line). ${LIVES} lives each; losing all lives eliminates you.</li>
-            <li>A <b>coin flip</b> decides who moves first — the other joins 0.7s later.</li>
-            <li>Your character, <b>P1/P2 slot</b> and spawn side are randomized every match (also in multiplayer).</li>
-          </ul>
-          <h5>Camera</h5>
-          <ul><li>The camera scrolls forward non-stop and speeds up as the leader advances. Drop below the screen and you lose a life. No AFK!</li></ul>
-          <h5>Controls</h5>
-          <ul>
-            <li>Keyboard: <b>WASD / arrows</b>, <b>Space</b> = hop forward. <b>R</b> restart, <b>P</b> pause (vs Bot), <b>H</b> help, <b>C</b> cheats.</li>
-            <li>Mouse: <b>click a tile</b> to hop toward it. Touch: <b>swipe</b> or tap a tile, or use the <b>D-pad</b> (hold to repeat).</li>
-          </ul>
-          <h5>Hazards</h5>
-          <div class="rc-legend">
-            <svg viewBox="0 0 36 22"><rect x="2" y="4" width="26" height="13" rx="4" fill="#ef6461"/><rect x="7" y="6" width="7" height="5" rx="1.5" fill="#1f2430" opacity=".55"/><rect x="6" y="16" width="6" height="3" rx="1.5" fill="#1f2430"/><rect x="18" y="16" width="6" height="3" rx="1.5" fill="#1f2430"/></svg><span><b>Cars & trucks</b> — cross through the gaps.</span>
-            <svg viewBox="0 0 36 22"><rect x="0" y="10" width="36" height="2" fill="#e2e8f0"/><rect x="4" y="3" width="20" height="11" rx="3" fill="#5aa9e6"/></svg><span><b>Highway</b> — fast traffic, time your hops.</span>
-            <svg viewBox="0 0 36 22"><rect x="0" y="0" width="36" height="22" fill="#4fb3e8"/><rect x="4" y="5" width="28" height="12" rx="6" fill="#a9744f"/></svg><span><b>Logs</b> — ride them; touching water is fatal.</span>
-            <svg viewBox="0 0 36 22"><rect x="0" y="0" width="36" height="22" fill="#4fb3e8"/><circle cx="12" cy="11" r="8" fill="#58c26a"/><circle cx="27" cy="11" r="8" fill="#58c26a"/></svg><span><b>Lily pads</b> — safe static spots on the river.</span>
-            <svg viewBox="0 0 36 22"><rect x="0" y="0" width="36" height="22" fill="#4fb3e8"/><rect x="2" y="6" width="32" height="10" rx="5" fill="#a9744f"/><path d="M4 3h8m8 0h8" stroke="#bfe6f7" stroke-width="2" stroke-linecap="round"/></svg><span><b>Rapids</b> — logs drift fast, don't ride off the edge.</span>
-            <svg viewBox="0 0 36 22"><rect x="0" y="0" width="36" height="22" fill="#808693"/><rect x="2" y="6" width="32" height="10" rx="3" fill="#e25555"/><circle cx="31" cy="4" r="3" fill="#ef4444"/></svg><span><b>Train</b> — red lights blink 1.5s before it arrives. Cross only on clear tracks.</span>
-            <svg viewBox="0 0 36 22"><rect x="0" y="0" width="36" height="22" fill="#9fd964"/><polygon points="10,18 26,18 18,3" fill="#2f7a3d"/><rect x="16" y="17" width="4" height="4" fill="#8a5a3b"/></svg><span><b>Trees & rocks</b> — block your hop, go around.</span>
-            <svg viewBox="0 0 36 22"><rect x="0" y="0" width="36" height="22" fill="#d6f0fa"/><path d="M6 16L16 6m6 10l8-8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/></svg><span><b>Ice</b> — you keep sliding until you leave the ice.</span>
-          </div>
-          <h5>Fair play</h5>
-          <ul>
-            <li>Every 7th row is safe grass. Levels are generated with guaranteed car gaps, log coverage and train windows — every seed is winnable.</li>
-            <li>Cheats (solo vs Bot only) disable best-score saving. In online rooms the host simulates the world; pause & cheats are disabled.</li>
-          </ul>
-          </div>
-          <div class="rc-foot"><span class="rc-note">Press H to reopen this guide</span><button class="rc-btn primary" type="button" data-close="help">Got it</button></div>
-        </div>
-      </div>
-
-      <div class="rc-ov" data-ov="cheat" hidden>
-        <div class="rc-card">
-          <div class="rc-head"><h3>Cheats</h3><button class="rc-btn" type="button" data-close="cheats" aria-label="Close cheats">Close</button></div>
-          <div class="rc-cheat-body">
-            <label class="rc-cheat-row"><input type="checkbox" data-cheat="god"><span>God mode (invincible)</span></label>
-            <label class="rc-cheat-row"><input type="checkbox" data-cheat="slow"><span>Slow motion world</span></label>
-            <label class="rc-cheat-row"><input type="checkbox" data-cheat="freeze"><span>Freeze camera</span></label>
-            <label class="rc-cheat-row"><input type="checkbox" data-cheat="fast"><span>Quick hops</span></label>
-            <div class="rc-btnrow">
-              <button class="rc-btn" type="button" data-cheatbtn="lives">+3 lives</button>
-              <button class="rc-btn" type="button" data-cheatbtn="warp">Warp +5 rows</button>
-            </div>
-          </div>
-          <div class="rc-foot"><span class="rc-note">Using cheats disables best-score saving. Available in solo vs Bot only.</span></div>
-        </div>
-      </div>
-  </section>
-
-  <div class="rc-controls">
-    <div class="rc-dpad" data-pad aria-label="Direction pad">
-      <span></span>
-      <button class="rc-dbtn" type="button" data-dir="up" aria-label="Hop up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-7 6 7"/></svg></button>
-      <span></span>
-      <button class="rc-dbtn" type="button" data-dir="left" aria-label="Hop left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-7 6 7 6"/></svg></button>
-      <button class="rc-dbtn" type="button" data-dir="down" aria-label="Hop down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 7 6-7"/></svg></button>
-      <button class="rc-dbtn" type="button" data-dir="right" aria-label="Hop right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l7 6-7 6"/></svg></button>
-    </div>
-    <div class="rc-side"><span class="rc-hint">WASD / arrows · click a tile · swipe · hold D-pad</span></div>
-  </div>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const shell = createGameShell(root, {
+      prefix: "rc",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { score: "score", best: "best" },
+        keyAttrs: {},
+        values: { level: "—", score: 0, best: "—" },
+      },
+      info: [
+        { raw: '<span class="rc-chip"><i class="rc-dot" data-dot="0"></i><span data-name="0">You</span><svg class="rc-heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.7-10-9.3C.6 8.6 2.6 5 6 5c2.2 0 3.7 1.2 6 3.6C14.3 6.2 15.8 5 18 5c3.4 0 5.4 3.6 4 6.7C19.5 16.3 12 21 12 21z"/></svg><b data-lives="0">' + LIVES + '</b><span class="rc-bar"><i data-bar="0"></i></span></span>' },
+        { raw: '<span class="rc-chip"><i class="rc-dot" data-dot="1"></i><span data-name="1">Rival</span><b data-score="1">0</b><small>/' + TARGET + '</small><svg class="rc-heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.7-10-9.3C.6 8.6 2.6 5 6 5c2.2 0 3.7 1.2 6 3.6C14.3 6.2 15.8 5 18 5c3.4 0 5.4 3.6 4 6.7C19.5 16.3 12 21 12 21z"/></svg><b data-lives="1">' + LIVES + '</b><span class="rc-bar"><i data-bar="1"></i></span></span>' },
+        { raw: '<span class="rc-chip"><small>TIME</small><b data-timer>0:00</b></span>' },
+        { raw: '<span class="rc-chip" data-status-wrap data-state="ready"><i class="rc-status-dot"></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="rc-chip" data-first-chip>FIRST <b data-first>—</b></span>' },
+        { raw: '<span class="rc-chip rc-badge" data-cheatbadge hidden>CHEATS</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", `
+            <svg class="rc-svg" data-svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Road Crossing board">
+              <defs><linearGradient id="rc-danger" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef4444" stop-opacity="0"/><stop offset="1" stop-color="#ef4444" stop-opacity=".55"/></linearGradient></defs>
+              <g data-g="rows"></g><g data-g="items"></g><g data-g="players"></g><g data-g="fx"></g>
+              <rect data-g="danger" x="0" y="${H - 60}" width="${W}" height="60" fill="url(#rc-danger)" opacity="0"/>
+              <rect data-g="hit" x="0" y="0" width="${W}" height="${H}" fill="transparent"/>
+            </svg>`);
+          mk("div", { class: "rc-toast", "data-toast": "", hidden: "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        intro: {
+          title: "Road Crossing",
+          body: `<span class="rc-role" data-role>Preparing the race…</span><ul class="rc-bullets"><li>Race to row <b>${TARGET}</b> before your rival. ${LIVES} lives each.</li><li>The camera <b>never stops</b> — fall behind and you lose a life.</li><li>Cross roads through gaps, ride logs, wait out trains.</li></ul><p class="rc-note">Your best row is shown in the info panel.</p>`,
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start">Start race</button><button class="gui-btn" type="button" data-help>How to play</button></div></div>',
+        },
+        count: {
+          title: "",
+          body: '<div class="rc-count" data-count>3</div><p class="rc-note" data-countnote></p>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        end: {
+          title: '<span data-endtitle>Finished</span>',
+          body: '<p data-endreason></p><div class="rc-stats" data-endstats></div><p class="rc-note" data-endbest></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="restart">Rematch</button><button class="gui-btn" type="button" data-exit>Exit game</button></div></div>',
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", items: [
+              `Be the first to reach row <b>${TARGET}</b> (checkered line). ${LIVES} lives each; losing all lives eliminates you.`,
+              "A coin flip decides who moves first — the other joins 0.7s later.",
+              "Your character, P1/P2 slot and spawn side are randomized every match (also in multiplayer).",
+            ] },
+            { title: "Camera", items: ["The camera scrolls forward non-stop and speeds up as the leader advances. Drop below the screen and you lose a life."] },
+            { title: "Controls", items: [
+              "Keyboard: WASD / arrows, Space = hop forward. R restart, P pause (vs Bot), H help, C cheats.",
+              "Mouse: click a tile to hop toward it. Touch: swipe or tap a tile, or use the D-pad (hold to repeat).",
+            ] },
+            { title: "Hazards", items: [
+              "Cars & trucks — cross through the gaps.",
+              "Highway — fast traffic, time your hops.",
+              "Logs — ride them; touching water is fatal.",
+              "Lily pads — safe static spots on the river.",
+              "Rapids — logs drift fast, don't ride off the edge.",
+              "Train — red lights blink 1.5s before it arrives. Cross only on clear tracks.",
+              "Trees & rocks — block your hop, go around.",
+              "Ice — you keep sliding until you leave the ice.",
+            ] },
+            { title: "Fair play", items: [
+              "Every 7th row is safe grass. Levels are generated with guaranteed car gaps, log coverage and train windows — every seed is winnable.",
+              "Cheats (solo vs Bot only) disable best-score saving. In online rooms the host simulates the world; pause & cheats are disabled.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close-cheats",
+          toggles: [
+            { key: "cheat", value: "god", label: "God mode (invincible)" },
+            { key: "cheat", value: "slow", label: "Slow motion world" },
+            { key: "cheat", value: "freeze", label: "Freeze camera" },
+            { key: "cheat", value: "fast", label: "Quick hops" },
+          ],
+          cardActions: [
+            { key: "cheatbtn", value: "lives", label: "+3 lives" },
+            { key: "cheatbtn", value: "warp", label: "Warp +5 rows" },
+          ],
+          note: "Using cheats disables best-score saving. Available in solo vs Bot only.",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const controls = mk("div", { class: "rc-controls" }, padEl);
+          const dpad = mk("div", { class: "rc-dpad", "data-pad": "", "aria-label": "Direction pad" }, controls);
+          for (const [dir, d] of [["up", "M6 15l6-7 6 7"], ["left", "M15 6l-7 6 7 6"], ["down", "M6 9l6 7 6-7"], ["right", "M9 6l7 6-7 6"]]) {
+            mk("span", {}, dpad);
+            const b = mk("button", { class: "rc-dbtn", type: "button", "data-dir": dir, "aria-label": "Hop " + dir }, dpad);
+            b.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+          }
+          mk("div", { class: "rc-side" }, controls).insertAdjacentHTML("beforeend", '<span class="rc-hint">WASD / arrows · click a tile · swipe · hold D-pad</span>');
+        },
+      },
+    });
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
+    /* UI-kit alias: tombol/atribut lama dipertahankan. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelector("[data-cheats]")?.setAttribute("data-btncheats", "");
+    root.querySelector("[data-pause]")?.setAttribute("data-btnpause", "");
+    const pb = root.querySelector("[data-pause]");
+    pb?.querySelector(".gui-btn-label")?.setAttribute("data-pause-label", "");
+    if (pb && pb.querySelector("svg")) {
+        const ico = document.createElement("span");
+        ico.setAttribute("data-pause-ico", "");
+        pb.querySelector("svg").replaceWith(ico);
+    }
+    root.querySelector("[data-resume]")?.setAttribute("data-pause", "");
+    root.querySelector("[data-help-close]")?.setAttribute("data-close", "help");
+    root.querySelector("[data-close-cheats]")?.setAttribute("data-close", "cheats");
     const svg = $("[data-svg]");
     const rowsG = $('[data-g="rows"]'), itemsG = $('[data-g="items"]'), playersG = $('[data-g="players"]'), fxG = $('[data-g="fx"]');
     const dangerRect = $('[data-g="danger"]'), hitRect = $('[data-g="hit"]');
     const hud = {
         name: [$('[data-name="0"]'), $('[data-name="1"]')],
-        score: [$('[data-score="0"]'), $('[data-score="1"]')],
+        score: [$('[data-hud="score"]'), $('[data-score="1"]')],
         lives: [$('[data-lives="0"]'), $('[data-lives="1"]')],
         dot: [$('[data-dot="0"]'), $('[data-dot="1"]')],
         bar: [$('[data-bar="0"]'), $('[data-bar="1"]')],
@@ -494,7 +379,7 @@ export function mount(root, context = {}) {
     };
     const ov = { intro: $('[data-ov="intro"]'), count: $('[data-ov="count"]'), pause: $('[data-ov="pause"]'), end: $('[data-ov="end"]'), cheat: $('[data-ov="cheat"]'), help: $('[data-ov="help"]') };
     const el = {
-        role: $("[data-role]"), best: $("[data-best]"), count: $("[data-count]"), countNote: $("[data-countnote]"),
+        role: $("[data-role]"), best: $('[data-hud="best"]'), count: $("[data-count]"), countNote: $("[data-countnote]"),
         endTitle: $("[data-endtitle]"), endReason: $("[data-endreason]"), endStats: $("[data-endstats]"), endBest: $("[data-endbest]"),
         toast: $("[data-toast]"),
     };
@@ -1161,6 +1046,20 @@ export function mount(root, context = {}) {
     function handleClick(event) {
         const exit = event.target.closest("[data-exit]");
         if (exit) { onExit(); return; }
+        const cheatToggle = event.target.closest("[data-cheat]");
+        if (cheatToggle && !online) {
+            const k = cheatToggle.dataset.cheat;
+            if (k in cheats) {
+                cheats[k] = !cheats[k];
+                if (cheats[k]) cheatsUsed = true;
+                cheatToggle.classList.toggle("on", cheats[k]);
+                const em = cheatToggle.querySelector("em");
+                if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+                view.staticKey = "";
+                toast("Cheat " + (cheats[k] ? "enabled" : "disabled") + ": " + k);
+            }
+            return;
+        }
         const b = event.target.closest("[data-act],[data-restart],[data-help],[data-cheats],[data-pause],[data-close],[data-cheatbtn]");
         if (!b) return;
         if (b.dataset.act === "start" || b.dataset.act === "restart") submitAction({ type: b.dataset.act });
@@ -1218,7 +1117,7 @@ export function mount(root, context = {}) {
             hitRect.removeEventListener("pointerup", onBoardUp);
             padTimers.forEach((_, btn) => stopPad(btn));
             offs.forEach((u) => { try { u(); } catch (_) { } });
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

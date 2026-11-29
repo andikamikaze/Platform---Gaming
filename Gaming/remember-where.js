@@ -13,6 +13,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "remember-where", // harus sama dengan nama file tanpa .js
@@ -147,321 +148,99 @@ function heartsHtml(lives) {
 /* ============================ mount ============================ */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
     let state = null;
 
-    /* ---------- UI: gaya minimalis ter-scope .rw-app ---------- */
-    root.innerHTML = `
-<style>
-.rw-app{--rw-bg:#fafaf9;--rw-card:#fff;--rw-line:#e7e5e4;--rw-ink:#1c1917;--rw-mut:#78716c;--rw-acc:#e11d48;--rw-ok:#059669;--rw-bad:#dc2626;--rw-p1:#4f46e5;--rw-p2:#e11d48;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--rw-ink);min-width:0;max-width:100%;margin:0 auto;-webkit-tap-highlight-color:transparent;user-select:none}
-.rw-app *{box-sizing:border-box}
-.rw-app [hidden]{display:none!important}
-.rw-app .game-intro{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
-.rw-app .game-intro h2{margin:0 0 2px;font-size:18px;letter-spacing:-.01em}
-.rw-app .game-intro p{margin:0;font-size:13px;color:var(--rw-mut)}
-.rw-panel{position:relative;background:var(--rw-bg);border:1px solid var(--rw-line);border-radius:16px;padding:14px 14px 16px}
-.rw-hud{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
-.rw-stat{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--rw-mut);background:var(--rw-card);border:1px solid var(--rw-line);border-radius:999px;padding:4px 10px}
-.rw-stat b{color:var(--rw-ink);font-size:12.5px}
-.rw-stat.rw-active{border-color:var(--rw-ink);color:var(--rw-ink)}
-.rw-lives{display:inline-flex;gap:2px;align-items:center}
-.rw-badge{font-size:10px;font-weight:800;letter-spacing:.08em;color:#b45309;background:#fef3c7;border:1px solid #fde68a;border-radius:999px;padding:3px 8px}
-.rw-stage{display:flex;flex-direction:column;align-items:center;gap:12px;padding:6px 0 2px;min-height:360px}
-.rw-phase{font-size:11.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--rw-mut);text-align:center}
-.rw-timer{width:min(100%,380px);height:4px;border-radius:999px;background:var(--rw-line);overflow:hidden;transition:opacity .25s}
-.rw-timer.rw-off{opacity:0}
-.rw-timer-fill{height:100%;width:100%;background:var(--rw-acc);border-radius:999px}
-.rw-grid{display:grid;grid-template-columns:repeat(var(--rw-cols,4),1fr);gap:8px;width:min(100%,calc(var(--rw-cols,4)*76px))}
-.rw-cell{position:relative;aspect-ratio:1/1;padding:0;border-radius:12px;background:var(--rw-card);border:1px solid var(--rw-line);display:grid;place-items:center;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;touch-action:manipulation}
-.rw-cell:hover{border-color:#d6d3d1;box-shadow:0 1px 4px #0000000d}
-.rw-cell svg{width:62%;height:62%;pointer-events:none}
-.rw-cell.rw-cursor{outline:2px dashed var(--rw-acc);outline-offset:2px}
-.rw-cell.rw-found{background:#ecfdf5;border-color:#a7f3d0}
-.rw-cell.rw-found::after{content:"";position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--rw-ok)}
-.rw-cell[data-seat="0"]::after{background:var(--rw-p1)}
-.rw-cell[data-seat="1"]::after{background:var(--rw-p2)}
-.rw-cell.rw-ghost{border-style:dashed;border-color:#fda4af}
-.rw-cell.rw-ghost svg{opacity:.3}
-.rw-cell.rw-reveal{border-style:dashed}
-.rw-cell.rw-reveal svg{opacity:.45}
-.rw-cell.rw-over{border-color:var(--rw-acc);box-shadow:0 0 0 3px #e11d4822}
-.rw-cell.rw-miss{animation:rw-shake .45s;background:#fef2f2;border-color:#fecaca}
-.rw-cell.rw-pop svg{animation:rw-pop .4s}
-.rw-grid.rw-flash{animation:rw-flash .7s}
-.rw-tray-wrap{width:100%;display:flex;justify-content:center;min-height:60px}
-.rw-tray{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-content:center}
-.rw-tray.rw-dim{opacity:.45;pointer-events:none}
-.rw-tray.rw-pulse{animation:rw-pulse .5s}
-.rw-tray-hint{font-size:12px;color:var(--rw-mut);align-self:center;text-align:center;padding:8px}
-.rw-obj{position:relative;width:54px;height:54px;border-radius:12px;background:var(--rw-card);border:1px solid var(--rw-line);display:grid;place-items:center;cursor:grab;padding:0;transition:border-color .15s,box-shadow .15s;touch-action:manipulation}
-.rw-obj svg{width:60%;height:60%;pointer-events:none}
-.rw-obj:hover{border-color:#d6d3d1}
-.rw-obj.rw-sel{border-color:var(--rw-acc);box-shadow:0 0 0 3px #e11d4822}
-.rw-obj.rw-dragging{opacity:.5}
-.rw-key{position:absolute;top:3px;left:5px;font-size:9.5px;font-weight:700;color:var(--rw-mut)}
-.rw-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--rw-ink);color:#fafaf9;font-size:12.5px;font-weight:600;padding:7px 14px;border-radius:999px;opacity:0;pointer-events:none;z-index:7;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
-.rw-toast.rw-show{animation:rw-toast 2.2s ease forwards}
-.rw-overlay{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:#fafaf9eb;backdrop-filter:blur(3px);border-radius:16px;padding:16px;overflow:auto}
-.rw-card{background:var(--rw-card);border:1px solid var(--rw-line);border-radius:16px;padding:22px;max-width:440px;width:100%;box-shadow:0 4px 12px #0000000f}
-.rw-ov-title{margin:0 0 8px;font-size:20px;letter-spacing:-.01em}
-.rw-ov-title.rw-win{color:var(--rw-ok)}
-.rw-ov-title.rw-lose{color:var(--rw-bad)}
-.rw-ov-sub{margin:0 0 14px;font-size:13.5px;line-height:1.55;color:var(--rw-mut)}
-.rw-howto{margin:0 0 14px;padding:0;list-style:none;display:grid;gap:8px;font-size:13px;line-height:1.5}
-.rw-howto li{display:flex;gap:8px}
-.rw-howto li>b{flex:0 0 auto;width:20px;height:20px;border-radius:50%;background:var(--rw-ink);color:#fff;font-size:11px;display:grid;place-items:center;margin-top:1px}
-.rw-btnrow{display:flex;flex-wrap:wrap;gap:8px}
-.rw-btn{appearance:none;border:1px solid var(--rw-line);background:var(--rw-card);color:var(--rw-ink);font:inherit;font-size:13.5px;font-weight:600;border-radius:10px;padding:9px 16px;cursor:pointer;transition:background .15s,border-color .15s,transform .05s;touch-action:manipulation}
-.rw-btn:hover{border-color:#d6d3d1;background:#fafaf9}
-.rw-btn:active{transform:scale(.98)}
-.rw-btn:disabled{opacity:.45;cursor:default}
-.rw-btn.rw-primary{background:var(--rw-ink);border-color:var(--rw-ink);color:#fafaf9}
-.rw-btn.rw-primary:hover{background:#292524}
-.rw-btn:focus-visible,.rw-cell:focus-visible,.rw-obj:focus-visible,.rw-pad:focus-visible,.rw-switch:focus-visible{outline:2px solid var(--rw-acc);outline-offset:2px}
-.rw-help{max-height:100%;overflow:auto}
-.rw-help h3{margin:14px 0 6px;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--rw-mut)}
-.rw-keys-table{width:100%;border-collapse:collapse;font-size:12.5px}
-.rw-keys-table td{padding:4px 6px;border-bottom:1px solid var(--rw-line);vertical-align:top;color:var(--rw-mut)}
-.rw-keys-table td:first-child{white-space:nowrap;font-weight:700;color:var(--rw-ink)}
-.rw-app kbd{font-family:inherit;font-size:11px;background:#f5f5f4;border:1px solid var(--rw-line);border-bottom-width:2px;border-radius:5px;padding:1px 5px}
-.rw-cheat-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--rw-line)}
-.rw-cheat-row b{display:block;font-size:13.5px}
-.rw-cheat-row small{color:var(--rw-mut);font-size:12px}
-.rw-switch{flex:0 0 auto;width:40px;height:22px;border-radius:999px;background:var(--rw-line);border:none;position:relative;cursor:pointer;transition:background .15s;padding:0}
-.rw-switch i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px #0003}
-.rw-switch[aria-checked="true"]{background:var(--rw-ok)}
-.rw-switch[aria-checked="true"] i{left:21px}
-.rw-note{font-size:11.5px;color:#b45309;background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:7px 10px;margin:12px 0 0}
-.rw-vpad{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:12px;padding:10px 12px;background:var(--rw-card);border:1px solid var(--rw-line);border-radius:14px}
-.rw-dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px}
-.rw-pad{appearance:none;border:1px solid var(--rw-line);background:var(--rw-bg);border-radius:10px;display:grid;place-items:center;cursor:pointer;color:var(--rw-ink);padding:0;touch-action:manipulation}
-.rw-pad:active{background:#f5f5f4;transform:scale(.96)}
-.rw-pad:disabled{opacity:.4;cursor:default}
-.rw-pad svg{width:20px;height:20px}
-.rw-pad-up{grid-area:1/2}.rw-pad-left{grid-area:2/1}.rw-pad-right{grid-area:2/3}.rw-pad-down{grid-area:3/2}
-.rw-vactions{display:flex;flex-direction:column;gap:6px;flex:1;max-width:200px}
-.rw-vactions .rw-btn{width:100%}
-.rw-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.rw-hintline{margin-top:10px;font-size:11.5px;color:var(--rw-mut);text-align:center;line-height:1.6}
-.rw-hint-touch{display:none}
-@media (pointer:coarse){.rw-hint-desktop{display:none}.rw-hint-touch{display:block}}
-@media (max-width:480px){.rw-panel{padding:10px}.rw-obj{width:48px;height:48px}.rw-card{padding:16px}.rw-stage{min-height:320px}}
-@keyframes rw-pop{0%{transform:scale(.5)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
-@keyframes rw-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
-@keyframes rw-flash{30%{box-shadow:0 0 0 6px #05966922;border-radius:14px}}
-@keyframes rw-toast{0%{opacity:0;transform:translate(-50%,-6px)}12%,80%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-4px)}}
-@keyframes rw-pulse{30%{transform:scale(1.04)}}
-@media (prefers-reduced-motion:reduce){.rw-app *{animation:none!important;transition:none!important}}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.rw-app{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.rw-app *,.rw-app *::before,.rw-app *::after{box-sizing:border-box}
-.rw-app :where(svg,canvas,img){max-width:100%;height:auto}
-.rw-app :where(button,[role="button"],select,input){touch-action:manipulation}
-.rw-app :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--rw-acc);outline-offset:2px}
-/* 4px spacing grid: HUD/control rows wrap instead of overflowing on narrow screens. */
-.rw-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){flex-wrap:wrap;min-width:0;gap:8px}
-/* Thin borders and calm surfaces instead of heavy elevation. */
-.rw-app :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-/* Clear type hierarchy: 12px metadata, compact headings. */
-.rw-app :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.rw-app :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .rw-app :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .rw-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){gap:8px}
-}
-@media (max-width:480px){
-  .rw-app :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .rw-app :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .rw-app *,.rw-app *::before,.rw-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* ==== layout redesign: HUD bar + fill board + overlay modal ==== */
-.rw-app{display:flex;flex-direction:column;gap:10px;min-height:100%}
-.rw-app .rw-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 2px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.rw-app .rw-hud .rw-stat{padding:4px 8px;font-size:10px}
-.rw-app .rw-hud .rw-btn{padding:7px 10px;font-size:11px}
-.rw-app .rw-spacer{flex:1 1 auto}
-.rw-app.game-fill > .rw-panel{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.rw-app .rw-btn-icon{display:inline-flex;align-items:center;gap:6px}
-.rw-app .rw-btn-icon svg{flex:none;display:block}
-.rw-app .rw-btn.rw-on{border-color:var(--rw-acc);color:var(--rw-acc);background:#fff1f2}
-.rw-app .rw-timer{transition:opacity .25s}
-.rw-app .rw-card{display:flex;flex-direction:column;overflow:hidden;max-height:100%;width:min(440px,100%)}
-.rw-app .rw-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
-.rw-app .rw-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
-.rw-app .rw-scroll{flex:1 1 auto;min-height:0;overflow:auto}
-.rw-app .rw-help,.rw-app .rw-cheats{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-  .rw-app.game-fill > .rw-panel:not(:has(.rw-overlay:not([hidden]))){aspect-ratio:auto;flex:1 1 auto;min-height:0}
-  .rw-app.game-fill > .rw-panel:has(.rw-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .rw-app .rw-hud{gap:5px;margin-bottom:2px}
-  .rw-app .rw-hud .rw-stat{padding:4px 6px;font-size:9px}
-  .rw-app .rw-hud .rw-stat[data-hud="bestwrap"]{display:none}
-  .rw-app .rw-hud .rw-badge{padding:3px 6px;font-size:9px}
-  .rw-app .rw-hud .rw-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .rw-app .rw-hud .rw-btn-label,.rw-app .rw-hud .rw-spacer{display:none}
-  .rw-app .rw-btn-icon{gap:0}
-  .rw-app .rw-overlay{padding:8px}
-  .rw-app .rw-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .rw-app .rw-scroll,.rw-app .rw-help,.rw-app .rw-cheats{scrollbar-width:none}
-  .rw-app .rw-scroll::-webkit-scrollbar,.rw-app .rw-help::-webkit-scrollbar,.rw-app .rw-cheats::-webkit-scrollbar{display:none}
-  .rw-app .rw-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--rw-line)}
-  .rw-app .rw-note{display:none}
-}
-</style>
-<div class="game-app rw-app game-fill" data-rw>
-  <div class="rw-hud">
-    <span class="rw-stat">Status <b data-hud="status">Bersiap</b></span>
-    <span class="rw-stat">Ronde <b data-hud="round">1/6</b></span>
-    <span class="rw-stat">Bentuk <b data-hud="found">0/0</b></span>
-    <span class="rw-stat">Nyawa <span class="rw-lives" data-hud="lives"></span></span>
-    <span data-hud="scores"></span>
-    <span class="rw-stat" data-hud="bestwrap">Terbaik <b data-hud="best">0</b></span>
-    <span class="rw-badge" data-hud="cheatbadge" hidden>CHEAT</span>
-    <span class="rw-spacer"></span>
-    <button class="rw-btn rw-btn-icon" type="button" data-help aria-label="Bantuan" title="Bantuan (H)">${iconSVG("helpCircle", { size: 14 })}<span class="rw-btn-label">Bantuan</span></button>
-    <button class="rw-btn rw-btn-icon" type="button" data-cheats aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="rw-btn-label">Cheat</span></button>
-    <button class="rw-btn rw-btn-icon" type="button" data-pause aria-label="Jeda" title="Jeda (P)"><span class="rw-btn-icon-svg">${iconSVG("pause", { size: 14 })}</span><span class="rw-btn-label">Jeda</span></button>
-    <button class="rw-btn rw-btn-icon" type="button" data-restart aria-label="Ulang" title="Ulang (R)">${iconSVG("refresh", { size: 14 })}<span class="rw-btn-label">Ulang</span></button>
-    <button class="rw-btn rw-btn-icon" type="button" data-vpad-toggle aria-label="Pad virtual" title="Pad virtual (V)">${iconSVG("grid", { size: 14 })}<span class="rw-btn-label">Pad</span></button>
-    <button class="rw-btn rw-btn-icon" type="button" data-exit aria-label="Keluar game" title="Keluar game">${iconSVG("logOut", { size: 14 })}<span class="rw-btn-label">Keluar</span></button>
-  </div>
+    /* ---------- UI: gaya minimalis ter-scope .rw-app ---------- */  const kitUI = createGameShell(root, {
+    prefix: "rw",
+    boardClass: "rw-panel",
+    category: context.category || META.category,
+    hud: { keys: { best: "best" }, },
+    info: [
+    { raw: "<span class=\"rw-stat gui-chip\">Status <b data-hud=\"status\">Bersiap</b></span>" },
+    { raw: "<span class=\"rw-stat gui-chip\">Ronde <b data-hud=\"round\">1/6</b></span>" },
+    { raw: "<span class=\"rw-stat gui-chip\">Bentuk <b data-hud=\"found\">0/0</b></span>" },
+    { raw: "<span class=\"rw-stat gui-chip\">Nyawa <span class=\"rw-lives\" data-hud=\"lives\"></span></span>" },
+    { raw: "<span data-hud=\"scores\" class=\"gui-chip\"></span>" },
+    { raw: "<span class=\"rw-badge gui-chip\" data-hud=\"cheatbadge\" hidden=\"\">CHEAT</span>" }
+    ],
+    controls: [
+    { label: "Pad", attrs: "type=\"button\" data-vpad-toggle=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"rw-timer rw-off\" data-elt=\"timer\"><div class=\"rw-timer-fill\" data-elt=\"fill\"></div></div>\r\n    <div class=\"rw-grid\" data-elt=\"grid\" aria-label=\"Grid memori\"></div>\r\n    <div class=\"rw-tray-wrap\">\r\n      <div class=\"rw-tray\" data-elt=\"tray\" hidden=\"\"></div>\r\n      <div class=\"rw-tray-hint\" data-elt=\"trayhint\">Baki bentuk muncul saat fase meletakkan</div>\r\n    </div>\r\n\r\n    <div class=\"rw-toast\" data-elt=\"toast\" aria-live=\"polite\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "How to play", items: ["<b>1</b><span><strong>Hafalkan.</strong> Sejumlah bentuk unik muncul di sel acak selama 2000 + 400×jumlah bentuk milidetik (bar waktu menyusut).</span>","<b>2</b><span><strong>Bentuk tersembunyi.</strong> Semua bentuk pindah ke baki di bawah grid dalam urutan acak.</span>","<b>3</b><span><strong>Letakkan.</strong> Seret (drag &amp; drop) bentuk ke sel asalnya, atau klik/tap bentuk lalu klik/tap sel. Bisa juga lewat keyboard atau pad virtual.</span>","<b>4</b><span><strong>Skor.</strong> Benar: sel hijau, +10 poin. Salah: sel bergetar merah, −1 nyawa; bentuk kembali ke baki dan boleh dicoba di sel lain. 3 nyawa untuk seluruh game.</span>","<b>5</b><span><strong>Giliran.</strong> Mode bot / 2 pemain: giliran bergantian tiap percobaan. Pembuka tiap ronde diacak. Bonus cepat diberikan kepada yang menuntaskan ronde.</span>","<b>6</b><span><strong>Progresi.</strong> Ronde 1–3 grid 4×4, ronde 4–6 grid 5×5; jumlah bentuk = min(2 + ronde, 6).</span>"], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        toggles: [
+      { key: "cheat-toggle", value: "xray", label: "Action" },
+      { key: "cheat-toggle", value: "slow", label: "Action" },
+      { key: "cheat-toggle", value: "god", label: "Action" }
+        ],
+        cardActions: [
+      { key: "cheat-act", value: "cheat-life", label: "+1 nyawa" },
+      { key: "cheat-act", value: "cheat-auto", label: "Selesaikan ronde" },
+      { key: "cheat-act", value: "cheat-skip", label: "Lewati ronde" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    start: {
+      title: "start",
+      body: "<div ><h2 >Remember Where</h2></div> <div class=\"rw-scroll\"> <p >Bentuk muncul sebentar di grid, lalu tersembunyi dan pindah ke baki. Tugasmu: mengembalikan setiap bentuk ke sel tempat ia muncul tadi.</p> <ol class=\"rw-howto\"> <li><b>1</b><span>Hafalkan posisi &amp; jenis tiap bentuk sebelum bar waktu habis.</span></li> <li><b>2</b><span>Seret bentuk dari baki ke selnya — atau klik bentuk lalu klik sel.</span></li> <li><b>3</b><span>Benar +10 poin. Salah −1 nyawa (3 nyawa untuk seluruh game). Tuntaskan 6 ronde!</span></li> </ol> <div data-start-local=\"\"> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-start=\"solo\">Main solo</button> <button class=\"gui-btn\" type=\"button\" data-start=\"bot\">Lawan bot</button> <button class=\"gui-btn\" type=\"button\" data-help=\"\">Cara main</button> </div> <p class=\"rw-hintline\" style=\"text-align:left\">Lawan bot: giliran bergantian, yang jalan duluan tiap ronde diacak.</p> </div> <div data-start-host=\"\" hidden=\"\"> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-start=\"versus\">Mulai 2 pemain</button> <button class=\"gui-btn\" type=\"button\" data-help=\"\">Cara main</button> </div> <p class=\"rw-hintline\" style=\"text-align:left\">Posisi pemain (P1/P2) diacak saat mulai. Giliran pertama tiap ronde juga acak.</p> </div> <div data-start-guest=\"\" hidden=\"\"> <p style=\"margin:0\">Menunggu host memulai permainan…</p> </div> </div>",
+    },
+    over: {
+      title: "over",
+      body: "<div ><h2 data-ov-title=\"\">Selesai</h2><span class=\"rw-badge\" data-ov-badge=\"\" hidden=\"\">CHEAT DIPAKAI</span></div> <div class=\"rw-scroll\"> <p data-ov-sub=\"\"></p> <p data-over-wait=\"\" hidden=\"\" style=\"margin:0\">Menunggu host memulai ulang…</p> </div> <div data-over-btns=\"\"> <button class=\"gui-btn gui-primary\" type=\"button\" data-again=\"\">Main lagi</button> <button class=\"gui-btn\" type=\"button\" data-menu=\"\">Menu</button> </div>",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("data-elt", "vpad"); padEl.setAttribute("hidden", "");
+      padEl.insertAdjacentHTML("beforeend", "<div class=\"rw-dpad\">\r\n      <button class=\"rw-pad rw-pad-up\" type=\"button\" data-pad=\"up\" aria-label=\"Atas\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n      <button class=\"rw-pad rw-pad-left\" type=\"button\" data-pad=\"left\" aria-label=\"Kiri\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"transform:rotate(-90deg)\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n      <button class=\"rw-pad rw-pad-right\" type=\"button\" data-pad=\"right\" aria-label=\"Kanan\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"transform:rotate(90deg)\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n      <button class=\"rw-pad rw-pad-down\" type=\"button\" data-pad=\"down\" aria-label=\"Bawah\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" style=\"transform:rotate(180deg)\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n    </div>\r\n    <div class=\"rw-vactions\">\r\n      <button class=\"rw-btn\" type=\"button\" data-pad=\"cycle\">Ganti bentuk</button>\r\n      <button class=\"rw-btn rw-primary\" type=\"button\" data-pad=\"drop\">Letakkan</button>\r\n      <button class=\"rw-btn\" type=\"button\" data-pad=\"cancel\">Batal pilih</button>\r\n    </div>");
+    },
+  },
+  });
 
-  <section class="game-panel rw-panel" data-board>
-    <div class="rw-timer rw-off" data-elt="timer"><div class="rw-timer-fill" data-elt="fill"></div></div>
-    <div class="rw-grid" data-elt="grid" aria-label="Grid memori"></div>
-    <div class="rw-tray-wrap">
-      <div class="rw-tray" data-elt="tray" hidden></div>
-      <div class="rw-tray-hint" data-elt="trayhint">Baki bentuk muncul saat fase meletakkan</div>
-    </div>
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  (() => { const i = root.querySelector(".gui-info"); if (i && !root.querySelector('[data-hud="bestwrap"]')) i.insertAdjacentHTML("beforeend", '<span class="gui-chip" data-hud="bestwrap"></span>'); })();
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("rw-btn-label"));
+  root.querySelector('[data-ov="start"]')?.setAttribute("data-start", "");
 
-    <div class="rw-toast" data-elt="toast" aria-live="polite"></div>
-
-    <div class="rw-overlay" data-ov="start">
-      <div class="rw-card">
-        <div class="rw-head"><h2 class="rw-ov-title">Remember Where</h2></div>
-        <div class="rw-scroll">
-          <p class="rw-ov-sub">Bentuk muncul sebentar di grid, lalu tersembunyi dan pindah ke baki. Tugasmu: mengembalikan setiap bentuk ke sel tempat ia muncul tadi.</p>
-          <ol class="rw-howto">
-            <li><b>1</b><span>Hafalkan posisi &amp; jenis tiap bentuk sebelum bar waktu habis.</span></li>
-            <li><b>2</b><span>Seret bentuk dari baki ke selnya — atau klik bentuk lalu klik sel.</span></li>
-            <li><b>3</b><span>Benar +10 poin. Salah −1 nyawa (3 nyawa untuk seluruh game). Tuntaskan 6 ronde!</span></li>
-          </ol>
-          <div data-start-local>
-            <div class="rw-btnrow">
-              <button class="rw-btn rw-primary" type="button" data-start="solo">Main solo</button>
-              <button class="rw-btn" type="button" data-start="bot">Lawan bot</button>
-              <button class="rw-btn" type="button" data-help>Cara main</button>
-            </div>
-            <p class="rw-hintline" style="text-align:left">Lawan bot: giliran bergantian, yang jalan duluan tiap ronde diacak.</p>
-          </div>
-          <div data-start-host hidden>
-            <div class="rw-btnrow">
-              <button class="rw-btn rw-primary" type="button" data-start="versus">Mulai 2 pemain</button>
-              <button class="rw-btn" type="button" data-help>Cara main</button>
-            </div>
-            <p class="rw-hintline" style="text-align:left">Posisi pemain (P1/P2) diacak saat mulai. Giliran pertama tiap ronde juga acak.</p>
-          </div>
-          <div data-start-guest hidden>
-            <p class="rw-ov-sub" style="margin:0">Menunggu host memulai permainan…</p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="rw-overlay" data-ov="help" hidden>
-      <div class="rw-card">
-        <div class="rw-head"><h2 class="rw-ov-title">Cara main</h2><button class="rw-btn" type="button" data-help-close aria-label="Tutup bantuan">Tutup</button></div>
-        <div class="rw-scroll rw-help">
-          <ol class="rw-howto">
-            <li><b>1</b><span><strong>Hafalkan.</strong> Sejumlah bentuk unik muncul di sel acak selama 2000 + 400×jumlah bentuk milidetik (bar waktu menyusut).</span></li>
-            <li><b>2</b><span><strong>Bentuk tersembunyi.</strong> Semua bentuk pindah ke baki di bawah grid dalam urutan acak.</span></li>
-            <li><b>3</b><span><strong>Letakkan.</strong> Seret (drag &amp; drop) bentuk ke sel asalnya, atau klik/tap bentuk lalu klik/tap sel. Bisa juga lewat keyboard atau pad virtual.</span></li>
-            <li><b>4</b><span><strong>Skor.</strong> Benar: sel hijau, +10 poin. Salah: sel bergetar merah, −1 nyawa; bentuk kembali ke baki dan boleh dicoba di sel lain. 3 nyawa untuk seluruh game.</span></li>
-            <li><b>5</b><span><strong>Giliran.</strong> Mode bot / 2 pemain: giliran bergantian tiap percobaan. Pembuka tiap ronde diacak. Bonus cepat diberikan kepada yang menuntaskan ronde.</span></li>
-            <li><b>6</b><span><strong>Progresi.</strong> Ronde 1–3 grid 4×4, ronde 4–6 grid 5×5; jumlah bentuk = min(2 + ronde, 6).</span></li>
-          </ol>
-          <h3>Kontrol desktop</h3>
-          <table class="rw-keys-table">
-            <tr><td><kbd>←↑→↓</kbd> / <kbd>WASD</kbd></td><td>Gerakkan kursor sel</td></tr>
-            <tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>Pilih bentuk di baki</td></tr>
-            <tr><td><kbd>Enter</kbd> / <kbd>Spasi</kbd></td><td>Letakkan bentuk terpilih di kursor</td></tr>
-            <tr><td><kbd>Esc</kbd></td><td>Keluar overlay / batal pilih</td></tr>
-            <tr><td><kbd>R</kbd> · <kbd>H</kbd> · <kbd>C</kbd> · <kbd>P</kbd> · <kbd>V</kbd></td><td>Ulang · bantuan · cheat · jeda · pad virtual</td></tr>
-            <tr><td>Mouse</td><td>Drag &amp; drop, atau klik bentuk lalu klik sel</td></tr>
-          </table>
-          <h3>Kontrol mobile</h3>
-          <p class="rw-ov-sub">Tap bentuk di baki, lalu tap sel tujuan. Untuk presisi, gunakan pad virtual: tombol arah menggerakkan kursor, "Ganti bentuk" mengganti pilihan, "Letakkan" men-drop di kursor.</p>
-          <h3>Catatan</h3>
-          <p class="rw-ov-sub">Level dibangkitkan acak dengan seed dan selalu bisa diselesaikan: tiap bentuk unik dan menempati sel berbeda. Membuka bantuan/cheat atau menekan jeda menjeda game lokal (tidak di mode online). Cheat menandai game sehingga skor terbaik tidak disimpan. Di mode room, hanya host yang bisa memulai/mengulang.</p>
-        </div>
-        <div class="rw-foot"><span class="rw-note">Tekan H untuk membuka lagi</span><button class="rw-btn rw-primary" type="button" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-
-    <div class="rw-overlay" data-ov="cheat" hidden>
-      <div class="rw-card">
-        <div class="rw-head"><h2 class="rw-ov-title">Cheat</h2><button class="rw-btn" type="button" data-cheat-close aria-label="Tutup cheat">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="rw-scroll rw-cheats">
-          <p class="rw-ov-sub">Hanya untuk mode lokal (solo / bot). Skor terbaik tidak disimpan saat cheat dipakai.</p>
-          <div class="rw-cheat-row"><span><b>X-Ray</b><small>Lihat bayangan bentuk di sel target saat menebak.</small></span><button class="rw-switch" type="button" role="switch" aria-checked="false" data-cheat-toggle="xray" aria-label="X-Ray"><i></i></button></div>
-          <div class="rw-cheat-row"><span><b>Slow motion</b><small>Waktu menghafal ×3 (berlaku langsung &amp; ronde berikutnya).</small></span><button class="rw-switch" type="button" role="switch" aria-checked="false" data-cheat-toggle="slow" aria-label="Slow motion"><i></i></button></div>
-          <div class="rw-cheat-row"><span><b>Nyawa abadi</b><small>Jawaban salah tidak mengurangi nyawa.</small></span><button class="rw-switch" type="button" role="switch" aria-checked="false" data-cheat-toggle="god" aria-label="Nyawa abadi"><i></i></button></div>
-          <div class="rw-btnrow" style="margin-top:12px">
-            <button class="rw-btn" type="button" data-cheat-act="cheat-life">+1 nyawa</button>
-            <button class="rw-btn" type="button" data-cheat-act="cheat-auto">Selesaikan ronde</button>
-            <button class="rw-btn" type="button" data-cheat-act="cheat-skip">Lewati ronde</button>
-          </div>
-          <p class="rw-note">Game ditandai "cheated" begitu cheat dipakai — skor terbaik tidak akan disimpan.</p>
-        </div>
-        <div class="rw-foot"><button class="rw-btn rw-primary" type="button" data-cheat-close>Tutup</button></div>
-      </div>
-    </div>
-
-    <div class="rw-overlay" data-ov="pause" hidden>
-      <div class="rw-card">
-        <div class="rw-head"><h2 class="rw-ov-title">Jeda</h2></div>
-        <div class="rw-scroll"><p class="rw-ov-sub">Permainan dijeda. Waktu menghafal, timer, dan bot berhenti sampai kamu melanjutkan.</p></div>
-        <div class="rw-foot"><button class="rw-btn rw-primary" type="button" data-resume>Lanjutkan</button></div>
-      </div>
-    </div>
-
-    <div class="rw-overlay" data-ov="over" hidden>
-      <div class="rw-card">
-        <div class="rw-head"><h2 class="rw-ov-title" data-ov-title>Selesai</h2><span class="rw-badge" data-ov-badge hidden>CHEAT DIPAKAI</span></div>
-        <div class="rw-scroll">
-          <p class="rw-ov-sub" data-ov-sub></p>
-          <p class="rw-ov-sub" data-over-wait hidden style="margin:0">Menunggu host memulai ulang…</p>
-        </div>
-        <div class="rw-foot" data-over-btns>
-          <button class="rw-btn rw-primary" type="button" data-again>Main lagi</button>
-          <button class="rw-btn" type="button" data-menu>Menu</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <div class="rw-vpad" data-elt="vpad" hidden>
-    <div class="rw-dpad">
-      <button class="rw-pad rw-pad-up" type="button" data-pad="up" aria-label="Atas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg></button>
-      <button class="rw-pad rw-pad-left" type="button" data-pad="left" aria-label="Kiri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(-90deg)"><path d="M6 14l6-6 6 6"/></svg></button>
-      <button class="rw-pad rw-pad-right" type="button" data-pad="right" aria-label="Kanan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(90deg)"><path d="M6 14l6-6 6 6"/></svg></button>
-      <button class="rw-pad rw-pad-down" type="button" data-pad="down" aria-label="Bawah"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(180deg)"><path d="M6 14l6-6 6 6"/></svg></button>
-    </div>
-    <div class="rw-vactions">
-      <button class="rw-btn" type="button" data-pad="cycle">Ganti bentuk</button>
-      <button class="rw-btn rw-primary" type="button" data-pad="drop">Letakkan</button>
-      <button class="rw-btn" type="button" data-pad="cancel">Batal pilih</button>
-    </div>
-  </div>
-
-</div>`;
 
     /* ---------- refs ---------- */
     const $ = (s, r) => (r || root).querySelector(s);

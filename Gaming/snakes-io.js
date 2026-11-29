@@ -1,5 +1,5 @@
 /* ==== games/snakes-io.js ==== */
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
   Snakes Io — arena survival (template META + mount).
   - Mode AI  : 1 pemain + 3 bot.
@@ -45,217 +45,117 @@ export function mount(root, context = {}) {
     const finePointer = typeof matchMedia === "function" && matchMedia("(pointer:fine)").matches;
 
     /* ---------------- shell: HUD + board + overlays ---------------- */
-    root.innerHTML = `
-<style>
-.snk{--ink:#18181b;--mut:#71717a;--line:#e4e4e7;--acc:#10b981;--card:#fff;
-  color:var(--ink);display:flex;flex-direction:column;gap:10px;width:100%;max-width:none;margin:0;padding:2px 0}
-.snk [hidden]{display:none!important}
-
-/* HUD bar: semua info + kontrol */
-.snk-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.snk-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--mut);white-space:nowrap}
-.snk-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.snk-chip.cheat{border-color:#f59e0b;color:#b45309}
-.snk-status i{width:8px;height:8px;border-radius:50%;background:#a1a1aa;display:inline-block}
-.snk-status.run i{background:var(--acc)} .snk-status.end i{background:#e11d48}
-.snk-legend{gap:2px}
-.snk-leg{display:inline-flex;align-items:center;gap:3px}
-.snk-leg span{display:none}
-.snk-leg i{width:8px;height:8px;border-radius:50%;display:inline-block}
-.snk-leg.dead{opacity:.4;text-decoration:line-through}
-.snk-spacer{flex:1 1 auto}
-.snk-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:7px 12px;background:var(--card);color:var(--ink);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}
-.snk-btn:hover{border-color:var(--ink)}
-.snk-btn.acc{background:var(--acc);border-color:var(--acc);color:#fff}
-.snk-btn.on{border-color:var(--acc);color:var(--acc);background:#ecfdf5}
-.snk-icon-btn svg{flex:none;display:block}
-
-/* board = arena + overlay, langsung di bawah HUD */
-.snk-stage{position:relative;width:100%;aspect-ratio:1/1;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
-.snk-stage svg.arena{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-
-/* overlay sebagai flex column: head/foot tetap, isi bisa scroll */
-.snk-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:12px;background:rgba(250,250,250,.9);backdrop-filter:blur(3px)}
-.snk-card{display:flex;flex-direction:column;overflow:hidden;width:min(420px,100%);max-height:100%;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--card);text-align:center}
-.snk-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:8px;text-align:left}
-.snk-head h3,.snk-ov-title{margin:0;font-size:16px;font-weight:800}
-.snk-ov-title.win{color:var(--acc)} .snk-ov-title.lose{color:#e11d48}
-.snk-sub{font-size:12.5px;color:var(--mut);line-height:1.6;margin:4px 0 12px}
-.snk-list,.snk-help,.snk-cheats{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.snk-list{margin:0 0 10px;padding-left:18px;font-size:12.5px;line-height:1.7;color:#3f3f46}
-.snk-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.snk-help b{display:block;margin-bottom:5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--mut);text-transform:uppercase}
-.snk-help ul{margin:0 0 10px;padding-left:16px;font-size:11.5px;line-height:1.7;color:#3f3f46}
-.snk-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.snk-note{font-size:10.5px;color:var(--mut);text-align:left}
-.snk kbd{border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:11px;background:#f4f4f5;font-family:inherit}
-.snk-cheats{display:grid;grid-template-columns:1fr;gap:4px;padding-right:2px}
-.snk-cheat-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;padding:6px 4px;color:#3f3f46;border-bottom:1px solid var(--line)}
-.snk-cheat-row input{accent-color:var(--acc)}
-.snk-cheat-acts{display:flex;gap:6px;margin-top:8px}
-.snk-cheat-acts button{flex:1;min-height:36px;font-size:10.5px;padding:6px 4px;border-radius:8px;border:1px solid var(--line);background:#fafafa;cursor:pointer;font-weight:700}
-.snk-cheat-note{font-size:10px;color:var(--mut);line-height:1.5;text-align:left}
-.snk-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:11.5px;font-weight:600;padding:6px 12px;border-radius:999px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:7;white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis}
-.snk-toast.show{opacity:1}
-
-/* touch pad = sibling setelah board, bukan di dalam board */
-.snk-pad{display:none;gap:8px;justify-content:center}
-.snk-pad button{min-width:56px;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;display:grid;place-items:center;touch-action:none;color:var(--ink)}
-.snk-pad button:active{background:#f4f4f5}
-.snk-pad button svg{width:20px;height:20px}
-.snk-pad .boost{min-width:92px;font-size:11px;font-weight:800;letter-spacing:.5px;color:var(--acc);border-color:var(--acc)}
-@media (pointer:coarse),(max-width:640px){.snk .snk-pad{display:flex}}
-@keyframes snk-pulse${uid}{0%,100%{opacity:.14}50%{opacity:.4}}
-.snk .pulse{animation:snk-pulse${uid} 1.7s ease-in-out infinite}
-
-/* --- Batch 02 design polish --- */
-.snk :focus-visible,.snk button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.snk-chip{padding:5px 9px}
-.snk-btn{min-height:38px;padding:7px 10px}
-@media (pointer:coarse){.snk button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.snk *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (PALING AKHIR) --- */
-@media (max-width:640px){
-.snk.game-fill > .snk-stage:not(:has(.snk-ov:not([hidden]))){aspect-ratio:1/1;flex:0 0 auto}
-.snk.game-fill > .snk-stage:has(.snk-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.snk .snk-hud{gap:5px}
-.snk .snk-hud .snk-chip{padding:4px 6px;font-size:9px}
-.snk .snk-hud .snk-chip[data-chip="best"],.snk .snk-hud .snk-chip[data-chip="rivals"]{display:none}
-.snk .snk-hud .snk-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.snk .snk-hud .snk-btn-label,.snk .snk-hud .snk-spacer{display:none}
-.snk .snk-ov{padding:8px}
-.snk .snk-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.snk .snk-help{grid-template-columns:1fr;scrollbar-width:none}
-.snk .snk-cheats,.snk .snk-list{scrollbar-width:none}
-.snk .snk-help::-webkit-scrollbar,.snk .snk-cheats::-webkit-scrollbar,.snk .snk-list::-webkit-scrollbar{display:none}
-.snk .snk-foot{position:static;margin:0;padding:10px 0 0}
-.snk .snk-note{display:none}
-}
-</style>
-<div class="game-app snk game-fill" data-snk>
-  <div class="snk-hud">
-    <span class="snk-chip">SKOR <b data-hud="score">0</b></span>
-    <span class="snk-chip">PANJANG <b><span data-hud="len">17</span>/${TARGET}</b></span>
-    <span class="snk-chip">LV <b data-hud="level">1</b></span>
-    <span class="snk-chip" data-chip="rivals">LAWAN <b data-hud="rivals">3</b></span>
-    <span class="snk-chip" data-chip="best">TERBAIK <b data-hud="best">0</b></span>
-    <span class="snk-chip snk-status game-status" data-statuswrap><i></i><span data-status>Siap</span></span>
-    <span class="snk-chip cheat" data-hud="cheatchip" hidden>CHET AKTIF</span>
-    <span class="snk-chip snk-legend" data-el="legend"></span>
-    <span class="snk-spacer"></span>
-    <button class="snk-btn snk-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="snk-btn-label">Help</span></button>
-    <button class="snk-btn snk-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="snk-btn-label">Cheats</span></button>
-    <button class="snk-btn snk-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="snk-btn-label">Pause</span></button>
-    <button class="snk-btn snk-icon-btn" type="button" data-mouse aria-label="Mouse steering on" title="Mouse steering (M)">${iconSVG("mouse", { size: 14 })}<span class="snk-btn-label" data-el="mouseLabel">Mouse: aktif</span></button>
-    <button class="snk-btn snk-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="snk-btn-label">Restart</span></button>
-    <button class="snk-btn snk-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="snk-btn-label">Exit</span></button>
-  </div>
-
-  <section class="game-panel snk-stage" data-board>
-    <svg class="arena" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Arena Snakes Io">
-      <defs>
-        <pattern id="snkGrid${uid}" width="${C}" height="${C}" patternUnits="userSpaceOnUse">
-          <rect width="${C}" height="${C}" fill="#fbfcfe"></rect>
-          <circle cx="${C / 2}" cy="${C / 2}" r="1" fill="#e2e8f0"></circle>
-        </pattern>
-      </defs>
-      <rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="10" fill="url(#snkGrid${uid})" stroke="#e4e4e7" stroke-width="2"></rect>
-      <rect x="${B}" y="${B}" width="${W - 2 * B}" height="${H - 2 * B}" rx="8" fill="none" stroke="#f87171" stroke-opacity=".38" stroke-width="3"></rect>
-      <g data-el="walls"></g>
-      <g data-el="foods"></g>
-      <g data-el="snakes"></g>
-    </svg>
-
-    <div class="snk-toast" data-el="toast"></div>
-
-    <div class="snk-ov" data-ov="start">
-      <div class="snk-card">
-        <div class="snk-head"><h3 class="snk-ov-title">Snakes Io</h3><span class="snk-chip">ARENA</span></div>
-        <p class="snk-sub" data-el="startSub">Makan orb untuk tumbuh, hindari dinding &amp; tubuh lawan. Menang: capai panjang ${TARGET} atau jadi ular terakhir.</p>
-        <div class="snk-foot"><span class="snk-note">H bantuan · C cheat · P jeda</span><button class="snk-btn acc" type="button" data-act="start">Mulai</button></div>
-      </div>
-    </div>
-
-    <div class="snk-ov" data-ov="over" hidden>
-      <div class="snk-card">
-        <div class="snk-head"><h3 class="snk-ov-title" data-el="ovTitle">Selesai</h3></div>
-        <p class="snk-sub" data-el="ovSub"></p>
-        <p class="snk-sub" data-el="guestNote" hidden>Menunggu host memulai ulang…</p>
-        <div class="snk-foot">
-          <span class="snk-note" data-el="overBest"></span>
-          <span><button class="snk-btn acc" type="button" data-act="restart" data-el="btnAgain">Main lagi</button><button class="snk-btn" type="button" data-act="next" data-el="btnNext" hidden>Level berikutnya</button></span>
-        </div>
-      </div>
-    </div>
-
-    <div class="snk-ov" data-ov="pause" hidden>
-      <div class="snk-card">
-        <div class="snk-head"><h3 class="snk-ov-title">Jeda</h3></div>
-        <p class="snk-sub">Lanjutkan lewat tombol di bawah, P, atau kontrol membelok.</p>
-        <div class="snk-foot"><span class="snk-note">P / Esc</span><button class="snk-btn acc" type="button" data-act="resume">Lanjut</button></div>
-      </div>
-    </div>
-
-    <div class="snk-ov" data-ov="cheat" hidden>
-      <div class="snk-card">
-        <div class="snk-head"><h3>Cheats</h3><button class="snk-btn" type="button" data-act="cheat-close">Close</button></div>
-        <div class="snk-cheats">
-          <label class="snk-cheat-row">Kebal (tembok &amp; tubuh) <input type="checkbox" data-cheat="god"></label>
-          <label class="snk-cheat-row">Magnet makanan <input type="checkbox" data-cheat="magnet"></label>
-          <label class="snk-cheat-row">Perlambat bot <input type="checkbox" data-cheat="slow"></label>
-          <label class="snk-cheat-row">Boost gratis <input type="checkbox" data-cheat="freeBoost"></label>
-          <div class="snk-cheat-acts">
-            <button type="button" data-act="grow">+10 panjang</button>
-            <button type="button" data-act="wipe">Habisi bot</button>
-          </div>
-        </div>
-        <div class="snk-foot"><span class="snk-cheat-note">Saat cheat dipakai, skor terbaik tidak disimpan. Nonaktif di multiplayer.</span></div>
-      </div>
-    </div>
-
-    <div class="snk-ov" data-ov="help" hidden>
-      <div class="snk-card">
-        <div class="snk-head"><h3>How to play</h3><button class="snk-btn" type="button" data-act="help-close">Close</button></div>
-        <div class="snk-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><kbd>←</kbd>/<kbd>→</kbd> atau <kbd>A</kbd>/<kbd>D</kbd> belok; <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Shift</kbd>/<kbd>Spasi</kbd> boost.</li>
-              <li>Mouse mengarahkan (toggle <kbd>M</kbd>); klik-tahan arena = boost.</li>
-              <li><kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> jeda · <kbd>R</kbd> ulang.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tahan tombol ◀ / ▶ / BOOST di bawah arena.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Ular <b>selalu melaju</b> — kamu hanya membelokkan, tidak bisa berhenti.</li>
-              <li>Makan orb kuning (+2) dan oranye (+3, jatuh dari ular yang mati).</li>
-              <li>Boost membakar panjang (min. ${MIN_SEG}). Tubuh sendiri aman disentuh.</li>
-              <li><b>Kalah</b>: kepala menabrak dinding, balok, atau tubuh ular lain.</li>
-              <li><b>Menang</b>: panjang ${TARGET} atau jadi ular terakhir.</li>
-              <li>Lawan yang mati menjatuhkan makanan — potong jalurnya!</li>
-            </ul>
-          </div>
-        </div>
-        <div class="snk-foot"><span class="snk-note">Press H to reopen this guide</span><button class="snk-btn acc" type="button" data-act="help-close">Got it</button></div>
-      </div>
-    </div>
-  </section>
-
-  <div class="snk-pad">
-    <button type="button" data-hold="left" aria-label="Belok kiri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg></button>
-    <button type="button" class="boost" data-hold="boost" aria-label="Boost">BOOST</button>
-    <button type="button" data-hold="right" aria-label="Belok kanan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></button>
-  </div>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const shell = createGameShell(root, {
+      prefix: "snk-io",
+      dataKey: "snk",
+      boardClass: "snk-stage",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "level", score: "score", best: "best" },
+        keyAttrs: {},
+        values: { level: 1, score: 0, best: 0 },
+      },
+      info: [
+        { raw: `<span class="snk-chip">PANJANG <b><span data-hud="len">17</span>/${TARGET}</b></span>` },
+        { raw: '<span class="snk-chip" data-chip="rivals">LAWAN <b data-hud="rivals">3</b></span>' },
+        { raw: '<span class="snk-chip snk-status game-status" data-statuswrap><i></i><span data-status>Siap</span></span>' },
+        { raw: '<span class="snk-chip cheat" data-hud="cheatchip" hidden>CHET AKTIF</span>' },
+        { raw: '<span class="snk-chip snk-legend" data-el="legend"></span>' },
+      ],
+      controls: [
+        { icon: "mouse", label: "Mouse: aktif", attrs: ' data-mouse aria-label="Mouse steering on" title="Mouse steering (M)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", `
+            <svg class="arena" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Arena Snakes Io">
+              <defs><pattern id="snkGrid${uid}" width="${C}" height="${C}" patternUnits="userSpaceOnUse"><rect width="${C}" height="${C}" fill="#fbfcfe"/><circle cx="${C / 2}" cy="${C / 2}" r="1" fill="#e2e8f0"/></pattern></defs>
+              <rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="10" fill="url(#snkGrid${uid})" stroke="#e4e4e7" stroke-width="2"></rect>
+              <rect x="${B}" y="${B}" width="${W - 2 * B}" height="${H - 2 * B}" rx="8" fill="none" stroke="#f87171" stroke-opacity=".38" stroke-width="3"></rect>
+              <g data-el="walls"></g><g data-el="foods"></g><g data-el="snakes"></g>
+            </svg>`);
+          mk("div", { class: "snk-toast", "data-el": "toast" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Snakes Io",
+          tag: "ARENA",
+          body: `<p class="snk-sub" data-el="startSub">Makan orb untuk tumbuh, hindari dinding &amp; tubuh lawan. Menang: capai panjang ${TARGET} atau jadi ular terakhir.</p>`,
+          note: "H bantuan · C cheat · P jeda",
+          primary: "Mulai", primaryAction: "start",
+        },
+        over: {
+          title: '<span class="snk-ov-title" data-el="ovTitle">Selesai</span>',
+          body: '<p class="snk-sub" data-el="ovSub"></p><p class="snk-sub" data-el="guestNote" hidden>Menunggu host memulai ulang…</p><span class="snk-note" data-el="overBest"></span>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="restart" data-el="btnAgain">Main lagi</button><button class="gui-btn" type="button" data-act="next" data-el="btnNext" hidden>Level berikutnya</button></div></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "god", label: "Kebal (tembok & tubuh)" },
+            { key: "cheat", value: "magnet", label: "Magnet makanan" },
+            { key: "cheat", value: "slow", label: "Perlambat bot" },
+            { key: "cheat", value: "freeBoost", label: "Boost gratis" },
+          ],
+          cardActions: [
+            { key: "act", value: "grow", label: "+10 panjang" },
+            { key: "act", value: "wipe", label: "Habisi bot" },
+          ],
+          note: "Saat cheat dipakai, skor terbaik tidak disimpan. Nonaktif di multiplayer.",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<kbd>←</kbd>/<kbd>→</kbd> atau <kbd>A</kbd>/<kbd>D</kbd> belok; <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Shift</kbd>/<kbd>Spasi</kbd> boost.',
+              "Mouse mengarahkan (toggle M); klik-tahan arena = boost.",
+              '<kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> jeda · <kbd>R</kbd> ulang.',
+            ] },
+            { title: "Mobile", items: ["Tahan tombol ◀ / ▶ / BOOST di bawah arena."] },
+            { title: "Rules", items: [
+              "Ular selalu melaju — kamu hanya membelokkan, tidak bisa berhenti.",
+              "Makan orb kuning (+2) dan oranye (+3, jatuh dari ular yang mati).",
+              `Boost membakar panjang (min. ${MIN_SEG}). Tubuh sendiri aman disentuh.`,
+              "Kalah: kepala menabrak dinding, balok, atau tubuh ular lain.",
+              `Menang: panjang ${TARGET} atau jadi ular terakhir.`,
+              "Lawan yang mati menjatuhkan makanan — potong jalurnya!",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const pad = mk("div", { class: "snk-pad" }, padEl);
+          for (const [hold, label, cls, d] of [
+            ["left", "Belok kiri", "", "M15 6l-6 6 6 6"],
+            ["boost", "Boost", "boost", ""],
+            ["right", "Belok kanan", "", "M9 6l6 6-6 6"],
+          ]) {
+            const b = mk("button", { type: "button", class: cls, "data-hold": hold, "aria-label": label, text: hold === "boost" ? "BOOST" : "" }, pad);
+            if (d) b.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+          }
+        },
+      },
+    });
 
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelector("[data-mouse] .gui-btn-label")?.setAttribute("data-el", "mouseLabel");
     const svg = $("svg.arena");
     const wallsG = $('[data-el="walls"]'), foodsG = $('[data-el="foods"]'), snakesG = $('[data-el="snakes"]');
     const legendEl = $('[data-el="legend"]'), toastEl = $('[data-el="toast"]');
@@ -876,7 +776,7 @@ export function mount(root, context = {}) {
         setHidden(restartBtn, online && !isHost);
         pauseBtn.disabled = online && !isHost;
         cheatsBtn.classList.toggle("on", cheatsUsed && !online);
-        const pLabel = pauseBtn.querySelector(".snk-btn-label");
+        const pLabel = pauseBtn.querySelector(".gui-btn-label");
         const pText = paused ? "Resume" : "Pause";
         if (pLabel && pLabel.textContent !== pText) pLabel.textContent = pText;
         pauseBtn.setAttribute("aria-label", pText);
@@ -1053,6 +953,19 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { setPaused(!paused); return; }
         if (t.closest("[data-mouse]")) { mouse.on = !mouse.on; toast("Mouse steer " + (mouse.on ? "aktif" : "nonaktif")); render(); return; }
         if (t.closest("[data-restart]")) { if (!online || isHost) startGame(state ? state.level : 1, false); return; }
+        const cheatToggle = t.closest("[data-cheat]");
+        if (cheatToggle && !online) {
+            const k = cheatToggle.dataset.cheat;
+            if (k in cheats) {
+                cheats[k] = !cheats[k];
+                if (cheats[k]) cheatsUsed = true;
+                cheatToggle.classList.toggle("on", cheats[k]);
+                const em = cheatToggle.querySelector("em");
+                if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+                toast("Cheat " + k + (cheats[k] ? " aktif" : " nonaktif"));
+            }
+            return;
+        }
         const act = t.closest("[data-act]");
         if (!act) return;
         const a = act.dataset.act;
@@ -1118,7 +1031,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);
             subs.forEach((u) => { try { u(); } catch (e) { /* abaikan */ } });
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

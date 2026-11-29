@@ -13,6 +13,7 @@ SUDOKU - minimalist 9x9 sudoku (template: export META + mount)
 ============================================================= */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "sudoku",
@@ -195,7 +196,7 @@ function popcount(x) {
 
 /* ---------------- game mount ---------------- */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
@@ -255,203 +256,88 @@ export function mount(root, context = {}) {
         } catch { }
     }
 
-    /* ----- skeleton: single HUD + fill-height board + sibling pad ----- */
-    root.innerHTML = `
-<style>
-.sdk{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--box:#94a3b8;--soft:#f8fafc;--blue:#2563eb;--blue-bg:#dbeafe;--amber:#d97706;--green:#059669;--red:#dc2626;color:var(--ink);font-variant-numeric:tabular-nums;color-scheme:light;min-width:0;min-height:0;flex:1 1 auto;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.sdk [hidden]{display:none!important}
-.sdk *,.sdk *::before,.sdk *::after{box-sizing:border-box}
-.sdk :where(svg,canvas,img){max-width:100%;height:auto}
-.sdk :where(button,[role="button"],select,input){touch-action:manipulation}
-.sdk :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.sdk-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.sdk-chips{display:inline-flex;gap:8px;flex-wrap:wrap}
-.sdk-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--soft);font-size:12.5px;color:var(--mut);white-space:nowrap}
-.sdk-chip b{color:var(--ink);font-weight:700}
-.sdk-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.sdk-spacer{flex:1 1 auto}
-.sdk-btn{padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font-family:inherit;font-size:12.5px;font-weight:600;cursor:pointer;touch-action:manipulation;transition:background .12s,border-color .12s}
-.sdk-btn:hover:not(:disabled){background:var(--soft);border-color:var(--box)}
-.sdk-btn:disabled{opacity:.4;cursor:default}
-.sdk-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.sdk-btn.primary:hover:not(:disabled){background:#1e293b}
-.sdk-btn.active{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)}
-.sdk-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.sdk-icon-btn svg{flex:none;display:block}
-.sdk-btn-label{white-space:nowrap}
-.sdk-big{padding:10px 22px;font-size:14px}
-.sdk-app.game-fill>.sdk-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.sdk-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:8px;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;container-type:size}
-.sdk-gridboard{width:min(100cqw,100cqh,432px);height:auto;max-width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(9,1fr);background:#fff;border:2px solid #334155;border-radius:10px;overflow:hidden;box-shadow:0 4px 12px rgba(15,23,42,.08);user-select:none;touch-action:manipulation}
-.sdk-cell{display:flex;align-items:center;justify-content:center;font-size:clamp(15px,4.6vw,22px);font-weight:600;color:var(--blue);cursor:pointer;background:#fff;border-right:1px solid var(--line);border-bottom:1px solid var(--line);transition:background .12s}
-.sdk-cell:hover{background:#f1f5f9}
-.sdk-nr{border-right:none}
-.sdk-nb{border-bottom:none}
-.sdk-bl{border-left:2px solid var(--box)}
-.sdk-bt{border-top:2px solid var(--box)}
-.sdk-given{color:var(--ink);font-weight:800;background:var(--soft)}
-.sdk-p1{color:var(--amber)}
-.sdk-hintv{color:var(--green)}
-.sdk-peer{background:#f1f5f9}
-.sdk-same{background:var(--blue-bg);font-weight:800}
-.sdk-sel{background:var(--blue-bg);box-shadow:inset 0 0 0 2px var(--blue)}
-.sdk-ghost{color:#94a3b8;font-weight:500;font-style:italic}
-.sdk-notes{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:100%;height:100%;padding:2px;box-sizing:border-box}
-.sdk-notes i{display:flex;align-items:center;justify-content:center;font-style:normal;font-size:clamp(6px,1.7vw,9.5px);font-weight:600;color:var(--mut);line-height:1}
-.sdk-flash{animation:sdk-fl .5s}
-.sdk-pop{animation:sdk-pop .25s}
-@keyframes sdk-fl{0%,100%{background:#fee2e2}50%{background:#fecaca}}
-@keyframes sdk-pop{0%{transform:scale(1.16)}100%{transform:scale(1)}}
-.sdk-pad{display:flex;flex-direction:column;gap:8px;align-items:center;margin-top:10px}
-.sdk-padmain{display:flex;gap:10px;align-items:flex-start;justify-content:center;flex-wrap:wrap;width:100%}
-.sdk-padkeys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;flex:1 1 180px;max-width:300px}
-.sdk-key{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;height:46px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-family:inherit;touch-action:manipulation}
-.sdk-key b{font-size:19px;font-weight:700;color:var(--ink)}
-.sdk-key small{font-size:9.5px;color:var(--mut);line-height:1}
-.sdk-key:hover:not(:disabled){background:var(--soft);border-color:var(--box)}
-.sdk-key:disabled{opacity:.3;cursor:default}
-.sdk-sidrest{display:flex;flex-direction:column;gap:8px;flex:0 1 150px}
-.sdk-tools{display:grid;grid-template-columns:1fr;gap:6px}
-.sdk-tool{height:36px;padding:0 6px;font-size:11.5px}
-.sdk-dpad{display:grid;grid-template-columns:repeat(3,36px);grid-template-rows:repeat(2,30px);gap:4px;justify-content:center}
-.sdk-dbtn{padding:0;font-size:11px;line-height:1}
-.sdk-legend{display:flex;flex-wrap:wrap;gap:8px;font-size:10.5px;color:var(--mut);justify-content:center}
-.sdk-legend span{display:inline-flex;align-items:center;gap:4px}
-.sdk-ov{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(248,250,252,.9);backdrop-filter:blur(3px)}
-.sdk-ov-pause{z-index:5}
-.sdk-ov-top{z-index:6}
-.sdk-ov-top2{z-index:7}
-.sdk-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;padding:18px;border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 12px rgba(15,23,42,.14);background:#fff;overflow:hidden;text-align:center;box-sizing:border-box}
-.sdk-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;text-align:left}
-.sdk-head h3{margin:0;font-size:18px}
-.sdk-tag{font:600 10px/1 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 9px;white-space:nowrap}
-.sdk-body,.sdk-cheats,.sdk-help,.sdk-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.sdk-sub{margin:0 0 12px;font-size:13px;color:var(--mut);line-height:1.55}
-.sdk-seg{display:flex;gap:6px;justify-content:center;margin:0 0 10px;flex-wrap:wrap}
-.sdk-seg .sdk-btn{flex:1;min-width:82px}
-.sdk-stats{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:0 0 14px}
-.sdk-badge{display:inline-block;padding:4px 10px;border-radius:999px;background:#fef3c7;color:#b45309;font-size:11px;font-weight:700;margin:0 0 12px}
-.sdk-help{text-align:left;font-size:13px;line-height:1.6;color:#334155}
-.sdk-help h4{margin:12px 0 4px;font-size:13px;color:var(--ink)}
-.sdk-help ul{margin:4px 0;padding-left:18px}
-.sdk-help kbd{background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:11.5px;font-family:inherit}
-.sdk-cheats{display:flex;flex-direction:column;gap:6px;text-align:left}
-.sdk-cheat{display:flex;flex-direction:column;gap:2px;align-items:flex-start;padding:9px 12px}
-.sdk-cheat small{color:var(--mut);font-size:11px;font-weight:500}
-.sdk-foot{flex:none;margin-top:12px;font-size:11.5px;color:var(--mut);text-align:center;line-height:1.7}
-.sdk-foot .sdk-note{margin-right:auto}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.sdk :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){flex-wrap:wrap;min-width:0;gap:8px}
-.sdk :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.sdk :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.sdk :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:480px){.sdk :where(kbd,[class*="kbd"]){display:none}}
-@media (pointer:coarse){.sdk :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}}
-@media (prefers-reduced-motion:reduce){.sdk *,.sdk *::before,.sdk *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-/* --- fill-height + mobile refinements (LAST: beat pointer:coarse 44px) --- */
-@media (max-width:640px){
-.sdk-app.game-fill>.sdk-board[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.sdk-app .sdk-hud{gap:5px;margin-bottom:8px}
-.sdk-app .sdk-hud .sdk-chip{padding:4px 6px;font-size:9px}
-.sdk-app .sdk-hud .sdk-chip[data-hud="best"]{display:none}
-.sdk-app .sdk-hud .sdk-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.sdk-app .sdk-hud .sdk-btn-label,.sdk-app .sdk-hud .sdk-spacer{display:none}
-.sdk-app .sdk-gridboard{width:min(100cqw,100cqh,432px)}
-.sdk-app .sdk-padkeys{flex:1 1 100%;max-width:none}
-.sdk-app .sdk-sidrest{flex:1 1 100%}
-.sdk-app .sdk-ov{padding:8px}
-.sdk-app .sdk-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.sdk-app .sdk-body,.sdk-app .sdk-cheats,.sdk-app .sdk-help,.sdk-app .sdk-stats{scrollbar-width:none}
-.sdk-app .sdk-body::-webkit-scrollbar,.sdk-app .sdk-cheats::-webkit-scrollbar,.sdk-app .sdk-help::-webkit-scrollbar,.sdk-app .sdk-stats::-webkit-scrollbar{display:none}
-.sdk-app .sdk-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-}
-@media (pointer:coarse){
-.sdk-app .sdk-hud .sdk-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.sdk-app .sdk-card .sdk-btn{min-height:44px}
-}
-</style>
-<div class="game-app sdk sdk-app game-fill" data-sdk>
-  <div class="sdk-hud">
-    <span class="sdk-chip">TIME <b data-hud="time">0:00</b></span>
-    <span class="sdk-chip"><i class="sdk-dot" data-el="dot"></i><b data-el="statustxt">Ready</b></span>
-    <span class="sdk-chips" data-el="chips"></span>
-    <span class="sdk-spacer"></span>
-    <button class="sdk-btn" type="button" data-act="diff" data-el="diff" title="Cycle difficulty (starts a new puzzle)">Easy</button>
-    <button class="sdk-btn sdk-icon-btn" type="button" data-act="notestoggle" data-el="notesbtn" aria-label="Notes" title="Pencil mode (N)">${icon("pencil")}<span class="sdk-btn-label">Notes</span></button>
-    <button class="sdk-btn sdk-icon-btn" type="button" data-act="hint" data-el="hintbtn" aria-label="Hint" title="Hint (T)">${icon("lightbulb")}<span class="sdk-btn-label">Hint 3</span></button>
-    <button class="sdk-btn sdk-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${icon("helpCircle")}<span class="sdk-btn-label">Help</span></button>
-    <button class="sdk-btn sdk-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${icon("wrench")}<span class="sdk-btn-label">Cheats</span></button>
-    <button class="sdk-btn sdk-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-el="pauseicon">${icon("pause")}</span><span class="sdk-btn-label">Pause</span></button>
-    <button class="sdk-btn sdk-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${icon("refresh")}<span class="sdk-btn-label">Restart</span></button>
-    <button class="sdk-btn sdk-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${icon("logOut")}<span class="sdk-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel sdk-board" data-board>
-    <div class="sdk-gridboard" data-el="board" role="grid" aria-label="Sudoku board"></div>
-    <div class="sdk-ov" data-ov="wait" hidden><div class="sdk-card"><div class="sdk-head"><h3>Connecting…</h3></div><div class="sdk-body"><p class="sdk-sub">Waiting for the host to set up the game.</p></div></div></div>
-    <div class="sdk-ov" data-ov="lobby" hidden><div class="sdk-card" data-el="lobbycard"></div></div>
-    <div class="sdk-ov" data-ov="over" hidden><div class="sdk-card" data-el="overcard"></div></div>
-    <div class="sdk-ov sdk-ov-pause" data-ov="pause" hidden>
-      <div class="sdk-card">
-        <div class="sdk-head"><h3>Paused</h3><span class="sdk-tag">Sudoku</span></div>
-        <div class="sdk-body"><p class="sdk-sub">The clock and the bot are frozen. Take your time.</p></div>
-        <div class="sdk-foot"><span class="sdk-note">Press P or Esc to resume</span><button class="sdk-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="sdk-ov sdk-ov-top" data-ov="cheats" hidden><div class="sdk-card" data-el="cheatcard"></div></div>
-    <div class="sdk-ov sdk-ov-top2" data-ov="help" hidden>
-      <div class="sdk-card">
-        <div class="sdk-head"><h3>How to play</h3><button class="sdk-btn" type="button" data-help-close>Close</button></div>
-        <div class="sdk-help">
-          <div>
-            <h4>Goal</h4>
-            <ul>
-              <li>Fill the 9&times;9 grid so every row, column and 3&times;3 box contains the digits 1&ndash;9 exactly once.</li>
-              <li>Given digits are locked. Every puzzle is generated fresh with <b>exactly one solution</b> (Easy ~40 givens, Medium ~32, Hard ~26).</li>
-            </ul>
-            <h4>Modes</h4>
-            <ul>
-              <li><b>Solo</b> &mdash; a wrong digit is not placed and costs a mistake; 3 mistakes ends the run. You get 3 hints. Best clean times are saved per difficulty.</li>
-              <li><b>VS Bot / Room race</b> &mdash; one shared board, alternating turns. A correct digit scores that cell for you and locks it; a wrong digit costs a mistake. <b>Who starts and which player seat you get are randomized every round.</b></li>
-            </ul>
-          </div>
-          <div>
-            <h4>Desktop controls</h4>
-            <ul>
-              <li>Click a cell, then type <kbd>1</kbd>&ndash;<kbd>9</kbd> to place. <kbd>Shift</kbd>+digit adds a note in any mode.</li>
-              <li><kbd>N</kbd> notes mode &middot; <kbd>&larr;&uarr;&darr;&rarr;</kbd> / <kbd>WASD</kbd> move &middot; <kbd>Backspace</kbd>/<kbd>0</kbd> erase notes.</li>
-              <li><kbd>T</kbd> hint &middot; <kbd>H</kbd> help &middot; <kbd>C</kbd> cheats &middot; <kbd>P</kbd> pause &middot; <kbd>R</kbd> restart &middot; right-click toggles notes.</li>
-            </ul>
-            <h4>Mobile controls</h4>
-            <ul>
-              <li>Tap a cell, then tap the virtual number pad. Use <b>Notes</b>, <b>Erase</b>, <b>Hint</b> and the on-screen D-pad.</li>
-            </ul>
-            <h4>Hints &amp; cheats</h4>
-            <ul>
-              <li>A hint fills one random empty cell correctly (it uses your turn in a race).</li>
-              <li>The <b>Cheats</b> menu can reveal the solution, fill cells, auto-write notes, reset mistakes, grant hints, force your turn or solve everything. Using any cheat flags the round and blocks best-time records.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="sdk-foot"><span class="sdk-note">Press H to reopen this guide</span><button class="sdk-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="sdk-pad">
-    <div class="sdk-padmain">
-      <div class="sdk-padkeys" data-el="pad"></div>
-      <div class="sdk-sidrest">
-        <div class="sdk-tools">
-          <button class="sdk-btn sdk-tool" type="button" data-act="erase" data-el="erasebtn" title="Clear notes (Backspace)">Erase</button>
-        </div>
-        <div class="sdk-dpad">
-          <span></span><button class="sdk-btn sdk-dbtn" type="button" data-act="move" data-dir="up" aria-label="Move up">&#9650;</button><span></span>
-          <button class="sdk-btn sdk-dbtn" type="button" data-act="move" data-dir="left" aria-label="Move left">&#9664;</button><button class="sdk-btn sdk-dbtn" type="button" data-act="move" data-dir="down" aria-label="Move down">&#9660;</button><button class="sdk-btn sdk-dbtn" type="button" data-act="move" data-dir="right" aria-label="Move right">&#9654;</button>
-        </div>
-        <div class="sdk-legend" data-el="legend"></div>
-      </div>
-    </div>
-  </div>
-</div>`;
+    /* ----- skeleton: single HUD + fill-height board + sibling pad ----- */  const kitUI = createGameShell(root, {
+    prefix: "sdk",
+    boardClass: "sdk-board",
+    category: context.category || META.category,
+    hud: { keys: { time: "time" }, },
+    info: [
+    { raw: "<span class=\"sdk-chip gui-chip\"><i class=\"sdk-dot\" data-el=\"dot\"></i><b data-el=\"statustxt\">Ready</b></span>" },
+    { raw: "<span class=\"sdk-chips gui-chip\" data-el=\"chips\"></span>" }
+    ],
+    controls: [
+    { label: "Easy", attrs: "type=\"button\" data-act=\"diff\" data-el=\"diff\"" },
+    { label: "Notes", attrs: "type=\"button\" data-act=\"notestoggle\" data-el=\"notesbtn\"" },
+    { label: "Hint 3", attrs: "type=\"button\" data-act=\"hint\" data-el=\"hintbtn\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"sdk-gridboard\" data-el=\"board\" role=\"grid\" aria-label=\"Sudoku board\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Goal", items: ["Fill the 9×9 grid so every row, column and 3×3 box contains the digits 1–9 exactly once.","Given digits are locked. Every puzzle is generated fresh with <b>exactly one solution</b> (Easy ~40 givens, Medium ~32, Hard ~26)."], paragraphs: [] },
+      { title: "Modes", items: ["<b>Solo</b> — a wrong digit is not placed and costs a mistake; 3 mistakes ends the run. You get 3 hints. Best clean times are saved per difficulty.","<b>VS Bot / Room race</b> — one shared board, alternating turns. A correct digit scores that cell for you and locks it; a wrong digit costs a mistake. <b>Who starts and which player seat you get are randomized every round.</b>"], paragraphs: [] },
+      { title: "Desktop controls", items: ["Click a cell, then type <span class=\"gui-kbd\">1</span>–<span class=\"gui-kbd\">9</span> to place. <span class=\"gui-kbd\">Shift</span>+digit adds a note in any mode.","<span class=\"gui-kbd\">N</span> notes mode · <span class=\"gui-kbd\">←↑↓→</span> / <span class=\"gui-kbd\">WASD</span> move · <span class=\"gui-kbd\">Backspace</span>/<span class=\"gui-kbd\">0</span> erase notes.","<span class=\"gui-kbd\">T</span> hint · <span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart · right-click toggles notes."], paragraphs: [] },
+      { title: "Mobile controls", items: ["Tap a cell, then tap the virtual number pad. Use <b>Notes</b>, <b>Erase</b>, <b>Hint</b> and the on-screen D-pad."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheats: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        body: "",
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    wait: {
+      title: "Connecting…",
+      body: "<div ></div><div class=\"sdk-body\"><p >Waiting for the host to set up the game.</p></div>",
+    },
+    lobby: {
+      title: "lobby",
+      body: "",
+    },
+    over: {
+      title: "over",
+      body: "",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      
+      padEl.insertAdjacentHTML("beforeend", "<div class=\"sdk-padmain\">\r\n      <div class=\"sdk-padkeys\" data-el=\"pad\"></div>\r\n      <div class=\"sdk-sidrest\">\r\n        <div class=\"sdk-tools\">\r\n          <button class=\"sdk-btn sdk-tool\" type=\"button\" data-act=\"erase\" data-el=\"erasebtn\" title=\"Clear notes (Backspace)\">Erase</button>\r\n        </div>\r\n        <div class=\"sdk-dpad\">\r\n          <span></span><button class=\"sdk-btn sdk-dbtn\" type=\"button\" data-act=\"move\" data-dir=\"up\" aria-label=\"Move up\">▲</button><span></span>\r\n          <button class=\"sdk-btn sdk-dbtn\" type=\"button\" data-act=\"move\" data-dir=\"left\" aria-label=\"Move left\">◀</button><button class=\"sdk-btn sdk-dbtn\" type=\"button\" data-act=\"move\" data-dir=\"down\" aria-label=\"Move down\">▼</button><button class=\"sdk-btn sdk-dbtn\" type=\"button\" data-act=\"move\" data-dir=\"right\" aria-label=\"Move right\">▶</button>\r\n        </div>\r\n        <div class=\"sdk-legend\" data-el=\"legend\"></div>\r\n      </div>\r\n    </div>");
+    },
+  },
+  });
+
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  (() => { let w = root.querySelector('[data-pause-icon]'); if (!w) { const pb = root.querySelector('[data-ui-action="pause"]'); if (pb) { w = document.createElement("span"); w.setAttribute("data-pause-icon", ""); const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl); pb.prepend(w); } } if (w) w.setAttribute("data-el", "pauseicon"); })();
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("sdk-btn-label"));
+
 
     const $ = (s, r) => (r || root).querySelector(s);
     const els = {
@@ -1095,9 +981,9 @@ export function mount(root, context = {}) {
         els.ovPause.hidden = !paused || showCheats || showHelp;
         els.ovCheats.hidden = !showCheats || showHelp;
         els.ovHelp.hidden = !showHelp;
-        if (!els.ovLobby.hidden) els.lobbycard.innerHTML = lobbyHTML();
-        if (!els.ovOver.hidden) els.overcard.innerHTML = overHTML();
-        if (showCheats) els.cheatcard.innerHTML = cheatHTML();
+        if (!els.ovLobby.hidden && els.lobbycard) els.lobbycard.innerHTML = lobbyHTML();
+        if (!els.ovOver.hidden && els.overcard) els.overcard.innerHTML = overHTML();
+        if (showCheats && els.cheatcard) els.cheatcard.innerHTML = cheatHTML();
     }
 
     /* ----- player input ----- */

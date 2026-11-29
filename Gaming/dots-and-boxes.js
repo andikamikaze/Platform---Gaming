@@ -1,5 +1,5 @@
-/* ==== GAME: dots-and-boxes.js ==== */
-/* Dots and Boxes — 4x4 boxes. You vs bot (mode "ai") or online (mode "room").
+﻿/* ==== GAME: dots-and-boxes.js ==== */
+/* Dots and Boxes â€” 4x4 boxes. You vs bot (mode "ai") or online (mode "room").
    Minimalist UI, no tutorial text in the board area, no level generator
    (always a fresh, completable empty board). A point counts ONLY when the 4th
    side of a box is drawn; the closer keeps the turn. Random starter every
@@ -9,7 +9,7 @@
    Esc close; virtual D-pad appears automatically on touch devices. Layout:
    single HUD bar + fill-height board + internal How-to-play modal. */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "dots-and-boxes", // harus sama dengan nama file (tanpa .js)
@@ -138,192 +138,102 @@ export function mount(root, context = {}) {
     const myTurn = () => Boolean(state) && !state.over && state.turn === mySeat();
     const canPlay = () => myTurn() && !paused && !helpOpen && !cheatOpen;
 
-    /* ---------- markup (built once, updated by render) ---------- */
-    const parts = { boxes: "", counts: "", guides: "", lines: "", dots: "", hits: "" };
-    for (let r = 0; r < NB; r++) for (let c = 0; c < NB; c++) {
-        const i = r * NB + c;
-        parts.boxes += `<rect data-box="${i}" x="${dx(c) + 7}" y="${dy(r) + 7}" width="${GAP - 14}" height="${GAP - 14}" rx="10" fill="#fff" fill-opacity="0"/>`;
-        parts.counts += `<text data-count="${i}" x="${dx(c) + GAP / 2}" y="${dy(r) + GAP / 2 + 5}" text-anchor="middle" font-size="15" font-weight="600" fill="#94a3b8" opacity="0"></text>`;
-    }
-    KEYS.forEach((k) => {
-        const { x1, y1, x2, y2 } = ends(k);
-        const geo = `x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`;
-        parts.guides += `<line ${geo} stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>`;
-        parts.lines += `<line data-line="${k}" ${geo} stroke="transparent" stroke-width="5" stroke-linecap="round" opacity="0"/>`;
-        parts.hits += `<line data-hit="${k}" class="dab-hit" ${geo} stroke="#000" stroke-opacity="0" stroke-width="26" stroke-linecap="round" style="pointer-events:stroke"/>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "dab",
+      boardClass: "dab-panel",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="dab-cdot" data-turn-dot></i><b data-turn>Ready</b></span>' },
+        { raw: '<span class="gui-chip"><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip"><i class="dab-cdot" data-you-dot></i>You <b data-you>0</b></span>' },
+        { raw: '<span class="gui-chip"><i class="dab-cdot" data-opp-dot></i><span data-opp-name>Bot</span> <b data-opp>0</b></span>' },
+        { raw: '<span class="gui-chip">Left <b data-left>16</b></span>' },
+        { raw: '<span class="gui-chip" data-mode>Solo</span>' },
+      ],
+      controls: [
+        { label: "Hint", icon: "lightbulb", hidden: online, attrs: ' data-hint aria-label="Best move hint" title="Best move hint"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "dab-svg", viewBox: "0 0 360 360", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Dots and Boxes board" }, board);
+          const gBoxes = mk("g", {}, svg), gCounts = mk("g", {}, svg), gGuides = mk("g", {}, svg), gLines = mk("g", {}, svg);
+          const cursor = mk("line", { "data-cursor": "", stroke: "#6366f1", "stroke-width": 6, "stroke-linecap": "round", "stroke-dasharray": "1 11", opacity: 0 }, svg);
+          const gDots = mk("g", {}, svg), gHits = mk("g", {}, svg);
+          for (let r = 0; r < NB; r++) for (let c = 0; c < NB; c++) {
+            const i = r * NB + c;
+            mk("rect", { "data-box": i, x: dx(c) + 7, y: dy(r) + 7, width: GAP - 14, height: GAP - 14, rx: 10, fill: "#fff", "fill-opacity": 0 }, gBoxes);
+            mk("text", { "data-count": i, x: dx(c) + GAP / 2, y: dy(r) + GAP / 2 + 5, "text-anchor": "middle", "font-size": 15, "font-weight": 600, fill: "#94a3b8", opacity: 0 }, gCounts);
+          }
+          for (const k of KEYS) {
+            const { x1, y1, x2, y2 } = ends(k);
+            const geo = { x1, y1, x2, y2 };
+            mk("line", { ...geo, stroke: "#e2e8f0", "stroke-width": 3, "stroke-linecap": "round" }, gGuides);
+            mk("line", { "data-line": k, ...geo, stroke: "transparent", "stroke-width": 5, "stroke-linecap": "round", opacity: 0 }, gLines);
+            mk("line", { "data-hit": k, class: "dab-hit", ...geo, stroke: "#000", "stroke-opacity": 0, "stroke-width": 26, "stroke-linecap": "round", style: "pointer-events:stroke" }, gHits);
+          }
+          for (let r = 0; r <= NB; r++) for (let c = 0; c <= NB; c++)
+            mk("circle", { cx: dx(c), cy: dy(r), r: 5.5, fill: "#64748b" }, gDots);
+          return { svg };
+        },
+      },
+      overlays: {
+        result: {
+          title: '<span data-el="resultTitle">Draw</span>',
+          body: '<p data-el="resultScore">0 â€“ 0</p>',
+          note: "Press R for a new round",
+          primary: "Play again", primaryAction: "restart",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          note: "AI mode only",
+          toggles: [
+            { key: "cheat", value: "hint", label: "Best move", hint: "HUD Hint" },
+            { key: "cheat", value: "claim", label: "Auto-claim boxes" },
+            { key: "cheat", value: "undo", label: "Undo move", hint: "U" },
+            { key: "cheat", value: "skip", label: "Skip bot turn" },
+            { key: "cheat", value: "dumb", label: "Random bot" },
+            { key: "cheat", value: "counts", label: "Show side counts" },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click an edge between two dots to draw a line.",
+              '<span class="gui-kbd">â† â†‘ â†’ â†“</span> / <span class="gui-kbd">WASD</span> aim, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> draw.',
+              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">U</span> undo Â· <span class="gui-kbd">Esc</span> close',
+            ] },
+            { title: "Mobile", items: [
+              "Tap an edge to draw; the D-pad below the board aims and OK draws.",
+              "Use the HUD buttons for Hint, Help, Cheats, Pause, Restart and Exit.",
+            ] },
+            { title: "Rules", items: [
+              "The 4Ã—4 grid has 16 boxes. Draw a box's 4th side to claim it.",
+              "Claiming a box scores a point and grants another turn; otherwise the turn passes.",
+              "Most boxes wins. Who starts is random; in Room mode your colour is random too.",
+              "Turn, status, scores, boxes left and mode live in the HUD bar.",
+              "Cheats (hint, auto-claim, undo, skip, random bot, side counts) are AI-mode only.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: { dpad: true, actions: [{ pad: "ok", label: "OK" }] },
     });
-    for (let r = 0; r <= NB; r++) for (let c = 0; c <= NB; c++)
-        parts.dots += `<circle cx="${dx(c)}" cy="${dy(r)}" r="5.5" fill="#64748b"/>`;
 
-    root.innerHTML = `
-<style>
-/* Dots & Boxes — light paper UI, single HUD bar, fill-height square board. */
-.dab{--ink:#0f172a;--mut:#64748b;--hair:#e2e8f0;--acc:#4338ca;color:var(--ink);width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:10px;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.dab *{box-sizing:border-box}
-.dab [hidden]{display:none!important}
-.dab :is(button,select,input):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.dab-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.01em}
-.dab-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;min-height:28px;border:1px solid var(--hair);border-radius:999px;background:#fff;white-space:nowrap;color:var(--mut)}
-.dab-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.dab-cdot{width:8px;height:8px;border-radius:50%;background:#94a3b8;display:inline-block;flex:none}
-.dab-spacer{flex:1 1 auto;min-width:6px}
-.dab-btn{appearance:none;border:1px solid var(--hair);background:#fff;color:var(--ink);border-radius:9px;padding:7px 10px;min-height:32px;font:inherit;font-size:11px;font-weight:550;cursor:pointer;transition:background .12s,border-color .12s}
-.dab-btn:hover:not(:disabled){background:#f8fafc;border-color:#cbd5e1}
-.dab-btn:disabled{opacity:.45;cursor:default}
-.dab-btn.on{border-color:var(--acc);color:var(--acc)}
-.dab-btn.primary,.dab-primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.dab-btn.primary:hover:not(:disabled),.dab-primary:hover:not(:disabled){background:#1e293b}
-.dab-btn[aria-pressed="true"]{background:#eef2ff;border-color:#c7d2fe;color:var(--acc)}
-.dab-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.dab-icon-btn svg{flex:none;display:block}
-.dab-btn-label{white-space:nowrap}
-.dab.game-fill>.dab-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:#fff}
-.dab-svg{display:block;width:100%;height:100%;max-width:none;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-.dab-hit{cursor:pointer}
-.dab-pulse{animation:dab-pulse 1s ease-in-out infinite}
-@keyframes dab-pulse{50%{opacity:.25}}
-.dab-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.86);backdrop-filter:blur(3px);border-radius:12px;z-index:5;padding:12px}
-.dab-ov[hidden]{display:none!important}
-.dab-card{width:min(380px,100%);max-height:100%;overflow:hidden;background:#fff;border:1px solid var(--hair);border-radius:14px;padding:16px 18px;color:var(--ink);display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 24px rgba(15,23,42,.08)}
-.dab-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
-.dab-head h3{margin:0;font-size:16px;font-weight:650}
-.dab-x{min-width:36px;min-height:36px;background:none;border:0;color:inherit;font-size:18px;line-height:1;cursor:pointer;opacity:.6;padding:2px 6px}
-.dab-x:hover{opacity:1}
-.dab-stats,.dab-cheats,.dab-help{flex:1 1 auto;min-height:0;overflow:auto}
-.dab-stats p{margin:0;font-size:13px;color:var(--mut)}
-.dab-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.dab-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--mut);text-transform:uppercase}
-.dab-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6}
-.dab-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--hair);border-bottom-width:2px;border-radius:5px;font:600 10px/1.4 ui-monospace,monospace}
-.dab-cheats{display:flex;flex-direction:column;gap:2px}
-.dab-cheats .dab-btn{text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px}
-.dab-cheats .dab-btn span{color:var(--mut);font-size:.72rem}
-.dab-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap}
-.dab-note{font-size:11px;color:var(--mut)}
-.dab-primary{padding:9px 14px;min-height:40px;font:inherit;font-size:13px;cursor:pointer}
-.dab-result-card{align-items:center;text-align:center}
-.dab-pad{flex:none;display:none;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,44px);gap:6px;justify-content:center;padding-bottom:2px}
-.dab-pad .dab-btn{padding:0;font-size:1rem;border-radius:12px;min-height:44px}
-@media (hover:none) and (pointer:coarse){.dab-pad{display:grid}}
-@media (pointer:coarse){
-  .dab-btn{min-height:44px}
-  .dab-chip{min-height:44px;padding:8px 12px}
-}
-@media (prefers-reduced-motion:reduce){.dab *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media (max-width:640px){
-  .dab.game-fill>.dab-panel:not(:has(.dab-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-  .dab.game-fill>.dab-panel:has(.dab-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .dab{gap:6px}
-  .dab .dab-hud{gap:5px}
-  .dab .dab-hud .dab-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .dab .dab-hud .dab-chip[data-mode]{display:none}
-  .dab .dab-hud [data-status]{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
-  .dab .dab-hud .dab-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .dab .dab-hud .dab-btn-label,.dab .dab-hud .dab-spacer{display:none}
-  .dab-ov{padding:8px}
-  .dab-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .dab-help{grid-template-columns:1fr;gap:8px}
-  .dab-stats,.dab-cheats,.dab-help{scrollbar-width:none}
-  .dab-stats::-webkit-scrollbar,.dab-cheats::-webkit-scrollbar,.dab-help::-webkit-scrollbar{display:none}
-  .dab-foot{padding-top:8px;border-top:1px solid var(--hair)}
-  .dab-note{display:none}
-}
-@media (pointer:coarse){
-  .dab .dab-hud .dab-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .dab .dab-card .dab-primary,.dab .dab-card .dab-x{min-height:44px}
-}
-</style>
-<div class="game-app dab game-fill" data-dab>
-  <div class="dab-hud">
-    <span class="dab-chip"><i class="dab-cdot" data-turn-dot></i><b data-turn>—</b></span>
-    <span class="dab-chip"><span data-status>Ready</span></span>
-    <span class="dab-chip"><i class="dab-cdot" data-you-dot></i>You <b data-you>0</b></span>
-    <span class="dab-chip"><i class="dab-cdot" data-opp-dot></i><span data-opp-name>Bot</span> <b data-opp>0</b></span>
-    <span class="dab-chip">Left <b data-left>16</b></span>
-    <span class="dab-chip" data-mode>Solo</span>
-    <span class="dab-spacer"></span>
-    <button class="dab-btn dab-icon-btn" type="button" data-hint aria-label="Best move hint" title="Best move hint" ${online ? "hidden" : ""}>${iconSVG("lightbulb", { size: 14 })}<span class="dab-btn-label">Hint</span></button>
-    <button class="dab-btn dab-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="dab-btn-label">Help</span></button>
-    <button class="dab-btn dab-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)" ${online ? "hidden" : ""}>${iconSVG("wrench", { size: 14 })}<span class="dab-btn-label">Cheats</span></button>
-    <button class="dab-btn dab-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14 })}<span class="dab-btn-label">Pause</span></button>
-    <button class="dab-btn dab-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="dab-btn-label">Restart</span></button>
-    <button class="dab-btn dab-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="dab-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel dab-panel" data-board>
-    <svg class="dab-svg" viewBox="0 0 360 360" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dots and Boxes board">
-      <g>${parts.boxes}</g><g>${parts.counts}</g><g>${parts.guides}</g><g>${parts.lines}</g>
-      <line data-cursor stroke="#6366f1" stroke-width="6" stroke-linecap="round" stroke-dasharray="1 11" opacity="0"/>
-      <g>${parts.dots}</g><g>${parts.hits}</g>
-    </svg>
-    <div class="dab-ov" data-ov="result" hidden>
-      <div class="dab-card dab-result-card">
-        <div class="dab-head"><h3 data-result-title>Draw</h3></div>
-        <div class="dab-stats"><p data-result-score>0 – 0</p></div>
-        <div class="dab-foot"><span class="dab-note">Press R for a new round</span><button class="dab-btn dab-primary" type="button" data-restart>Play again</button></div>
-      </div>
-    </div>
-    <div class="dab-ov" data-ov="cheat" hidden>
-      <div class="dab-card">
-        <div class="dab-head"><h3>Cheats</h3><button class="dab-x" type="button" data-cheats-close aria-label="Close">&times;</button></div>
-        <div class="dab-cheats">
-          <button class="dab-btn" type="button" data-cheat="hint">Best move <span>HUD Hint</span></button>
-          <button class="dab-btn" type="button" data-cheat="claim">Auto-claim boxes</button>
-          <button class="dab-btn" type="button" data-cheat="undo">Undo move <span>U</span></button>
-          <button class="dab-btn" type="button" data-cheat="skip">Skip bot turn</button>
-          <button class="dab-btn" type="button" data-cheat="dumb" aria-pressed="false">Random bot</button>
-          <button class="dab-btn" type="button" data-cheat="counts" aria-pressed="false">Show side counts</button>
-        </div>
-        <div class="dab-foot"><span class="dab-note">AI mode only</span></div>
-      </div>
-    </div>
-    <div class="dab-ov" data-ov="pause" hidden>
-      <div class="dab-card">
-        <div class="dab-head"><h3>Paused</h3></div>
-        <div class="dab-stats"><p>The board, bot and timers are frozen.</p></div>
-        <div class="dab-foot"><span class="dab-note">Press P or Esc to resume</span><button class="dab-btn dab-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="dab-ov" data-ov="help" hidden>
-      <div class="dab-card">
-        <div class="dab-head"><h3>How to play</h3><button class="dab-x" type="button" data-help-close aria-label="Close">&times;</button></div>
-        <div class="dab-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click an edge between two dots to draw a line.</li>
-              <li><span class="dab-kbd">← ↑ → ↓</span> / <span class="dab-kbd">WASD</span> aim, <span class="dab-kbd">Enter</span> / <span class="dab-kbd">Space</span> draw.</li>
-              <li><span class="dab-kbd">H</span> help · <span class="dab-kbd">C</span> cheats · <span class="dab-kbd">P</span> pause · <span class="dab-kbd">R</span> restart · <span class="dab-kbd">U</span> undo · <span class="dab-kbd">Esc</span> close</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap an edge to draw; the D-pad below the board aims and OK draws.</li>
-              <li>Use the HUD buttons for Hint, Help, Cheats, Pause, Restart and Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>The 4×4 grid has 16 boxes. Draw a box's 4th side to claim it.</li>
-              <li>Claiming a box scores a point and grants another turn; otherwise the turn passes.</li>
-              <li>Most boxes wins. Who starts is random; in Room mode your colour is random too.</li>
-              <li>Turn, status, scores, boxes left and mode live in the HUD bar.</li>
-              <li>Cheats (hint, auto-claim, undo, skip, random bot, side counts) are AI-mode only.</li>
-            </ul>
-            <div class="dab-foot"><span class="dab-note">Press H to reopen this guide</span><button class="dab-btn dab-primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="dab-pad" aria-label="Touch controls">
-    <button class="dab-btn" type="button" data-pad="up" style="grid-column:2;grid-row:1" aria-label="Up">↑</button>
-    <button class="dab-btn" type="button" data-pad="left" style="grid-column:1;grid-row:2" aria-label="Left">←</button>
-    <button class="dab-btn" type="button" data-pad="ok" style="grid-column:2;grid-row:2" aria-label="Draw line">OK</button>
-    <button class="dab-btn" type="button" data-pad="right" style="grid-column:3;grid-row:2" aria-label="Right">→</button>
-    <button class="dab-btn" type="button" data-pad="down" style="grid-column:2;grid-row:3" aria-label="Down">↓</button>
-  </div>
-</div>`;
+    /* UI-kit alias: standard D-pad uses u/l/r/d, game handlers use up/left/right/down. */
+    const PAD_ALIAS = { u: "up", l: "left", r: "right", d: "down" };
+    root.querySelectorAll("[data-pad]").forEach((b) => {
+        const mapped = PAD_ALIAS[b.getAttribute("data-pad")];
+        if (mapped) b.setAttribute("data-pad", mapped);
+    });
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
@@ -338,7 +248,7 @@ export function mount(root, context = {}) {
     const hudYou = $("[data-you]"), hudOpp = $("[data-opp]"), hudLeft = $("[data-left]");
     const youDot = $("[data-you-dot]"), oppDot = $("[data-opp-dot]"), oppName = $("[data-opp-name]");
     const modeEl = $("[data-mode]");
-    const resultTitle = $("[data-result-title]"), resultScore = $("[data-result-score]");
+    const resultTitle = $('[data-el="resultTitle"]'), resultScore = $('[data-el="resultScore"]');
     const ov = {
         result: $('[data-ov="result"]'), cheat: $('[data-ov="cheat"]'),
         pause: $('[data-ov="pause"]'), help: $('[data-ov="help"]'),
@@ -428,22 +338,22 @@ export function mount(root, context = {}) {
         youDot.style.background = COL[me]; oppDot.style.background = COL[opp];
         oppName.textContent = online ? "Rival" : "Bot";
         modeEl.textContent = online ? "Room" : "Solo";
-        turnEl.textContent = st ? (st.turn === me ? "You" : online ? "Rival" : "Bot") : "—";
+        turnEl.textContent = st ? (st.turn === me ? "You" : online ? "Rival" : "Bot") : "â€”";
 
         let msg, pulse = false;
-        if (!st) msg = online ? "Waiting for host…" : "Ready";
+        if (!st) msg = online ? "Waiting for hostâ€¦" : "Ready";
         else if (paused) msg = "Paused";
         else if (helpOpen) msg = "How to play";
         else if (cheatOpen) msg = "Cheats";
         else if (st.over) msg = outcome;
         else if (canAct) msg = "Your turn";
-        else { msg = online ? "Rival's turn" : "Bot thinking…"; pulse = true; }
+        else { msg = online ? "Rival's turn" : "Bot thinkingâ€¦"; pulse = true; }
         if (flashMsg && !paused && !helpOpen && !cheatOpen) msg = flashMsg;
         statusEl.textContent = msg;
         turnDot.style.background = st && !st.over ? COL[st.turn] : "#94a3b8";
         turnDot.classList.toggle("dab-pulse", pulse);
 
-        if (st && st.over) { resultTitle.textContent = outcome; resultScore.textContent = `${you} – ${them}`; }
+        if (st && st.over) { resultTitle.textContent = outcome; resultScore.textContent = `${you} â€“ ${them}`; }
         syncUI();
         cheatBtns.hint.disabled = !myTurn();
         cheatBtns.claim.disabled = !myTurn();
@@ -451,6 +361,12 @@ export function mount(root, context = {}) {
         cheatBtns.skip.disabled = !(st && !st.over && st.turn === 2);
         cheatBtns.dumb.setAttribute("aria-pressed", String(dumbBot));
         cheatBtns.counts.setAttribute("aria-pressed", String(showCounts));
+        for (const [id, on] of [["dumb", dumbBot], ["counts", showCounts]]) {
+            const el = cheatBtns[id];
+            el.classList.toggle("on", on);
+            const em = el.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        }
         padOk.disabled = !canAct;
 
         scheduleAI();
@@ -466,12 +382,8 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || helpOpen;
         ov.help.hidden = !helpOpen;
         if (cheatsBtn) cheatsBtn.classList.toggle("on", cheatOpen);
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".dab-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
+        pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
     }
 
     function toggleHelp(on) {
@@ -528,7 +440,7 @@ export function mount(root, context = {}) {
         state = freshState();
         cursor = KEYS[0];
         const me = mySeat();
-        flash(`You play ${NAME[me]} · ${state.turn === me ? "you start" : (online ? "rival" : "bot") + " starts"}`);
+        flash(`You play ${NAME[me]} Â· ${state.turn === me ? "you start" : (online ? "rival" : "bot") + " starts"}`);
         publish();
     }
 
@@ -701,7 +613,7 @@ export function mount(root, context = {}) {
             room.onAction((action) => { if (!destroyed) applyAction(action, 3 - hostSeat()); });
         } else {
             room.onState((nextState) => { if (destroyed || !nextState) return; state = normalize(nextState); ensureCursor(); render(); });
-            render(); // waiting for host…
+            render(); // waiting for hostâ€¦
         }
     } else {
         newRound(); // random starter vs bot
@@ -715,6 +627,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerover", handleOver);
             root.removeEventListener("pointerout", handleOut);
             document.removeEventListener("keydown", handleKey);
+            root.replaceChildren();
         },
     };
 }

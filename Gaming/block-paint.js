@@ -1,6 +1,7 @@
 /* ==== GAME: block-paint.js ==== */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
  * BLOCK PAINT - puzzle kompetitif (vs bot / multiplayer room).
@@ -258,7 +259,7 @@ function makeState(levelNo, seats, first) {
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
     let state = null;
@@ -272,213 +273,87 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("blockPaintHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------- shell: HUD + board + overlays ---------- */
-    root.innerHTML = `
-<style>
-.bp-app{--p0:#4f46e5;--p0s:#c7d2fe;--p1:#d97706;--p1s:#fde68a;--ink:#27272a;--line:#e4e4e7;
-  user-select:none;-webkit-tap-highlight-color:transparent;color:var(--ink);
-  display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:0}
-.bp-app [hidden]{display:none!important}
-.bp-app .bp-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.bp-app .bp-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#52525b;
-  border:1px solid var(--line);border-radius:999px;padding:5px 10px;background:#fff;white-space:nowrap}
-.bp-app .bp-chip b{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
-.bp-app .bp-statuschip{color:#71717a}
-.bp-app .bp-sw{width:9px;height:9px;border-radius:3px;display:inline-block}
-.bp-app .bp-sw0{background:var(--p0)} .bp-app .bp-sw1{background:var(--p1)}
-.bp-app .bp-colon{color:#a1a1aa}
-.bp-app .bp-turn{width:8px;height:8px;border-radius:50%;background:#a1a1aa;display:inline-block}
-.bp-app .bp-spacer{flex:1 1 auto}
-.bp-app .bp-btn{font:inherit;font-size:12px;padding:7px 11px;border-radius:9px;cursor:pointer;
-  border:1px solid var(--line);background:#fff;color:var(--ink);min-height:32px;
-  display:inline-flex;align-items:center;gap:6px;transition:background .15s,transform .05s}
-.bp-app .bp-btn:hover{background:#f4f4f5}
-.bp-app .bp-btn:active{transform:translateY(1px)}
-.bp-app .bp-btn.primary{background:#18181b;border-color:#18181b;color:#fff}
-.bp-app .bp-btn.primary:hover{background:#3f3f46}
-.bp-app .bp-btn.on{border-color:var(--p0);color:var(--p0);background:#eef0ff}
-.bp-app .bp-icon-btn svg{flex:none;display:block}
-.bp-app .bp-panel{position:relative;display:grid;place-items:center;padding:18px;
-  background:#fafafa;border:1px solid #ececf0;border-radius:16px;min-height:0;flex:1}
-.bp-app .bp-grid{--gap:4px;position:relative;display:grid;gap:var(--gap);touch-action:none}
-.bp-app .bp-cell{width:var(--cs);height:var(--cs);border-radius:8px;background:#eef0f4;
-  border:1px solid #e3e6ec;transition:background-color .22s ease,border-color .22s ease}
-.bp-app .bp-cell.bp-wall{background:#232838;border-color:#232838}
-.bp-app .bp-cell.bp-p0{background:var(--p0s);border-color:#a5b4fc}
-.bp-app .bp-cell.bp-p1{background:var(--p1s);border-color:#fcd34d}
-.bp-app .bp-puck{position:absolute;left:0;top:0;width:var(--cs);height:var(--cs);display:grid;place-items:center;
-  transform:translate(calc(var(--px)*(var(--cs) + var(--gap))),calc(var(--py)*(var(--cs) + var(--gap))));
-  transition:transform .16s ease-out;pointer-events:none;z-index:2}
-.bp-app .bp-puck.bp-noanim{transition:none}
-.bp-app .bp-dot{width:62%;height:62%;border-radius:50%;box-shadow:0 0 0 2.5px #fff,0 2px 6px rgba(0,0,0,.18)}
-.bp-app .bp-puck0 .bp-dot{background:var(--p0)} .bp-app .bp-puck1 .bp-dot{background:var(--p1)}
-.bp-app .bp-hint{position:absolute;left:0;top:0;width:var(--cs);height:var(--cs);display:grid;place-items:center;
-  transform:translate(calc(var(--px)*(var(--cs) + var(--gap))),calc(var(--py)*(var(--cs) + var(--gap)))) rotate(var(--rot,0deg));
-  pointer-events:none;z-index:3;opacity:0;transition:opacity .15s}
-.bp-app .bp-hint.bp-show{opacity:1}
-.bp-app .bp-hint svg{width:55%;height:55%;stroke:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
-.bp-app .bp-ov{position:absolute;inset:0;display:grid;place-items:center;padding:14px;
-  background:rgba(250,250,250,.82);backdrop-filter:blur(3px);border-radius:16px;z-index:5}
-.bp-app .bp-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;
-  width:min(420px,100%);max-height:100%;display:flex;flex-direction:column;gap:12px;
-  box-shadow:0 4px 12px rgba(0,0,0,.06);overflow:hidden}
-.bp-app .bp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.bp-app .bp-head h3{margin:0;font-size:14px;font-weight:600}
-.bp-app .bp-sub{margin:0;font-size:12.5px;color:#71717a}
-.bp-app .bp-cheats,.bp-app .bp-help,.bp-app .bp-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.bp-app .bp-cheatgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.bp-app .bp-foot{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center;flex:none}
-.bp-app .bp-note{font-size:11px;color:#71717a;margin-right:auto}
-.bp-app .bp-help b{display:block;margin:8px 0 4px;font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:.06em}
-.bp-app .bp-help ul{margin:0 0 10px;padding-left:18px;font-size:12px;line-height:1.6;color:#52525b}
-.bp-app .bp-kbd{display:inline-block;padding:0 4px;border:1px solid var(--line);border-bottom-width:2px;
-  border-radius:4px;background:#fafafa;color:var(--ink);font-size:11px}
-.bp-app .bp-dpad{display:none;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);
-  gap:6px;justify-content:center}
-.bp-app .bp-dbtn{display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;
-  background:#fff;color:var(--ink);cursor:pointer}
-.bp-app .bp-dbtn:active{background:#f4f4f5}
-.bp-app .bp-dbtn svg{width:20px;height:20px}
-.bp-app .bp-dbtn.bp-flash{border-color:var(--p0);box-shadow:0 0 0 2px var(--p0s)}
-@media (hover:none),(pointer:coarse),(max-width:640px){
-  .bp-app .bp-dpad{display:grid}
-  .bp-app .bp-panel{padding:12px}
-}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.bp-app{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.bp-app *,.bp-app *::before,.bp-app *::after{box-sizing:border-box}
-.bp-app :where(svg,canvas,img){max-width:100%;height:auto}
-.bp-app :where(button,[role="button"],select,input){touch-action:manipulation}
-.bp-app :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--p0);outline-offset:2px}
-/* 4px spacing grid: HUD/control rows wrap instead of overflowing on narrow screens. */
-.bp-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){flex-wrap:wrap;min-width:0;gap:8px}
-/* Thin borders and calm surfaces instead of heavy elevation. */
-.bp-app :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-/* Clear type hierarchy: 12px metadata, compact headings. */
-.bp-app :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.bp-app :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .bp-app :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .bp-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){gap:8px}
-}
-@media (max-width:480px){
-  .bp-app :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .bp-app :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .bp-app *,.bp-app *::before,.bp-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* ==== LAYOUT REDESIGN · fill height, icon HUD, overlay modal ==== */
-.bp-app.game-fill > .bp-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.bp-app .bp-card{display:flex;flex-direction:column;overflow:hidden}
-.bp-app .bp-head,.bp-app .bp-foot{flex:none}
-.bp-app .bp-cheats,.bp-app .bp-help,.bp-app .bp-stats{min-height:0;overflow:auto}
-@media (max-width:640px){
-  .bp-app.game-fill > .bp-panel[data-board]:has(.bp-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .bp-app .bp-hud{gap:5px}
-  .bp-app .bp-hud .bp-chip{padding:4px 6px;font-size:9px}
-  .bp-app .bp-hud .bp-statuschip{display:none}
-  .bp-app .bp-hud .bp-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .bp-app .bp-hud .bp-btn-label,.bp-app .bp-hud .bp-spacer{display:none}
-  .bp-app .bp-ov{padding:8px}
-  .bp-app .bp-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .bp-app .bp-cheats,.bp-app .bp-help,.bp-app .bp-stats{scrollbar-width:none}
-  .bp-app .bp-cheats::-webkit-scrollbar,.bp-app .bp-help::-webkit-scrollbar,.bp-app .bp-stats::-webkit-scrollbar{display:none}
-  .bp-app .bp-note{display:none}
-}
-</style>
-<div class="game-app bp-app game-fill" data-bp>
-  <div class="bp-hud">
-    <span class="bp-chip">LV <b data-hud="level">1</b></span>
-    <span class="bp-chip"><i class="bp-sw bp-sw0"></i><b data-hud="s0">0</b><span class="bp-colon">:</span><b data-hud="s1">0</b><i class="bp-sw bp-sw1"></i></span>
-    <span class="bp-chip"><i class="bp-turn" data-turn></i><span data-hud="turn">-</span></span>
-    <span class="bp-chip bp-statuschip"><i class="bp-turn" data-dot></i><span data-status>Waiting for host</span></span>
-    <span class="bp-spacer"></span>
-    <button class="bp-btn bp-icon-btn" type="button" data-shuffle aria-label="New level" title="New level (N)">${iconSVG("sparkles", { size: 14 })}<span class="bp-btn-label">New</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bp-btn-label">Help</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bp-btn-label">Cheats</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bp-btn-label">Pause</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bp-btn-label">Restart</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bp-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel bp-panel" data-board>
-    <div class="bp-grid" data-grid></div>
-    <div class="bp-ov" data-result hidden>
-      <div class="bp-card">
-        <div class="bp-head"><h3 data-result-title>Done</h3></div>
-        <div class="bp-stats"><p class="bp-sub" data-result-sub></p></div>
-        <div class="bp-foot">
-          <button class="bp-btn primary" type="button" data-act="new">Next level</button>
-          <button class="bp-btn" type="button" data-act="restart">Rematch</button>
-        </div>
-      </div>
-    </div>
-    <div class="bp-ov" data-ov="pause" hidden>
-      <div class="bp-card">
-        <div class="bp-head"><h3>Paused</h3></div>
-        <div class="bp-stats"><p class="bp-sub">Bot and timers are frozen. Take your time.</p></div>
-        <div class="bp-foot"><button class="bp-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="bp-ov" data-cheats hidden>
-      <div class="bp-card">
-        <div class="bp-head"><h3>Cheats</h3><button class="bp-btn" type="button" data-act="close-cheats">Close</button></div>
-        <div class="bp-cheats">
-          <div class="bp-cheatgrid">
-            <button class="bp-btn" type="button" data-cheat="hint">Hint</button>
-            <button class="bp-btn" type="button" data-cheat="auto">Best move</button>
-            <button class="bp-btn" type="button" data-cheat="paint">Paint +5</button>
-            <button class="bp-btn" type="button" data-cheat="turn">Extra turn</button>
-            <button class="bp-btn" type="button" data-cheat="clear">Paint all</button>
-            <button class="bp-btn" type="button" data-cheat="level">Skip level</button>
-          </div>
-        </div>
-        <div class="bp-foot"><span class="bp-note">H help · C cheats · P pause · R restart</span></div>
-      </div>
-    </div>
-    <div class="bp-ov" data-ov="help" hidden>
-      <div class="bp-card">
-        <div class="bp-head"><h3>How to play</h3><button class="bp-btn" type="button" data-help-close>Close</button></div>
-        <div class="bp-help">
-          <div>
-            <b>Goal</b>
-            <ul>
-              <li>Slide your puck until it hits a wall or the rival puck; every cell you cross is painted.</li>
-              <li>Most painted cells when the floor is full wins. First turn is random.</li>
-            </ul>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="bp-kbd">Arrows</span> / <span class="bp-kbd">W A S D</span> — slide in a direction.</li>
-              <li>Click any cell to slide toward it.</li>
-              <li><span class="bp-kbd">H</span> help · <span class="bp-kbd">C</span> cheats · <span class="bp-kbd">P</span> pause · <span class="bp-kbd">R</span> restart · <span class="bp-kbd">N</span> new level.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Mobile</b>
-            <ul>
-              <li>Use the direction pad below the board, or swipe across the board.</li>
-              <li>Tap a cell to slide toward it.</li>
-            </ul>
-            <b>Rules</b>
-            <ul>
-              <li>A rival with no painting option passes automatically.</li>
-              <li>Levels are verified solvable; a corridor layout is the fallback.</li>
-            </ul>
-            <div class="bp-foot"><span class="bp-note">Press H to reopen this guide</span><button class="bp-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="bp-dpad" aria-label="Direction pad">
-    <button class="bp-dbtn" type="button" data-dir="up" style="grid-column:2;grid-row:1" aria-label="Up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg></button>
-    <button class="bp-dbtn" type="button" data-dir="left" style="grid-column:1;grid-row:2" aria-label="Left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
-    <button class="bp-dbtn" type="button" data-dir="down" style="grid-column:2;grid-row:2" aria-label="Down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg></button>
-    <button class="bp-dbtn" type="button" data-dir="right" style="grid-column:3;grid-row:2" aria-label="Right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg></button>
-  </div>
-</div>`;
+    /* ---------- shell: HUD + board + overlays ---------- */  const kitUI = createGameShell(root, {
+    prefix: "bp",
+    boardClass: "bp-panel",
+    category: context.category || META.category,
+    hud: { keys: { level: "level" }, },
+    info: [
+    { raw: "<span class=\"bp-chip gui-chip\"><i class=\"bp-sw bp-sw0\"></i><b data-hud=\"s0\">0</b><span class=\"bp-colon\">:</span><b data-hud=\"s1\">0</b><i class=\"bp-sw bp-sw1\"></i></span>" },
+    { raw: "<span class=\"bp-chip gui-chip\"><i class=\"bp-turn\" data-turn=\"\"></i><span data-hud=\"turn\">-</span></span>" },
+    { raw: "<span class=\"bp-chip bp-statuschip gui-chip\"><i class=\"bp-turn\" data-dot=\"\"></i><span data-status=\"\">Waiting for host</span></span>" }
+    ],
+    controls: [
+    { label: "New", attrs: "type=\"button\" data-shuffle=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"bp-grid\" data-grid=\"\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Goal", items: ["Slide your puck until it hits a wall or the rival puck; every cell you cross is painted.","Most painted cells when the floor is full wins. First turn is random."], paragraphs: [] },
+      { title: "Desktop", items: ["<span class=\"gui-kbd\">Arrows</span> / <span class=\"gui-kbd\">W A S D</span> — slide in a direction.","Click any cell to slide toward it.","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart · <span class=\"gui-kbd\">N</span> new level."], paragraphs: [] },
+      { title: "Mobile", items: ["Use the direction pad below the board, or swipe across the board.","Tap a cell to slide toward it."], paragraphs: [] },
+      { title: "Rules", items: ["A rival with no painting option passes automatically.","Levels are verified solvable; a corridor layout is the fallback."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "cheat", value: "hint", label: "Hint" },
+      { key: "cheat", value: "auto", label: "Best move" },
+      { key: "cheat", value: "paint", label: "Paint +5" },
+      { key: "cheat", value: "turn", label: "Extra turn" },
+      { key: "cheat", value: "clear", label: "Paint all" },
+      { key: "cheat", value: "level", label: "Skip level" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    result: {
+      title: "<span data-result-title>Done</span>",
+      body: "<div ></div> <div class=\"bp-stats\"><p data-result-sub=\"\"></p></div> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"new\">Next level</button> <button class=\"gui-btn\" type=\"button\" data-act=\"restart\">Rematch</button> </div>",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("aria-label", "Direction pad");
+      padEl.insertAdjacentHTML("beforeend", "<button class=\"bp-dbtn\" type=\"button\" data-dir=\"up\" style=\"grid-column:2;grid-row:1\" aria-label=\"Up\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"left\" style=\"grid-column:1;grid-row:2\" aria-label=\"Left\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 6l-6 6 6 6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"down\" style=\"grid-column:2;grid-row:2\" aria-label=\"Down\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 10l6 6 6-6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"right\" style=\"grid-column:3;grid-row:2\" aria-label=\"Right\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 6l6 6-6 6\"></path></svg></button>");
+    },
+  },
+  });
+
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  (() => { const c = root.querySelector('[data-ov="cheat"]'); if (c) { c.classList.add("bp-ov"); c.setAttribute("data-cheats", ""); } })();
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("bp-btn-label"));
+  root.querySelector('[data-ov="result"]')?.setAttribute("data-result", "");
+
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);

@@ -31,7 +31,7 @@ export const META = {
     bestKey: "pokerBestLevel",
 };
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* ================================================================ */
 /* Pure card helpers                                                 */
@@ -755,306 +755,134 @@ export function mount(root, context = {}) {
         return '<svg class="pk-chip' + (big ? " pk-big" : "") + '" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="' + chipColor(v) + '" stroke="#ffffff" stroke-width="2"/><circle cx="22" cy="22" r="14.5" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-dasharray="5 4"/><text x="22" y="26" text-anchor="middle" font-size="' + (v >= 1000 ? 9.5 : 12) + '" font-weight="800" font-family="inherit" fill="#fff">' + v + "</text></svg>";
     }
 
-    /* ---------- shell ---------- */
-    root.innerHTML = `
-<style>
-.pk-app{--pk-ink:#0f172a;--pk-mut:#64748b;--pk-line:#e2e8f0;--pk-acc:#4f46e5;--pk-good:#059669;--pk-bad:#dc2626;--pk-warn:#d97706;color:var(--pk-ink);font-family:inherit}
-.pk-app [hidden]{display:none!important}
-.pk-app .game-app{gap:12px;min-width:0}
-.pk-app button:focus-visible{outline:2px solid var(--pk-acc);outline-offset:2px}
-/* Single HUD bar above the board: info left, icon controls right. */
-.pk-hud{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.pk-pill{display:inline-flex;align-items:center;gap:5px;min-height:28px;font-size:11px;color:var(--pk-mut);background:#fff;border:1px solid var(--pk-line);border-radius:999px;padding:4px 10px;white-space:nowrap}
-.pk-pill b{color:var(--pk-ink);font-weight:700;font-variant-numeric:tabular-nums}
-.pk-pill.pk-cheat{color:#92400e;background:#fef3c7;border-color:#fde68a;font-weight:700}
-.pk-spacer{flex:1 1 auto}
-.pk-hud .pk-btn{min-height:30px;padding:5px 9px;font-size:11px;border-radius:8px}
-.pk-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.pk-icon-btn svg{flex:none;display:block}
-.pk-status-dot{width:8px;height:8px;border-radius:50%;background:#94a3b8;display:inline-block;flex:none}
-/* Board is the only stage: content + overlays are its direct children. */
-.pk-board{position:relative;display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px;overflow:hidden;user-select:none;-webkit-user-select:none}
-.pk-opps{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.pk-seat{flex:1 1 0;min-width:0;max-width:220px;background:#fff;border:1px solid var(--pk-line);border-radius:12px;padding:12px;text-align:center;transition:opacity .2s,border-color .16s,box-shadow .16s}
-.pk-seat.folded{opacity:.5}
-.pk-seat.out{opacity:.35;filter:grayscale(.7)}
-.pk-seat.acting{border-color:var(--pk-acc);box-shadow:0 0 0 2px #4f46e51f}
-.pk-sname{display:flex;align-items:center;justify-content:center;gap:6px;font-size:12.5px;font-weight:700;min-height:16px}
-.pk-dot{width:8px;height:8px;border-radius:50%;flex:none}
-.pk-dbtn{font-size:9px;font-weight:800;color:#92400e;background:#fef3c7;border:1px solid #fde68a;border-radius:999px;padding:0 6px}
-.pk-cards{display:flex;gap:4px;justify-content:center;align-items:center;min-height:58px;margin:8px 0 4px}
-.pk-card{width:40px;height:56px;display:block;flex:none}
-.pk-card.pk-big{width:62px;height:87px}
-.pk-card.pk-in{animation:pkDeal .18s both}
-.pk-card.pk-flip{animation:pkFlip .2s both}
-.pk-schips{font-size:12px;color:var(--pk-mut)}
-.pk-schips b{color:var(--pk-ink);font-size:13px}
-.pk-bet{display:flex;justify-content:center;align-items:center;gap:4px;min-height:28px}
-.pk-chip{width:24px;height:24px;display:block}
-.pk-chip.pk-big{width:34px;height:34px}
-.pk-status{font-size:10px;font-weight:700;letter-spacing:.4px;color:var(--pk-warn);min-height:13px;text-transform:uppercase}
-.pk-table{position:relative;background:#f4faf6;border:1px solid #d8e9de;border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0}
-.pk-tbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px}
-.pk-stage-lab{font-size:10.5px;font-weight:800;letter-spacing:2px;color:#3f6f52}
-.pk-pot{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#14532d}
-.pk-comm{display:flex;gap:8px;justify-content:center;min-height:76px}
-.pk-slot{width:52px;height:72px;border:1px dashed #b9d4c2;border-radius:8px;display:flex;align-items:center;justify-content:center}
-.pk-slot .pk-card{width:50px;height:70px}
-.pk-log{max-height:60px;overflow:auto;font-size:11px;line-height:1.4;color:var(--pk-mut);display:flex;flex-direction:column;gap:4px}
-.pk-log div{border-bottom:1px dashed #e8eef2;padding:2px 0}
-.pk-l-win{color:var(--pk-good)}
-.pk-l-bad{color:var(--pk-bad)}
-.pk-l-ev{color:var(--pk-warn)}
-.pk-banner{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:3;background:#ffffffd9;backdrop-filter:blur(2px);border-radius:12px}
-.pk-bcard{text-align:center;padding:16px 20px;max-width:calc(100% - 16px);animation:pkPop .18s both}
-.pk-btitle{font-size:18px;font-weight:800;margin:0 0 8px}
-.pk-blines{font-size:12px;color:var(--pk-mut);line-height:1.6;margin-bottom:16px}
-.pk-me{display:flex;gap:16px;align-items:center;justify-content:center;flex-wrap:wrap;background:#fff;border:1px solid var(--pk-line);border-radius:12px;padding:16px;transition:box-shadow .2s,border-color .2s}
-.pk-me.acting{border-color:var(--pk-acc);box-shadow:0 0 0 2px #4f46e51f}
-.pk-me.folded{opacity:.6}
-.pk-me.out{opacity:.45;filter:grayscale(.6)}
-.pk-mecards{display:flex;gap:8px}
-.pk-meinfo{display:flex;flex-direction:column;gap:4px;min-width:120px;text-align:center;align-items:center}
-.pk-mchips{font-size:12.5px;color:var(--pk-mut)}
-.pk-mchips b{color:var(--pk-ink);font-size:15px}
-.pk-handname{font-size:11px;font-weight:800;color:var(--pk-acc);min-height:14px;text-transform:uppercase;letter-spacing:.3px}
-.pk-hint{font-size:11.5px;font-weight:600;min-height:15px;color:var(--pk-mut)}
-.pk-hint.pk-good{color:var(--pk-good)}
-.pk-hint.pk-mid{color:var(--pk-warn)}
-.pk-hint.pk-bad{color:var(--pk-bad)}
-.pk-controls{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:12px}
-.pk-msg{font-size:12.5px;color:#334155;text-align:center;min-height:20px;line-height:1.45;font-weight:600}
-.pk-raiseline{display:flex;flex-direction:column;gap:8px}
-.pk-slider{width:100%;accent-color:var(--pk-acc);height:32px;cursor:pointer;touch-action:manipulation}
-.pk-presets{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.pk-preset{font-size:11.5px;font-weight:700;color:var(--pk-mut);background:#f8fafc;border:1px solid var(--pk-line);border-radius:999px;padding:8px 12px;cursor:pointer;min-height:40px;font-family:inherit}
-.pk-preset:hover:not(:disabled){color:var(--pk-acc);border-color:var(--pk-acc)}
-.pk-preset:disabled{opacity:.4;cursor:default}
-.pk-btnrow{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.pk-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 12px;font-size:13.5px;font-weight:700;font-family:inherit;color:var(--pk-ink);background:#fff;border:1px solid var(--pk-line);border-radius:10px;cursor:pointer;transition:background .16s,border-color .16s,transform .1s;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.pk-btn:hover:not(:disabled){background:#f8fafc}
-.pk-btn:active:not(:disabled){transform:translateY(1px)}
-.pk-btn:disabled{opacity:.4;cursor:default}
-.pk-btn.pk-primary{background:var(--pk-ink);border-color:var(--pk-ink);color:#fff}
-.pk-btn.pk-primary:hover:not(:disabled){background:#1e293b}
-.pk-btn.pk-accent{background:var(--pk-acc);border-color:var(--pk-acc);color:#fff}
-.pk-btn.pk-accent:hover:not(:disabled){background:#4338ca}
-.pk-btn.pk-danger{color:var(--pk-bad);border-color:#fecaca}
-.pk-btn.pk-danger:hover:not(:disabled){background:#fef2f2}
-.pk-btn.pk-ghost{background:transparent}
-.pk-ov{position:absolute;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:#f8fafcef;backdrop-filter:blur(3px);padding:16px;border-radius:12px}
-.pk-ovcard{display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid var(--pk-line);border-radius:14px;box-shadow:0 12px 28px #0f172a12;padding:20px;max-width:560px;width:100%;max-height:100%;overflow:hidden;text-align:center;animation:pkPop .18s both}
-.pk-ovhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}
-.pk-ovtitle{font-size:20px;font-weight:800;margin:0;line-height:1.25}
-.pk-ovtitle.pk-good{color:var(--pk-good)}
-.pk-ovtitle.pk-bad{color:var(--pk-bad)}
-.pk-ovsub{font-size:13px;color:var(--pk-mut);line-height:1.6;margin:0;flex:none}
-.pk-ovbtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;flex:none}
-.pk-help,.pk-cheats{text-align:left;font-size:12.5px;color:#334155;line-height:1.65;flex:1 1 auto;min-height:0;overflow:auto}
-.pk-cheats{display:flex;flex-direction:column;gap:4px}
-.pk-help h3{font-size:13px;margin:16px 0 4px;color:var(--pk-ink)}
-.pk-help h3:first-child{margin-top:0}
-.pk-help ul{margin:4px 0;padding-left:18px}
-.pk-help kbd{background:#f1f5f9;border:1px solid var(--pk-line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11px;font-family:inherit;font-weight:700}
-.pk-ranks{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:12px}
-.pk-ranks div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed #eef2f6;padding:4px 0}
-.pk-ranks span{color:var(--pk-mut)}
-.pk-cheatrow{display:flex;align-items:flex-start;gap:12px;text-align:left;padding:12px 4px;border-bottom:1px dashed #eef2f6;font-size:12.5px;cursor:pointer;min-height:44px}
-.pk-cheatrow input{width:20px;height:20px;margin-top:1px;accent-color:var(--pk-acc);flex:none}
-.pk-cheatrow b{display:block;font-size:13px}
-.pk-cheatrow small{color:var(--pk-mut);line-height:1.45;display:block}
-.pk-cheatnote{font-size:11.5px;color:var(--pk-warn);margin:12px 0}
-@keyframes pkDeal{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
-@keyframes pkFlip{from{opacity:.2;transform:rotateY(80deg)}to{opacity:1;transform:none}}
-@keyframes pkPop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
-@media (max-width:640px){
-.pk-opps{gap:8px}
-.pk-seat{padding:8px 4px;border-radius:10px}
-.pk-card{width:32px;height:45px}
-.pk-cards{min-height:47px}
-.pk-card.pk-big{width:52px;height:73px}
-.pk-slot{width:44px;height:62px}
-.pk-slot .pk-card{width:42px;height:59px}
-.pk-comm{gap:8px;min-height:64px}
-.pk-table{padding:12px;gap:8px}
-.pk-me{gap:12px;padding:12px}
-.pk-controls{min-width:100%}
-.pk-btnrow{grid-template-columns:1fr 1fr}
-.pk-btn{min-height:48px;font-size:14px}
-.pk-ranks{grid-template-columns:1fr}
-}
-@media (pointer:coarse){.pk-app button:focus-visible{outline-width:3px}.pk-app .pk-preset{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.pk-app *{animation:none!important;transition:none!important}}
-/* --- fill height + mobile refinements (must stay last) --- */
-.pk-app.game-fill > .pk-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.pk-app.game-fill > .pk-board:not(:has(.pk-ov:not([hidden]))){flex:0 0 auto}
-.pk-app.game-fill > .pk-board:has(.pk-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-.pk-app.game-fill > .pk-board:not(:has(.pk-ov:not([hidden]))) .pk-table{min-height:180px}
-.pk-app .pk-hud{gap:5px;margin-bottom:8px}
-.pk-app .pk-hud .pk-pill{padding:4px 6px;font-size:9px}
-.pk-app .pk-hud .pk-pill:has([data-hud="best"]),
-.pk-app .pk-hud .pk-pill:has([data-hud="hand"]),
-.pk-app .pk-hud .pk-pill:has([data-hud="blinds"]){display:none}
-.pk-app .pk-hud .pk-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.pk-app .pk-hud .pk-btn-label,.pk-app .pk-hud .pk-spacer{display:none}
-.pk-app .pk-board{padding:12px}
-.pk-app .pk-ov{padding:8px}
-.pk-app .pk-ovcard{width:100%;height:100%;max-height:100%;padding:14px;border-radius:12px}
-.pk-app .pk-help,.pk-app .pk-cheats{scrollbar-width:none}
-.pk-app .pk-help::-webkit-scrollbar,.pk-app .pk-cheats::-webkit-scrollbar{display:none}
-.pk-app .pk-ovbtns{position:static;margin:0;padding-top:10px}
-}
-</style>
-<div class="game-app pk-app game-fill" data-pk>
-  <div class="pk-hud">
-    <span class="pk-pill"><i class="pk-status-dot" data-dot></i><span data-status>Ready</span></span>
-    <span class="pk-pill" data-pill-best>Best <b data-hud="best">0</b></span>
-    <span class="pk-pill"><b data-hud="level">Lv 1</b></span>
-    <span class="pk-pill">Blinds <b data-hud="blinds">10/20</b></span>
-    <span class="pk-pill">Hand <b data-hud="hand">0</b></span>
-    <span class="pk-pill">You <b data-hud="chips">1000</b></span>
-    <span class="pk-pill">Pot <b data-hud="pot">0</b></span>
-    <span class="pk-pill pk-cheat" data-cheatbadge hidden>CHEATS</span>
-    <span class="pk-spacer"></span>
-    <button class="pk-btn pk-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pk-btn-label">Help</span></button>
-    <button class="pk-btn pk-icon-btn" type="button" data-cheats data-cheatsbtn aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="pk-btn-label">Cheats</span></button>
-    <button class="pk-btn pk-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="pk-btn-label">Pause</span></button>
-    <button class="pk-btn pk-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="pk-btn-label">Restart</span></button>
-    <button class="pk-btn pk-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="pk-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel pk-board" data-board>
-    <div class="pk-opps" data-opps></div>
-      <div class="pk-table">
-        <div class="pk-tbar"><span class="pk-stage-lab" data-stagelab>TABLE</span><span class="pk-pot" data-pot><span>Pot 0</span></span></div>
-        <div class="pk-comm" data-comm></div>
-        <div class="pk-log" data-log></div>
-        <div class="pk-banner" data-banner hidden>
-          <div class="pk-bcard">
-            <div class="pk-btitle" data-btitle></div>
-            <div class="pk-blines" data-blines></div>
-            <button class="pk-btn pk-primary" type="button" data-act="next">Next hand ▸</button>
-          </div>
-        </div>
-      </div>
-      <div class="pk-me" data-meroot>
-        <div class="pk-mecards" data-mecards></div>
-        <div class="pk-meinfo">
-          <div class="pk-sname"><span class="pk-dot" style="background:#4f46e5"></span><span data-mename>You</span><span class="pk-dbtn" data-medbtn hidden>D</span></div>
-          <div class="pk-mchips"><b data-mechips>1000</b> chips</div>
-          <div class="pk-handname" data-handname></div>
-          <div class="pk-hint" data-hint></div>
-          <div class="pk-bet" data-mebet></div>
-        </div>
-        <div class="pk-controls">
-          <div class="pk-msg" data-msg>Press Start to play.</div>
-          <div class="pk-raiseline" data-raiseline hidden>
-            <input class="pk-slider" type="range" data-slider min="0" max="1000" value="40" step="5" aria-label="Raise amount">
-            <div class="pk-presets">
-              <button class="pk-preset" type="button" data-act="preset" data-set="min" disabled>Min</button>
-              <button class="pk-preset" type="button" data-act="preset" data-set="half" disabled>½ pot</button>
-              <button class="pk-preset" type="button" data-act="preset" data-set="pot" disabled>Pot</button>
-              <button class="pk-preset" type="button" data-act="preset" data-set="max" disabled>Max</button>
-            </div>
-          </div>
-          <div class="pk-btnrow">
-            <button class="pk-btn pk-danger" type="button" data-act="fold" disabled>Fold</button>
-            <button class="pk-btn pk-primary" type="button" data-act="call" disabled>Check</button>
-            <button class="pk-btn pk-accent" type="button" data-act="raise" disabled>Raise</button>
-            <button class="pk-btn pk-ghost" type="button" data-act="allin" disabled>All-in</button>
-          </div>
-        </div>
-      </div>
-      <div class="pk-ov" data-ov="wait" hidden><div class="pk-ovcard">
-        <div class="pk-ovtitle">Connecting…</div>
-        <p class="pk-ovsub" data-waitsub>Connecting to room…</p>
-      </div></div>
-      <div class="pk-ov" data-ov="start" hidden><div class="pk-ovcard">
-        <div class="pk-ovtitle">Poker</div>
-        <p class="pk-ovsub" data-levelinfo></p>
-        <p class="pk-ovsub">2 cards in your hand + 5 shared cards on the table. Make the best 5-card hand, or bet until everyone folds. The hint line under your cards tells you how strong you are.</p>
-        <div class="pk-ovbtns">
-          <button class="pk-btn pk-accent" type="button" data-act="start" data-startbtn>Deal level 1</button>
-          <button class="pk-btn" type="button" data-act="help">How to play</button>
-        </div>
-      </div></div>
-      <div class="pk-ov" data-ov="level" hidden><div class="pk-ovcard">
-        <div class="pk-ovtitle pk-good" data-leveltitle>Level cleared!</div>
-        <p class="pk-ovsub" data-levelsub></p>
-        <div class="pk-ovbtns"><button class="pk-btn pk-accent" type="button" data-act="level">Next level ▸</button></div>
-      </div></div>
-      <div class="pk-ov" data-ov="over" hidden><div class="pk-ovcard">
-        <div class="pk-ovtitle" data-overtitle>Game over</div>
-        <p class="pk-ovsub" data-oversub></p>
-        <div class="pk-ovbtns"><button class="pk-btn pk-accent" type="button" data-act="start">Play again</button></div>
-      </div></div>
-      <div class="pk-ov" data-ov="pause" hidden><div class="pk-ovcard">
-        <div class="pk-ovhead"><h3 class="pk-ovtitle">Paused</h3></div>
-        <p class="pk-ovsub">Timers and bots are frozen. Press P or Esc to resume.</p>
-        <div class="pk-ovbtns"><button class="pk-btn pk-accent" type="button" data-act="resume">Resume</button></div>
-      </div></div>
-      <div class="pk-ov" data-ov="help" hidden><div class="pk-ovcard">
-        <div class="pk-ovhead"><h3 class="pk-ovtitle">How to play</h3><button class="pk-btn" type="button" data-act="closeov" aria-label="Close help">Close</button></div>
-        <div class="pk-help">
-          <h3>Goal</h3>
-          <ul>
-            <li>Win pots with the best hand at showdown, or by making everyone else fold.</li>
-            <li>Offline: bust all rivals to clear the level. Levels are random but always winnable — your stack is at least 50 big blinds and never smaller than any rival's.</li>
-            <li>Online: heads-up match, bust your opponent. Seats and the first button are drawn at random.</li>
-          </ul>
-          <h3>A hand in 4 steps</h3>
-          <ul>
-            <li><b>1 · Deal</b> — you get 2 private cards; two players post blinds (forced bets).</li>
-            <li><b>2 · Bet</b> — Fold (give up), Check/Call (match the bet), Raise (slider sets the amount) or All-in.</li>
-            <li><b>3 · Shared cards</b> — Flop (3 cards), Turn (1), River (1), with betting after each.</li>
-            <li><b>4 · Showdown</b> — best 5-card hand from your 2 + the 5 shared cards wins. All-in players only contest chips they could match (side pots).</li>
-          </ul>
-          <h3>Hand rankings (strong → weak)</h3>
-          <div class="pk-ranks">
-            <div><b>Royal Flush</b><span>A K Q J 10, same suit</span></div>
-            <div><b>Straight Flush</b><span>5 in a row, same suit</span></div>
-            <div><b>Four of a Kind</b><span>4 same rank</span></div>
-            <div><b>Full House</b><span>3 + 2 of a kind</span></div>
-            <div><b>Flush</b><span>5 same suit</span></div>
-            <div><b>Straight</b><span>5 in a row</span></div>
-            <div><b>Three of a Kind</b><span>3 same rank</span></div>
-            <div><b>Two Pair</b><span>2 + 2 same rank</span></div>
-            <div><b>Pair</b><span>2 same rank</span></div>
-            <div><b>High Card</b><span>nothing above</span></div>
-          </div>
-          <h3>Controls</h3>
-          <ul>
-            <li>Mouse / touch: big buttons under your cards; drag the slider or tap Min / ½ pot / Pot / Max.</li>
-            <li>Keyboard: <kbd>F</kbd> fold · <kbd>Q</kbd> check/call · <kbd>B</kbd> bet/raise · <kbd>A</kbd> all-in · <kbd>←</kbd><kbd>→</kbd> adjust raise (<kbd>Shift</kbd> ×10) · <kbd>N</kbd>/<kbd>Space</kbd> next hand · <kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> restart · <kbd>Esc</kbd> close.</li>
-            <li>Mouse wheel over the slider also adjusts the raise.</li>
-          </ul>
-          <h3>Tips</h3>
-          <ul>
-            <li>Follow the hint under your cards — it grades your hand and suggests an action.</li>
-            <li>Play weak hands cheaply and strong hands aggressively; that alone beats most bots.</li>
-            <li>Cheats (offline only) reveal bot cards, rig a royal flush and more — see the Cheats button.</li>
-          </ul>
-          <p class="pk-cheatnote">Press H to reopen this guide at any time.</p>
-        </div>
-        <div class="pk-ovbtns"><button class="pk-btn pk-primary" type="button" data-act="closeov">Got it</button></div>
-      </div></div>
-      <div class="pk-ov" data-ov="cheats" hidden><div class="pk-ovcard">
-        <div class="pk-ovhead"><h3 class="pk-ovtitle">Cheats</h3><button class="pk-btn" type="button" data-act="closeov" aria-label="Close cheats">Close</button></div>
-        <div class="pk-cheats">
-          <label class="pk-cheatrow"><input type="checkbox" data-cheat="peek"><span><b>X-ray vision</b><small>See every bot's cards and a power score.</small></span></label>
-          <label class="pk-cheatrow"><input type="checkbox" data-cheat="rig"><span><b>Rig next deal</b><small>Your next hand is dealt a royal flush (one-shot).</small></span></label>
-          <label class="pk-cheatrow"><input type="checkbox" data-cheat="timid"><span><b>Timid bots</b><small>Bots never raise and fold to any bet.</small></span></label>
-          <label class="pk-cheatrow"><input type="checkbox" data-cheat="turbo"><span><b>Turbo</b><small>Almost no dealing / thinking delays.</small></span></label>
-          <p class="pk-cheatnote">Using any cheat stops best-level recording for this run. Offline only.</p>
-        </div>
-        <div class="pk-ovbtns">
-          <button class="pk-btn" type="button" data-act="addchips" data-addchips>+1,000 chips</button>
-          <button class="pk-btn pk-danger" type="button" data-act="forcefold" data-forcefold>Force bots to fold</button>
-          <button class="pk-btn pk-primary" type="button" data-act="closeov">Done</button>
-        </div>
-      </div></div>
-  </section>
-</div>`;
+    createGameShell(root, {
+      prefix: "pk",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["score", "turn"],
+      },
+      info: [
+        { raw: '<span class="gui-chip"><i class="pk-status-dot" data-dot></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip">Blinds <b data-hud="blinds">10/20</b></span>' },
+        { raw: '<span class="gui-chip">Hand <b data-hud="hand">0</b></span>' },
+        { raw: '<span class="gui-chip">You <b data-hud="chips">1000</b></span>' },
+        { raw: '<span class="gui-chip">Pot <b data-hud="pot">0</b></span>' },
+        { raw: '<span class="gui-chip pk-cheat" data-cheatbadge hidden>CHEATS</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("div", { class: "pk-opps", "data-opps": "" }, board);
+          const table = mk("div", { class: "pk-table" }, board);
+          const tbar = mk("div", { class: "pk-tbar" }, table);
+          mk("span", { class: "pk-stage-lab", "data-stagelab": "", text: "TABLE" }, tbar);
+          mk("span", { class: "pk-pot", "data-pot": "" }, tbar);
+          mk("div", { class: "pk-comm", "data-comm": "" }, table);
+          mk("div", { class: "pk-log", "data-log": "" }, table);
+          const banner = mk("div", { class: "pk-banner", "data-banner": "", hidden: "" }, table);
+          const bcard = mk("div", { class: "pk-bcard" }, banner);
+          mk("div", { class: "pk-btitle", "data-btitle": "" }, bcard);
+          mk("div", { class: "pk-blines", "data-blines": "" }, bcard);
+          const next = mk("button", { class: "gui-btn gui-primary", type: "button", "data-act": "next" }, bcard);
+          mk("span", { class: "gui-btn-label", text: "Next hand" }, next);
+          const me = mk("div", { class: "pk-me", "data-meroot": "" }, board);
+          mk("div", { class: "pk-mecards", "data-mecards": "" }, me);
+          const info = mk("div", { class: "pk-meinfo" }, me);
+          const sname = mk("div", { class: "pk-sname" }, info);
+          mk("span", { class: "pk-dot", style: "background:#4f46e5" }, sname);
+          mk("span", { "data-mename": "", text: "You" }, sname);
+          mk("span", { class: "pk-dbtn", "data-medbtn": "", hidden: "" }, sname);
+          const chips = mk("div", { class: "pk-mchips" }, info);
+          mk("b", { "data-mechips": "", text: "1000" }, chips);
+          chips.appendChild(document.createTextNode(" chips"));
+          mk("div", { class: "pk-handname", "data-handname": "" }, info);
+          mk("div", { class: "pk-hint", "data-hint": "" }, info);
+          mk("div", { class: "pk-bet", "data-mebet": "" }, info);
+          const ctrl = mk("div", { class: "pk-controls" }, me);
+          mk("div", { class: "pk-msg", "data-msg": "", text: "Press Start to play." }, ctrl);
+          const raise = mk("div", { class: "pk-raiseline", "data-raiseline": "", hidden: "" }, ctrl);
+          mk("input", { class: "pk-slider", type: "range", "data-slider": "", min: "0", max: "1000", value: "40", step: "5", "aria-label": "Raise amount" }, raise);
+          const presets = mk("div", { class: "pk-presets" }, raise);
+          for (const [k, label] of [["min", "Min"], ["half", "Half pot"], ["pot", "Pot"], ["max", "Max"]]) {
+            const b = mk("button", { class: "gui-btn gui-btn-small pk-preset", type: "button", "data-act": "preset", "data-set": k, disabled: "" }, presets);
+            mk("span", { class: "gui-btn-label", text: label }, b);
+          }
+          const row = mk("div", { class: "pk-btnrow" }, ctrl);
+          for (const [act, label, cls] of [["fold", "Fold", "pk-danger"], ["call", "Check", "gui-primary"], ["raise", "Raise", "pk-accent"], ["allin", "All-in", "pk-ghost"]]) {
+            const b = mk("button", { class: "gui-btn pk-btn " + cls, type: "button", "data-act": act, disabled: "" }, row);
+            mk("span", { class: "gui-btn-label", text: label }, b);
+          }
+        },
+      },
+      overlays: {
+        wait: { title: "Connecting\u2026", body: '<p data-waitsub></p>' },
+        start: {
+          title: "Poker",
+          paragraphs: [
+            '<span data-levelinfo></span>',
+            "2 cards in your hand + 5 shared cards on the table. Make the best 5-card hand, or bet until everyone folds. The hint line under your cards tells you how strong you are.",
+          ],
+          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-act="start" data-startbtn><span class="gui-btn-label">Deal level 1</span></button><button class="gui-btn" type="button" data-act="help"><span class="gui-btn-label">How to play</span></button></div>',
+        },
+        level: {
+          title: '<span data-leveltitle>Level cleared!</span>',
+          body: '<p data-levelsub></p>',
+          primary: "Next level", primaryAction: "level", primaryAttrs: ' data-act="level"',
+        },
+        over: {
+          title: '<span data-overtitle>Game over</span>',
+          body: '<p data-oversub></p>',
+          primary: "Play again", primaryAction: "start", primaryAttrs: ' data-act="start"',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", items: [
+              "Win pots with the best hand at showdown, or by making everyone else fold.",
+              "Offline: bust all rivals to clear the level. Levels are random but always winnable \u2014 your stack is at least 50 big blinds and never smaller than any rival's.",
+              "Online: heads-up match, bust your opponent. Seats and the first button are drawn at random.",
+            ] },
+            { title: "A hand in 4 steps", items: [
+              "<b>1 \u00b7 Deal</b> \u2014 you get 2 private cards; two players post blinds (forced bets).",
+              "<b>2 \u00b7 Bet</b> \u2014 Fold (give up), Check/Call (match the bet), Raise (slider sets the amount) or All-in.",
+              "<b>3 \u00b7 Shared cards</b> \u2014 Flop (3 cards), Turn (1), River (1), with betting after each.",
+              "<b>4 \u00b7 Showdown</b> \u2014 best 5-card hand from your 2 + the 5 shared cards wins. All-in players only contest chips they could match (side pots).",
+            ] },
+            { title: "Hand rankings (strong \u2192 weak)", paragraphs: [
+              '<div class="pk-ranks"><div><b>Royal Flush</b><span>A K Q J 10, same suit</span></div><div><b>Straight Flush</b><span>5 in a row, same suit</span></div><div><b>Four of a Kind</b><span>4 same rank</span></div><div><b>Full House</b><span>3 + 2 of a kind</span></div><div><b>Flush</b><span>5 same suit</span></div><div><b>Straight</b><span>5 in a row</span></div><div><b>Three of a Kind</b><span>3 same rank</span></div><div><b>Two Pair</b><span>2 + 2 same rank</span></div><div><b>Pair</b><span>2 same rank</span></div><div><b>High Card</b><span>nothing above</span></div></div>',
+            ] },
+            { title: "Controls", items: [
+              "Mouse / touch: big buttons under your cards; drag the slider or tap Min / Pot / Max.",
+              '<span class="gui-kbd">F</span> fold \u00b7 <span class="gui-kbd">Q</span> check/call \u00b7 <span class="gui-kbd">B</span> bet/raise \u00b7 <span class="gui-kbd">A</span> all-in \u00b7 <span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause \u00b7 <span class="gui-kbd">R</span> restart \u00b7 <span class="gui-kbd">Esc</span> close.',
+            ] },
+            { title: "Tips", items: [
+              "Follow the hint under your cards \u2014 it grades your hand and suggests an action.",
+              "Play weak hands cheaply and strong hands aggressively; that alone beats most bots.",
+              "Cheats (offline only) reveal bot cards, rig a royal flush and more.",
+            ] },
+          ],
+          note: "Press H to reopen this guide at any time",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ["Offline only. Using a cheat stops best-level recording for this run."],
+          toggles: [
+            { key: "cheat", value: "peek", label: "X-ray vision" },
+            { key: "cheat", value: "rig", label: "Rig next deal" },
+            { key: "cheat", value: "timid", label: "Timid bots" },
+            { key: "cheat", value: "turbo", label: "Turbo" },
+          ],
+          cardActions: [
+            { key: "cheatact", value: "addchips", label: "+1,000 chips", attrs: ' data-act="addchips" data-addchips' },
+            { key: "cheatact", value: "forcefold", label: "Force bots to fold", attrs: ' data-act="forcefold" data-forcefold' },
+          ],
+        },
+      },
+    });
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
@@ -1062,7 +890,7 @@ export function mount(root, context = {}) {
     const hudLevel = $('[data-hud="level"]'), hudBlinds = $('[data-hud="blinds"]');
     const hudHand = $('[data-hud="hand"]'), hudChips = $('[data-hud="chips"]');
     const hudPot = $('[data-hud="pot"]'), hudBest = $('[data-hud="best"]');
-    const bestPill = $("[data-pill-best]"), cheatBadge = $("[data-cheatbadge]");
+    const bestPill = $('[data-chip="best"]'), cheatBadge = $("[data-cheatbadge]");
     const oppsEl = $("[data-opps]"), stageLabEl = $("[data-stagelab]"), potEl = $("[data-pot]");
     const commEl = $("[data-comm]"), logEl = $("[data-log]");
     const bannerEl = $("[data-banner]"), bTitleEl = $("[data-btitle]"), bLinesEl = $("[data-blines]");
@@ -1081,10 +909,14 @@ export function mount(root, context = {}) {
     const waitSubEl = $("[data-waitsub]"), levelInfoEl = $("[data-levelinfo]"), startBtn = $("[data-startbtn]");
     const levelTitleEl = $("[data-leveltitle]"), levelSubEl = $("[data-levelsub]");
     const overTitleEl = $("[data-overtitle]"), overSubEl = $("[data-oversub]");
-    const restartBtn = $("[data-restart]"), cheatsBtn = $("[data-cheatsbtn]");
+    const restartBtn = $("[data-restart]"), cheatsBtn = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
-    const cheatInputs = Array.from(root.querySelectorAll("input[data-cheat]"));
+    const cheatRows = Array.from(root.querySelectorAll("[data-cheat]"));
     const addChipsBtn = $("[data-addchips]"), forceFoldBtn = $("[data-forcefold]");
+    /* UI-kit alias: standard buttons keep the legacy data-act convention. */
+    root.querySelectorAll('[data-ui-action="resume"], [data-resume]').forEach((b) => { b.dataset.act = "resume"; });
+    root.querySelectorAll('[data-cheat-close]').forEach((b) => { b.dataset.act = "closeov"; });
+    const labelOf = (btn) => btn && btn.querySelector(".gui-btn-label");
 
     const commSlots = [];
     for (let k = 0; k < 5; k++) {
@@ -1396,12 +1228,12 @@ export function mount(root, context = {}) {
         raiseLine.hidden = !canRaise;
         btnFold.disabled = !myTurn;
         btnCall.disabled = !myTurn;
-        btnCall.textContent = L.toCall <= 0 ? "Check"
+        labelOf(btnCall).textContent = L.toCall <= 0 ? "Check"
             : (L.toCall >= p.chips ? "Call " + p.chips + " (all-in)" : "Call " + L.toCall);
         btnRaise.disabled = !canRaise;
-        btnRaise.textContent = canRaise ? (S.curBet > 0 ? "Raise to " + raiseVal : "Bet " + raiseVal) : "Raise";
+        labelOf(btnRaise).textContent = canRaise ? (S.curBet > 0 ? "Raise to " + raiseVal : "Bet " + raiseVal) : "Raise";
         btnJam.disabled = !myTurn || p.chips <= L.toCall;
-        btnJam.textContent = myTurn ? "All-in " + L.maxTo : "All-in";
+        labelOf(btnJam).textContent = myTurn ? "All-in " + L.maxTo : "All-in";
         presetBtns.forEach((b) => { b.disabled = !canRaise; });
         msgEl.textContent = currentMsg(S, mySeat);
     }
@@ -1410,12 +1242,12 @@ export function mount(root, context = {}) {
         if (online) {
             const opp = S.players[1 - mySeat];
             levelInfoEl.textContent = "Heads-up vs " + opp.name + " · blinds 10/20 · 1000 chips each. Seats are drawn at random every match.";
-            startBtn.textContent = "Start match";
+            labelOf(startBtn).textContent = "Start match";
         } else {
             const lv = S.level;
             levelInfoEl.textContent = "Level " + lv.num + " · " + lv.rivals.length + " rival(s) · blinds " +
                 lv.sb + "/" + lv.bb + " · you start with " + lv.playerChips + " chips.";
-            startBtn.textContent = "Deal level 1";
+            labelOf(startBtn).textContent = "Deal level 1";
         }
         levelTitleEl.textContent = "Level " + S.level.num + " cleared!";
         levelSubEl.textContent = "Next level: higher blinds, fresh random rivals. Your stack carries over (with a guaranteed top-up, so every level stays winnable).";
@@ -1444,7 +1276,7 @@ export function mount(root, context = {}) {
         restartBtn.hidden = online && !room.isHost;
         cheatsBtn.hidden = online;
         pauseBtn.disabled = online;
-        const pLabel = pauseBtn.querySelector(".pk-btn-label");
+        const pLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pLabel) pLabel.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
@@ -1452,7 +1284,12 @@ export function mount(root, context = {}) {
 
     function renderCheats(S) {
         if (online) return;
-        cheatInputs.forEach((inp) => { inp.checked = !!S.cheats[inp.dataset.cheat]; });
+        cheatRows.forEach((row) => {
+            const on = !!S.cheats[row.dataset.cheat];
+            row.classList.toggle("on", on);
+            const em = row.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
         forceFoldBtn.disabled = !(S.phase === "betting" && inHandP(S.players[0]));
         addChipsBtn.disabled = S.phase === "over";
     }
@@ -1515,7 +1352,7 @@ export function mount(root, context = {}) {
         game.applyAction(a, playerIndex);
     }
     function updateRaiseLabel(S) {
-        btnRaise.textContent = S.curBet > 0 ? "Raise to " + raiseVal : "Bet " + raiseVal;
+        labelOf(btnRaise).textContent = S.curBet > 0 ? "Raise to " + raiseVal : "Bet " + raiseVal;
     }
     function setRaise(kind) {
         const S = game.state;
@@ -1538,8 +1375,15 @@ export function mount(root, context = {}) {
         if (e.target.closest("[data-cheats]")) { toggleCheats(); return; }
         if (e.target.closest("[data-pause]")) { setPaused(); return; }
         if (e.target.closest("[data-restart]")) { restartGame(); return; }
-        const inp = e.target.closest("input[data-cheat]");
-        if (inp) { game.setCheat(inp.dataset.cheat, inp.checked); return; }
+        const cheatRow = e.target.closest("[data-cheat]");
+        if (cheatRow) {
+            const on = !cheatRow.classList.contains("on");
+            cheatRow.classList.toggle("on", on);
+            const em = cheatRow.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            game.setCheat(cheatRow.dataset.cheat, on);
+            return;
+        }
         const b = e.target.closest("button");
         if (!b || b.disabled) return;
         const act = b.dataset.act;
@@ -1656,7 +1500,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("wheel", handleWheel);
             document.removeEventListener("keydown", handleKey);
             offs.forEach((fn) => { if (typeof fn === "function") fn(); });
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

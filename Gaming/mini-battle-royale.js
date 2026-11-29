@@ -1,4 +1,4 @@
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
  * mini-battle-royale.js — Mini Battle Royale (working title)
@@ -122,262 +122,126 @@ export function mount(root, context = {}) {
     })();
 
     /* ---------------- UI shell ---------------- */
-    root.innerHTML = `
-  <style>
-    .mbr-app{--cs:1;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;position:relative;font-family:ui-rounded,"Segoe UI",system-ui,sans-serif;color:#e8ecff;touch-action:none;user-select:none;-webkit-user-select:none}
-    .mbr-app [hidden]{display:none!important}
-    .mbr-app.size-s{--cs:.82}.mbr-app.size-l{--cs:1.16}
-    .mbr-board{position:relative;width:100%;aspect-ratio:16/9;flex:1 1 auto;min-height:0;padding:0;border:0;border-radius:16px;overflow:hidden;background:#0b1020}
-    .mbr-app.game-fill>.mbr-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-    .mbr-app canvas.mbr-cv{position:absolute;inset:0;width:100%;height:100%;display:block}
-    /* HUD bar: info chips + icon controls, above the board */
-    .mbr-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-    .mbr-spacer{flex:1 1 auto}
-    .mbr-hud .mbr-btn{position:relative;display:inline-flex;align-items:center;gap:6px;border-radius:9px;padding:6px 10px;min-height:32px;font-size:10px;border:1px solid rgba(255,255,255,.22);background:rgba(16,22,44,.9);color:#e8ecff;white-space:nowrap}
-    .mbr-hud .mbr-btn svg{flex:none;display:block}
-    .mbr-hud .mbr-btn:disabled{opacity:.45;cursor:not-allowed}
-    .mbr-chip{background:rgba(10,14,30,.72);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:3px 10px;font-weight:700;white-space:nowrap}
-    .mbr-worldhud{position:absolute;inset:0;pointer-events:none;font-size:12px}
-    .mbr-topc{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center}
-    .mbr-topc .warn{color:#fda4af;border-color:#f43f5e;animation:mbrPulse 1s infinite}
-    @keyframes mbrPulse{50%{opacity:.55}}
-    .mbr-topr{position:absolute;top:8px;right:8px;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
-    .mbr-feed{display:flex;flex-direction:column;align-items:flex-end;gap:2px;margin-top:4px;max-width:46vw}
-    .mbr-feed div{background:rgba(10,14,30,.6);border-radius:8px;padding:2px 8px;font-size:11px;color:#cbd5e1}
-    .mbr-mini{position:absolute;top:8px;left:8px;width:108px;height:108px;border-radius:50%;border:2px solid rgba(34,211,238,.5);background:rgba(10,14,30,.8)}
-    .mbr-banner{position:absolute;top:52px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center}
-    .mbr-banner div{background:rgba(10,14,30,.85);border:1px solid rgba(34,211,238,.5);color:#a5f3fc;border-radius:10px;padding:4px 14px;font-weight:800;font-size:13px;animation:mbrPop .25s}
-    .mbr-banner div.gold{border-color:#fbbf24;color:#fde68a}
-    .mbr-banner div.red{border-color:#f43f5e;color:#fecdd3}
-    @keyframes mbrPop{from{transform:scale(.6);opacity:0}}
-    .mbr-count{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);font-size:72px;font-weight:900;color:#a5f3fc;text-shadow:0 0 24px #22d3ee}
-    .mbr-net{position:absolute;left:6px;bottom:2px;font-size:10px;color:#94a3b8;display:flex;gap:8px}
-    .mbr-lv{position:absolute;right:6px;bottom:2px;width:150px;font-size:10px;text-align:right}
-    .mbr-lv .bar{height:5px;background:rgba(255,255,255,.15);border-radius:4px;overflow:hidden;margin-top:2px}
-    .mbr-lv .bar i{display:block;height:100%;background:linear-gradient(90deg,#a855f7,#22d3ee);width:0%}
-    .mbr-selfhp{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(62px*var(--cs));width:min(240px,50vw);pointer-events:none}
-    .mbr-selfhp .bar{height:10px;background:rgba(255,255,255,.14);border-radius:6px;overflow:hidden;border:1px solid rgba(255,255,255,.25);position:relative}
-    .mbr-selfhp .bar i{display:block;height:100%;background:#22d3ee;width:100%}
-    .mbr-selfhp .bar b{position:absolute;inset:0;background:#60a5fa;width:0%;opacity:.85}
-    .mbr-selfhp span{font-size:10px;font-weight:700;text-shadow:0 1px 2px #000}
-    .mbr-app.cb .mbr-selfhp .bar i{background:#3b82f6}
-    /* controls & spectator are siblings AFTER the board, not overlays on the canvas */
-    .mbr-ctrl{position:relative;inset:auto;width:100%;height:calc(236px*var(--cs));margin-top:2px;pointer-events:none;flex:none}
-    .mbr-joy{position:absolute;left:8px;bottom:calc(34px*var(--cs));width:calc(150px*var(--cs));height:calc(150px*var(--cs));pointer-events:auto;touch-action:none}
-    .mbr-joy .base{position:absolute;width:calc(110px*var(--cs));height:calc(110px*var(--cs));border-radius:50%;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.22);left:calc(20px*var(--cs));top:calc(20px*var(--cs));opacity:.6}
-    .mbr-joy .knob{position:absolute;width:calc(52px*var(--cs));height:calc(52px*var(--cs));border-radius:50%;background:rgba(34,211,238,.5);border:2px solid #22d3ee;left:calc(49px*var(--cs));top:calc(49px*var(--cs))}
-    .mbr-ctrl .mbr-btn{position:absolute;pointer-events:auto;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(16,22,44,.78);color:#fff;display:flex;align-items:center;justify-content:center;font-size:calc(22px*var(--cs));cursor:pointer;touch-action:none;overflow:hidden;padding:0}
-    .mbr-ctrl .mbr-btn:active{transform:scale(.93)}
-    .mbr-ctrl .mbr-btn .cool{position:absolute;left:0;bottom:0;width:100%;height:0%;background:rgba(0,0,0,.62);pointer-events:none}
-    .mbr-ctrl .mbr-btn .cdtxt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:calc(15px*var(--cs));color:#fda4af;pointer-events:none}
-    .mbr-ctrl .mbr-btn .ico{position:relative;pointer-events:none;line-height:1}
-    .mbr-ctrl .mbr-btn .cnt{position:absolute;bottom:2px;right:6px;font-size:calc(11px*var(--cs));font-weight:900;color:#fde68a;pointer-events:none}
-    .mbr-ctrl .mbr-btn.ready{border-color:#fbbf24;box-shadow:0 0 14px rgba(251,191,36,.7);animation:mbrPulse 1.2s infinite}
-    .mbr-atk{right:calc(14px*var(--cs));bottom:calc(64px*var(--cs));width:calc(84px*var(--cs));height:calc(84px*var(--cs));font-size:calc(34px*var(--cs));border-color:rgba(244,63,94,.7);background:rgba(80,20,40,.8)}
-    .mbr-s1{right:calc(110px*var(--cs));bottom:calc(40px*var(--cs));width:calc(54px*var(--cs));height:calc(54px*var(--cs))}
-    .mbr-s2{right:calc(120px*var(--cs));bottom:calc(106px*var(--cs));width:calc(54px*var(--cs));height:calc(54px*var(--cs))}
-    .mbr-ult{right:calc(36px*var(--cs));bottom:calc(162px*var(--cs));width:calc(62px*var(--cs));height:calc(62px*var(--cs));border-color:#a855f7}
-    .mbr-dodge{right:calc(176px*var(--cs));bottom:calc(58px*var(--cs));width:calc(46px*var(--cs));height:calc(46px*var(--cs));font-size:calc(18px*var(--cs))}
-    .mbr-pots{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(6px*var(--cs));display:flex;gap:10px;pointer-events:none}
-    .mbr-pots .mbr-btn{position:relative;width:calc(46px*var(--cs));height:calc(46px*var(--cs));font-size:calc(20px*var(--cs))}
-    .mbr-side{position:absolute;right:6px;top:38%;display:flex;flex-direction:column;gap:8px;pointer-events:none}
-    .mbr-side .mbr-btn{position:relative;width:calc(38px*var(--cs));height:calc(38px*var(--cs));font-size:calc(16px*var(--cs))}
-    .mbr-spect{position:relative;left:auto;transform:none;bottom:auto;width:max-content;margin:8px auto 0;display:flex;gap:6px;align-items:center;pointer-events:auto;background:rgba(10,14,30,.85);border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:6px 10px;font-size:12px;flex:none}
-    .mbr-spect button,.mbr-mini-btn{background:#1c2745;color:#e8ecff;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:4px 10px;font-weight:700;cursor:pointer;font-size:12px}
-    .mbr-screen{position:absolute;inset:0;background:radial-gradient(120% 120% at 50% 0%,#1b2547 0%,#0b1020 70%);display:flex;flex-direction:column;align-items:center;padding:16px;overflow-y:auto;gap:12px;z-index:5}
-    .mbr-screen h3{margin:4px 0;font-size:22px;letter-spacing:.5px}
-    .mbr-cards{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:640px}
-    .mbr-card{width:170px;background:#141a2e;border:2px solid rgba(255,255,255,.14);border-radius:14px;padding:10px;cursor:pointer;position:relative;transition:transform .12s}
-    .mbr-card:hover{transform:translateY(-3px)}
-    .mbr-card.sel{border-color:#22d3ee;box-shadow:0 0 16px rgba(34,211,238,.45)}
-    .mbr-card .av{font-size:40px;text-align:center}
-    .mbr-card h4{margin:4px 0 2px;font-size:15px;text-align:center}
-    .mbr-card .role{font-size:10px;color:#93c5fd;text-align:center;font-weight:700;text-transform:uppercase;letter-spacing:.6px}
-    .mbr-card .kit{font-size:10.5px;color:#cbd5e1;margin-top:6px;line-height:1.5}
-    .mbr-card .lock{position:absolute;inset:0;background:rgba(5,8,18,.82);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px}
-    .mbr-card .lock button{background:#fbbf24;color:#1c1917;border:none;border-radius:8px;padding:6px 10px;font-weight:800;cursor:pointer}
-    .mbr-card .lock button:disabled{opacity:.45;cursor:default}
-    .mbr-big{background:linear-gradient(90deg,#22d3ee,#a855f7);color:#08101f;border:none;border-radius:14px;padding:12px 34px;font-size:17px;font-weight:900;cursor:pointer;letter-spacing:.5px}
-    .mbr-big:disabled{opacity:.5;cursor:default}
-    .mbr-ghost{background:transparent;color:#cbd5e1;border:1px solid rgba(255,255,255,.3);border-radius:12px;padding:9px 20px;font-weight:700;cursor:pointer}
-    .mbr-row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-items:center}
-    .mbr-stat{font-size:12px;color:#94a3b8}
-    .mbr-qnames{display:flex;flex-wrap:wrap;gap:6px;max-width:420px;justify-content:center}
-    .mbr-qnames span{background:#141a2e;border:1px solid rgba(255,255,255,.15);border-radius:999px;padding:3px 10px;font-size:11px;animation:mbrPop .2s}
-    .mbr-res{background:#141a2e;border:1px solid rgba(255,255,255,.15);border-radius:16px;padding:16px 20px;width:min(400px,92%);text-align:center}
-    .mbr-res .place{font-size:44px;font-weight:900;line-height:1.1}
-    .mbr-res .place.win{color:#fbbf24;text-shadow:0 0 22px rgba(251,191,36,.8)}
-    .mbr-res table{width:100%;font-size:13px;margin:10px 0;border-collapse:collapse}
-    .mbr-res td{padding:3px 4px;border-bottom:1px dashed rgba(255,255,255,.08);text-align:left}
-    .mbr-res td:last-child{text-align:right;font-weight:800}
-    .mbr-info{position:absolute;inset:0;background:rgba(5,8,18,.9);z-index:6;display:flex;align-items:center;justify-content:center;padding:14px}
-    .mbr-info .box{background:#141a2e;border:1px solid rgba(255,255,255,.2);border-radius:14px;padding:14px 16px;width:min(430px,96%);max-height:92%;overflow-y:auto;font-size:12px;line-height:1.55}
-    .mbr-info h4{margin:8px 0 4px;color:#a5f3fc;font-size:13px}
-    .mbr-info table{width:100%;border-collapse:collapse;font-size:11px}
-    .mbr-info td{padding:2px 4px;border-bottom:1px dashed rgba(255,255,255,.08)}
-    .mbr-info select,.mbr-info input[type=checkbox]{accent-color:#22d3ee}
-    .mbr-info select{background:#0b1020;color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:6px;padding:2px 6px}
-    .mbr-set{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:6px 0}
-    /* modal overlays: pause / cheats / internal help */
-    .mbr-ov{position:absolute;inset:0;z-index:7;display:grid;place-items:center;padding:14px;background:rgba(5,8,18,.9)}
-    .mbr-ovcard{display:flex;flex-direction:column;overflow:hidden;max-height:100%;width:min(620px,100%);background:#141a2e;border:1px solid rgba(255,255,255,.2);border-radius:14px;padding:14px 16px;font-size:12px;line-height:1.5}
-    .mbr-ovhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-    .mbr-ovhead h3{margin:0;font-size:16px;color:#a5f3fc}
-    .mbr-ovfoot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px}
-    .mbr-note{font-size:10px;color:#94a3b8}
-    .mbr-help,.mbr-cheatgrid{flex:1 1 auto;min-height:0;overflow:auto}
-    .mbr-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-    .mbr-help b{display:block;margin:8px 0 4px;color:#a5f3fc;font-size:12px}
-    .mbr-help ul{margin:0 0 10px;padding-left:16px;color:#cbd5e1;font-size:11px;line-height:1.6}
-    .mbr-cheatgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;padding-top:10px}
-    [hidden]{display:none!important}
-    /* mobile overrides LAST: beat pointer:coarse 44px with .mbr-app .mbr-hud .mbr-btn */
-    @media (max-width:640px){
-      .mbr-app.game-fill>.mbr-board:not(:has(.mbr-screen:not([hidden]),.mbr-info:not([hidden]),.mbr-ov:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
-      .mbr-app.game-fill>.mbr-board:has(.mbr-screen:not([hidden]),.mbr-info:not([hidden]),.mbr-ov:not([hidden])){aspect-ratio:auto;flex:0 0 auto;min-height:min(70dvh,620px)}
-      .mbr-app .mbr-hud{gap:5px;margin-bottom:0}
-      .mbr-app .mbr-hud .mbr-chip{padding:4px 6px;font-size:9px}
-      .mbr-app .mbr-hud .mbr-chip[data-hudspec],.mbr-app .mbr-hud .mbr-chip[data-hudkeys],.mbr-app .mbr-hud .mbr-chip[data-hudpot]{display:none}
-      .mbr-app .mbr-hud .mbr-btn{min-height:32px;padding:5px 9px;font-size:9px;border-radius:8px}
-      .mbr-app .mbr-hud .mbr-btn-label,.mbr-app .mbr-hud .mbr-spacer{display:none}
-      .mbr-app .mbr-ctrl{height:calc(196px*var(--cs))}
-      .mbr-app .mbr-ov{padding:8px}
-      .mbr-app .mbr-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-      .mbr-app .mbr-help,.mbr-app .mbr-cheatgrid{scrollbar-width:none}
-      .mbr-app .mbr-help::-webkit-scrollbar,.mbr-app .mbr-cheatgrid::-webkit-scrollbar{display:none}
-      .mbr-app .mbr-ovfoot{position:static;margin:10px 0 0;padding:10px 0 0;border-top:1px solid rgba(255,255,255,.14)}
-      .mbr-app .mbr-note{display:none}
-    }
-  </style>
-  <div class="game-app mbr-app game-fill" data-mbr-app>
-    <div class="mbr-hud">
-      <span class="mbr-chip">👥 <b data-hudalive>12</b></span>
-      <span class="mbr-chip">⚔️ <b data-hudkills>0</b></span>
-      <span class="mbr-chip">👁 <b data-hudspec>0</b></span>
-      <span class="mbr-chip" data-hudzonet>⏱ 0:00</span>
-      <span class="mbr-chip">🗝 <b data-hudkeys>0</b></span>
-      <span class="mbr-chip">🪙 <b data-hudcoins>0</b></span>
-      <span class="mbr-chip">🧪 <b data-hudpot>1/2</b></span>
-      <span class="mbr-chip">🏆 <b data-hudbest>0</b></span>
-      <span class="mbr-spacer"></span>
-      <button class="mbr-btn" type="button" data-help aria-label="Cara bermain" title="Cara bermain (H)">${iconSVG("helpCircle", { size: 14 })}<span class="mbr-btn-label">Bantuan</span></button>
-      <button class="mbr-btn" type="button" data-cheats aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="mbr-btn-label">Cheat</span></button>
-      <button class="mbr-btn" type="button" data-pause aria-label="Jeda" title="Jeda (P)">${iconSVG("pause", { size: 14 })}<span class="mbr-btn-label">Jeda</span></button>
-      <button class="mbr-btn" type="button" data-restart aria-label="Ulangi" title="Ulangi (R)">${iconSVG("refresh", { size: 14 })}<span class="mbr-btn-label">Ulangi</span></button>
-      <button class="mbr-btn" type="button" data-exit aria-label="Keluar" title="Keluar">${iconSVG("logOut", { size: 14 })}<span class="mbr-btn-label">Keluar</span></button>
-    </div>
-    <section class="game-panel mbr-board" data-board>
-      <canvas class="mbr-cv" data-cv></canvas>
-      <div class="mbr-worldhud" data-hud hidden>
-        <canvas class="mbr-mini" data-mini width="108" height="108"></canvas>
-        <div class="mbr-topc">
-          <span class="mbr-chip">👥 <b data-alive>12</b></span>
-          <span class="mbr-chip">⚔️ <b data-kills>0</b></span>
-          <span class="mbr-chip">👁 <b data-spec>0</b></span>
-          <span class="mbr-chip" data-zonet>⏱ 0:00</span>
-        </div>
-        <div class="mbr-topr">
-          <div class="mbr-row" style="gap:6px">
-            <span class="mbr-chip">🗝 <b data-keys>0</b></span>
-            <span class="mbr-chip">🪙 <b data-coins>0</b></span>
-          </div>
-          <div class="mbr-feed" data-feed></div>
-        </div>
-        <div class="mbr-banner" data-banner></div>
-        <div class="mbr-count" data-count></div>
-        <div class="mbr-selfhp" data-selfhp><span data-hptext>100/100</span><div class="bar"><i data-hpfill></i><b data-shfill></b></div></div>
-        <div class="mbr-net" data-net><span data-ping>📶 LOKAL</span><span data-batt></span></div>
-        <div class="mbr-lv"><b data-lv>LV.1</b> <span data-exptext>0/50 EXP</span><div class="bar"><i data-expfill></i></div></div>
-      </div>
-      <div class="mbr-screen" data-lobby></div>
-      <div class="mbr-screen" data-queue hidden>
-        <h3>🔎 Mencari Pertandingan…</h3>
-        <div class="mbr-stat" data-qfill>1/12 pemain</div>
-        <div class="mbr-qnames" data-qnames></div>
-        <button class="mbr-ghost" type="button" data-qcancel>Batalkan</button>
-      </div>
-      <div class="mbr-screen" data-results hidden></div>
-      <div class="mbr-info" data-info hidden><div class="box" data-infobox></div></div>
-      <div class="mbr-ov" data-ov="pause" hidden>
-        <div class="mbr-ovcard">
-          <div class="mbr-ovhead"><h3>Jeda</h3></div>
-          <div class="mbr-ovfoot"><span class="mbr-note">Simulasi, efek &amp; zona dibekukan.</span><button class="mbr-big" type="button" data-resume>Lanjutkan</button></div>
-        </div>
-      </div>
-      <div class="mbr-ov" data-ov="cheat" hidden>
-        <div class="mbr-ovcard">
-          <div class="mbr-ovhead"><h3>Cheat (host)</h3><button class="mbr-ghost" type="button" data-cheatclose>Tutup</button></div>
-          <div class="mbr-cheatgrid" data-cheatgrid>
-            <button class="mbr-ghost" type="button" data-cheat="hp">+HP penuh</button>
-            <button class="mbr-ghost" type="button" data-cheat="coins">+200 🪙</button>
-            <button class="mbr-ghost" type="button" data-cheat="exp">+50 EXP</button>
-            <button class="mbr-ghost" type="button" data-cheat="crate">📦 Spawn crate</button>
-          </div>
-        </div>
-      </div>
-      <div class="mbr-ov" data-ov="help" hidden>
-        <div class="mbr-ovcard">
-          <div class="mbr-ovhead"><h3>Cara bermain</h3><button class="mbr-ghost" type="button" data-help-close>Tutup</button></div>
-          <div class="mbr-help">
-            <div>
-              <b>Desktop</b>
-              <ul>
-                <li>WASD / panah — gerak</li>
-                <li>Spasi (tahan) — serang auto-aim; geser untuk bidik manual</li>
-                <li>J / K / L — skill 1, skill 2, ultimate</li>
-                <li>Shift — dodge · 1 / 2 — potion · E — emote · I — info zona</li>
-                <li>P / Esc — jeda · C — cheat · H — bantuan · R — ulangi</li>
-              </ul>
-              <b>Mobile</b>
-              <ul>
-                <li>Joystick kiri — gerak; tombol kanan — serang &amp; skill</li>
-                <li>Tombol potion di tengah bawah — total maksimal 2 potion</li>
-                <li>Tombol ℹ️ di sisi kanan — info zona &amp; pengaturan</li>
-              </ul>
-            </div>
-            <div>
-              <b>Aturan</b>
-              <ul>
-                <li>12 pemain free-for-all; yang terakhir bertahan menang.</li>
-                <li>Zona neon menyusut tiap menit — tetap di dalam zona!</li>
-                <li>Kill &amp; pickup memberi EXP; naik level menambah HP &amp; damage.</li>
-                <li>Loot: potion (maks 2 total), koin, kunci, crate &amp; senjata.</li>
-                <li>Tereliminasi = mode spektaktor; peringkat tetap dapat reward.</li>
-              </ul>
-              <div class="mbr-ovfoot"><span class="mbr-note">Tekan H untuk membuka lagi</span><button class="mbr-big" type="button" data-help-close>Mengerti</button></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-    <div class="mbr-ctrl" data-ctrl>
-      <div class="mbr-joy" data-joy><div class="base" data-joybase></div><div class="knob" data-joyknob></div></div>
-      <button class="mbr-btn mbr-atk" data-atk type="button"><span class="ico" data-atkico>🔫</span></button>
-      <button class="mbr-btn mbr-s1" data-s1 type="button"><span class="ico" data-s1ico>💨</span><span class="cool" data-s1cool></span><span class="cdtxt" data-s1txt></span></button>
-      <button class="mbr-btn mbr-s2" data-s2 type="button"><span class="ico" data-s2ico>🛡️</span><span class="cool" data-s2cool></span><span class="cdtxt" data-s2txt></span></button>
-      <button class="mbr-btn mbr-ult" data-ult type="button"><span class="ico" data-ultico>⚡</span><span class="cool" data-ultcool></span><span class="cdtxt" data-ulttxt></span></button>
-      <button class="mbr-btn mbr-dodge" data-dodge type="button"><span class="ico">🌀</span><span class="cool" data-dodgecool></span><span class="cdtxt" data-dodgetxt></span></button>
-      <div class="mbr-pots">
-        <button class="mbr-btn" data-ph type="button"><span class="ico">🧪</span><span class="cnt" data-phn>1</span></button>
-        <button class="mbr-btn" data-pe type="button"><span class="ico">🔋</span><span class="cnt" data-pen>0</span></button>
-      </div>
-      <div class="mbr-side">
-        <button class="mbr-btn" data-info-btn type="button"><span class="ico">ℹ️</span></button>
-        <button class="mbr-btn" data-emote type="button"><span class="ico">😄</span></button>
-      </div>
-    </div>
-    <div class="mbr-spect" data-spect hidden>
-      <span>👁 <b data-specname>-</b></span>
-      <button type="button" data-specprev>◀</button>
-      <button type="button" data-specnext>▶</button>
-      <button type="button" data-specres>Hasil</button>
-    </div>
-  </div>`;
+    const shell = createGameShell(root, {
+      prefix: "mbr-app",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keyAttrs: { score: " data-hudkills", best: " data-hudbest" },
+        values: { level: "LV.1", score: "0", best: "0" },
+      },
+      info: [
+        { raw: '<span class="mbr-chip"><b data-hudalive>12</b></span>' },
+        { raw: '<span class="mbr-chip" data-hudspec><b data-hudspec>0</b></span>' },
+        { raw: '<span class="mbr-chip" data-hudzonet>0:00</span>' },
+        { raw: '<span class="mbr-chip" data-hudkeys><b data-hudkeys>0</b></span>' },
+        { raw: '<span class="mbr-chip"><b data-hudcoins>0</b></span>' },
+        { raw: '<span class="mbr-chip" data-hudpot><b data-hudpot>1/2</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("canvas", { class: "mbr-cv", "data-cv": "" }, board);
+          const hud = mk("div", { class: "mbr-worldhud", "data-hud": "", hidden: "" }, board);
+          hud.insertAdjacentHTML("beforeend", `
+            <canvas class="mbr-mini" data-mini width="108" height="108"></canvas>
+            <div class="mbr-topc"><span class="mbr-chip"><b data-alive>12</b></span><span class="mbr-chip"><b data-kills>0</b></span><span class="mbr-chip"><b data-spec>0</b></span><span class="mbr-chip" data-zonet>0:00</span></div>
+            <div class="mbr-topr"><div class="mbr-row" style="gap:6px"><span class="mbr-chip"><b data-keys>0</b></span><span class="mbr-chip"><b data-coins>0</b></span></div><div class="mbr-feed" data-feed></div></div>
+            <div class="mbr-banner" data-banner></div><div class="mbr-count" data-count></div>
+            <div class="mbr-selfhp" data-selfhp><span data-hptext>100/100</span><div class="bar"><i data-hpfill></i><b data-shfill></b></div></div>
+            <div class="mbr-net" data-net><span data-ping>LOKAL</span><span data-batt></span></div>
+            <div class="mbr-lv"><b data-lv>LV.1</b> <span data-exptext>0/50 EXP</span><div class="bar"><i data-expfill></i></div></div>`);
+          mk("div", { class: "mbr-screen", "data-lobby": "" }, board);
+          const queue = mk("div", { class: "mbr-screen", "data-queue": "", hidden: "" }, board);
+          queue.insertAdjacentHTML("beforeend", '<h3>Mencari Pertandingan…</h3><div class="mbr-stat" data-qfill>1/12 pemain</div><div class="mbr-qnames" data-qnames></div><button class="mbr-ghost" type="button" data-qcancel>Batalkan</button>');
+          mk("div", { class: "mbr-screen", "data-results": "", hidden: "" }, board);
+          const info = mk("div", { class: "mbr-info", "data-info": "", hidden: "" }, board);
+          mk("div", { class: "box", "data-infobox": "" }, info);
+          return {};
+        },
+      },
+      overlays: {
+        pause: {
+          title: "Jeda",
+          primary: "Lanjutkan", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheat (host)",
+          closeLabel: "Tutup", closeAction: "cheatclose",
+          bodyAttrs: ' data-cheatgrid',
+          cardActions: [
+            { key: "cheat", value: "hp", label: "+HP penuh" },
+            { key: "cheat", value: "coins", label: "+200 koin" },
+            { key: "cheat", value: "exp", label: "+50 EXP" },
+            { key: "cheat", value: "crate", label: "Spawn crate" },
+          ],
+        },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "WASD / panah — gerak",
+              "Spasi (tahan) — serang auto-aim; geser untuk bidik manual",
+              "J / K / L — skill 1, skill 2, ultimate",
+              "Shift — dodge · 1 / 2 — potion · E — emote · I — info zona",
+              "P / Esc — jeda · C — cheat · H — bantuan · R — ulangi",
+            ] },
+            { title: "Mobile", items: [
+              "Joystick kiri — gerak; tombol kanan — serang & skill",
+              "Tombol potion di tengah bawah — total maksimal 2 potion",
+              "Tombol info di sisi kanan — info zona & pengaturan",
+            ] },
+            { title: "Aturan", items: [
+              "12 pemain free-for-all; yang terakhir bertahan menang.",
+              "Zona neon menyusut tiap menit — tetap di dalam zona!",
+              "Kill & pickup memberi EXP; naik level menambah HP & damage.",
+              "Loot: potion (maks 2 total), koin, kunci, crate & senjata.",
+              "Tereliminasi = mode spektaktor; peringkat tetap dapat reward.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const ctrl = mk("div", { class: "mbr-ctrl", "data-ctrl": "" }, padEl);
+          const joy = mk("div", { class: "mbr-joy", "data-joy": "" }, ctrl);
+          mk("div", { class: "base", "data-joybase": "" }, joy);
+          mk("div", { class: "knob", "data-joyknob": "" }, joy);
+          for (const [key, cls, glyph] of [
+            ["atk", "mbr-atk", "✦"], ["s1", "mbr-s1", "◈"], ["s2", "mbr-s2", "◇"],
+            ["ult", "mbr-ult", "⚡"], ["dodge", "mbr-dodge", "◐"],
+          ]) {
+            const b = mk("button", { class: `mbr-btn ${cls}`, ["data-" + key]: "", type: "button" }, ctrl);
+            mk("span", { class: "ico", ["data-" + key + "ico"]: "", text: glyph }, b);
+            if (key !== "atk") {
+              mk("span", { class: "cool", ["data-" + key + "cool"]: "" }, b);
+              mk("span", { class: "cdtxt", ["data-" + key + "txt"]: "" }, b);
+            }
+          }
+          const pots = mk("div", { class: "mbr-pots" }, ctrl);
+          for (const [key, glyph, n] of [["ph", "＋", "1"], ["pe", "▣", "0"]]) {
+            const b = mk("button", { class: "mbr-btn", ["data-" + key]: "", type: "button" }, pots);
+            mk("span", { class: "ico", text: glyph }, b);
+            mk("span", { class: "cnt", ["data-" + key + "n"]: "", text: n }, b);
+          }
+          const side = mk("div", { class: "mbr-side" }, ctrl);
+          mk("button", { class: "mbr-btn", "data-info-btn": "", type: "button" }, side).insertAdjacentHTML("beforeend", '<span class="ico">i</span>');
+          mk("button", { class: "mbr-btn", "data-emote": "", type: "button" }, side).insertAdjacentHTML("beforeend", '<span class="ico">:)</span>');
+          const spect = mk("div", { class: "mbr-spect", "data-spect": "", hidden: "" }, padEl);
+          spect.insertAdjacentHTML("beforeend", '<span><b data-specname>-</b></span><button type="button" data-specprev>◀</button><button type="button" data-specnext>▶</button><button type="button" data-specres>Hasil</button>');
+        },
+      },
+    });
     const $ = (s) => root.querySelector(s);
     const app = $(".mbr-app"), board = $("[data-board]"), cv = $("[data-cv]"), mini = $("[data-mini]");
     const ov = { pause: $("[data-ov='pause']"), cheat: $("[data-ov='cheat']"), help: $("[data-ov='help']") };
     const el = {};
     ["hud", "alive", "kills", "spec", "zonet", "keys", "coins", "feed", "banner", "count", "selfhp", "hptext", "hpfill", "shfill", "net", "ping", "batt", "lv", "exptext", "expfill", "ctrl", "joy", "joybase", "joyknob", "atk", "atkico", "s1", "s1ico", "s1cool", "s1txt", "s2", "s2ico", "s2cool", "s2txt", "ult", "ultico", "ultcool", "ulttxt", "dodge", "dodgecool", "dodgetxt", "ph", "phn", "pe", "pen", "emote", "spect", "specname", "lobby", "queue", "qfill", "qnames", "results", "info", "infobox", "hudalive", "hudkills", "hudspec", "hudzonet", "hudkeys", "hudcoins", "hudpot", "hudbest"].forEach((k) => { el[k] = $("[data-" + k + "]"); });
+    el.hudkills = $('[data-chip="score"] b[data-hudkills]');
+    el.hudbest = $('[data-chip="best"] b[data-hudbest]');
     const ctx = cv.getContext("2d"), mctx = mini.getContext("2d");
 
     /* ---------------- data game ---------------- */
@@ -1209,7 +1073,7 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
         const pb = root.querySelector("[data-pause]");
         if (pb) {
-            const label = pb.querySelector(".mbr-btn-label");
+            const label = pb.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Lanjut" : "Jeda"; // update label, never the icon
             pb.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pb.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
@@ -1655,6 +1519,7 @@ export function mount(root, context = {}) {
         if (online) { try { if (isHost) room.publishState({ scr: "closed" }).catch(() => { }); else room.sendAction({ t: "act", a: "leave" }).catch(() => { }); } catch (e) { } }
         if (battObj && battUpd) { try { battObj.removeEventListener("levelchange", battUpd); battObj.removeEventListener("chargingchange", battUpd); } catch (e) { } }
         SFX.close();
+        root.replaceChildren();
     }
     return { destroy };
 }

@@ -1,4 +1,4 @@
-/* ==== GAME: connect-four.js ==== */
+﻿/* ==== GAME: connect-four.js ==== */
 /* =============================================================
    CONNECT FOUR - minimalist red vs blue
    - AI mode  : minimax + alpha-beta (Hard depth 4 / Easy depth 1),
@@ -12,7 +12,7 @@
    - No level generator, no emoji, no assets.
    ============================================================= */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "connect-four", // harus sama dengan nama file (tanpa .js)
@@ -266,186 +266,86 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("connectFourHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------- markup: HUD bar + fill-height board ---------- */
-    root.innerHTML = `
-<style>
-/* Connect Four — deep-blue bridge, red/blue discs, HUD + fill-height board. */
-.cf{--cf-acc:#3b82f6;width:100%;max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:10px;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.cf *{box-sizing:border-box}
-.cf :is(button,select,input):focus-visible{outline:2px solid var(--cf-acc);outline-offset:2px}
-.cf [hidden]{display:none!important}
-.cf-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cf-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid rgba(148,163,184,.28);border-radius:999px;background:rgba(148,163,184,.08);white-space:nowrap}
-.cf-chip b{font-weight:700;font-variant-numeric:tabular-nums}
-.cf-dot{width:8px;height:8px;border-radius:50%;background:#64748b;flex:none}
-.cf-spacer{flex:1 1 auto;min-width:6px}
-.cf-btn{font:inherit;font-size:11px;padding:7px 10px;min-height:32px;border:1px solid rgba(148,163,184,.28);background:rgba(148,163,184,.08);color:inherit;border-radius:9px;cursor:pointer;transition:background .15s,border-color .15s}
-.cf-btn:hover:not(:disabled){background:rgba(148,163,184,.16)}
-.cf-btn:disabled{opacity:.4;cursor:default}
-.cf-btn.on{border-color:var(--cf-acc);color:var(--cf-acc)}
-.cf-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.cf-icon-btn svg{flex:none;display:block}
-.cf-btn-label{white-space:nowrap}
-.cf.game-fill>.cf-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:0;border-radius:12px;overflow:hidden;background:#0a0f1e}
-.cf svg.cf-svg{display:block;width:100%;height:100%;max-width:none;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-.cf .cf-frame{fill:#141a2e;stroke:rgba(148,163,184,.16);stroke-width:1.5}
-.cf .cf-hole{fill:#0a0f1e}
-.cf .cf-hit{fill:transparent;cursor:pointer}
-.cf .cf-hl{fill:#94a3b8;opacity:0;transition:opacity .12s}
-.cf .cf-ghost{opacity:0;transition:opacity .15s}
-.cf .cf-ghost.cf-on{opacity:.5}
-.cf .cf-disc{transition:opacity .2s}
-.cf .cf-dim .cf-disc{opacity:.22}
-.cf .cf-dim .cf-disc.cf-winner{opacity:1}
-.cf .cf-ring{fill:none;stroke:#fff;stroke-width:3;animation:cf-pop .3s ease-out}
-@keyframes cf-pop{from{opacity:0;stroke-width:10}to{opacity:1;stroke-width:3}}
-.cf .cf-threat{fill:none;stroke:var(--cf-acc);stroke-width:2.5;stroke-dasharray:5 5;opacity:.9}
-.cf .cf-hintmark{animation:cf-bob 1s ease-in-out infinite}
-@keyframes cf-bob{50%{transform:translateY(5px)}}
-.cf .cf-thinking{animation:cf-blink 1.1s infinite}
-@keyframes cf-blink{50%{opacity:.4}}
-.cf-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(4,8,20,.55);backdrop-filter:blur(3px);border-radius:12px;z-index:5;padding:12px}
-.cf-card{width:min(380px,100%);max-height:100%;overflow:hidden;background:#0f1526;border:1px solid rgba(148,163,184,.18);border-radius:14px;padding:16px 18px;color:#e2e8f0;display:flex;flex-direction:column;gap:10px}
-.cf-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
-.cf-head h3{margin:0;font-size:16px;font-weight:600}
-.cf-x{min-width:36px;min-height:36px;background:none;border:0;color:inherit;font-size:18px;line-height:1;cursor:pointer;opacity:.6;padding:2px 6px}
-.cf-x:hover{opacity:1}
-.cf-cheats,.cf-stats,.cf-help{flex:1 1 auto;min-height:0;overflow:auto}
-.cf-cheats{display:flex;flex-direction:column;gap:2px}
-.cf-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.cf-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;opacity:.6;text-transform:uppercase}
-.cf-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6}
-.cf-kbd{display:inline-block;padding:1px 5px;border:1px solid rgba(148,163,184,.32);border-bottom-width:2px;border-radius:5px;font:600 10px/1.4 ui-monospace,monospace}
-.cf-meta{margin:0;font-size:12.5px;opacity:.62;letter-spacing:.02em}
-.cf-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13.5px;min-height:40px}
-.cf-row span{opacity:.85}
-.cf-btn.cf-active{border-color:var(--cf-acc);background:rgba(59,130,246,.18)}
-.cf-primary{background:var(--cf-acc);border-color:var(--cf-acc);color:#fff;padding:10px 14px;min-height:40px}
-.cf-primary:hover:not(:disabled){background:#2f6fe0}
-.cf-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap}
-.cf-note{font-size:11px;opacity:.6}
-.cf-result-card{align-items:center;text-align:center}
-@media (prefers-reduced-motion:reduce){.cf *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media (max-width:640px){
-  .cf.game-fill>.cf-panel:not(:has(.cf-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-  .cf.game-fill>.cf-panel:has(.cf-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .cf{gap:6px}
-  .cf .cf-hud{gap:5px}
-  .cf .cf-hud .cf-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .cf .cf-hud .cf-chip[data-you],.cf .cf-hud .cf-chip[data-mode]{display:none}
-  .cf .cf-hud .cf-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .cf .cf-hud .cf-btn-label,.cf .cf-hud .cf-spacer{display:none}
-  .cf-ov{padding:8px}
-  .cf-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .cf-help{grid-template-columns:1fr;gap:8px}
-  .cf-cheats,.cf-stats,.cf-help{scrollbar-width:none}
-  .cf-cheats::-webkit-scrollbar,.cf-stats::-webkit-scrollbar,.cf-help::-webkit-scrollbar{display:none}
-  .cf-foot{padding-top:8px;border-top:1px solid rgba(148,163,184,.2)}
-  .cf-note{display:none}
-}
-@media (pointer:coarse){
-  .cf .cf-hud .cf-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .cf .cf-card .cf-primary,.cf .cf-card .cf-x{min-height:44px}
-}
-</style>
-<div class="game-app cf game-fill" data-cf>
-  <div class="cf-hud">
-    <span class="cf-chip"><i class="cf-dot" data-dot></i><b data-turn>—</b></span>
-    <span class="cf-chip" data-status>Ready</span>
-    <span class="cf-chip" data-you>You: Red</span>
-    <span class="cf-chip" data-score>0W · 0L · 0D</span>
-    <span class="cf-chip" data-mode>Solo</span>
-    <span class="cf-spacer"></span>
-    <button class="cf-btn" type="button" data-diff title="Toggle AI strength" ${online ? "hidden" : ""} aria-label="AI difficulty">AI: <span data-diff-label>Hard</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cf-btn-label">Help</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)" ${online ? "disabled" : ""}>${iconSVG("wrench", { size: 14 })}<span class="cf-btn-label">Cheats</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14 })}<span class="cf-btn-label">Pause</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cf-btn-label">Restart</span></button>
-    <button class="cf-btn cf-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cf-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cf-panel" data-board>
-    <svg class="cf-svg" viewBox="0 0 472 472" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Connect Four board">
-      <rect x="4" y="64" width="464" height="408" rx="18" class="cf-frame"/>
-      <g data-holes></g>
-      <g data-hls></g>
-      <g data-threats></g>
-      <g data-discs></g>
-      <g data-marks></g>
-      <circle class="cf-ghost" data-ghost r="22" cy="32" fill="#ef4444"/>
-      <g data-hits></g>
-    </svg>
-    <div class="cf-ov" data-ov="cheat" hidden>
-      <div class="cf-card">
-        <div class="cf-head"><h3>Cheats</h3><button class="cf-x" type="button" data-cheats-close aria-label="Close">&times;</button></div>
-        <div class="cf-cheats">
-          <div class="cf-row"><span>Best move hint</span><button class="cf-btn" type="button" data-cheat="hint">Show</button></div>
-          <div class="cf-row"><span>Undo my last move</span><button class="cf-btn" type="button" data-cheat="undo">Undo</button></div>
-          <div class="cf-row"><span>Skip AI turn (once)</span><button class="cf-btn" type="button" data-cheat="skip">Arm</button></div>
-          <div class="cf-row"><span>Weak AI (random moves)</span><button class="cf-btn" type="button" data-cheat="weak">Off</button></div>
-          <div class="cf-row"><span>Threat scanner</span><button class="cf-btn" type="button" data-cheat="threats">Off</button></div>
-        </div>
-        <div class="cf-foot"><span class="cf-note">Offline games only</span></div>
-      </div>
-    </div>
-    <div class="cf-ov" data-ov="over" hidden>
-      <div class="cf-card cf-result-card">
-        <div class="cf-head"><h3 data-result-title>Result</h3></div>
-        <div class="cf-stats"><p class="cf-meta" data-result-sub></p></div>
-        <div class="cf-foot"><span class="cf-note">Press R for a new round</span><button class="cf-btn cf-primary" type="button" data-again>Play again</button></div>
-      </div>
-    </div>
-    <div class="cf-ov" data-ov="pause" hidden>
-      <div class="cf-card">
-        <div class="cf-head"><h3>Paused</h3></div>
-        <div class="cf-stats"><p>The board and AI timer are frozen.</p></div>
-        <div class="cf-foot"><span class="cf-note">Press P or Esc to resume</span><button class="cf-btn cf-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cf-ov" data-ov="help" hidden>
-      <div class="cf-card">
-        <div class="cf-head"><h3>How to play</h3><button class="cf-x" type="button" data-help-close aria-label="Close">&times;</button></div>
-        <div class="cf-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a column to drop your disc.</li>
-              <li><span class="cf-kbd">1</span>–<span class="cf-kbd">7</span> drop directly into a column.</li>
-              <li><span class="cf-kbd">←</span> <span class="cf-kbd">→</span> aim, <span class="cf-kbd">Enter</span> / <span class="cf-kbd">Space</span> / <span class="cf-kbd">↓</span> drop.</li>
-              <li><span class="cf-kbd">H</span> help · <span class="cf-kbd">C</span> cheats · <span class="cf-kbd">P</span> pause · <span class="cf-kbd">R</span> restart · <span class="cf-kbd">Esc</span> close</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a column to drop a disc; the board keeps its square shape.</li>
-              <li>Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Connect four of your discs horizontally, vertically or diagonally to win.</li>
-              <li>The board is 7 columns × 6 rows; a full board with no winner is a draw.</li>
-              <li>Who moves first is random. In Room mode your red/blue seat is random too.</li>
-              <li>Your seat, turn, W-L-D tally and AI strength live in the HUD bar.</li>
-              <li>Cheats (hint, undo, skip AI, weak AI, threat scan) are offline only.</li>
-            </ul>
-            <div class="cf-foot"><span class="cf-note">Press H to reopen this guide</span><button class="cf-btn cf-primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "cf",
+      boardClass: "cf-panel",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="cf-dot" data-dot></i><b data-turn>Ready</b></span>' },
+        { raw: '<span class="gui-chip" data-status>Ready</span>' },
+        { raw: '<span class="gui-chip" data-you>You: Red</span>' },
+        { raw: '<span class="gui-chip" data-score>0W Â· 0L Â· 0D</span>' },
+        { raw: '<span class="gui-chip" data-mode>Solo</span>' },
+      ],
+      controls: [
+        { label: "AI: Hard", hidden: online, attrs: ' data-diff aria-label="AI difficulty" title="Toggle AI strength"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "cf-svg", viewBox: "0 0 472 472", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Connect Four board" }, board);
+          mk("rect", { x: 4, y: 64, width: 464, height: 408, rx: 18, class: "cf-frame" }, svg);
+          for (const ref of ["holes", "hls", "threats", "discs", "marks"]) mk("g", { ["data-" + ref]: "" }, svg);
+          mk("circle", { class: "cf-ghost", "data-ghost": "", r: 22, cy: 32, fill: "#ef4444" }, svg);
+          mk("g", { "data-hits": "" }, svg);
+          return { svg };
+        },
+      },
+      overlays: {
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          note: "Offline games only",
+          toggles: [
+            { key: "cheat", value: "weak", label: "Weak AI (random moves)" },
+            { key: "cheat", value: "threats", label: "Threat scanner" },
+            { key: "cheat", value: "skip", label: "Skip AI turn (once)" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "hint", label: "Best move hint", hint: "SHOW" },
+            { key: "cheat", value: "undo", label: "Undo my last move" },
+          ],
+        },
+        over: {
+          title: '<span data-el="resultTitle">Result</span>',
+          body: '<p class="cf-meta" data-el="resultSub"></p>',
+          note: "Press R for a new round",
+          primary: "Play again", primaryAction: "again",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a column to drop your disc.",
+              '<span class="gui-kbd">1</span>â€“<span class="gui-kbd">7</span> drop directly into a column.',
+              '<span class="gui-kbd">â†</span> <span class="gui-kbd">â†’</span> aim, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> / <span class="gui-kbd">â†“</span> drop.',
+              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">Esc</span> close',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a column to drop a disc; the board keeps its square shape.",
+              "Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.",
+            ] },
+            { title: "Rules", items: [
+              "Connect four of your discs horizontally, vertically or diagonally to win.",
+              "The board is 7 columns Ã— 6 rows; a full board with no winner is a draw.",
+              "Who moves first is random. In Room mode your red/blue seat is random too.",
+              "Your seat, turn, W-L-D tally and AI strength live in the HUD bar.",
+              "Cheats (hint, undo, skip AI, weak AI, threat scan) are offline only.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     /* ---------- dom helpers ---------- */
     const $ = (s, r) => (r || root).querySelector(s);
-    const NS = "http://www.w3.org/2000/svg";
-    const mk = (tag, attrs, parent) => {
-        const el = document.createElementNS(NS, tag);
-        for (const k in attrs) el.setAttribute(k, attrs[k]);
-        if (parent) parent.appendChild(el);
-        return el;
-    };
+    const mk = ui.mk;
 
     const svg = $(".cf-svg");
     const gHoles = $("[data-holes]");
@@ -467,9 +367,10 @@ export function mount(root, context = {}) {
         pause: $('[data-ov="pause"]'),
         help: $('[data-ov="help"]'),
     };
-    const resultTitle = $("[data-result-title]");
-    const resultSub = $("[data-result-sub]");
-    const diffLabel = $("[data-diff-label]");
+    const resultTitle = $('[data-el="resultTitle"]');
+    const resultSub = $('[data-el="resultSub"]');
+    const diffBtn = $("[data-diff]");
+    const diffLabel = diffBtn.querySelector(".gui-btn-label");
     const cheatsBtn = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
     const hintBtn = $('[data-cheat="hint"]');
@@ -768,14 +669,16 @@ export function mount(root, context = {}) {
         statusEl.classList.toggle("cf-thinking", Boolean(thinking));
     }
 
+    function setCheatState(btn, on, onLabel, offLabel) {
+        btn.classList.toggle("on", on);
+        const em = btn.querySelector("em");
+        if (em) em.textContent = on ? onLabel : offLabel;
+    }
     function updateButtons() {
-        if (diffLabel) diffLabel.textContent = diff === "hard" ? "Hard" : "Easy";
-        weakBtn.textContent = cheats.weak ? "On" : "Off";
-        weakBtn.classList.toggle("cf-active", cheats.weak);
-        threatBtn.textContent = cheats.threats ? "On" : "Off";
-        threatBtn.classList.toggle("cf-active", cheats.threats);
-        skipBtn.textContent = skipAI ? "Armed" : "Arm";
-        skipBtn.classList.toggle("cf-active", skipAI);
+        if (diffLabel) diffLabel.textContent = diff === "hard" ? "AI: Hard" : "AI: Easy";
+        setCheatState(weakBtn, cheats.weak, "ON", "OFF");
+        setCheatState(threatBtn, cheats.threats, "ON", "OFF");
+        setCheatState(skipBtn, skipAI, "ARMED", "ARM");
         skipBtn.disabled = !state || state.over;
         undoBtn.disabled = online || !history.length;
         hintBtn.disabled = !canPlay();
@@ -789,12 +692,8 @@ export function mount(root, context = {}) {
         ov.cheat.hidden = !cheatsOpen || helpOpen;
         ov.help.hidden = !helpOpen;
         if (cheatsBtn) cheatsBtn.classList.toggle("on", cheatsOpen || cheats.weak || cheats.threats || skipAI);
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".cf-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        }
-        if (diffLabel) diffLabel.textContent = diff === "hard" ? "Hard" : "Easy";
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
+        if (diffLabel) diffLabel.textContent = diff === "hard" ? "AI: Hard" : "AI: Easy";
     }
 
     function toggleHelp(on) {
@@ -831,9 +730,9 @@ export function mount(root, context = {}) {
         updateButtons();
         if (!state) {
             setStatus("Waiting for host", "#64748b", false);
-            turnEl.textContent = "—";
+            turnEl.textContent = "â€”";
             youEl.textContent = "You: " + NAMES[mySeat()];
-            scoreEl.textContent = score.w + "W · " + score.l + "L · " + score.d + "D";
+            scoreEl.textContent = score.w + "W Â· " + score.l + "L Â· " + score.d + "D";
             modeEl.textContent = online ? "Room" : "Solo";
             gDiscs.innerHTML = "";
             gThreats.innerHTML = "";
@@ -874,7 +773,7 @@ export function mount(root, context = {}) {
         }
         turnEl.textContent = NAMES[state.turn];
         youEl.textContent = "You: " + NAMES[me];
-        scoreEl.textContent = score.w + "W · " + score.l + "L · " + score.d + "D";
+        scoreEl.textContent = score.w + "W Â· " + score.l + "L Â· " + score.d + "D";
         modeEl.textContent = online ? "Room" : "Solo";
         syncUI();
     }
@@ -1014,6 +913,7 @@ export function mount(root, context = {}) {
             clearTimers();
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
+            root.replaceChildren();
         },
     };
 }

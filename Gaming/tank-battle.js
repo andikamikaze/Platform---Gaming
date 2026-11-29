@@ -9,6 +9,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "tank-battle", // harus sama dengan nama file (tanpa .js)
@@ -419,222 +420,113 @@ export function mount(root, context = {}) {
         try { localStorage.setItem(HELP_KEY, "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------- shell (design minimalis, mengikuti template) ---------- */
-    root.innerHTML = `
-<style>
-.tb-app{--tb-line:#ffffff14;--tb-text:#e2e8f0;--tb-mut:#8fa3bf;--tb-amber:#f59e0b;color:var(--tb-text);width:100%;height:100%;min-height:0;margin:0 auto;padding:2px 10px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;box-sizing:border-box;font:14px/1.5 ui-sans-serif,system-ui,sans-serif}
-.tb-app *{box-sizing:border-box}
-.tb-app [hidden]{display:none!important}
-.tb-app .tb-hud{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.tb-app .tb-chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:5px 9px;border:1px solid var(--tb-line);border-radius:999px;background:#ffffff06;color:var(--tb-mut);white-space:nowrap}
-.tb-app .tb-chip b{color:var(--tb-text);font-weight:600;font-variant-numeric:tabular-nums}
-.tb-app .tb-chip[data-status]{max-width:220px;overflow:hidden;text-overflow:ellipsis}
-.tb-app .tb-tag{font:600 10px/1 ui-monospace,monospace;color:var(--tb-mut);border:1px solid var(--tb-line);border-radius:999px;padding:5px 9px}
-.tb-app .tb-dot{width:9px;height:9px;border-radius:50%;background:var(--c,#fff);display:inline-block;flex:none}
-.tb-app .tb-pips{display:inline-flex;gap:3px}
-.tb-app .tb-pip{width:7px;height:10px;border-radius:2px;background:#ffffff1c}
-.tb-app .tb-pip.on{background:var(--c,#4ade80)}
-.tb-app .tb-ap .tb-pip{width:9px;height:9px;border-radius:50%}
-.tb-app .tb-ap .tb-pip.on{background:var(--tb-amber)}
-.tb-app .tb-spacer{flex:1 1 auto;min-width:6px}
-.tb-app .tb-icon{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:6px 10px;border:1px solid var(--tb-line);background:#ffffff08;color:var(--tb-mut);border-radius:9px;font:inherit;font-size:10px;font-weight:700;letter-spacing:.04em;cursor:pointer}
-.tb-app .tb-icon svg{flex:none;display:block}
-.tb-app .tb-icon-label{white-space:nowrap}
-.tb-app .tb-icon:hover:not(:disabled){color:var(--tb-text);border-color:#ffffff30}
-.tb-app .tb-icon:disabled{opacity:.4;cursor:default}
-.tb-app.game-fill > .tb-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:1px solid var(--tb-line);border-radius:12px;background:#0b1226;overflow:hidden}
-.tb-app .tb-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.tb-app .tb-log{min-height:18px;text-align:center;font-size:12px;color:var(--tb-mut)}
-.tb-app .tb-controls{display:flex;gap:18px;align-items:center;justify-content:center;flex-wrap:wrap;padding:2px 0}
-.tb-app .tb-pad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);gap:6px}
-.tb-app .tb-btn{border:1px solid var(--tb-line);background:#ffffff0a;color:var(--tb-text);border-radius:10px;width:46px;height:46px;display:grid;place-items:center;cursor:pointer;touch-action:none;padding:0}
-.tb-app .tb-btn:active{background:#ffffff1f}
-.tb-app .tb-btn svg{width:22px;height:22px}
-.tb-app .tb-close{width:32px;height:32px;border-radius:8px}
-.tb-app .tb-close svg{width:14px;height:14px}
-.tb-app .tb-mid{display:flex;flex-direction:column;gap:6px;align-items:center}
-.tb-app .tb-rotrow{display:flex;gap:6px}
-.tb-app .tb-end{border:1px solid var(--tb-line);background:transparent;color:var(--tb-mut);border-radius:10px;min-height:44px;padding:0 14px;font-size:11px;font-weight:700;letter-spacing:.08em;cursor:pointer}
-.tb-app .tb-end:hover:not(:disabled){color:var(--tb-text)}
-.tb-app .tb-fire{border:0;border-radius:14px;width:86px;height:86px;background:var(--tb-amber);color:#111827;font-weight:800;font-size:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;box-shadow:0 4px 12px #f59e0b22}
-.tb-app .tb-fire small{font-size:10px;font-weight:700;opacity:.7}
-.tb-app .tb-btn:disabled,.tb-app .tb-fire:disabled,.tb-app .tb-end:disabled{opacity:.35;cursor:default}
-.tb-app .tb-keys{text-align:center;font-size:11px;color:var(--tb-mut)}
-.tb-app kbd{border:1px solid var(--tb-line);border-bottom-width:2px;border-radius:4px;padding:1px 5px;font-size:10px;background:#ffffff08;font-family:inherit}
-.tb-app .tb-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:#0b1226d9;backdrop-filter:blur(3px);border-radius:12px;padding:12px;overflow:auto}
-.tb-app .tb-card{display:flex;flex-direction:column;overflow:hidden;width:min(100%,440px);max-height:100%;padding:18px 20px;border:1px solid var(--tb-line);border-radius:14px;background:#101b33;gap:8px}
-.tb-app .tb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.tb-app .tb-head h3{margin:0;font-size:18px}
-.tb-app .tb-help,.tb-app .tb-cheats,.tb-app .tb-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.tb-app .tb-card h4{margin:6px 0 2px;font-size:11px;letter-spacing:.12em;color:var(--tb-mut);text-transform:uppercase}
-.tb-app .tb-card p,.tb-app .tb-card li{font-size:13px;line-height:1.5;color:#c3cfdf;margin:2px 0}
-.tb-app .tb-card ul{margin:0;padding-left:16px}
-.tb-app .tb-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-.tb-app .tb-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:6px;padding-top:10px;border-top:1px solid var(--tb-line)}
-.tb-app .tb-note{font-size:11px;color:var(--tb-mut)}
-.tb-app .tb-primary{border:0;border-radius:10px;background:var(--tb-amber);color:#111827;font-weight:800;min-height:44px;padding:10px 14px;font-size:14px;cursor:pointer}
-.tb-app .tb-ghost{border:1px solid var(--tb-line);background:transparent;color:var(--tb-text);border-radius:10px;min-height:44px;padding:9px 14px;font-size:13px;cursor:pointer}
-.tb-app .tb-legend{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
-.tb-app .tb-legend span{display:flex;align-items:center;gap:7px;font-size:12px;color:#c3cfdf}
-.tb-app .tb-sw{width:16px;height:16px;border-radius:3px;flex:none;border:1px solid #ffffff22}
-.tb-app .tb-cheat{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 10px;border:1px solid var(--tb-line);border-radius:10px;font-size:13px;cursor:pointer}
-.tb-app .tb-cheat input{accent-color:var(--tb-amber);width:18px;height:18px;flex:none}
-.tb-app .tb-cheat small{display:block;color:var(--tb-mut);font-size:11px}
-.tb-app .tb-active{animation:tb-pulse 1.6s ease-in-out infinite}
-@keyframes tb-pulse{50%{opacity:.3}}
-.tb-app .tb-boom{animation:tb-boom .5s ease-out forwards;transform-box:fill-box;transform-origin:center}
-@keyframes tb-boom{from{transform:scale(.3);opacity:.95}to{transform:scale(2);opacity:0}}
-.tb-app .tb-trace{animation:tb-trace .38s linear forwards}
-@keyframes tb-trace{from{stroke-dashoffset:var(--len)}to{stroke-dashoffset:0}}
-.tb-app :focus-visible,.tb-app button:focus-visible{outline:2px solid var(--tb-amber);outline-offset:2px}
-@media (hover:hover) and (pointer:fine) and (min-width:900px){.tb-app .tb-pad,.tb-app .tb-rotrow{display:none}}
-@media (prefers-reduced-motion:reduce){.tb-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- layout overrides terakhir (spesifisitas > pointer:coarse 44px) --- */
-@media (max-width:640px){
-.tb-app.game-fill > .tb-board[data-board]:not(:has(.tb-ov:not([hidden]))){aspect-ratio:680/520;flex:0 0 auto}
-.tb-app.game-fill > .tb-board[data-board]:has(.tb-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.tb-app{gap:5px;padding:2px 6px 6px}
-.tb-app .tb-hud{gap:4px;margin-bottom:2px}
-.tb-app .tb-hud .tb-chip{padding:4px 6px;min-height:0;font-size:9px}
-.tb-app .tb-hud .tb-chip[data-hud="theme"],.tb-app .tb-hud .tb-chip[data-hud="best"],.tb-app .tb-hud .tb-chip[data-hud="turn"]{display:none}
-.tb-app .tb-hud .tb-icon{min-height:32px;padding:5px 8px;font-size:9px}
-.tb-app .tb-hud .tb-icon-label,.tb-app .tb-hud .tb-spacer{display:none}
-.tb-app .tb-log{font-size:10px;min-height:14px}
-.tb-app .tb-controls{gap:8px;padding:0}
-.tb-app .tb-fire{width:72px;height:72px}
-.tb-app .tb-keys{display:none}
-.tb-app .tb-ov{padding:8px}
-.tb-app .tb-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.tb-app .tb-help,.tb-app .tb-cheats,.tb-app .tb-stats{scrollbar-width:none}
-.tb-app .tb-help::-webkit-scrollbar,.tb-app .tb-cheats::-webkit-scrollbar,.tb-app .tb-stats::-webkit-scrollbar{display:none}
-.tb-app .tb-note{display:none}
-}
-@media (pointer:coarse){
-.tb-app .tb-hud .tb-icon{min-height:32px;padding:5px 8px;font-size:9px}
-.tb-app .tb-ov .tb-btn{min-height:44px}
-}
-</style>
-<div class="game-app tb-app game-fill" data-tb>
-  <div class="tb-hud">
-    <span class="tb-chip"><i class="tb-dot" data-dot></i><span data-status>Ready</span></span>
-    <span class="tb-chip"><b data-name-you>You</b><span class="tb-pips" data-hp-you style="--c:#818cf8"></span></span>
-    <span class="tb-chip"><b data-name-foe>Bot</b><span class="tb-pips" data-hp-foe style="--c:#f87171"></span></span>
-    <span class="tb-chip">AP <span class="tb-pips tb-ap" data-ap></span></span>
-    <span class="tb-chip" data-hud="turn">Turn <b data-turn>1</b></span>
-    <span class="tb-chip" data-hud="theme">Map <b data-theme>-</b></span>
-    <span class="tb-chip">Score <b data-score>0</b></span>
-    <span class="tb-chip" data-hud="best">Best <b data-best>0</b></span>
-    <span class="tb-spacer"></span>
-    <button class="tb-icon" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="tb-icon-label">Help</span></button>
-    <button class="tb-icon" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="tb-icon-label">Cheats</span></button>
-    <button class="tb-icon" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="tb-icon-label">Pause</span></button>
-    <button class="tb-icon" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="tb-icon-label">Restart</span></button>
-    <button class="tb-icon" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="tb-icon-label">Exit game</span></button>
-  </div>
-  <section class="game-panel tb-board" data-board>
-    <svg class="tb-svg" data-svg viewBox="0 0 680 520" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Tank Battle arena">
-      <g data-terrain></g><g data-reach></g><g data-ents></g><g data-aim></g><g data-fx></g>
-    </svg>
-    <div class="tb-ov" data-ov="intro" hidden>
-      <div class="tb-card">
-        <div class="tb-head"><h3>Ready when you are</h3><span class="tb-tag" data-intro-tag>Tank Battle</span></div>
-        <div class="tb-stats"><p>Turn-based tank duel on a random, always-solvable map. Breach the walls, outmaneuver the enemy, destroy their tank.</p></div>
-        <div class="tb-foot"><span class="tb-note" data-intro-note></span><button class="tb-primary" type="button" data-start>Start battle</button></div>
-      </div>
-    </div>
-    <div class="tb-ov" data-ov="help" hidden>
-      <div class="tb-card">
-        <div class="tb-head"><h3>How to play</h3><button class="tb-btn tb-close" type="button" data-help-close aria-label="Close help" title="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="tb-help">
-          <p>Destroy the enemy tank. Each tank has <b>4 hull points</b> - every shell that lands takes one.</p>
-          <h4>Your turn</h4>
-          <ul>
-            <li><b>4 AP</b> per turn. Move costs <b>1 AP</b> per cell, firing costs <b>3 AP</b>, aiming is free.</li>
-            <li>Shoot then reposition, or spend it all on movement. The turn ends automatically at 0 AP, or press <b>End turn</b>.</li>
-          </ul>
-          <h4>Terrain</h4>
-          <div class="tb-legend">
-            <span><i class="tb-sw" style="background:#b45309"></i>Brick - breaches after 2 hits</span>
-            <span><i class="tb-sw" style="background:#475569"></i>Steel - indestructible cover</span>
-            <span><i class="tb-sw" style="background:#14304d"></i>Water - blocks tanks, shells fly over</span>
-            <span><i class="tb-sw" style="background:#0b1226"></i>Floor - open ground</span>
-          </div>
-          <h4>Desktop</h4>
-          <p><kbd>WASD</kbd> / <kbd>arrows</kbd> move &middot; mouse aims &middot; <kbd>click</kbd> / <kbd>Space</kbd> fire &middot; <kbd>right-click</kbd> a floor cell to auto-move &middot; <kbd>Q</kbd><kbd>E</kbd> rotate &middot; <kbd>Enter</kbd> end turn.</p>
-          <h4>Mobile</h4>
-          <p>D-pad moves (hold to keep moving) &middot; rotate buttons aim &middot; <b>FIRE</b> shoots &middot; <b>END</b> passes the turn.</p>
-          <h4>Shortcuts</h4>
-          <p><kbd>H</kbd> help &middot; <kbd>C</kbd> cheats &middot; <kbd>P</kbd> pause &middot; <kbd>R</kbd> restart.</p>
-          <h4>Fair play</h4>
-          <p>Every battle uses a fresh random map (5 themes, guaranteed solvable). A coin toss decides who moves first, and in multiplayer your base is randomly assigned.</p>
-        </div>
-        <div class="tb-foot"><span class="tb-note">Press H to reopen this guide</span><button class="tb-primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-    <div class="tb-ov" data-ov="over" hidden>
-      <div class="tb-card">
-        <div class="tb-head"><h3 data-over-title>Victory</h3></div>
-        <div class="tb-stats">
-          <p data-over-reason></p>
-          <p class="tb-note">Rematch generates a new random map and a fresh coin toss.</p>
-        </div>
-        <div class="tb-foot"><span class="tb-note"></span><button class="tb-primary" type="button" data-rematch>Rematch</button></div>
-      </div>
-    </div>
-    <div class="tb-ov" data-ov="cheats" hidden>
-      <div class="tb-card">
-        <div class="tb-head"><h3>Cheats</h3><button class="tb-btn tb-close" type="button" data-close-cheats aria-label="Close cheats" title="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="tb-cheats">
-          <p class="tb-note">Solo mode only - automatically disabled in multiplayer.</p>
-          <label class="tb-cheat"><input type="checkbox" data-cheat="god"><span>God mode<small>Enemy shells cannot hurt you.</small></span></label>
-          <label class="tb-cheat"><input type="checkbox" data-cheat="ap"><span>Infinite AP<small>Moving and firing cost nothing.</small></span></label>
-          <label class="tb-cheat"><input type="checkbox" data-cheat="onehit"><span>One-hit kill<small>Your shells destroy the enemy instantly.</small></span></label>
-          <label class="tb-cheat"><input type="checkbox" data-cheat="freeze"><span>Freeze bot<small>The bot skips every turn.</small></span></label>
-          <div class="tb-row">
-            <button class="tb-ghost" type="button" data-cheat-act="heal">Repair hull</button>
-            <button class="tb-ghost" type="button" data-cheat-act="clear">Clear bricks</button>
-            <button class="tb-ghost" type="button" data-cheat-act="skip">Skip enemy turn</button>
-          </div>
-        </div>
-        <div class="tb-foot"><span class="tb-note"></span><button class="tb-primary" type="button" data-close-cheats>Back to battle</button></div>
-      </div>
-    </div>
-    <div class="tb-ov" data-ov="pause" hidden>
-      <div class="tb-card">
-        <div class="tb-head"><h3>Paused</h3></div>
-        <div class="tb-stats"><p>The battle is frozen - the bot will not move and the turn clock is stopped.</p></div>
-        <div class="tb-foot"><span class="tb-note">Press P or Esc to resume</span><button class="tb-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="tb-ov" data-ov="wait" hidden>
-      <div class="tb-card">
-        <div class="tb-head"><h3>Waiting for host</h3></div>
-        <div class="tb-stats"><p>The host is setting up the battle. The arena will appear here automatically.</p></div>
-      </div>
-    </div>
-  </section>
-  <div class="tb-log" data-log aria-live="polite"></div>
-  <div class="tb-controls">
-    <div class="tb-pad" aria-label="Movement pad">
-      <span></span>
-      <button class="tb-btn" type="button" data-move="0" aria-label="Move up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-      <span></span>
-      <button class="tb-btn" type="button" data-move="3" aria-label="Move left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-      <button class="tb-btn" type="button" data-move="2" aria-label="Move down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-      <button class="tb-btn" type="button" data-move="1" aria-label="Move right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-    </div>
-    <div class="tb-mid">
-      <div class="tb-rotrow">
-        <button class="tb-btn" type="button" data-rot="-1" aria-label="Aim left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
-        <button class="tb-btn" type="button" data-rot="1" aria-label="Aim right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
-      </div>
-      <button class="tb-end" type="button" data-end>END TURN</button>
-    </div>
-    <button class="tb-fire" type="button" data-fire>FIRE<small>3 AP</small></button>
-  </div>
-  <div class="tb-keys">Move <kbd>WASD</kbd> / <kbd>&#8592;&#8593;&#8595;&#8594;</kbd> &middot; Aim mouse / <kbd>Q</kbd><kbd>E</kbd> &middot; Fire <kbd>Space</kbd> / click &middot; Auto-move <kbd>right-click</kbd> &middot; End <kbd>Enter</kbd> &middot; Help <kbd>H</kbd> &middot; Pause <kbd>P</kbd> &middot; Restart <kbd>R</kbd></div>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "tb",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["level", "score", "hp", "lives", "combo"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="tb-dot" data-dot></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip"><b data-name-you>You</b><span class="tb-pips" data-hp-you style="--c:#818cf8"></span></span>' },
+        { raw: '<span class="gui-chip"><b data-name-foe>Bot</b><span class="tb-pips" data-hp-foe style="--c:#f87171"></span></span>' },
+        { raw: '<span class="gui-chip">AP <span class="tb-pips tb-ap" data-ap></span></span>' },
+        { raw: '<span class="gui-chip" data-hud="turn">Turn <b data-turn>1</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="theme">Map <b data-theme>-</b></span>' },
+        { raw: '<span class="gui-chip">Score <b data-score>0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="best">Best <b data-best>0</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "tb-svg", "data-svg": "", viewBox: "0 0 680 520", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Tank Battle arena" }, board);
+          for (const name of ["terrain", "reach", "ents", "aim", "fx"]) mk("g", { ["data-" + name]: "" }, svg);
+          return { svg };
+        },
+      },
+      overlays: {
+        intro: {
+          title: "Ready when you are",
+          headExtra: '<span class="gui-tag" data-intro-tag>Tank Battle</span>',
+          body: '<p class="sub">Turn-based tank duel on a random, always-solvable map. Breach the walls, outmaneuver the enemy, destroy their tank.</p>',
+          noteAttrs: ' data-intro-note',
+          primary: "Start battle", primaryAction: "start",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Your turn", paragraphs: ["Destroy the enemy tank. Each tank has <b>4 hull points</b> — every shell that lands takes one."], items: [
+              "<b>4 AP</b> per turn. Move costs <b>1 AP</b> per cell, firing costs <b>3 AP</b>, aiming is free.",
+              "Shoot then reposition, or spend it all on movement. The turn ends automatically at 0 AP, or press <b>End turn</b>.",
+            ] },
+            { title: "Terrain", items: [
+              "Brick — breaches after 2 hits.",
+              "Steel — indestructible cover.",
+              "Water — blocks tanks, shells fly over.",
+              "Floor — open ground.",
+            ] },
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">WASD</span> / arrows move · mouse aims · <span class="gui-kbd">click</span> / <span class="gui-kbd">Space</span> fire · right-click a floor cell to auto-move · <span class="gui-kbd">Q</span><span class="gui-kbd">E</span> rotate · <span class="gui-kbd">Enter</span> end turn.',
+            ] },
+            { title: "Mobile", items: ["D-pad moves (hold to keep moving), rotate buttons aim, FIRE shoots, END passes the turn."] },
+            { title: "Shortcuts & fair play", items: [
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart.',
+              "Every battle uses a fresh random map (5 themes, guaranteed solvable). A coin toss decides who moves first; in multiplayer your base is randomly assigned.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        over: {
+          title: '<span data-over-title>Victory</span>',
+          body: '<p class="sub" data-over-reason></p><p class="sub">Rematch generates a new random map and a fresh coin toss.</p>',
+          primary: "Rematch", primaryAction: "rematch",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close-cheats",
+          paragraphs: ["Solo mode only — automatically disabled in multiplayer."],
+          toggles: [["god", "God mode"], ["ap", "Infinite AP"], ["onehit", "One-hit kill"], ["freeze", "Freeze bot"]].map(([value, label]) => ({ key: "cheat", value, label })),
+          cardActions: [
+            { key: "cheat-act", value: "heal", label: "Repair hull" },
+            { key: "cheat-act", value: "clear", label: "Clear bricks" },
+            { key: "cheat-act", value: "skip", label: "Skip enemy turn" },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        wait: {
+          title: "Waiting for host",
+          paragraphs: ["The host is setting up the battle. The arena will appear here automatically."],
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const log = mk("div", { class: "tb-log", "data-log": "", "aria-live": "polite" }, padEl);
+          const controls = mk("div", { class: "tb-controls" }, padEl);
+          const dpad = mk("div", { class: "tb-pad", "aria-label": "Movement pad" }, controls);
+          mk("span", {}, dpad);
+          for (const [dir, ico] of [["0", "arrowUp"], ["3", "arrowLeft"], ["2", "arrowDown"], ["1", "arrowRight"]]) {
+            const b = mk("button", { class: "tb-btn", type: "button", "data-move": dir, "aria-label": "Move " + dir }, dpad);
+            b.innerHTML = iconSVG(ico, { size: 22 });
+          }
+          const mid = mk("div", { class: "tb-mid" }, controls);
+          const rot = mk("div", { class: "tb-rotrow" }, mid);
+          for (const [r, ico] of [["-1", "rotateCcw"], ["1", "rotateCw"]]) {
+            const b = mk("button", { class: "tb-btn", type: "button", "data-rot": r, "aria-label": "Aim " + r }, rot);
+            b.innerHTML = iconSVG(ico, { size: 22 });
+          }
+          mk("button", { class: "tb-end", type: "button", "data-end": "", text: "END TURN" }, mid);
+          const fire = mk("button", { class: "tb-fire", type: "button", "data-fire": "" }, controls);
+          mk("span", { text: "FIRE" }, fire);
+          mk("small", { text: "3 AP" }, fire);
+          const keys = mk("div", { class: "tb-keys" }, padEl);
+          keys.innerHTML = "Move WASD / arrows · Aim mouse / Q E · Fire Space / click · End Enter · Help H · Pause P · Restart R";
+        },
+      },
+    });
 
     /* ---------- referensi DOM ---------- */
     const $ = (s) => root.querySelector(s);
@@ -853,7 +745,7 @@ export function mount(root, context = {}) {
         ovCheats.hidden = !cheatsOpen || helpOpen || online;
         ovPause.hidden = !paused || helpOpen || cheatsOpen;
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".tb-icon-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         }
@@ -1057,6 +949,16 @@ export function mount(root, context = {}) {
         if (b.dataset.closeCheats !== undefined) { toggleCheats(false); return; }
         if (b.dataset.pause !== undefined) { togglePause(); b.blur(); return; }
         if (b.dataset.resume !== undefined) { togglePause(false); return; }
+        if (b.dataset.cheat !== undefined) {
+            if (online) return;
+            const on = !cheats[b.dataset.cheat];
+            cheats[b.dataset.cheat] = on;
+            b.classList.toggle("on", on);
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            render();
+            return;
+        }
         if (b.dataset.cheatAct) {
             if (!paused && !helpOpen) submitAction({ type: "cheat", op: b.dataset.cheatAct });
             return;
@@ -1079,7 +981,7 @@ export function mount(root, context = {}) {
     function handleChange(event) {
         const c = event.target.closest("[data-cheat]");
         if (!c || online) return;
-        cheats[c.dataset.cheat] = c.checked;
+        cheats[c.dataset.cheat] = c.classList.contains("on") || Boolean(c.checked);
         render();
     }
 

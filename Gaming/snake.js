@@ -3,7 +3,7 @@
    Local: Solo or VS Bot. Online: host-authoritative 1v1 duel.
    Random solvable arenas, randomized fair starts, local cheat overlay. */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "snake", // must match the file name (snake.js)
@@ -79,149 +79,90 @@ export function mount(root, context = {}) {
     const subs = [];
 
     /* ---------- shell ---------- */
-    root.innerHTML = `
-<style>
-.snk{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--soft:#f8fafc;--acc:#10b981;--bad:#ef4444;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.snk *{box-sizing:border-box}
-.snk [hidden]{display:none !important}
-.snk-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:10px;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.snk-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:5px 9px;font-size:10.5px;color:var(--mut);background:#fff;white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}
-.snk-chip b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:700}
-.snk-sw{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.snk-spacer{flex:1 1 auto}
-.snk-btn{height:38px;min-width:32px;padding:0 10px;border:1px solid var(--line);background:#fff;border-radius:9px;color:var(--ink);cursor:pointer;font-size:10px;font-weight:700;letter-spacing:.03em;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-family:inherit}
-.snk-btn:hover{background:var(--soft)}
-.snk-btn:disabled{opacity:.4;cursor:default}
-.snk-btn svg{flex:none;width:14px;height:14px;display:block}
-.snk-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.snk-icon-btn svg{flex:none;display:block}
-.snk-btn.on{border-color:var(--acc);color:var(--acc);background:#ecfdf5}
-.snk-board{position:relative;display:grid;place-items:center;width:100%;min-height:0;padding:0;border:0;background:transparent;border-radius:12px;overflow:hidden}
-.snk-boardwrap{position:relative;width:min(100%,620px);max-height:100%;aspect-ratio:1/1;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px;box-shadow:0 1px 2px rgba(15,23,42,.05)}
-.snk-svg{width:100%;height:100%;display:block;border-radius:10px;touch-action:none;cursor:crosshair;background:var(--soft)}
-.snk-ov{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:12px;background:rgba(248,250,252,.92);backdrop-filter:blur(3px);border-radius:12px}
-.snk-card{display:flex;flex-direction:column;width:min(460px,100%);max-height:100%;overflow:hidden;padding:16px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center}
-.snk-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px;text-align:left}
-.snk-head h3{margin:0;font-size:17px;letter-spacing:-.02em}
-.snk-tag{font:600 9px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 8px;white-space:nowrap}
-.snk-body{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.snk-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
-.snk-sub{color:var(--mut);font-size:12.5px;margin:0 0 12px;line-height:1.55}
-.snk-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0;text-align:left}
-.snk-field{display:flex;flex-direction:column;gap:4px;font-size:10.5px;color:var(--mut);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
-.snk-field select{height:34px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:13px;padding:0 8px;font-family:inherit;width:100%}
-.snk-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.snk-btn.primary:hover{opacity:.88}
-.snk-btnrow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px}
-.snk-howto{text-align:left;font-size:12.5px;color:#334155;line-height:1.6;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:12px 0 0;background:#fff}
-.snk-howto ul{margin:4px 0 0;padding-left:16px}
-.snk-link{background:none;border:0;color:var(--acc);cursor:pointer;font-size:12px;font-weight:700;padding:0;font-family:inherit}
-.snk-fair,.snk-note{font-size:10.5px;color:var(--mut);margin:12px 0 0;line-height:1.5}
-.snk-count{font-size:60px;font-weight:800;letter-spacing:-.04em;line-height:1.1;text-align:center}
-.snk-toast{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:12px;font-weight:600;padding:6px 13px;border-radius:999px;z-index:3;white-space:nowrap;box-shadow:0 4px 14px rgba(15,23,42,.25)}
-.snk-pad{display:flex;justify-content:center;margin-top:6px;touch-action:none;user-select:none;-webkit-user-select:none}
-.snk-dpad{display:grid;grid-template-columns:repeat(3,40px);grid-template-rows:repeat(2,40px);gap:5px;touch-action:none;user-select:none;-webkit-user-select:none}
-.snk-dbtn{border:1px solid var(--line);background:#fff;border-radius:11px;color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
-.snk-dbtn:active{background:var(--soft);transform:scale(.94)}
-.snk-dbtn svg{width:18px;height:18px}
-.snk-help{text-align:left;font-size:12.5px;line-height:1.6;color:#334155}
-.snk-help h4{margin:14px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
-.snk-help h4:first-child{margin-top:0}
-.snk-help p{margin:0 0 6px}
-.snk-help ul{margin:0;padding-left:18px}
-.snk kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;font-size:11px;background:var(--soft);font-family:inherit;white-space:nowrap}
-.snk-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);text-align:left}
-.snk-cheatrow:last-of-type{border-bottom:0}
-.snk-cheatrow b{font-size:13px;display:block}
-.snk-cheatrow small{color:var(--mut);font-size:11.5px;line-height:1.4;display:block}
-.snk-switch{appearance:none;-webkit-appearance:none;width:38px;height:22px;border-radius:999px;background:var(--line);position:relative;cursor:pointer;flex:none;transition:background .15s;border:0;margin:0}
-.snk-switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
-.snk-switch:checked{background:var(--acc)}
-.snk-switch:checked::after{left:19px}
-.snk-stats{font-size:12.5px;color:#334155;font-weight:600;margin:0 0 12px}
-.snk-win{color:var(--acc)}
-.snk-lose{color:var(--bad)}
-@media (pointer:coarse){
-  .snk-dpad{grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px)}
-}
-@media (max-width:640px){
-  .snk-boardwrap{padding:6px;border-radius:12px}
-}
-
-/* --- Batch 02 design polish --- */
-.snk :focus-visible,.snk button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.snk-btn{min-height:44px}
-.snk-field select{min-height:44px}
-.snk-grid{gap:12px}
-.snk-toast{box-shadow:none;border:1px solid var(--line)}
-@media (pointer:coarse){.snk button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.snk *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (last: beats pointer:coarse) --- */
-.snk.game-fill > .snk-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.snk-card{display:flex;flex-direction:column;overflow:hidden}
-.snk-head,.snk-foot{flex:none}
-.snk-body{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-.snk.game-fill > .snk-board:has(.snk-ov:not([hidden])){min-height:min(70dvh,620px);aspect-ratio:auto}
-.snk .snk-hud{gap:5px;margin-bottom:8px}
-.snk .snk-hud .snk-chip{padding:4px 6px;font-size:9px}
-.snk .snk-hud .snk-chip[data-chip="map"],
-.snk .snk-hud .snk-chip[data-chip="goal"]{display:none}
-.snk .snk-hud .snk-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.snk .snk-hud .snk-btn-label,
-.snk .snk-hud .snk-spacer{display:none}
-.snk .snk-ov{padding:8px}
-.snk .snk-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.snk .snk-body{scrollbar-width:none}
-.snk .snk-body::-webkit-scrollbar{display:none}
-.snk .snk-foot{position:static;margin:10px 0 0;padding-top:10px;border-top:1px solid var(--line)}
-.snk .snk-note{display:none}
-.snk .snk-grid{grid-template-columns:1fr}
-}
-</style>
-<div class="game-app snk game-fill" data-snk>
-  <div class="snk-hud">
-    <span class="snk-chip"><span class="snk-sw" data-sw="you"></span>You <b data-hud="you">0</b></span>
-    <span class="snk-chip" data-chip="rival"><span class="snk-sw" data-sw="rival"></span><span data-hud="rname">Rival</span> <b data-hud="rival">0</b></span>
-    <span class="snk-chip" data-chip="best">Best <b data-hud="best">0</b></span>
-    <span class="snk-chip" data-chip="map">Map <b data-hud="map">—</b></span>
-    <span class="snk-chip" data-chip="goal">Goal <b data-hud="goal">—</b></span>
-    <span class="snk-chip">Status <b data-hud="status">Ready</b></span>
-    <span class="snk-spacer"></span>
-    <button class="snk-btn snk-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="snk-btn-label">Help</span></button>
-    <button class="snk-btn snk-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)" ${online ? "hidden" : ""}>${iconSVG("wrench", { size: 14 })}<span class="snk-btn-label">Cheats</span></button>
-    <button class="snk-btn snk-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="snk-btn-label">Pause</span></button>
-    <button class="snk-btn snk-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="snk-btn-label">Restart</span></button>
-    <button class="snk-btn snk-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="snk-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel snk-board" data-board>
-    <div class="snk-boardwrap">
-      <svg class="snk-svg" data-svg viewBox="0 0 648 648" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Snake arena">
-        <defs>
-          <pattern id="${uid}g" width="${CELL}" height="${CELL}" patternUnits="userSpaceOnUse">
-            <path d="M ${CELL} 0 L 0 0 0 ${CELL}" fill="none" stroke="#e9eef5" stroke-width="1"/>
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="#f8fafc"/>
-        <rect width="100%" height="100%" fill="url(#${uid}g)"/>
-        <g data-walls></g>
-        <g data-dyn></g>
-      </svg>
-      <div class="snk-toast" data-toast hidden></div>
-    </div>
-    <div class="snk-ov" data-ov hidden></div>
-  </section>
-  <div class="snk-pad" data-dpad>
-    <button class="snk-dbtn" type="button" data-dir="up" style="grid-column:2;grid-row:1" aria-label="Up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg></button>
-    <button class="snk-dbtn" type="button" data-dir="left" style="grid-column:1;grid-row:2" aria-label="Left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
-    <button class="snk-dbtn" type="button" data-dir="down" style="grid-column:2;grid-row:2" aria-label="Down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg></button>
-    <button class="snk-dbtn" type="button" data-dir="right" style="grid-column:3;grid-row:2" aria-label="Right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg></button>
-  </div>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const shell = createGameShell(root, {
+      prefix: "snk",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "map", score: "you", best: "best" },
+        keyAttrs: {},
+        values: { map: "—", you: 0, best: best },
+      },
+      info: [
+        { raw: '<span class="snk-chip"><span class="snk-sw" data-sw="you"></span>You</span>' },
+        { raw: '<span class="snk-chip" data-chip="rival"><span class="snk-sw" data-sw="rival"></span><span data-hud="rname">Rival</span> <b data-hud="rival">0</b></span>' },
+        { raw: '<span class="snk-chip" data-chip="goal">Goal <b data-hud="goal">—</b></span>' },
+        { raw: '<span class="snk-chip">Status <b data-hud="status">Ready</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "snk-boardwrap" }, board);
+          wrap.insertAdjacentHTML("beforeend", `
+            <svg class="snk-svg" data-svg viewBox="0 0 648 648" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Snake arena">
+              <defs><pattern id="${uid}g" width="${CELL}" height="${CELL}" patternUnits="userSpaceOnUse"><path d="M ${CELL} 0 L 0 0 0 ${CELL}" fill="none" stroke="#e9eef5" stroke-width="1"/></pattern></defs>
+              <rect width="100%" height="100%" fill="#f8fafc"/>
+              <rect width="100%" height="100%" fill="url(#${uid}g)"/>
+              <g data-walls></g><g data-dyn></g>
+            </svg>`);
+          mk("div", { class: "snk-toast", "data-toast": "", hidden: "" }, wrap);
+          return {};
+        },
+      },
+      overlays: {
+        panel: { title: "Snake" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: [`Solo: grow to length ${TARGET_SOLO}. Duel: first to length ${TARGET_DUEL}, or be the last snake alive.`] },
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">WASD</span> / arrows to steer; click the board to steer toward a point.',
+              '<span class="gui-kbd">Space</span> start / pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">Esc</span> close.',
+            ] },
+            { title: "Mobile", items: ["Swipe on the board, or use the virtual D-pad.", "Tap a spot to steer toward it."] },
+            { title: "Rules", items: [
+              "Each food is worth 10 points and grows you by one cell.",
+              "Walls, blocks and any snake body (including your own) are deadly.",
+              "You cannot reverse 180°; up to two turns are buffered.",
+              "Every arena is flood-fill verified, so food is always reachable.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: CHEAT_LIST.map(([k, label]) => ({ key: "cheat", value: k, label })),
+          note: "Using any cheat disables Best-score saving for this run.",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const pad = mk("div", { class: "snk-pad", "data-dpad": "" }, padEl);
+          for (const [dir, label, col, row, d] of [
+            ["up", "Up", 2, 1, "M6 14l6-6 6 6"],
+            ["left", "Left", 1, 2, "M14 6l-6 6 6 6"],
+            ["down", "Down", 2, 2, "M6 10l6 6 6-7"],
+            ["right", "Right", 3, 2, "M10 6l6 6-6 6"],
+          ]) {
+            const b = mk("button", { class: "snk-dbtn", type: "button", "data-dir": dir, style: `grid-column:${col};grid-row:${row}`, "aria-label": label }, pad);
+            b.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+          }
+        },
+      },
+    });
 
     /* ---------- refs ---------- */
     const $ = (sel) => root.querySelector(sel);
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     const svg = $("[data-svg]");
     const wallsG = $("[data-walls]");
     const dynG = $("[data-dyn]");
@@ -1054,6 +995,19 @@ export function mount(root, context = {}) {
             return;
         }
         if (t.closest("[data-restart]")) { closeModal(); if (state && state.phase !== "menu") submitAction({ t: "restart" }); return; }
+        const cheatToggle = t.closest("[data-cheat]");
+        if (cheatToggle && local) {
+            const k = cheatToggle.dataset.cheat;
+            if (k in cheats) {
+                cheats[k] = !cheats[k];
+                if (cheats[k]) usedCheats = true;
+                cheatToggle.classList.toggle("on", cheats[k]);
+                const em = cheatToggle.querySelector("em");
+                if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+                render();
+            }
+            return;
+        }
         const b = t.closest("[data-act]");
         if (!b) return;
         const act = b.dataset.act;
@@ -1219,6 +1173,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerup", onPointerUp);
             document.removeEventListener("keydown", onKey);
             for (const un of subs) { try { un(); } catch (e) { /* ignore */ } }
+            root.replaceChildren();
         },
     };
 }

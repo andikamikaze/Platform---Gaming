@@ -11,6 +11,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "one-page-quest", // harus sama dengan nama file (tanpa .js)
@@ -239,178 +240,69 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("onePageQuestHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    const css = `
-<style>
-.opq-app{--opq-ink:#2b1d0e;--opq-paper:#fff8e7;--opq-line:#c9a227;--opq-red:#a33;--opq-green:#276749;--opq-gold:#b45309;display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#e5e7eb;box-sizing:border-box}
-.opq-app *{box-sizing:border-box}
-.opq-app [hidden]{display:none!important}
-.opq-app h2,.opq-app h3,.opq-app p{margin:0 0 8px}
-.opq-app h2{font-size:20px;line-height:1.25}
-.opq-app h3{font-size:14px;border-bottom:1px solid var(--opq-line);padding-bottom:8px;margin-bottom:12px}
-/* HUD bar: all run info and shell controls live here. */
-.opq-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.opq-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:5px 10px;background:var(--opq-paper);color:var(--opq-ink);border:1px solid var(--opq-line);border-radius:999px;font-weight:700;white-space:nowrap}
-.opq-chip b{font-variant-numeric:tabular-nums}
-.opq-status .game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--opq-green);flex:none}
-.opq-spacer{flex:1 1 auto}
-.opq-btn{background:#b45309;color:#fff;border:0;border-radius:8px;padding:8px 16px;min-height:44px;font-family:inherit;font-size:.88rem;font-weight:700;line-height:1.2;cursor:pointer;margin:4px 4px 4px 0;transition:filter .16s}
-.opq-btn:focus-visible,.opq-die:focus-visible{outline:2px solid var(--opq-gold);outline-offset:2px}
-.opq-btn:hover{filter:brightness(1.08)}
-.opq-btn:disabled{opacity:.45;cursor:not-allowed}
-.opq-btn.ghost{background:transparent;color:var(--opq-ink);border:1px solid var(--opq-line)}
-.opq-btn.go{background:var(--opq-green)}
-.opq-btn.small{padding:8px 12px;font-size:.8rem}
-.opq-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.opq-icon-btn svg{flex:none;display:block}
-.opq-hud .opq-btn{margin:0;min-height:34px;padding:6px 10px;font-size:11px;background:rgba(255,248,231,.08);color:#f3e6c8;border:1px solid rgba(201,162,39,.6)}
-.opq-hud .opq-btn:hover{border-color:#f3e6c8}
-.opq-hud .opq-btn.roll{background:var(--opq-green);border-color:var(--opq-green);color:#fff}
-.opq-hud .opq-btn.on{border-color:#fff;color:#fff}
-/* Board holds only the current screen; overlays are modal children of it. */
-.opq-board{position:relative;width:100%;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:#fffdf6;border:1px solid var(--opq-line);border-radius:12px;box-shadow:0 2px 0 rgba(0,0,0,.06);color:var(--opq-ink)}
-.opq-content{flex:1 1 auto;min-height:0;overflow:auto;padding:16px;scrollbar-width:thin}
-.opq-inner{width:100%;max-width:1000px;margin:0 auto}
-.opq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
-.opq-card{background:var(--opq-paper);border:1px solid #e0c98a;border-radius:10px;padding:12px}
-.opq-card.sel{border-color:var(--opq-green);box-shadow:0 0 0 2px rgba(39,103,73,.25)}
-.opq-dice{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}
-.opq-die{width:60px;height:60px;border-radius:12px;border:2px solid var(--opq-ink);background:#fff;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:6px;cursor:pointer;transition:transform .16s;user-select:none}
-.opq-die .pip{width:7px;height:7px;border-radius:50%;background:var(--opq-ink);align-self:center;justify-self:center}
-.opq-die.held{background:#fff2c9;border-color:var(--opq-gold);transform:translateY(-4px)}
-.opq-die.used{background:#e7f5ec;border-color:var(--opq-green)}
-.opq-die.assigned{opacity:.55;cursor:default}
-.opq-die.rolling{animation:opq-spin .2s linear infinite}
-@keyframes opq-spin{to{transform:rotate(12deg)}}
-.opq-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
-.opq-enemy{border-left:4px solid var(--opq-red);padding-left:12px}
-.opq-big{font-size:1.7rem;font-weight:800}
-.opq-win{color:var(--opq-green);font-weight:800}
-.opq-lose{color:var(--opq-red);font-weight:800}
-.opq-log{background:#fff8e7;border:1px dashed var(--opq-line);border-radius:8px;padding:12px;font-size:.82rem;line-height:1.5;max-height:160px;overflow:auto;margin-top:12px}
-.opq-log div{padding:2px 0}
-.opq-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.opq-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
-.opq-item{border:1px solid #e0c98a;border-radius:8px;padding:12px;background:#fffdf6;font-size:.82rem}
-.opq-item b{display:block;font-size:.9rem}
-.opq-item.owned{border-color:var(--opq-green);background:#eef8f1}
-.opq-note{font-size:.8rem;line-height:1.5;opacity:.8}
-.opq-warn{background:#fff1f0;border:1px solid #f5a3a3;color:#8a1c1c;padding:12px;border-radius:8px;margin:12px 0}
-.opq-table{width:100%;border-collapse:collapse;font-size:.8rem}
-.opq-table th,.opq-table td{border:1px solid #e0c98a;padding:8px;text-align:center}
-/* Modal overlays: fixed head/foot, scrollable body. */
-.opq-ov{position:absolute;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(40,26,6,.72);border-radius:12px}
-.opq-ovcard{display:flex;flex-direction:column;width:min(580px,100%);max-height:100%;overflow:hidden;background:var(--opq-paper);color:var(--opq-ink);border:1px solid var(--opq-line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.3)}
-.opq-head,.opq-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px}
-.opq-head{border-bottom:1px solid var(--opq-line)}
-.opq-head h3{margin:0;border:0;padding:0;font-size:16px}
-.opq-foot{border-top:1px solid var(--opq-line);margin:0}
-.opq-body,.opq-cheats,.opq-help{flex:1 1 auto;min-height:0;overflow:auto;padding:16px}
-.opq-cheats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;align-content:start}
-.opq-cheats .opq-btn{margin:0;width:100%;text-align:left}
-.opq-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-.opq-help b{display:block;margin-bottom:6px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--opq-gold)}
-.opq-help ul{margin:0 0 12px;padding-left:16px;font-size:12px;line-height:1.6}
-.opq-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--opq-line);border-bottom-width:2px;border-radius:5px;background:#fff;font:inherit}
-@media (max-width:560px){
-.opq-app h2{font-size:20px}
-.opq-grid,.opq-list{grid-template-columns:1fr}
-.opq-dice{gap:8px}
-.opq-die{width:52px;height:52px}
-.opq-content{padding:12px}
-}
-@media (pointer:coarse){.opq-app button{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.opq-app *{animation:none!important;transition:none!important}}
-/* --- layout redesign overrides (keep last: beat pointer:coarse 44px) --- */
-.opq-app.game-fill > .opq-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.opq-app.game-fill > .opq-board:not(:has(.opq-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.opq-app.game-fill > .opq-board:has(.opq-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.opq-app .opq-hud{gap:5px;margin-bottom:0}
-.opq-app .opq-hud .opq-chip{padding:4px 6px;font-size:9px;min-height:24px}
-.opq-app .opq-hud .opq-chip[data-hud="modewrap"],.opq-app .opq-hud .opq-chip[data-hud="herowrap"],.opq-app .opq-hud .opq-chip[data-hud="bestwrap"],.opq-app .opq-hud .opq-chip[data-hud="endwrap"]{display:none}
-.opq-app .opq-hud .opq-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.opq-app .opq-hud .opq-btn-label,.opq-app .opq-hud .opq-spacer{display:none}
-.opq-app .opq-ov{padding:8px}
-.opq-app .opq-ovcard{width:100%;height:100%;max-height:100%;padding:0;border-radius:12px}
-.opq-app .opq-body,.opq-app .opq-cheats,.opq-app .opq-help{padding:12px;scrollbar-width:none}
-.opq-app .opq-body::-webkit-scrollbar,.opq-app .opq-cheats::-webkit-scrollbar,.opq-app .opq-help::-webkit-scrollbar{display:none}
-.opq-app .opq-foot{position:static;margin:0;padding:10px 12px;border-top:1px solid var(--opq-line)}
-.opq-app .opq-note{display:none}
-}
-</style>`;
+    const ui = createGameShell(root, {
+      prefix: "opq",
+      category: context.category || META.category,
+      hud: {
+        values: { act: "—", hero: "—", score: 0, gold: 0 },
+      },
+      info: [
+        { raw: '<span class="gui-chip"><i class="gui-dot on"></i><b data-hud="phase">Setup</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="modewrap">MODE <b data-hud="mode">AI</b></span>' },
+        { raw: '<span class="gui-chip">FIGHT <b data-hud="fight">—</b></span>' },
+        { raw: '<span class="gui-chip">ROLLS <b data-hud="rolls">—</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="bestwrap">BEST <b data-hud="best">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="endwrap" hidden>ENDLESS <b data-hud="endless">x1</b></span>' },
+      ],
+      controls: [
+        { label: "Roll", icon: "sparkles", attrs: ' data-act="roll" data-rollbtn title="Roll dice (Space)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          return { content: mk("div", { class: "opq-content", "data-content": "" }, board) };
+        },
+      },
+      overlays: {
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close",
+          cardActions: [
+            { key: "cheatact", value: "gold", label: "+100 gold" },
+            { key: "cheatact", value: "reroll", label: "+5 rerolls" },
+            { key: "cheatact", value: "combos", label: "+20 STR & ACC on all combos" },
+            { key: "cheatact", value: "win", label: "Win current fight" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click dice to include them in your combo; right-click / Shift-click to hold them for rerolls.",
+              '<span class="gui-kbd">Space</span> roll · <span class="gui-kbd">Enter</span> attack / advance.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap dice to pick your combo, tap again to remove. Use the Roll button above the board for rerolls.",
+            ] },
+            { title: "Rules", items: [
+              "Roll 5 dice, pick at least 2, then multiply STR × ACC. Beat the enemy threshold to win.",
+              "Win at 2× the threshold for a Critical Victory and a free chest.",
+              "Leftover rerolls become gold. At the merchant, assign dice to upgrade faces, combos, equipment and potions.",
+              "Clear 3 acts (12 fights), then continue in Endless Mode.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
-    root.innerHTML = `<div class="game-app opq-app game-fill" data-opq>${css}
-        <div class="opq-hud">
-            <span class="opq-chip opq-status"><i class="game-status-dot"></i><span data-hud="phase">Setup</span></span>
-            <span class="opq-chip" data-hud="modewrap">MODE <b data-hud="mode">AI</b></span>
-            <span class="opq-chip" data-hud="herowrap">HERO <b data-hud="hero">—</b></span>
-            <span class="opq-chip">ACT <b data-hud="act">—</b></span>
-            <span class="opq-chip">FIGHT <b data-hud="fight">—</b></span>
-            <span class="opq-chip">ROLLS <b data-hud="rolls">—</b></span>
-            <span class="opq-chip">GOLD <b data-hud="gold">0</b></span>
-            <span class="opq-chip">SCORE <b data-hud="score">0</b></span>
-            <span class="opq-chip" data-hud="bestwrap">BEST <b data-hud="best">0</b></span>
-            <span class="opq-chip" data-hud="endwrap" hidden>ENDLESS <b data-hud="endless">x1</b></span>
-            <span class="opq-spacer"></span>
-            <button class="opq-btn opq-icon-btn roll" type="button" data-act="roll" data-rollbtn aria-label="Roll dice" title="Roll dice (Space)">${iconSVG("sparkles", { size: 14 })}<span class="opq-btn-label">Roll</span></button>
-            <button class="opq-btn opq-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="opq-btn-label">Help</span></button>
-            <button class="opq-btn opq-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="opq-btn-label">Cheats</span></button>
-            <button class="opq-btn opq-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="opq-btn-label">Pause</span></button>
-            <button class="opq-btn opq-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="opq-btn-label">Restart</span></button>
-            <button class="opq-btn opq-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="opq-btn-label">Exit game</span></button>
-        </div>
-        <section class="game-panel opq-board" data-board>
-            <div class="opq-content" data-content></div>
-            <div class="opq-ov" data-ov="pause" hidden>
-                <div class="opq-ovcard">
-                    <div class="opq-head"><h3>Paused</h3></div>
-                    <div class="opq-body"><p class="opq-note">Turn-based play is frozen — dice, merchant and log stay exactly as they were.</p><p class="opq-note" data-note="pausedat"></p></div>
-                    <div class="opq-foot"><span class="opq-note">P or Esc to resume</span><button class="opq-btn go" type="button" data-resume>Resume</button></div>
-                </div>
-            </div>
-            <div class="opq-ov" data-ov="cheat" hidden>
-                <div class="opq-ovcard">
-                    <div class="opq-head"><h3>Cheats</h3><button class="opq-btn ghost small" type="button" data-close aria-label="Close cheats">Close</button></div>
-                    <div class="opq-cheats">
-                        <button class="opq-btn ghost" type="button" data-cheatact="gold">+100 gold</button>
-                        <button class="opq-btn ghost" type="button" data-cheatact="reroll">+5 rerolls</button>
-                        <button class="opq-btn ghost" type="button" data-cheatact="combos">+20 STR &amp; ACC on all combos</button>
-                        <button class="opq-btn ghost" type="button" data-cheatact="win">Win current fight</button>
-                    </div>
-                    <div class="opq-foot"><span class="opq-note">Press C to close</span><button class="opq-btn" type="button" data-close>Done</button></div>
-                </div>
-            </div>
-            <div class="opq-ov" data-ov="help" hidden>
-                <div class="opq-ovcard">
-                    <div class="opq-head"><h3>How to play</h3><button class="opq-btn ghost small" type="button" data-help-close aria-label="Close help">Close</button></div>
-                    <div class="opq-help">
-                        <div>
-                            <b>Desktop</b>
-                            <ul>
-                                <li>Click dice to include them in your combo; right-click / Shift-click to hold them for rerolls.</li>
-                                <li><span class="opq-kbd">Space</span> roll · <span class="opq-kbd">Enter</span> attack / advance.</li>
-                                <li><span class="opq-kbd">H</span> help · <span class="opq-kbd">C</span> cheats · <span class="opq-kbd">P</span>/<span class="opq-kbd">Esc</span> pause · <span class="opq-kbd">R</span> restart.</li>
-                            </ul>
-                            <b>Mobile</b>
-                            <ul>
-                                <li>Tap dice to pick your combo, tap again to remove. Use the HUD Roll button for rerolls.</li>
-                            </ul>
-                        </div>
-                        <div>
-                            <b>Rules</b>
-                            <ul>
-                                <li>Roll 5 dice, pick at least 2, then multiply STR × ACC. Beat the enemy threshold to win.</li>
-                                <li>Win at 2× the threshold for a Critical Victory and a free chest.</li>
-                                <li>Leftover rerolls become gold. At the merchant, assign dice to upgrade faces, combos, equipment and potions.</li>
-                                <li>Clear 3 acts (12 fights), then continue in Endless Mode.</li>
-                            </ul>
-                        </div>
-                    </div>
-                    <div class="opq-foot"><span class="opq-note">Press H to reopen this guide</span><button class="opq-btn go" type="button" data-help-close>Got it</button></div>
-                </div>
-            </div>
-        </section>
-    </div>`;
 
     const $ = (sel) => root.querySelector(sel);
     const contentEl = $("[data-content]");
@@ -422,10 +314,9 @@ export function mount(root, context = {}) {
     const pauseBtn = $("[data-pause]");
     const cheatsBtn = $("[data-cheats]");
     const rollBtn = $("[data-rollbtn]");
-    const pausedAtNote = $('[data-note="pausedat"]');
     const ov = {
         pause: $('[data-ov="pause"]'),
-        cheat: $('[data-ov="cheat"]'),
+        cheats: $('[data-ov="cheats"]'),
         help: $('[data-ov="help"]'),
     };
     const hud = {
@@ -671,21 +562,30 @@ export function mount(root, context = {}) {
 
     /* ---------------- render ---------------- */
 
+    /* Update a kit button label/icon without touching its icon markup. */
+    function setHudButton(button, { label, icon, active } = {}) {
+        if (!button) return;
+        if (label !== undefined) {
+            const span = button.querySelector(".gui-btn-label");
+            if (span) span.textContent = label;
+            button.setAttribute("aria-label", label);
+        }
+        if (icon) {
+            const svg = button.querySelector("svg");
+            if (svg) svg.outerHTML = iconSVG(icon, { size: 14 });
+        }
+        if (active !== undefined) button.classList.toggle("on", active);
+    }
+
     /* Overlays suppress each other; HUD labels are updated without replacing icons. */
     function syncUI() {
         ov.help.hidden = !helpOpen;
-        ov.cheat.hidden = !cheatsOpen || helpOpen;
+        ov.cheats.hidden = !cheatsOpen || helpOpen;
         ov.pause.hidden = !paused || helpOpen || cheatsOpen;
-        const pl = pauseBtn.querySelector(".opq-btn-label");
-        if (pl) pl.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        const cl = cheatsBtn.querySelector(".opq-btn-label");
-        if (cl) cl.textContent = cheatsOpen ? "Close cheats" : "Cheats";
-        cheatsBtn.classList.toggle("on", cheatsOpen);
+        setHudButton(pauseBtn, { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
+        setHudButton(cheatsBtn, { label: cheatsOpen ? "Close cheats" : "Cheats", active: cheatsOpen });
         rollBtn.disabled = !state || state.phase !== "fight" || state.rollsLeft <= 0 || paused || helpOpen || cheatsOpen;
-        const rl = rollBtn.querySelector(".opq-btn-label");
-        if (rl) rl.textContent = state && state.phase === "fight" ? `Roll (${state.rollsLeft})` : "Roll";
-        if (paused && pausedAtNote) pausedAtNote.textContent = `Frozen at ${new Date(shiftedNow()).toLocaleTimeString()}`;
+        setHudButton(rollBtn, { label: state && state.phase === "fight" ? `Roll (${state.rollsLeft})` : "Roll" });
     }
 
     function renderStats() {
@@ -773,7 +673,7 @@ export function mount(root, context = {}) {
     }
 
     function renderEnd() {
-        elContent.innerHTML = `<h3>${state.won ? "Quest Selesai! 🎉" : "Quest Berakhir"}</h3>
+        elContent.innerHTML = `<h3>${state.won ? "Quest Selesai!" : "Quest Berakhir"}</h3>
             <p>Fight dikalahkan: ${state.cleared}/12 · Emas: ${state.gold} · Skor terbaik: ${best}</p>
             <p class="opq-note">${state.won ? "Act 3 berhasil ditaklukkan. Lanjut ke Endless Mode (mulai Act 2, threshold ×10) atau mulai quest baru." : "Kalah melawan boss. Coba pahlawan dan strategi lain."}</p>
             <div class="opq-row">
@@ -956,6 +856,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("contextmenu", onContext);
             document.removeEventListener("keydown", onKeyDown);
             saveBest();
+            root.replaceChildren();
         },
     };
 }

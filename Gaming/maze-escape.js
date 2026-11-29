@@ -1,5 +1,6 @@
 /* ==== GAME: maze-escape.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
  * Maze Escape — ESM game module (mount(root, context) -> { destroy }).
  * Metadata diekspor lewat META dan dibaca oleh tools/build-games-manifest.mjs.
@@ -201,7 +202,7 @@ function parseLevel(def) {
 
 /* ============================================================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
@@ -212,346 +213,111 @@ export function mount(root, context = {}) {
         levels = LEVELS.map(parseLevel);
     } catch (err) {
         console.error("[maze-escape]", err);
-        root.innerHTML = `<div class="game-app" style="display:flex;flex-direction:column;gap:12px"><section class="game-panel" data-board style="flex:1;display:grid;place-items:center;text-align:center"><div><h3>Maze Escape — level data error</h3><p>${err.message}</p><button type="button" data-exit>Exit game</button></div></section></div>`;
+        createGameShell(root, {
+          prefix: "me",
+          category: context.category || META.category,
+          board: {
+            type: "builder",
+            build(board, { mk }) {
+              const box = mk("div", {}, board);
+              mk("h3", { text: "Maze Escape — level data error" }, box);
+              mk("p", { text: String(err.message) }, box);
+              mk("button", { type: "button", "data-exit": "", text: "Exit game" }, box);
+            },
+          },
+        });
         const h = (e) => { if (e.target.closest("[data-exit]")) onExit(); };
         root.addEventListener("click", h);
         return { destroy() { root.removeEventListener("click", h); } };
     }
 
     /* ---------------- markup + scoped styles (minimalist) ---------------- */
-    root.innerHTML = `
-  <style>
-    .mz{--bg:#fafaf9;--panel:#fff;--ink:#1c1917;--mut:#78716c;--line:#e7e5e4;--acc:#4f46e5;--acc-soft:#eef2ff;--gold:#d97706;--gem:#0d9488;--bad:#e11d48;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
-    .mz [hidden]{display:none!important}
-    .mz .game-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);border:1px solid var(--line);background:var(--panel);padding:5px 10px;border-radius:999px;white-space:nowrap}
-    .mz .game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);display:inline-block}
-    .mz-hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:12px}
-    .mz-stat{display:inline-flex;flex-direction:column;gap:1px;min-width:44px}
-    .mz-label{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
-    .mz-stat b{font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
-    .mz-stat.mz-got b{color:var(--gold)}
-    .mz-stat.mz-hot b{color:var(--bad)}
-    .mz-stat.mz-frozen b{color:var(--acc)}
-    .mz-lives{display:inline-flex;gap:3px;height:16px;align-items:center}
-    .mz-lives svg{width:14px;height:14px}
-    .mz-spacer{flex:1}
-    .mz-btn{appearance:none;border:1px solid var(--ink);background:var(--ink);color:#fff;font:inherit;font-size:13px;font-weight:600;padding:9px 16px;border-radius:10px;cursor:pointer;transition:opacity .15s,background .15s}
-    .mz-btn:hover{opacity:.88}
-    .mz-btn-ghost{background:var(--panel);color:var(--ink);border-color:var(--line)}
-    .mz-btn-ghost:hover{background:var(--bg);opacity:1}
-    .mz-btn:disabled{opacity:.4;cursor:default}
-    .mz-btn:focus-visible,.mz-iconbtn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-    .mz-iconbtn{width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--line);background:var(--panel);border-radius:10px;cursor:pointer;color:var(--ink);padding:0}
-    .mz-iconbtn:hover{background:var(--bg)}
-    .mz-iconbtn:disabled{opacity:.4;cursor:default}
-    .mz-iconbtn svg{width:15px;height:15px}
-    .mz-cheatbtn{display:inline-flex;align-items:center;gap:6px;padding:8px 12px}
-    .mz-badge{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--acc);color:#fff;font-size:10px;font-weight:700;display:inline-grid;place-items:center}
-    .mz-stage{position:relative;border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden;max-width:680px;margin:0 auto;box-shadow:0 1px 2px rgba(28,25,23,.04)}
-    .mz-stage.mz-shaking{animation:mz-shake .4s}
-    .mz-maze{display:block;width:100%;height:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer}
-    .mz-floor{fill:#fff}
-    .mz-wall{fill:#1c1917}
-    .mz-hack .mz-wall{opacity:.35}
-    .mz-fog{fill:#f5f5f4;transition:opacity .25s}
-    .mz-player{transition:transform .11s linear}
-    .mz-player-body{fill:var(--acc)}
-    .mz-player-eye{fill:#fff}
-    .mz-ring{fill:none;stroke:var(--acc);stroke-width:2;stroke-dasharray:4 4;display:none}
-    .mz-shielded .mz-ring{display:block}
-    .mz-invuln{animation:mz-blink .5s steps(2) infinite}
-    .mz-ghost-eye{fill:#fff}
-    .mz-frozen{opacity:.45}
-    .mz-gem-body{fill:var(--gem)}
-    .mz-gem-facet{fill:#fff;opacity:.35}
-    .mz-key-ring{fill:none;stroke:var(--gold);stroke-width:2.6}
-    .mz-key-bar{fill:none;stroke:var(--gold);stroke-width:2.6;stroke-linecap:round}
-    .mz-door-frame{fill:none;stroke:var(--ink);stroke-width:2.4}
-    .mz-door-arch{fill:#fff;stroke:var(--ink);stroke-width:1.6}
-    .mz-door.open .mz-door-arch{fill:var(--acc-soft);stroke:var(--acc)}
-    .mz-door.open .mz-lock{display:none}
-    .mz-lock-body{fill:var(--ink)}
-    .mz-lock-shackle{fill:none;stroke:var(--ink);stroke-width:1.8}
-    .mz-door-inner.mz-shake{animation:mz-shake .45s}
-    .mz-cursor{fill:none;stroke:var(--acc);stroke-width:2;opacity:.55;pointer-events:none}
-    .mz-target{fill:none;stroke:var(--acc);stroke-width:2;opacity:.7;pointer-events:none}
-    .mz-xray{fill:none;stroke:var(--acc);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 8;opacity:.9;pointer-events:none}
-    .mz-xray2{fill:none;stroke:var(--gold);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 8;opacity:.8;pointer-events:none}
-    .mz-pop{transform-box:fill-box;transform-origin:center;animation:mz-pop .32s forwards}
-    .mz-msg{position:absolute;left:50%;bottom:12px;transform:translate(-50%,6px);background:var(--ink);color:#fff;font-size:12px;font-weight:500;padding:7px 14px;border-radius:999px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;max-width:92%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:3}
-    .mz-msg-show{opacity:1;transform:translate(-50%,0)}
-    .mz-msg-gem{background:var(--gem)}.mz-msg-gold{background:var(--gold)}.mz-msg-danger{background:var(--bad)}.mz-msg-cheat{background:var(--acc)}
-    .mz-screen{position:absolute;inset:0;display:grid;place-items:center;background:rgba(250,250,249,.88);backdrop-filter:blur(3px);padding:16px;z-index:4}
-    .mz-card{width:min(100%,330px);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;text-align:center;box-shadow:0 4px 12px rgba(28,25,23,.06)}
-    .mz-card h3{margin:0 0 6px;font-size:18px;font-weight:650}
-    .mz-card p{margin:0 0 14px;font-size:13px;color:var(--mut);line-height:1.55}
-    .mz-card .mz-btn{width:100%;margin-top:8px}
-    .mz-bestline{font-size:13px;color:var(--mut);margin-bottom:6px}
-    .mz-bestline b{color:var(--ink);font-variant-numeric:tabular-nums}
-    .mz-fine{font-size:11px!important;color:var(--mut);margin:10px 0 0!important}
-    .mz-rows{margin:0 0 6px;border-top:1px solid var(--line)}
-    .mz-row{display:flex;justify-content:space-between;font-size:13px;padding:7px 0;border-bottom:1px solid var(--line)}
-    .mz-row span{color:var(--mut)}.mz-row b{font-variant-numeric:tabular-nums}
-    .mz-row-total b{color:var(--acc)}
-    .mz-note{font-size:11px;color:var(--gold);margin:8px 0 0}
-    .mz-newbest{display:inline-block;font-size:11px;font-weight:700;color:var(--acc);background:var(--acc-soft);border-radius:999px;padding:3px 10px;margin-bottom:8px}
-    .mz-overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(28,25,23,.32);padding:14px;z-index:5}
-    .mz-cheats{width:min(100%,360px);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
-    .mz-cheats-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
-    .mz-cheats-head h3{margin:0;font-size:16px;font-weight:650}
-    .mz-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
-    .mz-cheatrow b{display:block;font-size:13px;font-weight:600}
-    .mz-cheatrow small{display:block;font-size:11px;color:var(--mut);margin-top:1px}
-    .mz-cheatrow input{position:absolute;opacity:0;pointer-events:none}
-    .mz-switch{flex:none;width:36px;height:21px;border-radius:999px;background:var(--line);position:relative;transition:background .15s}
-    .mz-switch::after{content:"";position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.15)}
-    .mz-cheatrow input:checked+.mz-switch{background:var(--acc)}
-    .mz-cheatrow input:checked+.mz-switch::after{transform:translateX(15px)}
-    .mz-cheatrow input:focus-visible+.mz-switch{outline:2px solid var(--acc);outline-offset:2px}
-    .mz-cheat-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-    .mz-cheat-actions .mz-btn{font-size:12px;padding:8px 10px}
-    .mz-cheats-foot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:12px;color:var(--mut)}
-    .mz-room{display:flex;align-items:stretch;gap:8px;margin-bottom:12px}
-    .mz-room-card{flex:1;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
-    .mz-room-name{font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .mz-room-meta{font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
-    .mz-room-vs{align-self:center;font-size:11px;color:var(--mut)}
-    @keyframes mz-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
-    @keyframes mz-blink{50%{opacity:.25}}
-    @keyframes mz-pop{to{transform:scale(1.8);opacity:0}}
-    @media (max-width:520px){.mz-hud{gap:6px 10px}.mz-stat{min-width:38px}.mz-card{padding:18px}}
-    @media (prefers-reduced-motion:reduce){.mz *{animation:none!important;transition:none!important}}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.mz{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.mz *,.mz *::before,.mz *::after{box-sizing:border-box}
-.mz :where(svg,canvas,img){max-width:100%;height:auto}
-.mz :where(button,[role="button"],select,input){touch-action:manipulation}
-.mz :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-/* 4px spacing grid: HUD/control rows wrap instead of overflowing on narrow screens. */
-.mz :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){flex-wrap:wrap;min-width:0;gap:8px}
-/* Thin borders and calm surfaces instead of heavy elevation. */
-.mz :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-/* Clear type hierarchy: 12px metadata, compact headings. */
-.mz :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.mz :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .mz :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .mz :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){gap:8px}
-}
-@media (max-width:480px){
-  .mz :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .mz :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .mz *,.mz *::before,.mz *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* ==== layout contract: single HUD + fill-height board + overlay modals ==== */
-.mz.game-fill > .mz-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;width:100%}
-.mz .mz-hud{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin:0 0 10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.mz .mz-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--mut);white-space:nowrap;text-transform:uppercase;letter-spacing:.04em}
-.mz .mz-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums;text-transform:none}
-.mz .mz-chip.mz-got b{color:var(--gold)}
-.mz .mz-chip.mz-hot b{color:var(--bad)}
-.mz .mz-chip.mz-frozen b{color:var(--acc)}
-.mz .mz-status-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);display:inline-block}
-.mz .mz-spacer{flex:1 1 auto}
-.mz .mz-icon-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;min-height:32px;font-size:10px}
-.mz .mz-icon-btn .mz-btn-icon{display:inline-flex;align-items:center;justify-content:center;flex:none}
-.mz .mz-icon-btn svg{flex:none;display:block;width:14px;height:14px}
-.mz .mz-badge{margin-left:2px}
-.mz .mz-room-chip{font-size:10px;letter-spacing:0}
-.mz .mz-room-chip b{color:var(--ink)}
-.mz-board{position:relative;border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden;box-shadow:0 1px 2px rgba(28,25,23,.04)}
-.mz-board.mz-shaking{animation:mz-shake .4s}
-.mz .mz-maze{display:block;width:100%;height:100%;aspect-ratio:auto}
-.mz-ov{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:16px;background:rgba(250,250,249,.9);backdrop-filter:blur(3px)}
-.mz-ov[data-ov="cheat"],.mz-ov[data-ov="help"]{z-index:5;background:rgba(28,25,23,.42)}
-.mz-card{display:flex;flex-direction:column;overflow:hidden;width:min(100%,360px);max-height:100%;text-align:left}
-.mz-ov[data-ov="help"] .mz-card,.mz-ov[data-ov="cheat"] .mz-card{width:min(100%,560px)}
-.mz-head,.mz-foot{flex:none}
-.mz-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.mz-head h3{margin:0}
-.mz-body,.mz-help,.mz-cheats{flex:1 1 auto;min-height:0;overflow:auto}
-.mz-body p{margin:0 0 12px}
-.mz-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px}
-.mz-foot .mz-btn{width:auto;flex:1 1 auto;margin-top:0}
-.mz-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px 18px;padding-right:4px}
-.mz-help b{display:block;margin:0 0 4px;font-size:11px;color:var(--ink)}
-.mz-help ul,.mz-help p{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.55;color:var(--mut)}
-.mz-ov[data-ov="cheat"] .mz-cheats{max-height:min(60dvh,460px)}
-/* Mobile overrides stay last: they beat the coarse-pointer 44px rule above. */
-@media (max-width:640px){
-.mz.game-fill > .mz-board:not(:has(.mz-ov:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
-.mz.game-fill > .mz-board:has(.mz-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.mz .mz-hud{gap:5px;margin-bottom:8px}
-.mz .mz-hud .mz-chip{padding:4px 6px;font-size:9px}
-.mz .mz-hud .mz-chip[data-hud="status"],.mz .mz-hud .mz-room-chip{display:none}
-.mz .mz-hud .mz-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.mz .mz-hud .mz-btn-label,.mz .mz-hud .mz-spacer{display:none}
-.mz .mz-ov{padding:8px}
-.mz .mz-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.mz .mz-body,.mz .mz-help,.mz .mz-cheats{scrollbar-width:none}
-.mz .mz-body::-webkit-scrollbar,.mz .mz-help::-webkit-scrollbar,.mz .mz-cheats::-webkit-scrollbar{display:none}
-.mz .mz-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.mz .mz-note{display:none}
-}
-  </style>
-  <div class="game-app mz game-fill" data-mz>
-    <div class="mz-hud">
-      <span class="mz-chip" data-hud="status"><i class="mz-status-dot"></i><span data-status>Ready</span></span>
-      <span class="mz-chip">LV <b data-level>1/${levels.length}</b></span>
-      <span class="mz-chip">SCORE <b data-score>0</b></span>
-      <span class="mz-chip">GEMS <b data-gems>0/0</b></span>
-      <span class="mz-chip" data-keychip>KEY <b data-keytext>No key</b></span>
-      <span class="mz-chip">LIVES <span class="mz-lives" data-lives></span></span>
-      <span class="mz-chip" data-timerchip>TIME <b data-timer>0:00</b></span>
-      <span class="mz-chip mz-room-chip" data-room hidden><b data-room-you-name>You</b> <span data-room-you-meta>—</span> · <b data-room-rival-name>Rival</b> <span data-room-rival-meta>Waiting…</span></span>
-      <span class="mz-spacer"></span>
-      <button class="mz-btn mz-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="mz-btn-label">Help</span></button>
-      <button class="mz-btn mz-icon-btn" type="button" data-action="cheats" aria-label="Cheats" title="Cheats (C)"><span class="mz-btn-icon">${iconSVG("wrench", { size: 14 })}</span><span class="mz-btn-label">Cheats</span><span class="mz-badge" data-cheatbadge hidden>0</span></button>
-      <button class="mz-btn mz-icon-btn" type="button" data-action="pause" aria-label="Pause" title="Pause (P)"><span class="mz-btn-icon">${iconSVG("pause", { size: 14 })}</span><span class="mz-btn-label">Pause</span></button>
-      <button class="mz-btn mz-icon-btn" type="button" data-action="restart" aria-label="Restart" title="Restart level (R)"><span class="mz-btn-icon">${iconSVG("refresh", { size: 14 })}</span><span class="mz-btn-label">Restart</span></button>
-      <button class="mz-btn mz-icon-btn" type="button" data-action="mute" aria-label="Mute sound" title="Mute sound (M)"><span class="mz-btn-icon">${iconSVG("volume", { size: 14 })}</span><span class="mz-btn-label">Mute</span></button>
-      <button class="mz-btn mz-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="mz-btn-label">Exit game</span></button>
-    </div>
-    <section class="game-panel mz-board" data-board>
-      <svg class="mz-maze" data-maze role="img" aria-label="Maze"></svg>
-      <div class="mz-msg" data-msg></div>
+      const kitUI = createGameShell(root, {
+    prefix: "me",
+    dataKey: "mz",
+    boardClass: "game-panel",
+    category: context.category || META.category,
+    hud: { },
+    info: [
+    { raw: "<span class=\"mz-chip gui-chip\" data-hud=\"status\"><i class=\"mz-status-dot\"></i><span data-status=\"\">Ready</span></span>" },
+    { raw: "<span class=\"mz-chip gui-chip\">LV <b data-level=\"\">1/${levels.length}</b></span>" },
+    { raw: "<span class=\"mz-chip gui-chip\">SCORE <b data-score=\"\">0</b></span>" },
+    { raw: "<span class=\"mz-chip gui-chip\">GEMS <b data-gems=\"\">0/0</b></span>" },
+    { raw: "<span class=\"mz-chip gui-chip\" data-keychip=\"\">KEY <b data-keytext=\"\">No key</b></span>" },
+    { raw: "<span class=\"mz-chip gui-chip\">LIVES <span class=\"mz-lives\" data-lives=\"\"></span></span>" },
+    { raw: "<span class=\"mz-chip gui-chip\" data-timerchip=\"\">TIME <b data-timer=\"\">0:00</b></span>" },
+    { raw: "<span class=\"mz-chip mz-room-chip gui-chip\" data-room=\"\" hidden=\"\"><b data-room-you-name=\"\">You</b> <span data-room-you-meta=\"\">—</span> · <b data-room-rival-name=\"\">Rival</b> <span data-room-rival-meta=\"\">Waiting…</span></span>" }
+    ],
+    controls: [
+    { label: "Cheats", attrs: "type=\"button\" data-action=\"cheats\" data-cheatbadge=\"\"" },
+    { label: "Pause", attrs: "type=\"button\" data-action=\"pause\"" },
+    { label: "Restart", attrs: "type=\"button\" data-action=\"restart\"" },
+    { label: "Mute", attrs: "type=\"button\" data-action=\"mute\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<svg class=\"mz-maze\" data-maze=\"\" role=\"img\" aria-label=\"Maze\"></svg>\r\n      <div class=\"mz-msg\" data-msg=\"\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Desktop", items: ["W A S D / arrow keys — move one tile at a time","Click a tile — auto-walk there along the shortest route","H help · C cheats · P pause · R restart · M mute"], paragraphs: [] },
+      { title: "Mobile", items: ["Tap a tile to walk to it","Swipe to run until you hit a wall"], paragraphs: [] },
+      { title: "Rules", items: ["Find the golden key, then reach the exit door to clear the level.","Each gem is worth 50 points; clearing a level grants time and life bonuses.","You have 3 lives and a per-level timer — ghosts and the clock can end the run.","Using cheats disables best-score saving. Room mode only syncs progress."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        body: "<div ><button class=\"gui-btn\" type=\"button\" data-action=\"cheat-close\" aria-label=\"Close cheats\">Close</button></div> <div > <p class=\"mz-fine\">Cheats make the run easier but disable best-score saving.</p> <label ><span><b>X-Ray path</b><small>Show the route to the key / exit</small></span><input type=\"checkbox\" data-cheat=\"path\"><i class=\"mz-switch\"></i></label> <label ><span><b>Reveal map</b><small>Remove the fog of war</small></span><input type=\"checkbox\" data-cheat=\"map\"><i class=\"mz-switch\"></i></label> <label ><span><b>Wall hack</b><small>Walk through walls</small></span><input type=\"checkbox\" data-cheat=\"wallhack\"><i class=\"mz-switch\"></i></label> <label ><span><b>Freeze ghosts</b><small>Stop every ghost in place</small></span><input type=\"checkbox\" data-cheat=\"freezeghosts\"><i class=\"mz-switch\"></i></label> <label ><span><b>Freeze time</b><small>Stop the countdown</small></span><input type=\"checkbox\" data-cheat=\"freezetime\"><i class=\"mz-switch\"></i></label> <label ><span><b>Ghost shield</b><small>Ignore all ghost collisions</small></span><input type=\"checkbox\" data-cheat=\"shield\"><i class=\"mz-switch\"></i></label> <div > <button class=\"gui-btn\" type=\"button\" data-action=\"ck-gems\">Collect all gems</button> <button class=\"gui-btn\" type=\"button\" data-action=\"ck-warp\">Warp to exit</button> </div> </div> <div ><span data-cheat-count=\"\">0 cheats active</span><button class=\"gui-btn\" type=\"button\" data-action=\"cheat-off\">Disable all</button></div>",
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    start: {
+      title: "Maze Escape",
+      body: "<div ></div> <div class=\"mz-body\"> <p>Find the golden key, then reach the door. Avoid the ghosts — you have 3 lives.</p> <div class=\"mz-bestline\">Best score <b data-best=\"\">0</b></div> <p class=\"mz-fine\">${levels.length} handcrafted levels · no random layouts</p> </div> <div ><button class=\"gui-btn\" type=\"button\" data-action=\"start\">Start run</button></div>",
+    },
+    level: {
+      title: "<span data-lv-title>Level cleared</span>",
+      body: "<div ></div> <div class=\"mz-body\"> <div class=\"mz-rows\"> <div class=\"mz-row\"><span>Gems</span><b data-lv-gems=\"\">0/0</b></div> <div class=\"mz-row\"><span>Clear bonus</span><b>+150</b></div> <div class=\"mz-row\"><span>Time bonus</span><b data-lv-time=\"\">+0</b></div> <div class=\"mz-row\"><span>Lives bonus</span><b data-lv-bonus=\"\">+0</b></div> <div class=\"mz-row mz-row-total\"><span>Total score</span><b data-lv-total=\"\">0</b></div> </div> <p data-cheatnote=\"\" hidden=\"\">Cheats were used — best score is not recorded.</p> </div> <div ><button class=\"gui-btn\" type=\"button\" data-action=\"next\">Next level</button></div>",
+    },
+    over: {
+      title: "Game over",
+      body: "<div ></div> <div class=\"mz-body\"> <p data-over-reason=\"\">The ghosts caught you.</p> <span class=\"mz-newbest\" data-over-best=\"\" hidden=\"\">New best score!</span> <div class=\"mz-rows\"> <div class=\"mz-row\"><span>Level reached</span><b data-over-level=\"\">1</b></div> <div class=\"mz-row mz-row-total\"><span>Score</span><b data-over-score=\"\">0</b></div> <div class=\"mz-row\"><span>Best</span><b data-best=\"\">0</b></div> </div> <p data-cheatnote=\"\" hidden=\"\">Cheats were used — best score is not recorded.</p> </div> <div > <button class=\"gui-btn\" type=\"button\" data-action=\"retry\">Retry level</button> <button class=\"gui-btn\" type=\"button\" data-action=\"newrun\">New run</button> </div>",
+    },
+    win: {
+      title: "You escaped!",
+      body: "<div ></div> <div class=\"mz-body\"> <p>All ${levels.length} levels cleared. The maze has nothing left on you.</p> <span class=\"mz-newbest\" data-win-best=\"\" hidden=\"\">New best score!</span> <div class=\"mz-rows\"> <div class=\"mz-row mz-row-total\"><span>Final score</span><b data-win-score=\"\">0</b></div> <div class=\"mz-row\"><span>Best</span><b data-best=\"\">0</b></div> </div> <p data-cheatnote=\"\" hidden=\"\">Cheats were used — best score is not recorded.</p> </div> <div > <button class=\"gui-btn\" type=\"button\" data-action=\"again\">Play again</button> <button class=\"gui-btn\" type=\"button\" data-action=\"menu\">Back to menu</button> </div>",
+    }
+    },
+  });
 
-      <div class="mz-ov" data-ov="start">
-        <div class="mz-card">
-          <div class="mz-head"><h3>Maze Escape</h3></div>
-          <div class="mz-body">
-            <p>Find the golden key, then reach the door. Avoid the ghosts — you have 3 lives.</p>
-            <div class="mz-bestline">Best score <b data-best>0</b></div>
-            <p class="mz-fine">${levels.length} handcrafted levels · no random layouts</p>
-          </div>
-          <div class="mz-foot"><button class="mz-btn" type="button" data-action="start">Start run</button></div>
-        </div>
-      </div>
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelector('[data-ov="level"]')?.setAttribute("data-level", "");
 
-      <div class="mz-ov" data-ov="pause" hidden>
-        <div class="mz-card">
-          <div class="mz-head"><h3>Paused</h3></div>
-          <div class="mz-body"><p>Take a breath. The ghosts will wait — timers are frozen until you resume.</p></div>
-          <div class="mz-foot">
-            <button class="mz-btn" type="button" data-action="resume">Resume</button>
-            <button class="mz-btn mz-btn-ghost" type="button" data-action="restart">Restart level</button>
-            <button class="mz-btn mz-btn-ghost" type="button" data-action="quit">Quit to menu</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="mz-ov" data-ov="level" hidden>
-        <div class="mz-card">
-          <div class="mz-head"><h3 data-lv-title>Level cleared</h3></div>
-          <div class="mz-body">
-            <div class="mz-rows">
-              <div class="mz-row"><span>Gems</span><b data-lv-gems>0/0</b></div>
-              <div class="mz-row"><span>Clear bonus</span><b>+150</b></div>
-              <div class="mz-row"><span>Time bonus</span><b data-lv-time>+0</b></div>
-              <div class="mz-row"><span>Lives bonus</span><b data-lv-bonus>+0</b></div>
-              <div class="mz-row mz-row-total"><span>Total score</span><b data-lv-total>0</b></div>
-            </div>
-            <p class="mz-note" data-cheatnote hidden>Cheats were used — best score is not recorded.</p>
-          </div>
-          <div class="mz-foot"><button class="mz-btn" type="button" data-action="next">Next level</button></div>
-        </div>
-      </div>
-
-      <div class="mz-ov" data-ov="over" hidden>
-        <div class="mz-card">
-          <div class="mz-head"><h3>Game over</h3></div>
-          <div class="mz-body">
-            <p data-over-reason>The ghosts caught you.</p>
-            <span class="mz-newbest" data-over-best hidden>New best score!</span>
-            <div class="mz-rows">
-              <div class="mz-row"><span>Level reached</span><b data-over-level>1</b></div>
-              <div class="mz-row mz-row-total"><span>Score</span><b data-over-score>0</b></div>
-              <div class="mz-row"><span>Best</span><b data-best>0</b></div>
-            </div>
-            <p class="mz-note" data-cheatnote hidden>Cheats were used — best score is not recorded.</p>
-          </div>
-          <div class="mz-foot">
-            <button class="mz-btn" type="button" data-action="retry">Retry level</button>
-            <button class="mz-btn mz-btn-ghost" type="button" data-action="newrun">New run</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="mz-ov" data-ov="win" hidden>
-        <div class="mz-card">
-          <div class="mz-head"><h3>You escaped!</h3></div>
-          <div class="mz-body">
-            <p>All ${levels.length} levels cleared. The maze has nothing left on you.</p>
-            <span class="mz-newbest" data-win-best hidden>New best score!</span>
-            <div class="mz-rows">
-              <div class="mz-row mz-row-total"><span>Final score</span><b data-win-score>0</b></div>
-              <div class="mz-row"><span>Best</span><b data-best>0</b></div>
-            </div>
-            <p class="mz-note" data-cheatnote hidden>Cheats were used — best score is not recorded.</p>
-          </div>
-          <div class="mz-foot">
-            <button class="mz-btn" type="button" data-action="again">Play again</button>
-            <button class="mz-btn mz-btn-ghost" type="button" data-action="menu">Back to menu</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="mz-ov" data-ov="cheat" hidden>
-        <div class="mz-card">
-          <div class="mz-head"><h3>Cheat console</h3><button class="mz-btn mz-btn-ghost" type="button" data-action="cheat-close" aria-label="Close cheats">Close</button></div>
-          <div class="mz-cheats">
-            <p class="mz-fine">Cheats make the run easier but disable best-score saving.</p>
-            <label class="mz-cheatrow"><span><b>X-Ray path</b><small>Show the route to the key / exit</small></span><input type="checkbox" data-cheat="path"><i class="mz-switch"></i></label>
-            <label class="mz-cheatrow"><span><b>Reveal map</b><small>Remove the fog of war</small></span><input type="checkbox" data-cheat="map"><i class="mz-switch"></i></label>
-            <label class="mz-cheatrow"><span><b>Wall hack</b><small>Walk through walls</small></span><input type="checkbox" data-cheat="wallhack"><i class="mz-switch"></i></label>
-            <label class="mz-cheatrow"><span><b>Freeze ghosts</b><small>Stop every ghost in place</small></span><input type="checkbox" data-cheat="freezeghosts"><i class="mz-switch"></i></label>
-            <label class="mz-cheatrow"><span><b>Freeze time</b><small>Stop the countdown</small></span><input type="checkbox" data-cheat="freezetime"><i class="mz-switch"></i></label>
-            <label class="mz-cheatrow"><span><b>Ghost shield</b><small>Ignore all ghost collisions</small></span><input type="checkbox" data-cheat="shield"><i class="mz-switch"></i></label>
-            <div class="mz-cheat-actions">
-              <button class="mz-btn mz-btn-ghost" type="button" data-action="ck-gems">Collect all gems</button>
-              <button class="mz-btn mz-btn-ghost" type="button" data-action="ck-warp">Warp to exit</button>
-            </div>
-          </div>
-          <div class="mz-foot"><span data-cheat-count>0 cheats active</span><button class="mz-btn mz-btn-ghost" type="button" data-action="cheat-off">Disable all</button></div>
-        </div>
-      </div>
-
-      <div class="mz-ov" data-ov="help" hidden>
-        <div class="mz-card">
-          <div class="mz-head"><h3>How to play</h3><button class="mz-btn mz-btn-ghost" type="button" data-help-close aria-label="Close help">Close</button></div>
-          <div class="mz-help">
-            <div>
-              <b>Desktop</b>
-              <ul>
-                <li>W A S D / arrow keys — move one tile at a time</li>
-                <li>Click a tile — auto-walk there along the shortest route</li>
-                <li>H help · C cheats · P pause · R restart · M mute</li>
-              </ul>
-              <b>Mobile</b>
-              <ul>
-                <li>Tap a tile to walk to it</li>
-                <li>Swipe to run until you hit a wall</li>
-              </ul>
-            </div>
-            <div>
-              <b>Rules</b>
-              <ul>
-                <li>Find the golden key, then reach the exit door to clear the level.</li>
-                <li>Each gem is worth 50 points; clearing a level grants time and life bonuses.</li>
-                <li>You have 3 lives and a per-level timer — ghosts and the clock can end the run.</li>
-                <li>Using cheats disables best-score saving. Room mode only syncs progress.</li>
-              </ul>
-              <div class="mz-foot"><span class="mz-note">Press H to reopen this guide</span><button class="mz-btn" type="button" data-help-close>Got it</button></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </div>`;
 
     /* ---------------- refs + lifecycle plumbing ---------------- */
     const q = (s) => root.querySelector(s);
@@ -1507,7 +1273,7 @@ export function mount(root, context = {}) {
             unsubs.forEach((u) => { try { u(); } catch (err) { /* already gone */ } });
             if (AC) { try { AC.close(); } catch (err) { /* already closed */ } AC = null; }
             held.clear();
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

@@ -1,7 +1,7 @@
-/* ==== GAME: reversi.js ==== */
+﻿/* ==== GAME: reversi.js ==== */
 
 /* =============================================================
-REVERSI (OTHELLO) — ESM / mount() template
+REVERSI (OTHELLO) â€” ESM / mount() template
 8x8 green-felt board, black (you) vs white (AI). Standard
 8-direction flips, legal-move rings, auto pass, game ends
 when neither side can move. AI = greedy weight matrix (corners
@@ -13,7 +13,7 @@ Layout: single HUD bar + fill-height board + internal help,
 cheat, pause and result overlays. Engine rules unchanged.
 ============================================================= */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "reversi",
@@ -28,14 +28,6 @@ export const META = {
 export function mount(root, context = {}) {
     const { onExit = () => { } } = context;
     const $ = (s, r) => (r || root).querySelector(s);
-    const NS = "http://www.w3.org/2000/svg";
-    const mk = (tag, attrs, parent) => {
-        const el = document.createElementNS(NS, tag);
-        for (const k in attrs) el.setAttribute(k, attrs[k]);
-        if (parent) parent.appendChild(el);
-        return el;
-    };
-    const icon = (name) => iconSVG(name, { size: 14 });
 
     /* ---------- first-run internal help ---------- */
     const HELP_KEY = "reversiHelpSeen";
@@ -46,174 +38,81 @@ export function mount(root, context = {}) {
         try { localStorage.setItem(HELP_KEY, "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------- markup ---------- */
-    root.innerHTML = `
-<style>
-/* Reversi — emerald board and black/white discs preserved; single HUD + fill board. */
-.rv{--rv-acc:#34d399;width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:10px;outline:none;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e5e7eb}
-.rv *{box-sizing:border-box}
-.rv [hidden]{display:none!important}
-.rv :is(button,input):focus-visible{outline:2px solid var(--rv-acc);outline-offset:2px}
-.rv-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
-.rv-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;min-height:30px;border:1px solid rgba(255,255,255,.16);border-radius:999px;white-space:nowrap;background:rgba(255,255,255,.04)}
-.rv-chip b{font-variant-numeric:tabular-nums;color:#f4f6fb}
-.rv-spacer{flex:1 1 auto;min-width:6px}
-.rv-btn,.rv-select{font:inherit;font-size:11px;padding:6px 10px;min-height:32px;border-radius:9px;border:1px solid rgba(255,255,255,.18);background:transparent;color:inherit;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
-.rv-btn:hover:not(:disabled){border-color:var(--rv-acc);color:var(--rv-acc)}
-.rv-btn:disabled{opacity:.4;cursor:default}
-.rv-btn.on{border-color:var(--rv-acc);color:var(--rv-acc)}
-.rv-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.rv-icon-btn svg{flex:none;display:block}
-.rv-btn-label{white-space:nowrap}
-.rv.game-fill>.rv-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:0;border-radius:12px;overflow:hidden;background:radial-gradient(circle at 50% 40%,rgba(52,211,153,.10),rgba(8,16,30,.36))}
-.rv-wrap{width:100%;height:100%;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;position:relative}
-.rv-svg{display:block;width:100%;height:100%;max-width:520px;max-height:520px;aspect-ratio:1/1;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.rv-cell{cursor:default}
-.rv-cell.rv-play{cursor:pointer}
-.rv-cell.rv-play:hover{fill:#49a873}
-.rv-cell:focus-visible{outline:2px solid #34d399;outline-offset:1px}
-.rv-ring{fill:none;stroke:rgba(255,255,255,.55);stroke-width:2.5}
-.rv-hint{fill:#fbbf24;stroke:#0b1020;stroke-width:1.5}
-.rv-cursor{fill:none;stroke:#34d399;stroke-width:3}
-.rv-b{fill:#0d1526;stroke:#33415e;stroke-width:2}
-.rv-w{fill:#f4f6fb;stroke:#b9c2d4;stroke-width:2}
-.rv-disc{transform-box:fill-box;transform-origin:center;pointer-events:none}
-.rv-pop{animation:rv-grow .2s ease-out}
-@keyframes rv-grow{from{transform:scale(.2)}to{transform:scale(1)}}
-.rv-flip{animation:rv-flip .28s ease-in-out}
-@keyframes rv-flip{0%{transform:scaleX(1)}50%{transform:scaleX(.06)}100%{transform:scaleX(1)}}
-.rv-marker{fill:#34d399;stroke:#0b1020;stroke-width:1.5;pointer-events:none}
-.rv-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:rgba(17,24,49,.94);border:1px solid rgba(255,255,255,.16);color:#e5e7eb;padding:6px 16px;border-radius:999px;font-size:12.5px;font-weight:600;opacity:0;transition:opacity .2s;z-index:4;pointer-events:none;white-space:normal;text-align:center;max-width:calc(100% - 16px)}
-.rv-toast.rv-on{opacity:1}
-.rv-think{animation:rv-blink 1.1s infinite}
-@keyframes rv-blink{50%{opacity:.4}}
-.rv-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(12,20,34,.5);backdrop-filter:blur(3px);border-radius:12px;z-index:5;padding:12px}
-.rv-card{background:#111a2c;color:#e5e7eb;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:16px 20px;min-width:0;width:min(460px,100%);max-height:100%;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:12px}
-.rv-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.rv-head h3{margin:0;font-size:18px;font-weight:600;color:#f4f6fb}
-.rv-card p{margin:0;font-size:13px;color:#b6c2d4}
-.rv-win{color:#34d399}
-.rv-lose{color:#f87171}
-.rv-stats,.rv-cheats,.rv-help{flex:1 1 auto;min-height:0;overflow:auto}
-.rv-cheats{display:flex;flex-direction:column;gap:2px}
-.rv-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.rv-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:#94a3b8;text-transform:uppercase}
-.rv-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;color:#cbd5e1}
-.rv-kbd{display:inline-block;padding:1px 5px;border:1px solid rgba(255,255,255,.2);border-bottom-width:2px;border-radius:5px;font:600 10px/1.4 ui-monospace,monospace}
-.rv-row{display:flex;justify-content:space-between;align-items:center;gap:14px;font-size:13px;min-height:40px;padding:3px 0;color:#cbd5e1}
-.rv-row input{accent-color:var(--rv-acc);width:18px;height:18px;cursor:pointer}
-.rv-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap}
-.rv-note{font-size:11px;color:#94a3b8}
-.rv-primary{background:#059669;color:#fff;border:1px solid #059669;border-radius:9px;padding:9px 14px;min-height:40px;font:inherit;font-size:13px;cursor:pointer}
-.rv-primary:hover{background:#047857}
-@media (prefers-reduced-motion:reduce){.rv *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media (max-width:640px){
-  .rv.game-fill>.rv-panel:not(:has(.rv-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-  .rv.game-fill>.rv-panel:has(.rv-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .rv{gap:6px}
-  .rv .rv-hud{gap:4px}
-  .rv .rv-hud .rv-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .rv .rv-hud .rv-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .rv .rv-hud .rv-btn-label,.rv .rv-hud .rv-spacer{display:none}
-  .rv-ov{padding:8px}
-  .rv-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .rv-help{grid-template-columns:1fr;gap:8px}
-  .rv-stats,.rv-cheats,.rv-help{scrollbar-width:none}
-  .rv-stats::-webkit-scrollbar,.rv-cheats::-webkit-scrollbar,.rv-help::-webkit-scrollbar{display:none}
-  .rv-foot{padding-top:8px;border-top:1px solid rgba(255,255,255,.14)}
-  .rv-note{display:none}
-}
-@media (pointer:coarse){
-  .rv .rv-hud .rv-btn,.rv .rv-hud .rv-select{min-height:32px;padding:5px 9px;font-size:9px}
-  .rv .rv-card .rv-primary{min-height:44px}
-}
-</style>
-<div class="game-app rv game-fill" data-rv>
-  <div class="rv-hud">
-    <span class="rv-chip">YOU <b data-hud="you">2</b></span>
-    <span class="rv-chip">AI <b data-hud="ai">2</b></span>
-    <span class="rv-chip">TURN <b data-hud="turn">Your turn</b></span>
-    <button class="rv-btn" type="button" data-act="diff" title="Toggle AI difficulty">AI: <span data-diff-label>Greedy</span></button>
-    <span class="rv-spacer"></span>
-    <button class="rv-btn rv-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${icon("helpCircle")}<span class="rv-btn-label">Help</span></button>
-    <button class="rv-btn rv-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${icon("wrench")}<span class="rv-btn-label">Cheats</span></button>
-    <button class="rv-btn rv-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${icon("pause")}<span class="rv-btn-label">Pause</span></button>
-    <button class="rv-btn rv-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${icon("refresh")}<span class="rv-btn-label">Restart</span></button>
-    <button class="rv-btn rv-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${icon("logOut")}<span class="rv-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel rv-panel" data-board>
-    <div class="rv-wrap">
-      <svg class="rv-svg" viewBox="0 0 464 464" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Reversi board">
-        <rect x="4" y="4" width="456" height="456" rx="10" fill="none" stroke="#17472f" stroke-width="5"/>
-        <g class="rv-cells"></g>
-        <g class="rv-rings"></g>
-        <g class="rv-hints" pointer-events="none"></g>
-        <g class="rv-discs"></g>
-        <rect class="rv-cursor" width="56" height="56" pointer-events="none" hidden/>
-        <circle class="rv-marker" r="5" pointer-events="none" style="display:none"/>
-      </svg>
-      <div class="rv-toast"></div>
-    </div>
-    <div class="rv-ov" data-ov="over" hidden>
-      <div class="rv-card">
-        <div class="rv-head"><h3 data-ov="title">Game over</h3></div>
-        <div class="rv-stats"><p data-ov="reason"></p></div>
-        <div class="rv-foot"><span class="rv-note">Press R to play again</span><button class="rv-btn rv-primary" type="button" data-restart>Play again</button></div>
-      </div>
-    </div>
-    <div class="rv-ov" data-ov="pause" hidden>
-      <div class="rv-card">
-        <div class="rv-head"><h3>Paused</h3></div>
-        <div class="rv-stats"><p>The board, AI moves and timers are frozen.</p></div>
-        <div class="rv-foot"><span class="rv-note">Press P or Esc to resume</span><button class="rv-btn rv-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="rv-ov" data-ov="cheat" hidden>
-      <div class="rv-card">
-        <div class="rv-head"><h3>Cheats</h3><button class="rv-btn" type="button" data-cheat-close aria-label="Close">Close</button></div>
-        <div class="rv-cheats">
-          <label class="rv-row"><span>Auto-play your moves</span><input type="checkbox" data-cheat="auto"></label>
-          <label class="rv-row"><span>Reveal AI's best reply</span><input type="checkbox" data-cheat="hint"></label>
-          <div class="rv-row"><span>Flip a random AI disc</span><button class="rv-btn" type="button" data-act="cheat-flip">Apply</button></div>
-          <div class="rv-row"><span>Win instantly</span><button class="rv-btn" type="button" data-act="cheat-win">Apply</button></div>
-        </div>
-        <div class="rv-foot"><span class="rv-note">Press C or Esc to close</span></div>
-      </div>
-    </div>
-    <div class="rv-ov" data-ov="help" hidden>
-      <div class="rv-card">
-        <div class="rv-head"><h3>How to play</h3><button class="rv-btn" type="button" data-help-close aria-label="Close">Close</button></div>
-        <div class="rv-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click any ringed cell to place a black disc.</li>
-              <li><span class="rv-kbd">← ↑ → ↓</span> move the cursor, <span class="rv-kbd">Enter</span> place a disc.</li>
-              <li><span class="rv-kbd">H</span> help · <span class="rv-kbd">C</span> cheats · <span class="rv-kbd">P</span> pause · <span class="rv-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a ringed cell; rings mark every legal move.</li>
-              <li>Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>You play black and move first; the AI plays white.</li>
-              <li>A move flips every AI disc trapped in a straight line between your new disc and another of yours.</li>
-              <li>If a side has no legal move its turn passes automatically.</li>
-              <li>The game ends when neither side can move; most discs wins. Corners are the strongest squares.</li>
-              <li>Cheats: auto-play, reveal the AI reply, flip a disc or win instantly.</li>
-            </ul>
-            <div class="rv-foot"><span class="rv-note">Press H to reopen this guide</span><button class="rv-btn rv-primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "rv",
+      boardClass: "rv-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["round", "score", "best"],
+        values: { turn: "Your turn" },
+      },
+      info: [
+        { raw: '<span class="gui-chip">YOU <b data-hud="you">2</b></span>' },
+        { raw: '<span class="gui-chip">AI <b data-hud="ai">2</b></span>' },
+      ],
+      controls: [
+        { label: "AI: Greedy", attrs: ' data-act="diff" data-ui-action="diff" title="Toggle AI difficulty"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "rv-wrap" }, board);
+          const svg = mk("svg", { class: "rv-svg", viewBox: "0 0 464 464", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Reversi board" }, wrap);
+          mk("rect", { x: 4, y: 4, width: 456, height: 456, rx: 10, fill: "none", stroke: "#17472f", "stroke-width": 5 }, svg);
+          for (const cls of ["rv-cells", "rv-rings", "rv-hints", "rv-discs"]) mk("g", { class: cls }, svg);
+          mk("rect", { class: "rv-cursor", width: 56, height: 56, "pointer-events": "none", hidden: "" }, svg);
+          mk("circle", { class: "rv-marker", r: 5, "pointer-events": "none", style: "display:none" }, svg);
+          mk("div", { class: "rv-toast" }, wrap);
+          return { svg };
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-el="ovTitle">Game over</span>',
+          body: '<p data-el="ovReason"></p>',
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "auto", label: "Auto-play your moves" },
+            { key: "cheat", value: "hint", label: "Reveal AI best reply" },
+          ],
+          cardActions: [
+            { key: "act", value: "cheat-flip", label: "Flip a random AI disc" },
+            { key: "act", value: "cheat-win", label: "Win instantly" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click any ringed cell to place a black disc.",
+              '<span class="gui-kbd">← ↑ → ↓</span> move the cursor, <span class="gui-kbd">Enter</span> place a disc.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a ringed cell; rings mark every legal move.",
+              "Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.",
+            ] },
+            { title: "Rules", items: [
+              "You play black and move first; the AI plays white.",
+              "A move flips every AI disc trapped in a straight line between your new disc and another of yours.",
+              "If a side has no legal move its turn passes automatically.",
+              "The game ends when neither side can move; most discs wins. Corners are the strongest squares.",
+              "Cheats: auto-play, reveal the AI reply, flip a disc or win instantly.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+    const mk = ui.mk;
 
     /* ---------- element refs ---------- */
     const gCells = $(".rv-cells");
@@ -234,10 +133,10 @@ export function mount(root, context = {}) {
         cheat: $('[data-ov="cheat"]'),
         help: $('[data-ov="help"]'),
     };
-    const ovTitle = $('[data-ov="title"]', ov.over);
-    const ovReason = $('[data-ov="reason"]', ov.over);
+    const ovTitle = $('[data-el="ovTitle"]', ov.over);
+    const ovReason = $('[data-el="ovReason"]', ov.over);
     const diffBtn = $('[data-act="diff"]');
-    const diffLabel = $("[data-diff-label]");
+    const diffLabel = diffBtn.querySelector(".gui-btn-label");
     const pauseBtn = $("[data-pause]");
 
     const N = 8,
@@ -552,19 +451,18 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
         ov.cheat.hidden = !cheatsOpen || helpOpen;
         ov.help.hidden = !helpOpen;
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".rv-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
+        pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         cheatsOpen && cheatsOpenUiSync();
         renderRings();
     }
 
     function cheatsOpenUiSync() {
         root.querySelectorAll("[data-cheat]").forEach((input) => {
-            input.checked = Boolean(cheats[input.dataset.cheat]);
+            const on = Boolean(cheats[input.dataset.cheat]);
+            input.classList.toggle("on", on);
+            const em = input.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
         });
     }
 
@@ -769,6 +667,17 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help-close]")) { toggleHelp(false); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-cheat-close]")) { toggleCheats(false); root.focus({ preventScroll: true }); return; }
+        const cheatToggle = t.closest("[data-cheat]");
+        if (cheatToggle) {
+            const k = cheatToggle.dataset.cheat;
+            if (k in cheats) {
+                cheats[k] = !cheats[k];
+                if (k === "hint") renderRings();
+                if (k === "auto" && cheats[k]) armAuto();
+                cheatsOpenUiSync();
+            }
+            return;
+        }
         if (t.closest("[data-pause]")) { togglePause(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-resume]")) { togglePause(false); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-restart]")) { newGame(); root.focus({ preventScroll: true }); return; }
@@ -859,6 +768,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);
             root.removeEventListener("keydown", handleKey);
+            root.replaceChildren();
         },
     };
 }

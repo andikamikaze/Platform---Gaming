@@ -1,4 +1,5 @@
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* ==== GAME: tetris.js ==== */
 /* ============================================================= */
@@ -214,268 +215,122 @@ export function mount(root, context = {}) {
     /* ============================================================= */
     /* HTML + CSS (minimalis: netral gelap, 1 aksen, border tipis)    */
     /* ============================================================= */
-    root.innerHTML = `
-<style>
-.tx-app{color:#e8ebf1;font:14px/1.45 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;user-select:none;-webkit-tap-highlight-color:transparent;display:flex;flex-direction:column;gap:10px;min-height:100%}
-.tx-app *{box-sizing:border-box}
-.tx-app [hidden]{display:none!important}
-.tx-app button{font:inherit;color:inherit}
-.tx-panel{position:relative;background:#10131a;border:1px solid #ffffff12;border-radius:16px;padding:14px;max-width:960px;margin:0 auto;width:100%}
-.tx-app.game-fill>.tx-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:flex;flex-direction:column}
-
-/* HUD bar — semua info + kontrol di satu baris di atas papan */
-.tx-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-height:38px}
-.tx-chip{font-size:11px;font-weight:600;letter-spacing:.05em;color:#9aa3b5;border:1px solid #ffffff14;border-radius:999px;padding:5px 10px;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
-.tx-chip b{color:#e8ebf1;font-variant-numeric:tabular-nums}
-.tx-chip.warn{color:#fca5a5;border-color:#fca5a544}
-.tx-dot{width:6px;height:6px;border-radius:50%;background:#86efac;display:inline-block;flex:none}
-.tx-spacer{flex:1 1 auto}
-.tx-btn{background:transparent;border:1px solid #ffffff1c;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
-.tx-btn:hover{background:#ffffff0d;border-color:#ffffff30}
-.tx-btn:disabled{opacity:.4;cursor:not-allowed}
-.tx-btn.pri{background:#8ab4ff;border-color:#8ab4ff;color:#0b1220}
-.tx-btn.pri:hover{background:#a5c6ff}
-.tx-btn.sm{padding:5px 10px;font-size:11.5px}
-.tx-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.tx-icon-btn svg{flex:none;display:block}
-.tx-btn.on{border-color:#8ab4ff;color:#8ab4ff;background:#8ab4ff14}
-
-/* Arena — board SVG langsung di dalam panel, rasio 1:2 dipertahankan */
-.tx-arena{display:flex;gap:14px;align-items:center;justify-content:center;width:100%;height:100%;min-height:0}
-.tx-col{display:flex;flex-direction:column;gap:6px;min-width:0;justify-content:center;max-height:100%}
-.tx-arena.solo .tx-col{width:var(--tx-colw,min(30vh,310px,calc(94vw - 160px)))}
-.tx-arena.battle .tx-col{width:var(--tx-colw,min(26vh,250px,calc(47vw - 14px)))}
-.tx-colhead{display:flex;justify-content:space-between;align-items:center;min-height:20px}
-.tx-pname{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#9aa3b5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tx-pname.me{color:#8ab4ff}
-.tx-gbadge{font-size:10.5px;font-weight:700;color:#fca5a5;border:1px solid #fca5a544;border-radius:999px;padding:1px 7px}
-.tx-nextrow{display:flex;gap:5px;align-items:center;min-height:30px}
-.tx-nextlabel{font-size:9.5px;font-weight:700;letter-spacing:.08em;color:#6b7385;text-transform:uppercase;margin-right:2px}
-.tx-mini{width:44px;height:28px;background:#0c0f16;border:1px solid #ffffff10;border-radius:7px;display:block}
-.tx-bwrap{position:relative;background:#0b0e15;border:1px solid #ffffff14;border-radius:12px;padding:4px;width:100%;aspect-ratio:1/2;max-height:100%;margin:0 auto}
-.tx-board{width:100%;height:100%;display:block;border-radius:8px}
-.tx-aim{fill:#ffffff;opacity:.045;pointer-events:none}
-.tx-cell{transition:transform .2s cubic-bezier(.3,.7,.3,1)}
-.tx-cell rect,.tx-pieceg rect{transform-box:fill-box;transform-origin:center}
-.tx-cell.is-new rect{animation:txPop .18s ease-out}
-.tx-cell.is-clearing rect{animation:txClear ${CLEAR_MS}ms ease-in forwards}
-.tx-pieceg{transition:transform .08s linear}
-.tx-dead{position:absolute;inset:0;display:grid;place-items:center;background:#0b0e15cc;border-radius:12px;font-size:12px;font-weight:800;letter-spacing:.15em;color:#fca5a5}
-.tx-colstats{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:#9aa3b5;font-weight:600}
-.tx-colstats b{color:#e8ebf1;font-variant-numeric:tabular-nums}
-.tx-pad{display:flex;gap:8px;justify-content:center;margin-top:2px;touch-action:none;flex:none}
-.tx-padbtn{width:52px;height:44px;display:grid;place-items:center;background:#ffffff08;border:1px solid #ffffff16;border-radius:11px;cursor:pointer;touch-action:none}
-.tx-padbtn:active{background:#8ab4ff2b;border-color:#8ab4ff66}
-.tx-padbtn svg{width:20px;height:20px}
-.tx-hint{text-align:center;font-size:10.5px;color:#6b7385;margin-top:4px;flex:none}
-
-/* Overlays — card flex column: head/foot fix, isi bisa scroll */
-.tx-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:#0a0d13c9;backdrop-filter:blur(5px);border-radius:12px;padding:14px}
-.tx-ov.top{z-index:7}
-.tx-card{background:#141824;border:1px solid #ffffff16;border-radius:14px;padding:22px;max-width:440px;width:100%;text-align:center;max-height:100%;overflow:hidden;display:flex;flex-direction:column}
-.tx-card.wide{max-width:560px;text-align:left}
-.tx-ovtitle{margin:0 0 6px;font-size:20px;font-weight:800;letter-spacing:-.01em;flex:none}
-.tx-ovtitle.win{color:#86efac}.tx-ovtitle.lose{color:#fca5a5}
-.tx-ovsub{margin:0 0 14px;font-size:12.5px;color:#9aa3b5;line-height:1.55;flex:none}
-.tx-stats{font-size:13px;font-weight:700;color:#e8ebf1;margin:0 0 14px;font-variant-numeric:tabular-nums;flex:none}
-.tx-cardbtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;flex:none}
-.tx-help,.tx-cheatbody{flex:1 1 auto;min-height:0;overflow:auto}
-.tx-modecards{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px 0;min-height:0;overflow:auto}
-.tx-modecard{flex:1;min-width:150px;max-width:200px;background:#ffffff06;border:1px solid #ffffff16;border-radius:12px;padding:14px;cursor:pointer;text-align:center;transition:border-color .15s,background .15s}
-.tx-modecard:hover{border-color:#8ab4ff88;background:#8ab4ff12}
-.tx-modecard b{display:block;font-size:14px;margin-bottom:4px}
-.tx-modecard span{font-size:11px;color:#9aa3b5;line-height:1.4;display:block}
-.tx-count{font-size:64px;font-weight:800;line-height:1;color:#8ab4ff;font-variant-numeric:tabular-nums}
-.tx-countsub{font-size:12.5px;color:#9aa3b5;margin-top:10px;line-height:1.6}
-.tx-help h4{margin:14px 0 5px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#8ab4ff}
-.tx-help ul{margin:0;padding-left:18px;font-size:12.5px;color:#c3cad6;line-height:1.7}
-.tx-kbd{display:inline-block;border:1px solid #ffffff2a;border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:11px;font-weight:700;background:#ffffff0a;color:#e8ebf1}
-.tx-cheatrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #ffffff0d;font-size:12.5px}
-.tx-cheatrow small{display:block;color:#6b7385;font-size:10.5px}
-.tx-switch{position:relative;width:36px;height:20px;flex:none;appearance:none;background:#ffffff14;border-radius:99px;cursor:pointer;transition:background .15s;border:none}
-.tx-switch:checked{background:#8ab4ff}
-.tx-switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:99px;background:#e8ebf1;transition:left .15s}
-.tx-switch:checked::after{left:18px}
-.tx-cheatacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.tx-cheatnote{font-size:10.5px;color:#fca5a5;margin:12px 0 0}
-.tx-toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%) translateY(6px);z-index:8;background:#141824ee;border:1px solid #ffffff1e;border-radius:999px;padding:7px 14px;font-size:12px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
-.tx-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-.tx-spin{display:inline-block;width:14px;height:14px;border:2px solid #8ab4ff44;border-top-color:#8ab4ff;border-radius:99px;animation:txSpin .8s linear infinite;vertical-align:-2px;margin-right:6px}
-@keyframes txPop{0%{transform:scale(1.22);filter:brightness(1.6)}100%{transform:scale(1);filter:brightness(1)}}
-@keyframes txClear{0%{filter:brightness(2.4);opacity:1}55%{filter:brightness(2.4);opacity:1}100%{transform:scale(.15);opacity:0}}
-@keyframes txSpin{to{transform:rotate(360deg)}}
-
-/* --- Batch 02 design polish --- */
-.tx-app :focus-visible,.tx-app button:focus-visible{outline:2px solid #8ab4ff;outline-offset:2px}
-.tx-chip{padding:6px 12px}
-.tx-btn{min-height:44px;padding:10px 16px}
-.tx-padbtn{min-height:44px;min-width:44px}
-.tx-modecard{min-height:44px}
-@media (pointer:coarse){.tx-app button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.tx-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- Layout overrides (paling akhir, spesifisitas lebih tinggi dari pointer:coarse) --- */
-.tx-app .tx-hud .tx-btn{min-height:34px;padding:6px 10px;font-size:10.5px}
-.tx-app .tx-hud .tx-chip{padding:5px 9px}
-@media (max-width:640px){
-  .tx-app.game-fill>.tx-board:has(.tx-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .tx-app .tx-hud{gap:5px;margin-bottom:6px}
-  .tx-app .tx-hud .tx-chip{padding:4px 6px;font-size:9px}
-  .tx-app .tx-hud .tx-chip[data-hud="status"],
-  .tx-app .tx-hud .tx-chip[data-hud="goal"],
-  .tx-app .tx-hud .tx-chip[data-hud="first"],
-  .tx-app .tx-hud .tx-chip[data-hud="best"]{display:none}
-  .tx-app .tx-hud .tx-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .tx-app .tx-hud .tx-btn-label,
-  .tx-app .tx-hud .tx-spacer{display:none}
-  .tx-ov{padding:8px}
-  .tx-card{width:100%;height:100%;max-height:100%;padding:14px;border-radius:12px}
-  .tx-help,.tx-cheatbody,.tx-modecards{scrollbar-width:none}
-  .tx-help::-webkit-scrollbar,.tx-cheatbody::-webkit-scrollbar,.tx-modecards::-webkit-scrollbar{display:none}
-  .tx-pad{margin-top:6px;gap:5px}
-  .tx-padbtn{width:46px;height:44px}
-  .tx-hint{display:none}
-}
-</style>
-<div class="game-app tx-app game-fill">
-  <div class="tx-hud">
-    <span class="tx-chip" data-hud="status"><i class="tx-dot"></i><b data-hud-status>Siap</b></span>
-    <span class="tx-chip" data-hud="mode">Pilih mode</span>
-    <span class="tx-chip" data-hud="lv">LV <b data-hud-lv>1</b></span>
-    <span class="tx-chip">SCORE <b data-hud-score>0</b></span>
-    <span class="tx-chip">LINE <b data-hud-lines>0</b></span>
-    <span class="tx-chip" data-hud="goal"></span>
-    <span class="tx-chip" data-hud="first" hidden>FIRST —</span>
-    <span class="tx-chip">BEST <b data-hud-best>0</b></span>
-    <span class="tx-chip warn" data-hud="cheat" hidden>CHEAT AKTIF</span>
-    <span class="tx-spacer"></span>
-    <button class="tx-btn tx-icon-btn" type="button" data-help aria-label="Help" title="How to play (H)">
-      ${iconSVG("helpCircle", { size: 14 })}<span class="tx-btn-label">Help</span>
-    </button>
-    <button class="tx-btn tx-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">
-      ${iconSVG("wrench", { size: 14 })}<span class="tx-btn-label">Cheats</span>
-    </button>
-    <button class="tx-btn tx-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">
-      ${iconSVG("pause", { size: 14 })}<span class="tx-btn-label">Pause</span>
-    </button>
-    <button class="tx-btn tx-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">
-      ${iconSVG("refresh", { size: 14 })}<span class="tx-btn-label">Restart</span>
-    </button>
-    <button class="tx-btn tx-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">
-      ${iconSVG("logOut", { size: 14 })}<span class="tx-btn-label">Exit game</span>
-    </button>
-  </div>
-
-  <section class="game-panel tx-panel tx-board" data-board>
-    <div class="tx-arena solo" data-arena>
-      ${boardColHTML(0)}
-      ${boardColHTML(1)}
-    </div>
-
-    <div class="tx-ov" data-ov="intro">
-      <div class="tx-card">
-        <h3 class="tx-ovtitle">Tetris</h3>
-        <p class="tx-ovsub">Pilih mode permainan. Skor terbaik: <b data-intro-best>0</b></p>
-        <div class="tx-modecards">
-          <button class="tx-modecard" type="button" data-act="solo"><b>Solo · Level</b><span>Level acak yang pasti bisa diselesaikan. Kejar target line &amp; skor terbaik.</span></button>
-          <button class="tx-modecard" type="button" data-act="bot"><b>Vs Bot</b><span>Balapan ${BATTLE_TARGET} line melawan bot. Siapa yang mulai duluan diacak 🎲.</span></button>
-        </div>
-        <div class="tx-cardbtns"><button class="tx-btn" type="button" data-help>Cara bermain</button></div>
-      </div>
-    </div>
-
-    <div class="tx-ov" data-ov="lobby" hidden>
-      <div class="tx-card">
-        <h3 class="tx-ovtitle">Multiplayer</h3>
-        <p class="tx-ovsub"><span class="tx-spin"></span><span data-lobby-text>Menunggu lawan…</span></p>
-        <p class="tx-ovsub">Posisi pemain (P1 kiri / P2 kanan) akan diacak saat pertandingan dimulai.</p>
-      </div>
-    </div>
-
-    <div class="tx-ov" data-ov="count" hidden>
-      <div class="tx-card">
-        <div class="tx-count" data-count>3</div>
-        <div class="tx-countsub" data-count-sub></div>
-      </div>
-    </div>
-
-    <div class="tx-ov" data-ov="pause" hidden>
-      <div class="tx-card">
-        <h3 class="tx-ovtitle">Jeda</h3>
-        <p class="tx-ovsub">Tekan <span class="tx-kbd">P</span> atau tombol di bawah untuk lanjut.</p>
-        <div class="tx-cardbtns"><button class="tx-btn pri" type="button" data-pause>Lanjutkan</button></div>
-      </div>
-    </div>
-
-    <div class="tx-ov" data-ov="levelup" hidden><div class="tx-card" data-levelup-card></div></div>
-    <div class="tx-ov" data-ov="over" hidden><div class="tx-card" data-over-card></div></div>
-
-    <div class="tx-ov top" data-ov="help" hidden>
-      <div class="tx-card wide">
-        <h3 class="tx-ovtitle">Cara bermain</h3>
-        <div class="tx-help">
-          <h4>Tujuan</h4>
-          <ul>
-            <li><b>Solo:</b> capai target line tiap level. Level dibangkitkan acak (terrain + kecepatan), tapi <b>dijamin bisa diselesaikan</b> — terrain hanya punya sumur terbuka, tanpa lubang tertutup.</li>
-            <li><b>Vs Bot / Online:</b> balapan ${BATTLE_TARGET} line. Lawan tumbang (top-out) = kamu menang. Clear 2+ baris sekaligus mengirim <b>garbage</b> ke lawan.</li>
-            <li>Urutan balok kedua pemain identik (seed sama); yang jalan duluan &amp; posisi P1/P2 diacak adil.</li>
-          </ul>
-          <h4>Keyboard</h4>
-          <ul>
-            <li><span class="tx-kbd">←</span> <span class="tx-kbd">→</span> geser · <span class="tx-kbd">↓</span> soft drop (+1/sel)</li>
-            <li><span class="tx-kbd">↑</span> / <span class="tx-kbd">X</span> putar searah jarum jam · <span class="tx-kbd">Z</span> putar balik</li>
-            <li><span class="tx-kbd">Space</span> hard drop (+2/sel) · <span class="tx-kbd">P</span> jeda · <span class="tx-kbd">R</span> ulang</li>
-            <li><span class="tx-kbd">H</span> bantuan · <span class="tx-kbd">C</span> cheat · <span class="tx-kbd">Esc</span> tutup panel</li>
-          </ul>
-          <h4>Mouse (desktop)</h4>
-          <ul>
-            <li>Arahkan kursor → kolom sasaran ditandai.</li>
-            <li><b>Klik</b> = geser balok ke kolom itu · <b>klik ganda</b> / <span class="tx-kbd">Shift</span>+klik = hard drop.</li>
-            <li><b>Klik kanan</b> atau <b>scroll</b> = putar balok.</li>
-          </ul>
-          <h4>Sentuh (mobile)</h4>
-          <ul><li>Gunakan tombol virtual di bawah papan. Tahan ◀ ▶ ▼ untuk gerakan berulang.</li></ul>
-          <h4>Skor</h4>
-          <ul><li>Clear 1/2/3/4 baris = 100/300/500/800 × level. Kecepatan naik seiring progres.</li></ul>
-          <h4>Catatan</h4>
-          <ul><li>Cheat menandai permainan (skor tidak dicatat sebagai terbaik) dan dinonaktifkan saat online. Input online diproses host, sedikit delay itu wajar.</li></ul>
-        </div>
-        <div class="tx-cardbtns" style="margin-top:12px"><button class="tx-btn pri" type="button" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-
-    <div class="tx-ov top" data-ov="cheats" hidden>
-      <div class="tx-card wide">
-        <h3 class="tx-ovtitle">Cheat</h3>
-        <div class="tx-cheatbody">
-          <p class="tx-ovsub">Untuk santai / latihan. Tidak tersedia saat online.</p>
-          <label class="tx-cheatrow"><span>Gravitasi lambat ×2.5<small>Balok jatuh lebih pelan.</small></span><input class="tx-switch" type="checkbox" data-cheat-toggle="slow"></label>
-          <label class="tx-cheatrow"><span>Bekukan gravitasi<small>Balok tidak jatuh sendiri; kamu yang mengatur drop.</small></span><input class="tx-switch" type="checkbox" data-cheat-toggle="freeze"></label>
-          <label class="tx-cheatrow"><span>Balok mudah<small>Tas didominasi I &amp; O.</small></span><input class="tx-switch" type="checkbox" data-cheat-toggle="easy"></label>
-          <label class="tx-cheatrow"><span>Kesempatan kedua<small>Saat top-out, 8 baris terbawah otomatis dibersihkan (1× per level, mode solo).</small></span><input class="tx-switch" type="checkbox" data-cheat-toggle="guard"></label>
-          <div class="tx-cheatacts">
-            <button class="tx-btn sm" type="button" data-cheat="clearRow">Hapus baris terbawah</button>
-            <button class="tx-btn sm" type="button" data-cheat="skipLevel" data-cheat-solo>Lewati level</button>
-            <button class="tx-btn sm" type="button" data-cheat="garbage" data-cheat-battle>Kirim 2 garbage ke lawan</button>
-          </div>
-          <p class="tx-cheatnote">⚠ Memakai cheat menandai run ini — skor tidak disimpan sebagai terbaik.</p>
-        </div>
-        <div class="tx-cardbtns" style="margin-top:12px"><button class="tx-btn pri" type="button" data-cheats-close>Tutup</button></div>
-      </div>
-    </div>
-
-    <div class="tx-toast" role="status" data-toast></div>
-  </section>
-
-  <div class="tx-pad" data-pad>
-    <button class="tx-padbtn" type="button" data-mv="left" aria-label="Geser kiri" title="Geser kiri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
-    <button class="tx-padbtn" type="button" data-mv="rotate" aria-label="Putar" title="Putar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
-    <button class="tx-padbtn" type="button" data-mv="right" aria-label="Geser kanan" title="Geser kanan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
-    <button class="tx-padbtn" type="button" data-mv="down" aria-label="Soft drop" title="Soft drop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
-    <button class="tx-padbtn" type="button" data-mv="drop" aria-label="Hard drop" title="Hard drop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5l6 6 6-6"/><path d="M6 12l6 6 6-6"/></svg></button>
-  </div>
-  <div class="tx-hint">← → geser · ↓ soft drop · ↑/X putar · Z putar balik · Space hard drop · klik papan = geser ke kolom · klik kanan/scroll = putar</div>
-</div>`;
+    const shell = createGameShell(root, {
+      prefix: "tx",
+      boardClass: "tx-panel tx-board",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        /* Atribut legasi dipertahankan lewat keyAttrs agar selector lama
+           tetap bekerja setelah elemen dipindah ke HUD. */
+        keys: { level: "lv", score: "score", best: "best" },
+        keyAttrs: { level: " data-hud-lv", score: " data-hud-score", best: " data-hud-best data-hudbest" },
+        values: { lv: 1, score: 0, best },
+      },
+      info: [
+        { raw: '<span class="tx-chip" data-hud="status"><i class="tx-dot"></i><b data-hud-status>Siap</b></span>' },
+        { raw: '<span class="tx-chip" data-hud="mode">Pilih mode</span>' },
+        { raw: '<span class="tx-chip">LINE <b data-hud-lines>0</b></span>' },
+        { raw: '<span class="tx-chip" data-hud="goal"></span>' },
+        { raw: '<span class="tx-chip" data-hud="first" hidden>FIRST —</span>' },
+        { raw: '<span class="tx-chip warn" data-hud="cheat" hidden>CHEAT AKTIF</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const arena = mk("div", { class: "tx-arena solo", "data-arena": "" }, board);
+          arena.insertAdjacentHTML("beforeend", boardColHTML(0) + boardColHTML(1));
+          mk("div", { class: "tx-toast", "data-toast": "", role: "status" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        intro: {
+          title: "Tetris",
+          body: `<p class="sub">Pilih mode permainan. Skor terbaik: <b data-intro-best>0</b></p>
+            <div class="tx-modecards">
+              <button class="tx-modecard" type="button" data-act="solo"><b>Solo · Level</b><span>Level acak yang pasti bisa diselesaikan. Kejar target line &amp; skor terbaik.</span></button>
+              <button class="tx-modecard" type="button" data-act="bot"><b>Vs Bot</b><span>Balapan ${BATTLE_TARGET} line melawan bot. Siapa yang mulai duluan diacak.</span></button>
+            </div>`,
+          primary: "Cara bermain", primaryAction: "help",
+        },
+        lobby: {
+          title: "Multiplayer",
+          body: '<p class="sub"><span class="tx-spin"></span><span data-lobby-text>Menunggu lawan…</span></p><p class="sub">Posisi pemain (P1 kiri / P2 kanan) akan diacak saat pertandingan dimulai.</p>',
+        },
+        count: {
+          title: "",
+          body: '<div class="tx-count" data-count>3</div><div class="tx-countsub" data-count-sub></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        levelup: {
+          title: "",
+          body: '<div class="tx-card" data-levelup-card></div>',
+        },
+        over: {
+          title: "",
+          body: '<div class="tx-card" data-over-card></div>',
+        },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", items: [
+              "Solo: capai target line tiap level. Level dibangkitkan acak (terrain + kecepatan), tapi dijamin bisa diselesaikan — terrain hanya punya sumur terbuka, tanpa lubang tertutup.",
+              "Vs Bot / Online: balapan 40 line. Lawan tumbang (top-out) = kamu menang. Clear 2+ baris sekaligus mengirim garbage ke lawan.",
+              "Urutan balok kedua pemain identik (seed sama); yang jalan duluan & posisi P1/P2 diacak adil.",
+            ] },
+            { title: "Keyboard", items: [
+              '<span class="gui-kbd">←</span> <span class="gui-kbd">→</span> geser · <span class="gui-kbd">↓</span> soft drop (+1/sel)',
+              '<span class="gui-kbd">↑</span> / <span class="gui-kbd">X</span> putar searah jarum jam · <span class="gui-kbd">Z</span> putar balik',
+              '<span class="gui-kbd">Space</span> hard drop (+2/sel) · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">R</span> ulang',
+              '<span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">Esc</span> tutup panel',
+            ] },
+            { title: "Mouse & mobile", items: [
+              "Arahkan kursor → kolom sasaran ditandai. Klik = geser balok ke kolom itu; klik ganda / Shift+klik = hard drop. Klik kanan atau scroll = putar balok.",
+              "Gunakan tombol virtual di bawah papan. Tahan ◀ ▶ ▼ untuk gerakan berulang.",
+            ] },
+            { title: "Skor", items: ["Clear 1/2/3/4 baris = 100/300/500/800 × level. Kecepatan naik seiring progres."] },
+          ],
+          note: "Tekan H untuk membuka panduan ini",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: [
+            { key: "cheat-toggle", value: "slow", label: "Gravitasi lambat ×2.5" },
+            { key: "cheat-toggle", value: "freeze", label: "Bekukan gravitasi" },
+            { key: "cheat-toggle", value: "easy", label: "Balok mudah" },
+            { key: "cheat-toggle", value: "guard", label: "Kesempatan kedua" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "clearRow", label: "Hapus baris terbawah" },
+            { key: "cheat", value: "skipLevel", label: "Lewati level", attrs: ' data-cheat-solo' },
+            { key: "cheat", value: "garbage", label: "Kirim 2 garbage ke lawan", attrs: ' data-cheat-battle' },
+          ],
+          note: "Memakai cheat menandai permainan (skor tidak dicatat sebagai terbaik) dan dinonaktifkan saat online.",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const pad = mk("div", { class: "tx-pad", "data-pad": "" }, padEl);
+          for (const [mv, label, d] of [
+            ["left", "Geser kiri", "M15 6l-6 6 6 6"],
+            ["rotate", "Putar", "M20.49 15a9 9 0 1 1-2.12-9.36L23 10"],
+            ["right", "Geser kanan", "M9 6l6 6-6 6"],
+            ["down", "Soft drop", "M6 9l6 6 6-6"],
+            ["drop", "Hard drop", "M6 5l6 6 6-6M6 12l6 6 6-6"],
+          ]) {
+            const b = mk("button", { class: "tx-padbtn", type: "button", "data-mv": mv, "aria-label": label, title: label }, pad);
+            b.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+          }
+        },
+      },
+    });
 
     function boardColHTML(slot) {
         return `
@@ -495,18 +350,20 @@ export function mount(root, context = {}) {
 
     /* ---------- refs & views ---------- */
     const $ = (s) => root.querySelector(s);
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     const board = $("[data-board]");
     const arena = $("[data-arena]");
     const toastEl = $("[data-toast]");
     const hud = {
-        status: $("[data-hud-status]"), mode: $('[data-hud="mode"]'), lv: $("[data-hud-lv]"),
-        chipLv: $('[data-hud="lv"]'), score: $("[data-hud-score]"), lines: $("[data-hud-lines]"),
-        goal: $('[data-hud="goal"]'), first: $('[data-hud="first"]'), best: $("[data-hud-best]"),
+        status: $("[data-hud-status]"), mode: $('[data-hud="mode"]'), lv: $("[data-hud-lv] b"),
+        chipLv: $('[data-chip="lv"]'), score: $("[data-hud-score] b"), lines: $("[data-hud-lines]"),
+        goal: $('[data-hud="goal"]'), first: $('[data-hud="first"]'), best: $("[data-hud-best] b"),
         cheat: $('[data-hud="cheat"]'),
     };
-    const btnCheats = $(".tx-hud [data-cheats]");
-    const btnPause = $(".tx-hud [data-pause]");
-    const btnRestart = $(".tx-hud [data-restart]");
+    const btnCheats = $("[data-gui-hud] [data-cheats]");
+    const btnPause = $("[data-gui-hud] [data-pause]");
+    const btnRestart = $("[data-gui-hud] [data-restart]");
     const ov = {
         intro: $('[data-ov="intro"]'), lobby: $('[data-ov="lobby"]'), count: $('[data-ov="count"]'),
         pause: $('[data-ov="pause"]'), levelup: $('[data-ov="levelup"]'), over: $('[data-ov="over"]'),
@@ -651,15 +508,15 @@ export function mount(root, context = {}) {
 
         hud.status.textContent = { intro: "Siap", lobby: "Menunggu lawan", countdown: "Bersiap…", playing: "Bermain", paused: "Jeda", levelup: "Level selesai", over: "Selesai" }[ph] || "Siap";
         hud.mode.textContent = md === "solo" ? `Solo · Level ${state.level}` : md === "bot" ? "Vs Bot" : md === "online" ? "Online" : "Pilih mode";
-        hud.lv.textContent = state.level;
+        hud.lv.textContent = String(state.level);
         hud.chipLv.hidden = battle;
-        hud.score.textContent = me.score;
+        hud.score.textContent = String(me.score);
         hud.lines.textContent = battle ? `${me.lines}/${state.target}` : `${p0.linesLevel}/${state.goal}`;
         hud.goal.hidden = battle;
         hud.goal.textContent = `TARGET ${state.goal} LINE`;
         hud.first.hidden = !battle || ph === "intro";
         hud.first.textContent = `FIRST P${(state.first || 0) + 1}`;
-        hud.best.textContent = best;
+        hud.best.textContent = String(best);
         hud.cheat.hidden = !p0.cheated || online;
 
         arena.classList.toggle("solo", !battle);
@@ -673,7 +530,7 @@ export function mount(root, context = {}) {
         btnCheats.hidden = online;
         btnCheats.classList.toggle("on", anyCheatOn());
         btnPause.hidden = online || (ph !== "playing" && ph !== "paused");
-        const pLabel = btnPause.querySelector(".tx-btn-label");
+        const pLabel = btnPause.querySelector(".gui-btn-label");
         if (pLabel) pLabel.textContent = ph === "paused" ? "Resume" : "Pause";
         btnPause.setAttribute("aria-label", ph === "paused" ? "Resume" : "Pause");
         btnPause.title = ph === "paused" ? "Resume (P)" : "Pause (P)";
@@ -734,7 +591,12 @@ export function mount(root, context = {}) {
           <div class="tx-cardbtns">${btns}</div>`;
             }
         }
-        root.querySelectorAll("[data-cheat-toggle]").forEach((c) => { c.checked = ui.cheat[c.dataset.cheatToggle]; });
+        root.querySelectorAll("[data-cheat-toggle]").forEach((c) => {
+        const on = !!ui.cheat[c.dataset.cheatToggle];
+        c.classList.toggle("on", on);
+        const em = c.querySelector("em");
+        if (em) em.textContent = on ? "ON" : "OFF";
+    });
         $("[data-cheat-solo]").hidden = md !== "solo";
         $("[data-cheat-battle]").hidden = md !== "bot";
     }
@@ -1176,6 +1038,23 @@ export function mount(root, context = {}) {
             return;
         }
         if (t.closest("[data-cheats-close]")) { ui.cheatsOpen = false; render(); return; }
+        const ct = t.closest("[data-cheat-toggle]");
+        if (ct && !online) {
+            const key = ct.dataset.cheatToggle;
+            if (key in ui.cheat) {
+                ui.cheat[key] = !ui.cheat[key];
+                ct.classList.toggle("on", ui.cheat[key]);
+                const em = ct.querySelector("em");
+                if (em) em.textContent = ui.cheat[key] ? "ON" : "OFF";
+                if (ui.cheat[key]) { cheatMark(); toast("Cheat aktif — skor tidak dicatat."); }
+                if (state && state.mode) {
+                    state.players[0].easy = ui.cheat.easy;
+                    if (key === "freeze" || key === "slow") scheduleGrav(0);
+                }
+                publish();
+            }
+            return;
+        }
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-restart]")) { restartGame(); return; }
         const b = t.closest("[data-act],[data-cheat]");
@@ -1392,7 +1271,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);
             offs.forEach((off) => { try { off(); } catch (_) { } });
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

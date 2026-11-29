@@ -5,6 +5,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "bunker-prepper", // harus sama dengan nama file (tanpa .js)
@@ -562,215 +563,91 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("bunkerPrepperHelpSeen", "1"); } catch (err) { /* storage blocked */ }
     }
 
-    root.innerHTML = `
-<style>
-.bp{--p:#131a2c;--l:#ffffff16;--t:#e7eaf0;--m:#8b93a7;--a:#f59e0b;--b:#38bdf8;
-  color:var(--t);font-size:13px;display:grid;grid-template-columns:minmax(0,1fr) 272px;
-  grid-template-rows:auto minmax(0,1fr);gap:10px;width:100%;height:100%;min-height:0}
-.bp *{box-sizing:border-box}
-.bp [hidden]{display:none!important}
-/* one HUD row: game info left, icon controls right */
-.bp .bp-hud{grid-column:1/-1;grid-row:1;display:flex;align-items:center;gap:7px;flex-wrap:wrap;
-  font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.bp .bp-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--l);
-  border-radius:999px;background:var(--p);color:var(--m);white-space:nowrap}
-.bp .bp-chip b{color:var(--t);font-weight:700;font-variant-numeric:tabular-nums}
-.bp .bp-toast{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:4;
-  max-width:calc(100% - 24px);padding:5px 12px;border:1px solid var(--l);border-radius:999px;
-  background:#0b1020dd;color:var(--m);font:600 10px/1.4 ui-monospace,monospace;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.bp .bp-dot{width:6px;height:6px;border-radius:50%;background:var(--a);flex:none}
-.bp .bp-sp{flex:1 1 auto}
-.bp .bp-btn,.bp .bp-pal button,.bp .bp-cheats button{border:1px solid var(--l);background:#182136;color:var(--t);
-  border-radius:8px;padding:8px 10px;min-height:36px;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
-.bp .bp-btn:hover:not(:disabled),.bp .bp-btn:focus-visible,.bp .bp-pal button:hover:not(:disabled),
-.bp .bp-cheats button:hover{border-color:#ffffff3d}
-.bp .bp-btn:focus-visible,.bp .bp-pal button:focus-visible,.bp .bp-cheats button:focus-visible{outline:2px solid var(--b);outline-offset:2px}
-.bp .bp-btn:disabled,.bp .bp-pal button:disabled{opacity:.38;cursor:default}
-.bp .bp-btn.pri{border-color:var(--a);background:#3a2f12;color:#fde68a}
-.bp .bp-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.bp .bp-icon-btn svg{flex:none;display:block}
-.bp .bp-icon-btn.on{border-color:var(--a);color:var(--a)}
-/* board absorbs the remaining height; its SVG keeps its own aspect ratio */
-.bp .bp-board{grid-column:1;grid-row:2;position:relative;display:flex;align-items:center;justify-content:center;
-  min-width:0;min-height:0;padding:0;border:1px solid var(--l);border-radius:12px;background:var(--p);overflow:hidden}
-.bp .bp-board svg{display:block;width:100%;height:100%;user-select:none;touch-action:manipulation}
-.bp .bp-side{grid-column:2;grid-row:2;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;overflow:auto}
-.bp .bp-side.locked{pointer-events:none;opacity:.7}
-.bp .bp-sec{background:var(--p);border:1px solid var(--l);border-radius:10px;padding:8px 10px}
-.bp .bp-h{font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--m);margin:0 0 8px}
-.bp .bp-card{background:var(--p);border:1px solid var(--l);border-radius:10px;padding:8px 10px;margin-bottom:8px}
-.bp .bp-card.on{border-color:var(--a)}
-.bp .bp-card.on.s1{border-color:var(--b)}
-.bp .bp-card .nm{display:flex;justify-content:space-between;font-weight:700;font-size:12px;margin-bottom:8px}
-.bp .bp-card .nm em{font-style:normal;color:var(--m);font-weight:600}
-.bp .bp-bar{height:5px;border-radius:99px;background:#0b1020;overflow:hidden;margin-bottom:8px}
-.bp .bp-bar i{display:block;height:100%;background:var(--a);border-radius:99px}
-.bp .bp-card.s1 .bp-bar i{background:var(--b)}
-.bp .bp-stats{display:flex;gap:8px;font-size:10.5px;color:var(--m);flex-wrap:wrap}
-.bp .bp-stats b{color:var(--t);font-weight:600}
-.bp .bp-stats b.warn{color:#f87171}
-.bp .bp-row{display:flex;gap:8px;flex-wrap:wrap}
-.bp .bp-pal{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.bp .bp-pal button{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;font-size:11.5px}
-.bp .bp-pal button small{font-size:9.5px;font-weight:500;color:var(--m)}
-.bp .bp-pal button.on{border-color:var(--a);background:#2a2410}
-.bp .bp-dpad{display:none;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px);
-  gap:8px;justify-content:center;padding:4px 0}
-.bp .bp-dpad button{border:1px solid var(--l);background:#182136;color:var(--t);border-radius:8px;
-  font-size:15px;cursor:pointer;min-width:44px;min-height:44px}
-.bp .bp-dpad button:active{background:#243050}
-/* overlays: fixed head/foot, scrollable body, one modal at a time */
-.bp .bp-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;
-  padding:12px;background:#0b1020e6;border-radius:12px}
-.bp .bp-modal{display:flex;flex-direction:column;overflow:hidden;width:min(420px,100%);max-height:100%;
-  padding:16px 18px;background:var(--p);border:1px solid var(--l);border-radius:12px;text-align:center}
-.bp .bp-modal.wide{width:min(560px,100%)}
-.bp .bp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px}
-.bp .bp-head h3{margin:0;font-size:15px}
-.bp .bp-body{flex:1 1 auto;min-height:0;overflow:auto;font-size:12px;line-height:1.55;color:var(--m);text-align:left}
-.bp .bp-body.center{text-align:center}
-.bp .bp-body p{margin:0 0 10px}
-.bp .bp-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
-.bp .bp-note{font-size:10px;color:var(--m)}
-.bp .bp-cheats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.bp .bp-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.bp .bp-help b{display:block;margin-bottom:6px;color:var(--t);font-size:10px;letter-spacing:.8px;text-transform:uppercase}
-.bp .bp-help ul{margin:0 0 12px;padding-left:16px}
-.bp .bp-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--l);border-bottom-width:2px;
-  border-radius:5px;background:#0b1020;color:var(--t);font:600 10px/1.5 ui-monospace,monospace}
-.bp .bp-cell{fill:transparent;cursor:pointer}
-.bp .bp-cell:hover{fill:#ffffff12}
-.bp .bp-cell.act:hover{fill:#f59e0b22;stroke:#f59e0b88;stroke-width:1.5}
-.bp .bp-cell.build:hover{fill:#38bdf822;stroke:#38bdf888;stroke-width:1.5}
-.bp .bp-cell.no{cursor:default}
-.bp .bp-cell.no:hover{fill:transparent}
-@media (prefers-reduced-motion:reduce){.bp *{animation:none!important;transition:none!important}}
-/* --- fill height + mobile refinements (keep LAST) --- */
-@media (max-width:860px){
- .game-app.bp{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;height:auto;min-height:0}
- .bp .bp-hud{grid-column:1;grid-row:1;gap:5px}
- .bp .bp-board{grid-column:1;grid-row:2}
- .bp .bp-board:not(:has(.bp-ov:not([hidden]))){aspect-ratio:832/384;flex:0 0 auto}
- .bp .bp-board:has(.bp-ov:not([hidden])){min-height:min(70dvh,620px);aspect-ratio:auto;flex:0 0 auto}
- .bp .bp-side{grid-column:1;grid-row:3;overflow:visible}
- .bp .bp-dpad{display:grid}
-}
-@media (pointer:coarse){.bp .bp-side .bp-btn,.bp .bp-pal button,.bp .bp-cheats button{min-height:44px}}
-/* (0,3,0) beats the shared pointer:coarse min-height:44px rule on HUD buttons */
-.bp .bp-hud .bp-btn{min-height:32px;padding:6px 9px;font-size:10px}
-@media (max-width:640px){
- .bp .bp-hud .bp-chip{padding:4px 6px;font-size:9px}
- .bp .bp-hud .bp-chip[data-hud="init"],.bp .bp-hud .bp-chip[data-hud="dig"]{display:none}
- .bp .bp-hud .bp-btn{min-height:32px;padding:5px 9px;font-size:9px}
- .bp .bp-hud .bp-btn-label,.bp .bp-hud .bp-sp{display:none}
- .bp .bp-ov{padding:8px}
- .bp .bp-modal{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
- .bp .bp-body,.bp .bp-cheats,.bp .bp-help{scrollbar-width:none}
- .bp .bp-body::-webkit-scrollbar,.bp .bp-cheats::-webkit-scrollbar,.bp .bp-help::-webkit-scrollbar{display:none}
- .bp .bp-cheats{grid-template-columns:1fr 1fr}
- .bp .bp-help{grid-template-columns:1fr}
- .bp .bp-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--l)}
- .bp .bp-modal .bp-note{display:none}
-}
-</style>
-<div class="game-app bp game-fill" data-bp>
-  <div class="bp-hud">
-    <span class="bp-chip status"><i class="bp-dot"></i><b data-hud="status">Ready</b></span>
-    <span class="bp-chip">DAY <b data-hud="day">1 06:00</b></span>
-    <span class="bp-chip">LEFT <b data-hud="left">6d 6h</b></span>
-    <span class="bp-chip">READY <b data-hud="ready">0% · 0%</b></span>
-    <span class="bp-chip">DUG <b data-hud="dig">0/6</b></span>
-    <span class="bp-chip" data-hud="init">FIRST —</span>
-    <span class="bp-sp"></span>
-    <button class="bp-btn bp-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bp-btn-label">Help</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bp-btn-label">Cheats</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bp-btn-label">Pause</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bp-btn-label">Restart</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-newmap aria-label="New map" title="New map (N)">${iconSVG("map", { size: 14 })}<span class="bp-btn-label">New map</span></button>
-    <button class="bp-btn bp-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bp-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel bp-board" data-board>
-    <svg data-el="svg" viewBox="0 0 832 384" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Bunker cross-section"></svg>
-    <div class="bp-toast" data-hud="note" title=""></div>
-    <div class="bp-ov" data-ov="wait" hidden>
-      <div class="bp-modal">
-        <div class="bp-head"><h3>Waiting for host&hellip;</h3></div>
-        <div class="bp-body center"><p>The host is setting up the bunker race. Your board appears as soon as the game starts.</p></div>
-      </div>
-    </div>
-    <div class="bp-ov" data-ov="pause" hidden>
-      <div class="bp-modal">
-        <div class="bp-head"><h3>Paused</h3><span class="bp-note">Solo</span></div>
-        <div class="bp-body center"><p>Your turn and the rival bot are on hold. Press <span class="bp-kbd">P</span> or <span class="bp-kbd">Esc</span> to resume.</p></div>
-        <div class="bp-foot"><span class="bp-note">Race held</span><button class="bp-btn pri" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="bp-ov" data-ov="cheat" hidden>
-      <div class="bp-modal wide">
-        <div class="bp-head"><h3>Cheats</h3><button class="bp-btn" type="button" data-close-cheats aria-label="Close cheats">Close</button></div>
-        <div class="bp-body bp-cheats">
-          <button type="button" data-cheat="res">+12 all resources</button>
-          <button type="button" data-cheat="stats">Full stats</button>
-          <button type="button" data-cheat="dig">Auto-dig bunker</button>
-          <button type="button" data-cheat="build">Build everything</button>
-          <button type="button" data-cheat="stock">Fill stockpile</button>
-          <button type="button" data-cheat="time">+2 days deadline</button>
-        </div>
-      </div>
-    </div>
-    <div class="bp-ov" data-ov="over" hidden>
-      <div class="bp-modal">
-        <div class="bp-head"><h3 data-ov="title">Game over</h3><span class="bp-note">Race report</span></div>
-        <div class="bp-body center"><p data-ov="reason"></p></div>
-        <div class="bp-foot"><span class="bp-note">Best time saved locally</span><button class="bp-btn pri" type="button" data-again>Play again</button></div>
-      </div>
-    </div>
-    <div class="bp-ov" data-ov="help" hidden>
-      <div class="bp-modal wide">
-        <div class="bp-head"><h3>How to play</h3><button class="bp-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="bp-body bp-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a yard tile to gather, soil to dig, or a dug room to build.</li>
-              <li><span class="bp-kbd">← ↑ ↓ →</span> / <span class="bp-kbd">WASD</span> move up to 5 tiles per turn.</li>
-              <li><span class="bp-kbd">E</span> eat · <span class="bp-kbd">B</span> rest · <span class="bp-kbd">T</span> scout · <span class="bp-kbd">1</span>–<span class="bp-kbd">5</span> pick a building.</li>
-              <li><span class="bp-kbd">H</span> help · <span class="bp-kbd">C</span> cheats · <span class="bp-kbd">P</span> pause · <span class="bp-kbd">R</span> restart · <span class="bp-kbd">N</span> new map.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap cells to act; use the D-pad, Eat/Rest/Scout and Build buttons below the board.</li>
-              <li>Right-click (or long-press) cancels the selected building.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Race the rival to 100%: dig 6 rooms, build 5 facilities and stock the target supplies.</li>
-              <li>Each action costs 60 minutes; resting costs 6 hours. Raiders, cave-ins and storms hit at 06:00.</li>
-              <li>Keep an eye on hunger, energy and health — collapse loses the race.</li>
-              <li>The inspectors arrive on day 8 at 06:00; whoever is less ready loses.</li>
-              <li>Cheats, pause and new map are offline only; best time is saved when you win fairly.</li>
-            </ul>
-            <div class="bp-foot"><span class="bp-note">Press H to reopen this guide</span><button class="bp-btn pri" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <aside class="bp-side">
-    <div data-el="cards"></div>
-    <div class="bp-sec"><div class="bp-row" data-el="acts"></div></div>
-    <div class="bp-sec"><div class="bp-h">Build</div><div class="bp-pal" data-el="pal"></div></div>
-    <div class="bp-dpad" data-el="dpad">
-      <span></span><button type="button" data-move="0,-1" aria-label="Up">&#8593;</button><span></span>
-      <button type="button" data-move="-1,0" aria-label="Left">&#8592;</button>
-      <button type="button" data-move="0,1" aria-label="Down">&#8595;</button>
-      <button type="button" data-move="1,0" aria-label="Right">&#8594;</button>
-    </div>
-  </aside>
-</div>`;
+    const ui = createGameShell(root, {
+      prefix: "bp",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["score", "best", "target"], values: { day: "1 06:00" } },
+      info: [
+        { raw: '<span class="gui-chip"><i class="bp-dot"></i><b data-hud="status">Ready</b></span>' },
+        { raw: '<span class="gui-chip">LEFT <b data-hud="left">6d 6h</b></span>' },
+        { raw: '<span class="gui-chip">READY <b data-hud="ready">0% · 0%</b></span>' },
+        { raw: '<span class="gui-chip">DUG <b data-hud="dig">0/6</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="init">FIRST —</span>' },
+      ],
+      controls: [
+        { label: "New map", icon: "map", attrs: ' data-act="newmap" data-newmap' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { "data-el": "svg", viewBox: "0 0 832 384", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Bunker cross-section" }, board);
+          mk("div", { class: "bp-toast", "data-hud": "note", title: "" }, board);
+          const side = mk("aside", { class: "bp-side" }, board);
+          mk("div", { "data-el": "cards" }, side);
+          const sec1 = mk("div", { class: "bp-sec" }, side);
+          mk("div", { class: "bp-row", "data-el": "acts" }, sec1);
+          const sec2 = mk("div", { class: "bp-sec" }, side);
+          mk("div", { class: "bp-h", text: "Build" }, sec2);
+          mk("div", { class: "bp-pal", "data-el": "pal" }, sec2);
+          const dpad = mk("div", { class: "bp-dpad", "data-el": "dpad" }, side);
+          mk("span", {}, dpad);
+          const moveBtn = (dir, label, glyph) => mk("button", { type: "button", "data-move": dir, "aria-label": label, text: glyph }, dpad);
+          moveBtn("0,-1", "Up", "↑");
+          mk("span", {}, dpad);
+          moveBtn("-1,0", "Left", "←");
+          moveBtn("0,1", "Down", "↓");
+          moveBtn("1,0", "Right", "→");
+          return { svg, side };
+        },
+      },
+      overlays: {
+        wait: {
+          title: "Waiting for host…",
+          paragraphs: ["The host is setting up the bunker race. Your board appears as soon as the game starts."],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats", closeLabel: "Close", closeAction: "close-cheats",
+          cardActions: [
+            ["res", "+12 all resources"], ["stats", "Full stats"], ["dig", "Auto-dig bunker"],
+            ["build", "Build everything"], ["stock", "Fill stockpile"], ["time", "+2 days deadline"],
+          ].map(([value, label]) => ({ key: "cheat", value, label })),
+        },
+        over: {
+          title: '<span data-ov="title">Game over</span>',
+          body: '<p data-ov="reason"></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Best time saved locally</span><button class="gui-btn gui-primary" type="button" data-again>Play again</button></div>',
+        },
+        help: {
+          title: "How to play", closeLabel: "Close", closeAction: "help-close",
+          wide: true,
+          sections: [
+            { title: "Desktop", items: [
+              "Click a yard tile to gather, soil to dig, or a dug room to build.",
+              '<span class="gui-kbd">← ↑ ↓ →</span> / <span class="gui-kbd">WASD</span> move up to 5 tiles per turn.',
+              '<span class="gui-kbd">E</span> eat · <span class="gui-kbd">B</span> rest · <span class="gui-kbd">T</span> scout · <span class="gui-kbd">1</span>–<span class="gui-kbd">5</span> pick a building.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">N</span> new map.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap cells to act; use the D-pad, Eat/Rest/Scout and Build buttons below the board.",
+              "Right-click (or long-press) cancels the selected building.",
+            ] },
+            { title: "Rules", items: [
+              "Race the rival to 100%: dig 6 rooms, build 5 facilities and stock the target supplies.",
+              "Each action costs 60 minutes; resting costs 6 hours. Raiders, cave-ins and storms hit at 06:00.",
+              "Keep an eye on hunger, energy and health — collapse loses the race.",
+              "The inspectors arrive on day 8 at 06:00; whoever is less ready loses.",
+              "Cheats, pause and new map are offline only; best time is saved when you win fairly.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ui.app.classList.add("touch");
 
     const $ = (s) => root.querySelector(s);
     const side = $(".bp-side");
@@ -955,7 +832,7 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
         const pbtn = $("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".bp-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pbtn.title = paused ? "Resume (P)" : "Pause (P)";
@@ -975,6 +852,12 @@ export function mount(root, context = {}) {
         renderBoard();
         renderCards();
         renderControls();
+        root.querySelectorAll('[data-ov="cheats"] [data-cheat]').forEach((b) => {
+            const k = b.dataset.cheat;
+            b.classList.toggle('on', !!state.cheats[k]);
+            const em = b.querySelector('em');
+            if (em) em.textContent = state.cheats[k] ? 'ON' : 'OFF';
+        });
         renderOver();
         const msg = flashMsg || (state.log + (state.event ? "  ·  " + state.event : ""));
         hud.note.textContent = msg;
@@ -1095,6 +978,8 @@ export function mount(root, context = {}) {
             return;
         }
         if (t.closest("[data-newmap]")) { if (!online) submitAction({ type: "reroll" }); return; }
+        const ch = t.closest("[data-cheat]");
+        if (ch) { submitAction({ type: "cheat", id: ch.dataset.cheat }); return; }
         if (helpOpen || cheatsOpen || paused) return;
         const act = t.closest("[data-act]");
         if (act) {
@@ -1102,8 +987,6 @@ export function mount(root, context = {}) {
             if (a === "eat" || a === "rest" || a === "scout") submitAction({ type: a });
             return;
         }
-        const ch = t.closest("[data-cheat]");
-        if (ch) { submitAction({ type: "cheat", id: ch.dataset.cheat }); return; }
         const b = t.closest("[data-build]");
         if (b) {
             buildMode = buildMode === b.dataset.build ? null : b.dataset.build;
@@ -1216,6 +1099,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("contextmenu", handleContext);
             document.removeEventListener("keydown", handleKey);
             unsubs.forEach((fn) => { try { fn(); } catch (e) { /* noop */ } });
+            root.replaceChildren();
         },
     };
 }

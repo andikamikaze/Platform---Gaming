@@ -14,6 +14,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "dont-blink", // harus sama dengan nama file (tanpa .js)
@@ -137,181 +138,68 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("dontBlinkHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    root.innerHTML = `
-<style>
-.db-app{--db-bg:#0f1216;--db-panel:#171b22;--db-line:#242b36;--db-text:#e8edf4;--db-mut:#8a93a2;--db-acc:#8b9cf9;--db-good:#34d399;--db-bad:#f87171;color:var(--db-text);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:0}
-.db-app *{box-sizing:border-box}
-.db-app [hidden]{display:none!important}
-.db-app button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
-.db-app :focus-visible{outline:2px solid var(--db-acc);outline-offset:2px}
-.db-hud{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.db-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--db-line);border-radius:999px;background:var(--db-panel);color:var(--db-mut);white-space:nowrap}
-.db-chip b{color:var(--db-text);font-weight:700;font-variant-numeric:tabular-nums}
-.db-seat-name{display:inline-flex;align-items:center;gap:6px;max-width:130px}
-.db-seat-name>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.db-seat-name b,.db-tag{font-size:10px;font-weight:700;letter-spacing:.06em;padding:2px 6px;border:1px solid var(--db-line);border-radius:6px;color:var(--db-mut);flex:none}
-.db-seat.on .db-seat-name{color:var(--db-acc)}
-.db-seat.on .db-seat-name b{border-color:var(--db-acc);color:var(--db-acc)}
-.db-cflag{font-style:normal;font-size:9px;font-weight:800;color:#f59e0b;border:1px solid rgba(245,158,11,.4);border-radius:4px;padding:0 3px}
-.db-lives{display:inline-flex;gap:4px;flex:none}
-.db-lives i{width:7px;height:7px;border-radius:50%;background:var(--db-bad)}
-.db-lives i.off{background:var(--db-line)}
-.db-status-dot{width:7px;height:7px;border-radius:50%;background:var(--db-good);flex:none}
-.db-count{color:var(--db-acc);font-variant-numeric:tabular-nums}
-.db-spacer{flex:1 1 auto}
-.db-btn{appearance:none;border:1px solid var(--db-line);background:var(--db-panel);color:var(--db-text);border-radius:8px;min-height:44px;padding:8px 14px;font-size:11px;font-weight:700;letter-spacing:.04em;cursor:pointer;touch-action:manipulation}
-.db-btn:hover{border-color:var(--db-acc);color:var(--db-acc)}
-.db-btn:focus-visible{outline:2px solid var(--db-acc);outline-offset:2px}
-.db-btn:disabled{opacity:.45;cursor:default}
-.db-btn.primary{background:var(--db-acc);border-color:var(--db-acc);color:#0f1216}
-.db-btn.primary:hover{color:#0f1216;opacity:.92}
-.db-btn.on{border-color:var(--db-acc);color:var(--db-acc)}
-.db-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.db-icon-btn svg{flex:none;display:block}
-.db-hud .db-btn{min-height:34px;padding:6px 9px;font-size:10px}
-.db-board{position:relative;width:100%;flex:1 1 auto;min-height:0;display:grid;place-items:center;padding:12px;background:var(--db-bg);border:1px solid var(--db-line);border-radius:12px;overflow:hidden}
-.db-grid{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:8px;width:min(100%,calc(var(--n)*72px + (var(--n) - 1)*8px));margin:0 auto;user-select:none;-webkit-user-select:none;touch-action:manipulation}
-.db-cell{aspect-ratio:1;display:grid;place-items:center;padding:0;background:var(--db-panel);border:1px solid var(--db-line);border-radius:10px;cursor:pointer;transition:border-color .12s,background .12s,transform .12s;-webkit-tap-highlight-color:transparent}
-@media (hover:hover){.db-app .db-grid:not(.locked) .db-cell:hover{border-color:var(--db-acc);transform:translateY(-1px)}}
-.db-grid.locked .db-cell{cursor:default}
-.db-cell svg{width:62%;height:62%;display:block}
-.db-cell.good{border-color:var(--db-good);background:rgba(52,211,153,.1)}
-.db-cell.bad{border-color:var(--db-bad);background:rgba(248,113,113,.1)}
-.db-cell.hint{border-color:var(--db-acc);border-style:dashed}
-.db-cell.cursor{box-shadow:0 0 0 2px var(--db-acc) inset}
-.db-flash{position:absolute;inset:0;background:#fff;border-radius:10px;opacity:0;pointer-events:none;z-index:3}
-.db-flash.go{animation:db-blink .46s ease-out}
-@keyframes db-blink{0%{opacity:0}30%{opacity:.95}100%{opacity:0}}
-.db-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:12px;background:rgba(15,18,22,.94);border-radius:inherit}
-.db-card{width:min(560px,100%);max-height:100%;display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--db-line);border-radius:14px;background:var(--db-panel);text-align:left;overflow:hidden}
-.db-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.db-head h3{margin:0;font-size:14px;font-weight:800}
-.db-stats,.db-cheats,.db-help{flex:1 1 auto;min-height:0;overflow:auto}
-.db-cover-title{font-size:22px;font-weight:800;text-align:center}
-.db-cover-sub{font-size:13px;color:var(--db-mut);line-height:1.5;text-align:center}
-.db-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:auto;padding-top:10px;border-top:1px solid var(--db-line)}
-.db-note{font-size:11px;color:var(--db-mut);line-height:1.5}
-.db-cheat-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;font-size:13px;cursor:pointer}
-.db-cheat-row input{appearance:none;-webkit-appearance:none;width:40px;height:24px;border:1px solid var(--db-line);border-radius:999px;background:var(--db-line);position:relative;cursor:pointer;transition:background .16s;flex:none;margin:0}
-.db-cheat-row input::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .16s}
-.db-cheat-row input:checked{background:var(--db-acc)}
-.db-cheat-row input:checked::after{left:19px}
-.db-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-.db-help b{display:block;margin-bottom:6px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;color:var(--db-mut);text-transform:uppercase}
-.db-help ul{margin:0 0 12px;padding-left:16px;font:600 11px/1.7 ui-monospace,monospace;color:var(--db-mut)}
-.db-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--db-line);border-bottom-width:2px;border-radius:5px;background:var(--db-bg);color:var(--db-text);font:inherit}
-@media (max-width:480px){
-.db-board{padding:8px}
-.db-grid{gap:6px}
-.db-cover-title{font-size:20px}
-.db-app .db-hud{gap:6px}
-}
-@media (pointer:coarse){
-.db-app .db-cheat-row input{width:52px;height:44px}
-.db-app .db-cheat-row input::after{top:14px}
-}
-@media (prefers-reduced-motion:reduce){.db-app *{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
-/* --- layout overrides (keep last) --- */
-.db-app.game-fill > .db-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.db-app.game-fill > .db-board:not(:has(.db-ov:not([hidden]))){aspect-ratio:4/3;flex:0 0 auto}
-.db-app.game-fill > .db-board:has(.db-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.db-app .db-hud{gap:5px;margin-bottom:0}
-.db-app .db-hud .db-chip{padding:4px 6px;font-size:9px}
-.db-app .db-hud .db-chip[data-hud="status"],
-.db-app .db-hud .db-seat-name>span{display:none}
-.db-app .db-hud .db-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.db-app .db-hud .db-btn-label,
-.db-app .db-hud .db-spacer{display:none}
-.db-app .db-ov{padding:8px}
-.db-app .db-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.db-app .db-stats,.db-app .db-cheats,.db-app .db-help{scrollbar-width:none}
-.db-app .db-stats::-webkit-scrollbar,
-.db-app .db-cheats::-webkit-scrollbar,
-.db-app .db-help::-webkit-scrollbar{display:none}
-.db-app .db-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--db-line)}
-.db-app .db-note{display:none}
-}
-</style>
-<div class="game-app db-app game-fill" data-db>
-  <div class="db-hud">
-    <span class="db-chip db-seat" data-seat="0">
-      <span class="db-seat-name"><b data-tag>P1</b><span data-name>You</span><i class="db-cflag" data-cflag hidden>C</i></span>
-      <b data-score>0</b>
-      <span class="db-lives"><i data-life></i><i data-life></i><i data-life></i></span>
-    </span>
-    <span class="db-chip">ROUND <b data-round>1/${ROUNDS}</b></span>
-    <span class="db-chip db-seat" data-seat="1">
-      <span class="db-seat-name"><b data-tag>P2</b><span data-name>${online ? "Player 2" : "Bot"}</span><i class="db-cflag" data-cflag hidden>C</i></span>
-      <b data-score>0</b>
-      <span class="db-lives"><i data-life></i><i data-life></i><i data-life></i></span>
-    </span>
-    <span class="db-chip" data-hud="status"><i class="db-status-dot"></i><span data-status aria-live="polite">Ready</span></span>
-    <span class="db-chip"><span data-phase aria-live="polite"></span><b class="db-count" data-count></b></span>
-    <span class="db-spacer"></span>
-    <button class="db-btn db-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="db-btn-label">Help</span></button>
-    <button class="db-btn db-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="db-btn-label">Cheats</span></button>
-    <button class="db-btn db-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="db-btn-label">Pause</span></button>
-    <button class="db-btn db-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="db-btn-label">Restart</span></button>
-    <button class="db-btn db-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="db-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel db-board" data-board>
-    <div class="db-grid" data-grid style="--n:3"></div>
-    <div class="db-flash" data-flash aria-hidden="true"></div>
-    <div class="db-ov" data-ov="cover">
-      <div class="db-card">
-        <div class="db-head"><h3 data-cover-title>Dont Blink</h3><span class="db-tag">${online ? "Online" : "vs Bot"}</span></div>
-        <div class="db-stats"><p class="db-cover-sub" data-cover-sub hidden></p></div>
-        <div class="db-foot"><span class="db-note">8 rounds &middot; first to run the rival out of lives wins</span><button type="button" class="db-btn primary" data-act="start" data-cover-btn>Start</button></div>
-      </div>
-    </div>
-    <div class="db-ov" data-ov="pause" hidden>
-      <div class="db-card">
-        <div class="db-head"><h3>Paused</h3></div>
-        <div class="db-foot"><span class="db-note">Press P or Esc to resume</span><button type="button" class="db-btn primary" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="db-ov" data-ov="cheat" hidden>
-      <div class="db-card">
-        <div class="db-head"><h3>Cheats</h3><button class="db-btn" type="button" data-act="cheats-close" aria-label="Close cheats">Close</button></div>
-        <div class="db-cheats">
-          ${CHEAT_DEFS.map((d) => '<label class="db-cheat-row"><span>' + d.label + '</span><input type="checkbox" data-cheat="' + d.key + '"></label>').join("")}
-        </div>
-        <div class="db-foot"><span class="db-note">Cheats apply to your seat only</span><button type="button" class="db-btn" data-act="cheats-close">Close</button></div>
-      </div>
-    </div>
-    <div class="db-ov" data-ov="help" hidden>
-      <div class="db-card">
-        <div class="db-head"><h3>How to play</h3><button class="db-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="db-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Memorize the grid during <span class="db-kbd">watch</span>, then spot the one shape that changed after the blink.</li>
-              <li>Click the changed cell, or press <span class="db-kbd">1</span>&ndash;<span class="db-kbd">9</span> to pick by index.</li>
-              <li><span class="db-kbd">&#8592;</span><span class="db-kbd">&#8594;</span><span class="db-kbd">&#8593;</span><span class="db-kbd">&#8595;</span> move the cursor, <span class="db-kbd">Enter</span> / <span class="db-kbd">Space</span> confirms.</li>
-              <li><span class="db-kbd">H</span> help &middot; <span class="db-kbd">C</span> cheats &middot; <span class="db-kbd">P</span>/<span class="db-kbd">Esc</span> pause &middot; <span class="db-kbd">R</span> restart.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap the changed cell directly; no virtual buttons needed.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>There are ${ROUNDS} rounds; exactly one cell changes (color, shape or size) every round.</li>
-              <li>You have ${LIVES} lives. A wrong pick or a timeout costs one life unless cheat is on.</li>
-              <li>Players alternate who goes first; seats are shuffled online.</li>
-              <li>Run the rival out of lives, or lead in score after ${ROUNDS} rounds, to win.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="db-foot"><span class="db-note">Press H to reopen this guide</span><button type="button" class="db-btn primary" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "db",
+      boardClass: "db-board",
+      category: context.category || META.category,
+      hud: { values: { round: "1/" + ROUNDS, score: 0, time: FIND_MS / 1000 }, hiddenChips: ["lives"] },
+      info: [
+        { raw: '<span class="gui-chip db-seat" data-seat="0"><span class="db-seat-name"><b data-tag>P1</b><span data-name>You</span><i class="db-cflag" data-cflag hidden>C</i></span><b data-score>0</b><span class="db-lives"><i data-life></i><i data-life></i><i data-life></i></span></span>' },
+        { raw: '<span class="gui-chip db-seat" data-seat="1"><span class="db-seat-name"><b data-tag>P2</b><span data-name>' + (online ? "Player 2" : "Bot") + '</span><i class="db-cflag" data-cflag hidden>C</i></span><b data-score>0</b><span class="db-lives"><i data-life></i><i data-life></i><i data-life></i></span></span>' },
+        { raw: '<span class="gui-chip db-status"><i class="db-status-dot"></i><span data-status aria-live="polite">Ready</span></span>' },
+        { raw: '<span class="gui-chip"><span data-phase aria-live="polite"></span></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const grid = mk("div", { class: "db-grid", "data-grid": "", style: "--n:3" }, board);
+          mk("div", { class: "db-flash", "data-flash": "", "aria-hidden": "true" }, board);
+          return { grid };
+        },
+      },
+      overlays: {
+        cover: {
+          title: '<span data-el="coverTitle">Dont Blink</span>',
+          body: '<p data-el="coverSub" hidden></p>',
+          primary: "Start", primaryAction: "start", primaryAttrs: ' data-el="coverBtn"',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: CHEAT_DEFS.map((d) => ({ key: "cheat", value: d.key, label: d.label })),
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Memorize the grid during watch, then spot the one shape that changed after the blink.",
+              'Click the changed cell, or press <span class="gui-kbd">1</span>–<span class="gui-kbd">9</span> to pick by index.',
+              '<span class="gui-kbd">←</span><span class="gui-kbd">→</span><span class="gui-kbd">↑</span><span class="gui-kbd">↓</span> move the cursor, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> confirms.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: ["Tap the changed cell directly; no virtual buttons needed."] },
+            { title: "Rules", items: [
+              "There are " + ROUNDS + " rounds; exactly one cell changes (color, shape or size) every round.",
+              "You have " + LIVES + " lives. A wrong pick or a timeout costs one life unless cheat is on.",
+              "Players alternate who goes first; seats are shuffled online.",
+              "Run the rival out of lives, or lead in score after " + ROUNDS + " rounds, to win.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+
+    /* UI-kit alias: tombol standar & close memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    const roundAlias = root.querySelector('[data-hud="round"]');
+    if (roundAlias) roundAlias.dataset.round = "";
+    const countAlias = root.querySelector('[data-hud="time"]');
+    if (countAlias) countAlias.dataset.count = "";
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
@@ -319,15 +207,21 @@ export function mount(root, context = {}) {
     const statusEl = $("[data-status]"),
         phaseEl = $("[data-phase]"),
         countEl = $("[data-count]"),
-        roundEl = $("[data-round]"),
         gridEl = $("[data-grid]"),
         flashEl = $("[data-flash]"),
         coverEl = $('[data-ov="cover"]'),
-        coverTitleEl = $("[data-cover-title]"),
-        coverSubEl = $("[data-cover-sub]"),
-        coverBtnEl = $("[data-cover-btn]"),
-        pauseBtnEl = $("[data-pause]"),
-        cheatsBtnEl = $("[data-cheats]");
+        coverTitleEl = $('[data-el="coverTitle"]'),
+        coverSubEl = $('[data-el="coverSub"]'),
+        coverBtnEl = $('[data-el="coverBtn"]'),
+        pauseBtnEl = $('[data-ui-action="pause"]'),
+        cheatsBtnEl = $('[data-ui-action="cheats"]');
+    if (coverBtnEl) {
+        coverBtnEl.textContent = "";
+        const coverLabel = document.createElement("span");
+        coverLabel.className = "gui-btn-label";
+        coverLabel.textContent = "Start";
+        coverBtnEl.appendChild(coverLabel);
+    }
     const ov = {
         cover: coverEl,
         pause: $('[data-ov="pause"]'),
@@ -335,7 +229,7 @@ export function mount(root, context = {}) {
         help: $('[data-ov="help"]'),
     };
     const seatEls = Array.from(root.querySelectorAll(".db-seat"));
-    const cheatInputs = Array.from(root.querySelectorAll("input[data-cheat]"));
+    const cheatInputs = Array.from(root.querySelectorAll("[data-cheat]"));
 
     /* ---------------- helpers ---------------- */
     const now = () => Date.now();
@@ -405,12 +299,10 @@ export function mount(root, context = {}) {
             const c = myCheats();
             const active = Object.keys(c).filter((k) => c[k]).length;
             cheatsBtnEl.classList.toggle("on", active > 0);
-            const label = cheatsBtnEl.querySelector(".db-btn-label");
-            if (label) label.textContent = active > 0 ? "Cheats " + active : "Cheats";
+            cheatsBtnEl.classList.toggle("on", active > 0);
         }
         if (pauseBtnEl) {
-            const label = pauseBtnEl.querySelector(".db-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
+            ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
             pauseBtnEl.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtnEl.title = paused ? "Resume (P)" : "Pause (P)";
             pauseBtnEl.disabled = !authority;
@@ -641,7 +533,9 @@ export function mount(root, context = {}) {
         }
         statusEl.textContent = statusTxt;
         phaseEl.textContent = phaseTxt;
-        roundEl.textContent = Math.min(s.round, ROUNDS) + "/" + ROUNDS;
+        ui.setChip("round", Math.min(s.round, ROUNDS) + "/" + ROUNDS);
+        ui.setChip("score", s.scores[mySeat()]);
+        ui.setChip("lives", s.lives[mySeat()]);
 
         seatEls.forEach((el, seat) => {
             el.classList.toggle("on", (s.phase === "watch" || s.phase === "blink" || s.phase === "find") && activeSeat() === seat);
@@ -681,10 +575,17 @@ export function mount(root, context = {}) {
             coverSubEl.textContent = sub;
             coverSubEl.hidden = !sub;
             coverBtnEl.hidden = false;
-            coverBtnEl.textContent = btn;
+            const coverLabel = coverBtnEl.querySelector(".gui-btn-label");
+            if (coverLabel) coverLabel.textContent = btn;
         }
 
-        cheatInputs.forEach((input) => { input.checked = !!myCheats()[input.dataset.cheat]; });
+        cheatInputs.forEach((button) => {
+            const on = !!myCheats()[button.dataset.cheat];
+            button.classList.toggle("on", on);
+            button.setAttribute("aria-pressed", String(on));
+            const em = button.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
         tickText();
         syncOverlays();
     }
@@ -714,6 +615,11 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) { restartGame(); return; }
+        const cheatBtn = t.closest("[data-cheat]");
+        if (cheatBtn) {
+            submitAction({ type: "cheat", key: cheatBtn.dataset.cheat, on: !myCheats()[cheatBtn.dataset.cheat] });
+            return;
+        }
         const act = t.closest("[data-act]");
         if (act) {
             const a = act.dataset.act;
@@ -859,6 +765,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("change", handleChange);
             gridEl.removeEventListener("pointerdown", handlePointer);
             document.removeEventListener("keydown", handleKey);
+            root.replaceChildren();
             for (const off of offs) {
                 if (typeof off === "function") { try { off(); } catch (err) { /* noop */ } }
             }

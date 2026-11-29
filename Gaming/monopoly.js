@@ -1,6 +1,6 @@
-/* ==== games/monopoly.js ==== */
-import { iconSVG } from "../JS/icons.js";
-/* Monopoly — random city edition.
+﻿/* ==== games/monopoly.js ==== */
+import { createGameShell } from "../JS/game-ui.js";
+/* Monopoly â€” random city edition.
    Template-compliant: export META + export mount(root, context).
    Host-authoritative state machine: every mutation goes through coreApply(),
    so the exact same rules run in local (vs AI) and online room mode. */
@@ -93,7 +93,7 @@ const CHEST = [
     { txt: "Street repairs: pay $40 per house, $115 per hotel.", repair: [40, 115] },
 ];
 
-/* seeded RNG (mulberry32 step) — stored in state so replays/sync stay deterministic */
+/* seeded RNG (mulberry32 step) â€” stored in state so replays/sync stay deterministic */
 function rand(s) {
     let t = (s.rng = (s.rng + 0x6d2b79f5) | 0);
     t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -272,7 +272,7 @@ function bankrupt(s, seat, creditor) {
             else { t.owner = null; t.level = 0; }
         }
     });
-    log(s, s.names[seat] + " is BANKRUPT" + (creditor != null ? " — assets go to " + s.names[creditor] : ""), "bad");
+    log(s, s.names[seat] + " is BANKRUPT" + (creditor != null ? " â€” assets go to " + s.names[creditor] : ""), "bad");
     toast(s, s.names[seat] + " is bankrupt!", "bad");
     checkOver(s);
 }
@@ -318,7 +318,7 @@ function settle(s) {
     if (s.turns > 480) { // hard finish cap: richest player wins, no infinite stalemates
         const alive = aliveSeats(s).sort((a, b) => netWorth(s, b) - netWorth(s, a));
         s.winner = alive[0]; s.phase = "over"; s.auto = null;
-        s.reason = "Turn limit reached — highest net worth wins.";
+        s.reason = "Turn limit reached â€” highest net worth wins.";
         log(s, s.names[s.winner] + " wins on net worth (turn limit)", "ev");
         return;
     }
@@ -328,7 +328,7 @@ function settle(s) {
         s.phase = "roll";
         s.auto = isAI(s, s.turn) ? { type: "aiPlay", seat: s.turn } : null;
         s.wait = 950;
-        log(s, s.names[s.turn] + " rolled doubles — goes again", "ev");
+        log(s, s.names[s.turn] + " rolled doubles â€” goes again", "ev");
     } else nextTurn(s);
 }
 function doRoll(s, seat) {
@@ -398,7 +398,7 @@ function applyCard(s, seat) {
         s.tiles.forEach((t) => { if (t.owner === seat) { if (t.level === 5) H++; else h += t.level; } });
         const amt = h * def.repair[0] + H * def.repair[1];
         if (amt > 0) { log(s, s.names[seat] + " pays repairs: " + h + " houses, " + H + " hotels ($" + amt + ")", "bad"); payTo(s, seat, null, amt); }
-        else log(s, s.names[seat] + " owns no buildings — repairs cost $0");
+        else log(s, s.names[seat] + " owns no buildings â€” repairs cost $0");
     } else if (def.free) { p.free++; log(s, s.names[seat] + " keeps a Get-out-of-Jail card", "ev"); }
     else if (def.jail) sendJail(s, seat);
     else if (def.go) { startMove(s, seat, (40 - p.pos) % 40 || 40); return; }
@@ -511,7 +511,7 @@ function makeGame(o) {
     s.players = [0, 1, 2].map(() => ({ cash: d.cash, pos: 0, jail: 0, free: 0, bankrupt: false, moveId: 0, warp: 0, lastSteps: 0, hopMs: 160 }));
     s.deckC = shuffle(s, CHANCE.map((_, i) => i));
     s.deckK = shuffle(s, CHEST.map((_, i) => i));
-    /* random opening roll — highest sum goes first */
+    /* random opening roll â€” highest sum goes first */
     let rolled = [0, 1, 2].map(() => die(s) + die(s));
     let best = Math.max(...rolled);
     let tied = [0, 1, 2].filter((i) => rolled[i] === best);
@@ -522,7 +522,7 @@ function makeGame(o) {
         tied = tied.filter((i) => rolled[i] === best);
     }
     s.turn = tied[0];
-    log(s, "Opening rolls — " + s.names.map((n, i) => n + " " + rolled[i]).join(" · "), "ev");
+    log(s, "Opening rolls â€” " + s.names.map((n, i) => n + " " + rolled[i]).join(" Â· "), "ev");
     log(s, s.names[s.turn] + " goes first", "ev");
     toast(s, s.names[s.turn] + " starts (opening roll)", "");
     s.phase = "roll";
@@ -546,7 +546,7 @@ function doCheat(s, seat, a) {
     else if (op === "clear") { s.cheat = { free: false, rig: null }; log(s, "CHEAT: toggles cleared", "ch"); }
     toast(s, "Cheat applied: " + op, "ch");
 }
-/* single entry point for every mutation — host runs this, guests only send actions */
+/* single entry point for every mutation â€” host runs this, guests only send actions */
 function coreApply(s, a, actor) {
     if (!s || !a || !a.type) return;
     const t = a.type;
@@ -628,7 +628,7 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
     let state = lobbyState(online);
 
-    /* UI shell state — kept outside the authoritative, serializable game state. */
+    /* UI shell state â€” kept outside the authoritative, serializable game state. */
     let selected = null, portOpen = false;
     let helpOpen = false, cheatOpen = false, paused = false;
     let seenHelp = true;
@@ -639,276 +639,121 @@ export function mount(root, context = {}) {
     }
     const uiBlocked = () => helpOpen || cheatOpen || paused;
 
-    root.innerHTML = `
-<style>
-/* Monopoly — neon-on-navy identity; one HUD bar, fill-height board, side panel. */
-.mo-root{--bg:#0b0f17;--panel:#111726;--line:#232c40;--tx:#e7eaf2;--mut:#8b93a7;--acc:#818cf8;--good:#34d399;--bad:#f87171;--warn:#fbbf24;width:100%;max-width:1280px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 322px;grid-template-rows:auto minmax(0,1fr);gap:12px;color:var(--tx);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
-.mo-root *{box-sizing:border-box}
-.mo-root [hidden]{display:none!important}
-.mo-root :is(button,select,input):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.mo-hud{grid-column:1/-1;grid-row:1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.mo-chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:11px;color:var(--mut);white-space:nowrap;max-width:100%}
-.mo-chip b{color:var(--tx);font-variant-numeric:tabular-nums}
-.mo-statusdot{width:7px;height:7px;border-radius:50%;background:var(--good);flex:none}
-.mo-spacer{flex:1 1 8px}
-.mo-btn{appearance:none;border:1px solid var(--line);background:#182034;color:var(--tx);border-radius:9px;padding:8px 13px;min-height:36px;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,transform .05s;touch-action:manipulation;font-family:inherit}
-.mo-btn:hover:not(:disabled){background:#202a44;border-color:#31406b}
-.mo-btn:active:not(:disabled){transform:translateY(1px)}
-.mo-btn:disabled{opacity:.38;cursor:default}
-.mo-btn.primary{background:var(--acc);border-color:var(--acc);color:#0b0f17}
-.mo-btn.primary:hover:not(:disabled){background:#99a3ff;border-color:#99a3ff}
-.mo-btn.ghost{background:transparent}
-.mo-btn.on{border-color:var(--acc);background:#818cf822}
-.mo-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.mo-icon-btn svg{flex:none;display:block}
-.mo-hudacts{display:inline-flex;gap:6px;flex-wrap:wrap}
-.mo-hudacts .mo-btn{padding:6px 10px;min-height:32px;font-size:10px}
-.mo-board{grid-column:1;grid-row:2;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--bg);overflow:hidden;container-type:size}
-.mo-boardwrap{position:relative;width:min(100%,600px,100cqh);aspect-ratio:1;max-height:100%;margin:auto}
-.mo-boardwrap>svg{display:block;width:100%;height:100%}
-.mo-hit{cursor:pointer;stroke:transparent;stroke-width:2}
-.mo-hit:hover{stroke:#aab4ff;stroke-opacity:.55}
-.mo-tok{transition:transform .15s ease}
-.mo-tok.moving circle{animation:moBob .3s ease-in-out infinite}
-@keyframes moBob{50%{transform:translateY(-3px)}}
-.mo-fx{position:absolute;inset:0;pointer-events:none;overflow:hidden;border-radius:14px}
-.mo-float{position:absolute;transform:translate(-50%,-50%);font-weight:800;font-size:13px;animation:moFloat 1.3s ease-out forwards;text-shadow:0 1px 5px #000;white-space:nowrap}
-.mo-float.up{color:var(--good)}
-.mo-float.down{color:var(--bad)}
-@keyframes moFloat{0%{opacity:0;margin-top:8px}15%{opacity:1}100%{opacity:0;margin-top:-36px}}
-.mo-cardov{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(300px,calc(100% - 24px));background:#141c30;border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center;animation:moPop .2s ease;box-shadow:0 12px 32px #0008;z-index:6}
-.mo-cardov[hidden]{display:none}
-.mo-cardov.chance{border-color:#b4530988}
-.mo-cardov.chest{border-color:#2563eb88}
-.mo-ctitle{font-size:11px;font-weight:800;letter-spacing:3px;margin-bottom:8px}
-.mo-cardov.chance .mo-ctitle{color:var(--warn)}
-.mo-cardov.chest .mo-ctitle{color:#60a5fa}
-.mo-ctext{font-size:13.5px;font-weight:600;margin-bottom:10px}
-@keyframes moPop{from{opacity:0;transform:translate(-50%,-46%) scale(.92)}}
-.mo-side{grid-column:2;grid-row:2;display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;overflow:auto}
-.mo-side.locked{pointer-events:none;opacity:.7}
-.mo-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
-.mo-boxtitle{font-size:10px;font-weight:800;letter-spacing:2px;color:var(--mut);margin-bottom:7px;display:flex;justify-content:space-between;align-items:center;gap:6px}
-.mo-prow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:9px;font-size:12.5px;min-width:0}
-.mo-prow.cur{background:#818cf81f;outline:1px solid #818cf855}
-.mo-prow.out{opacity:.4}
-.mo-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
-.mo-pcash{margin-left:auto;font-weight:800;font-variant-numeric:tabular-nums}
-.mo-tag{font-size:9.5px;font-weight:800;padding:1px 6px;border-radius:99px;background:#ffffff14;color:var(--mut);white-space:nowrap}
-.mo-tag.jail{background:#f59e0b22;color:#fcd34d}
-.mo-tag.dead{background:#ef444422;color:#fca5a5}
-.mo-tag.free{background:#34d39922;color:#a7f3d0}
-.pulse-up{animation:moPulseG .7s}
-.pulse-down{animation:moPulseR .7s}
-@keyframes moPulseG{30%{color:var(--good)}}
-@keyframes moPulseR{30%{color:var(--bad)}}
-.mo-status{font-size:12.5px;color:#c3cde2;text-align:center;margin-bottom:8px;min-height:18px}
-.mo-actbtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.mo-key{font-size:9.5px;color:var(--mut);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:5px}
-.mo-deedbar{height:8px;border-radius:6px;margin-bottom:8px;background:#26304a}
-.mo-deedname{font-weight:800;font-size:14px}
-.mo-deedsub{font-size:11px;color:var(--mut);margin:2px 0 8px}
-.mo-rows{display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-size:12px;color:#c3cde2}
-.mo-rows b{text-align:right;font-variant-numeric:tabular-nums;color:var(--tx)}
-.mo-rows .hl{color:var(--warn)}
-.mo-deedbtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
-.mo-pips{display:inline-flex;gap:3px;align-items:center}
-.mo-pip{width:10px;height:10px;border-radius:2px;background:#26304a;display:inline-block}
-.mo-pip.h{background:var(--good)}
-.mo-pip.hotel{background:var(--bad);width:14px}
-.mo-bills{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
-.mo-bill{border-radius:6px;padding:5px 2px;text-align:center;font-size:9.5px;font-weight:800;color:#0b0f17}
-.mo-bill small{display:block;font-size:10px;font-weight:800}
-.mo-bill.zero{opacity:.2}
-.mo-bill.flash{animation:moFlash .8s}
-@keyframes moFlash{30%{transform:scale(1.14)}}
-.mo-port{max-height:min(190px,24vh);overflow:auto}
-.mo-prow2{display:flex;align-items:center;gap:7px;font-size:12px;padding:4px;cursor:pointer;border-radius:6px}
-.mo-prow2:hover{background:#ffffff08}
-.mo-prow2 .mo-btn{padding:3px 8px;font-size:10.5px;margin-left:auto}
-.mo-log{max-height:min(150px,20vh);overflow:auto;font-size:11.5px;color:var(--mut)}
-.mo-log div{padding:3px 0;border-bottom:1px dashed #ffffff0d}
-.mo-log .ev{color:#a7f3d0}
-.mo-log .bad{color:#fca5a5}
-.mo-log .ch{color:#fde68a}
-.mo-log .cc{color:#bfdbfe}
-.mo-vbar{display:none;grid-column:1/-1;grid-row:3;gap:8px;margin-top:2px;position:sticky;bottom:max(8px,env(safe-area-inset-bottom));z-index:10}
-.mo-vbar .mo-btn{flex:1;min-height:50px;font-size:14px;border-radius:12px;box-shadow:0 4px 14px #0006}
-.mo-toasts{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;z-index:15;pointer-events:none;width:max-content;max-width:calc(100% - 16px)}
-.mo-toast{background:#141c30ee;border:1px solid var(--line);padding:6px 14px;border-radius:999px;font-size:12px;font-weight:600;animation:moToast 2.3s forwards;text-align:center}
-.mo-toast.good{border-color:#34d39966;color:#a7f3d0}
-.mo-toast.bad{border-color:#f8717166;color:#fecaca}
-.mo-toast.ch{border-color:#fbbf2466;color:#fde68a}
-@keyframes moToast{0%{opacity:0;transform:translateY(-6px)}12%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
-.mo-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0b0f17d9;backdrop-filter:blur(3px);z-index:20;border-radius:14px;padding:12px}
-.mo-ovcard{display:flex;flex-direction:column;overflow:hidden;max-width:540px;width:100%;max-height:100%;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
-.mo-ovhead{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.mo-ovhead h2{margin:0;font-size:20px}
-.mo-ovbody{flex:1 1 auto;min-height:0;overflow:auto}
-.mo-ovfoot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px}
-.mo-ovcard .sub{font-size:12.5px;color:var(--mut);margin:0 0 10px}
-.mo-diffrow{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}
-.mo-diffrow .mo-btn{flex:1 1 120px}
-.mo-help h3{font-size:11px;letter-spacing:2px;color:var(--acc);margin:12px 0 4px;text-transform:uppercase}
-.mo-help p,.mo-help li{font-size:12.5px;color:#c3cde2;margin:4px 0}
-.mo-help ul{padding-left:18px;margin:4px 0}
-.mo-help kbd{background:#182034;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:11px;font-family:inherit}
-.mo-cheatgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.mo-rigrow{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px;color:var(--mut);flex-wrap:wrap}
-.mo-rigrow select{background:#182034;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:36px;font-family:inherit}
-.mo-note{font-size:11px;color:var(--mut);margin-top:12px}
-.mo-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
-.mo-stat{background:#182034;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
-.mo-stat b{display:block;font-size:16px}
-.mo-stat span{font-size:10px;color:var(--mut);letter-spacing:1px}
-.mo-root.frozen .mo-tok,.mo-root.frozen .mo-float,.mo-root.frozen .mo-toast{animation-play-state:paused}
-.mo-root.frozen .mo-tok{transition:none}
-@media(pointer:coarse){.mo-vbar{display:flex}.mo-key{display:none}}
-@media(max-width:1024px){
-.mo-root{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto}
-.mo-side{grid-column:1;grid-row:3;max-width:600px;margin:0 auto;width:100%;overflow:visible}
-.mo-vbar{grid-row:4}
-}
-@media(max-width:560px){
-  .mo-stats{grid-template-columns:repeat(2,1fr)}
-  .mo-cheatgrid{grid-template-columns:1fr}
-  .mo-bills{gap:4px}
-}
-@media(pointer:coarse){
-  .mo-btn,.mo-rigrow select{min-height:44px}
-  .mo-chip{min-height:44px;padding:8px 12px}
-}
-@media(prefers-reduced-motion:reduce){.mo-root *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-/* --- fill height + mobile refinements (keep LAST) --- */
-.mo-root.game-fill > .mo-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media(max-width:640px){
-.mo-root.game-fill > .mo-board:not(:has(.mo-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-.mo-root.game-fill > .mo-board:has(.mo-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.mo-root .mo-hud{gap:5px;margin-bottom:0}
-.mo-root .mo-hud .mo-chip{padding:4px 6px;font-size:9px;min-height:0}
-.mo-root .mo-hud .mo-chip[data-hud-seed],.mo-root .mo-hud .mo-chip[data-hud-dice]{display:none}
-.mo-root .mo-hud .mo-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.mo-root .mo-hud .mo-btn-label,.mo-root .mo-hud .mo-spacer{display:none}
-.mo-root .mo-ov{padding:8px}
-.mo-root .mo-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.mo-root .mo-ovbody,.mo-root .mo-help,.mo-root .mo-log{scrollbar-width:none}
-.mo-root .mo-ovbody::-webkit-scrollbar,.mo-root .mo-help::-webkit-scrollbar,.mo-root .mo-log::-webkit-scrollbar{display:none}
-.mo-root .mo-ovfoot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.mo-root .mo-note{display:none}
-}
-</style>
-<div class="game-app mo-root game-fill" data-mo>
-  <div class="mo-hud">
-    <span class="mo-chip"><i class="mo-statusdot"></i><span data-status aria-live="polite">Ready</span></span>
-    <span class="mo-chip">Cash <b data-hud-cash>$0</b></span>
-    <span class="mo-chip">Pot <b data-hud-pot>$0</b></span>
-    <span class="mo-chip">Turn <b data-hud-turn>—</b></span>
-    <span class="mo-chip" data-hud-dice>dice —</span>
-    <span class="mo-chip" data-hud-seed>city —</span>
-    <span class="mo-hudacts" data-hudacts></span>
-    <span class="mo-spacer"></span>
-    <button class="mo-btn mo-icon-btn" type="button" data-act="manage" aria-label="Portfolio" title="Portfolio (M)">${iconSVG("grid", { size: 14 })}<span class="mo-btn-label">Portfolio</span></button>
-    <button class="mo-btn mo-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="mo-btn-label">Help</span></button>
-    <button class="mo-btn mo-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="mo-btn-label">Cheats</span></button>
-    <button class="mo-btn mo-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="mo-btn-label">Pause</span></button>
-    <button class="mo-btn mo-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="mo-btn-label">Restart</span></button>
-    <button class="mo-btn mo-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="mo-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel mo-board" data-board>
-    <div class="mo-boardwrap">
-      <svg viewBox="0 0 760 760" role="img" aria-label="Monopoly board" data-svg></svg>
-      <div class="mo-fx" data-fxlayer></div>
-      <div class="mo-cardov" data-cardov hidden></div>
-      <div class="mo-toasts" data-toasts></div>
-    </div>
-    <div class="mo-ov" data-ov-start>
-      <div class="mo-ovcard">
-        <div class="mo-ovhead"><h2>Monopoly — random city</h2></div>
-        <div class="mo-ovbody">
-          <p class="sub">A fresh, seeded city board is generated every game: 40 tiles, 8 color sets, railroads, utilities, Chance &amp; Community Chest. Balanced so every game can be finished.</p>
-          <div class="mo-diffrow" data-diffrow></div>
-          <ul style="font-size:12.5px;color:#c3cde2;padding-left:18px;margin:8px 0">
-            <li>Roll, move, buy streets — complete a color set to double rent and unlock building.</li>
-            <li>Build up to 4 houses, then a hotel. Taxes &amp; fines fill the Free Parking pot.</li>
-            <li>Who goes first is decided by a random opening roll. Online, seats are shuffled too.</li>
-          </ul>
-        </div>
-        <div class="mo-ovfoot">
-          <span class="mo-note" data-startnote></span>
-          <span class="mo-actbtns" style="justify-content:flex-end">
-            <button class="mo-btn primary" type="button" data-act="start" data-startbtn>Start game</button>
-            <button class="mo-btn ghost" type="button" data-help>How to play</button>
-          </span>
-        </div>
-      </div>
-    </div>
-    <div class="mo-ov" data-ov-over hidden>
-      <div class="mo-ovcard">
-        <div class="mo-ovhead"><h2 data-over-title>Game over</h2></div>
-        <div class="mo-ovbody">
-          <p class="sub" data-over-reason></p>
-          <div class="mo-stats" data-over-stats></div>
-        </div>
-        <div class="mo-ovfoot"><span class="mo-note" data-over-note></span><button class="mo-btn primary" type="button" data-act="start" data-startbtn>Play again</button></div>
-      </div>
-    </div>
-    <div class="mo-ov" data-ov-pause hidden>
-      <div class="mo-ovcard">
-        <div class="mo-ovhead"><h2>Paused</h2></div>
-        <div class="mo-ovbody"><p class="sub">Turn timers and rivals are frozen. Press P or Esc to resume.</p></div>
-        <div class="mo-ovfoot"><span class="mo-note">Offline games only</span><button class="mo-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="mo-ov" data-ov-help hidden>
-      <div class="mo-ovcard">
-        <div class="mo-ovhead"><h2>How to play</h2><button class="mo-btn" type="button" data-help-close>Close</button></div>
-        <div class="mo-ovbody mo-help">
-          <h3>Goal</h3><p>Be the last solvent player. Bankrupt every rival by collecting rent — or be richest when the turn limit hits.</p>
-          <h3>Your turn</h3><ul><li>Roll two dice and move tile by tile. Passing GO pays $200.</li><li>Doubles = roll again. Three doubles in a row = straight to Jail.</li><li>Land on an unowned street / railroad / utility: <b>Buy</b> it or <b>Pass</b>.</li><li>Land on a rival's property: pay rent automatically.</li></ul>
-          <h3>Rent &amp; building</h3><ul><li>Own every street of a color set → base rent doubles and you can build.</li><li>Build evenly across the set: up to 4 houses, then a <b>hotel</b> (level 5). Click a tile to open its title-deed card and build / sell there.</li><li>Sell buildings or streets back to the bank at half price any time on your turn.</li><li>Railroads: $25 / $50 / $100 / $200 by how many you own. Utilities: 4× dice (one) or 10× dice (both).</li></ul>
-          <h3>Cards, taxes &amp; jail</h3><ul><li><b style="color:#fbbf24">Chance</b> (orange ?) moves you around; <b style="color:#60a5fa">Community Chest</b> (blue) is mostly money in / out.</li><li>Taxes and fines go to the Free Parking pot — land on Free Parking to scoop it.</li><li>Jail: roll doubles, pay $50, or use a Jail-free card. After 3 failed tries you must pay and move.</li></ul>
-          <h3>Bankruptcy</h3><p>Can't pay? Your buildings and streets are auto-sold at half price. Still short → bankrupt, and your assets go to the creditor.</p>
-          <h3>Controls</h3><ul><li><kbd>Space</kbd> roll · <kbd>B</kbd> buy · <kbd>N</kbd> pass · <kbd>J</kbd> pay jail / use card · <kbd>K</kbd> continue card</li><li><kbd>M</kbd> portfolio · <kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> restart · <kbd>Esc</kbd> close / deselect</li><li>Mouse: click any tile to inspect its deed card, double-click your street to build. Touch: use the buttons in the HUD / beside the board.</li></ul>
-          <h3>Random city &amp; difficulty</h3><p>Every game generates a seeded board (names, prices, taxes, card order). The generator validates that sets are completable, prices affordable and rents sane — and a turn cap guarantees a winner. Difficulty changes starting cash and how aggressively the AI buys and builds. Cheats are available offline only.</p>
-        </div>
-        <div class="mo-ovfoot"><span class="mo-note">Press H to reopen this guide</span><button class="mo-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-    <div class="mo-ov" data-ov-cheat hidden>
-      <div class="mo-ovcard">
-        <div class="mo-ovhead"><h2>Cheat console</h2><button class="mo-btn" type="button" data-cheats-close>Close</button></div>
-        <div class="mo-ovbody">
-          <p class="sub">Offline sandbox only — disabled in online rooms.</p>
-          <div class="mo-cheatgrid">
-            <button class="mo-btn" type="button" data-act="cheatOp" data-op="cash500">+ $500</button>
-            <button class="mo-btn" type="button" data-act="cheatOp" data-op="cash2000">+ $2000</button>
-            <button class="mo-btn" type="button" data-act="cheatOp" data-op="ownall">Own all properties</button>
-            <button class="mo-btn" type="button" data-act="cheatOp" data-op="free" data-freebtn>Free building: OFF</button>
-            <button class="mo-btn" type="button" data-act="cheatOp" data-op="jail">Leave jail</button>
-            <button class="mo-btn" type="button" data-act="cheatOp" data-op="pot">Pot + $500</button>
-            <button class="mo-btn" type="button" data-act="cheatOp" data-op="win">Bankrupt rivals (win)</button>
-            <button class="mo-btn" type="button" data-act="cheatOp" data-op="clear">Clear toggles</button>
-          </div>
-          <div class="mo-rigrow">Rig next roll:
-            <select data-rig-a><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
-            <select data-rig-b><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
-            <button class="mo-btn" type="button" data-act="rig">Set</button>
-            <span data-rigstate></span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <aside class="mo-side" data-side>
-    <div class="mo-box" data-players></div>
-    <div class="mo-box"><div class="mo-status" data-actstatus aria-live="polite"></div><div class="mo-actbtns" data-actbtns></div></div>
-    <div class="mo-box" data-deed></div>
-    <div class="mo-box" data-wallet></div>
-    <div class="mo-box mo-port" data-port hidden></div>
-    <div class="mo-box mo-log" data-log></div>
-  </aside>
-  <div class="mo-vbar" data-vbar></div>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "mo-root",
+      dataKey: "mo",
+      boardClass: "mo-board",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip mo-chip"><i class="mo-statusdot"></i><span data-status aria-live="polite">Ready</span></span>' },
+        { raw: '<span class="gui-chip mo-chip">Cash <b data-hud-cash>$0</b></span>' },
+        { raw: '<span class="gui-chip mo-chip">Pot <b data-hud-pot>$0</b></span>' },
+        { raw: '<span class="gui-chip mo-chip">Turn <b data-hud-turn>â€”</b></span>' },
+        { raw: '<span class="gui-chip mo-chip" data-hud-dice>dice â€”</span>' },
+        { raw: '<span class="gui-chip mo-chip" data-hud-seed>city â€”</span>' },
+        { raw: '<span class="mo-hudacts" data-hudacts></span>' },
+      ],
+      controls: [
+        { label: "Portfolio", icon: "grid", attrs: ' data-act="manage" aria-label="Portfolio" title="Portfolio (M)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "mo-boardwrap" }, board);
+          mk("svg", { "data-svg": "", viewBox: "0 0 760 760", role: "img", "aria-label": "Monopoly board" }, wrap);
+          mk("div", { class: "mo-fx", "data-fxlayer": "" }, wrap);
+          mk("div", { class: "mo-cardov", "data-cardov": "", hidden: "" }, wrap);
+          mk("div", { class: "mo-toasts", "data-toasts": "" }, wrap);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Monopoly â€” random city",
+          body: '<p class="sub">A fresh, seeded city board is generated every game: 40 tiles, 8 color sets, railroads, utilities, Chance &amp; Community Chest. Balanced so every game can be finished.</p><div class="mo-diffrow" data-diffrow></div><ul style="font-size:12.5px;padding-left:18px;margin:8px 0"><li>Roll, move, buy streets â€” complete a color set to double rent and unlock building.</li><li>Build up to 4 houses, then a hotel. Taxes &amp; fines fill the Free Parking pot.</li><li>Who goes first is decided by a random opening roll. Online, seats are shuffled too.</li></ul>',
+          note: "Offline vs two AI rivals",
+          actions: [
+            { label: "Start game", variant: "primary", attrs: ' data-act="start" data-startbtn' },
+            { label: "How to play", variant: "ghost", attrs: ' data-help' },
+          ],
+        },
+        over: {
+          title: '<span data-el="overTitle">Game over</span>',
+          body: '<p class="sub" data-el="overReason"></p><div class="mo-stats" data-el="overStats"></div>',
+          note: "A brand-new random city will be generated",
+          actions: [{ label: "Play again", variant: "primary", attrs: ' data-act="start" data-startbtn' }],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: ["Be the last solvent player. Bankrupt every rival by collecting rent â€” or be richest when the turn limit hits."] },
+            { title: "Your turn", items: [
+              "Roll two dice and move tile by tile. Passing GO pays $200.",
+              "Doubles = roll again. Three doubles in a row = straight to Jail.",
+              "Land on an unowned street / railroad / utility: <b>Buy</b> it or <b>Pass</b>.",
+              "Land on a rival's property: pay rent automatically.",
+            ] },
+            { title: "Rent & building", items: [
+              "Own every street of a color set â†’ base rent doubles and you can build.",
+              "Build evenly across the set: up to 4 houses, then a <b>hotel</b> (level 5). Click a tile to open its title-deed card and build / sell there.",
+              "Sell buildings or streets back to the bank at half price any time on your turn.",
+              "Railroads: $25 / $50 / $100 / $200 by how many you own. Utilities: 4Ã— dice (one) or 10Ã— dice (both).",
+            ] },
+            { title: "Cards, taxes & jail", items: [
+              "<b>Chance</b> (orange ?) moves you around; <b>Community Chest</b> (blue) is mostly money in / out.",
+              "Taxes and fines go to the Free Parking pot â€” land on Free Parking to scoop it.",
+              "Jail: roll doubles, pay $50, or use a Jail-free card. After 3 failed tries you must pay and move.",
+            ] },
+            { title: "Bankruptcy", paragraphs: ["Can't pay? Your buildings and streets are auto-sold at half price. Still short â†’ bankrupt, and your assets go to the creditor."] },
+            { title: "Controls", items: [
+              '<span class="gui-kbd">Space</span> roll Â· <span class="gui-kbd">B</span> buy Â· <span class="gui-kbd">N</span> pass Â· <span class="gui-kbd">J</span> pay jail / use card Â· <span class="gui-kbd">K</span> continue card',
+              '<span class="gui-kbd">M</span> portfolio Â· <span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">Esc</span> close / deselect',
+              "Mouse: click any tile to inspect its deed card, double-click your street to build. Touch: use the buttons in the HUD / beside the board.",
+            ] },
+            { title: "Random city & difficulty", paragraphs: ["Every game generates a seeded board (names, prices, taxes, card order). The generator validates that sets are completable, prices affordable and rents sane â€” and a turn cap guarantees a winner. Difficulty changes starting cash and how aggressively the AI buys and builds. Cheats are available offline only."] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheat console",
+          closeLabel: "Close", closeAction: "cheats-close",
+          cardActions: [
+            { key: "act", value: "cheatOp", label: "+ $500", attrs: ' data-op="cash500"' },
+            { key: "act", value: "cheatOp", label: "+ $2000", attrs: ' data-op="cash2000"' },
+            { key: "act", value: "cheatOp", label: "Own all properties", attrs: ' data-op="ownall"' },
+            { key: "act", value: "cheatOp", label: "Free building: OFF", attrs: ' data-op="free" data-freebtn' },
+            { key: "act", value: "cheatOp", label: "Leave jail", attrs: ' data-op="jail"' },
+            { key: "act", value: "cheatOp", label: "Pot + $500", attrs: ' data-op="pot"' },
+            { key: "act", value: "cheatOp", label: "Bankrupt rivals (win)", attrs: ' data-op="win"' },
+            { key: "act", value: "cheatOp", label: "Clear toggles", attrs: ' data-op="clear"' },
+          ],
+          footHTML: '<div class="mo-rigrow">Rig next roll: <select data-rig-a><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select><select data-rig-b><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select><button class="gui-btn gui-btn-small" type="button" data-act="rig">Set</button><span data-rigstate></span></div>',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const side = mk("aside", { class: "mo-side", "data-side": "" }, padEl);
+          mk("div", { class: "mo-box", "data-players": "" }, side);
+          const actBox = mk("div", { class: "mo-box" }, side);
+          mk("div", { class: "mo-status", "data-actstatus": "", "aria-live": "polite" }, actBox);
+          mk("div", { class: "mo-actbtns", "data-actbtns": "" }, actBox);
+          mk("div", { class: "mo-box", "data-deed": "" }, side);
+          mk("div", { class: "mo-box", "data-wallet": "" }, side);
+          mk("div", { class: "mo-box mo-port", "data-port": "", hidden: "" }, side);
+          mk("div", { class: "mo-box mo-log", "data-log": "" }, side);
+          mk("div", { class: "mo-vbar", "data-vbar": "" }, padEl);
+        },
+      },
+    });
+
+    /* UI-kit alias: legacy note selectors point at the generated overlay notes. */
+    root.querySelectorAll('[data-ov="over"] .gui-note').forEach((el) => { el.dataset.el = "overNote"; });
+    root.querySelectorAll('[data-ov="start"] .gui-note').forEach((el) => { el.dataset.startnote = ""; });
 
     /* ---------- tiny helpers ---------- */
     const $ = (s) => root.querySelector(s);
@@ -1083,23 +928,23 @@ export function mount(root, context = {}) {
     const myTurn = () => started() && state.turn === mySeat() && !state.players[mySeat()].bankrupt;
 
     function statusText() {
-        if (!started()) return online && !room.isHost ? "Waiting for host…" : "Ready";
+        if (!started()) return online && !room.isHost ? "Waiting for hostâ€¦" : "Ready";
         const n = state.names[state.turn];
         switch (state.phase) {
             case "over": return "Game over";
-            case "rolling": return n + " is rolling…";
-            case "moving": return n + " is moving…";
-            case "settle": return n + " finishes the turn…";
+            case "rolling": return n + " is rollingâ€¦";
+            case "moving": return n + " is movingâ€¦";
+            case "settle": return n + " finishes the turnâ€¦";
             case "card": return n + " drew a card";
-            case "buy": return state.turn === mySeat() ? "Buy " + state.tiles[state.pending].name + "?" : n + " is deciding…";
+            case "buy": return state.turn === mySeat() ? "Buy " + state.tiles[state.pending].name + "?" : n + " is decidingâ€¦";
             case "roll":
                 if (state.turn === mySeat()) {
                     const p = state.players[mySeat()];
-                    if (p.bankrupt) return "You are bankrupt — spectating";
-                    return p.jail > 0 ? "In jail — roll doubles, pay $50 (J) or use a card" : state.curDbl ? "Doubles! Roll again (Space)" : "Your turn — roll the dice (Space)";
+                    if (p.bankrupt) return "You are bankrupt â€” spectating";
+                    return p.jail > 0 ? "In jail â€” roll doubles, pay $50 (J) or use a card" : state.curDbl ? "Doubles! Roll again (Space)" : "Your turn â€” roll the dice (Space)";
                 }
-                return n + " is thinking…";
-            default: return "…";
+                return n + " is thinkingâ€¦";
+            default: return "â€¦";
         }
     }
     function actionButtons() {
@@ -1123,7 +968,7 @@ export function mount(root, context = {}) {
         const btns = actionButtons();
         const html = (big) => btns.length
             ? btns.map((b) => `<button class="mo-btn${b.primary ? " primary" : ""}" type="button" data-act="${b.act}"${b.disabled ? " disabled" : ""}>${b.label}${!big && b.key ? `<span class="mo-key">${b.key}</span>` : ""}</button>`).join("")
-            : big ? `<button class="mo-btn" type="button" disabled>${started() && state.phase !== "over" ? "Waiting…" : "—"}</button>` : "";
+            : big ? `<button class="mo-btn" type="button" disabled>${started() && state.phase !== "over" ? "Waitingâ€¦" : "â€”"}</button>` : "";
         $("[data-actbtns]").innerHTML = html(false);
         $("[data-vbar]").innerHTML = html(true);
         $("[data-hudacts]").innerHTML = btns.map((b) => `<button class="mo-btn${b.primary ? " primary" : ""}" type="button" data-act="${b.act}"${b.disabled ? " disabled" : ""}>${b.short || b.label}</button>`).join("");
@@ -1153,18 +998,18 @@ export function mount(root, context = {}) {
     }
     function renderHud() {
         $("[data-hud-pot]").textContent = fmt$(state.pot);
-        $("[data-hud-turn]").textContent = started() ? (state.phase === "over" ? "Over" : state.names[state.turn]) : "—";
-        $("[data-hud-seed]").textContent = started() ? "city #" + state.seed.toString(36) + " · " + DIFFS[state.difficulty].label : "city —";
+        $("[data-hud-turn]").textContent = started() ? (state.phase === "over" ? "Over" : state.names[state.turn]) : "â€”";
+        $("[data-hud-seed]").textContent = started() ? "city #" + state.seed.toString(36) + " Â· " + DIFFS[state.difficulty].label : "city â€”";
         $$("[data-startbtn]").forEach((b) => { b.disabled = online && !room.isHost; });
-        $("[data-startnote]").textContent = online ? (room.isHost ? "You are the host — you control the game flow." : "Only the host can start. Seats are shuffled randomly.") : "Offline vs two AI rivals. Cheats available (C).";
+        $("[data-startnote]").textContent = online ? (room.isHost ? "You are the host â€” you control the game flow." : "Only the host can start. Seats are shuffled randomly.") : "Offline vs two AI rivals. Cheats available (C).";
     }
     function renderCenter() {
         potTxt.textContent = state.pot > 0 ? "FREE PARKING POT " + fmt$(state.pot) : "FREE PARKING POT EMPTY";
         turnTxt.textContent = !started() ? "Press Start" : state.phase === "over" ? (state.winner != null ? state.names[state.winner] + " wins" : "Game over") : state.names[state.turn] + " to play";
         sumTxt.textContent = started() && state.rollId > 0 ? "last roll " + state.dice[0] + " + " + state.dice[1] + " = " + (state.dice[0] + state.dice[1]) : "";
-        seedTxt.textContent = started() ? "seed #" + state.seed.toString(36) + " · " + DIFFS[state.difficulty].label.toLowerCase() + (state.cheat.free ? " · free-build" : "") : "a new city every game";
+        seedTxt.textContent = started() ? "seed #" + state.seed.toString(36) + " Â· " + DIFFS[state.difficulty].label.toLowerCase() + (state.cheat.free ? " Â· free-build" : "") : "a new city every game";
         const diceEl = $("[data-hud-dice]");
-        if (diceEl) diceEl.textContent = started() && state.rollId > 0 ? "dice " + state.dice[0] + "+" + state.dice[1] + "=" + (state.dice[0] + state.dice[1]) : "dice —";
+        if (diceEl) diceEl.textContent = started() && state.rollId > 0 ? "dice " + state.dice[0] + "+" + state.dice[1] + "=" + (state.dice[0] + state.dice[1]) : "dice â€”";
     }
     function renderDecor() {
         L.decor.innerHTML = "";
@@ -1195,7 +1040,7 @@ export function mount(root, context = {}) {
             const title = hitEls[i] && hitEls[i].querySelector("title");
             if (title) {
                 let s = t.name;
-                if (t.t === "prop" || t.t === "rail" || t.t === "util") s += " — " + (t.owner == null ? "unowned $" + t.price : state.names[t.owner] + " · rent " + fmt$(rentOf(state, i)));
+                if (t.t === "prop" || t.t === "rail" || t.t === "util") s += " â€” " + (t.owner == null ? "unowned $" + t.price : state.names[t.owner] + " Â· rent " + fmt$(rentOf(state, i)));
                 title.textContent = s;
             }
         });
@@ -1316,8 +1161,8 @@ export function mount(root, context = {}) {
         const sellBtn = '<button class="mo-btn ghost" type="button" data-act="sellProp" data-i="' + i + '"' + (canSellProp(state, me, i) ? "" : " disabled") + ">Sell deed +" + fmt$(t.price / 2) + "</button>";
         if (t.t === "prop") {
             bar = GROUPS[t.g].c;
-            sub = GROUPS[t.g].n + " set · " + (t.owner == null ? "unowned" : esc(state.names[t.owner]) + (ownsGroup(state, t.owner, t.g) ? " · full set x2" : ""));
-            rows = [["Price", fmt$(t.price)], ["Rent", fmt$(t.rt[0])], ["Rent · full set", fmt$(t.rt[1])], ["With 1 house", fmt$(t.rt[2])], ["With 2 houses", fmt$(t.rt[3])], ["With 3 houses", fmt$(t.rt[4])], ["With 4 houses", fmt$(t.rt[5])], ["With hotel", fmt$(t.rt[6])], ["House / hotel cost", fmt$(t.hc)]];
+            sub = GROUPS[t.g].n + " set Â· " + (t.owner == null ? "unowned" : esc(state.names[t.owner]) + (ownsGroup(state, t.owner, t.g) ? " Â· full set x2" : ""));
+            rows = [["Price", fmt$(t.price)], ["Rent", fmt$(t.rt[0])], ["Rent Â· full set", fmt$(t.rt[1])], ["With 1 house", fmt$(t.rt[2])], ["With 2 houses", fmt$(t.rt[3])], ["With 3 houses", fmt$(t.rt[4])], ["With 4 houses", fmt$(t.rt[5])], ["With hotel", fmt$(t.rt[6])], ["House / hotel cost", fmt$(t.hc)]];
             if (t.owner != null) rows.push(["Rent right now", fmt$(rentOf(state, i)), true]);
             if (t.owner === me) {
                 btns.push('<button class="mo-btn" type="button" data-act="build" data-i="' + i + '"' + (canBuild(state, me, i) ? "" : " disabled") + ">" + (t.level === 4 ? "Build hotel " : "Build house ") + (state.cheat.free ? "FREE" : fmt$(t.hc)) + "</button>");
@@ -1325,25 +1170,25 @@ export function mount(root, context = {}) {
                 btns.push(sellBtn);
             }
         } else if (t.t === "rail") {
-            sub = "Railroad · " + (t.owner == null ? "unowned" : esc(state.names[t.owner]));
+            sub = "Railroad Â· " + (t.owner == null ? "unowned" : esc(state.names[t.owner]));
             rows = [["Price", fmt$(t.price)], ["1 railroad", "$25"], ["2 railroads", "$50"], ["3 railroads", "$100"], ["4 railroads", "$200"]];
             if (t.owner != null) rows.push(["Rent right now", fmt$(rentOf(state, i)), true]);
             if (t.owner === me) btns.push(sellBtn);
         } else if (t.t === "util") {
-            sub = "Utility · " + (t.owner == null ? "unowned" : esc(state.names[t.owner]));
+            sub = "Utility Â· " + (t.owner == null ? "unowned" : esc(state.names[t.owner]));
             rows = [["Price", fmt$(t.price)], ["Own 1", "4 x dice"], ["Own both", "10 x dice"]];
             if (t.owner != null) rows.push(["Rent right now", fmt$(rentOf(state, i)), true]);
             if (t.owner === me) btns.push(sellBtn);
         } else {
             sub = { go: "Corner", jail: "Corner", park: "Corner", gotojail: "Corner", chance: "Card tile", chest: "Card tile", tax: "Tax tile" }[t.t];
-            desc = { go: "Collect $200 whenever you pass or land here.", jail: "Just visiting — unless you were sent here. Escape with doubles, $50 or a jail-free card.", park: "Landing here scoops the whole tax pot (now " + fmt$(state.pot) + ").", gotojail: "Sends you straight to Jail. No GO salary.", chance: "Draw a Chance card: moves, money and mayhem.", chest: "Draw a Community Chest card: mostly money in and out.", tax: "Pay " + fmt$(t.amt) + " into the Free Parking pot." }[t.t];
+            desc = { go: "Collect $200 whenever you pass or land here.", jail: "Just visiting â€” unless you were sent here. Escape with doubles, $50 or a jail-free card.", park: "Landing here scoops the whole tax pot (now " + fmt$(state.pot) + ").", gotojail: "Sends you straight to Jail. No GO salary.", chance: "Draw a Chance card: moves, money and mayhem.", chest: "Draw a Community Chest card: mostly money in and out.", tax: "Pay " + fmt$(t.amt) + " into the Free Parking pot." }[t.t];
         }
         if (buyI === i) {
             btns.unshift('<button class="mo-btn primary" type="button" data-act="buy"' + (state.players[me].cash < t.price ? " disabled" : "") + ">Buy " + fmt$(t.price) + "</button>");
             btns.push('<button class="mo-btn ghost" type="button" data-act="pass">Pass</button>');
         }
         const rowsHtml = rows.map((r) => r[2] ? '<span class="hl">' + r[0] + '</span><b class="hl">' + r[1] + "</b>" : "<span>" + r[0] + "</span><b>" + r[1] + "</b>").join("");
-        box.innerHTML = '<div class="mo-boxtitle"><span>TITLE DEED · #' + i + "</span>" + (t.t === "prop" ? pips(t.level) : "") + '</div><div class="mo-deedbar" style="background:' + bar + '"></div><div class="mo-deedname">' + esc(t.name) + '</div><div class="mo-deedsub">' + sub + "</div>" + (desc ? '<p style="font-size:12px;color:#c3cde2;margin:6px 0 0">' + desc + "</p>" : '<div class="mo-rows">' + rowsHtml + "</div>") + (btns.length ? '<div class="mo-deedbtns">' + btns.join("") + "</div>" : "");
+        box.innerHTML = '<div class="mo-boxtitle"><span>TITLE DEED Â· #' + i + "</span>" + (t.t === "prop" ? pips(t.level) : "") + '</div><div class="mo-deedbar" style="background:' + bar + '"></div><div class="mo-deedname">' + esc(t.name) + '</div><div class="mo-deedsub">' + sub + "</div>" + (desc ? '<p style="font-size:12px;color:#c3cde2;margin:6px 0 0">' + desc + "</p>" : '<div class="mo-rows">' + rowsHtml + "</div>") + (btns.length ? '<div class="mo-deedbtns">' + btns.join("") + "</div>" : "");
     }
     function renderWallet() {
         const box = $("[data-wallet]");
@@ -1354,7 +1199,7 @@ export function mount(root, context = {}) {
         const me = mySeat(), cash = state.players[me].cash;
         const counts = denoms(cash);
         const colors = ["#e8a86b", "#e9c46a", "#6fb1e8", "#79c99e", "#e8d26f", "#e78fb3", "#d7dde8"];
-        let h = '<div class="mo-boxtitle"><span>WALLET · ' + fmt$(cash) + "</span><span>" + (state.players[me].free > 0 ? "jail-free x" + state.players[me].free : "") + '</span></div><div class="mo-bills">';
+        let h = '<div class="mo-boxtitle"><span>WALLET Â· ' + fmt$(cash) + "</span><span>" + (state.players[me].free > 0 ? "jail-free x" + state.players[me].free : "") + '</span></div><div class="mo-bills">';
         counts.forEach((n, k) => {
             const flash = prevBills && prevBills[k] !== n ? " flash" : "";
             h += '<div class="mo-bill' + (n === 0 ? " zero" : "") + flash + '" style="background:' + colors[k] + '">$' + DENOMS[k] + "<small>x" + n + "</small></div>";
@@ -1370,8 +1215,8 @@ export function mount(root, context = {}) {
         const me = mySeat();
         const mine = state.tiles.map((t, i) => [t, i]).filter(([t]) => t.owner === me)
             .sort((a, b) => (a[0].g == null ? 9 : a[0].g) - (b[0].g == null ? 9 : b[0].g) || a[0].price - b[0].price);
-        let h = '<div class="mo-boxtitle"><span>PORTFOLIO · ' + mine.length + '</span><button class="mo-btn ghost" type="button" data-act="manage" style="padding:2px 8px;font-size:10.5px">Close</button></div>';
-        if (!mine.length) h += '<div style="font-size:12px;color:var(--mut)">No properties yet — land on a street and buy it.</div>';
+        let h = '<div class="mo-boxtitle"><span>PORTFOLIO Â· ' + mine.length + '</span><button class="mo-btn ghost" type="button" data-act="manage" style="padding:2px 8px;font-size:10.5px">Close</button></div>';
+        if (!mine.length) h += '<div style="font-size:12px;color:var(--mut)">No properties yet â€” land on a street and buy it.</div>';
         mine.forEach(([t, i]) => {
             const c = t.t === "prop" ? GROUPS[t.g].c : "#8b93a7";
             const cb = t.t === "prop" && canBuild(state, me, i);
@@ -1393,14 +1238,8 @@ export function mount(root, context = {}) {
     function syncControls() {
         const cb = $("[data-cheats]");
         if (cb) { cb.disabled = online; cb.classList.toggle("on", cheatOpen); }
-        const pb = $("[data-pause]");
-        if (pb) {
-            const label = pb.querySelector(".mo-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pb.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pb.title = (paused ? "Resume" : "Pause") + " (P)";
-            pb.disabled = online;
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", disabled: online });
+        $("[data-pause]").title = (paused ? "Resume" : "Pause") + " (P)";
         const rb = $("[data-restart]"); if (rb) rb.disabled = online && !room.isHost;
         const mb = root.querySelector('[data-act="manage"]'); if (mb) mb.classList.toggle("on", portOpen);
         const side = $("[data-side]"); if (side) side.classList.toggle("locked", uiBlocked());
@@ -1408,26 +1247,30 @@ export function mount(root, context = {}) {
     }
     function renderOverlays() {
         const block = uiBlocked();
-        $("[data-ov-start]").hidden = state.phase !== "lobby" || block;
-        $("[data-ov-over]").hidden = state.phase !== "over" || block;
-        $("[data-ov-pause]").hidden = !paused || cheatOpen || helpOpen;
-        $("[data-ov-cheat]").hidden = !cheatOpen || online || helpOpen;
-        $("[data-ov-help]").hidden = !helpOpen;
+        $("[data-ov='start']").hidden = state.phase !== "lobby" || block;
+        $("[data-ov='over']").hidden = state.phase !== "over" || block;
+        $("[data-ov='pause']").hidden = !paused || cheatOpen || helpOpen;
+        $("[data-ov='cheat']").hidden = !cheatOpen || online || helpOpen;
+        $("[data-ov='help']").hidden = !helpOpen;
         $("[data-diffrow]").innerHTML = Object.keys(DIFFS).map((k) => '<button class="mo-btn' + (chosenDiff === k ? " on" : "") + '" type="button" data-act="diff" data-diff="' + k + '">' + DIFFS[k].label + '<br><small style="color:var(--mut)">' + fmt$(DIFFS[k].cash) + "</small></button>").join("");
         if (state.phase === "over") {
             const me = mySeat();
             const win = state.winner === me;
-            $("[data-over-title]").textContent = win ? "Victory!" : state.winner != null ? state.names[state.winner] + " wins" : "Game over";
-            $("[data-over-reason]").textContent = state.reason;
+            $('[data-el="overTitle"]').textContent = win ? "Victory!" : state.winner != null ? state.names[state.winner] + " wins" : "Game over";
+            $('[data-el="overReason"]').textContent = state.reason;
             const p = state.players[me];
             const props = state.tiles.filter((t) => t.owner === me).length;
             const houses = state.tiles.reduce((a, t) => a + (t.owner === me && t.level < 5 ? t.level : 0), 0);
             const hotels = state.tiles.filter((t) => t.owner === me && t.level === 5).length;
-            $("[data-over-stats]").innerHTML = [["Cash", fmt$(p.cash)], ["Deeds", props], ["Houses", houses], ["Hotels", hotels]].map(([k, v]) => '<div class="mo-stat"><b>' + v + "</b><span>" + k.toUpperCase() + "</span></div>").join("");
-            $("[data-over-note]").textContent = online && !room.isHost ? "Waiting for the host to start the next game…" : "A brand-new random city will be generated.";
+            $('[data-el="overStats"]').innerHTML = [["Cash", fmt$(p.cash)], ["Deeds", props], ["Houses", houses], ["Hotels", hotels]].map(([k, v]) => '<div class="mo-stat"><b>' + v + "</b><span>" + k.toUpperCase() + "</span></div>").join("");
+            $('[data-el="overNote"]').textContent = online && !room.isHost ? "Waiting for the host to start the next game…" : "A brand-new random city will be generated.";
         }
         const fb = $("[data-freebtn]");
-        if (fb) { fb.textContent = "Free building: " + (state.cheat.free ? "ON" : "OFF"); fb.classList.toggle("on", state.cheat.free); }
+        if (fb) {
+            const fe = fb.querySelector("em");
+            if (fe) fe.textContent = state.cheat.free ? "ON" : "OFF";
+            fb.classList.toggle("on", state.cheat.free);
+        }
         $("[data-rigstate]").textContent = state.cheat.rig ? "next: " + state.cheat.rig.join(" + ") : "";
     }
     function render() {
@@ -1556,7 +1399,7 @@ export function mount(root, context = {}) {
         const tag = (e.target.tagName || "").toLowerCase();
         if (tag === "input" || tag === "select" || tag === "textarea") return;
         const k = e.key.toLowerCase();
-        /* Priority: help → cheats → pause/Escape → game actions. */
+        /* Priority: help â†’ cheats â†’ pause/Escape â†’ game actions. */
         if (k === "h" || e.key === "?") { toggleHelp(); e.preventDefault(); return; }
         if (k === "c") { if (!helpOpen) setCheatOpen(!cheatOpen); e.preventDefault(); return; }
         if (k === "p" || e.key === "Escape") {
@@ -1605,6 +1448,7 @@ export function mount(root, context = {}) {
             timers.clear();
             if (cashRaf != null) cancelAnimationFrame(cashRaf);
             subs.forEach((u) => { try { u(); } catch (e) { /* noop */ } });
+            root.replaceChildren();
         },
     };
 }

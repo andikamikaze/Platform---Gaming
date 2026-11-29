@@ -1,12 +1,12 @@
-/* ==== GAME: checkers.js ==== */
+﻿/* ==== GAME: checkers.js ==== */
 
 /*
- * American checkers — template-compliant module.
+ * American checkers â€” template-compliant module.
  * META is read by tools/build-games-manifest.mjs (id must match filename).
  * After editing: node tools/build-games-manifest.mjs
  */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "checkers",
@@ -113,7 +113,7 @@ export function mount(root, context = {}) {
         return crowned;
     }
 
-    /* Full-turn sequences (whole jump chains) — used by the search. */
+    /* Full-turn sequences (whole jump chains) â€” used by the search. */
     function turnMoves(b, color) {
         const out = [];
         let anyJump = false;
@@ -298,194 +298,89 @@ export function mount(root, context = {}) {
     const cx = (i) => px(i) + SQ / 2;
     const cy = (i) => py(i) + SQ / 2;
 
-    let sqs = "", cos = "";
-    for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-            sqs +=
-                '<rect x="' + (M + c * SQ) + '" y="' + (M + r * SQ) +
-                '" width="' + SQ + '" height="' + SQ +
-                '" class="' + ((r + c) % 2 ? "sq-d" : "sq-l") +
-                '" data-i="' + (r * 8 + c) + '"/>';
-        }
-        cos += '<text x="' + (M - 11) + '" y="' + (M + r * SQ + SQ / 2 + 4) +
-            '" class="coord">' + (8 - r) + "</text>";
-    }
-    for (let c = 0; c < 8; c++)
-        cos += '<text x="' + (M + c * SQ + SQ / 2) + '" y="' + (M + BD + 17) +
-            '" class="coord">' + FILES[c] + "</text>";
-
-    root.innerHTML = `
-<style>
-/* Checkers — single HUD bar, fill-height square board, overlay sheets. */
-.ck{--ck-acc:#6366f1;width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:10px;outline:none;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.ck *{box-sizing:border-box}
-.ck [hidden]{display:none!important}
-.ck :is(button,select,input):focus-visible{outline:2px solid var(--ck-acc);outline-offset:2px}
-.ck-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
-.ck-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:5px 9px;min-height:30px;border:1px solid rgba(128,128,128,.32);border-radius:999px;white-space:nowrap}
-.ck-chip b{font-variant-numeric:tabular-nums}
-.ck-dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
-.ck-dot.r{background:#e05555}
-.ck-dot.b{background:#2f333c}
-.ck-sep{opacity:.4}
-.ck-spacer{flex:1 1 auto;min-width:6px}
-.ck-btn,.ck-select{font:inherit;font-size:11px;padding:6px 10px;min-height:32px;border-radius:9px;border:1px solid rgba(128,128,128,.32);background:transparent;color:inherit;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
-.ck-btn:hover:not(:disabled),.ck-select:hover{border-color:var(--ck-acc);color:var(--ck-acc)}
-.ck-btn:disabled{opacity:.4;cursor:default}
-.ck-btn.on{border-color:var(--ck-acc);color:var(--ck-acc)}
-.ck-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.ck-icon-btn svg{flex:none;display:block}
-.ck-btn-label{white-space:nowrap}
-.ck.game-fill>.ck-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:0;border-radius:12px;overflow:hidden}
-.ck-board{width:100%;height:100%;display:flex;align-items:center;justify-content:center;min-width:0;touch-action:manipulation}
-.ck-board svg{display:block;width:100%;height:100%;border-radius:12px;border:1px solid rgba(128,128,128,.18)}
-.ck .sq-l{fill:#f0ece3}
-.ck .sq-d{fill:#b3a48e}
-.ck .coord{fill:#a3a3a3;font-size:10.5px;font-family:inherit;text-anchor:middle}
-.ck .hl-last{fill:#6366f1;opacity:.13}
-.ck .hl-sel{fill:#6366f1;opacity:.22;stroke:#6366f1;stroke-width:2}
-.ck .hl-dot{fill:#4f46e5;opacity:.5}
-.ck .hl-cap{fill:none;stroke:#4f46e5;stroke-width:3;opacity:.8}
-.ck .hl-forced{fill:none;stroke:#d97706;stroke-width:2.5;opacity:.9}
-.ck .hl-cur{fill:none;stroke:#6366f1;stroke-width:2;stroke-dasharray:5 4}
-.ck .hl-x{fill:none;stroke:#dc2626;stroke-width:2.5;stroke-dasharray:4 4;opacity:.9}
-.ck .ck-piece{cursor:default}
-.ck .ck-piece.can{cursor:pointer}
-.ck .ck-piece.can:hover .ck-disc{filter:brightness(1.12)}
-.ck-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(20,20,20,.32);backdrop-filter:blur(3px);border-radius:12px;z-index:5;padding:12px}
-.ck-card{background:#fff;color:#1f2430;border-radius:14px;padding:16px 20px;min-width:0;width:min(380px,100%);max-height:100%;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.12);display:flex;flex-direction:column;gap:12px}
-.ck-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.ck-head h3{margin:0;font-size:18px;font-weight:600}
-.ck-card p{margin:0;font-size:13px;color:#6b7280}
-.ck-win{color:#16a34a}
-.ck-lose{color:#dc2626}
-.ck-stats,.ck-cheats,.ck-help{flex:1 1 auto;min-height:0;overflow:auto}
-.ck-cheats{display:flex;flex-direction:column;gap:2px}
-.ck-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.ck-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:#6b7280;text-transform:uppercase}
-.ck-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6}
-.ck-kbd{display:inline-block;padding:1px 5px;border:1px solid rgba(128,128,128,.32);border-bottom-width:2px;border-radius:5px;font:600 10px/1.4 ui-monospace,monospace}
-.ck-row{display:flex;justify-content:space-between;align-items:center;gap:14px;font-size:13px;min-height:40px;padding:3px 0}
-.ck-row input{accent-color:var(--ck-acc);width:18px;height:18px;cursor:pointer}
-.ck-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap}
-.ck-note{font-size:11px;color:#6b7280}
-.ck-primary{background:#4f46e5;color:#fff;border:1px solid #4f46e5;border-radius:9px;padding:9px 14px;min-height:40px;font:inherit;font-size:13px;cursor:pointer}
-.ck-primary:hover{background:#4338ca}
-@media (prefers-reduced-motion:reduce){.ck *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media (max-width:640px){
-  .ck.game-fill>.ck-panel:not(:has(.ck-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-  .ck.game-fill>.ck-panel:has(.ck-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .ck{gap:6px}
-  .ck .ck-hud{gap:4px}
-  .ck .ck-hud .ck-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .ck .ck-hud .ck-chip[data-you]{display:none}
-  .ck .ck-hud .ck-btn-label,.ck .ck-hud .ck-spacer{display:none}
-  .ck .ck-hud .ck-btn,.ck .ck-hud .ck-select{min-height:32px;padding:5px 9px;font-size:9px}
-  .ck-ov{padding:8px}
-  .ck-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .ck-help{grid-template-columns:1fr;gap:8px}
-  .ck-stats,.ck-cheats,.ck-help{scrollbar-width:none}
-  .ck-stats::-webkit-scrollbar,.ck-cheats::-webkit-scrollbar,.ck-help::-webkit-scrollbar{display:none}
-  .ck-foot{padding-top:8px;border-top:1px solid rgba(128,128,128,.2)}
-  .ck-note{display:none}
-}
-@media (pointer:coarse){
-  .ck .ck-hud .ck-btn,.ck .ck-hud .ck-select{min-height:32px;padding:5px 9px;font-size:9px}
-  .ck .ck-card .ck-primary{min-height:44px}
-}
-</style>
-<div class="game-app ck game-fill" data-ck>
-  <div class="ck-hud">
-    <span class="ck-chip"><i class="ck-dot r" data-turn-dot></i><b data-turn>Red</b></span>
-    <span class="ck-chip" title="Captured pieces"><i class="ck-dot r"></i><b data-capr>0</b><span class="ck-sep">·</span><i class="ck-dot b"></i><b data-capb>0</b></span>
-    <span class="ck-chip" data-status>Ready</span>
-    <span class="ck-chip" data-you hidden>You: Red</span>
-    <span class="ck-spacer"></span>
-    <select class="ck-select" data-elo title="Bot strength">
-      <option value="800">800 · Beginner</option>
-      <option value="1200" selected>1200 · Casual</option>
-      <option value="1600">1600 · Club</option>
-      <option value="2000">2000 · Expert</option>
-      <option value="2400">2400 · Master</option>
-    </select>
-    <button class="ck-btn" type="button" data-act="mode">vs Bot</button>
-    <button class="ck-btn" type="button" data-act="undo" disabled>Undo</button>
-    <button class="ck-btn ck-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ck-btn-label">Help</span></button>
-    <button class="ck-btn ck-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)" ${online ? "disabled" : ""}>${iconSVG("wrench", { size: 14 })}<span class="ck-btn-label">Cheats</span></button>
-    <button class="ck-btn ck-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14 })}<span class="ck-btn-label">Pause</span></button>
-    <button class="ck-btn ck-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ck-btn-label">Restart</span></button>
-    <button class="ck-btn ck-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ck-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel ck-panel" data-board>
-    <div class="ck-board">
-      <svg viewBox="0 0 528 528" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Checkers board">
-        <g>${sqs}</g>
-        <g data-g="mk" pointer-events="none"></g>
-        <g data-g="pc"></g>
-        <g pointer-events="none">${cos}</g>
-      </svg>
-    </div>
-    <div class="ck-ov" data-ov="over" hidden>
-      <div class="ck-card">
-        <div class="ck-head"><h3 data-ov-ttl>Game over</h3></div>
-        <div class="ck-stats"><p data-ov-why></p></div>
-        <div class="ck-foot"><span class="ck-note">Press R to restart</span><button class="ck-primary" type="button" data-restart>Play again</button></div>
-      </div>
-    </div>
-    <div class="ck-ov" data-ov="pause" hidden>
-      <div class="ck-card">
-        <div class="ck-head"><h3>Paused</h3></div>
-        <div class="ck-stats"><p>The board, bot and timers are frozen.</p></div>
-        <div class="ck-foot"><span class="ck-note">Press P or Esc to resume</span><button class="ck-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="ck-ov" data-ov="cheat" hidden>
-      <div class="ck-card">
-        <div class="ck-head"><h3>Cheats</h3><button class="ck-btn" type="button" data-cheat-close aria-label="Close">Close</button></div>
-        <div class="ck-cheats">
-          <label class="ck-row"><span>Remove enemy piece</span><input type="checkbox" data-cheat="remove"></label>
-          <label class="ck-row"><span>Free movement</span><input type="checkbox" data-cheat="free"></label>
-          <label class="ck-row"><span>Extra turn</span><input type="checkbox" data-cheat="extra"></label>
-          <div class="ck-row"><span>Crown my army</span><button class="ck-btn" type="button" data-act="crown">Apply</button></div>
-          <div class="ck-row"><span>Win instantly</span><button class="ck-btn" type="button" data-act="win">Apply</button></div>
-        </div>
-        <div class="ck-foot"><span class="ck-note">Offline games only</span></div>
-      </div>
-    </div>
-    <div class="ck-ov" data-ov="help" hidden>
-      <div class="ck-card">
-        <div class="ck-head"><h3>How to play</h3><button class="ck-btn" type="button" data-help-close aria-label="Close">Close</button></div>
-        <div class="ck-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a piece, then a highlighted square to move it.</li>
-              <li><span class="ck-kbd">← ↑ → ↓</span> move the cursor, <span class="ck-kbd">Enter</span> select / place.</li>
-              <li><span class="ck-kbd">H</span> help · <span class="ck-kbd">C</span> cheats · <span class="ck-kbd">P</span> pause · <span class="ck-kbd">R</span> restart · <span class="ck-kbd">U</span> undo</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a piece then a highlighted destination; multi-jumps continue automatically.</li>
-              <li>Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Red moves down, Black moves up; men move diagonally forward.</li>
-              <li>Jumps are mandatory: hop an adjacent enemy into the empty square beyond it.</li>
-              <li>Reach the far row to crown a King, which moves both directions.</li>
-              <li>Win by capturing every enemy piece or leaving the opponent with no legal move.</li>
-              <li>Cheats (offline only): remove a piece, free movement, extra turn, crown or instant win.</li>
-            </ul>
-            <div class="ck-foot"><span class="ck-note">Press H to reopen this guide</span><button class="ck-primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "ck",
+      boardClass: "ck-panel",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="ck-dot r" data-turn-dot></i><b data-turn>Red</b></span>' },
+        { raw: '<span class="gui-chip" title="Captured pieces"><i class="ck-dot r"></i><b data-capr>0</b><span class="ck-sep">Â·</span><i class="ck-dot b"></i><b data-capb>0</b></span>' },
+        { raw: '<span class="gui-chip" data-status>Ready</span>' },
+        { raw: '<span class="gui-chip" data-you hidden>You: Red</span>' },
+        { raw: '<span class="gui-chip ck-eloselect"><select data-elo title="Bot strength"><option value="800">800 Â· Beginner</option><option value="1200" selected>1200 Â· Casual</option><option value="1600">1600 Â· Club</option><option value="2000">2000 Â· Expert</option><option value="2400">2400 Â· Master</option></select></span>' },
+      ],
+      controls: [
+        { label: "vs Bot", attrs: ' data-act="mode"' },
+        { label: "Undo", icon: "rotateCcw", attrs: ' data-act="undo" disabled' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "ck-board" }, board);
+          const svg = mk("svg", { viewBox: "0 0 528 528", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Checkers board" }, wrap);
+          const gSq = mk("g", {}, svg);
+          for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++)
+            mk("rect", { x: M + c * SQ, y: M + r * SQ, width: SQ, height: SQ, class: (r + c) % 2 ? "sq-d" : "sq-l", "data-i": r * 8 + c }, gSq);
+          mk("g", { "data-g": "mk", "pointer-events": "none" }, svg);
+          mk("g", { "data-g": "pc" }, svg);
+          const gCoords = mk("g", { "pointer-events": "none" }, svg);
+          for (let r = 0; r < 8; r++)
+            mk("text", { x: M - 11, y: M + r * SQ + SQ / 2 + 4, class: "coord", text: String(8 - r) }, gCoords);
+          for (let c = 0; c < 8; c++)
+            mk("text", { x: M + c * SQ + SQ / 2, y: M + BD + 17, class: "coord", text: FILES[c] }, gCoords);
+          return { svg };
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-el="ovTtl">Game over</span>',
+          body: '<p data-el="ovWhy"></p>',
+          note: "Press R to restart",
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          note: "Offline games only",
+          toggles: [
+            { key: "cheat", value: "remove", label: "Remove enemy piece" },
+            { key: "cheat", value: "free", label: "Free movement" },
+            { key: "cheat", value: "extra", label: "Extra turn" },
+          ],
+          cardActions: [
+            { key: "act", value: "crown", label: "Crown my army" },
+            { key: "act", value: "win", label: "Win instantly" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a piece, then a highlighted square to move it.",
+              '<span class="gui-kbd">â† â†‘ â†’ â†“</span> move the cursor, <span class="gui-kbd">Enter</span> select / place.',
+              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">U</span> undo',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a piece then a highlighted destination; multi-jumps continue automatically.",
+              "Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.",
+            ] },
+            { title: "Rules", items: [
+              "Red moves down, Black moves up; men move diagonally forward.",
+              "Jumps are mandatory: hop an adjacent enemy into the empty square beyond it.",
+              "Reach the far row to crown a King, which moves both directions.",
+              "Win by capturing every enemy piece or leaving the opponent with no legal move.",
+              "Cheats (offline only): remove a piece, free movement, extra turn, crown or instant win.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
     const gMk = $('[data-g="mk"]'), gPc = $('[data-g="pc"]');
@@ -499,7 +394,7 @@ export function mount(root, context = {}) {
         cheat: $('[data-ov="cheat"]'),
         help: $('[data-ov="help"]'),
     };
-    const ovTtl = $("[data-ov-ttl]"), ovWhy = $("[data-ov-why]");
+    const ovTtl = $('[data-el="ovTtl"]'), ovWhy = $('[data-el="ovWhy"]');
     const cheatPanel = ov.cheat;
     const pauseBtn = $("[data-pause]");
 
@@ -591,9 +486,9 @@ export function mount(root, context = {}) {
                 : "80 moves without a capture.";
     }
     function statusText() {
-        if (!state) return "Waiting for host…";
+        if (!state) return "Waiting for hostâ€¦";
         if (state.result) return resultTitle();
-        if (!online && submode === "ai" && state.turn === BK) return "Bot thinking…";
+        if (!online && submode === "ai" && state.turn === BK) return "Bot thinkingâ€¦";
         if (state.chain >= 0) return "Chain jump";
         if (movesFor(state).type === "jump") return "Forced jump";
         if (online) return state.turn === myColor() ? "Your move" : "Opponent's move";
@@ -602,7 +497,7 @@ export function mount(root, context = {}) {
 
     function render() {
         if (!state) {
-            elStatus.textContent = "Waiting for host…";
+            elStatus.textContent = "Waiting for hostâ€¦";
             gMk.innerHTML = ""; gPc.innerHTML = "";
             btnUndo.disabled = true;
             syncUI();
@@ -653,13 +548,18 @@ export function mount(root, context = {}) {
         elYou.hidden = !online;
         if (online) elYou.textContent = "You: " + colorName(myColor());
         btnMode.hidden = online;
-        btnMode.textContent = submode === "ai" ? "vs Bot" : "2 Players";
+        const modeLabel = btnMode.querySelector(".gui-btn-label");
+        if (modeLabel) modeLabel.textContent = submode === "ai" ? "vs Bot" : "2 Players";
         selElo.hidden = online || submode !== "ai";
         selElo.value = String(elo);
         btnUndo.hidden = online;
         btnUndo.disabled = !U.length || paused;
-        for (const box of cheatPanel.querySelectorAll("[data-cheat]"))
-            box.checked = Boolean(cheats[box.dataset.cheat]);
+        for (const box of cheatPanel.querySelectorAll("[data-cheat]")) {
+            const on = Boolean(cheats[box.dataset.cheat]);
+            box.classList.toggle("on", on);
+            const em = box.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        }
 
         if (state.result) {
             ovTtl.textContent = resultTitle();
@@ -681,11 +581,7 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
         const cbtn = root.querySelector("[data-cheats]");
         if (cbtn) cbtn.classList.toggle("on", cheatsOpen || Object.values(cheats).some(Boolean));
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".ck-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
     }
 
     function toggleHelp(on) {
@@ -930,6 +826,16 @@ export function mount(root, context = {}) {
             root.focus({ preventScroll: true }); return;
         }
         if (t.closest("[data-cheat-close]")) { cheatsOpen = false; render(); root.focus({ preventScroll: true }); return; }
+        const cheatToggle = t.closest("[data-cheat]");
+        if (cheatToggle && !online) {
+            const k = cheatToggle.dataset.cheat;
+            if (k in cheats) {
+                cheats[k] = !cheats[k];
+                if (k === "remove") sel = -1;
+                render();
+            }
+            return;
+        }
         if (t.closest("[data-pause]")) { togglePause(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-resume]")) { togglePause(false); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-restart]")) { submitAction({ k: "restart" }); root.focus({ preventScroll: true }); return; }
@@ -1062,6 +968,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("change", handleChange);
             root.removeEventListener("keydown", handleKey);
             for (const off of offs) { try { off(); } catch (_) { } }
+            root.replaceChildren();
         },
     };
 }

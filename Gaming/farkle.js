@@ -6,6 +6,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "farkle", // harus sama dengan nama file (tanpa .js)
@@ -208,205 +209,111 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("farkleHelpSeen", "1"); } catch (err) { /* storage blocked */ }
     }
 
-    /* ---------------- shell: single HUD + fill-height board ---------------- */
-    root.innerHTML = `
-<style>
-#farkle-root [hidden]{display:none!important}
-#farkle-root{--fk-surface:var(--color-surface);--fk-soft:var(--color-surface-muted);--fk-ink:var(--color-text);--fk-mut:var(--color-text-muted);--fk-line:var(--color-border);display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:0;user-select:none;-webkit-user-select:none;color:var(--fk-ink)}
-#farkle-root .fk-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-#farkle-root .fk-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--fk-line);border-radius:999px;background:var(--fk-surface);color:var(--fk-mut);white-space:nowrap}
-#farkle-root .fk-chip b{color:var(--fk-ink);font-weight:700;font-variant-numeric:tabular-nums}
-#farkle-root .fk-chip small{font-size:9px;opacity:.7}
-#farkle-root .fk-chip.active{border-color:#6366f1;background:#eef2ff}
-#farkle-root .fk-status{gap:7px}
-#farkle-root .fk-status .game-status-dot{width:7px;height:7px;border-radius:50%;background:#059669;flex:none}
-#farkle-root .fk-bar{display:block;width:40px;height:4px;border-radius:99px;background:var(--fk-line);overflow:hidden}
-#farkle-root .fk-bar i{display:block;height:100%;width:0;background:#6366f1;border-radius:99px;transition:width .2s ease}
-#farkle-root .fk-lucky{font-size:12px}
-#farkle-root .fk-spacer{flex:1 1 auto}
-#farkle-root .fk-btn{height:48px;padding:0 24px;border-radius:10px;border:1px solid var(--fk-line);background:var(--fk-surface);color:var(--fk-ink);font-size:14px;font-weight:700;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease;touch-action:manipulation}
-#farkle-root .fk-btn:hover:not(:disabled){border-color:#6366f1;color:#4f46e5}
-#farkle-root .fk-btn.primary{background:#4f46e5;border-color:#4f46e5;color:#fff}
-#farkle-root .fk-btn.primary:hover:not(:disabled){background:#4338ca;color:#fff}
-#farkle-root .fk-btn:disabled{opacity:.4;cursor:default}
-#farkle-root .fk-hud .fk-btn{height:34px;min-height:34px;padding:0 10px;border-radius:8px;font-size:11px}
-#farkle-root .fk-hud .fk-btn.on{border-color:#6366f1;color:#4f46e5}
-#farkle-root .fk-icon-btn{display:inline-flex;align-items:center;gap:6px}
-#farkle-root .fk-icon-btn svg{flex:none;display:block}
-#farkle-root .fk-board{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;border:1px solid var(--fk-line);border-radius:12px;background:var(--fk-surface);overflow:hidden;min-width:0}
-#farkle-root .fk-dice{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:flex-end;min-height:66px;user-select:none;touch-action:manipulation;max-width:100%}
-#farkle-root .fk-die{width:56px;height:56px;background:var(--fk-surface);border:2px solid var(--fk-line);border-radius:12px;padding:0;cursor:pointer;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease,opacity .2s ease}
-#farkle-root .fk-die svg{display:block;width:100%;height:100%}
-#farkle-root .fk-die-bg{fill:transparent}
-#farkle-root .fk-pip{fill:var(--fk-ink)}
-#farkle-root .fk-die.sel{transform:translateY(-6px);border-color:#6366f1;box-shadow:0 6px 12px rgba(79,70,229,.2)}
-#farkle-root .fk-die.ghost{border-style:dashed;border-color:var(--fk-line);background:transparent;cursor:default}
-#farkle-root .fk-die.off{display:none}
-#farkle-root .fk-die.locked{cursor:default}
-#farkle-root .fk-die.dead{opacity:.4;filter:grayscale(1)}
-#farkle-root .fk-die.spent{opacity:.55}
-#farkle-root .fk-die.rolling{animation:fkRoll .24s linear infinite}
-#farkle-root .fk-die.nope{animation:fkNope .32s ease}
-#farkle-root .fk-note{min-height:20px;font-size:13px;font-weight:600;color:var(--fk-mut);text-align:center;line-height:1.4}
-#farkle-root .fk-controls{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;width:100%}
-#farkle-root .fk-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.35);backdrop-filter:blur(2px)}
-#farkle-root .fk-ovcard{width:min(520px,100%);max-height:100%;display:flex;flex-direction:column;gap:12px;overflow:hidden;padding:16px;background:var(--fk-surface);border:1px solid var(--fk-line);border-radius:12px;box-shadow:0 8px 24px rgba(15,23,42,.18)}
-#farkle-root .fk-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
-#farkle-root .fk-head b{font-size:14px;font-weight:800;letter-spacing:.02em}
-#farkle-root .fk-help,#farkle-root .fk-cheats,#farkle-root .fk-body{flex:1 1 auto;min-height:0;overflow:auto}
-#farkle-root .fk-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;align-content:start}
-#farkle-root .fk-help b{display:block;margin-bottom:6px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;color:var(--fk-mut);text-transform:uppercase}
-#farkle-root .fk-help ul{margin:0 0 12px;padding-left:16px;font:600 11px/1.7 ui-monospace,monospace;color:var(--fk-mut)}
-#farkle-root .fk-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--fk-line);border-bottom-width:2px;border-radius:5px;background:var(--fk-soft);color:var(--fk-ink);font:inherit}
-#farkle-root .fk-cheats{display:flex;flex-direction:column;gap:8px}
-#farkle-root .fk-cheat-btn{width:100%;min-height:44px;text-align:left;padding:10px 12px;border-radius:9px;border:1px solid var(--fk-line);background:var(--fk-surface);font-size:13px;font-weight:600;color:var(--fk-ink);cursor:pointer;transition:background .15s ease,border-color .15s ease}
-#farkle-root .fk-cheat-btn:hover:not(:disabled){background:#eef2ff;border-color:#6366f1}
-#farkle-root .fk-cheat-btn:disabled{opacity:.4;cursor:default}
-#farkle-root .fk-x{width:44px;height:44px;border:1px solid var(--fk-line);border-radius:9px;background:var(--fk-soft);color:var(--fk-mut);font-size:16px;line-height:1;cursor:pointer}
-#farkle-root .fk-x:hover{background:var(--fk-line)}
-#farkle-root .fk-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid var(--fk-line)}
-#farkle-root .fk-note-sm{font:600 10px/1.4 ui-monospace,monospace;color:var(--fk-mut)}
-#farkle-root .fk-result{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:4px 0;text-align:center}
-#farkle-root .fk-result b{font-size:20px;font-weight:800}
-#farkle-root .fk-result.win b{color:#16a34a}
-#farkle-root .fk-result.lose b{color:#dc2626}
-#farkle-root .fk-result.draw b{color:var(--fk-mut)}
-#farkle-root .fk-result span{font-size:12.5px;color:var(--fk-mut);font-variant-numeric:tabular-nums}
-#farkle-root button:focus-visible{outline:2px solid #6366f1;outline-offset:2px}
-@keyframes fkRoll{0%{transform:rotate(0) translateY(0)}25%{transform:rotate(-11deg) translateY(-7px)}50%{transform:rotate(8deg) translateY(-3px)}75%{transform:rotate(-5deg) translateY(-8px)}100%{transform:rotate(0) translateY(0)}}
-@keyframes fkNope{0%,100%{transform:translateX(0)}30%{transform:translateX(-6px)}60%{transform:translateX(6px)}}
-@media (max-width:560px){
-#farkle-root{gap:8px}
-#farkle-root .fk-board{padding:12px;gap:12px}
-#farkle-root .fk-die{width:48px;height:48px;border-radius:10px}
-#farkle-root .fk-dice{gap:8px;min-height:56px}
-#farkle-root .fk-controls{gap:8px}
-#farkle-root .fk-controls .fk-btn{flex:1;padding:0 12px}
-}
-@media (pointer:coarse){#farkle-root .fk-btn{min-height:48px}#farkle-root .fk-cheat-btn{min-height:44px}}
-@media (prefers-reduced-motion:reduce){#farkle-root .fk-die.rolling,#farkle-root .fk-die.nope{animation:none}#farkle-root .fk-bar i,#farkle-root .fk-btn,#farkle-root .fk-cheat-btn{transition:none}#farkle-root .fk-die.sel{transform:none}}
-/* --- layout redesign overrides (keep last) --- */
-#farkle-root.game-fill > .fk-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-#farkle-root.game-fill > .fk-board:not(:has(.fk-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-#farkle-root.game-fill > .fk-board:has(.fk-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-#farkle-root .fk-hud{gap:5px}
-#farkle-root .fk-hud .fk-chip{padding:4px 6px;font-size:9px}
-#farkle-root .fk-hud .fk-chip small,
-#farkle-root .fk-hud .fk-chip .fk-bar,
-#farkle-root .fk-hud .fk-chip[data-hud="streak0"],
-#farkle-root .fk-hud .fk-chip[data-hud="streak1"],
-#farkle-root .fk-hud .fk-chip[data-hud="lucky0"],
-#farkle-root .fk-hud .fk-chip[data-hud="lucky1"]{display:none}
-#farkle-root .fk-hud .fk-btn{min-height:32px;padding:5px 9px;font-size:9px}
-#farkle-root .fk-hud .fk-btn-label,
-#farkle-root .fk-spacer{display:none}
-#farkle-root .fk-ov{padding:8px}
-#farkle-root .fk-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-#farkle-root .fk-help,#farkle-root .fk-cheats,#farkle-root .fk-body{scrollbar-width:none}
-#farkle-root .fk-help::-webkit-scrollbar,
-#farkle-root .fk-cheats::-webkit-scrollbar,
-#farkle-root .fk-body::-webkit-scrollbar{display:none}
-#farkle-root .fk-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--fk-line)}
-#farkle-root .fk-note-sm{display:none}
-}
-</style>
-<div class="game-app fk-game game-fill" id="farkle-root" data-fk>
-  <div class="fk-hud">
-    <span class="fk-chip fk-status"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <span class="fk-chip" data-seat-chip="0"><span data-hud-name="0">You</span> <b data-hud="score0">0</b> <small>/ ${fmt(TARGET)}</small> <span class="fk-bar"><i data-hud="bar0"></i></span></span>
-    <span class="fk-chip" data-seat-chip="1"><span data-hud-name="1">Rival</span> <b data-hud="score1">0</b> <small>/ ${fmt(TARGET)}</small> <span class="fk-bar"><i data-hud="bar1"></i></span></span>
-    <span class="fk-chip" data-hud="streak0" hidden>F×0</span>
-    <span class="fk-chip" data-hud="streak1" hidden>F×0</span>
-    <span class="fk-chip fk-lucky" data-hud="lucky0" hidden>🍀 You</span>
-    <span class="fk-chip fk-lucky" data-hud="lucky1" hidden>🍀 Rival</span>
-    <span class="fk-chip">POT <b data-hud="pot">0</b></span>
-    <span class="fk-chip">DICE <b data-hud="left">6</b></span>
-    <span class="fk-spacer"></span>
-    <button class="fk-btn fk-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="fk-btn-label">Help</span></button>
-    <button class="fk-btn fk-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="fk-btn-label">Cheats</span></button>
-    <button class="fk-btn fk-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="fk-btn-label">Pause</span></button>
-    <button class="fk-btn fk-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="fk-btn-label">Restart</span></button>
-    <button class="fk-btn fk-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="fk-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel fk-board" data-board>
-    <div class="fk-dice" data-dice></div>
-    <div class="fk-note" data-note></div>
-    <div class="fk-controls" data-controls>
-      <button class="fk-btn primary" type="button" data-act="roll" title="Space / Enter">Roll 6 dice</button>
-      <button class="fk-btn" type="button" data-act="bank" title="B">Bank</button>
-    </div>
-    <div class="fk-ov" data-ov="over" hidden>
-      <div class="fk-ovcard">
-        <div class="fk-head"><b>Game over</b></div>
-        <div class="fk-body fk-result" data-result>
-          <b data-result-text></b>
-          <span data-result-score></span>
-        </div>
-        <div class="fk-foot"><span class="fk-note-sm">R to restart</span><button class="fk-btn primary" type="button" data-act="restart" data-restart>Play again</button></div>
-      </div>
-    </div>
-    <div class="fk-ov" data-ov="pause" hidden>
-      <div class="fk-ovcard">
-        <div class="fk-head"><b>Paused</b></div>
-        <div class="fk-body"><span class="fk-note-sm">Your turn, bot steps and dice timers are frozen.</span></div>
-        <div class="fk-foot"><span class="fk-note-sm">Press P or Esc to resume</span><button class="fk-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="fk-ov" data-ov="cheats" hidden>
-      <div class="fk-ovcard">
-        <div class="fk-head"><b>Cheats</b><button class="fk-x" type="button" data-cheat-close aria-label="Close cheats">×</button></div>
-        <div class="fk-cheats">
-          <button class="fk-cheat-btn" type="button" data-cheat="turn500">+500 turn pot</button>
-          <button class="fk-cheat-btn" type="button" data-cheat="score1000">+1,000 score</button>
-          <button class="fk-cheat-btn" type="button" data-cheat="lucky">Lucky next roll (no farkle)</button>
-          <button class="fk-cheat-btn" type="button" data-cheat="straight">Serve a straight (1–6)</button>
-          <button class="fk-cheat-btn" type="button" data-cheat="win">Instant win</button>
-        </div>
-        <div class="fk-foot"><span class="fk-note-sm">Press C to toggle this panel</span><button class="fk-btn" type="button" data-cheat-close>Done</button></div>
-      </div>
-    </div>
-    <div class="fk-ov" data-ov="help" hidden>
-      <div class="fk-ovcard">
-        <div class="fk-head"><b>How to play</b><button class="fk-x" type="button" data-help-close aria-label="Close help">×</button></div>
-        <div class="fk-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click scoring dice, then <span class="fk-kbd">Space</span> / <span class="fk-kbd">Enter</span> to roll again, or <span class="fk-kbd">B</span> to bank.</li>
-              <li><span class="fk-kbd">1</span>–<span class="fk-kbd">6</span> select the matching die.</li>
-              <li><span class="fk-kbd">H</span> help · <span class="fk-kbd">C</span> cheats · <span class="fk-kbd">P</span>/<span class="fk-kbd">Esc</span> pause · <span class="fk-kbd">R</span> restart.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap dice to select them, then tap Roll again or Bank.</li>
-              <li>Use the HUD icons for help, cheats, pause, restart and exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Score with 1s (100), 5s (50), triples and above, straights (1,500) or three pairs (1,500).</li>
-              <li>All six scoring dice roll again for free — hot dice.</li>
-              <li>A farkle loses the turn pot; three in a row cost 1,000 points.</li>
-              <li>First to 10,000 triggers one final turn for the opponent.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="fk-foot"><span class="fk-note-sm">Press H to reopen this guide</span><button class="fk-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
-
+    /* ---------------- shell: shared HUD, board and overlays ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "fk-game",
+      dataKey: "fk",
+      category: context.category || META.category,
+      boardClass: "fk-board",
+      hud: {
+        keys: { bet: "pot", score: "score0" },
+        hiddenChips: ["best", "turn"],
+        values: { pot: "0", score0: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip" data-status>Ready</span>' },
+        { raw: '<span class="gui-chip" data-seat-chip="0"><span data-hud-name="0">You</span> <span class="gui-bar"><i data-hud="bar0"></i></span></span>' },
+        { raw: '<span class="gui-chip" data-seat-chip="1"><span data-hud-name="1">Rival</span> <b data-hud="score1">0</b> <span class="gui-bar"><i data-hud="bar1"></i></span></span>' },
+        { raw: '<span class="gui-chip" data-hud="streak0" hidden>F×0</span>' },
+        { raw: '<span class="gui-chip" data-hud="streak1" hidden>F×0</span>' },
+        { raw: '<span class="gui-chip" data-hud="lucky0" hidden>LUCKY You</span>' },
+        { raw: '<span class="gui-chip" data-hud="lucky1" hidden>LUCKY Rival</span>' },
+        { raw: '<span class="gui-chip">DICE <b data-hud="left">6</b></span>' },
+      ],
+      controls: [
+        { label: "Roll 6 dice", variant: "gui-primary", attrs: ' data-act="roll" title="Space / Enter"' },
+        { label: "Bank", attrs: ' data-act="bank" title="B"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("div", { class: "fk-dice", "data-dice": "" }, board);
+          mk("div", { class: "fk-note", "data-note": "" }, board);
+        },
+      },
+      overlays: {
+        over: {
+          title: "Game over",
+          body: '<div class="fk-result" data-result><b data-result-text></b><span data-result-score></span></div>',
+          note: "R to restart",
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          note: "Press C to toggle this panel",
+          cardActions: [
+            { key: "cheat", value: "turn500", label: "+500 turn pot" },
+            { key: "cheat", value: "score1000", label: "+1,000 score" },
+            { key: "cheat", value: "lucky", label: "Lucky next roll (no farkle)" },
+            { key: "cheat", value: "straight", label: "Serve a straight (1–6)" },
+            { key: "cheat", value: "win", label: "Instant win" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              'Click scoring dice, then <span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> to roll again, or <span class="gui-kbd">B</span> to bank.',
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">6</span> select the matching die.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap dice to select them, then tap Roll again or Bank.",
+              "Use the HUD icons for help, cheats, pause, restart and exit.",
+            ] },
+            { title: "Rules", items: [
+              "Score with 1s (100), 5s (50), triples and above, straights (1,500) or three pairs (1,500).",
+              "All six scoring dice roll again for free — hot dice.",
+              "A farkle loses the turn pot; three in a row cost 1,000 points.",
+              "First to 10,000 triggers one final turn for the opponent.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
+    /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
+    const setHudButton = (action, { label, icon, active, disabled } = {}) => {
+        const b = root.querySelector('[data-ui-action="' + action + '"]');
+        if (!b) return;
+        if (label !== undefined) {
+            const span = b.querySelector(".gui-btn-label");
+            if (span) span.textContent = label;
+            b.setAttribute("aria-label", label);
+        }
+        if (icon) {
+            const svg = b.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+        }
+        if (active !== undefined) b.classList.toggle("on", active);
+        if (disabled !== undefined) b.disabled = disabled;
+    };
+
     const statusEl = $("[data-status]");
     const diceBox = $("[data-dice]");
     const noteEl = $("[data-note]");
     const potEl = $("[data-hud='pot']");
     const leftEl = $("[data-hud='left']");
-    const controlsEl = $("[data-controls]");
+    const controlsEl = $(".gui-controls");
     const rollBtn = $('[data-act="roll"]');
     const bankBtn = $('[data-act="bank"]');
     const resultEl = $("[data-result]");
@@ -427,7 +334,6 @@ export function mount(root, context = {}) {
         lucky: [0, 1].map((i) => $('[data-hud="lucky' + i + '"]')),
     };
     const pauseBtn = $("[data-pause]");
-    const pauseIcon = $("[data-pause-icon]");
     const cheatsBtn = $("[data-cheats]");
     const show = (el) => el.removeAttribute("hidden");
     const hide = (el) => el.setAttribute("hidden", "");
@@ -823,19 +729,23 @@ export function mount(root, context = {}) {
             rollBtn.disabled = true;
             bankBtn.disabled = true;
         }
+        const setControlLabel = (btn, text) => {
+            const label = btn && btn.querySelector(".gui-btn-label");
+            if (label) label.textContent = text;
+        };
         if (state && phase === "select") {
             const rem = state.dice.length - state.sel.length;
-            rollBtn.textContent = rem === 0 ? "Hot dice · Roll 6" : "Roll " + rem + (rem === 1 ? " die" : " dice");
-            bankBtn.textContent = "Bank " + fmt(state.turnPts + selPts());
+            setControlLabel(rollBtn, rem === 0 ? "Hot dice · Roll 6" : "Roll " + rem + (rem === 1 ? " die" : " dice"));
+            setControlLabel(bankBtn, "Bank " + fmt(state.turnPts + selPts()));
         } else {
-            rollBtn.textContent = "Roll 6 dice";
-            bankBtn.textContent = "Bank";
+            setControlLabel(rollBtn, "Roll 6 dice");
+            setControlLabel(bankBtn, "Bank");
         }
 
         /* result overlay */
         if (over) {
             show(resultEl);
-            resultEl.className = "fk-body fk-result " + (state.winner === -1 ? "draw" : state.winner === me ? "win" : "lose");
+            resultEl.className = "gui-body fk-result " + (state.winner === -1 ? "draw" : state.winner === me ? "win" : "lose");
             resultText.textContent = state.winner === -1 ? "Draw!" : state.winner === me ? "You win!" : seatName(state.winner) + " wins!";
             resultScore.textContent = NAMES[0] + " " + fmt(state.totals[0]) + " — " + NAMES[1] + " " + fmt(state.totals[1]);
         } else {
@@ -857,10 +767,7 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || helpOpen || cheatsOpen;
         ov.over.hidden = !over || helpOpen || cheatsOpen || paused;
 
-        const pLabel = pauseBtn.querySelector(".fk-btn-label");
-        if (pLabel) pLabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        pauseIcon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
+        setHudButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         cheatsBtn.classList.toggle("on", Boolean(state && (state.lucky[0] || state.lucky[1])));
     }
 

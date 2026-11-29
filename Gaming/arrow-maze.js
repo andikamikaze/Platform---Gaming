@@ -5,6 +5,7 @@
    on-screen D-pad appears automatically on coarse pointers (mobile). */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "arrow-maze",
@@ -127,187 +128,91 @@ function bestMove(grid, W, H) {
 }
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, onExit = () => { } } = context;
+    const { mode = "ai", room = null, onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
     let state = null;
 
     const coarse =
         (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
-        "ontouchstart" in window;
+        "ontouchstart" in window;  const kitUI = createGameShell(root, {
+    prefix: "am",
+    boardClass: "am-panel",
+    category: context.category || META.category,
+    hud: { },
+    info: [
+    { raw: "<span class=\"game-status gui-chip\"><i class=\"game-status-dot\"></i><span data-status=\"\">Ready</span></span>" },
+    { raw: "<div class=\"am-hud-chips gui-chip\" data-hud=\"\"></div>" },
+    { raw: '<span class="gui-chip" data-hud></span>' }
+    ],
+    controls: [
+    { label: "${iconSVG(\"lightbulb\", { size: 14 })}Hint · 3", attrs: "type=\"button\" data-act=\"hint\" data-hintbtn=\"\"" },
+    { label: "${iconSVG(\"wrench\", { size: 14 })}Cheats", attrs: "type=\"button\" data-act=\"cheat-open\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<svg class=\"am-svg\" data-svg=\"\" viewBox=\"0 0 100 100\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Arrow maze grid\">\r\n      <g data-cells=\"\"></g>\r\n      <rect class=\"am-cursor\" data-cursor=\"\" rx=\"2\" x=\"0\" y=\"0\" width=\"0\" height=\"0\"></rect>\r\n      <g data-fx=\"\"></g>\r\n    </svg>\r\n    \r\n    <div class=\"am-veil\" data-veil=\"\" hidden=\"\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Goal", items: ["Fire every arrow out of the grid before time runs out.","An arrow can only exit if the cells beyond it are empty.","Wrong taps cost a life and pass the turn."], paragraphs: [] },
+      { title: "Arrows", items: ["Normal: 10 pts · Twin: 20 pts (clears the cell behind).","Blast: 15 pts (clears 4 neighbours) · Heavy: 25 pts (needs two hits)."], paragraphs: [] },
+      { title: "Controls", items: ["Click or tap an arrow to fire it; hover to move the cursor.","WASD / arrows move, Enter or Space fires.","I hint · C cheats · P pause · R restart · H help."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        toggles: [
+      { key: "act", value: "cheat-toggle", label: "OFF", attrs: "data-key=\"freeze\"" },
+      { key: "act", value: "cheat-toggle", label: "OFF", attrs: "data-key=\"reveal\"" },
+      { key: "act", value: "cheat-toggle", label: "OFF", attrs: "data-key=\"safe\"" }
+        ],
+        cardActions: [
+      { key: "act", value: "cheat-close", label: "×" },
+      { key: "act", value: "cheat-time", label: "+30s" },
+      { key: "act", value: "cheat-auto", label: "Fire" },
+      { key: "act", value: "cheat-skip", label: "Skip" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("data-pad", "");
+      padEl.insertAdjacentHTML("beforeend", "<button type=\"button\" data-act=\"pad-up\" aria-label=\"Move up\">↑</button>\r\n    <button type=\"button\" data-act=\"pad-left\" aria-label=\"Move left\">←</button>\r\n    <button type=\"button\" class=\"am-fire\" data-act=\"pad-fire\" aria-label=\"Fire arrow\">FIRE</button>\r\n    <button type=\"button\" data-act=\"pad-right\" aria-label=\"Move right\">→</button>\r\n    <button type=\"button\" data-act=\"pad-down\" aria-label=\"Move down\">↓</button>");
+    },
+  },
+  });
 
-    root.innerHTML = `
-<style>
-.am-app{--ink:#111827;--line:#e5e7eb;--mut:#6b7280;--acc:#2563eb;--ok:#059669;--bad:#dc2626;--warn:#d97706;color:var(--ink)}
-.am-app [hidden]{display:none!important}
-.am-hud{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}
-.am-spacer{flex:1 1 auto}
-.am-app .am-hbtn{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;min-height:30px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation}
-.am-app .am-hbtn svg{flex:none;display:block}
-.am-app .am-hbtn.on{border-color:var(--acc);color:var(--acc)}
-.am-app .am-hbtn:disabled{opacity:.4;cursor:default}
-.am-chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:#fff;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
-.am-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-.am-chip.turn{border-color:var(--acc);color:var(--acc)}
-.am-chip.turn b{color:var(--acc)}
-.am-chip.warn{border-color:var(--bad);color:var(--bad)}
-.am-chip.warn b{color:var(--bad)}
-.am-dots{display:inline-flex;gap:3px}
-.am-dot{width:5px;height:5px;border-radius:50%;background:var(--ok)}
-.am-dot.off{background:var(--line)}
-.am-badge{border-color:var(--warn);color:var(--warn)}
-.am-panel{position:relative;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden}
-.am-svg{display:block;width:min(100%,440px);margin:0 auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.am-cell{fill:#fafafa;stroke:var(--line);stroke-width:.35;cursor:pointer}
-.am-arrow{color:var(--ink);cursor:pointer}
-.am-arrow.am-open{color:var(--ok)}
-.am-cursor{fill:none;stroke:var(--acc);stroke-width:1;pointer-events:none}
-.am-flyer{transition:transform .38s cubic-bezier(.5,0,.9,.4),opacity .38s ease-in}
-.am-ring{fill:none;pointer-events:none}
-.am-ring.hint{stroke:var(--acc);stroke-width:1.1;animation:amPulse .45s ease-in-out 4 alternate}
-.am-ring.bad{stroke:var(--bad);stroke-width:1.2;animation:amFade .45s ease-out forwards}
-.am-ring.crack{stroke:var(--warn);stroke-width:1.2;animation:amFade .5s ease-out forwards}
-@keyframes amPulse{from{opacity:.15}to{opacity:1}}
-@keyframes amFade{from{opacity:1}to{opacity:0}}
-.am-veil{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.88);backdrop-filter:blur(3px);border-radius:16px}
-.am-card{text-align:center;padding:20px;max-width:320px}
-.am-card h3{margin:0 0 6px;font-size:20px;letter-spacing:-.01em}
-.am-card p{margin:0 0 14px;color:var(--mut);font-size:13px;line-height:1.5}
-.am-btn{appearance:none;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:10px;padding:8px 14px;font-size:13px;cursor:pointer;margin:0 3px}
-.am-btn.ghost{background:#fff;color:var(--ink);border-color:var(--line)}
-.am-btn:disabled{opacity:.4;cursor:default}
-.am-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(255,255,255,.9);border-radius:16px}
-.am-cheats{width:min(320px,100%);max-height:100%;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:none}
-.am-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;text-align:left}
-.am-help b{display:block;margin-bottom:4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
-.am-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;color:var(--mut)}
-.am-cheats h4{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
-.am-cheats h4 button{border:0;background:none;color:var(--mut);font-size:14px;cursor:pointer;padding:0 2px}
-.am-crow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
-.am-toggle{border:1px solid var(--line);background:#fff;color:var(--mut);border-radius:999px;padding:2px 10px;font-size:11px;cursor:pointer;min-width:44px}
-.am-toggle.on{background:var(--acc);border-color:var(--acc);color:#fff}
-.am-mini{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:3px 10px;font-size:12px;cursor:pointer}
-.am-pad{display:none;margin-top:10px;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(3,46px);grid-template-areas:". up ." "left fire right" ". down .";gap:6px;justify-content:center}
-.am-coarse .am-pad{display:grid}
-.am-pad button{border:1px solid var(--line);background:#fff;border-radius:12px;font-size:16px;color:var(--ink);cursor:pointer}
-.am-pad button:active{background:#f3f4f6}
-.am-pad .am-fire{grid-area:fire;background:var(--ink);border-color:var(--ink);color:#fff;font-size:12px;letter-spacing:.08em}
-.am-pad [data-act="pad-up"]{grid-area:up}
-.am-pad [data-act="pad-left"]{grid-area:left}
-.am-pad [data-act="pad-right"]{grid-area:right}
-.am-pad [data-act="pad-down"]{grid-area:down}
-.am-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.am-app{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.am-app *,.am-app *::before,.am-app *::after{box-sizing:border-box}
-.am-app :where(svg,canvas,img){max-width:100%;height:auto}
-.am-app :where(button,[role="button"],select,input){touch-action:manipulation}
-.am-app :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-/* 4px spacing grid: HUD/control rows wrap instead of overflowing on narrow screens. */
-.am-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){flex-wrap:wrap;min-width:0;gap:8px}
-/* Thin borders and calm surfaces instead of heavy elevation. */
-.am-app :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-/* Clear type hierarchy: 12px metadata, compact headings. */
-.am-app :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.am-app :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .am-app :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .am-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){gap:8px}
-}
-@media (max-width:480px){
-  .am-app :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .am-app :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .am-app *,.am-app *::before,.am-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* --- layout redesign overrides (keep last) --- */
-@media (max-width:640px){
-.am-app .am-hud{gap:5px 8px;margin-bottom:6px}
-.am-app .am-hbtn{min-width:28px;min-height:28px;padding:4px 6px;font-size:10px}
-.am-app .am-hbtn .am-hlbl,.am-app .am-spacer{display:none}
-.am-panel{flex:0 0 auto;min-height:min(70dvh,620px)}
-.am-card{padding:14px}
-.am-pad button{min-width:44px;min-height:44px}
-}
-</style>
-<div class="game-app am-app game-fill${coarse ? " am-coarse" : ""}">
-  <div class="am-hud">
-    <span class="game-status"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <div class="am-hud-chips" data-hud></div>
-    <span class="am-spacer"></span>
-    <button class="am-btn am-hbtn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="am-hlbl">Help</span></button>
-    <button class="am-btn am-hbtn" type="button" data-act="hint" data-hintbtn aria-label="Hint" title="Hint (I)">${iconSVG("lightbulb", { size: 14 })}<span class="am-hlbl">Hint · 3</span></button>
-    <button class="am-btn am-hbtn" type="button" data-act="cheat-open" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="am-hlbl">Cheats</span></button>
-    <button class="am-btn am-hbtn" type="button" data-act="pause" data-pause-btn aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="am-hlbl">Pause</span></button>
-    <button class="am-btn am-hbtn" type="button" data-act="restart" data-restart-btn aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="am-hlbl">Restart</span></button>
-    <button class="am-btn am-hbtn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="am-hlbl">Exit</span></button>
-  </div>
-  <section class="game-panel am-panel" data-board>
-    <svg class="am-svg" data-svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arrow maze grid">
-      <g data-cells></g>
-      <rect class="am-cursor" data-cursor rx="2" x="0" y="0" width="0" height="0"></rect>
-      <g data-fx></g>
-    </svg>
-    <div class="am-ov" data-cheats hidden>
-      <div class="am-cheats">
-        <h4><span>Cheats</span><button type="button" data-act="cheat-close" aria-label="Close cheats">&#215;</button></h4>
-        <div class="am-crow"><span>Freeze time</span><button type="button" class="am-toggle" data-act="cheat-toggle" data-key="freeze">OFF</button></div>
-        <div class="am-crow"><span>Reveal exits</span><button type="button" class="am-toggle" data-act="cheat-toggle" data-key="reveal">OFF</button></div>
-        <div class="am-crow"><span>Safe taps</span><button type="button" class="am-toggle" data-act="cheat-toggle" data-key="safe">OFF</button></div>
-        <div class="am-crow"><span>Add 30 seconds</span><button type="button" class="am-mini" data-act="cheat-time">+30s</button></div>
-        <div class="am-crow"><span>Auto best move</span><button type="button" class="am-mini" data-act="cheat-auto">Fire</button></div>
-        <div class="am-crow"><span>Skip board</span><button type="button" class="am-mini" data-act="cheat-skip">Skip</button></div>
-      </div>
-    </div>
-    <div class="am-veil" data-veil hidden></div>
-    <div class="am-ov" data-ov="help" hidden>
-      <div class="am-card">
-        <h3>How to play</h3>
-        <div class="am-help">
-          <div>
-            <b>Goal</b>
-            <ul>
-              <li>Fire every arrow out of the grid before time runs out.</li>
-              <li>An arrow can only exit if the cells beyond it are empty.</li>
-              <li>Wrong taps cost a life and pass the turn.</li>
-            </ul>
-            <b>Arrows</b>
-            <ul>
-              <li>Normal: 10 pts · Twin: 20 pts (clears the cell behind).</li>
-              <li>Blast: 15 pts (clears 4 neighbours) · Heavy: 25 pts (needs two hits).</li>
-            </ul>
-          </div>
-          <div>
-            <b>Controls</b>
-            <ul>
-              <li>Click or tap an arrow to fire it; hover to move the cursor.</li>
-              <li>WASD / arrows move, Enter or Space fires.</li>
-              <li>I hint · C cheats · P pause · R restart · H help.</li>
-            </ul>
-            <button class="am-btn" type="button" data-act="help-close">Got it</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="am-ov" data-ov="pause" hidden>
-      <div class="am-card">
-        <h3>Paused</h3>
-        <p>The timer and the bot are stopped.</p>
-        <button class="am-btn" type="button" data-act="resume">Resume <kbd>P</kbd></button>
-      </div>
-    </div>
-  </section>
-  <div class="am-pad" data-pad>
-    <button type="button" data-act="pad-up" aria-label="Move up">&#8593;</button>
-    <button type="button" data-act="pad-left" aria-label="Move left">&#8592;</button>
-    <button type="button" class="am-fire" data-act="pad-fire" aria-label="Fire arrow">FIRE</button>
-    <button type="button" data-act="pad-right" aria-label="Move right">&#8594;</button>
-    <button type="button" data-act="pad-down" aria-label="Move down">&#8595;</button>
-  </div>
-</div>`;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("am-hlbl"));
+
 
     const $ = (s) => root.querySelector(s);
     const svg = $("[data-svg]");

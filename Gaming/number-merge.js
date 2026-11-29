@@ -1,5 +1,6 @@
 /* ==== GAME: number-merge.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
   NUMBER MERGE - drop-merge tower, 5 kolom x 8 baris.
   Mengikuti template game baru: export META + export mount(root, context).
@@ -210,7 +211,7 @@ function genLevel(seed, level) {
 
 /* ================= mount (template game baru) ================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     let roomData = (room && room.room) || null;
     let state = null;
@@ -244,182 +245,81 @@ export function mount(root, context = {}) {
     const clearTimers = () => { timers.forEach(clearTimeout); timers.length = 0; pending.length = 0; botTimer = 0; toastTimer = 0; };
     const clearBot = () => { if (botTimer) { cancel(botTimer); botTimer = 0; } };
 
-    /* ---------- shell + gaya minimal (scoped .nm-game) ---------- */
-    root.innerHTML = `
-<div class="game-app nm-game game-fill" data-nm>
-<style>
-.nm-game{--nm-bg:#f8fafc;--nm-card:#fff;--nm-line:#e2e8f0;--nm-ink:#0f172a;--nm-mut:#64748b;--nm-acc:#4f46e5;--nm-accsoft:#eef2ff;--nm-p2:#d97706;--nm-bad:#dc2626;--nm-ok:#059669;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--nm-ink);display:flex;flex-direction:column;gap:8px;width:100%;max-width:560px;margin:0 auto;min-height:0;-webkit-tap-highlight-color:transparent}
-.nm-game *{box-sizing:border-box}
-.nm-game [hidden]{display:none!important}
-.nm-game .nm-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.nm-game .nm-chips{display:flex;gap:6px;flex-wrap:wrap;flex:1;min-width:0;align-items:center}
-.nm-game .nm-chip{display:inline-flex;align-items:center;gap:6px;background:var(--nm-card);border:1px solid var(--nm-line);border-radius:999px;padding:5px 10px;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--nm-mut);white-space:nowrap}
-.nm-game .nm-chip b{font-size:13px;color:var(--nm-ink);font-variant-numeric:tabular-nums;letter-spacing:0}
-.nm-game .nm-chip .nm-dot{width:8px;height:8px;border-radius:50%;background:var(--nm-acc);flex:none}
-.nm-game .nm-chip.p2 .nm-dot{background:var(--nm-p2)}
-.nm-game .nm-chip.on{border-color:var(--nm-acc);box-shadow:0 0 0 2px var(--nm-accsoft);color:var(--nm-ink)}
-.nm-game .nm-chip.p2.on{border-color:var(--nm-p2);box-shadow:0 0 0 2px #fef3c7}
-.nm-game .nm-nextval{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 4px;border-radius:6px;font-size:12px;font-weight:700}
-.nm-game .nm-spacer{flex:1 1 auto}
-.nm-game .nm-tools{display:flex;gap:6px;flex-wrap:wrap}
-.nm-game .nm-btn{appearance:none;border:1px solid var(--nm-line);background:var(--nm-card);color:var(--nm-ink);border-radius:10px;font:inherit;font-size:11px;font-weight:700;letter-spacing:.04em;padding:8px 10px;min-height:32px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
-.nm-game .nm-icon-btn{padding:5px 9px}
-.nm-game .nm-icon-btn svg{flex:none;display:block}
-.nm-game .nm-btn:hover{border-color:#cbd5e1;background:#f8fafc}
-.nm-game .nm-btn:disabled{opacity:.4;cursor:default}
-.nm-game .nm-btn.on{border-color:var(--nm-acc);background:var(--nm-accsoft);color:var(--nm-acc)}
-.nm-game .nm-btn.primary{background:var(--nm-acc);border-color:var(--nm-acc);color:#fff}
-.nm-game .nm-btn.primary:hover{background:#4338ca}
-.nm-game .nm-btn.block{width:100%}
-/* board: flex-filling host, SVG keeps its 332x582 ratio and stays centred */
-.nm-game .nm-board{position:relative;width:100%;min-height:0;flex:1 1 auto;display:flex;align-items:center;justify-content:center;background:var(--nm-card);border:1px solid var(--nm-line);border-radius:16px;padding:6px;box-shadow:0 1px 2px rgba(15,23,42,.05);overflow:hidden}
-.nm-game .nm-svg{display:block;height:100%;max-height:100%;width:auto;max-width:100%;aspect-ratio:332/582;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
-.nm-game.nm-erase .nm-svg{cursor:crosshair}
-.nm-game .nm-colbg{fill:#f8fafc;stroke:#eef2f7;stroke-width:1}
-.nm-game .nm-colbg.aim{fill:var(--nm-accsoft);stroke:#c7d2fe}
-.nm-game .nm-colbg.warn{fill:#fffbeb;stroke:#fde68a}
-.nm-game .nm-colbg.full{fill:#fef2f2;stroke:#fecaca}
-.nm-game .nm-colbg.hint{stroke:var(--nm-acc);stroke-width:2}
-.nm-game .nm-guide{stroke:#c7d2fe;stroke-width:2;stroke-dasharray:4 7;stroke-linecap:round}
-.nm-game .nm-tile text{font-family:inherit;font-weight:700;text-anchor:middle;pointer-events:none}
-.nm-game .nm-spawn.dim{opacity:.45}
-.nm-game .nm-danger{animation:nmBlink .5s ease-in-out infinite}
-.nm-game .nm-ghost rect{fill-opacity:.3;stroke:var(--nm-acc);stroke-width:1.5;stroke-dasharray:5 4}
-.nm-game .nm-ghost text{fill:var(--nm-acc);font-family:inherit;font-weight:700;text-anchor:middle}
-.nm-game .nm-ghost.bad rect{stroke:var(--nm-bad);fill:#fecaca}
-.nm-game .nm-ghost.bad text{fill:var(--nm-bad)}
-.nm-game .nm-erasehl{fill:none;stroke:var(--nm-bad);stroke-width:2;stroke-dasharray:4 3}
-.nm-game .nm-fall{transform:translateY(var(--dy));animation:nmFall .22s cubic-bezier(.5,0,.9,.6) forwards}
-@keyframes nmFall{from{transform:translateY(var(--dy))}to{transform:translateY(0)}}
-.nm-game .nm-pop{transform-box:fill-box;transform-origin:center;animation:nmPop .3s ease-out}
-@keyframes nmPop{0%{transform:scale(.5)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
-@keyframes nmBlink{50%{opacity:.35}}
-.nm-game .nm-pad{display:flex;gap:8px}
-.nm-game .nm-pad .nm-btn{flex:1;min-height:46px}
-.nm-game .nm-pad .drop{flex:1.6}
-.nm-game .nm-cols{display:flex;gap:6px}
-.nm-game .nm-cols .nm-btn{flex:1;min-height:40px;padding:8px 0;font-variant-numeric:tabular-nums}
-.nm-game .nm-keys{margin:0;font-size:11px;color:var(--nm-mut);text-align:center;line-height:1.7}
-@media (pointer:coarse){.nm-game .nm-keys{display:none}}
-.nm-game .nm-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(248,250,252,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-radius:16px}
-.nm-game .nm-card{background:var(--nm-card);border:1px solid var(--nm-line);border-radius:14px;box-shadow:0 4px 12px rgba(15,23,42,.12);padding:16px;width:100%;max-width:330px;max-height:100%;overflow:hidden;display:flex;flex-direction:column;gap:10px}
-.nm-game .nm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.nm-game .nm-head h3{margin:0;font-size:17px}
-.nm-game .nm-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
-.nm-game .nm-foot .rows{width:100%}
-.nm-game .nm-body{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
-.nm-game .nm-card .sub{margin:0;font-size:12.5px;color:var(--nm-mut);line-height:1.55}
-.nm-game .nm-card .rows{display:flex;flex-direction:column;gap:8px}
-.nm-game .nm-mode{flex-direction:column;align-items:flex-start;gap:2px;padding:11px 14px}
-.nm-game .nm-mode small{display:block;font-weight:400;color:var(--nm-mut);font-size:11px;margin-top:2px;text-align:left}
-.nm-game .nm-win{color:var(--nm-ok)}
-.nm-game .nm-lose{color:var(--nm-bad)}
-.nm-game .nm-howto h4{margin:2px 0 0;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--nm-mut)}
-.nm-game .nm-howto ul{margin:0;padding-left:16px;font-size:12.5px;color:#334155;line-height:1.6;display:flex;flex-direction:column;gap:4px}
-.nm-game .nm-howto b{color:var(--nm-ink)}
-.nm-game .nm-kbd{display:inline-block;border:1px solid var(--nm-line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11px;background:#f8fafc;font-family:inherit}
-.nm-game .nm-cheatgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
-.nm-game .nm-cheatgrid .nm-btn{padding:8px 0;font-size:12px}
-.nm-game .nm-note{font-size:11px;color:var(--nm-mut);margin:0;line-height:1.5}
-.nm-game .nm-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;color:var(--nm-p2);background:#fffbeb;border:1px solid #fde68a;border-radius:999px;padding:2px 8px;text-transform:uppercase;letter-spacing:.05em}
-.nm-game .nm-toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:7;background:var(--nm-ink);color:#fff;font-size:12px;font-weight:600;border-radius:999px;padding:7px 14px;box-shadow:0 4px 12px rgba(15,23,42,.25);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
-.nm-game .nm-scoreline{font-size:13px;font-weight:600;margin:0}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.nm-game{min-width:0;max-width:100%;overflow-x:clip}
-.nm-game *,.nm-game *::before,.nm-game *::after{box-sizing:border-box}
-.nm-game :where(svg,canvas,img){max-width:100%;height:auto}
-.nm-game :where(button,[role="button"],select,input){touch-action:manipulation}
-.nm-game :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--nm-acc);outline-offset:2px}
-.nm-game :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){flex-wrap:wrap;min-width:0;gap:8px}
-.nm-game :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.nm-game :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.nm-game :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .nm-game :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .nm-game :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){gap:8px}
-}
-@media (max-width:480px){
-  .nm-game :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .nm-game :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .nm-game *,.nm-game *::before,.nm-game *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* ==== layout contract: HUD + fill board + modal overlays (must be LAST) ==== */
-.nm-game.game-fill{display:flex;flex-direction:column;gap:8px;min-height:0;width:100%;max-width:560px;margin:0 auto}
-.nm-game.game-fill > .game-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.nm-game .nm-hud .nm-btn{min-width:0;min-height:32px;padding:5px 9px;font-size:9px}
-.nm-game .nm-hud .nm-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.nm-game .nm-hud .nm-icon-btn svg{flex:none;display:block}
-.nm-game .nm-card.nm-modal{display:flex;flex-direction:column;overflow:hidden}
-.nm-game .nm-head,.nm-game .nm-foot{flex:none}
-.nm-game .nm-body{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-  .nm-game.game-fill > .game-panel[data-board]:not(:has(.nm-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:332/582;min-height:0}
-  .nm-game.game-fill > .game-panel[data-board]:has(.nm-ov:not([hidden])){flex:0 0 auto;aspect-ratio:auto;min-height:min(70dvh,620px)}
-  .nm-game .nm-hud{gap:5px;margin-bottom:6px}
-  .nm-game .nm-hud .nm-chips{gap:5px}
-  .nm-game .nm-hud .nm-chip{padding:4px 6px;font-size:9px}
-  .nm-game .nm-hud .nm-chip.nm-status,.nm-game .nm-hud .nm-chip.nm-state{display:none}
-  .nm-game .nm-hud .nm-btn{min-width:0;min-height:32px;padding:5px 9px;font-size:9px}
-  .nm-game .nm-hud .nm-btn-label,.nm-game .nm-hud .nm-spacer{display:none}
-  .nm-game .nm-pad .nm-btn{min-height:44px}
-  .nm-game .nm-ov{padding:8px}
-  .nm-game .nm-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .nm-game .nm-body{scrollbar-width:none}
-  .nm-game .nm-body::-webkit-scrollbar{display:none}
-  .nm-game .nm-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--nm-line)}
-  .nm-game .nm-note{display:none}
-  .nm-game .nm-keys{display:none}
-}
-</style>
-<div class="nm-hud">
-  <div class="nm-chips" data-chips></div>
-  <span class="nm-spacer"></span>
-  <div class="nm-tools">
-    <button class="nm-btn nm-icon-btn" type="button" data-act="menu" aria-label="Game modes" title="Game modes (M)">${iconSVG("grid", { size: 14 })}<span class="nm-btn-label">Modes</span></button>
-    <button class="nm-btn nm-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="nm-btn-label">Help</span></button>
-    <button class="nm-btn nm-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="nm-btn-label">Cheats</span></button>
-    <button class="nm-btn nm-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="nm-btn-label">Pause</span></button>
-    <button class="nm-btn nm-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="nm-btn-label">Restart</span></button>
-    <button class="nm-btn nm-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="nm-btn-label">Exit game</span></button>
-  </div>
-</div>
-<section class="game-panel nm-board" data-board>
-  <svg class="nm-svg" data-svg viewBox="0 0 332 582" role="img" aria-label="Number Merge tower">
-    <g data-g="cols"></g><g data-g="tiles"></g><g data-g="fx"></g>
-  </svg>
-  <div class="nm-toast" data-toast hidden aria-live="polite"></div>
-  <div class="nm-ov" data-ov="start" hidden></div>
-  <div class="nm-ov" data-ov="wait" hidden></div>
-  <div class="nm-ov" data-ov="over" hidden></div>
-  <div class="nm-ov" data-ov="pause" hidden>
-    <div class="nm-card" role="dialog" aria-modal="true">
-      <div class="nm-head"><h3>Paused</h3></div>
-      <div class="nm-body"><p class="sub">The board, bot and timers are frozen. Press P or Resume to continue.</p></div>
-      <div class="nm-foot"><button class="nm-btn primary" type="button" data-resume>Resume</button></div>
-    </div>
-  </div>
-  <div class="nm-ov" data-ov="cheat" hidden></div>
-  <div class="nm-ov" data-ov="help" hidden></div>
-</section>
-<div class="nm-pad">
-  <button class="nm-btn" type="button" data-act="pad-left" aria-label="Aim left">${iconSVG("arrowLeft", { size: 18 })}</button>
-  <button class="nm-btn primary drop" type="button" data-act="drop">${iconSVG("arrowDown", { size: 18 })}<span class="nm-btn-label">Drop</span></button>
-  <button class="nm-btn" type="button" data-act="pad-right" aria-label="Aim right">${iconSVG("arrowRight", { size: 18 })}</button>
-</div>
-<div class="nm-cols">
-  <button class="nm-btn" type="button" data-act="col" data-c="0">1</button>
-  <button class="nm-btn" type="button" data-act="col" data-c="1">2</button>
-  <button class="nm-btn" type="button" data-act="col" data-c="2">3</button>
-  <button class="nm-btn" type="button" data-act="col" data-c="3">4</button>
-  <button class="nm-btn" type="button" data-act="col" data-c="4">5</button>
-</div>
-<p class="nm-keys">Hover to aim, click to drop, scroll to switch column<br>
-  <span class="nm-kbd">&#8592;</span> <span class="nm-kbd">&#8594;</span> aim &middot; <span class="nm-kbd">Space</span> drop &middot; <span class="nm-kbd">1&ndash;5</span> column &middot; <span class="nm-kbd">G</span> hint &middot; <span class="nm-kbd">U</span> undo &middot; <span class="nm-kbd">H</span> help &middot; <span class="nm-kbd">C</span> cheats &middot; <span class="nm-kbd">P</span> pause &middot; <span class="nm-kbd">R</span> restart</p>
-</div>`;
+    /* ---------- shell + gaya minimal (scoped .nm-game) ---------- */  const kitUI = createGameShell(root, {
+    prefix: "nm",
+    boardClass: "nm-board",
+    category: context.category || META.category,
+    hud: { },
+    info: [
+    { raw: "<div class=\"nm-chips gui-chip\" data-chips=\"\"></div>" }
+    ],
+    controls: [
+    { label: "Modes", attrs: "type=\"button\" data-act=\"menu\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<svg class=\"nm-svg\" data-svg=\"\" viewBox=\"0 0 332 582\" role=\"img\" aria-label=\"Number Merge tower\">\r\n    <g data-g=\"cols\"></g><g data-g=\"tiles\"></g><g data-g=\"fx\"></g>\r\n  </svg>\r\n  <div class=\"nm-toast\" data-toast=\"\" hidden=\"\" aria-live=\"polite\"></div>\n<div class=\"nm-cols\">\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"0\">1</button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"1\">2</button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"2\">3</button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"3\">4</button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"4\">5</button>\r\n</div>\n<p class=\"nm-keys\">Hover to aim, click to drop, scroll to switch column<br>\r\n  <span class=\"nm-kbd\">←</span> <span class=\"nm-kbd\">→</span> aim · <span class=\"nm-kbd\">Space</span> drop · <span class=\"nm-kbd\">1–5</span> column · <span class=\"nm-kbd\">G</span> hint · <span class=\"nm-kbd\">U</span> undo · <span class=\"nm-kbd\">H</span> help · <span class=\"nm-kbd\">C</span> cheats · <span class=\"nm-kbd\">P</span> pause · <span class=\"nm-kbd\">R</span> restart</p>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        body: "",
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    start: {
+      title: "start",
+      body: "",
+    },
+    wait: {
+      title: "wait",
+      body: "",
+    },
+    over: {
+      title: "over",
+      body: "",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      
+      padEl.insertAdjacentHTML("beforeend", "<button class=\"nm-btn\" type=\"button\" data-act=\"pad-left\" aria-label=\"Aim left\">${iconSVG(\"arrowLeft\", { size: 18 })}</button>\r\n  <button class=\"nm-btn primary drop\" type=\"button\" data-act=\"drop\">${iconSVG(\"arrowDown\", { size: 18 })}<span class=\"nm-btn-label\">Drop</span></button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"pad-right\" aria-label=\"Aim right\">${iconSVG(\"arrowRight\", { size: 18 })}</button>");
+    },
+  },
+  });
+
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("nm-btn-label"));
+
 
     /* ---------- referensi DOM ---------- */
     const $ = (s, r) => (r || root).querySelector(s);

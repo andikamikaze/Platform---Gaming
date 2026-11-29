@@ -5,7 +5,7 @@
 /*   node tools/build-games-manifest.mjs                             */
 /* =============================================================== */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "solitaire", // harus sama dengan nama file tanpa .js
@@ -396,199 +396,87 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("solitaireHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    root.innerHTML = `
-<style>
-.sol-app{--bg:#f7f7f8;--panel:#fff;--line:#e6e6ea;--ink:#1c1c22;--mut:#8a8a96;--acc:#0d9488;--acc2:#7c3aed;--red:#dc2626;--blk:#26262e;--board:#eef3f0;--slot:#cfd8d3;
-  font-family:inherit;color:var(--ink);position:relative;min-width:0}
-.sol-app *{box-sizing:border-box}
-.sol-app [hidden]{display:none!important}
-.sol-app.game-fill{flex:1 1 auto}
-.sol-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;font:600 10px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace}
-.sol-chip{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:4px 9px;color:var(--mut);background:var(--panel);border:1px solid var(--line);border-radius:999px;white-space:nowrap}
-.sol-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.sol-bar{display:inline-block;width:42px;height:5px;border-radius:999px;background:var(--line);overflow:hidden;vertical-align:middle}
-.sol-bar i{display:block;height:100%;background:var(--acc);border-radius:999px;transition:width .2s}
-.sol-chip.opp .sol-bar i{background:var(--acc2)}
-.sol-turnchip{font-weight:700}
-.sol-turnchip.mine{color:var(--acc);border-color:var(--acc)}
-.sol-turnchip.theirs{color:var(--acc2);border-color:var(--acc2)}
-.sol-msgchip{max-width:min(280px,24vw);overflow:hidden;text-overflow:ellipsis}
-.sol-spacer{flex:1 1 auto}
-.sol-btn{min-height:32px;display:inline-flex;align-items:center;justify-content:center;gap:5px;font:inherit;font-size:10px;font-weight:700;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:5px 9px;cursor:pointer;touch-action:manipulation;transition:border-color .16s,background .16s}
-.sol-btn:hover{border-color:var(--acc)}
-.sol-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.sol-btn.on{border-color:var(--acc);color:var(--acc);background:#eef7f5}
-.sol-btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-.sol-btn.warn{background:#fff7ed;border-color:#fdba74;color:#9a3412}
-.sol-btn:disabled{opacity:.45;cursor:not-allowed}
-.sol-icon-btn svg{flex:none;display:block}
-.sol-panel{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:0;overflow:hidden}
-.sol-scale{margin:0 auto;position:relative;max-width:100%;flex:0 0 auto}
-.sol-board{position:relative;width:${BOARD_W}px;transform-origin:top left;background:var(--board);border-radius:12px;user-select:none;-webkit-user-select:none;box-shadow:inset 0 0 0 1px #00000008}
-.sol-board.mini{pointer-events:none}
-.sol-slot{position:absolute;border-radius:8px;border:1px dashed var(--slot);cursor:pointer;touch-action:manipulation}
-.sol-slot .lab{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px;color:#00000022}
-.sol-slot.colslot{border-color:transparent}
-.sol-slot.colslot.empty{border-color:var(--slot)}
-.sol-slot.ok{border-color:var(--acc);border-style:solid}
-.sol-slot.cur{box-shadow:0 0 0 2px var(--acc2)}
-.sol-card{position:absolute;border-radius:8px;background:#fff;border:1px solid #e2e2e8;box-shadow:0 1px 2px #00000014,0 2px 6px #0000000f;cursor:pointer;touch-action:manipulation;overflow:hidden}
-.sol-card .rk{position:absolute;left:6px;top:4px;font-weight:800;font-size:15px;line-height:1}
-.sol-card .st-sm{position:absolute;left:5px;top:22px;width:15px;height:15px}
-.sol-card .st-big{position:absolute;left:50%;top:54%;width:34px;height:34px;transform:translate(-50%,-50%);opacity:.9}
-.sol-card .court{position:absolute;left:50%;top:50%;transform:translate(-50%,-52%);font-weight:800;font-size:30px;opacity:.85}
-.sol-card.back{border:2px solid var(--acc);background-color:#0f766e;background-image:repeating-linear-gradient(45deg,#0d9488 0 5px,#0f766e 5px 10px);box-shadow:inset 0 0 0 2px #134e4a,0 1px 3px #00000022}
-.sol-card.stack{box-shadow:2px 2px 0 #134e4a,4px 4px 0 #115e59,0 1px 3px #00000022}
-.sol-card.sel{box-shadow:0 0 0 3px var(--acc),0 3px 10px #00000026;transform:translateY(-2px)}
-.sol-card.ok{box-shadow:0 0 0 2px var(--acc)}
-.sol-count{position:absolute;right:3px;bottom:2px;font-size:10px;font-weight:700;color:#ffffffcc;background:#00000033;border-radius:6px;padding:0 4px}
-.sol-slot .sol-count{color:var(--mut);background:transparent}
-.sol-opp{display:flex;flex-direction:column;align-items:center;gap:6px;flex:0 0 auto}
-.sol-opp-head{font-size:11px;font-weight:700;color:var(--mut);text-align:center}
-.sol-ov{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:12px;background:#1c1c2266;backdrop-filter:blur(2px);border-radius:12px}
-.sol-modal{display:flex;flex-direction:column;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:460px;width:100%;max-height:100%;padding:20px;box-shadow:0 12px 32px #00000026}
-.sol-modal h3{margin:0;font-size:18px;font-weight:800}
-.sol-modal h4{margin:14px 0 4px;font-size:13px;font-weight:800;color:var(--acc)}
-.sol-modal p,.sol-modal li{font-size:13px;color:#3f3f46;line-height:1.55;margin:4px 0}
-.sol-modal ul{margin:4px 0;padding-left:18px}
-.sol-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.sol-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-top:14px;flex-wrap:wrap}
-.sol-help,.sol-cheats{flex:1 1 auto;min-height:0;overflow:auto}
-.sol-cheatgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-.sol-note{font-size:11px;color:var(--mut);margin-top:12px}
-.sol-big{font-size:26px;font-weight:800;margin:4px 0}
-.sol-big.win{color:var(--acc)} .sol-big.lose{color:var(--red)} .sol-big.draw{color:var(--acc2)}
-@media (prefers-reduced-motion:reduce){.sol-app *{animation:none!important;transition:none!important}}
-
-/* --- final overrides: fill height + mobile (keep last) --- */
-.sol-app .sol-hud .sol-btn{min-height:32px;padding:5px 9px;font-size:10px}
-.sol-app .sol-hud .sol-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.sol-app .sol-hud .sol-icon-btn svg{flex:none;display:block}
-@media (max-width:640px){
-.sol-app.game-fill > .sol-panel[data-board]:not(:has(.sol-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.sol-app.game-fill > .sol-panel[data-board]:has(.sol-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.sol-app .sol-hud{gap:4px;margin-bottom:6px}
-.sol-app .sol-hud .sol-chip{padding:3px 6px;font-size:9px;min-height:24px}
-.sol-app .sol-hud .sol-chip.sol-msgchip,
-.sol-app .sol-hud .sol-chip[data-hud="bestchip"]{display:none}
-.sol-app .sol-hud .sol-btn{min-height:32px;padding:5px 7px;font-size:9px}
-.sol-app .sol-hud [data-act="cancel"]{display:none}
-.sol-app .sol-hud .sol-btn-label{display:none}
-.sol-app .sol-hud .sol-spacer{display:none}
-.sol-app .sol-bar{width:28px}
-.sol-ov{padding:8px}
-.sol-app .sol-modal{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.sol-app .sol-help,.sol-app .sol-cheats{scrollbar-width:none}
-.sol-app .sol-help::-webkit-scrollbar,.sol-app .sol-cheats::-webkit-scrollbar{display:none}
-.sol-app .sol-foot{position:static;margin:10px 0 0;padding:8px 0 0;border-top:1px solid var(--line)}
-.sol-app .sol-note{display:none}
-.sol-cheatgrid{grid-template-columns:1fr}
-}
-</style>
-<div class="game-app sol-app game-fill" data-sol>
-  <div class="sol-hud">
-    <span class="sol-chip">LV <b data-hud="level">1</b></span>
-    <span class="sol-chip" data-hud="youchip" title="You">YOU <b data-hud="mefound">0</b>/52 <span class="sol-bar"><i data-hud="mebar" style="width:0%"></i></span> <b data-hud="memoves">0</b>mv P<b data-hud="mepass">1</b>/${MAX_PASSES}</span>
-    <span class="sol-chip opp" data-hud="oppchip" title="Bot">BOT <b data-hud="oppfound">0</b>/52 <span class="sol-bar"><i data-hud="oppbar" style="width:0%"></i></span> <b data-hud="oppmoves">0</b>mv <span data-hud="opplast"></span></span>
-    <span class="sol-chip" data-hud="bestchip">BEST <b data-hud="best">0</b></span>
-    <span class="sol-chip sol-turnchip" data-hud="turnchip">Your turn</span>
-    <span class="sol-chip sol-msgchip" data-hud="msg" title="Click a card or run to pick it up, then click a destination. Double-click / right-click sends a card to its foundation.">Click a card or run to pick it up, then click a destination. Double-click / right-click sends a card to its foundation.</span>
-    <span class="sol-spacer"></span>
-    <button class="sol-btn sol-icon-btn" type="button" data-act="draw" aria-label="Draw card" title="Draw / recycle (D)">${iconSVG("layers", { size: 14 })}<span class="sol-btn-label" data-hud="drawlabel">Draw</span></button>
-    <button class="sol-btn sol-icon-btn" type="button" data-act="auto" aria-label="Send best card to foundation" title="To foundation (A)">${iconSVG("arrowUp", { size: 14 })}<span class="sol-btn-label">Foundation</span></button>
-    <button class="sol-btn sol-icon-btn" type="button" data-act="cancel" aria-label="Cancel selection" title="Cancel (Esc)">${iconSVG("x", { size: 14 })}<span class="sol-btn-label">Cancel</span></button>
-    <button class="sol-btn sol-icon-btn" type="button" data-act="opp" aria-label="Show opponent board" title="Toggle opponent board (V)">${iconSVG("eye", { size: 14 })}<span class="sol-btn-label">Show bot</span></button>
-    <button class="sol-btn sol-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="sol-btn-label">Help</span></button>
-    <button class="sol-btn sol-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="sol-btn-label">Cheats</span></button>
-    <button class="sol-btn sol-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="sol-btn-label">Pause</span></button>
-    <button class="sol-btn sol-icon-btn" type="button" data-restart aria-label="Restart" title="New level (R)">${iconSVG("refresh", { size: 14 })}<span class="sol-btn-label">Restart</span></button>
-    <button class="sol-btn sol-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="sol-btn-label">Exit game</span></button>
-  </div>
-
-  <section class="game-panel sol-panel" data-board>
-    <div class="sol-scale" data-scale><div class="sol-board" data-myboard aria-label="Your solitaire board"></div></div>
-    <div class="sol-opp" data-oppwrap hidden>
-      <div class="sol-opp-head" data-hud="opphead">Opponent board</div>
-      <div class="sol-scale" data-oppscale><div class="sol-board mini" data-oppboard></div></div>
-    </div>
-
-    <div class="sol-ov" data-ov="over" hidden>
-      <div class="sol-modal">
-        <div class="sol-head"><h3 data-overtitle>Game over</h3></div>
-        <div class="sol-help">
-          <div class="sol-big" data-overbig></div>
-          <p data-overreason></p>
-          <p data-overscores></p>
-        </div>
-        <div class="sol-foot">
-          <button class="sol-btn" type="button" data-overclose>View board</button>
-          <button class="sol-btn primary" type="button" data-restart>Play again</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="sol-ov" data-ov="pause" hidden>
-      <div class="sol-modal">
-        <div class="sol-head"><h3>Paused</h3></div>
-        <div class="sol-help"><p>The bot and all timers are frozen. Resume to continue from the same point.</p></div>
-        <div class="sol-foot"><span class="sol-note">Press P / Esc to resume</span><button class="sol-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="sol-ov" data-ov="cheat" hidden>
-      <div class="sol-modal">
-        <div class="sol-head"><h3>Cheats</h3><button class="sol-btn" type="button" data-close>Close</button></div>
-        <div class="sol-cheats">
-          <p>Single-player vs bot only. Using any cheat disables best-score saving for this level.</p>
-          <div class="sol-cheatgrid">
-            <button class="sol-btn" type="button" data-cheat="reveal">Reveal all cards</button>
-            <button class="sol-btn" type="button" data-cheat="passes">Reset stock passes</button>
-            <button class="sol-btn" type="button" data-cheat="wild">Wild next move</button>
-            <button class="sol-btn" type="button" data-cheat="collect">Auto-collect foundations</button>
-            <button class="sol-btn" type="button" data-cheat="undo">Undo last move</button>
-          </div>
-        </div>
-        <div class="sol-foot"><span class="sol-note" data-cheatnote></span><button class="sol-btn" type="button" data-close>Close</button></div>
-      </div>
-    </div>
-
-    <div class="sol-ov" data-ov="help" hidden>
-      <div class="sol-modal">
-        <div class="sol-head"><h3>How to play</h3><button class="sol-btn" type="button" data-help-close>Close</button></div>
-        <div class="sol-help">
-          <div>
-            <h4>Goal</h4>
-            <p>Move all 52 cards to the four foundations, building each suit up from Ace to King. You race an opponent on an identical deal, taking turns. First to finish wins; if both get stuck, the higher foundation count wins.</p>
-            <h4>Rules</h4>
-            <ul>
-              <li>Tableau columns build <b>down in alternating colors</b> (e.g. red 7 on black 8). Only a King may start an empty column.</li>
-              <li>You may pick up a single card or a valid descending run, then drop it on a column or foundation.</li>
-              <li>Foundations build <b>up by suit</b> from the Ace.</li>
-              <li>Click the stock to draw one card. When it empties you may recycle the waste — up to ${MAX_PASSES} passes total.</li>
-              <li>Every level is generated to be <b>winnable</b> (draw-1, within the pass limit).</li>
-            </ul>
-          </div>
-          <div>
-            <h4>Mouse / touch</h4>
-            <ul>
-              <li>Click / tap a card or run to select, click / tap a destination to drop.</li>
-              <li>Double-click / double-tap (or right-click) a top card to send it to its foundation.</li>
-              <li>Use the on-screen buttons for draw, auto-foundation, cancel, etc.</li>
-            </ul>
-            <h4>Keyboard</h4>
-            <ul>
-              <li><b>D / Space</b> draw or recycle · <b>A</b> best card to foundation · <b>F / ↑</b> send selected card to foundation</li>
-              <li><b>1–7</b> select a column's top card, or drop there · <b>← / →</b> move cursor · <b>Enter / ↓</b> select/drop at cursor</li>
-              <li><b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R / N</b> new level · <b>V</b> opponent board</li>
-              <li><b>Esc</b> cancel / close · <b>U</b> undo (cheat)</li>
-            </ul>
-          </div>
-        </div>
-        <div class="sol-foot"><span class="sol-note">Press H to reopen this guide</span><button class="sol-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    createGameShell(root, {
+      prefix: "sol",
+      boardClass: "sol-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["score", "turn"],
+      },
+      info: [
+        { raw: `<span class="gui-chip" data-hud="youchip" title="You">YOU <b data-hud="mefound">0</b>/52 <span class="sol-bar"><i data-hud="mebar" style="width:0%"></i></span> <b data-hud="memoves">0</b>mv P<b data-hud="mepass">1</b>/${MAX_PASSES}</span>` },
+        { raw: `<span class="gui-chip opp" data-hud="oppchip" title="Bot">BOT <b data-hud="oppfound">0</b>/52 <span class="sol-bar"><i data-hud="oppbar" style="width:0%"></i></span> <b data-hud="oppmoves">0</b>mv <span data-hud="opplast"></span></span>` },
+        { raw: '<span class="gui-chip sol-turnchip" data-hud="turnchip">Your turn</span>' },
+        { raw: '<span class="gui-chip sol-msgchip" data-hud="msg" title="Click a card or run to pick it up, then click a destination. Double-click / right-click sends a card to its foundation.">Click a card or run to pick it up, then click a destination. Double-click / right-click sends a card to its foundation.</span>' },
+      ],
+      controls: [
+        { label: "Draw", icon: "layers", attrs: ' data-act="draw" aria-label="Draw card" title="Draw / recycle (D)"' },
+        { label: "Foundation", icon: "arrowUp", attrs: ' data-act="auto" aria-label="Send best card to foundation" title="To foundation (A)"' },
+        { label: "Cancel", icon: "x", attrs: ' data-act="cancel" aria-label="Cancel selection" title="Cancel (Esc)"' },
+        { label: "Show bot", icon: "eye", attrs: ' data-act="opp" aria-label="Show opponent board" title="Toggle opponent board (V)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const scale = mk("div", { class: "sol-scale", "data-scale": "" }, board);
+          mk("div", { class: "sol-board", "data-myboard": "", "aria-label": "Your solitaire board" }, scale);
+          const opp = mk("div", { class: "sol-opp", "data-oppwrap": "", hidden: "" }, board);
+          mk("div", { class: "sol-opp-head", "data-hud": "opphead", text: "Opponent board" }, opp);
+          const os = mk("div", { class: "sol-scale", "data-oppscale": "" }, opp);
+          mk("div", { class: "sol-board mini", "data-oppboard": "" }, os);
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-overtitle>Game over</span>',
+          body: '<div class="sol-big" data-overbig></div><p data-overreason></p><p data-overscores></p>',
+          actions: [
+            { label: "View board", attrs: ' data-overclose' },
+            { label: "Play again", attrs: ' data-restart', variant: "gui-primary" },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ["Single-player vs bot only. Using any cheat disables best-score saving for this level."],
+          cardActions: [
+            { key: "cheat", value: "reveal", label: "Reveal all cards" },
+            { key: "cheat", value: "passes", label: "Reset stock passes" },
+            { key: "cheat", value: "wild", label: "Wild next move" },
+            { key: "cheat", value: "collect", label: "Auto-collect foundations" },
+            { key: "cheat", value: "undo", label: "Undo last move" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: ["Move all 52 cards to the four foundations, building each suit up from Ace to King. You race an opponent on an identical deal, taking turns. First to finish wins; if both get stuck, the higher foundation count wins."] },
+            { title: "Rules", items: [
+              "Tableau columns build <b>down in alternating colors</b> (e.g. red 7 on black 8). Only a King may start an empty column.",
+              "You may pick up a single card or a valid descending run, then drop it on a column or foundation.",
+              "Foundations build <b>up by suit</b> from the Ace.",
+              `Click the stock to draw one card. When it empties you may recycle the waste \u2014 up to ${MAX_PASSES} passes total.`,
+              "Every level is generated to be <b>winnable</b> (draw-1, within the pass limit).",
+            ] },
+            { title: "Mouse / touch", items: [
+              "Click / tap a card or run to select, click / tap a destination to drop.",
+              "Double-click / double-tap (or right-click) a top card to send it to its foundation.",
+              "Use the on-screen buttons for draw, auto-foundation, cancel, etc.",
+            ] },
+            { title: "Keyboard", items: [
+              '<span class="gui-kbd">D / Space</span> draw or recycle \u00b7 <span class="gui-kbd">A</span> best card to foundation \u00b7 <span class="gui-kbd">F / \u2191</span> send selected card to foundation',
+              '<span class="gui-kbd">1\u20137</span> select a column\u2019s top card, or drop there \u00b7 <span class="gui-kbd">\u2190 / \u2192</span> move cursor \u00b7 <span class="gui-kbd">Enter / \u2193</span> select/drop at cursor',
+              '<span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause \u00b7 <span class="gui-kbd">R / N</span> new level \u00b7 <span class="gui-kbd">V</span> opponent board',
+              '<span class="gui-kbd">Esc</span> cancel / close \u00b7 <span class="gui-kbd">U</span> undo (cheat)',
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
@@ -603,6 +491,11 @@ export function mount(root, context = {}) {
     const hudKeys = ["level", "mefound", "memoves", "mepass", "mebar", "oppfound", "oppmoves", "oppbar", "opplast", "opphead", "best", "bestchip", "turnchip", "msg", "drawlabel", "youchip", "oppchip"];
     const hud = {};
     for (const k of hudKeys) hud[k] = root.querySelector('[data-hud="' + k + '"]');
+    /* UI-kit aliases: preset chip wrapper + dynamic draw-button label + cheats close. */
+    hud.bestchip = root.querySelector('[data-chip="best"]');
+    const drawLabel = root.querySelector('[data-act="draw"] .gui-btn-label');
+    if (drawLabel) { drawLabel.dataset.hud = "drawlabel"; hud.drawlabel = drawLabel; }
+    root.querySelectorAll("[data-cheat-close]").forEach((b) => { b.dataset.close = ""; });
     const DEFAULT_MSG = hud.msg.textContent;
 
     /* ---------- helpers ---------- */
@@ -679,20 +572,20 @@ export function mount(root, context = {}) {
         }
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".sol-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume (P)" : "Pause (P)");
         }
         const hbtn = root.querySelector("[data-help]");
         if (hbtn) {
-            const label = hbtn.querySelector(".sol-btn-label");
+            const label = hbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = helpOpen ? "Close" : "Help";
             hbtn.setAttribute("aria-label", helpOpen ? "Close help (H)" : "How to play (H)");
         }
         const obtn = root.querySelector('[data-act="opp"]');
         if (obtn) {
             obtn.classList.toggle("on", oppOpen);
-            const label = obtn.querySelector(".sol-btn-label");
+            const label = obtn.querySelector(".gui-btn-label");
             if (label) label.textContent = oppOpen ? "Hide bot" : "Show bot";
             obtn.setAttribute("aria-label", oppOpen ? "Hide opponent board (V)" : "Show opponent board (V)");
         }
@@ -828,13 +721,13 @@ export function mount(root, context = {}) {
         const chip = hud.turnchip;
         if (state.phase === "over") {
             chip.textContent = state.winner === "draw" ? "Draw" : (state.winner === me ? "You win" : "You lose");
-            chip.className = "sol-chip sol-turnchip " + (state.winner === me ? "mine" : "theirs");
+            chip.className = "gui-chip sol-turnchip " + (state.winner === me ? "mine" : "theirs");
         } else if (state.turn === me) {
             chip.textContent = mb.stuck ? "You are stuck" : "Your turn";
-            chip.className = "sol-chip sol-turnchip mine";
+            chip.className = "gui-chip sol-turnchip mine";
         } else {
             chip.textContent = online ? "Waiting for opponent" : "Bot's turn";
-            chip.className = "sol-chip sol-turnchip theirs";
+            chip.className = "gui-chip sol-turnchip theirs";
         }
 
         /* buttons */
@@ -1244,6 +1137,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKey);
             window.removeEventListener("resize", onResize);
             offs.forEach((fn) => { try { fn(); } catch (e) { } });
+            root.replaceChildren();
         },
     };
 }

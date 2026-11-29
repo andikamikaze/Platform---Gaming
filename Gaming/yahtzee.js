@@ -1,5 +1,6 @@
 /* ==== GAME: yahtzee.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /* ===================================================================== */
 /* YAHTZEE — aturan resmi: 5 dadu, maks 3 lemparan/giliran, 13 kategori.  */
 /* Bonus upper +35 (>=63), bonus Yahtzee +100 + aturan Joker.             */
@@ -246,217 +247,147 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("yahtzee-help-seen", "1"); } catch (err) { /* storage blocked */ }
     }
 
-    /* ---------------- shell (minimalis) ---------------- */
-    root.innerHTML = `
-<div class="game-app yz-app game-fill" data-yz>
-<style>
-.yz-app{--yz-bg:#f6f7f9;--yz-card:#fff;--yz-ink:#1f2937;--yz-mut:#6b7280;--yz-line:#e5e7eb;--yz-acc:#059669;--yz-acc-soft:#ecfdf5;--yz-warn:#b45309;--yz-warn-soft:#fffbeb;--yz-bad:#dc2626;color:var(--yz-ink);font-size:14px;line-height:1.45;min-width:0}
-.yz-app [hidden]{display:none!important}
-.yz-panel{position:relative;background:var(--yz-bg);border:1px solid var(--yz-line);border-radius:12px;padding:16px;min-height:440px;min-width:0;display:flex;flex-direction:column;gap:12px;overflow:hidden}
-.yz-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.yz-chip{display:inline-flex;align-items:center;gap:6px;background:var(--yz-card);border:1px solid var(--yz-line);border-radius:999px;padding:6px 12px;font-size:12px;color:var(--yz-mut)}
-.yz-chip b{color:var(--yz-ink);font-variant-numeric:tabular-nums}
-.yz-chip.badge{background:var(--yz-warn-soft);border-color:#fde68a;color:var(--yz-warn);font-weight:700;letter-spacing:.4px}
-.yz-spacer{flex:1 1 auto}
-.yz-btn{appearance:none;border:1px solid var(--yz-line);background:var(--yz-card);color:var(--yz-ink);border-radius:9px;padding:8px 14px;min-height:44px;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s ease,border-color .15s ease,transform .1s ease}
-.yz-btn:hover:not(:disabled){background:var(--yz-bg)}
-.yz-btn:active:not(:disabled){transform:scale(.97)}
-.yz-btn:disabled{opacity:.45;cursor:default}
-.yz-btn.primary{background:var(--yz-acc);border-color:var(--yz-acc);color:#fff}
-.yz-btn.primary:hover:not(:disabled){background:#047857}
-.yz-btn.big{padding:12px 24px;font-size:14px;border-radius:10px;min-height:48px}
-.yz-btn.on{background:var(--yz-acc-soft);border-color:var(--yz-acc);color:var(--yz-acc)}
-.yz-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.yz-icon-btn svg{flex:none;display:block}
-.yz-btn-label{white-space:nowrap}
-.yz-hud .yz-btn{min-height:32px;padding:6px 10px;font-size:10px}
-.yz-hud .yz-roll{background:var(--yz-acc);border-color:var(--yz-acc);color:#fff}
-.yz-hud .yz-roll:hover:not(:disabled){background:#047857}
-.yz-main{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;min-width:0;flex:1 1 auto;min-height:0}
-.yz-left{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;max-width:100%}
-.yz-turnline{font-size:13px;font-weight:700;color:var(--yz-acc);min-height:18px;text-align:center}
-.yz-dice{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;min-height:64px;max-width:100%}
-.yz-die{width:56px;height:56px;padding:0;border:none;background:none;cursor:pointer;transition:transform .15s ease}
-.yz-die svg{display:block;width:100%;height:100%}
-.yz-die .face{fill:var(--yz-card);stroke:var(--yz-line);stroke-width:2.5;transition:stroke .15s,fill .15s}
-.yz-die .pip{fill:var(--yz-ink)}
-.yz-die.held{transform:translateY(-5px)}
-.yz-die.held .face{stroke:var(--yz-acc);fill:var(--yz-acc-soft)}
-.yz-die.held .pip{fill:var(--yz-acc)}
-.yz-die.locked{cursor:default}
-.yz-die.rolling{animation:yzTumble .3s linear infinite}
-@keyframes yzTumble{0%{transform:rotate(0) translateY(0)}25%{transform:rotate(-10deg) translateY(-6px)}50%{transform:rotate(8deg) translateY(-3px)}75%{transform:rotate(-5deg) translateY(-7px)}100%{transform:rotate(0) translateY(0)}}
-.yz-msg{min-height:38px;max-width:320px;text-align:center;font-size:12.5px;color:var(--yz-mut);line-height:1.5}
-.yz-touch{display:none;flex-direction:column;gap:8px;width:100%;max-width:360px}
-.yz-touchrow{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
-.yz-touch .yz-btn{flex:1;padding:11px 0;font-size:13px}
-.yz-prog{width:100%;max-width:320px;display:flex;flex-direction:column;gap:8px}
-.yz-prow{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--yz-mut)}
-.yz-prow span{width:74px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
-.yz-track{flex:1;min-width:40px;height:4px;background:var(--yz-line);border-radius:2px;overflow:hidden}
-.yz-fill{height:100%;background:var(--yz-acc);border-radius:2px;transition:width .2s ease}
-.yz-prow b{width:64px;flex:none;font-variant-numeric:tabular-nums;color:var(--yz-ink)}
-.yz-cardwrap{flex:1 1 320px;min-width:0;max-width:440px;width:100%;max-height:100%;background:var(--yz-card);border:1px solid var(--yz-line);border-radius:12px;padding:12px;overflow:auto}
-.yz-card{width:100%;min-width:300px;border-collapse:collapse;font-size:12.5px}
-.yz-card th{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--yz-mut);font-weight:700;padding:6px 8px;text-align:right;border-bottom:1px solid var(--yz-line);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.yz-card th:first-child{text-align:left}
-.yz-card td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--yz-line);font-variant-numeric:tabular-nums;color:var(--yz-ink)}
-.yz-card td.lab{text-align:left;color:var(--yz-ink);font-weight:600;white-space:nowrap}
-.yz-card td.c{min-width:52px;color:var(--yz-mut)}
-.yz-card td.c.free{color:var(--yz-acc);cursor:pointer;font-weight:600}
-.yz-card td.c.free:hover{background:var(--yz-acc-soft)}
-.yz-card td.c.taken{color:var(--yz-ink);font-weight:700}
-.yz-card td.c.blocked{color:var(--yz-mut);opacity:.6}
-.yz-card td.c.cursor{outline:2px solid var(--yz-acc);outline-offset:-2px;border-radius:6px}
-.yz-card tr.last td.c.taken{background:var(--yz-acc-soft)}
-.yz-card tr.sub td{color:var(--yz-mut);border-bottom:none;background:var(--yz-bg);font-size:11.5px}
-.yz-card tr.tot td{color:var(--yz-ink);font-weight:800;border-bottom:none;border-top:2px solid var(--yz-line);background:var(--yz-bg)}
-.yz-card .hint{color:var(--yz-mut);font-weight:400;font-size:10px}
-.yz-solo th:nth-child(3),.yz-solo td:nth-child(3){display:none}
-.yz-joker{margin-top:8px;font-size:11.5px;background:var(--yz-warn-soft);border:1px solid #fde68a;color:var(--yz-warn);border-radius:8px;padding:8px 12px;line-height:1.45}
-.yz-legend{margin-top:8px;font-size:10.5px;color:var(--yz-mut)}
-.yz-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;background:rgba(246,247,249,.94);border-radius:12px;padding:16px}
-.yz-ovcard{background:var(--yz-card);border:1px solid var(--yz-line);border-radius:12px;padding:20px;max-width:560px;width:100%;max-height:100%;overflow:hidden;display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
-.yz-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.yz-body{flex:1 1 auto;min-height:0;overflow:auto}
-.yz-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap}
-.yz-hint{font-size:10.5px;color:var(--yz-mut)}
-.yz-ovcard h3{margin:0;font-size:19px}
-.yz-ovcard h4{margin:6px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--yz-mut)}
-.yz-ovcard p{margin:0 0 8px;font-size:13px;color:var(--yz-ink);line-height:1.55}
-.yz-ovbtns{display:flex;gap:8px;flex-wrap:wrap}
-.yz-rules{width:100%;border-collapse:collapse;font-size:12px}
-.yz-rules td{padding:6px;border-bottom:1px solid var(--yz-line);color:var(--yz-ink)}
-.yz-rules td:first-child{font-weight:600;color:var(--yz-ink);white-space:nowrap}
-.yz-rules td:last-child{text-align:right;font-weight:700;color:var(--yz-acc);white-space:nowrap}
-.yz-cheatrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
-.yz-cheatrow .lbl{min-width:112px;font-weight:600}
-.yz-stepper{display:inline-flex;align-items:center;gap:4px}
-.yz-stepper b{width:20px;text-align:center}
-.yz-stepper .yz-btn{padding:6px 12px}
-.yz-note{font-size:11.5px;color:var(--yz-warn);background:var(--yz-warn-soft);border:1px solid #fde68a;border-radius:8px;padding:8px 12px;line-height:1.45}
-.yz-break{width:100%;border-collapse:collapse;font-size:12.5px}
-.yz-break td{padding:6px;border-bottom:1px solid var(--yz-line);text-align:right;color:var(--yz-ink)}
-.yz-break td:first-child{text-align:left}
-.yz-break tr.t td{font-weight:800;color:var(--yz-ink)}
-.yz-win{color:var(--yz-acc)}
-.yz-lose{color:var(--yz-bad)}
-.yz-app button:focus-visible,.yz-card td.c.free:focus-visible{outline:2px solid var(--yz-acc);outline-offset:2px}
-@media (pointer:coarse),(max-width:760px){
-.yz-touch{display:flex}
-.yz-die{width:52px;height:52px}
-.yz-cardwrap{max-width:100%}
-}
-@media (pointer:coarse){.yz-card td.c{min-height:44px}.yz-stepper .yz-btn{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.yz-die.rolling{animation:none}.yz-btn,.yz-die,.yz-fill,.yz-die .face{transition:none}.yz-die.held{transform:none}}
+    /* ---------------- shell: shared HUD, board and overlays ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "yz-app",
+      dataKey: "yz",
+      boardClass: "yz-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["bet", "best", "turn"],
+        values: { score: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip">ROUND <b data-el="round">1</b>/' + ROUNDS + '</span>' },
+        { raw: '<span class="gui-chip" data-el="youlab">You</span>' },
+        { raw: '<span class="gui-chip"><span data-el="rivallab">Rival</span> <b data-el="rival">0</b></span>' },
+        { raw: '<span class="gui-chip">ROLLS <b data-el="rolls">3</b></span>' },
+        { raw: '<span class="gui-chip" data-status>Ready</span>' },
+        { raw: '<span class="gui-chip yz-badge" data-el="cheatbadge" hidden>CHEATS</span>' },
+      ],
+      controls: [
+        { label: "Roll", icon: "rotateCcw", variant: "gui-primary", attrs: ' data-act="roll" data-el="rollbtn" aria-label="Roll dice" title="Roll dice (Space)" disabled' },
+        { label: "Hold all", attrs: ' data-act="holdall" data-el="holdallbtn" disabled' },
+        { label: "Clear", attrs: ' data-act="clear" data-el="clearbtn" disabled' },
+        { label: "Bank best", attrs: ' data-act="best" data-el="bestbtn" disabled' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const main = mk("div", { class: "yz-main" }, board);
+          const left = mk("div", { class: "yz-left" }, main);
+          mk("div", { class: "yz-turnline", "data-el": "turnline" }, left);
+          mk("div", { class: "yz-dice", "data-el": "dice" }, left);
+          mk("div", { class: "yz-msg", "data-el": "msg", text: "Pick a mode to begin." }, left);
+          const touch = mk("div", { class: "yz-touch" }, left);
+          mk("div", { class: "yz-touchrow", "data-el": "holdrow" }, touch);
+          const prog = mk("div", { class: "yz-prog" }, left);
+          for (const i of [0, 1]) {
+            const row = mk("div", { class: "yz-prow", "data-el": "prow" + i }, prog);
+            mk("span", { "data-el": "pname" + i, text: i ? "Rival" : "You" }, row);
+            mk("div", { class: "yz-track" }, row).appendChild(mk("div", { class: "yz-fill", "data-el": "pfill" + i, style: "width:0%" }));
+            mk("b", { "data-el": "pval" + i, text: "0/63" }, row);
+          }
+          const wrap = mk("div", { class: "yz-cardwrap" }, main);
+          mk("table", { class: "yz-card", "data-el": "card" }, wrap);
+          mk("div", { class: "yz-joker", "data-el": "joker", hidden: "" }, wrap);
+          mk("div", { class: "yz-legend", text: "Green numbers = points you would bank right now. You must fill one box per turn — scoring 0 is allowed. Hover a category name for its rule." }, wrap);
+        },
+      },
+      overlays: {
+        intro: {
+          title: "Yahtzee",
+          paragraphs: [
+            "Classic dice scorecard duel. Fill all 13 categories; highest total wins. A coin toss decides who starts.",
+            'Best total: <b data-el="introbest">0</b> · Challenge level unlocked: <b data-el="introlvl">1</b>',
+          ],
+          actions: [
+            { label: "Play vs Rival", attrs: ' data-act="start-ai"' },
+            { label: "Challenge Lv.1", attrs: ' data-act="start-challenge" data-el="introchal"' },
+          ],
+          note: "Press H for the full rules",
+        },
+        wait: {
+          title: "Online room",
+          paragraphs: ["Connecting… waiting for the host to publish the game state. Seats and the first turn are drawn randomly."],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: [
+              "Each round both players take one turn. After 13 rounds all 13 boxes are filled and the highest total wins.",
+            ] },
+            { title: "Your turn", items: [
+              "Roll all five dice, tap dice to hold them (tap again to release) and roll the rest — up to 3 rolls.",
+              "Tap a highlighted box to bank its points. You may score after any roll, but you must fill exactly one box per turn, even if it scores 0.",
+            ] },
+            { title: "Scoring", items: CATS.map((c) => c.label + " — " + c.rule + " (" + c.pts + ")") },
+            { title: "Bonuses", paragraphs: [
+              "<b>Upper bonus:</b> 63+ points in Ones–Sixes earns <b>+35</b> (that is 3 of each face).",
+              "<b>Yahtzee bonus:</b> roll another Yahtzee when your Yahtzee box already shows 50 and you get <b>+100</b>. The dice then act as a <b>Joker</b>: you must fill the matching upper box first; if it is taken, fill any open lower box (Full House still 25, Straights still 30/40); if all lower boxes are taken, put 0 in any open upper box. If your Yahtzee box shows 0 there is no +100, but Joker rules still apply.",
+            ] },
+            { title: "Modes", paragraphs: [
+              "<b>Vs Rival:</b> a coin toss decides who starts. <b>Challenge:</b> a random target score is generated from real simulated games, so it is always beatable — reach it in 13 rounds to unlock the next level. <b>Online:</b> player seats and the first turn are drawn randomly each game.",
+            ] },
+            { title: "Controls", items: [
+              '<span class="gui-kbd">Space</span> roll · <span class="gui-kbd">1</span>–<span class="gui-kbd">5</span> hold dice · <span class="gui-kbd">B</span> bank best box · <span class="gui-kbd">↑</span>/<span class="gui-kbd">↓</span> choose a box · <span class="gui-kbd">Enter</span> score it · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">Esc</span> close overlays.',
+              "Mouse: click dice to hold, click a green number to score. Mobile: tap dice and use the control buttons.",
+            ] },
+            { title: "Cheats", paragraphs: [
+              "Offline only. Loaded dice, unlimited rolls, dice editor, instant Yahtzee, weak rival. Using cheats disables best-score saving and level progress.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          body: '<div class="yz-body" data-el="cheatbody"></div>',
+          note: "Offline only — cheats disable best scores & progress",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        over: {
+          title: "Game over",
+          body: '<div data-el="overbody"></div>',
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (last — beat pointer:coarse 44px) --- */
-.yz-app.game-fill > .yz-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.yz-app .yz-hud .yz-btn{min-height:32px;padding:5px 9px;font-size:9px}
-@media (max-width:640px){
-.yz-app.game-fill > .yz-panel[data-board]:not(:has(.yz-ov:not([hidden]))){aspect-ratio:auto;flex:1 1 auto;min-height:min(70dvh,620px)}
-.yz-app.game-fill > .yz-panel[data-board]:has(.yz-ov:not([hidden])){aspect-ratio:auto;flex:1 1 auto;min-height:min(70dvh,620px)}
-.yz-app .yz-hud{gap:5px;margin-bottom:0}
-.yz-app .yz-hud .yz-chip{padding:4px 6px;font-size:9px}
-.yz-app .yz-hud .yz-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.yz-app .yz-hud .yz-btn-label,.yz-app .yz-hud .yz-spacer{display:none}
-.yz-app .yz-card{min-width:270px}
-.yz-app .yz-card td.c{min-width:44px}
-.yz-app .yz-ov{padding:8px}
-.yz-app .yz-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.yz-app .yz-body{scrollbar-width:none}
-.yz-app .yz-body::-webkit-scrollbar{display:none}
-.yz-app .yz-foot{position:static;margin:0;padding-top:10px;border-top:1px solid var(--yz-line)}
-.yz-app .yz-hint{display:none}
-}
-</style>
-<div class="yz-hud">
-  <span class="yz-chip">ROUND <b data-el="round">1</b>/13</span>
-  <span class="yz-chip"><span data-el="youlab">You</span> <b data-el="you">0</b></span>
-  <span class="yz-chip"><span data-el="rivallab">Rival</span> <b data-el="rival">0</b></span>
-  <span class="yz-chip">ROLLS <b data-el="rolls">3</b></span>
-  <span class="yz-chip"><span data-status>Ready</span></span>
-  <span class="yz-chip badge" data-el="cheatbadge" hidden>CHEATS</span>
-  <span class="yz-spacer"></span>
-  <button class="yz-btn primary yz-icon-btn yz-roll" type="button" data-act="roll" data-el="rollbtn" aria-label="Roll dice" title="Roll dice (Space)" disabled>${iconSVG("rotateCcw", { size: 14 })}<span class="yz-btn-label">Roll</span></button>
-  <button class="yz-btn yz-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="yz-btn-label">Help</span></button>
-  <button class="yz-btn yz-icon-btn" type="button" data-cheats data-el="cheatbtn" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="yz-btn-label">Cheats</span></button>
-  <button class="yz-btn yz-icon-btn" type="button" data-pause data-el="pausebtn" aria-label="Pause" title="Pause (P)" disabled>${iconSVG("pause", { size: 14 })}<span class="yz-btn-label">Pause</span></button>
-  <button class="yz-btn yz-icon-btn" type="button" data-restart data-el="restartbtn" aria-label="Restart" title="Restart (R)" disabled>${iconSVG("refresh", { size: 14 })}<span class="yz-btn-label">Restart</span></button>
-  <button class="yz-btn yz-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="yz-btn-label">Exit game</span></button>
-</div>
-<section class="game-panel yz-panel" data-board>
-  <div class="yz-main">
-    <div class="yz-left">
-      <div class="yz-turnline" data-el="turnline"></div>
-      <div class="yz-dice" data-el="dice"></div>
-      <div class="yz-msg" data-el="msg">Pick a mode to begin.</div>
-      <div class="yz-touch">
-        <div class="yz-touchrow" data-el="holdrow"></div>
-        <div class="yz-touchrow">
-          <button class="yz-btn" type="button" data-act="holdall" data-el="holdallbtn" disabled>Hold all</button>
-          <button class="yz-btn" type="button" data-act="clear" data-el="clearbtn" disabled>Clear</button>
-          <button class="yz-btn" type="button" data-act="best" data-el="bestbtn" disabled>Bank best</button>
-        </div>
-      </div>
-      <div class="yz-prog">
-        <div class="yz-prow" data-el="prow0"><span data-el="pname0">You</span><div class="yz-track"><div class="yz-fill" data-el="pfill0" style="width:0%"></div></div><b data-el="pval0">0/63</b></div>
-        <div class="yz-prow" data-el="prow1"><span data-el="pname1">Rival</span><div class="yz-track"><div class="yz-fill" data-el="pfill1" style="width:0%"></div></div><b data-el="pval1">0/63</b></div>
-      </div>
-    </div>
-    <div class="yz-cardwrap">
-      <table class="yz-card" data-el="card"></table>
-      <div class="yz-joker" data-el="joker" hidden></div>
-      <div class="yz-legend">Green numbers = points you would bank right now. You must fill one box per turn &mdash; scoring 0 is allowed. Hover a category name for its rule.</div>
-    </div>
-  </div>
-
-  <div class="yz-ov" data-ov="intro" hidden>
-    <div class="yz-ovcard">
-      <div class="yz-head"><h3>Yahtzee</h3></div>
-      <div class="yz-body">
-        <p>Classic dice scorecard duel. Fill all 13 categories; highest total wins. A coin toss decides who starts.</p>
-        <p>Best total: <b data-el="introbest">&mdash;</b> &middot; Challenge level unlocked: <b data-el="introlvl">1</b></p>
-      </div>
-      <div class="yz-foot yz-ovbtns">
-        <button class="yz-btn primary big" type="button" data-act="start-ai">Play vs Rival</button>
-        <button class="yz-btn big" type="button" data-act="start-challenge" data-el="introchal">Challenge Lv.1</button>
-        <button class="yz-btn big" type="button" data-act="help">How to play</button>
-      </div>
-    </div>
-  </div>
-  <div class="yz-ov" data-ov="wait" hidden>
-    <div class="yz-ovcard"><div class="yz-head"><h3>Online room</h3></div><div class="yz-body"><p>Connecting&hellip; waiting for the host to publish the game state. Seats and the first turn are drawn randomly.</p></div></div>
-  </div>
-  <div class="yz-ov" data-ov="help" hidden>
-    <div class="yz-ovcard">
-      <div class="yz-head"><h3>How to play</h3><button class="yz-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-      <div class="yz-body" data-el="helpbody"></div>
-      <div class="yz-foot"><span class="yz-hint">Press H to reopen this guide</span><button class="yz-btn primary" type="button" data-help-close>Got it</button></div>
-    </div>
-  </div>
-  <div class="yz-ov" data-ov="cheat" hidden>
-    <div class="yz-ovcard">
-      <div class="yz-head"><h3>Cheats</h3><button class="yz-btn" type="button" data-act="cheat" aria-label="Close cheats">Close</button></div>
-      <div class="yz-body" data-el="cheatbody"></div>
-      <div class="yz-foot"><span class="yz-hint">Offline only &mdash; cheats disable best scores &amp; progress</span></div>
-    </div>
-  </div>
-  <div class="yz-ov" data-ov="pause" hidden>
-    <div class="yz-ovcard">
-      <div class="yz-head"><h3>Paused</h3></div>
-      <div class="yz-body"><p>Dice, animations and the rival are frozen. Take your time.</p></div>
-      <div class="yz-foot"><span class="yz-hint">Press P or Esc to resume</span><button class="yz-btn primary" type="button" data-act="pause">Resume</button></div>
-    </div>
-  </div>
-  <div class="yz-ov" data-ov="over" hidden>
-    <div class="yz-ovcard" data-el="overbody"></div>
-  </div>
-</section>
-</div>`;
-
+    /* alias legacy selectors onto kit-generated nodes */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    const scoreChip = root.querySelector('[data-gui-hud] [data-hud="score"]');
+    if (scoreChip) scoreChip.dataset.el = "you";
+    const introChal = root.querySelector('[data-el="introchal"]');
+    if (introChal && introChal.firstChild && introChal.firstChild.nodeType === 3) {
+      const label = document.createElement("span");
+      label.className = "gui-btn-label";
+      label.textContent = introChal.firstChild.textContent;
+      introChal.firstChild.replaceWith(label);
+    }
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
+    /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
+    const setHudButton = (action, { label, icon, active, disabled } = {}) => {
+        const b = root.querySelector('[data-ui-action="' + action + '"]');
+        if (!b) return;
+        if (label !== undefined) {
+            const span = b.querySelector(".gui-btn-label");
+            if (span) span.textContent = label;
+            b.setAttribute("aria-label", label);
+        }
+        if (icon) {
+            const svg = b.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+        }
+        if (active !== undefined) b.classList.toggle("on", active);
+        if (disabled !== undefined) b.disabled = disabled;
+    };
+
     const statusEl = $("[data-status]");
     const diceBox = $('[data-el="dice"]');
     const msgEl = $('[data-el="msg"]');
@@ -464,10 +395,10 @@ export function mount(root, context = {}) {
     const rollBtn = $('[data-el="rollbtn"]');
     const cardEl = $('[data-el="card"]');
     const jokerEl = $('[data-el="joker"]');
-    const cheatBtn = $('[data-el="cheatbtn"]');
+    const cheatBtn = $("[data-cheats]");
     const cheatBadge = $('[data-el="cheatbadge"]');
-    const restartBtn = $('[data-el="restartbtn"]');
-    const pauseBtn = $('[data-el="pausebtn"]');
+    const restartBtn = $("[data-restart]");
+    const pauseBtn = $("[data-pause]");
     const holdAllBtn = $('[data-el="holdallbtn"]');
     const clearBtn = $('[data-el="clearbtn"]');
     const bestBtn = $('[data-el="bestbtn"]');
@@ -576,17 +507,6 @@ export function mount(root, context = {}) {
         const tr = cardEl.querySelector('tr[data-sub="' + k + '"]');
         subCells[k] = [tr.children[1], tr.children[2]];
     }
-
-    /* konten help (statis) */
-    const rulesRows = CATS.map((c) => "<tr><td>" + c.label + "</td><td>" + c.rule + "</td><td>" + c.pts + "</td></tr>").join("");
-    $('[data-el="helpbody"]').innerHTML =
-        "<p>Each round both players take one turn. After 13 rounds all 13 boxes are filled and the highest total wins.</p>" +
-        "<h4>Your turn</h4><p>1) Roll all five dice. 2) Tap dice to hold them (tap again to release) and roll the rest &mdash; up to 3 rolls. 3) Tap a highlighted box to bank its points. You may score after any roll, but you must fill exactly one box per turn, even if it scores 0.</p>" +
-        "<h4>Scoring</h4><table class=\"yz-rules\">" + rulesRows + "</table>" +
-        "<h4>Bonuses (real Yahtzee)</h4><p><b>Upper bonus:</b> 63+ points in Ones&ndash;Sixes earns <b>+35</b> (that is 3 of each face).<br><b>Yahtzee bonus:</b> roll another Yahtzee when your Yahtzee box already shows 50 and you get <b>+100</b>. The dice then act as a <b>Joker</b>: you must fill the matching upper box first; if it is taken, fill any open lower box (Full House still 25, Straights still 30/40); if all lower boxes are taken, put 0 in any open upper box. If your Yahtzee box shows 0 there is no +100, but Joker rules still apply.</p>" +
-        "<h4>Modes</h4><p><b>Vs Rival:</b> a coin toss decides who starts. <b>Challenge:</b> a random target score is generated from real simulated games, so it is always beatable &mdash; reach it in 13 rounds to unlock the next level. <b>Online:</b> player seats and the first turn are drawn randomly each game.</p>" +
-        "<h4>Controls</h4><p><b>Desktop:</b> Space roll &middot; 1&ndash;5 hold dice &middot; B bank best box &middot; &uarr;/&darr; choose a box &middot; Enter score it &middot; H help &middot; C cheats &middot; P pause &middot; R restart &middot; Esc close overlays. Mouse: click dice to hold, click a green number to score. Use the on-screen Hold all / Clear buttons for the rest.<br><b>Mobile:</b> tap dice, use the Roll button in the HUD and the on-screen hold/action buttons.</p>" +
-        "<h4>Cheats</h4><p>Offline only. Loaded dice, unlimited rolls, dice editor, instant Yahtzee, weak rival. Using cheats disables best-score saving and level progress.</p>";
 
     /* ---------------- helper state ---------------- */
     function nameIn(s, seat) {
@@ -741,10 +661,11 @@ export function mount(root, context = {}) {
         show(prog[1].row, true);
         show(jokerEl, false);
         show(cheatBadge, !online && isCheated());
-        $('[data-el="introbest"]').textContent = loadNum(BEST_KEY, 0) ? String(loadNum(BEST_KEY, 0)) : "\u2014";
+        $('[data-el="introbest"]').textContent = String(loadNum(BEST_KEY, 0));
         const lvl = loadNum(LVL_KEY, 1);
         $('[data-el="introlvl"]').textContent = String(lvl);
-        $('[data-el="introchal"]').textContent = "Challenge Lv." + lvl;
+        const introChalLabel = $('[data-el="introchal"] .gui-btn-label');
+if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
         updateControls();
         if (cheatOpen && !online) renderCheat();
     }
@@ -798,7 +719,7 @@ export function mount(root, context = {}) {
         const rollText = !s || s.rolls === 0 ? "Roll" :
             !online && cheats.infinite && myTurn ? "Roll \u221E" :
                 "Roll " + Math.min(s.rolls + 1, 3);
-        const rollLabel = rollBtn.querySelector(".yz-btn-label");
+        const rollLabel = rollBtn.querySelector(".gui-btn-label");
         if (rollLabel) rollLabel.textContent = rollText;
         rollBtn.setAttribute("aria-label", rollText + " dice");
         holdBtns.forEach((b, i) => {
@@ -809,13 +730,9 @@ export function mount(root, context = {}) {
         clearBtn.disabled = !canHold;
         bestBtn.disabled = !(canHold && legalNow().length > 0);
         restartBtn.disabled = !s;
-        const pauseLabel = pauseBtn.querySelector(".yz-btn-label");
-        if (pauseLabel) pauseLabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        const cheatLabel = cheatBtn.querySelector(".yz-btn-label");
+        setHudButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         const cheatActive = !online && isCheated();
-        if (cheatLabel) cheatLabel.textContent = cheatActive ? "Cheats •" : "Cheats";
-        cheatBtn.classList.toggle("on", cheatActive);
+        setHudButton("cheats", { label: cheatActive ? "Cheats •" : "Cheats", active: cheatActive });
     }
 
     function renderCheat() {
@@ -1149,7 +1066,9 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
+        if (t.closest("[data-cheats-close]")) { toggleCheats(false); return; }
         if (t.closest("[data-pause]")) { setPaused(); return; }
+        if (t.closest("[data-resume]")) { setPaused(false); return; }
         if (t.closest("[data-restart]")) { act("restart"); return; }
         const ch = t.closest("[data-cheat]");
         if (ch) { if (!ch.disabled) handleCheat(ch); return; }
@@ -1249,7 +1168,7 @@ export function mount(root, context = {}) {
             if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
             stopAnim();
             for (const off of offs) { try { off(); } catch (e) { /* abaikan */ } }
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

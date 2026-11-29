@@ -3,7 +3,7 @@
    Host-authoritative: host menjalankan simulasi & publish state,
    guest mengirim aksi (steer/target/cheat/restart) dan render + interpolasi. */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "count-master", // harus sama dengan nama file (tanpa .js)
@@ -123,185 +123,98 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
     let state = null;
 
-    root.innerHTML = `
-<style>
-.cm-app [hidden]{display:none!important}
-.cm-app .cm-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cm-app .cm-spacer{flex:1 1 auto}
-.cm-app .cm-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#374151;background:#fff;border:1px solid #e5e7eb;border-radius:999px;padding:6px 10px;white-space:nowrap}
-.cm-app .cm-chip b{color:#111827;font-variant-numeric:tabular-nums}
-.cm-app .cm-chip.mode{max-width:170px;overflow:hidden;text-overflow:ellipsis}
-.cm-app .cm-status-dot{width:7px;height:7px;border-radius:50%;flex:none;background:#059669}
-.cm-app .cm-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.cm-app .cm-btn{font-size:11px;font-weight:700;color:#374151;background:#fff;border:1px solid #e5e7eb;border-radius:999px;padding:6px 12px;min-height:32px;cursor:pointer}
-.cm-app .cm-btn:hover{border-color:#c7cbd4}
-.cm-app .cm-btn.primary{background:#111827;color:#fff;border-color:#111827}
-.cm-app .cm-btn.on{border-color:#059669;color:#059669;background:#ecfdf5}
-.cm-app .cm-btn:disabled{opacity:.4;cursor:default}
-.cm-app .cm-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.cm-app .cm-icon-btn svg{flex:none;display:block}
-.cm-app .cm-panel{padding:0;background:transparent;border:none}
-.cm-app .cm-board{position:relative;width:100%;flex:1 1 auto;min-height:0;padding:0;border:0;background:#fafafa;border-radius:16px;overflow:hidden}
-.cm-app .cm-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
-.cm-app .cm-svg text{font-family:inherit}
-.cm-app .cm-count{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;z-index:4}
-.cm-app .cm-count span{font-size:64px;font-weight:800;color:#111827;line-height:1}
-.cm-app .cm-count small{margin-top:8px;font-size:13px;font-weight:600;color:#6b7280}
-.cm-app .cm-overlay{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;background:rgba(250,250,250,.86);border-radius:16px;padding:14px}
-.cm-app .cm-card{display:flex;flex-direction:column;width:min(420px,100%);max-height:100%;overflow:hidden;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:18px 20px;text-align:center;box-shadow:0 10px 30px rgba(17,24,39,.06)}
-.cm-app .cm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px;text-align:left}
-.cm-app .cm-head h3{margin:0;font-size:15px;font-weight:800;color:#111827}
-.cm-app .cm-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:14px;text-align:left}
-.cm-app .cm-note{font-size:11px;color:#6b7280}
-.cm-app .cm-cheats,.cm-app .cm-help,.cm-app .cm-stats{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.cm-app .cm-cheats{display:flex;flex-direction:column;gap:6px}
-.cm-app .cm-cheat-btn{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;font-weight:600;color:#374151;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;cursor:pointer;text-align:left;min-height:38px}
-.cm-app .cm-cheat-btn:hover{border-color:#c7cbd4}
-.cm-app .cm-cheat-btn b{color:#9ca3af;font-weight:700}
-.cm-app .cm-cheat-btn.on{border-color:#059669;background:#ecfdf5}
-.cm-app .cm-cheat-btn.on b{color:#059669}
-.cm-app .cm-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
-.cm-app .cm-help b{display:block;margin-bottom:6px;font-size:10px;letter-spacing:.1em;color:#6b7280;text-transform:uppercase}
-.cm-app .cm-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;color:#4b5563}
-.cm-app .cm-kbd{display:inline-block;padding:1px 5px;border:1px solid #e5e7eb;border-bottom-width:2px;border-radius:5px;background:#f9fafb;color:#111827;font:inherit}
-.cm-app .cm-help .cm-foot{margin-top:auto;padding-top:8px}
-.cm-app .cm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0}
-.cm-app .cm-stat{border:1px solid #e5e7eb;border-radius:10px;padding:8px;text-align:center}
-.cm-app .cm-stat u{display:block;font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:#9ca3af;text-decoration:none}
-.cm-app .cm-stat b{display:block;margin-top:4px;font-size:18px;color:#111827}
-.cm-app .cm-res-title{margin:0 0 6px;font-size:22px;font-weight:800;color:#111827}
-.cm-app .cm-res-title.win{color:#059669}
-.cm-app .cm-res-title.lose{color:#dc2626}
-.cm-app .cm-res-sub{margin:0 0 10px;font-size:12px;color:#6b7280}
-.cm-app .cm-pad{display:none;align-items:center;justify-content:space-between;padding-top:10px;touch-action:none}
-.cm-app .cm-pad button{width:62px;height:62px;border-radius:50%;border:1px solid #e5e7eb;background:rgba(255,255,255,.9);color:#374151;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:pointer}
-.cm-app .cm-pad button:active{background:#eef2ff}
-@media (pointer:coarse),(max-width:640px){.cm-app .cm-pad{display:flex}}
-@keyframes cm-float{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-34px)}}
-.cm-app .cm-pop{font-size:15px;font-weight:800;paint-order:stroke;stroke:#fff;stroke-width:4px;text-anchor:middle;animation:cm-float .85s ease-out forwards;pointer-events:none}
-
-/* --- Batch 02 design polish --- */
-.cm-app :focus-visible,.cm-app button:focus-visible{outline:2px solid #059669;outline-offset:2px}
-.cm-hud{gap:12px;margin:12px 0}
-.cm-btn{min-height:44px}
-.cm-card{box-shadow:none;padding:24px}
-@media (pointer:coarse){.cm-app button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.cm-app *,.cm-app *::before,.cm-app *::after{animation:none!important;transition:none!important}}
-
-/* --- layout redesign overrides (keep last) --- */
-.cm-app.game-fill > .cm-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.cm-app.game-fill > .cm-board:not(:has(.cm-overlay:not([hidden]))){aspect-ratio:760/620;flex:0 0 auto}
-.cm-app.game-fill > .cm-board:has(.cm-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.cm-app .cm-hud{gap:5px;margin-bottom:8px}
-.cm-app .cm-hud .cm-chip{padding:4px 6px;font-size:9px}
-.cm-app .cm-hud .cm-chip.mode,.cm-app .cm-hud .cm-chip[data-hud="first"]{display:none}
-.cm-app .cm-hud .cm-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.cm-app .cm-hud .cm-btn-label,.cm-app .cm-hud .cm-spacer{display:none}
-.cm-app .cm-overlay{padding:8px}
-.cm-app .cm-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.cm-app .cm-cheats,.cm-app .cm-help,.cm-app .cm-stats{scrollbar-width:none}
-.cm-app .cm-cheats::-webkit-scrollbar,.cm-app .cm-help::-webkit-scrollbar,.cm-app .cm-stats::-webkit-scrollbar{display:none}
-.cm-app .cm-foot{position:static;margin:10px 0 0;padding:10px 0 0;border-top:1px solid #e5e7eb}
-.cm-app .cm-note{display:none}
-}
-</style>
-<div class="game-app cm-app game-fill" data-cm>
-  <div class="cm-hud">
-    <span class="cm-chip game-status"><i class="cm-status-dot"></i><span data-status>Ready</span></span>
-    <span class="cm-chip mode" data-match>You vs Bot</span>
-    <span class="cm-chip"><i class="cm-dot" style="background:${C.you}"></i>You <b data-hud="you">10</b></span>
-    <span class="cm-chip"><i class="cm-dot" style="background:${C.rival}"></i><span data-hud="rivalName">Bot</span> <b data-hud="rival">10</b></span>
-    <span class="cm-chip">Run <b data-hud="dist">0</b></span>
-    <span class="cm-chip">Best <b data-hud="best">–</b></span>
-    <span class="cm-chip" data-hud="first">First <b data-hud="firstVal">—</b></span>
-    <span class="cm-spacer"></span>
-    <button class="cm-btn cm-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cm-btn-label">Help</span></button>
-    <button class="cm-btn cm-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cm-btn-label">Cheats</span></button>
-    <button class="cm-btn cm-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cm-btn-label">Pause</span></button>
-    <button class="cm-btn cm-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cm-btn-label">Restart</span></button>
-    <button class="cm-btn cm-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cm-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cm-board" data-board>
-    <svg class="cm-svg" data-svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Count Master race track">
-      <defs>
-        <clipPath id="cm-clip0"><rect x="0" y="0" width="${TW}" height="${H}" rx="14"/></clipPath>
-        <clipPath id="cm-clip1"><rect x="0" y="0" width="${TW}" height="${H}" rx="14"/></clipPath>
-      </defs>
-      <g data-g="track"></g><g data-g="ents"></g><g data-g="crowd"></g><g data-g="fx"></g><g data-g="ui"></g>
-    </svg>
-    <div class="cm-count" data-count hidden><span data-count-num>3</span><small data-count-note></small></div>
-    <div class="cm-overlay" data-result hidden>
-      <div class="cm-card">
-        <h3 class="cm-res-title" data-res-title>Draw</h3>
-        <p class="cm-res-sub" data-res-sub></p>
-        <div class="cm-stats">
-          <div class="cm-stat"><u>You</u><b data-res-you>0</b></div>
-          <div class="cm-stat"><u>Rival</u><b data-res-rival>0</b></div>
-          <div class="cm-stat"><u>Best</u><b data-res-best>–</b></div>
-        </div>
-        <div class="cm-foot"><span class="cm-note">Press H for help</span><button class="cm-btn primary" type="button" data-act="restart">Race again</button></div>
-      </div>
-    </div>
-    <div class="cm-overlay" data-ov="pause" hidden>
-      <div class="cm-card">
-        <div class="cm-head"><h3>Paused</h3></div>
-        <p class="cm-res-sub">The race, timers and the bot are frozen.</p>
-        <div class="cm-foot"><span class="cm-note">Press P or Esc to resume</span><button class="cm-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cm-overlay" data-ov="cheat" hidden>
-      <div class="cm-card">
-        <div class="cm-head"><h3>Cheats</h3><button class="cm-btn" type="button" data-cheats-close aria-label="Close cheats">Close</button></div>
-        <div class="cm-cheats">
-          <button class="cm-cheat-btn" type="button" data-cheat="plus"><span>+25 crowd</span></button>
-          <button class="cm-cheat-btn" type="button" data-cheat="double"><span>Double crowd</span></button>
-          <button class="cm-cheat-btn" type="button" data-cheat="inv"><span>Invincible</span><b data-inv>off</b></button>
-          <button class="cm-cheat-btn" type="button" data-cheat="slow"><span>Slow motion</span><b data-slow>off</b></button>
-          <button class="cm-cheat-btn" type="button" data-cheat="skip"><span>Skip to boss</span></button>
-        </div>
-        <div class="cm-foot"><span class="cm-note">Press C to close · P to pause</span><button class="cm-btn primary" type="button" data-cheats-close>Done</button></div>
-      </div>
-    </div>
-    <div class="cm-overlay" data-ov="help" hidden>
-      <div class="cm-card">
-        <div class="cm-head"><h3>How to play</h3><button class="cm-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="cm-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="cm-kbd">&larr; &rarr;</span> / <span class="cm-kbd">A D</span> steer your crowd.</li>
-              <li>Click or drag on the track to steer toward a gate.</li>
-              <li><span class="cm-kbd">H</span> help · <span class="cm-kbd">C</span> cheats · <span class="cm-kbd">P</span> pause · <span class="cm-kbd">R</span> restart.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Use the LEFT / RIGHT buttons below the track.</li>
-              <li>Drag on the track to aim at the better gate.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Each lane is a 760 m race with 8 math gates, hammers and enemy squads.</li>
-              <li>Green gates grow your crowd, red gates shrink it; pick the better side.</li>
-              <li>Reach the boss with more runners than its number to win the race.</li>
-              <li>A coin flip decides who starts first; your lane is shown in the HUD.</li>
-            </ul>
-            <div class="cm-foot"><span class="cm-note">Press H to reopen this guide</span><button class="cm-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="cm-pad">
-    <button type="button" data-vbtn="left" aria-label="Steer left"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-7 6 7 6"/></svg></button>
-    <button type="button" data-vbtn="right" aria-label="Steer right"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l7 6-7 6"/></svg></button>
-  </div>
-</div>`;
+    const shell = createGameShell(root, {
+      prefix: "cm",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "dist", score: "you" },
+        values: { dist: "0", you: "10", best: "–" },
+      },
+      info: [
+        { raw: '<span class="cm-chip game-status"><i class="cm-status-dot"></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="cm-chip mode" data-match>You vs Bot</span>' },
+        { raw: `<span class="cm-chip"><i class="cm-dot" style="background:${C.rival}"></i><span data-hud="rivalName">Bot</span> <b data-hud="rival">10</b></span>` },
+        { raw: '<span class="cm-chip" data-hud="first">First <b data-hud="firstVal">—</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", `
+            <svg class="cm-svg" data-svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Count Master race track">
+              <defs>
+                <clipPath id="cm-clip0"><rect x="0" y="0" width="${TW}" height="${H}" rx="14"/></clipPath>
+                <clipPath id="cm-clip1"><rect x="0" y="0" width="${TW}" height="${H}" rx="14"/></clipPath>
+              </defs>
+              <g data-g="track"></g><g data-g="ents"></g><g data-g="crowd"></g><g data-g="fx"></g><g data-g="ui"></g>
+            </svg>`);
+          const count = mk("div", { class: "cm-count", "data-count": "", hidden: "" }, board);
+          mk("span", { "data-count-num": "", text: "3" }, count);
+          mk("small", { "data-count-note": "" }, count);
+          return {};
+        },
+      },
+      overlays: {
+        result: {
+          title: '<span data-res-title>Draw</span>',
+          body: '<p class="cm-res-sub" data-res-sub></p><div class="gui-stats"><div class="gui-stat-box"><u>You</u><b data-out="you" data-res-you>0</b></div><div class="gui-stat-box"><u>Rival</u><b data-out="rival" data-res-rival>0</b></div><div class="gui-stat-box"><u>Best</u><b data-out="best" data-res-best>–</b></div></div>',
+          primary: "Race again", primaryAction: "restart",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: [
+            { key: "cheat", value: "plus", label: "+25 crowd" },
+            { key: "cheat", value: "double", label: "Double crowd" },
+            { key: "cheat", value: "inv", label: "Invincible" },
+            { key: "cheat", value: "slow", label: "Slow motion" },
+            { key: "cheat", value: "skip", label: "Skip to boss" },
+          ],
+          note: "Press C to close · P to pause",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">← →</span> / <span class="gui-kbd">A D</span> steer your crowd.',
+              "Click or drag on the track to steer toward a gate.",
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: [
+              "Use the LEFT / RIGHT buttons below the track.",
+              "Drag on the track to aim at the better gate.",
+            ] },
+            { title: "Rules", items: [
+              "Each lane is a 760 m race with 8 math gates, hammers and enemy squads.",
+              "Green gates grow your crowd, red gates shrink it; pick the better side.",
+              "Reach the boss with more runners than its number to win the race.",
+              "A coin flip decides who starts first; your lane is shown in the info panel.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const g = mk("div", { class: "cm-pad" }, padEl);
+          for (const [dir, label, d] of [["left", "Steer left", "M15 6l-7 6 7 6"], ["right", "Steer right", "M9 6l7 6-7 6"]]) {
+            const b = mk("button", { type: "button", "data-vbtn": dir, "aria-label": label }, g);
+            b.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`);
+          }
+        },
+      },
+    });
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     const app = $("[data-cm]");
     const board = $("[data-board]");
     const svgEl = $("[data-svg]");
@@ -315,7 +228,7 @@ export function mount(root, context = {}) {
     const statusEl = $("[data-status]"), matchEl = $("[data-match]");
     const countEl = $("[data-count]"), countNum = $("[data-count-num]"), countNote = $("[data-count-note]");
     const ov = {
-        result: $("[data-result]"),
+        result: $('[data-ov="result"]'),
         pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'),
         help: $('[data-ov="help"]'),
@@ -326,7 +239,7 @@ export function mount(root, context = {}) {
     };
     const cheatsBtn = $("[data-cheats]"), pauseBtn = $("[data-pause]");
     const invBtn = $('[data-cheat="inv"]'), slowBtn = $('[data-cheat="slow"]');
-    const invState = $("[data-inv]"), slowState = $("[data-slow]");
+    const invState = invBtn.querySelector("em"), slowState = slowBtn.querySelector("em");
     const canPause = !online || Boolean(room && room.isHost);
     let helpOpen = false, cheatsOpen = false;
     let seenHelp = true;
@@ -744,11 +657,11 @@ export function mount(root, context = {}) {
 
     function syncControls() {
         const paused = Boolean(state && state.paused);
-        const label = pauseBtn.querySelector(".cm-btn-label");
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.disabled = !canPause;
-        const cheatsLabel = cheatsBtn.querySelector(".cm-btn-label");
+        const cheatsLabel = cheatsBtn.querySelector(".gui-btn-label");
         if (cheatsLabel) cheatsLabel.textContent = cheatsOpen ? "Close" : "Cheats";
         cheatsBtn.setAttribute("aria-label", cheatsOpen ? "Close cheats" : "Cheats");
         cheatsBtn.classList.toggle("on", cheatsOpen);
@@ -828,8 +741,8 @@ export function mount(root, context = {}) {
         syncControls();
 
         const invOn = !!(s.inv || [])[my], slowOn = !!s.slow;
-        invBtn.classList.toggle("on", invOn); invState.textContent = invOn ? "on" : "off";
-        slowBtn.classList.toggle("on", slowOn); slowState.textContent = slowOn ? "on" : "off";
+        invBtn.classList.toggle("on", invOn); invState.textContent = invOn ? "ON" : "OFF";
+        slowBtn.classList.toggle("on", slowOn); slowState.textContent = slowOn ? "ON" : "OFF";
 
         if (s.phase === "done" && prevPhase !== "done") maybeSaveBest();
         prevPhase = s.phase;
@@ -1014,6 +927,7 @@ export function mount(root, context = {}) {
             ac.abort();
             clearTimers();
             unsubs.forEach((u) => { try { u(); } catch (e) { } });
+            root.replaceChildren();
         },
     };
 }

@@ -1,6 +1,6 @@
 /* ==== GAME: wordle.js ==== */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* =============================================================
 WORDLE RACE - tebak kata 5 huruf, adu cepat vs bot / pemain lain.
@@ -255,243 +255,116 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("wordleHelpSeen", "1"); } catch (err) { /* storage blocked */ }
     }
 
-    /* ---------- shell UI minimalis ---------- */
-    root.innerHTML = `
-<style>
-.wl-scope{--wl-bg:#fafaf9;--wl-panel:#ffffff;--wl-ink:#1c1917;--wl-mut:#78716c;--wl-line:#e7e5e4;--wl-key:#f5f5f4;--wl-ok:#16a34a;--wl-near:#d97706;--wl-no:#a8a29e;--wl-bad:#dc2626;color:var(--wl-ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-.wl-scope *{box-sizing:border-box}
-@media (prefers-color-scheme: dark){.wl-scope{--wl-bg:#1c1917;--wl-panel:#292524;--wl-ink:#fafaf9;--wl-mut:#a8a29e;--wl-line:#44403c;--wl-key:#44403c;--wl-no:#57534e}}
-.wl-scope [hidden]{display:none!important}
+    /* ---------- shell (UI kit bersama) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "wl",
+      category: context.category || META.category,
+      hud: {
+        keys: { score: "try" },
+        hiddenChips: ["time"],
+      },
+      info: [
+        { raw: '<span class="gui-chip wl-status"><i class="wl-status-dot"></i><b data-hud="status">Siap</b></span>' },
+        { raw: '<span class="gui-chip">POSISI <b data-hud="seat">P1</b></span>' },
+        { raw: '<span class="gui-chip">MODE <b data-hud="mode">Solo</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const play = mk("div", { class: "wl-play" }, board);
+          const main = mk("div", { class: "wl-main" }, play);
+          const left = mk("div", { class: "wl-left" }, main);
+          mk("div", { class: "wl-grid", "data-grid": "" }, left);
+          mk("div", { class: "wl-msg", "data-msg": "", role: "status", "aria-live": "polite" }, left);
+          const side = mk("aside", { class: "wl-side" }, main);
+          const mini = mk("div", { class: "wl-mini" }, side);
+          const miniHead = mk("div", { class: "wl-card-t" }, mini);
+          mk("span", { text: "Lawan", "data-oppname": "" }, miniHead);
+          mk("span", { class: "wl-tag", text: "P2", "data-opptag": "" }, miniHead);
+          mk("div", { class: "wl-mini-grid", "data-mini": "" }, mini);
+          const hintCard = mk("div", { class: "wl-hintcard", "data-hintcard": "", hidden: "" }, side);
+          mk("div", { class: "wl-card-t", text: "Petunjuk" }, hintCard);
+          mk("p", { class: "wl-hint", "data-hinttext": "" }, hintCard);
+          mk("div", { class: "wl-pattern", "data-hintpattern": "", hidden: "" }, hintCard);
+          const leg = mk("div", { class: "wl-leg" }, side);
+          mk("div", { class: "wl-card-t", text: "Legenda" }, leg);
+          [["ok", "huruf dan posisi benar"], ["near", "ada, posisi salah"], ["no", "tidak ada di kata"]]
+            .forEach(([tone, text]) => {
+              const row = mk("div", { class: "wl-legrow" }, leg);
+              mk("i", { class: "wl-dot " + tone }, row);
+              mk("span", { text }, row);
+            });
+          const kbd = mk("div", { class: "wl-kb", "data-kb": "" }, play);
+          for (let i = 0; i < 3; i++) mk("div", { class: "wl-krow", "data-krow": String(i) }, kbd);
+          return {};
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Aturan", items: [
+              "Tebak kata bahasa Inggris 5 huruf yang tersembunyi. Kamu punya 6 kesempatan.",
+              "Hijau = huruf dan posisi benar. Kuning = huruf ada tapi posisinya salah. Abu = huruf tidak ada di kata.",
+              "Kamu bermain bergantian dengan lawan (bot atau pemain lain). Yang menebak benar lebih dulu menang. Giliran pertama dan posisi Pemain 1 / Pemain 2 diacak setiap ronde.",
+              "Setelah 2 tebakan salah, petunjuk tentang kata muncul otomatis (huruf awal dan jumlah vokal; huruf akhir setelah 4 salah).",
+              "Tombol Cheat membuka bantuan ekstra. Ronde yang memakai cheat tidak dicatat sebagai rekor.",
+            ] },
+            { title: "Contoh", paragraphs: [
+              '<div class="wl-exrow"><span class="wl-ex ok">C</span><span class="wl-ex no">R</span><span class="wl-ex near">A</span><span class="wl-ex near">N</span><span class="wl-ex no">E</span></div>',
+              "Contoh: jawaban CABIN, tebakan CRANE. C hijau (tepat), A dan N kuning (ada tapi pindah posisi), R dan E abu (tidak ada).",
+            ] },
+            { title: "Kontrol", paragraphs: [
+              'Ketik huruf di keyboard fisik atau tap keyboard virtual. <span class="gui-kbd">Enter</span> = kirim, <span class="gui-kbd">Backspace</span> = hapus. Tombol ? atau <span class="gui-kbd">H</span> membuka panduan ini; <span class="gui-kbd">Shift+H/C/P/R</span> membuka pintasan HUD saat giliranmu.',
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          paragraphs: [
+            '<p class="wl-warn">Memakai cheat membuat ronde ini tidak dihitung untuk skor terbaik.</p>',
+            '<div class="wl-peek" data-peek hidden></div>',
+            '<div class="wl-pattern" data-cheatpattern></div>',
+          ],
+          toggles: [
+            { key: "cheat", value: "peek", label: "Intip jawaban" },
+            { key: "cheat", value: "dead", label: "Tandai huruf yang tidak ada" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "reveal", label: "Bocorkan 1 huruf pada posisinya" },
+            { key: "cheat", value: "fill", label: "Isi jawaban ke baris aktif" },
+            { key: "cheat", value: "tries", label: "Tambah 2 kesempatan" },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        result: {
+          title: '<span class="wl-res-title" data-res-title>Hasil</span>',
+          body: '<p data-res-sub></p>',
+          primary: "Ronde berikutnya", primaryAction: "restart",
+          actions: [{ label: "Lihat papan", attrs: ' data-act="close-result"' }],
+        },
+      },
+    });
 
-/* --- HUD: semua info + kontrol, satu baris di atas board --- */
-.wl-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.wl-hud .wl-btn{min-height:32px;padding:6px 10px;font-size:10px}
-.wl-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--wl-line);border-radius:999px;background:var(--wl-panel);color:var(--wl-mut);white-space:nowrap}
-.wl-chip b{color:var(--wl-ink);font-weight:700;font-variant-numeric:tabular-nums}
-.wl-spacer{flex:1 1 auto}
-.wl-status-dot{width:8px;height:8px;border-radius:50%;background:var(--wl-ok);display:inline-block}
-.wl-scope[data-thinking="1"] .wl-status-dot{animation:wl-pulse 1s ease-in-out infinite}
-@keyframes wl-pulse{50%{opacity:.25}}
-
-/* --- tombol --- */
-.wl-btn{border:1px solid var(--wl-line);background:var(--wl-panel);color:var(--wl-ink);border-radius:8px;padding:8px 14px;min-height:44px;font-size:12.5px;font-weight:600;cursor:pointer;touch-action:manipulation;user-select:none;transition:background .15s}
-.wl-btn:hover{background:var(--wl-key)}
-.wl-btn:focus-visible,.wl-key:focus-visible{outline:2px solid var(--wl-ok);outline-offset:2px}
-.wl-btn.primary{background:var(--wl-ink);color:var(--wl-panel);border-color:var(--wl-ink)}
-.wl-btn.on{border-color:var(--wl-near);color:var(--wl-near)}
-.wl-btn.wide{display:block;width:100%;text-align:left;margin:8px 0}
-.wl-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.wl-icon-btn svg{flex:none;display:block}
-
-/* --- board: arena + konten utama, tinggi tersisa --- */
-.wl-board{position:relative;display:flex;flex-direction:column;width:100%;min-height:0;padding:12px;border:1px solid var(--wl-line);background:var(--wl-bg);border-radius:14px;overflow:hidden}
-.wl-play{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;flex:1 1 auto;min-height:0;overflow:auto;padding:2px}
-.wl-main{display:grid;gap:12px;justify-items:center;align-items:start;flex:0 0 auto;width:100%;max-width:960px}
-@media(min-width:760px){.wl-main{grid-template-columns:minmax(0,1fr) 240px;align-items:center}}
-.wl-left{display:flex;flex-direction:column;align-items:center;width:min(100%,330px);min-width:0}
-.wl-grid{display:grid;gap:8px;width:100%}
-.wl-row{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
-.wl-tile{aspect-ratio:1;display:grid;place-items:center;border:1px solid var(--wl-line);border-radius:8px;background:var(--wl-panel);font-weight:800;font-size:clamp(18px,4.5vw,25px);text-transform:uppercase;transition:background .15s,border-color .15s,color .15s}
-.wl-tile.fill{border-color:var(--wl-mut)}
-.wl-tile.ok{background:var(--wl-ok);border-color:var(--wl-ok);color:#fff}
-.wl-tile.near{background:var(--wl-near);border-color:var(--wl-near);color:#fff}
-.wl-tile.no{background:var(--wl-no);border-color:var(--wl-no);color:#fff}
-.wl-msg{min-height:20px;margin:8px auto 0;font-size:12.5px;font-weight:600;color:var(--wl-near);text-align:center;max-width:360px}
-.wl-side{display:grid;gap:8px}
-.wl-mini{border:1px solid var(--wl-line);background:var(--wl-panel);border-radius:12px;padding:12px}
-.wl-card-t{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--wl-mut);margin:0 0 8px}
-.wl-tag{border:1px solid var(--wl-line);border-radius:999px;padding:2px 8px;font-size:10px}
-.wl-mini-grid{display:grid;gap:4px}
-.wl-mrow{display:flex;gap:4px}
-.wl-mt{width:24px;height:24px;display:grid;place-items:center;border-radius:6px;font-size:12px;font-weight:800;text-transform:uppercase;border:1px solid var(--wl-line)}
-.wl-mt.ok{background:var(--wl-ok);border-color:var(--wl-ok);color:#fff}
-.wl-mt.near{background:var(--wl-near);border-color:var(--wl-near);color:#fff}
-.wl-mt.no{background:var(--wl-no);border-color:var(--wl-no);color:#fff}
-.wl-mempty{font-size:12px;color:var(--wl-mut)}
-.wl-hintcard{border:1px solid var(--wl-line);background:var(--wl-panel);border-radius:12px;padding:12px}
-.wl-hint{margin:0;font-size:13px;line-height:1.5}
-.wl-pattern{display:flex;gap:8px;margin-top:8px}
-.wl-pc{width:26px;height:26px;border:1px dashed var(--wl-mut);border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:13px;text-transform:uppercase;color:var(--wl-mut)}
-.wl-pc.on{border-style:solid;border-color:var(--wl-ok);color:var(--wl-ok)}
-.wl-leg{border:1px solid var(--wl-line);background:var(--wl-panel);border-radius:12px;padding:12px}
-.wl-leg .wl-card-t{margin-bottom:4px}
-.wl-legrow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wl-mut);margin:4px 0}
-.wl-dot{width:12px;height:12px;border-radius:4px;display:inline-block}
-.wl-dot.ok{background:var(--wl-ok)}
-.wl-dot.near{background:var(--wl-near)}
-.wl-dot.no{background:var(--wl-no)}
-.wl-kb{display:grid;gap:8px;width:min(100%,520px);flex:0 0 auto}
-.wl-krow{display:flex;justify-content:center;gap:8px}
-.wl-key{flex:1;max-width:46px;height:48px;border:1px solid var(--wl-line);border-radius:8px;background:var(--wl-key);color:var(--wl-ink);font-weight:700;font-size:13px;text-transform:uppercase;cursor:pointer;touch-action:manipulation;user-select:none;transition:background .12s,transform .05s}
-.wl-key:hover:not(:disabled){background:var(--wl-line)}
-.wl-key:active:not(:disabled){transform:scale(.94)}
-.wl-key:disabled{opacity:.5;cursor:default}
-.wl-key.wide{flex:1.7;max-width:74px;font-size:10.5px}
-.wl-key.ok{background:var(--wl-ok);border-color:var(--wl-ok);color:#fff}
-.wl-key.near{background:var(--wl-near);border-color:var(--wl-near);color:#fff}
-.wl-key.no{background:var(--wl-no);border-color:var(--wl-no);color:#fff;opacity:.75}
-@media(pointer:coarse){.wl-key{height:52px;font-size:14px}.wl-key.wide{font-size:11px}}
-
-/* --- overlay modal: head/foot tetap, body scroll --- */
-.wl-ov{position:absolute;inset:0;z-index:6;display:grid;place-items:center;padding:12px;background:rgba(250,250,249,.9);backdrop-filter:blur(5px);border-radius:14px;overflow:auto}
-.wl-ov[data-ov="help"]{z-index:50}
-@media (prefers-color-scheme: dark){.wl-ov{background:rgba(28,25,23,.9)}}
-.wl-card{display:flex;flex-direction:column;width:min(100%,460px);max-height:100%;overflow:hidden;background:var(--wl-panel);border:1px solid var(--wl-line);border-radius:12px;padding:16px 20px;box-shadow:0 4px 16px rgba(0,0,0,.06)}
-.wl-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin:0 0 8px}
-.wl-head h3{margin:0;font-size:18px}
-.wl-body{flex:1 1 auto;min-height:0;overflow:auto}
-.wl-body p,.wl-body li{font-size:13px;line-height:1.55;color:var(--wl-mut)}
-.wl-body ol{margin:8px 0;padding-left:18px}
-.wl-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
-.wl-foot .wl-btn{min-height:38px;padding:8px 14px;font-size:12px}
-.wl-exrow{display:flex;gap:8px;margin:12px 0 4px}
-.wl-ex{width:34px;height:34px;display:grid;place-items:center;border-radius:8px;font-weight:800;border:1px solid var(--wl-line);text-transform:uppercase}
-.wl-ex.ok{background:var(--wl-ok);border-color:var(--wl-ok);color:#fff}
-.wl-ex.near{background:var(--wl-near);border-color:var(--wl-near);color:#fff}
-.wl-ex.no{background:var(--wl-no);border-color:var(--wl-no);color:#fff}
-.wl-note{font-size:11px;color:var(--wl-mut)}
-.wl-warn{font-size:12px;color:var(--wl-near);margin:8px 0 12px}
-.wl-peek{font-size:22px;font-weight:800;letter-spacing:.35em;text-transform:uppercase;text-align:center;margin:8px 0;color:var(--wl-ok)}
-.wl-rowbtns{display:flex;gap:8px;flex-wrap:wrap}
-.wl-res-title.win{color:var(--wl-ok)}
-.wl-res-title.lose{color:var(--wl-bad)}
-.wl-shake{animation:wl-shake .32s ease}
-@keyframes wl-shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
-.wl-pop{animation:wl-pop .16s ease}
-@keyframes wl-pop{from{transform:scale(.85)}}
-@media (prefers-reduced-motion:reduce){.wl-scope *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (PALING AKHIR) --- */
-.wl-app.game-fill > .wl-board{flex:1 1 auto;min-height:0}
-.wl-app .wl-hud .wl-btn{min-height:32px;padding:5px 9px;font-size:9px}
-@media (pointer:coarse){.wl-app .wl-hud .wl-btn{min-height:32px}}
-@media (max-width:640px){
-.wl-app.game-fill > .wl-board:not(:has(.wl-ov:not([hidden]))){flex:1 1 auto;min-height:0}
-.wl-app.game-fill > .wl-board:has(.wl-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.wl-app .wl-hud{gap:5px;margin-bottom:8px}
-.wl-app .wl-hud .wl-chip{padding:4px 6px;font-size:9px;min-height:0}
-.wl-app .wl-hud .wl-chip[data-hud="bestwrap"]{display:none}
-.wl-app .wl-hud .wl-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.wl-app .wl-hud .wl-btn-label,
-.wl-app .wl-hud .wl-spacer{display:none}
-.wl-app .wl-board{padding:8px}
-.wl-app .wl-ov{padding:8px}
-.wl-app .wl-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.wl-app .wl-body{scrollbar-width:none}
-.wl-app .wl-body::-webkit-scrollbar{display:none}
-.wl-app .wl-foot{position:static;margin:0;padding-top:10px;border-top:1px solid var(--wl-line)}
-.wl-app .wl-note{display:none}
-}
-</style>
-<div class="game-app wl-scope wl-app game-fill" data-scope data-thinking="0">
-  <div class="wl-hud">
-    <span class="wl-chip"><i class="wl-status-dot"></i><b data-hud="status">Siap</b></span>
-    <span class="wl-chip">LV <b data-hud="level">1</b></span>
-    <span class="wl-chip">COBA <b data-hud="try">1/6</b></span>
-    <span class="wl-chip">POSISI <b data-hud="seat">P1</b></span>
-    <span class="wl-chip" data-hud="modechip">MODE <b data-hud="mode">Solo</b></span>
-    <span class="wl-chip" data-bestwrap data-hud="bestwrap">TERBAIK <b data-hud="best">-</b></span>
-    <span class="wl-spacer"></span>
-    <button class="wl-btn wl-icon-btn" type="button" data-help aria-label="Cara bermain" title="Cara bermain (H)">${iconSVG("helpCircle", { size: 14 })}<span class="wl-btn-label">Help</span></button>
-    <button class="wl-btn wl-icon-btn" type="button" data-cheats data-cheatbtn aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="wl-btn-label">Cheat</span></button>
-    <button class="wl-btn wl-icon-btn" type="button" data-pause data-pausebtn aria-label="Jeda" title="Jeda (P)">${iconSVG("pause", { size: 14 })}<span class="wl-btn-label">Jeda</span></button>
-    <button class="wl-btn wl-icon-btn" type="button" data-restart aria-label="Ronde baru" title="Ronde baru (R)">${iconSVG("refresh", { size: 14 })}<span class="wl-btn-label">Ronde baru</span></button>
-    <button class="wl-btn wl-icon-btn" type="button" data-exit aria-label="Keluar game" title="Keluar game">${iconSVG("logOut", { size: 14 })}<span class="wl-btn-label">Keluar</span></button>
-  </div>
-  <section class="game-panel wl-board" data-board>
-    <div class="wl-play">
-      <div class="wl-main">
-        <div class="wl-left">
-          <div class="wl-grid" data-grid></div>
-          <div class="wl-msg" data-msg role="status" aria-live="polite"></div>
-        </div>
-        <aside class="wl-side">
-          <div class="wl-mini">
-            <div class="wl-card-t"><span data-oppname>Lawan</span><span class="wl-tag" data-opptag>P2</span></div>
-            <div class="wl-mini-grid" data-mini></div>
-          </div>
-          <div class="wl-hintcard" data-hintcard hidden>
-            <div class="wl-card-t">Petunjuk</div>
-            <p class="wl-hint" data-hinttext></p>
-            <div class="wl-pattern" data-hintpattern hidden></div>
-          </div>
-          <div class="wl-leg">
-            <div class="wl-card-t">Legenda</div>
-            <div class="wl-legrow"><i class="wl-dot ok"></i> huruf dan posisi benar</div>
-            <div class="wl-legrow"><i class="wl-dot near"></i> ada, posisi salah</div>
-            <div class="wl-legrow"><i class="wl-dot no"></i> tidak ada di kata</div>
-          </div>
-        </aside>
-      </div>
-      <div class="wl-kb" data-kb>
-        <div class="wl-krow" data-krow="0"></div>
-        <div class="wl-krow" data-krow="1"></div>
-        <div class="wl-krow" data-krow="2"></div>
-      </div>
-    </div>
-
-    <div class="wl-ov" data-ov="help" hidden>
-      <div class="wl-card" role="dialog" aria-label="Cara bermain">
-        <div class="wl-head"><h3>Cara bermain</h3></div>
-        <div class="wl-body">
-          <ol>
-            <li>Tebak kata bahasa Inggris 5 huruf yang tersembunyi. Kamu punya 6 kesempatan.</li>
-            <li>Hijau = huruf dan posisi benar. Kuning = huruf ada tapi posisinya salah. Abu = huruf tidak ada di kata.</li>
-            <li>Kamu bermain bergantian dengan lawan (bot atau pemain lain). Yang menebak benar lebih dulu menang. Giliran pertama dan posisi Pemain 1 / Pemain 2 diacak setiap ronde.</li>
-            <li>Setelah 2 tebakan salah, petunjuk tentang kata muncul otomatis (huruf awal dan jumlah vokal; huruf akhir setelah 4 salah).</li>
-            <li>Tombol Cheat membuka bantuan ekstra. Ronde yang memakai cheat tidak dicatat sebagai rekor.</li>
-          </ol>
-          <div class="wl-exrow"><span class="wl-ex ok">C</span><span class="wl-ex no">R</span><span class="wl-ex near">A</span><span class="wl-ex near">N</span><span class="wl-ex no">E</span></div>
-          <p>Contoh: jawaban CABIN, tebakan CRANE. C hijau (tepat), A dan N kuning (ada tapi pindah posisi), R dan E abu (tidak ada).</p>
-          <p>Kontrol: ketik huruf di keyboard fisik atau tap keyboard virtual. Enter = kirim, Backspace = hapus. Tombol ? atau H membuka panduan ini; Shift+H / Shift+C / Shift+P / Shift+R membuka pintasan HUD saat giliranmu.</p>
-        </div>
-        <div class="wl-foot"><span class="wl-note">Tekan H untuk membuka panduan</span><button class="wl-btn primary" type="button" data-act="close-help">Mulai bermain</button></div>
-      </div>
-    </div>
-
-    <div class="wl-ov" data-ov="cheats" hidden>
-      <div class="wl-card" role="dialog" aria-label="Cheat">
-        <div class="wl-head"><h3>Cheat</h3><button class="wl-btn" type="button" data-act="close-cheats">Tutup</button></div>
-        <div class="wl-body">
-          <p class="wl-warn">Memakai cheat membuat ronde ini tidak dihitung untuk skor terbaik.</p>
-          <button class="wl-btn wide" type="button" data-cheat="peek">Intip jawaban</button>
-          <div class="wl-peek" data-peek hidden></div>
-          <button class="wl-btn wide" type="button" data-cheat="reveal">Bocorkan 1 huruf pada posisinya</button>
-          <div class="wl-pattern" data-cheatpattern></div>
-          <button class="wl-btn wide" type="button" data-cheat="dead">Tandai huruf yang tidak ada di keyboard</button>
-          <button class="wl-btn wide" type="button" data-cheat="fill">Isi jawaban ke baris aktif (tetap tekan Enter)</button>
-          <button class="wl-btn wide" type="button" data-cheat="tries">Tambah 2 kesempatan</button>
-        </div>
-        <div class="wl-foot"><span class="wl-note">Cheat bisa dipakai anytime selama ronde berjalan</span><button class="wl-btn primary" type="button" data-act="close-cheats">Selesai</button></div>
-      </div>
-    </div>
-
-    <div class="wl-ov" data-ov="pause" hidden>
-      <div class="wl-card" role="dialog" aria-label="Jeda">
-        <div class="wl-head"><h3>Dijeda</h3></div>
-        <div class="wl-body"><p>Bot dan semua penanda waktu dibekukan. Waktu tidak akan loncat saat dilanjutkan.</p></div>
-        <div class="wl-foot"><span class="wl-note">Tekan P atau Esc untuk melanjutkan</span><button class="wl-btn primary" type="button" data-act="resume">Lanjut</button></div>
-      </div>
-    </div>
-
-    <div class="wl-ov" data-ov="result" hidden>
-      <div class="wl-card" role="dialog" aria-label="Hasil ronde">
-        <div class="wl-head"><h3 class="wl-res-title" data-res-title>Hasil</h3></div>
-        <div class="wl-body"><p data-res-sub></p></div>
-        <div class="wl-foot">
-          <span class="wl-note">Rekor disimpan di perangkat ini</span>
-          <div class="wl-rowbtns">
-            <button class="wl-btn primary" type="button" data-act="restart">Ronde berikutnya</button>
-            <button class="wl-btn" type="button" data-act="close-result">Lihat papan</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* UI-kit alias: tombol standar & aksi cheat memakai atribut lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      const a = b.dataset.uiAction;
+      if (a === "cheats") b.dataset.cheatbtn = "";
+      else if (a === "pause") b.dataset.pausebtn = "";
+      else if (a === "help-close") b.dataset.act = "close-help";
+      else if (a === "cheats-close") b.dataset.act = "close-cheats";
+      else if (a === "resume") b.dataset.act = "resume";
+    });
 
     const $ = (s, r) => (r || root).querySelector(s);
-    const scopeEl = $("[data-scope]");
+    const scopeEl = ui.app;
     const statusEl = $('[data-hud="status"]');
     const gridEl = $("[data-grid]");
     const msgEl = $("[data-msg]");
@@ -502,15 +375,11 @@ export function mount(root, context = {}) {
     const hudTry = $('[data-hud="try"]');
     const hudSeat = $('[data-hud="seat"]');
     const hudMode = $('[data-hud="mode"]');
-    const hudBest = $('[data-hud="best"]');
-    const bestWrap = $("[data-bestwrap]");
     const hintCard = $("[data-hintcard]");
     const hintTextEl = $("[data-hinttext]");
     const hintPattern = $("[data-hintpattern]");
     const cheatPattern = $("[data-cheatpattern]");
     const peekEl = $("[data-peek]");
-    const cheatBtn = $("[data-cheatbtn]");
-    const pauseBtn = $("[data-pausebtn]");
     const helpOv = $('[data-ov="help"]');
     const cheatOv = $('[data-ov="cheats"]');
     const pauseOv = $('[data-ov="pause"]');
@@ -708,19 +577,17 @@ export function mount(root, context = {}) {
         hudTry.textContent = (playing ? Math.min(myRows.length + 1, myTries) : myRows.length) + "/" + myTries;
         hudSeat.textContent = "P" + (state.seats[me] + 1);
         hudMode.textContent = online ? "Online" : "Solo";
-        bestWrap.hidden = online;
-        hudBest.textContent = best ? best + " tebakan" : "-";
-        /* Label di-update lewat span, ikon tidak boleh ditimpa textContent. */
-        cheatBtn.classList.toggle("on", state.cheated[me]);
-        const cheatLabel = cheatBtn.querySelector(".wl-btn-label");
-        if (cheatLabel) cheatLabel.textContent = state.cheated[me] ? "Cheat aktif" : "Cheat";
-        cheatBtn.setAttribute("aria-label", state.cheated[me] ? "Cheat aktif" : "Cheat");
-        const pauseLabel = pauseBtn && pauseBtn.querySelector(".wl-btn-label");
-        if (pauseLabel) pauseLabel.textContent = paused ? "Lanjut" : "Jeda";
-        if (pauseBtn) {
-            pauseBtn.setAttribute("aria-label", paused ? "Lanjut" : "Jeda");
-            pauseBtn.disabled = online; // ronde online tidak bisa dijeda
-        }
+        /* Label di-update lewat ui.setButton, ikon tidak boleh ditimpa textContent. */
+        ui.setChip("best", best ? best + " tebakan" : "-", { hidden: online });
+        ui.setButton("cheats", {
+            active: state.cheated[me],
+            label: state.cheated[me] ? "Cheat aktif" : "Cheat",
+        });
+        ui.setButton("pause", {
+            label: paused ? "Lanjut" : "Jeda",
+            icon: paused ? "play" : "pause",
+            disabled: online, // ronde online tidak bisa dijeda
+        });
 
         /* petunjuk setelah 2 salah + pola huruf hasil cheat */
         const wrong = myRows.length;
@@ -744,7 +611,7 @@ export function mount(root, context = {}) {
                 if (!best || used < best) {
                     best = used;
                     saveBest(best);
-                    hudBest.textContent = best + " tebakan";
+                    ui.setChip("best", best + " tebakan");
                 }
             }
             if (resultClosed !== state.level) {
@@ -1049,6 +916,7 @@ export function mount(root, context = {}) {
             msgTimer = null;
             unsubs.forEach((off) => { try { off(); } catch (err) { console.warn(err); } });
             unsubs.length = 0;
+            root.replaceChildren();
         },
     };
 }

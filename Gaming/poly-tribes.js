@@ -5,6 +5,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "poly-tribes",
@@ -280,7 +281,7 @@ function doMove(st, u, x, y) {
         setChar(st.rows, x, y, ".");
         const gain = ch === "F" ? FRUIT_STARS : RUINS_STARS;
         st.stars[u.owner] += gain;
-        pushLog(st, `${slotName(u.owner)} mengambil ${ch === "F" ? "buah" : "reruntuhan"} +${gain}⭐.`);
+        pushLog(st, `${slotName(u.owner)} mengambil ${ch === "F" ? "buah" : "reruntuhan"} +${gain}bintang.`);
     }
     const c = cityAt(st, x, y);
     if (c && c.owner !== u.owner && !unitAt(st, x, y)) capture(st, c, u.owner);
@@ -305,7 +306,7 @@ function beginTurn(st, slot) {
     const inc = incomeOf(st, slot);
     st.stars[slot] += inc;
     for (const u of st.units) if (u.owner === slot) { u.moved = false; u.attacked = false; }
-    pushLog(st, `Giliran ${slotName(slot)}: +${inc}⭐ dari kota.`);
+    pushLog(st, `Giliran ${slotName(slot)}: +${inc}bintang dari kota.`);
 }
 function endTurnFor(st) {
     st.active = 1 - st.active;
@@ -464,157 +465,120 @@ export function mount(root, context = {}) {
     const mySlot = () => (online && state ? state.slotOf[playerIndex] : 0);
     const myTurn = () => !!state && state.phase === "playing" && state.active === mySlot();
 
-    root.innerHTML = `
-<div class="game-app pt game-fill" data-pt>
-<style>
-/* Poly Tribes — satu bar HUD, board mengisi ruang, semua panel jadi overlay. */
-.pt{--bg:#0f1319;--panel:#161b23;--panel2:#1b2230;--line:#ffffff14;--text:#e8ebf1;--dim:#98a2b3;--accent:#5b8cff;--good:#3ecf8e;--warn:#f5b84f;--bad:#ff5d52;
-  width:100%;height:100%;min-height:0;max-width:1100px;margin:0 auto;padding:8px;display:flex;flex-direction:column;gap:8px;color:var(--text);outline:none;
-  font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.5}
-.pt *{box-sizing:border-box}
-.pt [hidden]{display:none!important}
-.pt :is(button,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.pt-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}
-.pt-hud-info{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
-.pt-hud-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}
-.pt-chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:11.5px;font-weight:600;white-space:nowrap}
-.pt-chip b{font-weight:700;font-variant-numeric:tabular-nums}
-.pt-chip i{font-style:normal;color:var(--dim);font-weight:500}
-.pt-dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none;background:#556}
-.pt-chip-sel{flex:1 1 140px;min-width:0;max-width:260px;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-weight:500}
-.pt-chip-log{flex:0 1 190px;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--dim);font-weight:500}
-.pt-spacer{flex:1 1 auto}
-.pt-btn{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 10px;font:inherit;font-size:11px;font-weight:600;cursor:pointer;min-height:32px;transition:background .15s,border-color .15s}
-.pt-btn:hover:not(:disabled){background:#232c3f;border-color:var(--accent)}
-.pt-btn:disabled{opacity:.45;cursor:default}
-.pt-btn.primary{background:var(--accent);border-color:transparent;color:#fff}
-.pt-btn.primary:hover:not(:disabled){background:#6f9aff}
-.pt-btn.ghost{background:transparent}
-.pt-btn.small{min-height:32px;padding:5px 9px;font-size:11.5px}
-.pt-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.pt-icon-btn svg{flex:none;display:block}
-.pt-btn-label{white-space:nowrap}
-.pt .pt-i-play,.pt.paused .pt-i-pause{display:none}
-.pt.paused .pt-i-play{display:block}
-.pt.game-fill>.pt-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;flex-direction:column;overflow:hidden;padding:0;margin:0;border:1px solid var(--line);border-radius:12px;background:#0c1117}
-.pt-mapwrap{position:relative;flex:1 1 auto;min-height:0;overflow:auto;border-radius:12px;background:#0c1117}
-.pt-mapwrap svg{display:block;width:100%;height:auto;touch-action:pan-x pan-y}
-.pt-zoom{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:6px;z-index:2}
-.pt-zoom .pt-btn{min-width:32px;justify-content:center;background:#161b23ee}
-.pt-hit{fill:transparent;cursor:pointer}
-.pt-hit:hover{fill:#ffffff22}
-.pt-selr{animation:ptPulse 1.1s ease-in-out infinite}
-@keyframes ptPulse{0%,100%{stroke-opacity:1}50%{stroke-opacity:.25}}
-.pt-overlay{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:12px;background:rgba(6,9,14,.78)}
-.pt-modal{width:min(600px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
-.pt-modal-scroll{flex:1 1 auto;min-height:0;overflow:auto;scrollbar-width:thin}
-.pt-modal h3{margin:0 0 8px;font-size:17px}
-.pt-modal h4{margin:14px 0 6px;font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px}
-.pt-modal p{margin:8px 0;font-size:13px;color:#c6cdd9}
-.pt-modal ul{margin:8px 0;padding-left:18px;font-size:13px;color:#c6cdd9}
-.pt-modal li{margin:4px 0}
-.pt-row{display:flex;align-items:center;gap:12px;justify-content:space-between;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
-.pt-row .pt-rl{min-width:0}
-.pt-row .pt-rl b{font-size:13px}
-.pt-row .pt-rl small{display:block;color:var(--dim);font-size:11.5px}
-.pt-cards{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
-.pt-card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;min-height:44px;text-align:left;color:var(--text);font:inherit;cursor:pointer}
-.pt-card:disabled{opacity:.45;cursor:default}
-.pt-card b{font-size:13px;display:block}
-.pt-card small{color:var(--dim);font-size:11.5px;display:block;margin-top:4px}
-.pt-tribe{display:block;width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:8px;color:var(--text);font:inherit;cursor:pointer}
-.pt-tribe small{display:block;color:var(--dim);font-size:12px}
-.pt-tribe.on{border-color:var(--good);box-shadow:inset 0 0 0 1px var(--good)}
-.pt-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-.pt-pick{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:8px 14px;min-height:40px;color:var(--text);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
-.pt-pick.on{border-color:var(--good)}
-.pt-input{width:100%;background:#0f141c;border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px 12px;min-height:40px;font:inherit;font-size:13px;margin-top:8px}
-.pt-modalbtns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;position:sticky;bottom:0;padding:10px 0 0;background:var(--panel);border-top:1px solid var(--line);z-index:1}
-.pt-modalbtns .pt-btn{flex:1;min-height:38px}
-.pt-kbd{background:#0f141c;border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-size:11.5px;font-family:ui-monospace,monospace}
-.pt-toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);max-width:calc(100% - 32px);background:#1c2430;border:1px solid var(--line);border-radius:10px;padding:10px 16px;font-size:13px;font-weight:600;z-index:60;box-shadow:0 4px 12px #0006}
-.pt-owned{color:var(--good);font-weight:700;font-size:12px;white-space:nowrap}
-.pt-note{color:var(--dim);font-size:11.5px;margin-top:10px}
-@media (max-width:640px){
-  .pt{gap:6px;padding:6px}
-  .pt-chip{padding:4px 7px;font-size:10.5px}
-  .pt-modal{padding:12px}
-  .pt-modal-scroll{scrollbar-width:none}
-  .pt-modal-scroll::-webkit-scrollbar{display:none}
-  .pt-cards{grid-template-columns:1fr}
-  .pt-note{display:none}
-}
-@media (prefers-reduced-motion:reduce){.pt-selr{animation:none}.pt *{transition-duration:.01ms!important}}
-
-/* --- layout overrides terakhir (mengalahkan pointer:coarse 44px) --- */
-.pt .pt-hud .pt-btn{min-height:32px;padding:5px 9px;font-size:10px}
-@media (max-width:640px){
-  .pt.game-fill>.pt-board:not(:has(.pt-overlay:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
-  .pt.game-fill>.pt-board:has(.pt-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .pt .pt-hud{flex-direction:column;align-items:stretch;gap:4px;margin-bottom:2px}
-  .pt .pt-hud-info{flex-wrap:nowrap;overflow:hidden}
-  .pt .pt-hud-actions{flex-wrap:nowrap;gap:3px;overflow-x:auto;scrollbar-width:none}
-  .pt .pt-hud-actions::-webkit-scrollbar{display:none}
-  .pt .pt-hud .pt-chip{padding:4px 6px;font-size:9px}
-  .pt .pt-hud .pt-chip-log,.pt .pt-hud [data-act="menu"]{display:none}
-  .pt .pt-hud .pt-chip-sel{flex:1 1 auto;min-width:0;font-size:9px}
-  .pt .pt-hud .pt-btn{min-height:32px;padding:5px 8px;font-size:9px;flex:none}
-  .pt .pt-hud .pt-btn-label,.pt .pt-hud .pt-spacer{display:none}
-  .pt .pt-overlay{padding:8px}
-  .pt .pt-modal{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .pt .pt-modalbtns{position:static;margin:10px 0 0;padding:8px 0 0}
-}
-@media (pointer:coarse){
-  .pt .pt-hud .pt-btn{min-height:32px;padding:5px 9px;font-size:9px}
-}
-</style>
-
-<div class="pt-hud">
-  <div class="pt-hud-info">
-    <span class="pt-chip">⭐ <b data-hud="stars">–</b> <i data-hud="income"></i></span>
-    <span class="pt-chip">Giliran <b data-hud="turn">–</b></span>
-    <span class="pt-chip"><span class="pt-dot" data-hud="dot"></span><span data-hud="who">Siap</span></span>
-    <span class="pt-chip pt-chip-sel" data-el="selbar">Pilih suku dan ukuran peta.</span>
-    <span class="pt-chip pt-chip-log" data-el="ticker"></span>
-    <span class="pt-spacer"></span>
-  </div>
-  <div class="pt-hud-actions">
-    <button class="pt-btn pt-icon-btn" type="button" data-act="tech" aria-label="Teknologi" title="Teknologi (T)">${iconSVG("bookOpen", { size: 14 })}<span class="pt-btn-label">Tech</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-act="city" aria-label="Kota" title="Kota (K)">${iconSVG("home", { size: 14 })}<span class="pt-btn-label">City</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-act="nextunit" aria-label="Unit berikutnya" title="Unit berikutnya (N)">${iconSVG("refresh", { size: 14 })}<span class="pt-btn-label">Next</span></button>
-    <button class="pt-btn pt-icon-btn primary" type="button" data-act="end" data-el="endbtn" aria-label="Akhiri giliran" title="Akhiri giliran (E)">${iconSVG("arrowRight", { size: 14 })}<span class="pt-btn-label">End</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-act="menu" aria-label="Menu" title="Menu (M)">${iconSVG("menu", { size: 14 })}<span class="pt-btn-label">Menu</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pt-btn-label">Help</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-cheats data-el="cheatbtn" aria-label="Cheats" title="Cheats (C)" ${online ? "hidden" : ""}>${iconSVG("wrench", { size: 14 })}<span class="pt-btn-label">Cheats</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14, className: "pt-i-pause" })}${iconSVG("play", { size: 14, className: "pt-i-play" })}<span class="pt-btn-label">Pause</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)" ${online && !room?.isHost ? "disabled" : ""}>${iconSVG("rotateCcw", { size: 14 })}<span class="pt-btn-label">Restart</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="pt-btn-label">Exit</span></button>
-  </div>
-</div>
-<section class="game-panel pt-board" data-board>
-  <div class="pt-mapwrap" data-el="mapwrap">
-    <svg data-el="svg" role="img" aria-label="Peta Poly Tribes"></svg>
-  </div>
-  <div class="pt-zoom">
-    <button class="pt-btn pt-icon-btn" type="button" data-act="zoomin" aria-label="Perbesar" title="Perbesar (+)">${iconSVG("zoomIn", { size: 14 })}</button>
-    <button class="pt-btn pt-icon-btn" type="button" data-act="zoomout" aria-label="Perkecil" title="Perkecil (−)">${iconSVG("zoomOut", { size: 14 })}</button>
-    <button class="pt-btn pt-icon-btn" type="button" data-act="nextunit" aria-label="Unit berikutnya" title="Unit berikutnya (N)">${iconSVG("refresh", { size: 14 })}</button>
-  </div>
-  <div class="pt-overlay" data-el="overlay" hidden><div class="pt-modal" data-el="modal"></div></div>
-</section>
-<div class="pt-toast" data-el="toast" hidden></div>
-</div>`;
+    /* ---------------- shell (UI kit): HUD + board + overlays ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "pt",
+      dataKey: "pt",
+      boardClass: "pt-board",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["gold", "score", "best"],
+        values: { turn: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip">Bintang <b data-hud="stars">0</b> <i data-hud="income"></i></span>' },
+        { raw: '<span class="gui-chip"><i class="pt-dot" data-hud="dot"></i><span data-hud="who">Siap</span></span>' },
+        { raw: '<span class="gui-chip" data-el="selbar">Pilih suku dan ukuran peta.</span>' },
+        { raw: '<span class="gui-chip" data-el="ticker"></span>' },
+      ],
+      controls: [
+        { label: "Tech", icon: "bookOpen", attrs: ' data-act="tech" title="Teknologi (T)"' },
+        { label: "City", icon: "home", attrs: ' data-act="city" title="Kota (K)"' },
+        { label: "Next", icon: "refresh", attrs: ' data-act="nextunit" title="Unit berikutnya (N)"' },
+        { label: "End", icon: "arrowRight", attrs: ' data-act="end" data-el="endbtn" title="Akhiri giliran (E)"', variant: "primary" },
+        { label: "Menu", icon: "menu", attrs: ' data-act="menu" title="Menu (M)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const mapwrap = mk("div", { class: "pt-mapwrap", "data-el": "mapwrap" }, board);
+          mk("svg", { "data-el": "svg", role: "img", "aria-label": "Peta Poly Tribes" }, mapwrap);
+          const zoom = mk("div", { class: "pt-zoom" }, board);
+          const zoomBtn = (act, d, label) => {
+            const btn = mk("button", { class: "gui-btn", type: "button", "data-act": act, "aria-label": label, title: label }, zoom);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d }, svg);
+          };
+          zoomBtn("zoomin", "M12 5v14M5 12h14", "Perbesar");
+          zoomBtn("zoomout", "M5 12h14", "Perkecil");
+          zoomBtn("nextunit", "M20 11a8 8 0 1 0-2 6M20 5v6h-6", "Unit berikutnya");
+          return {};
+        },
+      },
+      overlays: {
+        help: {
+          title: "Cara Bermain",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", paragraphs: [
+              "Rebut ibu kota lawan (bendera). Kamu kalah jika ibu kotamu direbut.",
+            ] },
+            { title: "Alur giliran", items: [
+              "Awal giliran: bintang otomatis masuk dari kota (level kota = bintang/giliran).",
+              "Pilih unit \u2192 ketuk titik putih untuk bergerak, lingkaran merah untuk menyerang.",
+              "Unit boleh bergerak lalu menyerang. Menyerang mengakhiri aksi unit.",
+              "Tekan Akhiri Giliran bila selesai.",
+            ] },
+            { title: "Bintang & kota", items: [
+              "Injak buah (+" + FRUIT_STARS + " bintang) atau reruntuhan (+" + RUINS_STARS + " bintang) \u2014 otomatis diambil.",
+              "Injak desa/kota kosong untuk merebutnya. Desa netral tanpa penjaga.",
+              "Buka Kota untuk melatih unit (siap giliran depan) atau membangun Workshop (+1 level, maks " + MAX_LEVEL + ").",
+              "Buka Teknologi untuk membuka unit baru & Workshop.",
+            ] },
+            { title: "Bertempur", items: [
+              "Unit luka menyerang lebih lemah. Hutan memberi bonus pertahanan \u00d71.5.",
+              "Penyintas membalas jika penyerang dalam jangkauannya \u2014 Pemanah (jarak 2) bisa menyerang tanpa dibalas.",
+              "Kabut perang terbuka di sekitar unit & kotamu.",
+            ] },
+            { title: "Kontrol desktop", items: [
+              '<span class="gui-kbd">Klik</span> pilih/aksi \u00b7 <span class="gui-kbd">Klik kanan</span>/<span class="gui-kbd">Esc</span> batal pilih',
+              '<span class="gui-kbd">WASD</span>/<span class="gui-kbd">Panah</span> kursor \u00b7 <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Spasi</span> aksi',
+              '<span class="gui-kbd">N</span> unit berikutnya \u00b7 <span class="gui-kbd">E</span> akhiri giliran \u00b7 <span class="gui-kbd">T</span> teknologi \u00b7 <span class="gui-kbd">K</span> kota',
+              '<span class="gui-kbd">H</span> bantuan \u00b7 <span class="gui-kbd">C</span> cheat \u00b7 <span class="gui-kbd">P</span> jeda \u00b7 <span class="gui-kbd">R</span> ulang',
+              '<span class="gui-kbd">+</span>/<span class="gui-kbd">\u2212</span> zoom \u00b7 <span class="gui-kbd">Ctrl+scroll</span> zoom \u00b7 seret peta saat zoom',
+            ] },
+            { title: "Kontrol mobile", items: [
+              "Ketuk unit \u2192 ketuk titik/lingkaran. Tombol di bar atas untuk Teknologi, Kota, Unit, dan Giliran.",
+              "Tombol + / \u2212 untuk zoom, ikut putar untuk lompat ke unit berikutnya. Geser peta dengan jari saat zoom.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan ini lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheatclose",
+          note: "Hanya tersedia di mode vs Bot",
+          cardActions: [
+            { key: "act", value: "cheat", label: "+25 Bintang", attrs: ' data-kind="stars"' },
+            { key: "act", value: "cheat", label: "Buka seluruh peta", attrs: ' data-kind="reveal"' },
+            { key: "act", value: "cheat", label: "Segarkan unit", attrs: ' data-kind="refresh"' },
+            { key: "act", value: "cheat", label: "Kota naik level", attrs: ' data-kind="level"' },
+            { key: "act", value: "cheat", label: "Petir ke lawan", attrs: ' data-kind="smite"' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        setup: { title: "", body: '<div data-modal-body="setup"></div>' },
+        tech: { title: "", body: '<div data-modal-body="tech"></div>' },
+        city: { title: "", body: '<div data-modal-body="city"></div>' },
+        menu: { title: "", body: '<div data-modal-body="menu"></div>' },
+        over: { title: "", body: '<div data-modal-body="over"></div>' },
+        wait: { title: "Menunggu", body: "<p>Permainan belum dimulai.</p>" },
+      },
+      onBuild(ui) {
+        ui.mk("div", { class: "pt-toast", "data-el": "toast", hidden: "" }, ui.app);
+      },
+    });
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
 
     const app = $("[data-pt]");
     const svg = $('[data-el="svg"]');
     const wrap = $('[data-el="mapwrap"]');
     const ticker = $('[data-el="ticker"]');
     const selbar = $('[data-el="selbar"]');
-    const overlay = $('[data-el="overlay"]');
-    const modal = $('[data-el="modal"]');
     const toastEl = $('[data-el="toast"]');
     const endBtn = $('[data-el="endbtn"]');
-    const cheatBtn = $('[data-el="cheatbtn"]');
+    const cheatBtn = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
     const hud = {
         stars: $('[data-hud="stars"]'), income: $('[data-hud="income"]'),
@@ -644,10 +608,16 @@ export function mount(root, context = {}) {
     }
     function renderModalHtml(force) {
         const view = activeView();
-        if (!view) { overlay.hidden = true; lastModalView = null; return; }
-        overlay.hidden = false;
-        if (force || view !== lastModalView || ["tech", "city", "cheat", "menu"].includes(view)) {
-            modal.innerHTML = '<div class="pt-modal-scroll">' + buildModal(view) + "</div>";
+        const names = ["help", "cheat", "pause", "setup", "tech", "city", "menu", "over", "wait"];
+        for (const name of names) {
+            const node = $(`[data-ov="${name}"]`);
+            if (node) node.hidden = name !== view;
+        }
+        if (!view) { lastModalView = null; return; }
+        if (view === "help" || view === "cheat" || view === "pause" || view === "wait") { lastModalView = view; return; }
+        const bodyEl = $(`[data-modal-body="${view}"]`);
+        if (bodyEl && (force || view !== lastModalView || ["tech", "city", "menu"].includes(view))) {
+            bodyEl.innerHTML = '<div class="pt-modal-scroll">' + buildModal(view) + "</div>";
             lastModalView = view;
         }
     }
@@ -840,14 +810,14 @@ export function mount(root, context = {}) {
 
     function doCheat(kind) {
         const me = 0;
-        if (kind === "stars") { state.stars[me] += 25; pushLog(state, "🪄 Cheat: +25 bintang."); }
-        else if (kind === "reveal") { state.explored[me] = Array.from({ length: state.h }, () => "1".repeat(state.w)); pushLog(state, "🪄 Cheat: seluruh peta terbuka."); }
-        else if (kind === "refresh") { for (const u of state.units) if (u.owner === me) { u.moved = false; u.attacked = false; } pushLog(state, "🪄 Cheat: semua unit siap lagi."); }
-        else if (kind === "level") { for (const c of state.cities) if (c.owner === me) c.level = Math.min(MAX_LEVEL, c.level + 1); pushLog(state, "🪄 Cheat: semua kotamu naik level."); }
+        if (kind === "stars") { state.stars[me] += 25; pushLog(state, "Cheat: +25 bintang."); }
+        else if (kind === "reveal") { state.explored[me] = Array.from({ length: state.h }, () => "1".repeat(state.w)); pushLog(state, "Cheat: seluruh peta terbuka."); }
+        else if (kind === "refresh") { for (const u of state.units) if (u.owner === me) { u.moved = false; u.attacked = false; } pushLog(state, "Cheat: semua unit siap lagi."); }
+        else if (kind === "level") { for (const c of state.cities) if (c.owner === me) c.level = Math.min(MAX_LEVEL, c.level + 1); pushLog(state, "Cheat: semua kotamu naik level."); }
         else if (kind === "smite") {
             for (const u of state.units) if (u.owner === 1) u.hp -= 10;
             state.units = state.units.filter((u) => u.hp > 0);
-            pushLog(state, "🪄 Cheat: petir menyambar semua unit lawan (-10 HP).");
+            pushLog(state, "Cheat: petir menyambar semua unit lawan (-10 HP).");
         }
     }
 
@@ -1005,7 +975,7 @@ export function mount(root, context = {}) {
             const c = cityAt(state, sel.x, sel.y);
             if (c) {
                 const own = c.owner === me;
-                selbar.textContent = `${c.name}${c.cap ? " ★" : ""} · L${c.level} · +${c.level}⭐ · ${own ? "Milikmu" : c.owner === -1 ? "Netral" : "Milik lawan"}`;
+                selbar.textContent = `${c.name}${c.cap ? " ★" : ""} · L${c.level} · +${c.level}bintang · ${own ? "Milikmu" : c.owner === -1 ? "Netral" : "Milik lawan"}`;
                 return;
             }
         }
@@ -1016,12 +986,13 @@ export function mount(root, context = {}) {
 
     function renderHud() {
         app.classList.toggle("paused", paused);
-        const plabel = pauseBtn.querySelector(".pt-btn-label");
+        ui.setButton("pause", { icon: paused ? "play" : "pause" });
+        const plabel = pauseBtn.querySelector(".gui-btn-label");
         if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.disabled = online || !state;
         if (!state) {
-            hud.stars.textContent = "–"; hud.income.textContent = ""; hud.turn.textContent = "–";
+            hud.stars.textContent = "0"; hud.income.textContent = ""; hud.turn.textContent = "0";
             hud.who.textContent = online ? "Menunggu…" : "Siap"; hud.dot.style.background = "#556";
             endBtn.disabled = true;
             ticker.textContent = online ? "Menunggu state dari host…" : "Tekan H untuk cara bermain.";
@@ -1035,7 +1006,7 @@ export function mount(root, context = {}) {
         hud.who.textContent = state.phase === "over" ? "Selesai"
             : myTurn() ? "Giliranmu" : online ? "Giliran lawan…" : "Giliran Bot…";
         const ready = state.units.filter((u) => u.owner === me && !u.attacked).length;
-        const endLabel = endBtn.querySelector(".pt-btn-label");
+        const endLabel = endBtn.querySelector(".gui-btn-label");
         if (endLabel) endLabel.textContent = myTurn() ? `End (${ready})` : "End";
         endBtn.setAttribute("aria-label", myTurn() ? `Akhiri giliran (${ready} unit siap)` : "Akhiri giliran");
         endBtn.disabled = !myTurn() || overlayOpen();
@@ -1090,14 +1061,14 @@ export function mount(root, context = {}) {
 <p><b>Tujuan:</b> rebut ibu kota lawan (bendera). Kamu kalah jika ibu kotamu direbut.</p>
 <h4>Alur giliran</h4>
 <ul>
-<li>Awal giliran: bintang ⭐ otomatis masuk dari kota (level kota = bintang/giliran).</li>
+<li>Awal giliran: bintang bintang otomatis masuk dari kota (level kota = bintang/giliran).</li>
 <li>Pilih unit → ketuk <b>titik putih</b> untuk bergerak, <b>lingkaran merah</b> untuk menyerang.</li>
 <li>Unit boleh <b>bergerak lalu menyerang</b>. Menyerang mengakhiri aksi unit.</li>
 <li>Tekan <b>Akhiri Giliran</b> bila selesai.</li>
 </ul>
 <h4>Bintang & kota</h4>
 <ul>
-<li>Injak 🍒 buah (+${FRUIT_STARS}⭐) atau reruntuhan (+${RUINS_STARS}⭐) — otomatis diambil.</li>
+<li>Injak buah (+${FRUIT_STARS}bintang) atau reruntuhan (+${RUINS_STARS}bintang) — otomatis diambil.</li>
 <li>Injak desa/kota kosong untuk merebutnya. Desa netral <b>tanpa penjaga</b>.</li>
 <li>Buka <b>Kota</b> untuk melatih unit (siap giliran depan) atau membangun Workshop (+1 level, maks ${MAX_LEVEL}).</li>
 <li>Buka <b>Teknologi</b> untuk membuka unit baru & Workshop.</li>
@@ -1131,14 +1102,14 @@ export function mount(root, context = {}) {
         }
         if (!state) return "<h3>Menunggu…</h3><p>Permainan belum dimulai.</p>";
         if (kind === "tech") {
-            let h = `<h3>Teknologi</h3><p>Bintangmu: <b>${state.stars[me]}⭐</b>${myTurn() ? "" : " — riset hanya saat giliranmu"}</p>`;
+            let h = `<h3>Teknologi</h3><p>Bintangmu: <b>${state.stars[me]}bintang</b>${myTurn() ? "" : " — riset hanya saat giliranmu"}</p>`;
             for (const k of Object.keys(TECHS)) {
                 const t = TECHS[k];
                 const owned = !!state.techs[me][k];
                 const dis = owned || !myTurn() || state.stars[me] < t.cost;
                 h += `<div class="pt-row"><div class="pt-rl"><b>${t.label}</b><small>${t.desc}</small></div>`
                     + (owned ? '<span class="pt-owned">Dimiliki ✓</span>'
-                        : `<button class="pt-btn small" type="button" data-act="buytech" data-tech="${k}"${dis ? " disabled" : ""}>Riset ${t.cost}⭐</button>`)
+                        : `<button class="pt-btn small" type="button" data-act="buytech" data-tech="${k}"${dis ? " disabled" : ""}>Riset ${t.cost}bintang</button>`)
                     + "</div>";
             }
             h += '<div class="pt-modalbtns"><button class="pt-btn" type="button" data-act="closemodal">Tutup</button></div>';
@@ -1153,11 +1124,11 @@ export function mount(root, context = {}) {
             let h = "<h3>Kota</h3><div class='pt-chips'>";
             for (const c of mine)
                 h += `<button class="pt-pick${c.id === cur.id ? " on" : ""}" type="button" data-act="pickcity" data-x="${c.x}" data-y="${c.y}">${c.name}${c.cap ? " ★" : ""} L${c.level}</button>`;
-            h += `</div><p><b>${cur.name}</b>${cur.cap ? " (Ibu Kota)" : ""} — level ${cur.level}, +${cur.level}⭐/giliran</p>`;
+            h += `</div><p><b>${cur.name}</b>${cur.cap ? " (Ibu Kota)" : ""} — level ${cur.level}, +${cur.level}bintang/giliran</p>`;
             const hasFarm = !!state.techs[me].farming;
             const wok = hasFarm && myTurn() && cur.level < MAX_LEVEL && state.stars[me] >= WORKSHOP_COST;
             h += `<div class="pt-row"><div class="pt-rl"><b>Workshop</b><small>+1 level kota (maks ${MAX_LEVEL}).${hasFarm ? "" : " Butuh teknologi Bertani."}${cur.level >= MAX_LEVEL ? " Level maksimal." : ""}</small></div>`
-                + `<button class="pt-btn small" type="button" data-act="workshop" data-x="${cur.x}" data-y="${cur.y}"${wok ? "" : " disabled"}>Bangun ${WORKSHOP_COST}⭐</button></div>`;
+                + `<button class="pt-btn small" type="button" data-act="workshop" data-x="${cur.x}" data-y="${cur.y}"${wok ? "" : " disabled"}>Bangun ${WORKSHOP_COST}bintang</button></div>`;
             h += "<h4>Latih unit (siap giliran depan)</h4><div class='pt-cards'>";
             const spot = spawnSpot(state, cur);
             for (const k of Object.keys(UNITS)) {
@@ -1170,7 +1141,7 @@ export function mount(root, context = {}) {
                 else if (state.stars[me] < cost) why = "Bintang kurang";
                 else if (!spot) why = "Tidak ada petak kosong";
                 h += `<button class="pt-card" type="button" data-act="train" data-x="${cur.x}" data-y="${cur.y}" data-unit="${k}"${why ? " disabled" : ""}>`
-                    + `<b>${U.label} — ${cost}⭐</b><small>HP ${U.hp} • ATK ${U.atk} • DEF ${U.def} • gerak ${U.move} • jarak ${U.range}</small>`
+                    + `<b>${U.label} — ${cost}bintang</b><small>HP ${U.hp} • ATK ${U.atk} • DEF ${U.def} • gerak ${U.move} • jarak ${U.range}</small>`
                     + (why ? `<small style="color:#f5b84f">${why}</small>` : "") + "</button>";
             }
             h += '</div><div class="pt-modalbtns"><button class="pt-btn" type="button" data-act="closemodal">Tutup</button></div>';
@@ -1178,13 +1149,13 @@ export function mount(root, context = {}) {
         }
         if (kind === "cheat") {
             const rows = [
-                ["stars", "+25 Bintang", "Tambahkan 25⭐ ke kas suku."],
+                ["stars", "+25 Bintang", "Tambahkan 25bintang ke kas suku."],
                 ["reveal", "Buka Seluruh Peta", "Hilangkan kabut perang."],
                 ["refresh", "Segarkan Unit", "Semua unitmu bisa bergerak & menyerang lagi."],
                 ["level", "Kota Naik Level", "Semua kotamu +1 level (maks " + MAX_LEVEL + ")."],
                 ["smite", "Petir ke Lawan", "Semua unit lawan -10 HP."],
             ];
-            let h = "<h3>🪄 Cheat</h3><p>Hanya tersedia di mode vs Bot. Bintangmu: <b>" + state.stars[me] + "⭐</b></p>";
+            let h = "<h3>Cheat</h3><p>Hanya tersedia di mode vs Bot. Bintangmu: <b>" + state.stars[me] + "bintang</b></p>";
             for (const [kind, label, desc] of rows)
                 h += `<div class="pt-row"><div class="pt-rl"><b>${label}</b><small>${desc}</small></div><button class="pt-btn small" type="button" data-act="cheat" data-kind="${kind}">Pakai</button></div>`;
             h += '<div class="pt-modalbtns"><button class="pt-btn" type="button" data-act="closemodal">Tutup</button></div>';
@@ -1205,7 +1176,7 @@ export function mount(root, context = {}) {
         }
         if (kind === "over") {
             const win = state.winner === me;
-            const title = online ? `${slotName(state.winner)} Menang!${win ? " (Kamu)" : ""}` : win ? "🏆 Menang!" : "💀 Kalah…";
+            const title = online ? `${slotName(state.winner)} Menang!${win ? " (Kamu)" : ""}` : win ? "Menang!" : "Kalah…";
             let h = `<h3>${title}</h3><p>${state.reason}</p>`
                 + `<p>Giliran ${state.turn} • Kotamu ${state.cities.filter((c) => c.owner === me).length} • Unitmu ${state.units.filter((u) => u.owner === me).length}</p>`
                 + "<div class='pt-modalbtns'>";
@@ -1271,7 +1242,7 @@ export function mount(root, context = {}) {
     function handleClick(e) {
         if (!mounted) return;
         const t = e.target;
-        if (t === overlay) { closeModal(); return; }
+        if (t.classList && t.classList.contains("gui-ov")) { closeModal(); return; }
         if (t.closest && t.closest("[data-help-close]")) { toggleHelp(false); return; }
         const b = t.closest ? t.closest("[data-act]") : null;
         if (b && !b.disabled) {
@@ -1286,7 +1257,7 @@ export function mount(root, context = {}) {
             if (a === "closemodal") { closeModal(); return; }
             if (a === "rematch") { restartGame(); return; }
             // Kontrol game hanya aktif bila tidak ada overlay; isi overlay tetap boleh.
-            if (overlayOpen() && !overlay.contains(t)) return;
+            if (overlayOpen() && !t.closest(".gui-ov")) return;
             if (a === "menu") { openModal("menu"); return; }
             if (a === "zoomin") { setZoom(zoomIdx + 1); return; }
             if (a === "zoomout") { setZoom(zoomIdx - 1); return; }
@@ -1440,6 +1411,7 @@ export function mount(root, context = {}) {
             window.removeEventListener("pointermove", onPointerMove);
             window.removeEventListener("pointerup", onPointerUp);
             window.removeEventListener("keydown", handleKey);
+            root.replaceChildren();
         },
     };
 }

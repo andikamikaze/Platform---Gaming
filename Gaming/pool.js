@@ -1,5 +1,5 @@
 /* ==== GAME: pool.js ==== */
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
   Pool — mini 8-ball (template META + mount).
   Mode: solo, lawan bot (mode "ai"), online (mode "room", host otoritatif).
@@ -275,217 +275,126 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
     let state = null;
 
-    root.innerHTML = `
-<div class="game-app pool-game game-fill" data-el="wrap">
-<style>
-.pool-game{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#fff;--soft:#f8fafc;--acc:#0d9488;--bad:#dc2626;--good:#059669;color:var(--ink);font-size:14px;line-height:1.45;gap:8px;min-height:0}
-.pool-game *{box-sizing:border-box}
-.pool-game [hidden]{display:none!important}
-.pool-game .game-status{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 9px;background:var(--bg);white-space:nowrap}
-.pool-game .game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);display:inline-block;flex:none}
-.pool-game .game-status-dot.busy{background:#f59e0b}
-.pool-game .game-status-dot.off{background:#94a3b8}
-.pool-game .pl-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex:none}
-.pool-game .pl-chip{font-size:11px;color:var(--mut);border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:5px 9px;display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
-.pool-game .pl-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.pool-game .pl-chip.warn b{color:var(--bad)}
-.pool-game .pl-chip.good{color:var(--good)}
-.pool-game .pl-chip.bad{color:var(--bad)}
-.pool-game .pl-chip.cheat{border-color:#fcd34d;background:#fffbeb;color:#92400e}
-.pool-game .pl-chip.msg{max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
-.pool-game .pl-spacer{flex:1 1 auto}
-.pool-game .pl-btn{appearance:none;min-height:36px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:9px;padding:6px 10px;font-size:11px;font-weight:600;cursor:pointer;transition:background .15s;display:inline-flex;align-items:center;gap:6px}
-.pool-game .pl-btn:hover{background:var(--soft)}
-.pool-game .pl-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.pool-game .pl-btn.acc{background:var(--acc);border-color:var(--acc);color:#fff}
-.pool-game .pl-btn.on{border-color:var(--acc);color:var(--acc);background:#ecfdf5}
-.pool-game .pl-btn:disabled{opacity:.45;cursor:default}
-.pool-game .pl-icon-btn svg{flex:none;display:block}
-.pool-game .pl-btnrow{display:flex;gap:8px;flex-wrap:wrap}
-.pool-game .game-panel.pl-panel{position:relative;min-width:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#064e3b;display:flex;align-items:center;justify-content:center}
-.pool-game .pl-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
-.pool-game .pl-aim{stroke:#f8fafc;stroke-width:2;stroke-dasharray:6 6;opacity:.9}
-.pool-game .pl-target{stroke:#fbbf24;stroke-width:2;opacity:.9}
-.pool-game .pl-ghost{stroke:#f8fafc;stroke-width:1.5;fill:none;opacity:.8}
-.pool-game .pl-ball{stroke:#06110c;stroke-width:1}
-.pool-game .pl-ball text{font-family:inherit;font-size:8px;font-weight:700;fill:#0f172a;text-anchor:middle}
-.pool-game .pl-ov{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:12px;overflow:auto;background:rgba(248,250,252,.88);border-radius:12px}
-.pool-game .pl-card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:16px;max-width:400px;width:100%;max-height:100%;display:flex;flex-direction:column;overflow:hidden}
-.pool-game .pl-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.pool-game .pl-head h3{margin:0;font-size:17px;font-weight:700}
-.pool-game .pl-scroll{flex:1 1 auto;min-height:0;overflow:auto}
-.pool-game .pl-card p{margin:0 0 10px;font-size:12.5px;line-height:1.55;color:var(--mut)}
-.pool-game .pl-foot{flex:none;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
-.pool-game .pl-note{font-size:11px;color:var(--mut);margin-right:auto}
-.pool-game .pl-help{font-size:12.5px;display:grid;gap:8px;margin:0;padding:0;list-style:none}
-.pool-game .pl-help li{padding-left:14px;position:relative;color:#334155;line-height:1.5}
-.pool-game .pl-help li::before{content:"";position:absolute;left:0;top:7px;width:5px;height:5px;border-radius:50%;background:var(--acc)}
-.pool-game kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11px;background:var(--soft);font-family:inherit}
-.pool-game .pl-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:8px 0;border-bottom:1px solid var(--soft);font-size:12.5px;cursor:pointer}
-.pool-game .pl-cheatrow input{accent-color:var(--acc);width:18px;height:18px}
-.pool-game .pl-pad{flex:none;display:none;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;max-width:640px;width:100%;margin:0 auto}
-.pool-game.pad-on .pl-pad{display:grid}
-.pool-game .pl-padgrp{display:flex;gap:8px;justify-content:center}
-.pool-game .pl-padbtn{min-width:46px;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-size:17px;font-weight:700;color:var(--ink);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
-.pool-game .pl-padbtn:active{background:var(--soft)}
-.pool-game .pl-shoot{min-width:96px;min-height:46px;border-radius:12px;border:0;background:var(--acc);color:#fff;font-size:13px;font-weight:800;letter-spacing:.04em;cursor:pointer}
-.pool-game .pl-shoot:disabled{opacity:.45}
-.pool-game .pl-padlbl{font-size:10px;color:var(--mut);text-align:center;margin-top:4px}
-.pool-game :is(button,input):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-@media (max-width:640px){
-.pool-game{gap:6px}
-.pool-game .pl-card{padding:12px}
-.pool-game .pl-pad{gap:6px}
-}
-@media (prefers-reduced-motion:reduce){.pool-game *{animation:none!important;transition:none!important}}
-
-/* --- layout redesign overrides (keep last) --- */
-.pool-game.game-fill > .game-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.pool-game.game-fill > .game-panel[data-board]:not(:has(.pl-ov:not([hidden]))){aspect-ratio:480/300;flex:0 0 auto}
-.pool-game.game-fill > .game-panel[data-board]:has(.pl-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.pool-game .pl-hud{gap:5px}
-.pool-game .pl-hud .pl-chip{padding:4px 6px;font-size:9px}
-.pool-game .pl-hud .pl-chip.msg,
-.pool-game .pl-hud .pl-chip[data-hud="fouls"],
-.pool-game .pl-hud .pl-chip[data-hud="shots"],
-.pool-game .pl-hud .pl-chip[data-hud="best"]{display:none}
-.pool-game .pl-hud .pl-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.pool-game .pl-hud .pl-btn-label,.pool-game .pl-hud .pl-spacer{display:none}
-.pool-game .pl-ov{padding:8px}
-.pool-game .pl-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.pool-game .pl-scroll{scrollbar-width:none}
-.pool-game .pl-scroll::-webkit-scrollbar{display:none}
-.pool-game .pl-foot{margin-top:10px}
-.pool-game .pl-note{display:none}
-}
-</style>
-<div class="pl-hud">
-  <span class="pl-chip">LV <b data-hud="level">1</b></span>
-  <span class="pl-chip">GRUP <b data-hud="group">–</b></span>
-  <span class="pl-chip">SISA <b data-hud="left">–</b></span>
-  <span class="pl-chip" data-el="chipfoul">FOUL <b data-hud="fouls">0/${FOUL_MAX}</b></span>
-  <span class="pl-chip">SHOT <b data-hud="shots">0</b></span>
-  <span class="pl-chip">BEST <b data-hud="best">–</b></span>
-  <span class="pl-chip game-status"><i class="game-status-dot" data-el="dot"></i><span data-status>Siap</span></span>
-  <span class="pl-chip cheat" data-el="chipcheat" hidden>CHEAT</span>
-  <span class="pl-chip msg" data-el="banner" title="">Tarik dari bola putih untuk membidik — lepas untuk menembak.</span>
-  <span class="pl-spacer"></span>
-  <button class="pl-btn" type="button" data-act="pad" data-el="padbtn" aria-label="Toggle touch pad" title="Toggle touch pad">${iconSVG("gamepad2", { size: 14 })}<span class="pl-btn-label">Pad</span></button>
-  <button class="pl-btn" type="button" data-act="shoot" data-el="hudshoot" aria-label="Shoot" title="Shoot (Space)">${iconSVG("target", { size: 14 })}<span class="pl-btn-label">Shoot</span></button>
-  <button class="pl-btn pl-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pl-btn-label">Help</span></button>
-  <button class="pl-btn pl-icon-btn" type="button" data-cheats data-el="cheatbtn" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="pl-btn-label">Cheats</span></button>
-  <button class="pl-btn pl-icon-btn" type="button" data-pause data-el="pausebtn" aria-label="Pause" title="Pause (P)"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="pl-btn-label">Pause</span></button>
-  <button class="pl-btn pl-icon-btn" type="button" data-restart data-el="restartbtn" aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="pl-btn-label">Restart</span></button>
-  <button class="pl-btn pl-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="pl-btn-label">Exit game</span></button>
-</div>
-<section class="game-panel pl-panel" data-board>
-  <svg class="pl-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" data-el="svg" role="img" aria-label="Meja pool">
-    <g data-el="table"></g>
-    <g data-el="balls"></g>
-    <line class="pl-aim" data-el="aim" visibility="hidden"/>
-    <line class="pl-target" data-el="target" visibility="hidden"/>
-    <circle class="pl-ghost" data-el="ghost" r="${BR}" visibility="hidden"/>
-    <g data-el="power" visibility="hidden">
-      <rect x="${WALL}" y="${H - 9}" width="${W - 2 * WALL}" height="4" rx="2" fill="#ffffff26"/>
-      <rect data-el="powerfill" x="${WALL}" y="${H - 9}" width="0" height="4" rx="2" fill="#f59e0b"/>
-    </g>
-  </svg>
-  <div class="pl-ov" data-ov="start">
-    <div class="pl-card">
-      <div class="pl-head"><h3>Pool — 8-ball mini</h3></div>
-      <div class="pl-scroll">
-        <div data-el="localstart">
-          <p>Masukkan semua bola solid (1–7), lalu 8-ball. Di solo, stripe adalah blocker. Scratch atau pot stripe = foul; ${FOUL_MAX} foul = kalah. Setiap level diacak dan dijamin ada jalur pot.</p>
-        </div>
-        <div data-el="waitbox" hidden>
-          <h3 style="margin:0 0 8px;font-size:15px">Menunggu host…</h3>
-          <p>Host sedang menyiapkan meja. Kamu masuk otomatis begitu state tersedia.</p>
-        </div>
-      </div>
-      <div class="pl-foot" data-el="localstartfoot">
-        <button class="pl-btn primary" type="button" data-act="start-solo">Solo</button>
-        <button class="pl-btn acc" type="button" data-act="start-bot">Lawan Bot</button>
-        <button class="pl-btn" type="button" data-help>Cara bermain</button>
-      </div>
-    </div>
-  </div>
-  <div class="pl-ov" data-ov="help" hidden>
-    <div class="pl-card">
-      <div class="pl-head"><h3>Cara bermain</h3><button class="pl-btn" type="button" data-help-close>Close</button></div>
-      <div class="pl-scroll">
-        <ul class="pl-help">
-          <li><b>Tujuan:</b> pot semua bola grupmu (Solid 1–7 / Stripe 9–15), lalu 8-ball. Di solo, stripe adalah blocker.</li>
-          <li><b>Foul:</b> scratch (bola putih masuk) atau pot stripe di solo. ${FOUL_MAX} foul = kalah. 8-ball masuk sebelum grup habis = kalah.</li>
-          <li><b>Giliran:</b> pot bola sendiri → lanjut; gagal pot / foul → giliran pindah. Giliran pertama diundi acak.</li>
-          <li><b>Mouse:</b> gerakkan untuk membidik; klik atau tarik dari bola putih lalu lepas untuk menembak (makin jauh = makin kuat).</li>
-          <li><b>Keyboard:</b> <kbd>←</kbd><kbd>→</kbd> bidik (<kbd>Shift</kbd> = halus), <kbd>↑</kbd><kbd>↓</kbd> tenaga, <kbd>Space</kbd> tembak, <kbd>R</kbd> rack baru, <kbd>H</kbd> bantuan, <kbd>C</kbd> cheat, <kbd>P</kbd> jeda.</li>
-          <li><b>Mobile:</b> tarik di meja, atau pakai pad virtual ◀ ▶ (bidik), − + (tenaga), lalu SHOOT.</li>
-          <li><b>Level:</b> layout acak terverifikasi — setiap bola punya jalur langsung ke pocket.</li>
-          <li><b>Online:</b> posisi pemain (Solid/Stripe, P1/P2) dan giliran pertama diundi acak oleh host.</li>
-        </ul>
-      </div>
-      <div class="pl-foot"><span class="pl-note">Tekan H untuk membuka panduan ini lagi</span><button class="pl-btn primary" type="button" data-help-close>Mengerti</button></div>
-    </div>
-  </div>
-  <div class="pl-ov" data-ov="cheat" hidden>
-    <div class="pl-card">
-      <div class="pl-head"><h3>Cheat</h3><button class="pl-btn" type="button" data-close-cheats>Close</button></div>
-      <div class="pl-scroll">
-        <p>Hanya mode lokal. Skor best tidak disimpan saat cheat dipakai.</p>
-        <label class="pl-cheatrow"><span>Garis bantu penuh (prediksi tumbukan)</span><input type="checkbox" data-cheat="guide"></label>
-        <label class="pl-cheatrow"><span>Slow motion</span><input type="checkbox" data-cheat="slow"></label>
-        <label class="pl-cheatrow"><span>Anti-foul (scratch tidak dihitung)</span><input type="checkbox" data-cheat="noFoul"></label>
-        <div class="pl-btnrow" style="margin-top:10px">
-          <button class="pl-btn" type="button" data-act="autoaim">Auto-aim</button>
-          <button class="pl-btn" type="button" data-act="cheatpot">Pot 1 bola</button>
-          <button class="pl-btn" type="button" data-act="resetfouls">Reset foul</button>
-          <button class="pl-btn" type="button" data-act="cheatwin">Menang instan</button>
-        </div>
-      </div>
-      <div class="pl-foot"><button class="pl-btn primary" type="button" data-close-cheats>Tutup</button></div>
-    </div>
-  </div>
-  <div class="pl-ov" data-ov="over" hidden>
-    <div class="pl-card">
-      <div class="pl-head"><h3 data-ov="title">Rack selesai</h3></div>
-      <div class="pl-scroll"><p data-ov="reason"></p></div>
-      <div class="pl-foot">
-        <button class="pl-btn primary" type="button" data-act="next" data-el="btnnext">Level berikutnya</button>
-        <button class="pl-btn" type="button" data-act="restart">Ulangi / rack baru</button>
-      </div>
-    </div>
-  </div>
-  <div class="pl-ov" data-ov="pause" hidden>
-    <div class="pl-card">
-      <div class="pl-head"><h3>Dijeda</h3></div>
-      <div class="pl-scroll"><p>Tekan P, Esc, atau tombol Resume untuk melanjutkan.</p></div>
-      <div class="pl-foot"><button class="pl-btn primary" type="button" data-resume>Resume</button></div>
-    </div>
-  </div>
-</section>
-<div class="pl-pad" data-el="pad">
-  <div>
-    <div class="pl-padgrp">
-      <button class="pl-padbtn" type="button" data-hold="rotL" aria-label="Putar bidikan kiri">◀</button>
-      <button class="pl-padbtn" type="button" data-hold="rotR" aria-label="Putar bidikan kanan">▶</button>
-    </div>
-    <div class="pl-padlbl">Bidik</div>
-  </div>
-  <button class="pl-shoot" type="button" data-act="shoot" data-el="shoot">SHOOT</button>
-  <div>
-    <div class="pl-padgrp">
-      <button class="pl-padbtn" type="button" data-hold="powD" aria-label="Kurangi tenaga">−</button>
-      <button class="pl-padbtn" type="button" data-hold="powU" aria-label="Tambah tenaga">+</button>
-    </div>
-    <div class="pl-padlbl">Tenaga</div>
-  </div>
-</div>
-</div>`;
+    const ui = createGameShell(root, {
+      prefix: "pl",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["score"],
+        values: { level: "1", left: "0", best: "0" },
+      },
+      info: [
+        { key: "group", label: "GRUP", value: "-" },
+        { key: "fouls", label: "FOUL", value: "0/" + FOUL_MAX, el: "chipfoul" },
+        { key: "shots", label: "SHOT", value: "0" },
+        { raw: '<span class="gui-chip game-status"><i class="game-status-dot" data-el="dot"></i><span data-status>Siap</span></span>' },
+        { raw: '<span class="gui-chip gui-badge" data-el="chipcheat" hidden>CHEAT</span>' },
+        { raw: '<span class="gui-chip pl-msg" data-el="banner" title="">Tarik dari bola putih untuk membidik — lepas untuk menembak.</span>' },
+      ],
+      controls: [
+        { label: "Pad", icon: "gamepad2", attrs: ' data-act="pad" data-el="padbtn"' },
+        { label: "Shoot", icon: "target", attrs: ' data-act="shoot" data-el="hudshoot"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "pl-svg", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet",
+            "data-el": "svg", role: "img", "aria-label": "Meja pool",
+          }, board);
+          mk("g", { "data-el": "table" }, svg);
+          mk("g", { "data-el": "balls" }, svg);
+          mk("line", { class: "pl-aim", "data-el": "aim", visibility: "hidden" }, svg);
+          mk("line", { class: "pl-target", "data-el": "target", visibility: "hidden" }, svg);
+          mk("circle", { class: "pl-ghost", "data-el": "ghost", r: BR, visibility: "hidden" }, svg);
+          const power = mk("g", { "data-el": "power", visibility: "hidden" }, svg);
+          mk("rect", { x: WALL, y: H - 9, width: W - 2 * WALL, height: 4, rx: 2, fill: "#ffffff26" }, power);
+          mk("rect", { "data-el": "powerfill", x: WALL, y: H - 9, width: 0, height: 4, rx: 2, fill: "#f59e0b" }, power);
+          return { svg };
+        },
+      },
+      overlays: {
+        start: {
+          title: "Pool — 8-ball mini",
+          body: '<div data-el="localstart"><p>Masukkan semua bola solid (1–7), lalu 8-ball. Di solo, stripe adalah blocker. Scratch atau pot stripe = foul; ' + FOUL_MAX + ' foul = kalah. Setiap level diacak dan dijamin ada jalur pot.</p></div>' +
+            '<div data-el="waitbox" hidden><p>Host sedang menyiapkan meja. Kamu masuk otomatis begitu state tersedia.</p></div>',
+          footHTML: '<div class="gui-foot" data-el="localstartfoot">' +
+            '<button class="gui-btn gui-primary" type="button" data-act="start-solo">Solo</button>' +
+            '<button class="gui-btn gui-primary" type="button" data-act="start-bot">Lawan Bot</button>' +
+            '<button class="gui-btn" type="button" data-help>How to play</button></div>',
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan & foul", items: [
+              "Pot semua bola grupmu (Solid 1–7 / Stripe 9–15), lalu 8-ball. Di solo, stripe adalah blocker.",
+              `Scratch (bola putih masuk) atau pot stripe di solo = foul. ${FOUL_MAX} foul = kalah. 8-ball masuk sebelum grup habis = kalah.`,
+              "Giliran pertama diundi acak; pot bola sendiri berarti lanjut, gagal atau foul memindahkan giliran.",
+            ] },
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">Mouse</span> — bidik; klik atau tarik dari bola putih lalu lepas untuk menembak (makin jauh = makin kuat).',
+              '<span class="gui-kbd">←</span> <span class="gui-kbd">→</span> bidik (<span class="gui-kbd">Shift</span> halus) · <span class="gui-kbd">↑</span> <span class="gui-kbd">↓</span> tenaga · <span class="gui-kbd">Space</span> tembak · <span class="gui-kbd">R</span> rack baru.',
+              '<span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda.',
+            ] },
+            { title: "Mobile & online", items: [
+              "Tarik di meja, atau pakai pad virtual L / R (bidik), - / + (tenaga), lalu SHOOT.",
+              "Online: posisi (Solid/Stripe, P1/P2) dan giliran pertama diundi acak oleh host.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan ini lagi",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close-cheats",
+          paragraphs: ["Hanya mode lokal. Skor best tidak disimpan saat cheat dipakai."],
+          toggles: [
+            { key: "cheat", value: "guide", label: "Garis bantu penuh (prediksi tumbukan)" },
+            { key: "cheat", value: "slow", label: "Slow motion" },
+            { key: "cheat", value: "noFoul", label: "Anti-foul (scratch tidak dihitung)" },
+          ],
+          cardActions: [
+            { key: "act", value: "autoaim", label: "Auto-aim" },
+            { key: "act", value: "cheatpot", label: "Pot 1 bola" },
+            { key: "act", value: "resetfouls", label: "Reset foul" },
+            { key: "act", value: "cheatwin", label: "Menang instan" },
+          ],
+        },
+        over: {
+          title: '<span data-el="title">Rack selesai</span>',
+          body: '<p data-el="reason"></p>',
+          actions: [
+            { label: "Level berikutnya", variant: "gui-primary", attrs: ' data-act="next" data-el="btnnext"' },
+            { label: "Ulangi / rack baru", attrs: ' data-act="restart"' },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const pad = mk("div", { class: "pl-pad" }, padEl);
+          const aim = mk("div", {}, pad);
+          const aimRow = mk("div", { class: "pl-padgrp" }, aim);
+          mk("button", { class: "pl-padbtn", type: "button", "data-hold": "rotL", "aria-label": "Putar bidikan kiri", text: "L" }, aimRow);
+          mk("button", { class: "pl-padbtn", type: "button", "data-hold": "rotR", "aria-label": "Putar bidikan kanan", text: "R" }, aimRow);
+          mk("div", { class: "pl-padlbl", text: "Bidik" }, aim);
+          const shoot = mk("div", {}, pad);
+          mk("button", { class: "pl-shoot", type: "button", "data-act": "shoot", "data-el": "shoot", text: "SHOOT" }, shoot);
+          const power = mk("div", {}, pad);
+          const powerRow = mk("div", { class: "pl-padgrp" }, power);
+          mk("button", { class: "pl-padbtn", type: "button", "data-hold": "powD", "aria-label": "Kurangi tenaga", text: "-" }, powerRow);
+          mk("button", { class: "pl-padbtn", type: "button", "data-hold": "powU", "aria-label": "Tambah tenaga", text: "+" }, powerRow);
+          mk("div", { class: "pl-padlbl", text: "Tenaga" }, power);
+        },
+      },
+    });
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
-    const wrap = $('[data-el="wrap"]');
+    const wrap = ui.app;
     const svgEl = $('[data-el="svg"]');
     const tableG = $('[data-el="table"]');
     const ballsG = $('[data-el="balls"]');
@@ -518,11 +427,10 @@ export function mount(root, context = {}) {
     const btnNext = $('[data-el="btnnext"]');
     const shootBtn = $('[data-el="shoot"]');
     const hudShoot = $('[data-el="hudshoot"]');
-    const restartBtn = $('[data-el="restartbtn"]');
-    const cheatBtn = $('[data-el="cheatbtn"]');
+    const restartBtn = $('[data-ui-action="restart"]');
+    const cheatBtn = $('[data-ui-action="cheats"]');
     const padBtn = $('[data-el="padbtn"]');
-    const pauseBtn = $('[data-el="pausebtn"]');
-    const pauseIcon = $('[data-pause-icon]');
+    const pauseBtn = $('[data-ui-action="pause"]');
 
     /* ---------------- state lokal (non-kanonik) ---------------- */
     let begun = false, destroyed = false, dirty = true;
@@ -584,7 +492,7 @@ export function mount(root, context = {}) {
     function setBanner(txt, tone) {
         bannerEl.textContent = txt;
         bannerEl.title = txt;
-        bannerEl.className = "pl-chip msg" + (tone ? " " + tone : "");
+        bannerEl.className = "gui-chip pl-msg" + (tone ? " " + tone : "");
     }
     function padVisible() {
         if (padForced !== null) return padForced;
@@ -605,13 +513,13 @@ export function mount(root, context = {}) {
         ovHelp.hidden = !helpOpen;
         ovCheat.hidden = !cheatsOpen || helpOpen;
         ovPause.hidden = !paused || helpOpen || cheatsOpen;
-        hudLevel.textContent = s ? String(s.level) : "–";
-        hudGroup.textContent = s ? (s.mode === "solo" ? "Solid" : groupLabel(g) + (online ? " · P" + (seat + 1) : "")) : "–";
+        hudLevel.textContent = s ? String(s.level) : "0";
+        hudGroup.textContent = s ? (s.mode === "solo" ? "Solid" : groupLabel(g) + (online ? " · P" + (seat + 1) : "")) : "-";
         const list = sim ? sim.balls : s ? s.balls : [];
-        hudLeft.textContent = s ? String(list.filter((b) => inGroup(b.n, g)).length) : "–";
-        hudFouls.textContent = s ? (s.fouls[seat] || 0) + "/" + FOUL_MAX : "–";
-        hudShots.textContent = s ? String(s.shots[seat] || 0) : "–";
-        hudBest.textContent = best > 0 ? "Lv " + best : "–";
+        hudLeft.textContent = s ? String(list.filter((b) => inGroup(b.n, g)).length) : "0";
+        hudFouls.textContent = s ? (s.fouls[seat] || 0) + "/" + FOUL_MAX : "0/" + FOUL_MAX;
+        hudShots.textContent = s ? String(s.shots[seat] || 0) : "0";
+        hudBest.textContent = best > 0 ? "Lv " + best : "0";
         chipFoul.classList.toggle("warn", Boolean(s && (s.fouls[seat] || 0) >= FOUL_MAX - 1));
         chipCheat.hidden = online || !(cheatsUsed || cheats.guide || cheats.slow || cheats.noFoul);
         let st = "Siap", dot = "";
@@ -628,7 +536,7 @@ export function mount(root, context = {}) {
         if (s && s.winner !== null) {
             const win = s.mode === "solo" ? s.winner === 0 : s.winner === seat;
             ovTitle.textContent = s.mode === "solo" ? (win ? "Level " + s.level + " selesai!" : "Rack gagal") : win ? "Kamu menang!" : "Kamu kalah";
-            ovTitle.style.color = win ? "var(--good)" : "var(--bad)";
+            ovTitle.style.color = win ? "var(--gui-green)" : "var(--gui-red)";
             ovReason.textContent =
                 s.reason + " Foul: " + s.fouls[0] + "–" + s.fouls[1] + ", tembakan: " + s.shots[0] + "–" + s.shots[1] + "." +
                 (cheatsUsed && !online ? " (cheat aktif — best tidak disimpan)" : "");
@@ -639,18 +547,24 @@ export function mount(root, context = {}) {
         restartBtn.disabled = !s || (!online && !begun);
         cheatBtn.hidden = online;
         padBtn.classList.toggle("on", padVisible());
-        wrap.classList.toggle("pad-on", padVisible());
+        wrap.classList.toggle("touch", padVisible());
         syncHudButtons();
     }
+    function syncCheatToggles() {
+        root.querySelectorAll("[data-cheat]").forEach((btn) => {
+            const key = btn.dataset.cheat;
+            const on = Boolean(cheats[key]);
+            btn.classList.toggle("on", on);
+            btn.setAttribute("aria-pressed", String(on));
+            const em = btn.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
+    }
     function syncHudButtons() {
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".pl-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-            if (pauseIcon) pauseIcon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
-        }
-        if (cheatBtn) cheatBtn.classList.toggle("on", !online && (cheatsUsed || cheats.guide || cheats.slow || cheats.noFoul));
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
+        pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
+        cheatBtn.classList.toggle("on", !online && (cheatsUsed || cheats.guide || cheats.slow || cheats.noFoul));
+        syncCheatToggles();
     }
     function drawAim() {
         const cue = state && state.balls.find((b) => b.n === 0);
@@ -1094,7 +1008,7 @@ export function mount(root, context = {}) {
 
     /* ---------------- klik & change ---------------- */
     function onClick(e) {
-        const btn = e.target.closest ? e.target.closest("[data-help],[data-help-close],[data-cheats],[data-close-cheats],[data-pause],[data-resume],[data-restart],[data-exit],[data-act]") : null;
+        const btn = e.target.closest ? e.target.closest("[data-help],[data-help-close],[data-cheats],[data-close-cheats],[data-pause],[data-resume],[data-restart],[data-exit],[data-act],[data-cheat]") : null;
         if (!btn) return;
         if (btn.hasAttribute("data-exit")) { onExit(); return; }
         if (btn.hasAttribute("data-help")) { toggleHelp(); return; }
@@ -1104,6 +1018,15 @@ export function mount(root, context = {}) {
         if (btn.hasAttribute("data-pause")) { if (playable() || paused) setPaused(!paused); return; }
         if (btn.hasAttribute("data-resume")) { setPaused(false); return; }
         if (btn.hasAttribute("data-restart")) { if (state && (begun || online)) submitAction({ type: "restart" }); return; }
+        if (btn.hasAttribute("data-cheat")) {
+            const key = btn.dataset.cheat;
+            if (key in cheats) {
+                cheats[key] = !cheats[key];
+                cheatsUsed = true;
+                renderAll();
+            }
+            return;
+        }
         const a = btn.dataset.act;
         if (a === "start-solo" || a === "start-bot") {
             const gmode = a === "start-solo" ? "solo" : "bot";
@@ -1125,15 +1048,6 @@ export function mount(root, context = {}) {
         else if (a === "pad") { padForced = !padVisible(); renderAll(); }
         else if (a === "autoaim" || a === "cheatpot" || a === "cheatwin" || a === "resetfouls") handleCheat(a);
     }
-    function onChange(e) {
-        const el = e.target;
-        if (el && el.dataset && el.dataset.cheat) {
-            cheats[el.dataset.cheat] = Boolean(el.checked);
-            cheatsUsed = true;
-            renderAll();
-        }
-    }
-
     /* ---------------- loop utama ---------------- */
     function tick(t) {
         if (destroyed) return;
@@ -1185,7 +1099,6 @@ export function mount(root, context = {}) {
     /* ---------------- init ---------------- */
     renderTable();
     root.addEventListener("click", onClick);
-    root.addEventListener("change", onChange);
     root.addEventListener("pointerdown", onPadDown);
     root.addEventListener("pointerup", onPadUp);
     root.addEventListener("pointercancel", onPadUp);
@@ -1224,7 +1137,6 @@ export function mount(root, context = {}) {
             cancelAnimationFrame(raf);
             clearBotTimer();
             root.removeEventListener("click", onClick);
-            root.removeEventListener("change", onChange);
             root.removeEventListener("pointerdown", onPadDown);
             root.removeEventListener("pointerup", onPadUp);
             root.removeEventListener("pointercancel", onPadUp);
@@ -1236,6 +1148,7 @@ export function mount(root, context = {}) {
             window.removeEventListener("keyup", onKeyUp);
             window.removeEventListener("blur", onBlur);
             for (const u of unsubs) { try { if (typeof u === "function") u(); } catch (e) { } }
+            root.replaceChildren();
         },
     };
 }

@@ -7,6 +7,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "roulette", // harus sama dengan nama file (tanpa .js)
@@ -174,264 +175,147 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("rouletteHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------------- shell (design minimalis) ---------------- */
-    root.innerHTML = `
-<style>
-.rlt-app [hidden]{display:none!important}
-.rlt-app{--rlt-surface:var(--color-surface);--rlt-soft:var(--color-surface-muted);--rlt-ink:var(--color-text);--rlt-mut:var(--color-text-muted);--rlt-line:var(--color-border);color:var(--rlt-ink);min-width:0}
+    /* ---------------- shell: shared HUD, board and overlays ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "rlt-app",
+      dataKey: "rlt",
+      category: context.category || META.category,
+      boardClass: "rlt-stage",
+      hud: {
+        keys: { score: "bank" },
+        hiddenChips: ["best", "turn"],
+        values: { bank: "0", bet: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip"><i class="rlt-statusdot" data-dot></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip rlt-wide" data-hud="levelinfo">Level —</span>' },
+        { raw: '<span class="gui-chip">LV <b data-hud="level">—</b></span>' },
+        { raw: '<span class="gui-chip">TGT <b data-hud="target">0</b></span>' },
+        { raw: '<span class="gui-chip">PUT <b data-hud="spins">0/0</b></span>' },
+        { raw: '<span class="gui-chip rlt-cheatbadge" data-cheatbadge hidden>CHEATS</span>' },
+      ],
+      controls: [
+        { label: "Putar", variant: "gui-primary", attrs: ' data-act="spin" disabled' },
+        { label: "Undo", attrs: ' data-act="undo" disabled' },
+        { label: "Bersihkan", attrs: ' data-act="clear" disabled' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const players = mk("div", { class: "rlt-players" }, board);
+          for (const i of [0, 1]) {
+            const card = mk("div", { class: "rlt-pcard s" + i, "data-pc": String(i) }, players);
+            const head = mk("div", { class: "rlt-pname" }, card);
+            mk("i", { class: "rlt-dot" }, head);
+            mk("b", { "data-pname": "" }, head);
+            mk("em", { class: "rlt-ptag", "data-ptag": "" }, head);
+            mk("div", { class: "rlt-pbank" }, card).appendChild(mk("span", { "data-bank": "" }));
+            const sub = mk("div", { class: "rlt-psub" }, card);
+            sub.appendChild(document.createTextNode("Putaran "));
+            sub.appendChild(mk("span", { "data-spins": "" }));
+            sub.appendChild(document.createTextNode(" · Di meja "));
+            sub.appendChild(mk("span", { "data-table": "" }));
+            mk("span", { class: "rlt-delta", "data-delta": "" }, card);
+          }
+          const meta = mk("div", { class: "rlt-meta" }, board);
+          mk("span", { "data-flip": "" }, meta);
+          mk("span", { class: "rlt-results", "data-results": "" }, meta);
+          const layout = mk("div", { class: "rlt-layout" }, board);
+          const left = mk("div", { class: "rlt-left" }, layout);
+          const wrap = mk("div", { class: "rlt-wheel-wrap" }, left);
+          mk("svg", { class: "rlt-wheel", viewBox: "-200 -200 400 400", "data-el": "wheel", "aria-label": "Roda roulette" }, wrap);
+          mk("div", { class: "rlt-orbit", "data-el": "orbit" }, wrap).appendChild(mk("div", { class: "rlt-ball" }));
+          const pointer = mk("div", { class: "rlt-pointer" }, wrap);
+          pointer.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 30 34" width="24" height="28" aria-hidden="true"><path d="M3 3h24L15 31z" fill="#f59e0b" stroke="#92400e" stroke-width="2.5" stroke-linejoin="round"/></svg>');
+          const banner = mk("div", { class: "rlt-banner" }, left);
+          mk("div", { class: "rlt-bn", "data-el": "bNum", text: "Pasang taruhan" }, banner);
+          mk("div", { class: "rlt-bpay", "data-el": "bPay", text: "Pilih chip, klik meja, lalu putar" }, banner);
+          const right = mk("div", { class: "rlt-right" }, layout);
+          const chips = mk("div", { class: "rlt-chips", "data-el": "chips" }, right);
+          mk("span", { class: "rlt-chiplabel", text: "Chip" }, chips);
+          mk("div", { class: "rlt-outside", "data-el": "outside" }, right);
+          mk("div", { class: "rlt-grid", "data-el": "grid" }, right);
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", paragraphs: [
+              "Setiap sesi memakai <b>level acak</b> (modal awal, target, chip, dan batas putaran). Capai <b>target</b> sebelum putaranmu habis. Lawan bangkrut (bankroll &lt; min bet) = kamu menang. Jika kedua pemain kehabisan putaran, bankroll tertinggi menang.",
+            ] },
+            { title: "Taruhan & bayaran", items: [
+              "Merah / Hitam / Genap / Ganjil / 1–18 / 19–36 → 1:1 (stake ×2 kembali).",
+              "Angka tunggal (0–36) → mengembalikan 35× stake.",
+              "Angka 0 mengalahkan semua taruhan luar.",
+            ] },
+            { title: "Giliran", paragraphs: [
+              "Undian koin menentukan siapa jalan duluan, dan posisimu (P1/P2) juga diundi acak setiap game. Pemain bergantian memasang chip lalu memutar roda.",
+            ] },
+            { title: "Kontrol", items: [
+              "Mouse: klik chip → klik meja. Klik kanan pada kotak = tarik chip terakhir. Scroll di baris chip = ganti chip.",
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">5</span> pilih chip, <span class="gui-kbd">Q</span>/<span class="gui-kbd">W</span>/<span class="gui-kbd">E</span>/<span class="gui-kbd">O</span>/<span class="gui-kbd">L</span>/<span class="gui-kbd">I</span> taruhan luar, panah + <span class="gui-kbd">Enter</span> untuk angka, <span class="gui-kbd">Spasi</span> putar, <span class="gui-kbd">U</span> undo, <span class="gui-kbd">K</span> bersihkan, <span class="gui-kbd">H</span> bantuan, <span class="gui-kbd">C</span> cheat, <span class="gui-kbd">P</span> jeda, <span class="gui-kbd">R</span> level baru, <span class="gui-kbd">Esc</span> tutup.',
+              "Mobile: D-pad virtual + tombol Pasang muncul otomatis di layar sentuh / sempit.",
+            ] },
+            { title: "Level yang adil", paragraphs: [
+              "Generator menjamin target ≤ 3× modal dan budget putaran ≥ kebutuhan minimum + cadangan, jadi setiap level selalu bisa diselesaikan.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan ini lagi.",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ["Hanya untuk mode lokal / host. Memakai cheat menandai sesi ini sebagai cheated."],
+          cardActions: [
+            { key: "cheat", value: "cash", label: "+100 chip" },
+            { key: "cheat", value: "near", label: "Bankroll ≈ target" },
+            { key: "cheat", value: "rig", label: "Rig putaran berikutnya" },
+            { key: "cheat", value: "peek", label: "Intip angka berikutnya" },
+            { key: "cheat", value: "turn", label: "Paksa giliranmu" },
+            { key: "cheat", value: "win", label: "Menang instan" },
+          ],
+          footHTML: '<div class="gui-foot"><span class="gui-note">C to close</span><div class="rlt-peek" data-el="peek"></div></div>',
+        },
+        over: {
+          title: '<span data-el="ovTitle">Game over</span>',
+          body: '<p><span data-el="ovSub"></span></p>',
+          primary: "Main lagi (level baru)", primaryAction: "restart",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+      pad: {
+        dpad: true,
+        actions: [{ pad: "bet", label: "Pasang" }],
+      },
+    });
 
-/* HUD bar — all meta info lives here, the board is only the table. */
-.rlt-app .rlt-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
-.rlt-app .rlt-pill{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;padding:6px 9px;border:1px solid var(--rlt-line);border-radius:999px;background:var(--rlt-surface);color:var(--rlt-mut)}
-.rlt-app .rlt-pill b{color:var(--rlt-ink);font-variant-numeric:tabular-nums}
-.rlt-app .rlt-statusdot{width:7px;height:7px;border-radius:50%;background:#94a3b8;flex:none}
-.rlt-app .rlt-cheatbadge{border-color:#f59e0b;color:#b45309;background:#fffbeb}
-.rlt-app .rlt-spacer{flex:1 1 auto}
-.rlt-app .rlt-iconbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 10px;border-radius:9px;border:1px solid var(--rlt-line);background:var(--rlt-surface);color:var(--rlt-ink);font:700 11.5px/1 inherit;cursor:pointer;touch-action:manipulation}
-.rlt-app .rlt-iconbtn svg{flex:none;display:block}
-.rlt-app .rlt-iconbtn:hover:not(:disabled){background:var(--rlt-soft)}
-.rlt-app .rlt-iconbtn:disabled{opacity:.4;cursor:default}
-
-.rlt-app .rlt-stage{position:relative;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:12px;background:var(--rlt-surface);border:1px solid var(--rlt-line);border-radius:12px;min-width:0}
-.rlt-app .rlt-players{display:flex;gap:12px;flex-wrap:wrap;min-width:0}
-.rlt-app .rlt-pcard{position:relative;flex:1 1 180px;min-width:0;border:1px solid var(--rlt-line);border-radius:10px;padding:12px;background:var(--rlt-soft);transition:border-color .16s ease,box-shadow .16s ease}
-.rlt-app .rlt-pcard.turn{border-color:#f59e0b;box-shadow:0 0 0 2px #f59e0b33;background:var(--rlt-surface)}
-.rlt-app .rlt-pname{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;flex-wrap:wrap;min-width:0}
-.rlt-app .rlt-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto}
-.rlt-app .rlt-pcard.s0 .rlt-dot{background:#f59e0b}
-.rlt-app .rlt-pcard.s1 .rlt-dot{background:#3b82f6}
-.rlt-app .rlt-ptag{font-style:normal;font-size:10px;font-weight:800;color:var(--rlt-mut);border:1px solid var(--rlt-line);border-radius:999px;padding:1px 8px}
-.rlt-app .rlt-pbank{font-size:24px;font-weight:800;letter-spacing:.01em;margin-top:4px;font-variant-numeric:tabular-nums}
-.rlt-app .rlt-psub{font-size:11.5px;color:var(--rlt-mut);margin-top:4px;line-height:1.4}
-.rlt-app .rlt-delta{position:absolute;right:12px;top:12px;pointer-events:none}
-.rlt-app .rlt-delta span{display:block;font-weight:800;font-size:15px;animation:rltFloat 1.1s ease-out forwards}
-.rlt-app .rlt-delta .pos{color:#059669}
-.rlt-app .rlt-delta .neg{color:#dc2626}
-@keyframes rltFloat{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-24px)}}
-.rlt-app .rlt-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--rlt-mut);min-width:0}
-.rlt-app .rlt-results{display:flex;gap:4px;flex-wrap:wrap}
-.rlt-app .rlt-r{font-style:normal;font-size:10.5px;font-weight:800;color:#fff;border-radius:6px;padding:2px 6px}
-.rlt-app .rlt-r.red{background:#dc2626}.rlt-app .rlt-r.black{background:#1f2937}.rlt-app .rlt-r.green{background:#059669}
-.rlt-app .rlt-layout{display:flex;flex:1 1 auto;min-height:0;flex-wrap:wrap;gap:16px;align-items:center;align-content:center;justify-content:center;min-width:0}
-.rlt-app .rlt-left{display:flex;flex-direction:column;align-items:center;gap:12px;flex:0 1 300px;width:100%;max-width:320px;min-width:0}
-.rlt-app .rlt-wheel-wrap{position:relative;width:100%;max-width:300px;aspect-ratio:1/1}
-.rlt-app .rlt-wheel{width:100%;height:100%;display:block;transition:transform 4.2s cubic-bezier(.17,.84,.26,1)}
-.rlt-app .rlt-orbit{position:absolute;inset:0;pointer-events:none;transition:transform 4.2s cubic-bezier(.2,.65,.25,1)}
-.rlt-app .rlt-ball{position:absolute;left:50%;top:4%;width:4.6%;aspect-ratio:1/1;margin-left:-2.3%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#cbd5e1 75%);box-shadow:0 2px 5px rgba(0,0,0,.4)}
-.rlt-app .rlt-pointer{position:absolute;top:-6px;left:50%;transform:translateX(-50%);z-index:3}
-.rlt-app .rlt-banner{width:100%;max-width:300px;text-align:center;background:var(--rlt-soft);border:1px solid var(--rlt-line);border-radius:10px;padding:12px;box-sizing:border-box}
-.rlt-app .rlt-bn{font-size:20px;font-weight:800;letter-spacing:.03em}
-.rlt-app .rlt-bn.red{color:#dc2626}.rlt-app .rlt-bn.black{color:var(--rlt-ink)}.rlt-app .rlt-bn.green{color:#059669}
-.rlt-app .rlt-bpay{font-size:12.5px;color:var(--rlt-mut);margin-top:4px;line-height:1.4}
-.rlt-app .rlt-right{display:flex;flex-direction:column;gap:12px;flex:1 1 300px;width:100%;max-width:480px;min-width:0}
-.rlt-app .rlt-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.rlt-app .rlt-chiplabel{font-size:11px;font-weight:800;letter-spacing:.09em;color:var(--rlt-mut);text-transform:uppercase}
-.rlt-app .rlt-chip{width:44px;height:44px;border-radius:50%;background:var(--rlt-surface);border:3px dashed #d1d5db;color:var(--rlt-ink);font-weight:800;font-size:13px;cursor:pointer;padding:0}
-.rlt-app .rlt-chip.sel{outline:3px solid #f59e0b;outline-offset:2px}
-.rlt-app .rlt-chip:disabled{opacity:.35;cursor:default}
-.rlt-app .rlt-chip.c5{border-color:#f87171}.rlt-app .rlt-chip.c10{border-color:#60a5fa}
-.rlt-app .rlt-chip.c25{border-color:#34d399}.rlt-app .rlt-chip.c50{border-color:#fbbf24}.rlt-app .rlt-chip.c100{border-color:#a78bfa}
-.rlt-app .rlt-outside{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
-.rlt-app .rlt-out{position:relative;background:var(--rlt-surface);border:1px solid var(--rlt-line);border-radius:8px;color:var(--rlt-ink);font-weight:700;font-size:12px;padding:10px 2px;min-height:44px;cursor:pointer}
-.rlt-app .rlt-out.red{background:#dc2626;color:#fff;border-color:#dc2626}
-.rlt-app .rlt-out.black{background:#1f2937;color:#fff;border-color:#1f2937}
-.rlt-app .rlt-grid{display:grid;grid-template-columns:repeat(13,minmax(28px,1fr));gap:4px;overflow-x:auto;overscroll-behavior-inline:contain;padding:8px 4px 4px;min-width:0}
-.rlt-app .rlt-num{position:relative;background:#1f2937;border:1px solid transparent;border-radius:6px;color:#fff;font-weight:700;font-size:12.5px;min-height:40px;cursor:pointer;padding:0}
-.rlt-app .rlt-num.red{background:#dc2626}
-.rlt-app .rlt-num.zero{background:#059669;grid-column:1;grid-row:1/span 3}
-.rlt-app .rlt-num.cur{outline:2px solid #3b82f6;outline-offset:1px}
-.rlt-app .rlt-out:not(:disabled):hover,.rlt-app .rlt-num:not(:disabled):hover{filter:brightness(1.12)}
-.rlt-app .rlt-amt{position:absolute;top:-7px;right:-4px;background:#f59e0b;color:#fff;font-size:10px;font-weight:800;font-style:normal;border-radius:999px;padding:1px 5px;z-index:1}
-.rlt-app .rlt-ctl{display:flex;gap:8px;flex-wrap:wrap}
-.rlt-app .rlt-btn{flex:1 1 120px;min-height:44px;padding:10px 12px;border-radius:9px;border:1px solid var(--rlt-line);background:var(--rlt-surface);color:var(--rlt-ink);font-weight:700;font-size:13.5px;cursor:pointer}
-.rlt-app .rlt-btn:hover:not(:disabled){background:var(--rlt-soft)}
-.rlt-app .rlt-btn.primary{background:#111827;color:#fff;border-color:#111827}
-.rlt-app .rlt-btn.primary:hover:not(:disabled){background:#1f2937}
-.rlt-app .rlt-btn:disabled{opacity:.4;cursor:default}
-.rlt-app .rlt-hint{font-size:11px;color:var(--rlt-mut);line-height:1.6}
-.rlt-app kbd{border:1px solid var(--rlt-line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:10.5px;background:var(--rlt-soft);font-family:inherit}
-.rlt-app .rlt-pad{display:none;grid-template-areas:". up ." "left bet right" ". down .";grid-template-columns:repeat(3,56px);gap:6px;justify-content:center;margin-top:4px}
-.rlt-app .rlt-pad button{height:48px;border-radius:10px;border:1px solid var(--rlt-line);background:var(--rlt-surface);font-size:16px;font-weight:800;cursor:pointer;color:var(--rlt-ink)}
-.rlt-app .rlt-pad button:disabled{opacity:.4}
-.rlt-app .rlt-pad [data-pad="up"]{grid-area:up}.rlt-app .rlt-pad [data-pad="down"]{grid-area:down}
-.rlt-app .rlt-pad [data-pad="left"]{grid-area:left}.rlt-app .rlt-pad [data-pad="right"]{grid-area:right}
-.rlt-app .rlt-pad [data-pad="bet"]{grid-area:bet;background:#f59e0b;color:#fff;border-color:#f59e0b;font-size:12px}
-@media (pointer:coarse),(max-width:720px){.rlt-app .rlt-pad{display:grid}.rlt-app .rlt-hint.desktop{display:none}}
-.rlt-app .rlt-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(17,24,39,.45);backdrop-filter:blur(2px);z-index:6;border-radius:12px;padding:16px}
-.rlt-app .rlt-card{display:flex;flex-direction:column;gap:8px;background:var(--rlt-surface);border:1px solid var(--rlt-line);border-radius:12px;padding:18px;max-width:480px;width:100%;max-height:100%;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.18)}
-.rlt-app .rlt-ovhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}
-.rlt-app .rlt-card h3{margin:0;font-size:18px}
-.rlt-app .rlt-card h4{margin:12px 0 4px;font-size:13px;color:var(--rlt-ink)}
-.rlt-app .rlt-card p,.rlt-app .rlt-card li{font-size:12.5px;color:var(--rlt-mut);line-height:1.6;margin:4px 0}
-.rlt-app .rlt-card ul{padding-left:20px;margin:4px 0}
-.rlt-app .rlt-help,.rlt-app .rlt-cheats{flex:1 1 auto;min-height:0;overflow:auto}
-.rlt-app .rlt-cheats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.rlt-app .rlt-cheats button{padding:10px;min-height:44px;border-radius:9px;border:1px solid var(--rlt-line);background:var(--rlt-soft);font-weight:700;font-size:12px;cursor:pointer;color:var(--rlt-ink)}
-.rlt-app .rlt-cheats button:hover{background:var(--rlt-surface)}
-.rlt-app .rlt-peek{margin-top:8px;font-size:12.5px;color:var(--rlt-mut)}
-.rlt-app .rlt-ovbtns{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;flex:none}
-.rlt-app .rlt-note{font-size:11px;color:var(--rlt-mut)}
-.rlt-app .rlt-win{color:#059669}.rlt-app .rlt-lose{color:#dc2626}
-.rlt-app button:focus-visible{outline:2px solid #f59e0b;outline-offset:2px}
-@media (max-width:720px){
-.rlt-app .rlt-stage{padding:12px}
-.rlt-app .rlt-layout{gap:12px}
-.rlt-app .rlt-players{gap:8px}
-.rlt-app .rlt-left,.rlt-app .rlt-right{max-width:100%}
-.rlt-app .rlt-cheats{grid-template-columns:1fr}
-}
-@media (pointer:coarse){.rlt-app .rlt-num{min-height:44px}.rlt-app .rlt-out{min-height:48px}}
-@media (prefers-reduced-motion:reduce){.rlt-app .rlt-delta span{animation:none}.rlt-app .rlt-wheel,.rlt-app .rlt-orbit{transition-duration:.01ms!important}.rlt-app .rlt-pcard{transition:none}}
-/* --- fill height + mobile refinements (must stay last) --- */
-.rlt-app.game-fill > .rlt-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.rlt-app.game-fill > .rlt-stage:not(:has(.rlt-ov:not([hidden]))){flex:0 0 auto}
-.rlt-app.game-fill > .rlt-stage:has(.rlt-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-.rlt-app .rlt-hud{gap:5px}
-.rlt-app .rlt-hud .rlt-pill{padding:4px 6px;font-size:9px}
-.rlt-app .rlt-hud .rlt-pill.rlt-wide{display:none}
-.rlt-app .rlt-hud .rlt-iconbtn{min-height:32px;padding:5px 9px;font-size:9px}
-.rlt-app .rlt-hud .rlt-btn-label,.rlt-app .rlt-hud .rlt-spacer{display:none}
-.rlt-app .rlt-stage{padding:10px}
-.rlt-app .rlt-layout{gap:10px}
-.rlt-app .rlt-ov{padding:8px}
-.rlt-app .rlt-card{width:100%;height:100%;max-height:100%;padding:14px;border-radius:12px}
-.rlt-app .rlt-help,.rlt-app .rlt-cheats{scrollbar-width:none}
-.rlt-app .rlt-help::-webkit-scrollbar,.rlt-app .rlt-cheats::-webkit-scrollbar{display:none}
-.rlt-app .rlt-ovbtns{position:static;margin:0;padding-top:10px}
-.rlt-app .rlt-note{display:none}
-}
-</style>
-<div class="game-app rlt-app game-fill" data-rlt>
-  <div class="rlt-hud">
-    <span class="rlt-pill"><i class="rlt-statusdot" data-dot></i><span data-status>Ready</span></span>
-    <span class="rlt-pill rlt-wide" data-hud="levelinfo">Level —</span>
-    <span class="rlt-pill">LV <b data-hud="level">—</b></span>
-    <span class="rlt-pill">KAMU <b data-hud="bank">0</b></span>
-    <span class="rlt-pill">TGT <b data-hud="target">0</b></span>
-    <span class="rlt-pill">PUT <b data-hud="spins">0/0</b></span>
-    <span class="rlt-pill">BET <b data-hud="bet">0</b></span>
-    <span class="rlt-pill rlt-cheatbadge" data-cheatbadge hidden>CHEATS</span>
-    <span class="rlt-spacer"></span>
-    <button class="rlt-iconbtn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="rlt-btn-label">Help</span></button>
-    <button class="rlt-iconbtn" type="button" data-cheats data-cheatsbtn aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="rlt-btn-label">Cheats</span></button>
-    <button class="rlt-iconbtn" type="button" data-pause data-pausebtn aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="rlt-btn-label">Pause</span></button>
-    <button class="rlt-iconbtn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="rlt-btn-label">Restart</span></button>
-    <button class="rlt-iconbtn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="rlt-btn-label">Exit</span></button>
-  </div>
-  <section class="game-panel rlt-stage" data-board>
-    <div class="rlt-players">
-      <div class="rlt-pcard s0" data-pc="0">
-        <div class="rlt-pname"><i class="rlt-dot"></i><b data-pname>P1</b><em class="rlt-ptag" data-ptag>P1</em></div>
-        <div class="rlt-pbank"><span data-bank>0</span></div>
-        <div class="rlt-psub">Putaran <span data-spins>0/0</span> · Di meja <span data-table>0</span></div>
-        <span class="rlt-delta" data-delta></span>
-      </div>
-      <div class="rlt-pcard s1" data-pc="1">
-        <div class="rlt-pname"><i class="rlt-dot"></i><b data-pname>P2</b><em class="rlt-ptag" data-ptag>P2</em></div>
-        <div class="rlt-pbank"><span data-bank>0</span></div>
-        <div class="rlt-psub">Putaran <span data-spins>0/0</span> · Di meja <span data-table>0</span></div>
-        <span class="rlt-delta" data-delta></span>
-      </div>
-    </div>
-    <div class="rlt-meta"><span data-flip></span><span class="rlt-results" data-results></span></div>
-    <div class="rlt-layout">
-      <div class="rlt-left">
-        <div class="rlt-wheel-wrap">
-          <svg class="rlt-wheel" viewBox="-200 -200 400 400" data-el="wheel" aria-label="Roda roulette"></svg>
-          <div class="rlt-orbit" data-el="orbit"><div class="rlt-ball"></div></div>
-          <div class="rlt-pointer"><svg viewBox="0 0 30 34" width="24" height="28" aria-hidden="true"><path d="M3 3h24L15 31z" fill="#f59e0b" stroke="#92400e" stroke-width="2.5" stroke-linejoin="round"/></svg></div>
-        </div>
-        <div class="rlt-banner">
-          <div class="rlt-bn" data-el="bNum">Pasang taruhan</div>
-          <div class="rlt-bpay" data-el="bPay">Pilih chip, klik meja, lalu putar</div>
-        </div>
-      </div>
-      <div class="rlt-right">
-        <div class="rlt-chips" data-el="chips"><span class="rlt-chiplabel">Chip</span></div>
-        <div class="rlt-outside" data-el="outside"></div>
-        <div class="rlt-grid" data-el="grid"></div>
-        <div class="rlt-ctl">
-          <button class="rlt-btn primary" type="button" data-act="spin" disabled>Putar</button>
-          <button class="rlt-btn" type="button" data-act="undo" disabled>Undo</button>
-          <button class="rlt-btn" type="button" data-act="clear" disabled>Bersihkan</button>
-        </div>
-        <div class="rlt-hint desktop">Desktop: <kbd>1–5</kbd> chip · <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd>/<kbd>O</kbd>/<kbd>L</kbd>/<kbd>I</kbd> taruhan luar · <kbd>←↑↓→</kbd>+<kbd>Enter</kbd> pasang di angka · <kbd>Spasi</kbd> putar · <kbd>U</kbd> undo · <kbd>K</kbd> bersihkan · klik kanan = tarik chip.</div>
-        <div class="rlt-hint">Mobile: gunakan D-pad untuk memilih angka, lalu tekan Pasang.</div>
-      </div>
-    </div>
-
-    <div class="rlt-ov" data-ov="help" hidden>
-      <div class="rlt-card">
-        <div class="rlt-ovhead"><h3>How to play</h3><button class="rlt-iconbtn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}<span class="rlt-btn-label">Close</span></button></div>
-        <div class="rlt-help">
-          <h4>Tujuan</h4>
-          <p>Setiap sesi memakai <b>level acak</b> (modal awal, target, chip, dan batas putaran). Capai <b>target</b> sebelum putaranmu habis. Lawan bangkrut (bankroll &lt; min bet) = kamu menang. Jika kedua pemain kehabisan putaran, bankroll tertinggi menang.</p>
-          <h4>Taruhan &amp; bayaran</h4>
-          <ul>
-            <li>Merah / Hitam / Genap / Ganjil / 1–18 / 19–36 → 1:1 (stake ×2 kembali).</li>
-            <li>Angka tunggal (0–36) → mengembalikan 35× stake.</li>
-            <li>Angka 0 mengalahkan semua taruhan luar.</li>
-          </ul>
-          <h4>Giliran</h4>
-          <p>Undian koin menentukan siapa jalan duluan, dan posisimu (P1/P2) juga diundi acak setiap game. Pemain bergantian memasang chip lalu memutar roda.</p>
-          <h4>Kontrol</h4>
-          <ul>
-            <li>Mouse: klik chip → klik meja. Klik kanan pada kotak = tarik chip terakhir. Scroll di baris chip = ganti chip.</li>
-            <li>Keyboard: <kbd>1–5</kbd> pilih chip, <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd>/<kbd>O</kbd>/<kbd>L</kbd>/<kbd>I</kbd> taruhan luar, panah + <kbd>Enter</kbd> untuk angka, <kbd>Spasi</kbd> putar, <kbd>U</kbd> undo, <kbd>K</kbd> bersihkan, <kbd>H</kbd> bantuan, <kbd>C</kbd> cheat, <kbd>P</kbd> jeda, <kbd>R</kbd> level baru, <kbd>Esc</kbd> tutup.</li>
-            <li>Mobile: D-pad virtual + tombol Pasang muncul otomatis di layar sentuh / sempit.</li>
-          </ul>
-          <h4>Level yang adil</h4>
-          <p>Generator menjamin target ≤ 3× modal dan budget putaran ≥ kebutuhan minimum + cadangan, jadi setiap level selalu bisa diselesaikan.</p>
-        </div>
-        <div class="rlt-ovbtns"><span class="rlt-note">Tekan H untuk membuka panduan ini lagi.</span><button class="rlt-btn primary" type="button" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-
-    <div class="rlt-ov" data-ov="cheat" hidden>
-      <div class="rlt-card">
-        <div class="rlt-ovhead"><h3>Cheat 🃏</h3><button class="rlt-iconbtn" type="button" data-cheat-close aria-label="Close cheats">${iconSVG("x", { size: 14 })}<span class="rlt-btn-label">Close</span></button></div>
-        <p>Hanya untuk mode lokal / host. Memakai cheat menandai sesi ini sebagai "cheated".</p>
-        <div class="rlt-cheats">
-          <button type="button" data-cheat="cash">+100 chip</button>
-          <button type="button" data-cheat="near">Bankroll ≈ target</button>
-          <button type="button" data-cheat="rig">Rig putaran berikutnya</button>
-          <button type="button" data-cheat="peek">Intip angka berikutnya</button>
-          <button type="button" data-cheat="turn">Paksa giliranmu</button>
-          <button type="button" data-cheat="win">Menang instan</button>
-        </div>
-        <div class="rlt-peek" data-el="peek"></div>
-        <div class="rlt-ovbtns"><button class="rlt-btn" type="button" data-cheat-close>Tutup</button></div>
-      </div>
-    </div>
-
-    <div class="rlt-ov" data-ov="over" hidden>
-      <div class="rlt-card">
-        <h3 data-el="ovTitle">Game over</h3>
-        <p data-el="ovSub"></p>
-        <div class="rlt-ovbtns"><button class="rlt-btn primary" type="button" data-act="restart">Main lagi (level baru)</button></div>
-      </div>
-    </div>
-
-    <div class="rlt-ov" data-ov="pause" hidden>
-      <div class="rlt-card">
-        <div class="rlt-ovhead"><h3>Dijeda</h3></div>
-        <p>Timer, bot, dan animasi roda dibekukan. Tekan <kbd>P</kbd> atau <kbd>Esc</kbd> untuk melanjutkan.</p>
-        <div class="rlt-ovbtns"><button class="rlt-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="rlt-pad">
-    <button type="button" data-pad="up">▲</button>
-    <button type="button" data-pad="left">◀</button>
-    <button type="button" data-pad="bet">Pasang</button>
-    <button type="button" data-pad="right">▶</button>
-    <button type="button" data-pad="down">▼</button>
-  </div>
-</div>`;
-
+    /* alias legacy selectors onto kit-generated nodes */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
+    /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
+    const setHudButton = (action, { label, icon, active, disabled } = {}) => {
+        const b = root.querySelector('[data-ui-action="' + action + '"]');
+        if (!b) return;
+        if (label !== undefined) {
+            const span = b.querySelector(".gui-btn-label");
+            if (span) span.textContent = label;
+            b.setAttribute("aria-label", label);
+        }
+        if (icon) {
+            const svg = b.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+        }
+        if (active !== undefined) b.classList.toggle("on", active);
+        if (disabled !== undefined) b.disabled = disabled;
+    };
+
     const $$ = (s) => Array.prototype.slice.call(root.querySelectorAll(s));
     const statusEl = $("[data-status]"), dotEl = $("[data-dot]");
     const hudLevel = $('[data-hud="level"]'), hudBank = $('[data-hud="bank"]');
@@ -445,7 +329,7 @@ export function mount(root, context = {}) {
     const cardEls = $$("[data-pc]"), nameEls = $$("[data-pname]"), tagEls = $$("[data-ptag]");
     const bankEls = $$("[data-bank]"), spinsEls = $$("[data-spins]"), tableEls = $$("[data-table]"), deltaEls = $$("[data-delta]");
     const spinBtn = $('[data-act="spin"]'), undoBtn = $('[data-act="undo"]'), clearBtn = $('[data-act="clear"]');
-    const padBetBtn = $('[data-pad="bet"]'), cheatBtn = $("[data-cheatsbtn]"), pauseBtn = $("[data-pausebtn]"), peekEl = $('[data-el="peek"]');
+    const padBetBtn = $('[data-pad="bet"]'), cheatBtn = $("[data-cheats]"), pauseBtn = $("[data-pause]"), peekEl = $('[data-el="peek"]');
     const ovTitle = $('[data-el="ovTitle"]'), ovSub = $('[data-el="ovSub"]');
     const ovs = {
         help: $('[data-ov="help"]'), cheat: $('[data-ov="cheat"]'),
@@ -746,7 +630,8 @@ export function mount(root, context = {}) {
         /* tombol */
         const stake = tableTotal(me);
         spinBtn.disabled = !myTurn || stake === 0;
-        spinBtn.textContent = stake > 0 ? "Putar · " + stake : "Putar";
+        const spinLabel = spinBtn.querySelector(".gui-btn-label");
+        if (spinLabel) spinLabel.textContent = stake > 0 ? "Putar · " + stake : "Putar";
         undoBtn.disabled = clearBtn.disabled = !myTurn || stake === 0;
         padBetBtn.disabled = !myTurn || st.banks[me] < chip;
 
@@ -754,7 +639,7 @@ export function mount(root, context = {}) {
         peekEl.textContent = peekOn ? "Angka berikutnya: " + st.nextN + " (" + pocketColor(st.nextN) + ")" : "";
         let ov = null;
         if (st.phase === "over") {
-            ovTitle.textContent = st.winner === -1 ? "Seri 🤝" : st.winner === me ? "Kamu menang 🎉" : "Kamu kalah";
+            ovTitle.textContent = st.winner === -1 ? "Seri" : st.winner === me ? "Kamu menang" : "Kamu kalah";
             ovTitle.className = st.winner === me ? "rlt-win" : "rlt-lose";
             ovSub.textContent = st.reason + " Bankroll akhir: kamu " + st.banks[me] + ", " + seatName(1 - me) + " " + st.banks[1 - me] + "." + (st.cheated ? " (cheat aktif)" : "");
             ov = "over";
@@ -771,9 +656,7 @@ export function mount(root, context = {}) {
         if (helpOpen) ov = "help";
         Object.keys(ovs).forEach((k) => { ovs[k].hidden = k !== ov; });
 
-        const pLabel = pauseBtn.querySelector(".rlt-btn-label");
-        if (pLabel) pLabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+        setHudButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
         cheatBtn.hidden = !canCheat;
 

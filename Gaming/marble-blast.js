@@ -11,6 +11,7 @@
    ============================================================= */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "marble-blast",
@@ -175,207 +176,101 @@ export function mount(root, context = {}) {
     const matchRnd = rng((Math.random() * 1e9) | 0);
     const shotRnd = rng((Math.random() * 1e9) | 0);
 
-    root.innerHTML = `
-<style>
-.mb-app{--mb-line:rgba(148,163,184,.16);--mb-mut:#8b93a7;--mb-fg:#e7eaf3;max-width:760px;margin:0 auto}
-.mb-app *{box-sizing:border-box}
-.mb-app [hidden]{display:none!important}
-.mb-app.game-fill>.mb-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:0;background:#0a0f1e;border-radius:14px;overflow:hidden}
-.mb-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.mb-players{display:flex;gap:6px;min-width:0;flex-wrap:wrap}
-.mb-pill{display:flex;align-items:center;gap:7px;padding:5px 10px;border:1px solid var(--mb-line);border-radius:999px;font-size:11px;color:var(--mb-mut)}
-.mb-pill i{width:7px;height:7px;border-radius:50%;flex:none}
-.mb-pill b{color:var(--mb-fg);font-variant-numeric:tabular-nums}
-.mb-pill .you{font-size:10px;opacity:.65}
-.mb-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--mb-mut);padding:5px 9px;border:1px solid var(--mb-line);border-radius:999px;white-space:nowrap}
-.mb-chip b{color:var(--mb-fg)}
-.mb-timerchip{padding:5px 9px}
-.mb-timer{height:3px;width:46px;background:rgba(148,163,184,.12);border-radius:2px;overflow:hidden}
-.mb-timer i{display:block;height:100%;width:100%;background:#7dd3fc}
-.mb-spacer{flex:1 1 auto;min-width:6px}
-.mb-btn{min-height:32px;padding:6px 9px;border-radius:9px;border:1px solid var(--mb-line);background:transparent;color:var(--mb-mut);cursor:pointer;font-size:10px;font-weight:700;letter-spacing:.04em;line-height:1}
-.mb-btn:hover:not(:disabled){color:var(--mb-fg);border-color:rgba(148,163,184,.4)}
-.mb-btn:disabled,.mb-btn.off{opacity:.4;cursor:default}
-.mb-btn.on{color:#fbbf24;border-color:rgba(251,191,36,.4)}
-.mb-btn.primary{background:rgba(125,211,252,.16);border-color:rgba(125,211,252,.5);color:#7dd3fc;padding:9px 14px;min-height:38px;font-size:12px}
-.mb-btn.primary:hover{background:rgba(125,211,252,.26)}
-.mb-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.mb-icon-btn svg{flex:none;display:block}
-.mb-btn-label{white-space:nowrap}
-.mb-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.mb-drain{animation:mbPulse 2.2s ease-in-out infinite}
-.mb-danger .mb-drain{animation:mbPulse .5s ease-in-out infinite}
-.mb-danger .mb-drainring{stroke:#ef6a6a}
-@keyframes mbPulse{0%,100%{opacity:.65}50%{opacity:1}}
-.mb-pop{animation:mbPop .5s ease-out forwards;transform-box:fill-box;transform-origin:center}
-@keyframes mbPop{from{transform:scale(.35);opacity:1}to{transform:scale(1.8);opacity:0}}
-.mb-rise{animation:mbRise .8s ease-out forwards;font-size:13px;font-weight:600}
-@keyframes mbRise{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-26px)}}
-.mb-toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:3;padding:6px 12px;border-radius:999px;background:rgba(10,15,30,.88);border:1px solid var(--mb-line);color:var(--mb-fg);font-size:12px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
-.mb-toast.show{opacity:1}
-.mb-ov{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:12px;background:rgba(6,9,18,.72);border-radius:14px;backdrop-filter:blur(3px)}
-.mb-card{width:min(90%,440px);max-height:100%;background:#0d1426;border:1px solid var(--mb-line);border-radius:14px;padding:16px;color:var(--mb-fg);text-align:center;display:flex;flex-direction:column;gap:10px;overflow:hidden}
-.mb-card.wide{width:min(94%,560px)}
-.mb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-.mb-head h3{margin:0;font-size:16px;color:var(--mb-fg)}
-.mb-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:2px;text-align:left}
-.mb-note{font-size:10px;color:var(--mb-mut)}
-.mb-body,.mb-cheats,.mb-scores,.mb-help{flex:1 1 auto;min-height:0;overflow:auto}
-.mb-cheats{display:flex;flex-direction:column;gap:6px;text-align:left}
-.mb-crow{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--mb-mut);padding:8px;border:1px solid var(--mb-line);border-radius:8px;cursor:pointer}
-.mb-crow:hover{background:rgba(148,163,184,.07)}
-.mb-crow i{width:26px;height:14px;border-radius:999px;background:rgba(148,163,184,.2);position:relative;transition:background .15s;flex:none}
-.mb-crow i::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#cbd5e1;transition:left .15s}
-.mb-crow.on{color:var(--mb-fg)}
-.mb-crow.on i{background:#7dd3fc}
-.mb-crow.on i::after{left:14px;background:#0a0f1e}
-.mb-cbtn{font-size:12px;color:var(--mb-mut);background:transparent;border:1px solid var(--mb-line);border-radius:8px;padding:8px;cursor:pointer;text-align:left}
-.mb-cbtn:hover{color:var(--mb-fg);border-color:rgba(148,163,184,.4)}
-.mb-scores{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mb-mut)}
-.mb-scores div{display:flex;justify-content:space-between;gap:10px}
-.mb-scores b{color:var(--mb-fg)}
-.mb-best{font-size:11px;color:var(--mb-mut);flex:none}
-.mb-card .sub{margin:0;font-size:12px;color:var(--mb-mut);flex:none}
-.mb-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;text-align:left}
-.mb-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--mb-mut);text-transform:uppercase}
-.mb-help ul{margin:0 0 10px;padding-left:16px;font-size:11px;line-height:1.6;color:var(--mb-mut)}
-.mb-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--mb-line);border-bottom-width:2px;border-radius:5px;font:600 10px/1.4 ui-monospace,monospace;color:var(--mb-fg)}
-.mb-wait{font-size:12px;color:var(--mb-mut)}
-.mb-touch{display:none;gap:10px;justify-content:center;align-items:center;padding-top:2px}
-.mb-touch button{width:54px;height:54px;border-radius:50%;border:1px solid var(--mb-line);background:rgba(148,163,184,.06);color:var(--mb-fg);font-size:18px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;padding:0}
-.mb-touch button:active{background:rgba(148,163,184,.18)}
-.mb-touch .fire{width:66px;height:66px;border-color:rgba(125,211,252,.5);background:rgba(125,211,252,.12);color:#7dd3fc;font-size:20px}
-.mb-touch button.off{opacity:.35}
-@media (pointer:coarse),(max-width:720px){.mb-touch{display:flex}}
-@media (prefers-reduced-motion:reduce){.mb-drain,.mb-pop,.mb-rise{animation:none}}
-
-/* --- Batch 02 design polish --- */
-.mb-app :focus-visible,.mb-app button:focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}
-.mb-players{gap:8px}
-.mb-chip{padding:6px 10px}
-.mb-btn{min-height:44px;padding:10px 16px;border-radius:10px}
-.mb-btn.primary{min-height:44px}
-.mb-card{box-shadow:none}
-@media (pointer:coarse){.mb-app button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.mb-app *,.mb-app *::before,.mb-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- layout shell: fill height, HUD controls, modal overlays (last) --- */
-.mb-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.mb-icon-btn svg{flex:none;display:block}
-.mb-card{display:flex;flex-direction:column;overflow:hidden}
-.mb-head,.mb-foot{flex:none}
-.mb-body,.mb-cheats,.mb-scores,.mb-help{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-.mb-app.game-fill>.mb-panel:not(:has(.mb-ov:not([hidden]))){aspect-ratio:640/430;flex:0 0 auto}
-.mb-app.game-fill>.mb-panel:has(.mb-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.mb-app{gap:6px}
-.mb-app .mb-hud{gap:5px;margin-bottom:0}
-.mb-app .mb-hud .mb-chip{padding:4px 6px;font-size:9px}
-.mb-app .mb-hud .mb-chip[data-hud="status"]{display:none}
-.mb-app .mb-hud .mb-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.mb-app .mb-hud .mb-btn.primary{min-height:32px}
-.mb-app .mb-hud .mb-btn-label,.mb-app .mb-hud .mb-spacer{display:none}
-.mb-app .mb-hud .mb-game-ctrl{display:none}
-.mb-ov{padding:8px}
-.mb-card,.mb-card.wide{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.mb-help{grid-template-columns:1fr;gap:8px}
-.mb-cheats,.mb-scores,.mb-help,.mb-body{scrollbar-width:none}
-.mb-cheats::-webkit-scrollbar,.mb-scores::-webkit-scrollbar,.mb-help::-webkit-scrollbar,.mb-body::-webkit-scrollbar{display:none}
-.mb-foot{padding-top:8px;border-top:1px solid var(--mb-line)}
-.mb-note{display:none}
-}
-@media (pointer:coarse){
-.mb-app .mb-hud .mb-btn,.mb-app .mb-hud .mb-btn.primary{min-height:32px;padding:5px 9px;font-size:9px}
-.mb-app .mb-card .mb-btn.primary{min-height:44px}
-}
-</style>
-<div class="game-app mb-app game-fill" data-mb>
-  <div class="mb-hud">
-    <div class="mb-players" data-players></div>
-    <span class="mb-chip">LV <b data-level>1</b>/3</span>
-    <span class="mb-chip"><b data-left>0</b> LEFT</span>
-    <span class="mb-chip" data-hud="status" data-status>Ready</span>
-    <span class="mb-chip mb-timerchip" data-timerwrap hidden><span class="mb-timer"><i data-timer></i></span></span>
-    <span class="mb-spacer"></span>
-    <button class="mb-btn mb-game-ctrl" type="button" data-v="left" aria-label="Aim left" title="Aim left">${iconSVG("arrowLeft", { size: 14 })}</button>
-    <button class="mb-btn mb-game-ctrl" type="button" data-v="swap" aria-label="Swap marble" title="Swap marble (S)">${iconSVG("arrowLeftRight", { size: 14 })}</button>
-    <button class="mb-btn mb-game-ctrl" type="button" data-v="fire" aria-label="Fire" title="Fire (Space)">${iconSVG("play", { size: 14 })}</button>
-    <button class="mb-btn mb-game-ctrl" type="button" data-v="right" aria-label="Aim right" title="Aim right">${iconSVG("arrowRight", { size: 14 })}</button>
-    <button class="mb-btn mb-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="mb-btn-label">Help</span></button>
-    <button class="mb-btn mb-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="mb-btn-label">Cheats</span></button>
-    <button class="mb-btn mb-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="mb-btn-label">Pause</span></button>
-    <button class="mb-btn mb-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="mb-btn-label">Restart</span></button>
-    <button class="mb-btn mb-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="mb-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel mb-panel" data-board>
-    <svg class="mb-svg" data-svg viewBox="0 0 640 430" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Marble Blast board">
-      <g data-g="track"></g><g data-g="chain"></g><g data-g="fx"></g><g data-g="shot"></g>
-    </svg>
-    <div class="mb-toast" data-toast></div>
-    <div class="mb-ov" data-ov="over" hidden></div>
-    <div class="mb-ov" data-ov="pause" hidden>
-      <div class="mb-card">
-        <div class="mb-head"><h3>Paused</h3></div>
-        <div class="mb-body"><p class="sub">The chain, bot and turn timer are frozen.</p></div>
-        <div class="mb-foot"><span class="mb-note">Press P or Esc to resume</span><button class="mb-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="mb-ov" data-ov="cheat" hidden>
-      <div class="mb-card wide">
-        <div class="mb-head"><h3>Cheats</h3><button class="mb-btn" type="button" data-cheatclose aria-label="Close">Close</button></div>
-        <div class="mb-cheats" data-cheatpanel>
-          <div class="mb-crow" data-toggle="freeze"><span>Freeze chain</span><i></i></div>
-          <div class="mb-crow" data-toggle="slow"><span>Slow motion</span><i></i></div>
-          <div class="mb-crow" data-toggle="wild"><span>Rainbow shot</span><i></i></div>
-          <div class="mb-crow" data-toggle="assist"><span>Aim assist</span><i></i></div>
-          <button class="mb-cbtn" type="button" data-cheat="blast">Blast current color</button>
-          <button class="mb-cbtn" type="button" data-cheat="pushback">Push chain back</button>
-          <button class="mb-cbtn" type="button" data-cheat="skip">Skip level</button>
-        </div>
-        <div class="mb-foot"><span class="mb-note">Host only in online games</span></div>
-      </div>
-    </div>
-    <div class="mb-ov" data-ov="help" hidden>
-      <div class="mb-card wide">
-        <div class="mb-head"><h3>How to play</h3><button class="mb-btn" type="button" data-help-close aria-label="Close">Close</button></div>
-        <div class="mb-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Move the mouse to aim; click to fire a marble.</li>
-              <li>Right-click to swap the current and next marble.</li>
-              <li><span class="mb-kbd">←</span> <span class="mb-kbd">→</span> / <span class="mb-kbd">A</span> <span class="mb-kbd">D</span> — rotate aim</li>
-              <li><span class="mb-kbd">Space</span> — fire · <span class="mb-kbd">S</span> — swap</li>
-              <li><span class="mb-kbd">H</span> help · <span class="mb-kbd">C</span> cheats · <span class="mb-kbd">P</span> pause · <span class="mb-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Drag on the board to aim, then release to fire.</li>
-              <li>Use the pad below the board: aim, swap and fire.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Match 3 or more of the same color to pop them from the chain.</li>
-              <li>A rainbow shot pops a pair of any color.</li>
-              <li>The chain crawls toward the drain — clear all 3 levels before it arrives.</li>
-              <li>In versus modes, turns alternate and a timer limits each aim.</li>
-              <li>Cheats are available to the host only.</li>
-            </ul>
-            <div class="mb-foot"><span class="mb-note">Press H to reopen this guide</span><button class="mb-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="mb-touch" data-touch>
-    <button type="button" data-v="left" aria-label="Aim left">${iconSVG("arrowLeft", { size: 20 })}</button>
-    <button type="button" data-v="swap" aria-label="Swap marble">${iconSVG("arrowLeftRight", { size: 20 })}</button>
-    <button type="button" class="fire" data-v="fire" aria-label="Fire">${iconSVG("play", { size: 22 })}</button>
-    <button type="button" data-v="right" aria-label="Aim right">${iconSVG("arrowRight", { size: 20 })}</button>
-  </div>
-</div>`;
+    const shell = createGameShell(root, {
+      prefix: "mb-app",
+      dataKey: "mb",
+      boardClass: "mb-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keyAttrs: { level: " data-level" },
+        values: { level: "1", score: "0", best: "0" },
+      },
+      info: [
+        { raw: '<div class="mb-players" data-players></div>' },
+        { raw: '<span class="mb-chip"><b data-left>0</b> LEFT</span>' },
+        { raw: '<span class="mb-chip" data-hud="status" data-status>Ready</span>' },
+        { raw: '<span class="mb-chip mb-timerchip" data-timerwrap hidden><span class="mb-timer"><i data-timer></i></span></span>' },
+      ],
+      controls: [
+        { icon: "arrowLeft", attrs: ' data-v="left" aria-label="Aim left" title="Aim left"' },
+        { icon: "arrowLeftRight", attrs: ' data-v="swap" aria-label="Swap marble" title="Swap marble (S)"' },
+        { icon: "play", attrs: ' data-v="fire" aria-label="Fire" title="Fire (Space)"' },
+        { icon: "arrowRight", attrs: ' data-v="right" aria-label="Aim right" title="Aim right"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", '<svg class="mb-svg" data-svg viewBox="0 0 640 430" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Marble Blast board"><g data-g="track"></g><g data-g="chain"></g><g data-g="fx"></g><g data-g="shot"></g></svg>');
+          mk("div", { class: "mb-toast", "data-toast": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        over: { title: "Game over" },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheatclose",
+          bodyAttrs: ' data-cheatpanel',
+          toggles: [
+            { key: "toggle", value: "freeze", label: "Freeze chain" },
+            { key: "toggle", value: "slow", label: "Slow motion" },
+            { key: "toggle", value: "wild", label: "Rainbow shot" },
+            { key: "toggle", value: "assist", label: "Aim assist" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "blast", label: "Blast current color" },
+            { key: "cheat", value: "pushback", label: "Push chain back" },
+            { key: "cheat", value: "skip", label: "Skip level" },
+          ],
+          note: "Host only in online games",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Move the mouse to aim; click to fire a marble.",
+              "Right-click to swap the current and next marble.",
+              '<span class="gui-kbd">←</span> <span class="gui-kbd">→</span> / <span class="gui-kbd">A</span> <span class="gui-kbd">D</span> — rotate aim',
+              '<span class="gui-kbd">Space</span> — fire · <span class="gui-kbd">S</span> — swap',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Drag on the board to aim, then release to fire.",
+              "Use the pad below the board: aim, swap and fire.",
+            ] },
+            { title: "Rules", items: [
+              "Match 3 or more of the same color to pop them from the chain.",
+              "A rainbow shot pops a pair of any color.",
+              "The chain crawls toward the drain — clear all 3 levels before it arrives.",
+              "In versus modes, turns alternate and a timer limits each aim.",
+              "Cheats are available to the host only.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const touch = mk("div", { class: "mb-touch", "data-touch": "" }, padEl);
+          for (const [v, icon, label, cls] of [
+            ["left", "arrowLeft", "Aim left", ""],
+            ["swap", "arrowLeftRight", "Swap marble", ""],
+            ["fire", "play", "Fire", "fire"],
+            ["right", "arrowRight", "Aim right", ""],
+          ]) {
+            const b = mk("button", { type: "button", class: cls, "data-v": v, "aria-label": label }, touch);
+            b.insertAdjacentHTML("beforeend", iconSVG(icon, { size: v === "fire" ? 22 : 20 }));
+          }
+        },
+      },
+    });
 
     const $ = function (sel) { return root.querySelector(sel); };
     const board = $("[data-board]");
@@ -386,7 +281,7 @@ export function mount(root, context = {}) {
     const shotG = $('[data-g="shot"]');
     const playersEl = $("[data-players]");
     const statusEl = $("[data-status]");
-    const levelEl = $("[data-level]");
+    const levelEl = $('[data-chip="level"] b[data-level]');
     const leftEl = $("[data-left]");
     const timerEl = $("[data-timer]");
     const timerWrap = $("[data-timerwrap]");
@@ -395,7 +290,7 @@ export function mount(root, context = {}) {
     const restartBtn = $("[data-restart]");
     const pauseBtn = $("[data-pause]");
     const cheatPanel = $("[data-cheatpanel]");
-    const hudEl = $(".mb-hud");
+    const hudEl = $("[data-gui-hud]");
     const touchEl = $("[data-touch]");
     const ctrlBtns = [].concat(
         Array.prototype.slice.call(hudEl.querySelectorAll("[data-v]")),
@@ -1063,7 +958,10 @@ export function mount(root, context = {}) {
         cheatsBtn.classList.toggle("on", Boolean(s && (s.cheats.freeze || s.cheats.slow || s.cheats.wild || s.cheats.assist)));
         if (!s) return;
         cheatPanel.querySelectorAll("[data-toggle]").forEach(function (row) {
-            row.classList.toggle("on", Boolean(s.cheats[row.dataset.toggle]));
+            const on = Boolean(s.cheats[row.dataset.toggle]);
+            row.classList.toggle("on", on);
+            const em = row.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
         });
     }
 
@@ -1165,7 +1063,7 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
         ov.cheat.hidden = !cheatsOpen || helpOpen || !canManage(playerIndex);
         ov.help.hidden = !helpOpen;
-        const label = pauseBtn.querySelector(".mb-btn-label");
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
@@ -1412,6 +1310,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("keyup", onKeyUp);
             window.removeEventListener("blur", onBlur);
+            root.replaceChildren();
         },
     };
 }

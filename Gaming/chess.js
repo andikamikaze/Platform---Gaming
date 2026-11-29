@@ -1,9 +1,9 @@
-/* ==== GAME: chess.js ==== */
+﻿/* ==== GAME: chess.js ==== */
 /*
 - Template: export META + mount(root, context).
 - Setelah mengubah file ini jalankan: node tools/build-games-manifest.mjs
 */
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "chess",
@@ -487,204 +487,89 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- markup ---------- */
-    root.innerHTML = `
-<style>
-/* Chess — single HUD bar, fill-height board, overlay sheets. */
-.cx{--cx-acc:#5b5bd6;width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:10px;color:#20242c;outline:none;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.cx *{box-sizing:border-box}
-.cx [hidden]{display:none!important}
-.cx :is(button,select,input):focus-visible{outline:2px solid var(--cx-acc);outline-offset:2px}
-.cx-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.cx-chip{display:inline-flex;align-items:center;gap:6px;background:#f4f5f7;border:1px solid #e5e7ec;border-radius:999px;padding:5px 11px;min-height:30px;font-size:11px;color:#4b5261;white-space:nowrap}
-.cx-chip b{color:#20242c;font-weight:600;font-variant-numeric:tabular-nums}
-.cx-dot{width:9px;height:9px;border-radius:50%;flex:none;display:inline-block}
-.cx-dot.w{background:#fbfbf9;border:1px solid #39404d}
-.cx-dot.b{background:#39404d}
-.cx-chip-last{max-width:230px;overflow:hidden;text-overflow:ellipsis}
-.cx-sp{flex:1 1 8px}
-.cx-btn,.cx-select{appearance:none;background:#fff;border:1px solid #d9dde4;border-radius:9px;padding:6px 10px;min-height:32px;font-size:11.5px;font-family:inherit;color:#20242c;cursor:pointer;transition:background .12s,border-color .12s}
-.cx-btn:hover:not(:disabled),.cx-select:hover{background:#f4f5f7;border-color:var(--cx-acc)}
-.cx-btn:disabled{opacity:.45;cursor:default}
-.cx-btn.on{border-color:var(--cx-acc);color:var(--cx-acc);background:#f1f1fd}
-.cx-btn.cx-primary{background:#20242c;border-color:#20242c;color:#fff}
-.cx-btn.cx-primary:hover{background:#3a4150}
-.cx-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.cx-icon-btn svg{flex:none;display:block}
-.cx-btn-label{white-space:nowrap}
-.cx.game-fill>.cx-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:0;border-radius:12px;overflow:hidden;background:#fff}
-.cx-main{display:flex;gap:16px;justify-content:center;align-items:center;flex-wrap:wrap;min-width:0;flex:1 1 auto;min-height:0;padding:12px 14px}
-.cx-eval{position:relative;width:8px;align-self:stretch;max-height:520px;border-radius:99px;background:#3a414d;overflow:hidden;flex:none}
-.cx-eval i{position:absolute;left:0;right:0;bottom:0;height:50%;background:#f6f7f9;transition:height .2s}
-.cx-bwrap{position:relative;width:min(520px,100%);flex:none;min-width:0}
-.cx-bwrap svg{display:block;width:100%;height:auto;border-radius:10px;border:1px solid #e5e7ec;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.cx-sq-l{fill:#eef0f3}
-.cx-sq-d{fill:#aeb9c4}
-.cx-co{fill:#8b93a3;font-size:12px;font-family:inherit;text-anchor:middle}
-.cx [data-i]{cursor:pointer}
-.cx g[data-i]:hover{opacity:.88}
-.cx-last{fill:#5b5bd6;opacity:.16}
-.cx-chk{fill:#e5484d;opacity:.32}
-.cx-sel{fill:#5b5bd6;opacity:.28}
-.cx-dot-mk{fill:#5b5bd6;opacity:.4}
-.cx-ring{fill:none;stroke:#5b5bd6;stroke-width:4;opacity:.75}
-.cx-cursor{fill:none;stroke:#20242c;stroke-width:2;stroke-dasharray:5 4}
-.cx-hint{fill:none;stroke:#0e9f9f;stroke-width:3.5}
-.cx-side{width:196px;display:flex;flex-direction:column;gap:8px;min-width:0;max-height:100%}
-.cx-tray{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-height:20px;font-size:11px;color:#8b93a3}
-.cx-tray .cx-adv{margin-left:4px;font-weight:600;color:#4b5261}
-.cx-dotc{width:9px;height:9px;border-radius:50%;flex:none;margin-right:4px;border:1px solid #39404d}
-.cx-moves{flex:1 1 auto;min-height:90px;max-height:min(352px,42vh);overflow-y:auto;background:#fafbfc;border:1px solid #e5e7ec;border-radius:10px;padding:6px 9px}
-.cx-mr{display:grid;grid-template-columns:24px 1fr 1fr;gap:4px;font-size:12.5px;color:#2c313b;padding:3px 0}
-.cx-mr>span:first-child{color:#9aa1af}
-.cx-mv{white-space:nowrap}
-.cx-badge{font-style:normal;font-weight:700;font-size:10.5px;margin-left:3px}
-.cx-empty{color:#9aa1af;font-size:12px;padding:2px 0}
-.cx-lastcls{font-size:11px;color:#4b5261;display:flex;align-items:center;gap:6px;min-height:18px;max-width:230px;overflow:hidden;text-overflow:ellipsis}
-.cx-lastcls i{width:8px;height:8px;border-radius:50%;flex:none;font-style:normal}
-.cx-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(250,251,252,.82);backdrop-filter:blur(3px);border-radius:12px}
-.cx-card{background:#fff;border:1px solid #e5e7ec;border-radius:12px;padding:16px 20px;text-align:center;box-shadow:0 8px 24px rgba(20,24,32,.10);width:min(380px,100%);max-height:100%;overflow:hidden;display:flex;flex-direction:column;gap:12px}
-.cx-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.cx-head h3{margin:0;font-size:18px}
-.cx-card p{margin:0;font-size:13px;color:#6b7280}
-.cx-cheats,.cx-help,.cx-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.cx-cheats{display:flex;flex-direction:column;gap:6px;text-align:left}
-.cx-cheats .cx-btn{width:100%;text-align:left}
-.cx-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;text-align:left}
-.cx-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:#6b7280;text-transform:uppercase}
-.cx-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6}
-.cx-kbd{display:inline-block;padding:1px 5px;border:1px solid #d9dde4;border-bottom-width:2px;border-radius:5px;background:#fafbfc;font:600 10px/1.4 ui-monospace,monospace}
-.cx-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;flex:none}
-.cx-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.cx-note{font-size:11px;color:#6b7280}
-@media (max-width:820px){
-  .cx-main{flex-wrap:wrap;padding:8px}
-  .cx-side{width:100%;flex-direction:column}
-  .cx-moves{max-height:170px;min-height:90px}
-  .cx-bwrap{width:min(520px,100%)}
-}
-@media (prefers-reduced-motion:reduce){.cx *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-.cx .cx-hud .cx-btn,.cx .cx-hud .cx-select{min-height:32px;padding:5px 9px;font-size:10px}
-@media (max-width:640px){
-  .cx.game-fill>.cx-panel:not(:has(.cx-ov:not([hidden]))){aspect-ratio:auto;flex:0 0 auto}
-  .cx.game-fill>.cx-panel:has(.cx-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .cx{gap:6px}
-  .cx .cx-hud{gap:4px}
-  .cx .cx-hud .cx-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .cx .cx-hud .cx-chip-last{display:none}
-  .cx .cx-hud .cx-btn-label,.cx .cx-hud .cx-sp{display:none}
-  .cx .cx-hud .cx-btn,.cx .cx-hud .cx-select{min-height:32px;padding:5px 9px;font-size:9px}
-  .cx-side{width:100%}
-  .cx-moves{max-height:150px;min-height:80px}
-  .cx-ov{padding:8px}
-  .cx-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .cx-help{grid-template-columns:1fr;gap:8px}
-  .cx-cheats,.cx-help,.cx-stats{scrollbar-width:none}
-  .cx-cheats::-webkit-scrollbar,.cx-help::-webkit-scrollbar,.cx-stats::-webkit-scrollbar{display:none}
-  .cx-foot{padding-top:8px;border-top:1px solid #e5e7ec}
-  .cx-note{display:none}
-}
-@media (pointer:coarse){
-  .cx .cx-hud .cx-btn,.cx .cx-hud .cx-select{min-height:32px;padding:5px 9px;font-size:9px}
-}
-</style>
-<div class="game-app cx game-fill" data-cx>
-  <div class="cx-hud">
-    <span class="cx-chip"><i class="cx-dot w" data-turn-dot></i><b data-status>Ready</b></span>
-    <span class="cx-chip" data-you hidden>You: White</span>
-    <span class="cx-chip">Eval <b data-evalnum>0.0</b></span>
-    <span class="cx-chip cx-chip-last" data-last></span>
-    <span class="cx-sp"></span>
-    <select class="cx-select" data-elo title="Bot strength"></select>
-    <button class="cx-btn" type="button" data-act="mode" title="Opponent type"></button>
-    <button class="cx-btn" type="button" data-act="flip" title="Flip board (F)">Flip</button>
-    <button class="cx-btn" type="button" data-act="undo" title="Undo (U)">Undo</button>
-    <button class="cx-btn cx-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cx-btn-label">Help</span></button>
-    <button class="cx-btn cx-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)" ${online ? "disabled" : ""}>${iconSVG("wrench", { size: 14 })}<span class="cx-btn-label">Cheats</span></button>
-    <button class="cx-btn cx-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14 })}<span class="cx-btn-label">Pause</span></button>
-    <button class="cx-btn cx-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cx-btn-label">Restart</span></button>
-    <button class="cx-btn cx-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cx-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cx-panel" data-board>
-    <div class="cx-main">
-      <div class="cx-eval" title="Engine evaluation"><i data-eval></i></div>
-      <div class="cx-bwrap">
-        <svg data-svg viewBox="0 0 528 528" role="img" aria-label="Chess board">
-          <g data-g="sq"></g>
-          <g data-g="mk" pointer-events="none"></g>
-          <g data-g="pc"></g>
-          <g data-g="co" pointer-events="none"></g>
-        </svg>
-      </div>
-      <aside class="cx-side">
-        <div class="cx-tray" data-trayw></div>
-        <div class="cx-moves" data-moves></div>
-        <div class="cx-tray" data-trayb></div>
-      </aside>
-    </div>
-    <div class="cx-ov" data-ov="over" hidden>
-      <div class="cx-card">
-        <div class="cx-head"><h3 data-ovttl></h3></div>
-        <div class="cx-stats"><p data-ovwhy></p></div>
-        <div class="cx-foot"><span class="cx-note">Press R to restart</span><div class="cx-row"><button class="cx-btn cx-primary" type="button" data-restart>Play again</button><button class="cx-btn" type="button" data-exit>Exit</button></div></div>
-      </div>
-    </div>
-    <div class="cx-ov" data-ov="pause" hidden>
-      <div class="cx-card">
-        <div class="cx-head"><h3>Paused</h3></div>
-        <div class="cx-stats"><p>The board, bot and timer are frozen.</p></div>
-        <div class="cx-foot"><span class="cx-note">Press P or Esc to resume</span><button class="cx-btn cx-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cx-ov" data-ov="cheat" hidden>
-      <div class="cx-card">
-        <div class="cx-head"><h3>Cheats</h3><button class="cx-btn" type="button" data-cheat-close aria-label="Close">Close</button></div>
-        <div class="cx-cheats">
-          <button class="cx-btn" type="button" data-cheat="hint">Best move hint</button>
-          <button class="cx-btn" type="button" data-cheat="undo">Undo move</button>
-          <button class="cx-btn" type="button" data-cheat="skip">Skip opponent turn</button>
-          <button class="cx-btn" type="button" data-cheat="remove">Remove enemy piece</button>
-          <button class="cx-btn" type="button" data-cheat="promote">Promote a pawn</button>
-          <button class="cx-btn" type="button" data-cheat="freeze">Freeze bot: off</button>
-        </div>
-        <div class="cx-foot"><span class="cx-note">Offline games only</span></div>
-      </div>
-    </div>
-    <div class="cx-ov" data-ov="help" hidden>
-      <div class="cx-card">
-        <div class="cx-head"><h3>How to play</h3><button class="cx-btn" type="button" data-help-close aria-label="Close">Close</button></div>
-        <div class="cx-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a piece, then a highlighted square to move it.</li>
-              <li><span class="cx-kbd">&#8592; &#8593; &#8594; &#8595;</span> move the cursor, <span class="cx-kbd">Enter</span> select / place.</li>
-              <li><span class="cx-kbd">H</span> help &middot; <span class="cx-kbd">C</span> cheats &middot; <span class="cx-kbd">P</span> pause &middot; <span class="cx-kbd">R</span> restart</li>
-              <li><span class="cx-kbd">U</span> undo &middot; <span class="cx-kbd">F</span> flip board &middot; <span class="cx-kbd">Esc</span> close</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a piece then a highlighted destination; tap again to deselect.</li>
-              <li>Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>White moves first; pieces move by their own rules and cannot leave your king in check.</li>
-              <li>Checkmate wins the game. Stalemate, insufficient material, the 50-move rule and threefold repetition are draws.</li>
-              <li>Pawns promote to a queen on the back rank; castling and en passant are supported.</li>
-              <li>The bot has an Elo rating and analyses every move; pick its strength in the HUD.</li>
-              <li>Cheats (offline only): hint, undo, skip a turn, remove a piece, promote or freeze the bot.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="cx-foot"><span class="cx-note">Press H to reopen this guide</span><button class="cx-btn cx-primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "cx",
+      boardClass: "cx-panel",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="cx-dot w" data-turn-dot></i><b data-status>Ready</b></span>' },
+        { raw: '<span class="gui-chip" data-you hidden>You: White</span>' },
+        { raw: '<span class="gui-chip">Eval <b data-evalnum>0.0</b></span>' },
+        { raw: '<span class="gui-chip cx-chip-last" data-last></span>' },
+        { raw: '<span class="gui-chip cx-eloselect"><select data-elo title="Bot strength"></select></span>' },
+      ],
+      controls: [
+        { label: "vs Bot", attrs: ' data-act="mode" title="Opponent type"' },
+        { label: "Flip", attrs: ' data-act="flip" title="Flip board (F)"' },
+        { label: "Undo", icon: "rotateCcw", attrs: ' data-act="undo" title="Undo (U)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const main = mk("div", { class: "cx-main" }, board);
+          const evalBar = mk("div", { class: "cx-eval", title: "Engine evaluation" }, main);
+          mk("i", { "data-eval": "" }, evalBar);
+          const wrap = mk("div", { class: "cx-bwrap" }, main);
+          const svgEl = mk("svg", { "data-svg": "", viewBox: "0 0 528 528", role: "img", "aria-label": "Chess board" }, wrap);
+          for (const ref of ["sq", "mk", "pc", "co"]) mk("g", { "data-g": ref, ...(ref === "mk" || ref === "co" ? { "pointer-events": "none" } : {}) }, svgEl);
+          const side = mk("aside", { class: "cx-side" }, main);
+          mk("div", { class: "cx-tray", "data-trayw": "" }, side);
+          mk("div", { class: "cx-moves", "data-moves": "" }, side);
+          mk("div", { class: "cx-tray", "data-trayb": "" }, side);
+          return { svg: svgEl };
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-el="ovTtl"></span>',
+          body: '<p data-el="ovWhy"></p>',
+          note: "Press R to restart",
+          primary: "Play again", primaryAction: "restart",
+          actions: [{ label: "Exit", attrs: ' data-exit' }],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          note: "Offline games only",
+          toggles: [{ key: "cheat", value: "freeze", label: "Freeze bot" }],
+          cardActions: [
+            { key: "cheat", value: "hint", label: "Best move hint" },
+            { key: "cheat", value: "undo", label: "Undo move" },
+            { key: "cheat", value: "skip", label: "Skip opponent turn" },
+            { key: "cheat", value: "remove", label: "Remove enemy piece" },
+            { key: "cheat", value: "promote", label: "Promote a pawn" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a piece, then a highlighted square to move it.",
+              '<span class="gui-kbd">â† â†‘ â†’ â†“</span> move the cursor, <span class="gui-kbd">Enter</span> select / place.',
+              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart',
+              '<span class="gui-kbd">U</span> undo Â· <span class="gui-kbd">F</span> flip board Â· <span class="gui-kbd">Esc</span> close',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a piece then a highlighted destination; tap again to deselect.",
+              "Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.",
+            ] },
+            { title: "Rules", items: [
+              "White moves first; pieces move by their own rules and cannot leave your king in check.",
+              "Checkmate wins the game. Stalemate, insufficient material, the 50-move rule and threefold repetition are draws.",
+              "Pawns promote to a queen on the back rank; castling and en passant are supported.",
+              "The bot has an Elo rating and analyses every move; pick its strength in the HUD.",
+              "Cheats (offline only): hint, undo, skip a turn, remove a piece, promote or freeze the bot.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
     const gSq = $('[data-g="sq"]'), gMk = $('[data-g="mk"]'), gPc = $('[data-g="pc"]'), gCo = $('[data-g="co"]');
@@ -695,7 +580,7 @@ export function mount(root, context = {}) {
         over: $('[data-ov="over"]'), pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'), help: $('[data-ov="help"]'),
     };
-    const elOvTtl = $("[data-ovttl]"), elOvWhy = $("[data-ovwhy]");
+    const elOvTtl = $('[data-el="ovTtl"]'), elOvWhy = $('[data-el="ovWhy"]');
     const elFreeze = $('[data-cheat="freeze"]');
     const btnMode = $('[data-act="mode"]'), btnUndo = $('[data-act="undo"]'), btnCheat = $("[data-cheats]");
     const pauseBtn = $("[data-pause]"), selElo = $("[data-elo]"), svg = $("[data-svg]");
@@ -852,14 +737,16 @@ export function mount(root, context = {}) {
         if (destroyed) return;
         elStatus.textContent = statusText();
         elTurnDot.className = "cx-dot " + (state && state.turn === B ? "b" : "w");
-        btnMode.textContent = oppMode === "ai" ? "vs Bot" : "2 Players";
+        const modeLabel = btnMode.querySelector(".gui-btn-label");
+        if (modeLabel) modeLabel.textContent = oppMode === "ai" ? "vs Bot" : "2 Players";
         btnMode.hidden = online;
         selElo.hidden = online || oppMode !== "ai";
         btnCheat.hidden = online;
         btnUndo.hidden = online;
         btnUndo.disabled = !U.length || paused;
-        elFreeze.textContent = "Freeze bot: " + (aiFrozen ? "on" : "off");
         elFreeze.classList.toggle("on", aiFrozen);
+        const freezeEm = elFreeze.querySelector("em");
+        if (freezeEm) freezeEm.textContent = aiFrozen ? "ON" : "OFF";
         elFreeze.hidden = oppMode !== "ai";
 
         if (!state) {
@@ -935,12 +822,7 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
         ov.over.hidden = !resultOpen || cheatsOpen || helpOpen || paused;
         btnCheat.classList.toggle("on", cheatsOpen);
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".cx-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pauseBtn.disabled = online;
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", disabled: online });
     }
 
     function toggleHelp(on) {
@@ -1332,6 +1214,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("keydown", handleKey);
             svg.removeEventListener("contextmenu", handleCtx);
             for (const u of unsubs) if (typeof u === "function") u();
+            root.replaceChildren();
         },
     };
 }

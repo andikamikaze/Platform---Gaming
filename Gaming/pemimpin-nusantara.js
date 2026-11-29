@@ -4,7 +4,7 @@
  * Jalankan `node tools/build-games-manifest.mjs` setelah mengubah file ini.
  */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "pemimpin-nusantara",
@@ -575,29 +575,97 @@ export function mount(root, context = {}) {
         setup: { mode: "karier", tier: career.tier, reg: 0 },
     };
 
-    root.innerHTML = `
-    <div class="game-app pn game-fill" data-pn>
-      <style>${CSS}</style>
-      <div class="pn-hud">
-        <span class="pn-chip">JABATAN <b data-hud="tier">${esc(TIERS[ui.setup.tier])}</b></span>
-        <span class="pn-chip">GILIR <b data-hud="round">—</b></span>
-        <span class="pn-chip">SKOR <b data-hud="score">0</b></span>
-        <span class="pn-chip">MISI <b data-hud="mission">0/0</b></span>
-        <span class="pn-chip">SIDAK <b data-hud="sidak">0</b></span>
-        <span class="pn-chip">DAERAH <b data-hud="reg">—</b></span>
-        <span class="pn-chip">STATUS <b data-hud="status">Ready</b></span>
-        <span class="pn-spacer"></span>
-        <button class="pn-btn pn-icon-btn" type="button" data-help aria-label="Cara bermain" title="Cara bermain (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pn-btn-label">Help</span></button>
-        <button class="pn-btn pn-icon-btn" type="button" data-cheats aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="pn-btn-label">Cheat</span></button>
-        <button class="pn-btn pn-icon-btn" type="button" data-pause aria-label="Jeda" title="Jeda (P)">${iconSVG("pause", { size: 14 })}<span class="pn-btn-label">Pause</span></button>
-        <button class="pn-btn pn-icon-btn" type="button" data-setup aria-label="Setup" title="Setup">${iconSVG("settings", { size: 14 })}<span class="pn-btn-label">Setup</span></button>
-        <button class="pn-btn pn-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="pn-btn-label">Restart</span></button>
-        <button class="pn-btn pn-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="pn-btn-label">Exit game</span></button>
-      </div>
-      <section class="game-panel pn-board" data-board></section>
-      <div class="pn-pad"><button class="pn-btn" type="button" data-pad="prev">◀</button><button class="pn-btn" type="button" data-pad="ok">Pilih</button><button class="pn-btn" type="button" data-pad="next">▶</button></div>
-      <div class="pn-ov" data-ov hidden></div>
-    </div>`;
+    /* ---------------- shell (UI kit): HUD + board + overlays ---------------- */
+    createGameShell(root, {
+      prefix: "pn",
+      boardClass: "pn-board",
+      category: context.category || META.category,
+      hud: {
+        keys: { turn: "round" },
+        hiddenChips: ["gold", "best"],
+        values: { turn: "0/0", score: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip">JABATAN <b data-hud="tier">' + esc(TIERS[ui.setup.tier]) + '</b></span>' },
+        { raw: '<span class="gui-chip">MISI <b data-hud="mission">0/0</b></span>' },
+        { raw: '<span class="gui-chip">SIDAK <b data-hud="sidak">0</b></span>' },
+        { raw: '<span class="gui-chip">DAERAH <b data-hud="reg">None</b></span>' },
+        { raw: '<span class="gui-chip"><b data-hud="status">Ready</b></span>' },
+      ],
+      controls: [
+        { label: "Setup", icon: "settings", attrs: ' data-setup title="Setup"' },
+      ],
+      board: { type: "builder", build() { return {}; } },
+      overlays: {
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Dasar", paragraphs: [
+              "Kamu memimpin wilayah dari <b>Ketua RT</b> sampai <b>Presiden</b>. Satu jabatan = 24\u201336 giliran (1 giliran = 1 bulan). 6 giliran terakhir adalah <b>Mode Pemilu</b>.",
+            ], items: [
+              "<b>3 tab:</b> Meja Kerja (keputusan), Aspirasi & Medsos (keluhan warga), Jajaran Bawahan (delegasi & mutasi).",
+              "Tiap giliran pilih 1 dari 3 kebijakan. Jaga 5 indikator: Kepercayaan, Kas, Stabilitas, Kesejahteraan, Integritas. Salah satu menyentuh 0 = gagal.",
+              "<b>Aspirasi:</b> keluhan punya urgensi & timer 3 giliran. Diabaikan \u2192 viral, Kepercayaan turun. Respon cepat atau disposisi ke staf; salah staf \u2192 penyelewengan.",
+              "<b>Bawahan:</b> mulai Lurah/Camat kamu mengangkat tim. Atribut: Kompetensi, Loyalitas, Integritas.",
+              "<b>Musrenbang:</b> awal & tengah jabatan, bagi 100% anggaran ke Infrastruktur, Bansos, Keamanan, Gaji pegawai.",
+              "<b>Sidak:</b> 2 aksi per giliran, gratis giliran, Kas \u22124, padamkan viral.",
+              "<b>Instruksi atasan</b> tiap 6 giliran. Menolak menurunkan Dukungan Pusat.",
+            ] },
+            { title: "Pemilu & karier", items: [
+              "<b>Pemilu (6 giliran terakhir):</b> pilih kendaraan, 4 giliran kampanye, debat 3 pertanyaan, lalu coblosan. Selisih &lt;2% \u2192 sengketa.",
+              "Janji kampanye (3) ditagih di akhir. Janji tercapai = poin, diingkar = poin minus.",
+              "<b>Karier:</b> menang + memenuhi syarat = naik jabatan. Kalah = jeda 1 siklus, tapi Modal Sosial/Jaringan/Logistik tetap terbawa.",
+              "Mode Sandbox: pilih langsung jabatan & wilayah. Format koalisi 3\u20134 pemain dimainkan dengan mitra AI.",
+            ] },
+            { title: "Kontrol", paragraphs: [
+              "Desktop: klik, <span class=\"gui-kbd\">\u2190 \u2192</span> atau <span class=\"gui-kbd\">1\u20133</span> lalu Enter, S sidak, A aspirasi, T tim. H bantuan, C cheat, P jeda, R restart. Mobile: ketuk opsi lalu Pilih.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mulai bermain", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Tutup", closeAction: "close",
+          note: "Cheat mencatat nama pemain di log",
+          cardActions: [
+            { key: "ca", value: "boost", label: "Isi +20 semua indikator" },
+            { key: "ca", value: "money", label: "Tambah dana logistik +30" },
+            { key: "ca", value: "shield", label: "Perisai: abaikan efek negatif berikutnya" },
+            { key: "ca", value: "nums", label: "Tampilkan angka efek: OFF", attrs: ' data-ca-label="nums"' },
+            { key: "ca", value: "hint", label: "Sorot opsi terbaik: OFF", attrs: ' data-ca-label="hint"' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        setup: {
+          title: "Setup pertandingan",
+          closeLabel: "Tutup", closeAction: "close",
+          body: '<div data-setup-body></div>',
+          note: "Ulangi pertandingan memakai pengaturan ini",
+          primary: "Mulai / ulangi", primaryAction: "start", primaryAttrs: " data-start",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const arrow = (dir, d) => {
+            const btn = mk("button", { class: "gui-key", type: "button", "data-pad": dir, "aria-label": dir }, padEl);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d }, svg);
+          };
+          arrow("prev", "M19 12H5M11 6l-6 6 6 6");
+          mk("button", { class: "gui-key", type: "button", "data-pad": "ok", "aria-label": "Pilih", text: "Pilih" }, padEl);
+          arrow("next", "M5 12h14M13 6l6 6-6 6");
+        },
+      },
+    });
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    const setToggleLabel = (node, text) => {
+        if (!node) return;
+        const first = node.firstChild;
+        if (first && first.nodeType === 3) first.nodeValue = text;
+        else node.textContent = text;
+    };
 
     const $ = (s) => root.querySelector(s);
     const stat = (t) => { const n = $('[data-hud="status"]'); if (n) n.textContent = t; };
@@ -1153,7 +1221,7 @@ export function mount(root, context = {}) {
             : "0/0");
         set("sidak", P ? P.sidak : 0);
         set("reg", state ? state.lv.reg : "—");
-        const label = $("[data-pause] .pn-btn-label");
+        const label = $("[data-pause] .gui-btn-label");
         if (label) label.textContent = ui.ov === "pause" ? "Resume" : "Pause";
         const pbtn = $("[data-pause]");
         if (pbtn) {
@@ -1395,56 +1463,34 @@ export function mount(root, context = {}) {
     }
 
     function renderOv() {
-        const n = $("[data-ov]");
-        n.hidden = !ui.ov;
-        const closeIcon = (attr) => `<button class="pn-btn pn-icon-btn" type="button" ${attr} aria-label="Tutup" title="Tutup">${iconSVG("x", { size: 14 })}</button>`;
-        if (ui.ov === "help") {
-            n.innerHTML = `<div class="pn-bx">
-      <div class="pn-head"><h3>Cara bermain</h3>${closeIcon("data-help-close")}</div>
-      <div class="pn-body">${HELP}</div>
-      <div class="pn-foot"><span class="pn-note">Tekan H untuk membuka lagi</span><button class="pn-btn primary" type="button" data-help-close>Mulai bermain</button></div>
-    </div>`;
-            return syncHud();
+        for (const name of ["help", "cheat", "pause", "setup"]) {
+            const node = $(`[data-ov="${name}"]`);
+            if (node) node.hidden = ui.ov !== name;
         }
         if (ui.ov === "cheat") {
-            n.innerHTML = `<div class="pn-bx">
-      <div class="pn-head"><h3>Cheat</h3>${closeIcon("data-close")}</div>
-      <div class="pn-body">
-        <button class="pn-btn" type="button" data-ca="boost">Isi +20 semua indikator</button>
-        <button class="pn-btn" type="button" data-ca="money">Tambah dana logistik +30</button>
-        <button class="pn-btn" type="button" data-ca="shield">Perisai: abaikan efek negatif berikutnya</button>
-        <button class="pn-btn" type="button" data-ca="nums">Tampilkan angka efek: ${ui.nums ? "ON" : "OFF"}</button>
-        <button class="pn-btn" type="button" data-ca="hint">Sorot opsi terbaik: ${ui.hint ? "ON" : "OFF"}</button>
-      </div>
-      <div class="pn-foot"><span class="pn-note">Cheat mencatat nama pemain di log</span><button class="pn-btn primary" type="button" data-close>Tutup</button></div>
-    </div>`;
-            return syncHud();
+            const nums = $('[data-ca-label="nums"]'), hint = $('[data-ca-label="hint"]');
+            if (nums) {
+                setToggleLabel(nums, "Tampilkan angka efek: " + (ui.nums ? "ON" : "OFF"));
+                nums.classList.toggle("on", Boolean(ui.nums));
+                const em = nums.querySelector("em"); if (em) em.textContent = ui.nums ? "ON" : "OFF";
+            }
+            if (hint) {
+                setToggleLabel(hint, "Sorot opsi terbaik: " + (ui.hint ? "ON" : "OFF"));
+                hint.classList.toggle("on", Boolean(ui.hint));
+                const em = hint.querySelector("em"); if (em) em.textContent = ui.hint ? "ON" : "OFF";
+            }
         }
         if (ui.ov === "setup") {
-            n.innerHTML = `<div class="pn-bx">
-      <div class="pn-head"><h3>Setup pertandingan</h3>${closeIcon("data-close")}</div>
-      <div class="pn-body">
+            const body = $("[data-setup-body]");
+            if (body) body.innerHTML = `
         <p class="pn-m">Mode:</p>
-        ${[["karier", "Karier (RT → Presiden)"], ["sandbox", "Sandbox (pilih jabatan & wilayah)"], ["acak", "Acak (duel seimbang)"]].map(([k, l]) => `<button class="pn-btn" type="button" data-md="${k}">${ui.setup.mode === k ? "● " : "○ "}${l}</button>`).join("")}
+        ${[["karier", "Karier (RT \u2192 Presiden)"], ["sandbox", "Sandbox (pilih jabatan & wilayah)"], ["acak", "Acak (duel seimbang)"]].map(([k, l]) => `<button class="gui-btn" type="button" data-md="${k}">${ui.setup.mode === k ? "\u25cf " : "\u25cb "}${l}</button>`).join("")}
         <p class="pn-m">Jabatan:</p>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${TIERS.map((t, i) => `<button class="pn-btn" type="button" data-tr="${i}" style="font-size:12px">${ui.setup.tier === i ? "● " : ""}${esc(t)}</button>`).join("")}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${TIERS.map((t, i) => `<button class="gui-btn" type="button" data-tr="${i}" style="font-size:12px">${ui.setup.tier === i ? "\u25cf " : ""}${esc(t)}</button>`).join("")}</div>
         <p class="pn-m">Wilayah:</p>
-        ${REG.map((r, i) => `<button class="pn-btn" type="button" data-rg="${i}">${ui.setup.reg === i ? "● " : ""}${r[0]}</button>`).join("")}
-        <p class="pn-m">Peringkat: ${rank} · Jabatan tersimpan: ${TIERS[career.tier]} · Siklus tunggu: ${career.cycle}</p>
-      </div>
-      <div class="pn-foot"><span class="pn-note">Ulangi pertandingan memakai pengaturan ini</span><button class="pn-btn primary" type="button" data-start>Mulai / ulangi</button></div>
-    </div>`;
-            return syncHud();
+        ${REG.map((r, i) => `<button class="gui-btn" type="button" data-rg="${i}">${ui.setup.reg === i ? "\u25cf " : ""}${r[0]}</button>`).join("")}
+        <p class="pn-m">Peringkat: ${rank} \u00b7 Jabatan tersimpan: ${TIERS[career.tier]} \u00b7 Siklus tunggu: ${career.cycle}</p>`;
         }
-        if (ui.ov === "pause") {
-            n.innerHTML = `<div class="pn-bx">
-      <div class="pn-head"><h3>Dijeda</h3></div>
-      <div class="pn-body"><p class="pn-m">Giliran dan bot dihentikan sementara. Tekan P atau Esc untuk melanjutkan.</p></div>
-      <div class="pn-foot"><span class="pn-note">Tekan R untuk restart</span><button class="pn-btn primary" type="button" data-resume>Lanjutkan</button></div>
-    </div>`;
-            return syncHud();
-        }
-        n.innerHTML = "";
         syncHud();
     }
 
@@ -1459,7 +1505,7 @@ export function mount(root, context = {}) {
         if (t("[data-resume]")) return togglePause(false);
         if (t("[data-restart]")) return restartGame();
         if (t("[data-setup]")) return setOv("setup");
-        if (t("[data-close]") || event.target.matches(".pn-ov")) return closeTop();
+        if (t("[data-close]") || event.target.matches(".gui-ov")) return closeTop();
         const ca = t("[data-ca]");
         if (ca) {
             const c = ca.dataset.ca;
@@ -1574,6 +1620,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", handleKey);
             root.removeEventListener("input", handleInput);
             clearTimeout(botTimer);
+            root.replaceChildren();
         },
     };
 }

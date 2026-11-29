@@ -6,6 +6,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "knife-throw", // harus sama dengan nama file (tanpa .js)
@@ -86,208 +87,96 @@ export function mount(root, context = {}) {
         return el;
     };
 
-    /* ---------------- shell: HUD + fill board + overlays ---------------- */
-    root.innerHTML = `
-<style>
-.kt-app{--paper:#f6f3ee;--card:#fbf9f4;--ink:#221d16;--mut:#8f867a;--line:#e5ded2;--acc:#c2410c;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:10px;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;padding:0 12px calc(12px + env(safe-area-inset-bottom));box-sizing:border-box}
-.kt-app *{box-sizing:border-box}
-.kt-app [hidden]{display:none!important}
-.kt-app .kt-hud{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;padding:4px 2px 0;font-size:11px}
-.kt-app .kt-chip{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:10px;letter-spacing:.06em;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 9px;background:var(--card)}
-.kt-app .kt-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.kt-app .kt-dots{display:inline-flex;gap:3px}
-.kt-app .kt-dots i{width:6px;height:6px;border-radius:50%;background:var(--line)}
-.kt-app .kt-dots i.on{background:var(--ink)}
-.kt-app .kt-bar{width:38px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
-.kt-app .kt-bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .12s linear}
-.kt-app .kt-spacer{flex:1 1 auto}
-.kt-app .kt-status{gap:5px}
-.kt-app .kt-status .game-status-dot{width:6px;height:6px;border-radius:50%;background:var(--mut);display:inline-block;flex:none}
-.kt-app .kt-status.is-you .game-status-dot{background:var(--ink);animation:ktPulse 1.2s infinite}
-.kt-app .kt-status.is-opp .game-status-dot{background:var(--acc)}
-@keyframes ktPulse{50%{opacity:.35}}
-.kt-app .kt-btn{font:inherit;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;min-height:38px;padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
-.kt-app .kt-btn:hover:not(:disabled){border-color:var(--ink)}
-.kt-app .kt-btn:disabled{opacity:.45;cursor:not-allowed}
-.kt-app .kt-btn.primary{background:var(--ink);border-color:var(--ink);color:var(--paper)}
-.kt-app .kt-btn.primary:hover:not(:disabled){opacity:.85}
-.kt-app .kt-btn.ghost{background:transparent}
-.kt-app .kt-btn.on{border-color:var(--acc);color:var(--acc);background:#fbe9df}
-.kt-app .kt-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.kt-app .kt-icon-btn svg{flex:none;display:block}
-.kt-app .kt-board{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;padding:0;min-height:0}
-.kt-app .kt-svg{display:block;width:100%;height:100%;touch-action:manipulation;cursor:pointer}
-.kt-app .kt-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:12px;background:rgba(246,243,238,.92);backdrop-filter:blur(3px)}
-.kt-app .kt-ov[data-ov="cheats"]{z-index:6}
-.kt-app .kt-ov[data-ov="help"]{z-index:7}
-.kt-app .kt-card{display:flex;flex-direction:column;width:min(340px,100%);max-height:100%;overflow:hidden;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:0 12px 30px rgba(34,29,22,.12)}
-.kt-app .kt-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-.kt-app .kt-head h3{margin:0;font-size:16px;font-weight:700;letter-spacing:.02em}
-.kt-app .kt-stats,.kt-app .kt-cheat-list,.kt-app .kt-help{flex:1 1 auto;min-height:0;overflow:auto}
-.kt-app .kt-stats p{margin:6px 0;font-size:12px;color:var(--mut);line-height:1.5}
-.kt-app .kt-sub{font-size:12px;color:var(--mut);line-height:1.5}
-.kt-app .kt-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-.kt-app .kt-note{font-size:10px;color:var(--mut)}
-.kt-app .kt-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.kt-app .kt-crow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px}
-.kt-app .kt-switch{width:40px;height:24px;border-radius:999px;border:1px solid var(--line);background:var(--paper);position:relative;cursor:pointer;flex:none;padding:0}
-.kt-app .kt-switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--mut);transition:transform .15s,background .15s}
-.kt-app .kt-switch[aria-pressed="true"]{border-color:var(--ink);background:var(--ink)}
-.kt-app .kt-switch[aria-pressed="true"]::after{transform:translateX(16px);background:var(--paper)}
-.kt-app .kt-cactions{display:flex;gap:8px;margin-top:10px}
-.kt-app .kt-cactions .kt-btn{flex:1}
-.kt-app .kt-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
-.kt-app .kt-help b{display:block;margin-bottom:5px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
-.kt-app .kt-help ul{margin:0 0 10px;padding-left:16px;font-size:11px;line-height:1.7;color:var(--mut)}
-.kt-app .kt-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--paper);color:var(--ink);font:inherit;font-size:10px}
-.kt-app .kt-log{fill:#efe7d8;stroke:#d9cdb8;stroke-width:2}
-.kt-app .kt-ring{fill:none;stroke:#e2d7c3;stroke-width:1.5}
-.kt-app .kt-core{fill:#e6dbc5;stroke:#d9cdb8;stroke-width:1.5}
-.kt-app .kt-dotc{fill:#d9cdb8}
-.kt-app .kt-blade{fill:#c9c1b2}
-.kt-app .kt-guard{fill:#f6f3ee}
-.kt-app .kt-grip.g0{fill:#221d16}
-.kt-app .kt-grip.g1{fill:#c2410c}
-.kt-app .kt-grip.gp{fill:#b6ac9c}
-.kt-app .kt-launch{fill:#d9cdb8}
-.kt-app .kt-banner{fill:#221d16;font-weight:700;letter-spacing:.3em;font-size:20px}
-
-/* --- Batch 02 design polish --- */
-.kt-app :focus-visible,.kt-app button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.kt-app .kt-hud{gap:8px}
-.kt-app .kt-btn{min-height:44px;padding:10px 16px}
-@media (pointer:coarse){.kt-app button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.kt-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- fill height + mobile refinements (letak PALING AKHIR) --- */
-.kt-app.game-fill > .kt-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.kt-app.game-fill > .kt-board:not(:has(.kt-ov:not([hidden]))){aspect-ratio:420/500;flex:0 0 auto}
-.kt-app.game-fill > .kt-board:has(.kt-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.kt-app .kt-hud{gap:5px;margin-bottom:0}
-.kt-app .kt-hud .kt-chip{padding:4px 6px;font-size:9px}
-.kt-app .kt-hud .kt-chip[data-hud="bestChip"],.kt-app .kt-hud .kt-chip[data-hud="firstChip"]{display:none}
-.kt-app .kt-hud .kt-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.kt-app .kt-hud .kt-btn-label,.kt-app .kt-hud .kt-spacer{display:none}
-.kt-app .kt-ov{padding:8px}
-.kt-app .kt-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.kt-app .kt-stats,.kt-app .kt-cheat-list,.kt-app .kt-help{scrollbar-width:none}
-.kt-app .kt-stats::-webkit-scrollbar,.kt-app .kt-cheat-list::-webkit-scrollbar,.kt-app .kt-help::-webkit-scrollbar{display:none}
-.kt-app .kt-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.kt-app .kt-note{display:none}
-}
-</style>
-<div class="game-app kt-app game-fill" data-kt>
-  <div class="kt-hud">
-    <span class="kt-chip">LV <b data-hud="level">1</b>/6</span>
-    <span class="kt-chip">YOU <span class="kt-dots" data-hud="myDots"></span><span data-hud="myInf" hidden>&infin;</span><b data-hud="myScore">0</b></span>
-    <span class="kt-chip" data-hud="oppChip" hidden><span data-hud="oppName">Bot</span> <span class="kt-dots" data-hud="oppDots"></span><b data-hud="oppScore">0</b></span>
-    <span class="kt-chip">KNIVES <span class="kt-bar"><i data-hud="knivesBar"></i></span><b data-hud="knives">0/5</b></span>
-    <span class="kt-chip" data-hud="bestChip">BEST <b data-hud="best">0</b></span>
-    <span class="kt-chip" data-hud="firstChip">FIRST <b data-hud="first">YOU</b></span>
-    <span class="kt-chip game-status kt-status" data-hud="status"><i class="game-status-dot"></i><span data-hud="statusText">Ready</span></span>
-    <span class="kt-spacer"></span>
-    <button class="kt-btn kt-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="kt-btn-label">Help</span></button>
-    <button class="kt-btn kt-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="kt-btn-label">Cheats</span></button>
-    <button class="kt-btn kt-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-icon-slot>${iconSVG("pause", { size: 14 })}</span><span class="kt-btn-label">Pause</span></button>
-    <button class="kt-btn kt-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="kt-btn-label">Restart</span></button>
-    <button class="kt-btn kt-icon-btn" type="button" data-throw aria-label="Throw knife" title="Throw (Space)">${iconSVG("target", { size: 14 })}<span class="kt-btn-label">Throw</span></button>
-    <button class="kt-btn kt-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="kt-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel kt-board" data-board>
-    <svg class="kt-svg" data-el="board" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Knife Throw board">
-      <g data-el="disc">
-        <circle class="kt-log" cx="${CX}" cy="${CY}" r="${R}"></circle>
-        <circle class="kt-ring" cx="${CX}" cy="${CY}" r="${R - 24}"></circle>
-        <circle class="kt-core" cx="${CX}" cy="${CY}" r="34"></circle>
-        <circle class="kt-dotc" cx="${CX}" cy="${CY}" r="3"></circle>
-        <g data-el="stuck"></g>
-      </g>
-      <circle class="kt-launch" cx="${CX}" cy="${THROW_Y}" r="3"></circle>
-      <g data-el="fly"></g>
-      <g data-el="fx"></g>
-      <text class="kt-banner" data-el="banner" x="${CX}" y="336" text-anchor="middle"></text>
-    </svg>
-    <div class="kt-ov" data-ov="lobby">
-      <div class="kt-card">
-        <div class="kt-head"><h3>Knife Throw</h3></div>
-        <div class="kt-stats">
-          <p>Land every knife on the spinning log. Never clip a blade.</p>
-          <div class="kt-row" data-el="localBtns">
-            <button class="kt-btn primary" type="button" data-act="solo">Solo</button>
-            <button class="kt-btn" type="button" data-act="bot">vs Bot</button>
-          </div>
-          <div class="kt-row" data-el="hostBtns" hidden>
-            <button class="kt-btn primary" type="button" data-act="match">Start match</button>
-          </div>
-          <p class="kt-sub" data-el="waitMsg" hidden>Waiting for host&hellip;</p>
-        </div>
-        <div class="kt-foot"><span class="kt-note">Press H for the guide</span></div>
-      </div>
-    </div>
-    <div class="kt-ov" data-ov="pause" hidden>
-      <div class="kt-card">
-        <div class="kt-head"><h3>Paused</h3></div>
-        <div class="kt-stats"><p>Timers, knives and bot are frozen.</p><p class="kt-sub" data-el="pauseMsg" hidden>Host paused the game</p></div>
-        <div class="kt-foot"><span class="kt-note">P or Esc to resume</span><button class="kt-btn primary" type="button" data-act="resume" data-el="resumeBtn">Resume</button></div>
-      </div>
-    </div>
-    <div class="kt-ov" data-ov="over" hidden>
-      <div class="kt-card">
-        <div class="kt-head"><h3 data-el="ovTitle">Game over</h3></div>
-        <div class="kt-stats"><p data-el="ovSub"></p></div>
-        <div class="kt-foot"><span class="kt-note" data-el="againWait" hidden>Waiting for host&hellip;</span><button class="kt-btn primary" type="button" data-act="again" data-el="againBtn">Play again</button></div>
-      </div>
-    </div>
-    <div class="kt-ov" data-ov="cheats" hidden>
-      <div class="kt-card">
-        <div class="kt-head"><h3>Cheats</h3><button class="kt-btn" type="button" data-act="cheats-close" aria-label="Close cheats">Close</button></div>
-        <div class="kt-cheat-list">
-          <div class="kt-crow"><span>Infinite lives</span><button class="kt-switch" type="button" data-cheat="lives" aria-pressed="false" aria-label="Infinite lives"></button></div>
-          <div class="kt-crow"><span>Slow motion</span><button class="kt-switch" type="button" data-cheat="slow" aria-pressed="false" aria-label="Slow motion"></button></div>
-          <div class="kt-crow"><span>Auto-aim</span><button class="kt-switch" type="button" data-cheat="aim" aria-pressed="false" aria-label="Auto aim"></button></div>
-          <div class="kt-crow"><span>Ghost blade</span><button class="kt-switch" type="button" data-cheat="ghost" aria-pressed="false" aria-label="Ghost blade"></button></div>
-          <div class="kt-cactions">
-            <button class="kt-btn" type="button" data-cheat-act="clear">Clear board</button>
-            <button class="kt-btn" type="button" data-cheat-act="skip">Skip level</button>
-          </div>
-        </div>
-        <div class="kt-foot"><span class="kt-note">Host only</span><button class="kt-btn primary" type="button" data-act="cheats-close">Done</button></div>
-      </div>
-    </div>
-    <div class="kt-ov" data-ov="help" hidden>
-      <div class="kt-card">
-        <div class="kt-head"><h3>How to play</h3><button class="kt-btn" type="button" data-help-close aria-label="Close guide">Close</button></div>
-        <div class="kt-help">
-          <div>
-            <b>Controls</b>
-            <ul>
-              <li><span class="kt-kbd">Click</span> the board or <span class="kt-kbd">Space</span> / <span class="kt-kbd">Enter</span> to throw a knife.</li>
-              <li>On mobile tap the board or use the <span class="kt-kbd">Throw</span> button in the HUD.</li>
-              <li><span class="kt-kbd">H</span> help &middot; <span class="kt-kbd">C</span> cheats &middot; <span class="kt-kbd">P</span> pause &middot; <span class="kt-kbd">R</span> restart &middot; <span class="kt-kbd">Esc</span> close / pause</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>The log keeps spinning while you aim, so time your throw.</li>
-              <li>Pause freezes the disc, the flight and the bot timer.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>A knife sticks only when it lands far enough from every other blade.</li>
-              <li>A collision costs a life and passes the turn; three lives per player.</li>
-              <li>Fill the required knife count to clear a level. Six levels, faster each time.</li>
-              <li>In Solo you win by clearing all levels; vs Bot the higher score wins.</li>
-              <li>Best score is saved locally and shown on the Game over screen.</li>
-            </ul>
-            <div class="kt-foot"><span class="kt-note">Press H to reopen this guide</span><button class="kt-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "kt",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["score", "hp", "lives", "combo"],
+      },
+      info: [
+        { key: "level", label: "LV" },
+        { raw: '<span class="gui-chip">YOU <span class="kt-dots" data-hud="myDots"></span><span data-hud="myInf" hidden>∞</span><b data-hud="myScore">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="oppChip" hidden><span data-hud="oppName">Bot</span> <span class="kt-dots" data-hud="oppDots"></span><b data-hud="oppScore">0</b></span>' },
+        { raw: '<span class="gui-chip">KNIVES <span class="kt-bar"><i data-hud="knivesBar"></i></span><b data-hud="knives">0/5</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="bestChip">BEST <b data-hud="best">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="firstChip">FIRST <b data-hud="first">YOU</b></span>' },
+        { raw: '<span class="gui-chip game-status kt-status" data-hud="status"><i class="game-status-dot"></i><span data-hud="statusText">Ready</span></span>' },
+      ],
+      controls: [
+        { label: "Throw", icon: "target", attrs: ' data-act="throw" data-throw' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "kt-svg", "data-el": "board", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Knife Throw board" }, board);
+          const disc = mk("g", { "data-el": "disc" }, svg);
+          mk("circle", { class: "kt-log", cx: CX, cy: CY, r: R }, disc);
+          mk("circle", { class: "kt-ring", cx: CX, cy: CY, r: R - 24 }, disc);
+          mk("circle", { class: "kt-core", cx: CX, cy: CY, r: 34 }, disc);
+          mk("circle", { class: "kt-dotc", cx: CX, cy: CY, r: 3 }, disc);
+          mk("g", { "data-el": "stuck" }, disc);
+          mk("circle", { class: "kt-launch", cx: CX, cy: THROW_Y, r: 3 }, svg);
+          mk("g", { "data-el": "fly" }, svg);
+          mk("g", { "data-el": "fx" }, svg);
+          mk("text", { class: "kt-banner", "data-el": "banner", x: CX, y: 336, "text-anchor": "middle" }, svg);
+          return { svg };
+        },
+      },
+      overlays: {
+        lobby: {
+          title: "Knife Throw",
+          body: '<p class="sub">Land every knife on the spinning log. Never clip a blade.</p>' +
+            '<div class="gui-actions" data-el="localBtns"><button class="gui-btn gui-primary" type="button" data-act="solo">Solo</button><button class="gui-btn" type="button" data-act="bot">vs Bot</button></div>' +
+            '<div class="gui-actions" data-el="hostBtns" hidden><button class="gui-btn gui-primary" type="button" data-act="match">Start match</button></div>' +
+            '<p class="sub" data-el="waitMsg" hidden>Waiting for host…</p>',
+          note: "Press H for the guide",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        over: {
+          title: '<span data-el="ovTitle">Game over</span>',
+          body: '<p class="sub" data-el="ovSub"></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note" data-el="againWait" hidden>Waiting for host…</span><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="again" data-el="againBtn">Play again</button></div></div>',
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: [["lives", "Infinite lives"], ["slow", "Slow motion"], ["aim", "Auto-aim"], ["ghost", "Ghost blade"]].map(([value, label]) => ({ key: "cheat", value, label })),
+          cardActions: [
+            { key: "cheat-act", value: "clear", label: "Clear board" },
+            { key: "cheat-act", value: "skip", label: "Skip level" },
+          ],
+          note: "Host only",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Controls", items: [
+              '<span class="gui-kbd">Click</span> the board or <span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> to throw a knife.',
+              'On mobile tap the board or use the <b>Throw</b> button.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">Esc</span> close / pause',
+            ] },
+            { title: "Mobile", items: [
+              "The log keeps spinning while you aim, so time your throw.",
+              "Pause freezes the disc, the flight and the bot timer.",
+            ] },
+            { title: "Rules", items: [
+              "A knife sticks only when it lands far enough from every other blade.",
+              "A collision costs a life and passes the turn; three lives per player.",
+              "Fill the required knife count to clear a level. Six levels, faster each time.",
+              "In Solo you win by clearing all levels; vs Bot the higher score wins.",
+              "Best score is saved locally and shown on the Game over screen.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
@@ -328,12 +217,14 @@ export function mount(root, context = {}) {
     const localBtns = $('[data-el="localBtns"]');
     const hostBtns = $('[data-el="hostBtns"]');
     const waitMsg = $('[data-el="waitMsg"]');
-    const resumeBtn = $('[data-el="resumeBtn"]');
-    const pauseMsg = $('[data-el="pauseMsg"]');
+    const resumeBtn = $("[data-resume]");
     const againBtn = $('[data-el="againBtn"]');
     const againWait = $('[data-el="againWait"]');
     const ovTitle = $('[data-el="ovTitle"]');
     const ovSub = $('[data-el="ovSub"]');
+
+    /* UI-kit alias: tombol standar memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
 
     /* ---------------- state ---------------- */
     let state = null;            /* canonical, serializable */
@@ -570,11 +461,11 @@ export function mount(root, context = {}) {
         cheatBtn.hidden = online;
         cheatBtn.classList.toggle("on", Object.values(cheats).some(Boolean));
         pauseBtn.disabled = online && !isHost;
-        const pauseLabel = pauseBtn.querySelector(".kt-btn-label");
+        const pauseLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pauseLabel) pauseLabel.textContent = frozen ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", frozen ? "Resume" : "Pause");
-        const iconSlot = pauseBtn.querySelector("[data-icon-slot]");
-        if (iconSlot) iconSlot.innerHTML = iconSVG(frozen ? "play" : "pause", { size: 14 });
+        const pauseIcon = pauseBtn.querySelector("svg");
+        if (pauseIcon) pauseIcon.outerHTML = iconSVG(frozen ? "play" : "pause", { size: 14 });
         restartBtn.hidden = lobby || (online && !isHost);
         throwBtn.hidden = !play || frozen || helpOpen || cheatOpen || s.hold || Boolean(s.fly) || s.turn !== me;
 
@@ -588,10 +479,14 @@ export function mount(root, context = {}) {
         againWait.hidden = !(online && !isHost);
         ovPause.hidden = !(play && frozen) || cheatOpen || helpOpen;
         resumeBtn.hidden = online;
-        pauseMsg.hidden = !online;
         ovCheats.hidden = !cheatOpen || helpOpen;
         ovHelp.hidden = !helpOpen;
-        root.querySelectorAll("[data-cheat]").forEach((b) => b.setAttribute("aria-pressed", String(Boolean(cheats[b.dataset.cheat]))));
+        root.querySelectorAll("[data-cheat]").forEach((b) => {
+            const on = Boolean(cheats[b.dataset.cheat]);
+            b.setAttribute("aria-pressed", String(on));
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
 
         if (over) {
             if (s.mode === "solo") {

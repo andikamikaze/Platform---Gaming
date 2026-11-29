@@ -9,7 +9,7 @@
   After editing META run: node tools/build-games-manifest.mjs
 */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "ship-combat",
@@ -533,204 +533,110 @@ export function mount(root, context = {}) {
     const myIdx = online && !room.isHost ? 1 : 0;
     let roomData = room && room.room ? room.room : null;
 
-    root.innerHTML = `
-<style>
-.sc-app{--sc-line:#ffffff14;--sc-ink:#e2e8f0;--sc-dim:#8fa3b8;--sc-acc:#22d3ee;color:var(--sc-ink);display:flex;flex-direction:column}
-.sc-app [hidden]{display:none!important}
-.sc-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 8px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.sc-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.03em;padding:5px 10px;border:1px solid var(--sc-line);border-radius:999px;background:#ffffff07;color:var(--sc-dim);white-space:nowrap}
-.sc-chip b{color:var(--sc-ink);font-weight:600;font-variant-numeric:tabular-nums}
-.sc-bar{display:inline-block;width:46px;height:4px;border-radius:2px;background:#ffffff1a;overflow:hidden}
-.sc-bar i{display:block;height:100%;width:100%;background:var(--sc-acc);transition:width .12s linear}
-.sc-spacer{flex:1 1 auto}
-.sc-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.sc-icon-btn svg{flex:none;display:block}
-.sc-btn{min-height:32px;padding:6px 10px;border-radius:10px;border:1px solid var(--sc-line);background:#ffffff07;color:var(--sc-dim);cursor:pointer;font-size:10px;font-weight:700;letter-spacing:.04em;line-height:1}
-.sc-btn:hover{color:var(--sc-ink);background:#ffffff12}
-.sc-btn.primary{border-color:#22d3ee55;background:#22d3ee1a;color:#a5f3fc}
-.sc-btn.primary:hover{background:#22d3ee2e}
-.sc-btn.ghost{border-color:var(--sc-line);background:#ffffff07;color:var(--sc-dim)}
-.sc-btn.ghost:hover{color:var(--sc-ink)}
-.sc-btn-label{white-space:nowrap}
-.sc-panel{position:relative;padding:0;border:1px solid var(--sc-line);border-radius:16px;background:#0a1420;overflow:hidden}
-.sc-board{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.sc-touch{display:none;gap:10px;justify-content:center;padding:12px 0 2px;flex-wrap:wrap}
-@media (pointer:coarse),(max-width:760px){.sc-touch{display:flex}}
-.sc-tbtn{width:56px;height:48px;border-radius:14px;border:1px solid var(--sc-line);background:#ffffff0a;color:var(--sc-ink);display:grid;place-items:center;user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer;padding:0}
-.sc-tbtn:active{background:#ffffff22}
-.sc-tbtn svg{width:22px;height:22px}
-.sc-tbtn.fire{width:72px;background:#7f1d1d4d;border-color:#f8717144}
-.sc-tbtn.spec{width:72px;background:#1e3a5f4d;border-color:#38bdf844}
-.sc-ov{position:absolute;inset:0;display:grid;place-items:center;background:#0b1220d9;backdrop-filter:blur(5px);z-index:10;padding:14px;border-radius:16px}
-.sc-card{display:flex;flex-direction:column;width:min(100%,560px);max-height:100%;overflow:hidden;background:#0f172a;border:1px solid var(--sc-line);border-radius:18px;padding:20px;text-align:center}
-.sc-head{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:8px}
-.sc-head h3{margin:0;font-size:20px;font-weight:700;letter-spacing:.02em}
-.sc-body{flex:1 1 auto;min-height:0;overflow:auto}
-.sc-foot{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:14px}
-.sc-card p{margin:6px 0;color:var(--sc-dim);font-size:13px;line-height:1.55}
-.sc-ships{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0 4px}
-.sc-ship{border:1px solid var(--sc-line);background:#ffffff06;border-radius:12px;padding:10px 12px;color:var(--sc-ink);cursor:pointer;text-align:left;font:inherit;min-height:44px}
-.sc-ship.on{border-color:var(--sc-acc);background:#22d3ee14}
-.sc-ship b{display:block;font-size:13px}
-.sc-ship small{display:block;color:var(--sc-dim);font-size:11px;margin-top:3px;line-height:1.4}
-.sc-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;text-align:left;margin:12px 0;font-size:12.5px;color:var(--sc-dim)}
-.sc-cols b{color:var(--sc-ink);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
-.sc-cols ul{margin:6px 0 12px;padding-left:16px;line-height:1.7}
-.sc-kbd{border:1px solid var(--sc-line);border-bottom-width:2px;padding:0 6px;border-radius:6px;font-size:11px;background:#ffffff0a;color:var(--sc-ink);font-family:ui-monospace,monospace}
-.sc-cheatrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--sc-line);border-radius:10px;margin:6px 0;font-size:12.5px;color:var(--sc-dim);text-align:left}
-.sc-switch{min-width:52px;border:1px solid var(--sc-line);background:#ffffff07;color:var(--sc-dim);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer}
-.sc-switch.on{border-color:#4ade8066;background:#4ade801a;color:#86efac}
-.sc-note{color:var(--sc-dim);font-size:11px}
-
-/* --- Batch 02 design polish --- */
-.sc-app :focus-visible,.sc-app button:focus-visible{outline:2px solid var(--sc-acc);outline-offset:2px}
-.sc-hud{gap:12px;margin:12px 0 8px}
-.sc-chip{padding:6px 12px}
-.sc-btn,.sc-ship,.sc-switch{min-height:44px}
-.sc-card{box-shadow:none}
-@media (pointer:coarse){.sc-app button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.sc-app *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (keep last) --- */
-.sc-app.game-fill > .sc-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.sc-app.game-fill > .sc-panel:not(:has(.sc-ov:not([hidden]))){aspect-ratio:8/5;flex:0 0 auto}
-.sc-app.game-fill > .sc-panel:has(.sc-ov:not([hidden])){aspect-ratio:auto;flex:0 0 auto;min-height:min(70dvh,620px)}
-.sc-app .sc-hud{gap:5px;margin-bottom:8px}
-.sc-app .sc-hud .sc-chip{padding:4px 6px;font-size:9px}
-.sc-app .sc-hud .sc-chip[data-hud="ship"]{max-width:104px;overflow:hidden;text-overflow:ellipsis}
-.sc-app .sc-hud .sc-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.sc-app .sc-hud .sc-btn-label,.sc-app .sc-hud .sc-spacer{display:none}
-.sc-app .sc-ov{padding:8px}
-.sc-app .sc-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.sc-app .sc-body{scrollbar-width:none}
-.sc-app .sc-body::-webkit-scrollbar{display:none}
-.sc-app .sc-note{display:none}
-}
-</style>
-<div class="game-app sc-app game-fill" data-sc>
-  <div class="sc-hud">
-    <span class="sc-chip">Wave <b data-hud="wave">-</b></span>
-    <span class="sc-chip" data-hud="ship">Frigate</span>
-    <span class="sc-chip">Hull <b data-hud="hp">-</b><span class="sc-bar"><i data-hud="hpbar"></i></span></span>
-    <span class="sc-chip" data-hud="spec">Special ready</span>
-    <span class="sc-chip">Score <b data-hud="score">0</b></span>
-    <span class="sc-chip" data-chip="best">Best <b data-hud="best">0</b></span>
-    <span class="sc-chip" data-hud="mode">Solo vs bot</span>
-    <span class="sc-spacer"></span>
-    <button class="sc-btn sc-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="sc-btn-label">Help</span></button>
-    <button class="sc-btn sc-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="sc-btn-label">Cheats</span></button>
-    <button class="sc-btn sc-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="sc-btn-label">Pause</span></button>
-    <button class="sc-btn sc-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="sc-btn-label">Restart</span></button>
-    <button class="sc-btn sc-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="sc-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel sc-panel" data-board>
-    <svg class="sc-board" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Naval battle theater">
-      <g data-g="static"></g><g data-g="world"></g><g data-g="screen"></g>
-    </svg>
-    <div class="sc-ov" data-ov="lobby">
-      <div class="sc-card">
-        <div class="sc-head"><h3>Choose your ship</h3></div>
-        <div class="sc-body">
-          <p data-lobby-sub>Arcade mode - endless raider waves, each one generated to be beatable.</p>
-          <div class="sc-ships" data-ships></div>
-          <p data-duel-info hidden></p>
-        </div>
-        <div class="sc-foot">
-          <button class="sc-btn primary" type="button" data-act="start" data-start>Set sail</button>
-          <button class="sc-btn ghost" type="button" data-help>How to play</button>
-        </div>
-      </div>
-    </div>
-    <div class="sc-ov" data-ov="help" hidden>
-      <div class="sc-card">
-        <div class="sc-head"><h3>How to play</h3><button class="sc-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="sc-body sc-cols">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="sc-kbd">A</span>/<span class="sc-kbd">D</span> or arrows - sail</li>
-              <li><span class="sc-kbd">W</span>/<span class="sc-kbd">S</span> - gun elevation</li>
-              <li><span class="sc-kbd">Space</span> (hold) - fire</li>
-              <li><span class="sc-kbd">X</span> - special weapon</li>
-              <li>Mouse move - aim, hold click - fire, right-click - special</li>
-              <li><span class="sc-kbd">H</span> help · <span class="sc-kbd">C</span> cheats · <span class="sc-kbd">P</span> pause · <span class="sc-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>On-screen buttons: sail, aim, hold fire, special</li>
-              <li>Drag on the sea to aim, hold to fire</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Sink every raider to clear the wave. Bonus points and +20% hull repair between waves.</li>
-              <li>A coin flip decides who fires the opening salvo.</li>
-              <li>Online duel: your side (left/right) is shuffled at random every match.</li>
-              <li>Shells arc over the sea; torpedoes run at the waterline and hit dived subs too.</li>
-              <li>Dived subs are immune to shells and bombs - not to torpedoes.</li>
-              <li>Using cheats disables best-score saving.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="sc-foot"><span class="sc-note">Press H to reopen this guide</span><button class="sc-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-    <div class="sc-ov" data-ov="cheat" hidden>
-      <div class="sc-card">
-        <div class="sc-head"><h3>Cheats</h3><button class="sc-btn" type="button" data-cheats-close aria-label="Close cheats">Close</button></div>
-        <div class="sc-body">
-          <p>Solo only. Any cheat disables best-score saving for this run.</p>
-          <div data-cheats></div>
-        </div>
-        <div class="sc-foot">
-          <button class="sc-btn ghost" type="button" data-cheat="heal">Full repair</button>
-          <button class="sc-btn ghost" type="button" data-cheat="skip">Clear wave</button>
-          <button class="sc-btn primary" type="button" data-cheats-close>Close</button>
-        </div>
-      </div>
-    </div>
-    <div class="sc-ov" data-ov="clear" hidden>
-      <div class="sc-card">
-        <div class="sc-head"><h3 data-clear-title>Wave cleared</h3></div>
-        <div class="sc-body"><p data-clear-sub></p></div>
-        <div class="sc-foot">
-          <button class="sc-btn primary" type="button" data-act="next">Next wave</button>
-          <button class="sc-btn ghost" type="button" data-act="lobby">Change ship</button>
-        </div>
-      </div>
-    </div>
-    <div class="sc-ov" data-ov="over" hidden>
-      <div class="sc-card">
-        <div class="sc-head"><h3 data-over-title>Sunk</h3></div>
-        <div class="sc-body"><p data-over-sub></p></div>
-        <div class="sc-foot">
-          <button class="sc-btn primary" type="button" data-act="retry" data-retry>Retry</button>
-          <button class="sc-btn primary" type="button" data-act="rematch" data-rematch hidden>Rematch</button>
-          <button class="sc-btn ghost" type="button" data-act="lobby">Change ship</button>
-        </div>
-      </div>
-    </div>
-    <div class="sc-ov" data-ov="pause" hidden>
-      <div class="sc-card">
-        <div class="sc-head"><h3>Paused</h3></div>
-        <div class="sc-body"><p>Raiders, shells and timers are frozen. Press <span class="sc-kbd">P</span> or <span class="sc-kbd">Esc</span> to resume.</p></div>
-        <div class="sc-foot"><button class="sc-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="sc-touch">
-    <button class="sc-tbtn" type="button" data-k="l" aria-label="Sail left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg></button>
-    <button class="sc-tbtn" type="button" data-k="r" aria-label="Sail right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg></button>
-    <button class="sc-tbtn" type="button" data-k="u" aria-label="Aim up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg></button>
-    <button class="sc-tbtn" type="button" data-k="d" aria-label="Aim down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg></button>
-    <button class="sc-tbtn fire" type="button" data-k="f" aria-label="Fire"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="#fde047"/></svg></button>
-    <button class="sc-tbtn spec" type="button" data-k="s" aria-label="Special"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3L5 13h5l-2 8 9-11h-5l3-7z"/></svg></button>
-  </div>
-</div>`;
+    const shell = createGameShell(root, {
+      prefix: "sc",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "wave", score: "score", best: "best" },
+        keyAttrs: {},
+        values: { wave: "-", score: 0, best: 0 },
+      },
+      info: [
+        { raw: '<span class="sc-chip" data-hud="ship">Frigate</span>' },
+        { raw: '<span class="sc-chip">Hull <b data-hud="hp">-</b><span class="sc-bar"><i data-hud="hpbar"></i></span></span>' },
+        { raw: '<span class="sc-chip" data-hud="spec">Special ready</span>' },
+        { raw: '<span class="sc-chip" data-hud="mode">Solo vs bot</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", '<svg class="sc-board" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Naval battle theater"><g data-g="static"></g><g data-g="world"></g><g data-g="screen"></g></svg>');
+          return {};
+        },
+      },
+      overlays: {
+        lobby: {
+          title: "Choose your ship",
+          body: '<p data-lobby-sub>Arcade mode - endless raider waves, each one generated to be beatable.</p><div class="sc-ships" data-ships></div><p data-duel-info hidden></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start" data-start>Set sail</button><button class="gui-btn" type="button" data-help>How to play</button></div></div>',
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">A</span>/<span class="gui-kbd">D</span> or arrows - sail',
+              '<span class="gui-kbd">W</span>/<span class="gui-kbd">S</span> - gun elevation',
+              '<span class="gui-kbd">Space</span> (hold) - fire',
+              '<span class="gui-kbd">X</span> - special weapon',
+              "Mouse move - aim, hold click - fire, right-click - special",
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "On-screen buttons: sail, aim, hold fire, special",
+              "Drag on the sea to aim, hold to fire",
+            ] },
+            { title: "Rules", items: [
+              "Sink every raider to clear the wave. Bonus points and +20% hull repair between waves.",
+              "A coin flip decides who fires the opening salvo.",
+              "Online duel: your side (left/right) is shuffled at random every match.",
+              "Shells arc over the sea; torpedoes run at the waterline and hit dived subs too.",
+              "Dived subs are immune to shells and bombs - not to torpedoes.",
+              "Using cheats disables best-score saving.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: CHEATS.map((c) => ({ key: "cheat", value: c.id, label: c.label })),
+          cardActions: [
+            { key: "cheat", value: "heal", label: "Full repair" },
+            { key: "cheat", value: "skip", label: "Clear wave" },
+          ],
+          note: "Solo only. Any cheat disables best-score saving for this run.",
+        },
+        clear: {
+          title: '<span data-clear-title>Wave cleared</span>',
+          body: '<p data-clear-sub></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="next">Next wave</button><button class="gui-btn" type="button" data-act="lobby">Change ship</button></div></div>',
+        },
+        over: {
+          title: '<span data-over-title>Sunk</span>',
+          body: '<p data-over-sub></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="retry" data-retry>Retry</button><button class="gui-btn gui-primary" type="button" data-act="rematch" data-rematch hidden>Rematch</button><button class="gui-btn" type="button" data-act="lobby">Change ship</button></div></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const pad = mk("div", { class: "sc-touch" }, padEl);
+          for (const [k, label, d, cls] of [
+            ["l", "Sail left", "M14 6l-6 6 6 6", ""],
+            ["r", "Sail right", "M10 6l6 6-6 6", ""],
+            ["u", "Aim up", "M6 14l6-6 6 6", ""],
+            ["d", "Aim down", "M6 10l6 6 6-6", ""],
+            ["f", "Fire", "", "fire"],
+            ["s", "Special", "M13 3L5 13h5l-2 8 9-11h-5l3-7z", "spec"],
+          ]) {
+            const b = mk("button", { class: `sc-tbtn ${cls}`, type: "button", "data-k": k, "aria-label": label }, pad);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": k === "f" ? 0 : 2.4, "stroke-linecap": "round", "stroke-linejoin": "round" }, b);
+            if (k === "f") mk("circle", { cx: 12, cy: 12, r: 6, fill: "#fde047" }, svg);
+            else mk("path", { d }, svg);
+          }
+        },
+      },
+    });
 
     const $ = function (s) { return root.querySelector(s); };
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     const svgEl = $(".sc-board");
     const staticG = $('[data-g="static"]');
     const worldG = $('[data-g="world"]');
@@ -1037,7 +943,7 @@ export function mount(root, context = {}) {
         hud.spec.textContent = specText(me);
         hud.score.textContent = ds ? String(ds.score) : "0";
         hud.best.textContent = ds && typeof ds.best === "number" ? String(ds.best) : String(loadBest());
-        const label = pauseBtn.querySelector(".sc-btn-label");
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
@@ -1082,12 +988,12 @@ export function mount(root, context = {}) {
         const sig = JSON.stringify(ch);
         if (sig === cheatSig) return;
         cheatSig = sig;
-        let s = "";
-        for (const c of CHEATS) {
-            const on = Boolean(ch[c.id]);
-            s += '<div class="sc-cheatrow"><span>' + c.label + '</span><button type="button" class="sc-switch' + (on ? " on" : "") + '" data-cheat="' + c.id + '">' + (on ? "ON" : "OFF") + '</button></div>';
-        }
-        cheatsHost.innerHTML = s;
+        ovCheat.querySelectorAll("[data-cheat]").forEach((b) => {
+            const on = Boolean(ch[b.dataset.cheat]);
+            b.classList.toggle("on", on);
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
     }
     function syncOverlays(ds) {
         const phase = ds ? ds.phase : "lobby";
@@ -1447,6 +1353,7 @@ export function mount(root, context = {}) {
             for (const u of unsubs) { if (typeof u === "function") { try { u(); } catch (e) { } } }
             posCache.clear(); touchPts.clear();
             state = null; netState = null;
+            root.replaceChildren();
         },
     };
 }

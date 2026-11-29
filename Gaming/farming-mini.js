@@ -8,6 +8,7 @@
 /* ================================================================== */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "farming-mini", // harus sama dengan nama file (tanpa .js)
@@ -300,206 +301,122 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("openFarmHelpSeen", "1"); } catch (_) { /* storage diblokir */ }
     }
 
-    root.innerHTML = `
-<style>
-.ofa{--ink:#243041;--mut:#7b8794;--line:#e7e3da;--card:#fff;--accent:#16a34a;display:flex;flex-direction:column;gap:8px;height:100%;min-height:0;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
-.ofa *{box-sizing:border-box}
-.ofa [hidden]{display:none!important}
-.ofa-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ofa-chip{display:inline-flex;align-items:center;gap:6px;background:#ffffffe6;border:1px solid var(--line);border-radius:999px;padding:6px 10px;font-size:12px;font-weight:600;white-space:nowrap}
-.ofa-chip b{font-weight:800;font-variant-numeric:tabular-nums}
-.ofa-dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
-.ofa-spacer{flex:1 1 auto}
-.ofa-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-.ofa-btn,.ofa-tool,.ofa-seedchip{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 10px;min-height:34px;font-family:inherit;font-size:11px;font-weight:700;cursor:pointer}
-.ofa-btn:hover,.ofa-tool:hover,.ofa-seedchip:hover{border-color:#c9c4b8}
-.ofa-btn:focus-visible,.ofa-tool:focus-visible,.ofa-seedchip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.ofa-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.ofa-btn.primary:hover{background:#15803d}
-.ofa-btn:disabled{opacity:.5;cursor:default}
-.ofa-icon-btn svg{flex:none;display:block}
-.ofa-tool{position:relative}
-.ofa-tool.sel{border-color:var(--accent);color:var(--accent);background:#f0fdf4}
-.ofa-tool svg{width:18px;height:18px}
-.ofa-tool em{position:absolute;top:1px;right:3px;font-style:normal;font-size:8px;color:var(--mut);font-weight:700}
-.ofa-seedchip i{width:10px;height:10px;border-radius:50%;flex:none}
-.ofa-board{position:relative;width:100%;aspect-ratio:4/3;flex:1 1 auto;min-height:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#abd094;user-select:none;-webkit-user-select:none}
-.ofa canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
-.ofa-toast{position:absolute;top:48px;left:50%;transform:translateX(-50%);background:#243041f0;color:#fff;border-radius:999px;padding:8px 14px;font-size:12.5px;font-weight:600;pointer-events:none;transition:opacity .2s;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;z-index:4}
-.ofa-hint{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:#ffffffe6;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;color:var(--mut);pointer-events:none;z-index:2;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
-.ofa-touch{display:none;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;user-select:none;-webkit-user-select:none}
-.ofa-stick{position:relative;width:104px;height:104px;border-radius:50%;background:#ffffffb0;border:1px solid var(--line);touch-action:none}
-.ofa-stick i{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:#fff;border:1px solid var(--line);box-shadow:0 2px 6px #00000014;pointer-events:none}
-.ofa-use{width:68px;height:68px;border-radius:50%;border:1px solid var(--accent);background:var(--accent);color:#fff;font-weight:800;font-size:12px;letter-spacing:.5px;box-shadow:0 3px 10px #16a34a55;touch-action:none;cursor:pointer}
-.ofa-use:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.ofa-use:active{transform:scale(.94)}
-.ofa.ofa-mobile .ofa-touch{display:flex}
-.ofa-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#f7f5f0d9;backdrop-filter:blur(3px);z-index:5;padding:14px;overflow:auto}
-.ofa-card{display:flex;flex-direction:column;overflow:hidden;max-height:100%;width:min(520px,100%);margin:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;box-shadow:0 4px 16px #24304114}
-.ofa-card.wide{width:min(640px,100%)}
-.ofa-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.ofa-head h3{margin:0;font-size:19px}
-.ofa-tag{font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 9px}
-.ofa-body,.ofa-cheats,.ofa-help{flex:1 1 auto;min-height:0;overflow:auto}
-.ofa-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;flex:none;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-.ofa-card p{margin:8px 0;font-size:13px;color:#4b5563;line-height:1.5}
-.ofa-card .small{font-size:11.5px;color:var(--mut)}
-.ofa-card h4{margin:12px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--mut)}
-.ofa-card ul{margin:4px 0;padding-left:18px;font-size:12.5px;color:#4b5563;line-height:1.65}
-.ofa-note{font-size:11px;color:var(--mut);margin-right:auto}
-.ofa-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:4px}
-.ofa-table th,.ofa-table td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
-.ofa-cheats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-.ofa-cheat{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:10px 12px;font-size:12.5px;font-weight:700;cursor:pointer;text-align:left;color:var(--ink);min-height:44px}
-.ofa-cheat:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.ofa-cheat span{display:block;font-size:10.5px;color:var(--mut);font-weight:600;margin-top:2px}
-.ofa-cheat.on{border-color:var(--accent);background:#f0fdf4}
-.ofa-win{color:var(--accent)}
-.ofa-lose{color:#ef4444}
-@media (prefers-reduced-motion:reduce){.ofa *{animation:none!important;transition:none!important}}
+    const ui = createGameShell(root, {
+      prefix: "ofa",
+      dataKey: "app",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["day", "score", "best", "target"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="ofa-dot" style="background:#f59e0b"></i>KOIN <b data-hud="money">' + START_MONEY + '</b></span>' },
+        { raw: '<span class="gui-chip">WAKTU <b data-hud="time">' + sec(SEASON_MS) + '</b> dtk</span>' },
+        { raw: '<span class="gui-chip"><i class="ofa-dot" style="background:#38bdf8"></i>AIR <b data-hud="can">' + CAN_MAX + '</b>/' + CAN_MAX + '</span>' },
+        { raw: '<span class="gui-chip" data-hud="inv" hidden></span>' },
+        { raw: '<span class="gui-chip" data-hud="score"></span>' },
+        { raw: '<span class="gui-chip"><i class="ofa-dot" data-statusdot></i><span data-status>Siap</span></span>' },
+      ],
+      controls: [
+        { label: "Cangkul", attrs: ' data-tool="hoe" title="Cangkul (1)" aria-label="Cangkul"' },
+        { label: "Benih", attrs: ' data-tool="seed" title="Benih (2)" aria-label="Benih"' },
+        { label: "Air", attrs: ' data-tool="can" title="Air (3)" aria-label="Air"' },
+        { label: "Panen", attrs: ' data-tool="hand" title="Panen (4)" aria-label="Panen"' },
+        { label: "Benih", attrs: ' data-act="seedcycle" title="Ganti benih (Tab/Q)" aria-label="Ganti benih" data-seedcycle' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("canvas", { "data-canvas": "", "aria-label": "Dunia Farming Mini" }, board);
+          mk("div", { class: "ofa-toast", "data-toast": "", hidden: "" }, board);
+          mk("div", { class: "ofa-hint", "data-hint": "", hidden: "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        ready: {
+          title: "Farming Mini", tag: "SIMULASI",
+          body: `<p>Kelilingi farm, olah tanah, tanam, siram, panen &mdash; lalu jual di bin kayu. Raih <b>${TARGET} koin</b> sebelum musim <b>${sec(SEASON_MS)} detik</b> habis. Lawanmu berlomba ke target yang sama.</p><p data-world></p><p data-best></p>`,
+          primary: "Mulai", primaryAction: "start", primaryAttrs: ' data-startbtn data-label="Mulai"',
+        },
+        over: {
+          title: '<span data-over-title>Selesai</span>',
+          body: '<p data-over-reason></p><p data-over-score></p><p data-best2></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note"></span><button class="gui-btn gui-primary" type="button" data-act="start" data-startbtn data-label="Main lagi · dunia baru">Main lagi · dunia baru</button><button class="gui-btn" type="button" data-exit>Keluar</button></div>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "Cara bermain", closeLabel: "Tutup", closeAction: "help-close",
+          wide: true,
+          sections: [
+            { title: "Tujuan", paragraphs: [
+              `Raih ${TARGET} koin sebelum musim ${sec(SEASON_MS)} detik berakhir. Panen masuk tas &mdash; jual semuanya di <b>bin kayu</b> dekat rumah.`,
+              `Tanaman hanya tumbuh saat tanah basah. Kering ${sec(WITHER_MS)} detik = layu. Isi ulang teko di <b>kolam</b>.`,
+              "Undian koin menentukan siapa jalan duluan; posisi Player 1/2 juga diacak tiap main.",
+            ] },
+            { title: "Desktop (keyboard & mouse)", items: [
+              "WASD / panah: jalan · klik petak: pakai alat · E / Spasi: pakai alat di depan.",
+              "1–4: pilih alat · Tab / Q: ganti benih · Enter: mulai.",
+              "H: bantuan · C: cheat · P: jeda · R: dunia baru · Esc: tutup panel.",
+            ] },
+            { title: "Mobile (sentuh)", items: [
+              "Stik kiri: jalan · tombol AKSI: pakai alat di depan · ketuk petak: pakai alat di situ.",
+              "Ikon alat & pemilih benih ada di bar atas.",
+            ] },
+            { title: "Alat", items: [
+              "<b>Cangkul</b>: rumput jadi petak olah (dan membersihkan tanaman layu).",
+              "<b>Benih</b>: tanam di petak kosong (koin dipotong otomatis).",
+              `<b>Air</b>: sirami tanaman; pakai di kolam untuk isi ulang (${CAN_MAX} siraman).`,
+              "<b>Panen</b>: petik tanaman matang; dekat bin otomatis menjual isi tas.",
+            ] },
+            { title: "Tanaman", paragraphs: [
+              '<table class="ofa-table"><tr><th>Tanaman</th><th>Beli</th><th>Tumbuh</th><th>Jual</th><th>Air tahan</th></tr><tr><td>Wortel</td><td>5</td><td>10 dtk</td><td>12</td><td>12 dtk</td></tr><tr><td>Tomat</td><td>10</td><td>20 dtk</td><td>28</td><td>8 dtk</td></tr><tr><td>Labu</td><td>18</td><td>32 dtk</td><td>55</td><td>7 dtk</td></tr></table>',
+              "Dunia dibuat acak tiap main dan selalu diverifikasi bisa dimenangkan.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheat", closeLabel: "Tutup", closeAction: "cheats-close",
+          toggles: [
+            ["water", "Air tak terbatas"], ["speed", "Lari cepat"], ["freeze", "Bekukan waktu"],
+          ].map(([value, label]) => ({ key: "cheat", value, label, attrs: ` data-cstate="${value}"` })),
+          cardActions: [
+            ["coins", "+100 koin"], ["grow", "Matang instan"], ["time", "+30 detik"], ["win", "Menang instan"],
+          ].map(([value, label]) => ({ key: "cheat", value, label })),
+          note: "Mempermudah permainan. Permainan ditandai cheat — rekor tidak dicatat.",
+          noteAttrs: " data-cheatnote",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const touch = mk("div", { class: "ofa-touch" }, padEl);
+          mk("div", { class: "ofa-stick", "data-stick": "", "aria-label": "Stik gerak" }, touch);
+          const knob = touch.querySelector(".ofa-stick");
+          mk("i", { "data-knob": "" }, knob);
+          mk("button", { class: "ofa-use", type: "button", "data-usebtn": "", "aria-label": "Aksi", text: "AKSI" }, touch);
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (LAST: mengalahkan pointer:coarse) --- */
-.ofa.game-fill > .ofa-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.ofa.game-fill > .ofa-board:not(:has(.ofa-ov:not([hidden]))){aspect-ratio:4/3;flex:0 0 auto}
-.ofa.game-fill > .ofa-board:has(.ofa-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.ofa .ofa-hud{gap:5px;margin-bottom:8px}
-.ofa .ofa-hud .ofa-chip{padding:4px 6px;font-size:9px}
-.ofa .ofa-hud .hud-target,.ofa .ofa-hud .hud-status,.ofa .ofa-hud .hud-score,.ofa .ofa-hud .hud-inv{display:none}
-.ofa .ofa-hud .ofa-btn,.ofa .ofa-hud .ofa-tool{min-height:32px;min-width:0;padding:5px 8px;font-size:9px}
-.ofa .ofa-hud .ofa-btn-label,.ofa .ofa-hud .ofa-tool-label,.ofa .ofa-hud .ofa-spacer{display:none}
-.ofa .ofa-hud .ofa-tool em{display:none}
-.ofa .ofa-hud .ofa-seedchip{min-height:32px;height:32px;padding:0 6px;font-size:9px}
-.ofa .ofa-ov{padding:8px}
-.ofa .ofa-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.ofa .ofa-body,.ofa .ofa-cheats,.ofa .ofa-help{scrollbar-width:none}
-.ofa .ofa-body::-webkit-scrollbar,.ofa .ofa-cheats::-webkit-scrollbar,.ofa .ofa-help::-webkit-scrollbar{display:none}
-.ofa .ofa-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.ofa .ofa-note{display:none}
-.ofa .ofa-table{font-size:10px}
-}
-</style>
-<div class="game-app ofa game-fill" data-app>
-  <div class="ofa-hud">
-    <span class="ofa-chip"><i class="ofa-dot" style="background:#f59e0b"></i>KOIN <b data-hud="money">${START_MONEY}</b></span>
-    <span class="ofa-chip hud-target">TARGET <b>${TARGET}</b></span>
-    <span class="ofa-chip">WAKTU <b data-hud="time">${sec(SEASON_MS)}</b>&nbsp;dtk</span>
-    <span class="ofa-chip"><i class="ofa-dot" style="background:#38bdf8"></i>AIR <b data-hud="can">${CAN_MAX}</b>/${CAN_MAX}</span>
-    <span class="ofa-chip hud-inv" data-hud="inv" hidden></span>
-    <span class="ofa-chip hud-score" data-hud="score"></span>
-    <span class="ofa-chip hud-status"><i class="ofa-dot" data-statusdot></i><span data-status>Siap</span></span>
-    <span class="ofa-spacer"></span>
-    <span class="ofa-tools">
-      <button class="ofa-tool" type="button" data-tool="hoe" title="Cangkul (1)" aria-label="Cangkul">${ICONS.hoe}<span class="ofa-tool-label">Cangkul</span><em>1</em></button>
-      <button class="ofa-tool" type="button" data-tool="seed" title="Benih (2)" aria-label="Benih">${ICONS.seed}<span class="ofa-tool-label">Benih</span><em>2</em></button>
-      <button class="ofa-tool" type="button" data-tool="can" title="Air (3)" aria-label="Air">${ICONS.can}<span class="ofa-tool-label">Air</span><em>3</em></button>
-      <button class="ofa-tool" type="button" data-tool="hand" title="Panen (4)" aria-label="Panen">${ICONS.hand}<span class="ofa-tool-label">Panen</span><em>4</em></button>
-      <button class="ofa-seedchip" type="button" data-act="seedcycle" title="Ganti benih (Tab/Q)" aria-label="Ganti benih"><i data-seeddot></i><span data-seedlabel></span></button>
-    </span>
-    <button class="ofa-btn ofa-icon-btn" type="button" data-help aria-label="Cara bermain" title="Cara bermain (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ofa-btn-label">Bantuan</span></button>
-    <button class="ofa-btn ofa-icon-btn" type="button" data-cheats aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="ofa-btn-label">Cheat</span></button>
-    <button class="ofa-btn ofa-icon-btn" type="button" data-pause aria-label="Jeda" title="Jeda (P)"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="ofa-btn-label">Jeda</span></button>
-    <button class="ofa-btn ofa-icon-btn" type="button" data-restart aria-label="Dunia baru" title="Dunia baru (R)">${iconSVG("refresh", { size: 14 })}<span class="ofa-btn-label">Baru</span></button>
-    <button class="ofa-btn ofa-icon-btn" type="button" data-exit aria-label="Keluar game" title="Keluar game">${iconSVG("logOut", { size: 14 })}<span class="ofa-btn-label">Keluar</span></button>
-  </div>
-  <section class="game-panel ofa-board" data-board>
-    <canvas data-canvas aria-label="Dunia Farming Mini"></canvas>
-    <div class="ofa-toast" data-toast hidden></div>
-    <div class="ofa-hint" data-hint hidden></div>
-    <div class="ofa-ov" data-ov="ready">
-      <div class="ofa-card">
-        <div class="ofa-head"><h3>Farming Mini</h3><span class="ofa-tag">SIMULASI</span></div>
-        <div class="ofa-body">
-          <p>Kelilingi farm, olah tanah, tanam, siram, panen &mdash; lalu jual di bin kayu. Raih <b>${TARGET} koin</b> sebelum musim <b>${sec(SEASON_MS)} detik</b> habis. Lawanmu berlomba ke target yang sama.</p>
-          <p class="small" data-world>Dunia acak &middot; terverifikasi bisa dimenangkan</p>
-          <p class="small" data-best></p>
-        </div>
-        <div class="ofa-foot"><span class="ofa-note">H: bantuan &middot; C: cheat &middot; P: jeda</span><button class="ofa-btn primary" type="button" data-act="start" data-startbtn data-label="Mulai">Mulai</button></div>
-      </div>
-    </div>
-    <div class="ofa-ov" data-ov="over" hidden>
-      <div class="ofa-card">
-        <div class="ofa-head"><h3 data-over-title>Selesai</h3></div>
-        <div class="ofa-body">
-          <p data-over-reason></p>
-          <p class="small" data-over-score></p>
-          <p class="small" data-best2></p>
-        </div>
-        <div class="ofa-foot"><span class="ofa-note"></span><button class="ofa-btn primary" type="button" data-act="start" data-startbtn data-label="Main lagi &middot; dunia baru">Main lagi &middot; dunia baru</button><button class="ofa-btn" type="button" data-exit>Keluar</button></div>
-      </div>
-    </div>
-    <div class="ofa-ov" data-ov="pause" hidden>
-      <div class="ofa-card">
-        <div class="ofa-head"><h3>Dijeda</h3></div>
-        <div class="ofa-body"><p>Waktu musim, pergerakan, dan Farmbot dihentikan sementara.</p></div>
-        <div class="ofa-foot"><span class="ofa-note">P / Esc untuk lanjut</span><button class="ofa-btn primary" type="button" data-resume>Lanjut</button></div>
-      </div>
-    </div>
-    <div class="ofa-ov" data-ov="help" hidden>
-      <div class="ofa-card wide" role="dialog" aria-label="Cara bermain">
-        <div class="ofa-head"><h3>Cara bermain</h3><button class="ofa-btn" type="button" data-help-close aria-label="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="ofa-help">
-          <div>
-            <h4>Tujuan</h4>
-            <ul>
-              <li>Raih ${TARGET} koin sebelum musim ${sec(SEASON_MS)} detik berakhir. Panen masuk tas &mdash; jual semuanya di <b>bin kayu</b> dekat rumah.</li>
-              <li>Tanaman hanya tumbuh saat tanah basah. Kering ${sec(WITHER_MS)} detik = layu. Isi ulang teko di <b>kolam</b>.</li>
-              <li>Undian koin menentukan siapa jalan duluan; posisi Player 1/2 juga diacak tiap main.</li>
-            </ul>
-            <h4>Desktop (keyboard &amp; mouse)</h4>
-            <ul>
-              <li>WASD / panah: jalan &middot; klik petak: pakai alat &middot; E / Spasi: pakai alat di depan.</li>
-              <li>1&ndash;4: pilih alat &middot; Tab / Q: ganti benih &middot; Enter: mulai.</li>
-              <li>H: bantuan &middot; C: cheat &middot; P: jeda &middot; R: dunia baru &middot; Esc: tutup panel.</li>
-            </ul>
-            <h4>Mobile (sentuh)</h4>
-            <ul>
-              <li>Stik kiri: jalan &middot; tombol AKSI: pakai alat di depan &middot; ketuk petak: pakai alat di situ.</li>
-              <li>Ikon alat &amp; pemilih benih ada di bar atas.</li>
-            </ul>
-          </div>
-          <div>
-            <h4>Alat</h4>
-            <ul>
-              <li><b>Cangkul</b>: rumput jadi petak olah (dan membersihkan tanaman layu).</li>
-              <li><b>Benih</b>: tanam di petak kosong (koin dipotong otomatis).</li>
-              <li><b>Air</b>: sirami tanaman; pakai di kolam untuk isi ulang (${CAN_MAX} siraman).</li>
-              <li><b>Panen</b>: petik tanaman matang; dekat bin otomatis menjual isi tas.</li>
-            </ul>
-            <h4>Tanaman</h4>
-            <table class="ofa-table">
-              <tr><th>Tanaman</th><th>Beli</th><th>Tumbuh</th><th>Jual</th><th>Air tahan</th></tr>
-              <tr><td>Wortel</td><td>5</td><td>10 dtk</td><td>12</td><td>12 dtk</td></tr>
-              <tr><td>Tomat</td><td>10</td><td>20 dtk</td><td>28</td><td>8 dtk</td></tr>
-              <tr><td>Labu</td><td>18</td><td>32 dtk</td><td>55</td><td>7 dtk</td></tr>
-            </table>
-            <p class="small">Dunia dibuat acak tiap main dan selalu diverifikasi bisa dimenangkan (jalur ke kolam &amp; bin terjamin, lahan cukup, simulasi ekonomi lolos).</p>
-          </div>
-        </div>
-        <div class="ofa-foot"><span class="ofa-note">Tekan H untuk membuka lagi</span><button class="ofa-btn primary" type="button" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-    <div class="ofa-ov" data-ov="cheats" hidden>
-      <div class="ofa-card wide" role="dialog" aria-label="Cheat">
-        <div class="ofa-head"><h3>Cheat</h3><button class="ofa-btn" type="button" data-cheats-close aria-label="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="ofa-cheats">
-          <button class="ofa-cheat" type="button" data-cheat="coins">+100 koin<span>Tambah saldo</span></button>
-          <button class="ofa-cheat" type="button" data-cheat="grow">Matang instan<span>Semua tanamanmu langsung matang</span></button>
-          <button class="ofa-cheat" type="button" data-cheat="time">+30 detik<span>Perpanjang musim</span></button>
-          <button class="ofa-cheat" type="button" data-cheat="win">Menang instan<span>Saldo langsung mencapai target</span></button>
-          <button class="ofa-cheat" type="button" data-cheat="water">Air tak terbatas<span data-cstate="water">Mati</span></button>
-          <button class="ofa-cheat" type="button" data-cheat="speed">Lari cepat<span data-cstate="speed">Mati</span></button>
-          <button class="ofa-cheat" type="button" data-cheat="freeze">Bekukan waktu<span data-cstate="freeze">Mati</span></button>
-        </div>
-        <div class="ofa-foot"><span class="ofa-note" data-cheatnote>Mempermudah permainan. Permainan ditandai cheat &mdash; rekor tidak dicatat.</span><button class="ofa-btn primary" type="button" data-cheats-close>Selesai</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="ofa-touch">
-    <div class="ofa-stick" data-stick aria-label="Stik gerak"><i data-knob></i></div>
-    <button class="ofa-use" type="button" data-usebtn aria-label="Aksi">AKSI</button>
-  </div>
-</div>`;
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-start]").forEach((b) => {
+        b.dataset.startbtn = "";
+        if (!b.dataset.label) b.dataset.label = b.textContent.trim();
+    });
+    const pauseIconWrap = document.createElement("span");
+    pauseIconWrap.dataset.pauseIcon = "";
+    const pauseSvg = root.querySelector('[data-ui-action="pause"] svg');
+    if (pauseSvg) { pauseSvg.before(pauseIconWrap); pauseIconWrap.append(pauseSvg); }
+    const toolIcons = { hoe: ICONS.hoe, seed: ICONS.seed, can: ICONS.can, hand: ICONS.hand };
+    root.querySelectorAll("[data-tool]").forEach((b) => {
+        b.classList.add("ofa-tool");
+        b.insertAdjacentHTML("afterbegin", toolIcons[b.dataset.tool] || "");
+    });
+    const seedCycleBtn = root.querySelector("[data-seedcycle]");
+    if (seedCycleBtn) {
+        seedCycleBtn.classList.add("ofa-seedchip");
+        seedCycleBtn.insertAdjacentHTML("afterbegin", '<i data-seeddot></i><span data-seedlabel></span>');
+    }
+    if (isTouch) ui.app.classList.add("touch");
 
     const q = (s) => root.querySelector(s);
     const qa = (s) => root.querySelectorAll(s);
@@ -511,7 +428,7 @@ export function mount(root, context = {}) {
     const statusEl = q("[data-status]"), statusDot = q("[data-statusdot]");
     const toastEl = q("[data-toast]"), hintEl = q("[data-hint]");
     const ovReady = q('[data-ov="ready"]'), ovOver = q('[data-ov="over"]'), ovPause = q('[data-ov="pause"]'), ovHelp = q('[data-ov="help"]'), ovCheats = q('[data-ov="cheats"]');
-    const pauseBtn = q("[data-pause]"), pauseLabel = pauseBtn.querySelector(".ofa-btn-label"), pauseIcon = q("[data-pause-icon]");
+    const pauseBtn = q("[data-pause]"), pauseLabel = pauseBtn.querySelector(".gui-btn-label"), pauseIcon = q("[data-pause-icon]");
     const cheatsBtn = q("[data-cheats]"), restartBtn = q("[data-restart]");
     const overTitle = q("[data-over-title]"), overReason = q("[data-over-reason]"), overScore = q("[data-over-score]");
     const worldEl = q("[data-world]"), bestEl = q("[data-best]"), bestEl2 = q("[data-best2]");
@@ -1392,8 +1309,9 @@ export function mount(root, context = {}) {
         for (let i = 0; i < cstates.length; i++) {
             const id = cstates[i].dataset.cstate;
             const on = !!state.cheats[id];
-            cstates[i].textContent = on ? "Aktif" : "Mati";
-            cstates[i].parentElement.classList.toggle("on", on);
+            const em = cstates[i].querySelector("em");
+            if (em) em.textContent = on ? "Aktif" : "Mati";
+            cstates[i].classList.toggle("on", on);
         }
     }
 
@@ -1600,6 +1518,7 @@ export function mount(root, context = {}) {
             window.removeEventListener("resize", resize);
             if (resizeObs) resizeObs.disconnect();
             for (let i = 0; i < unsubs.length; i++) { if (typeof unsubs[i] === "function") unsubs[i](); }
+            root.replaceChildren();
         },
     };
 }

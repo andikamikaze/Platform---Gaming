@@ -5,7 +5,7 @@
 /* Random, guaranteed-solvable levels. One enemy type, no boss.     */
 /* ================================================================ */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "space-invaders", // harus sama dengan nama file (tanpa .js)
@@ -160,224 +160,120 @@ export function mount(root, context = {}) {
         <li><b>Skor</b>: musuh +10, level selesai +50. Satu jenis musuh, tanpa bos.</li>
       </ul>`;
 
-    root.innerHTML = `
-<style>
-.si-app{--paper:#fff;--line:#e7e9ef;--ink:#171a21;--mut:#7d8595;--p1:#4f7dff;--p2:#f5a524;--bad:#e5484d;--ok:#30a46c;--board:#0d1017;max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:10px;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.si-app [hidden]{display:none!important}
-.si-app .si-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.si-app .si-spacer{flex:1 1 auto}
-.si-app .si-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:11.5px;color:var(--mut);background:var(--paper);white-space:nowrap}
-.si-app .si-chip b{color:var(--ink);font-size:13px;font-variant-numeric:tabular-nums}
-.si-app .game-status{gap:7px;border-radius:999px;padding:5px 10px;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
-.si-app .game-status-dot{width:8px;height:8px;border-radius:50%;background:#c3c9d4;display:inline-block}
-.si-app .game-status[data-state="play"] .game-status-dot{background:var(--ok)}
-.si-app .game-status[data-state="wait"] .game-status-dot{background:var(--p2)}
-.si-app .game-status[data-state="over"] .game-status-dot{background:var(--bad)}
-.si-app .si-chip .dot{width:8px;height:8px;border-radius:50%;flex:none}
-.si-app .si-chip.s0 .dot{background:var(--p1)}
-.si-app .si-chip.s1 .dot{background:var(--p2)}
-.si-app .si-chip.onturn{border-color:var(--ink)}
-.si-app .si-chip.cheat{color:var(--bad);border-color:var(--bad);font-weight:700;letter-spacing:.06em}
-.si-app .si-lives svg{display:inline-block;vertical-align:-2px;margin-left:2px}
-.si-app .si-bar-chip{padding:7px 10px}
-.si-app .si-bar{width:52px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
-.si-app .si-bar i{display:block;height:100%;width:100%;background:var(--p1)}
-.si-app .si-btn{appearance:none;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:10px;padding:7px 12px;font-size:11.5px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s;font-family:inherit;min-height:36px}
-.si-app .si-btn:hover{background:#f4f6fa}
-.si-app .si-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.si-app .si-btn.primary:hover{background:#242938}
-.si-app .si-btn.ghost{padding:6px 10px;font-size:11.5px;color:var(--mut)}
-.si-app .si-btn.on{border-color:var(--p1);color:var(--p1);background:#eef2ff}
-.si-app .si-btn:disabled{opacity:.45;cursor:default}
-.si-app .game-panel{position:relative;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--board);padding:0}
-.si-app svg.board{display:block;height:100%;max-height:100%;width:auto;max-width:100%;aspect-ratio:560/520;margin:0 auto;touch-action:none;cursor:crosshair}
-.si-app .si-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(10,13,20,.62);padding:14px}
-.si-app .si-card{background:var(--paper);border-radius:16px;padding:18px;width:100%;max-width:460px;max-height:100%;overflow:hidden;display:flex;flex-direction:column;gap:12px;box-shadow:none;border:1px solid var(--line)}
-.si-app .si-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.si-app .si-head h3{margin:0;font-size:17px}
-.si-app .si-body{min-height:0;flex:1 1 auto;overflow:auto}
-.si-app .si-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none}
-.si-app .si-card p{margin:0 0 10px;font-size:13px;color:var(--mut);line-height:1.5}
-.si-app .si-tut{border:1px solid var(--line);border-radius:12px;padding:12px;font-size:12.5px}
-.si-app .si-tut h4{margin:0 0 8px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut)}
-.si-app .si-tut ul{margin:0;padding-left:16px;display:grid;gap:5px;color:#3c4250;line-height:1.45}
-.si-app kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:0 5px;font-size:11px;background:#f7f8fb;font-family:inherit}
-.si-app .si-cheats{display:grid;gap:8px}
-.si-app .si-switch{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:12px;padding:9px 12px;font-size:13px;cursor:pointer}
-.si-app .si-switch small{display:block;color:var(--mut);font-size:11px;margin-top:1px}
-.si-app .si-switch input{appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:999px;background:#dfe3ea;position:relative;cursor:pointer;transition:background .15s;flex:none;margin:0}
-.si-app .si-switch input:checked{background:var(--ok)}
-.si-app .si-switch input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
-.si-app .si-switch input:checked::after{left:18px}
-.si-app .si-touch{display:flex;gap:10px;flex:none}
-.si-app .si-touch button{flex:1;height:58px;border-radius:14px;border:1px solid var(--line);background:var(--paper);font-size:17px;font-weight:700;color:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;font-family:inherit}
-.si-app .si-touch button:active{background:#eef1f6}
-.si-app .si-touch .fire{color:var(--p1);border-color:var(--p1);letter-spacing:.08em;font-size:13px}
-.si-app .si-note{font-size:10.5px;color:var(--mut)}
-
-/* --- Batch 02 design polish --- */
-.si-app :focus-visible,.si-app button:focus-visible{outline:2px solid var(--p1);outline-offset:2px}
-.si-app .si-btn,.si-app .si-touch button{min-height:44px}
-@media (pointer:coarse){.si-app button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.si-app *{animation:none!important;transition:none!important}}
-
-/* --- layout contract (paling akhir, menimpa pointer:coarse) --- */
-.si-app.game-fill{flex:1 1 auto;height:100%;min-height:0}
-.si-app.game-fill > .game-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.si-app .si-hud .si-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.si-app .si-hud .si-icon-btn svg{flex:none;display:block}
-.si-app .si-hud .si-btn{min-height:32px;padding:5px 9px;font-size:10px}
-.si-app .si-head,.si-app .si-foot{flex:none}
-.si-app .si-body{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-  .si-app.game-fill > .game-panel[data-board]:not(:has(.si-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-  .si-app.game-fill > .game-panel[data-board]:has(.si-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .si-app.game-fill > .game-panel[data-board]:has(.si-ov:not([hidden])) svg.board{height:auto;width:100%;max-height:100%}
-  .si-app .si-hud{gap:5px}
-  .si-app .si-hud .si-chip{padding:4px 6px;font-size:9px}
-  .si-app .si-hud .si-chip[data-chip="best"],.si-app .si-hud .si-chip[data-chip="turn"]{display:none}
-  .si-app .si-hud .si-btn{min-height:32px;padding:5px 8px;font-size:9px}
-  .si-app .si-hud .si-btn-label,.si-app .si-hud .si-spacer{display:none}
-  .si-app .si-ov{padding:8px}
-  .si-app .si-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .si-app .si-body{scrollbar-width:none}
-  .si-app .si-body::-webkit-scrollbar{display:none}
-  .si-app .si-foot{margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-  .si-app .si-note{display:none}
-}
-</style>
-<div class="game-app si-app game-fill" data-si>
-  <div class="si-hud">
-    <span class="game-status si-chip" data-state="idle"><i class="game-status-dot"></i><span data-status>Siap</span></span>
-    <span class="si-chip s0" data-chip="s0"><i class="dot"></i><span data-hud="name0">Kamu</span>&nbsp;<b data-hud="score0">0</b><span class="si-lives" data-hud="lives0"></span></span>
-    <span class="si-chip s1" data-chip="s1" hidden><i class="dot"></i><span data-hud="name1">Bot</span>&nbsp;<b data-hud="score1">0</b><span class="si-lives" data-hud="lives1"></span></span>
-    <span class="si-chip">LV <b data-hud="level">1</b></span>
-    <span class="si-chip" data-chip="best">BEST <b data-hud="best">0</b></span>
-    <span class="si-chip" data-chip="turn" hidden>TURN <b data-hud="turn">1/6</b></span>
-    <span class="si-chip si-bar-chip" data-chip="timer" hidden><span class="si-bar"><i data-hud="timerbar"></i></span></span>
-    <span class="si-chip cheat" data-chip="cheat" hidden>CHEAT</span>
-    <span class="si-spacer"></span>
-    <button class="si-btn si-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="si-btn-label">Help</span></button>
-    <button class="si-btn si-icon-btn" type="button" data-cheats data-only="offline" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="si-btn-label">Cheats</span></button>
-    <button class="si-btn si-icon-btn" type="button" data-pause data-only="offline" aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="si-btn-label">Pause</span></button>
-    <button class="si-btn si-icon-btn" type="button" data-act="restart" aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="si-btn-label">Restart</span></button>
-    <button class="si-btn si-icon-btn" type="button" data-ui="pad" aria-label="Toggle control pad" title="Control pad (B)">${iconSVG("gamepad2", { size: 14 })}<span class="si-btn-label">Pad</span></button>
-    <button class="si-btn si-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="si-btn-label">Exit game</span></button>
-  </div>
-
-  <section class="game-panel" data-board>
-    <svg class="board" viewBox="0 0 560 520" preserveAspectRatio="xMidYMid meet" aria-label="Papan Space Invaders">
-      <g data-el="stars"></g>
-      <line x1="14" y1="504" x2="546" y2="504" stroke="#ffffff18" stroke-width="2" stroke-dasharray="4 10"></line>
-      <g data-el="fleet"></g>
-      <g data-el="ships"></g>
-      <g data-el="bullets"></g>
-      <g data-el="bombs"></g>
-      <g data-el="fx"></g>
-      <text data-el="msg" x="280" y="240" text-anchor="middle" font-size="32" font-weight="800" letter-spacing="4" fill="#ffffff"></text>
-      <text data-el="msg2" x="280" y="270" text-anchor="middle" font-size="13" letter-spacing="1" fill="#ffffffb0"></text>
-    </svg>
-
-    <div class="si-ov" data-ov="menu">
-      <div class="si-card" role="dialog" aria-modal="true" aria-label="Mulai">
-        <div class="si-head"><h3>Space Invaders</h3></div>
-        <div class="si-body si-tut">
-          <p>Pilih mode. Level dibangkitkan acak dan dijamin bisa diselesaikan.</p>
-          <ul>
-            <li><b>Solo</b>: habiskan formasi, naik level, skor tertinggi disimpan.</li>
-            <li><b>Duel</b>: giliran bergantian 18 detik, 6 giliran, skor tertinggi menang.</li>
-            <li>Tekan <kbd>H</kbd> untuk bantuan lengkap.</li>
-          </ul>
-        </div>
-        <div class="si-foot">
-          <button class="si-btn primary" type="button" data-act="start-solo">Solo</button>
-          <button class="si-btn" type="button" data-act="start-bot">Duel vs Bot</button>
-          <button class="si-btn ghost" type="button" data-help>Bantuan</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="si-ov" data-ov="lobby" hidden>
-      <div class="si-card" role="dialog" aria-modal="true" aria-label="Duel multiplayer">
-        <div class="si-head"><h3>Duel Multiplayer</h3></div>
-        <div class="si-body si-tut">
-          <p data-el="lobbyNote">Posisi pemain (P1/P2) dan giliran pertama diundi acak saat pertandingan dimulai.</p>
-        </div>
-        <div class="si-foot">
-          <button class="si-btn primary" type="button" data-act="start-duel" data-el="lobbyStart">Mulai pertandingan</button>
-          <button class="si-btn ghost" type="button" data-help>Bantuan</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="si-ov si-help" data-ov="help" hidden>
-      <div class="si-card" role="dialog" aria-modal="true" aria-label="Cara main">
-        <div class="si-head"><h3>Cara main</h3><button class="si-btn ghost" type="button" data-help-close aria-label="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="si-body si-tut">${TUT}</div>
-        <div class="si-foot"><span class="si-note">Tekan H untuk membuka lagi</span><button class="si-btn primary" type="button" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-
-    <div class="si-ov" data-ov="cheat" hidden>
-      <div class="si-card" role="dialog" aria-modal="true" aria-label="Cheat">
-        <div class="si-head"><h3>Cheat</h3><button class="si-btn ghost" type="button" data-act="cheat-close" aria-label="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="si-body">
-          <p>Skor terbaik tidak disimpan saat cheat aktif. Tidak tersedia di multiplayer.</p>
-          <div class="si-cheats">
-            <label class="si-switch"><span>God mode<small>Kebal terhadap bom &amp; pendaratan</small></span><input type="checkbox" data-cheat="god"></label>
-            <label class="si-switch"><span>Rapid fire<small>Tembak 3x lebih cepat</small></span><input type="checkbox" data-cheat="rapid"></label>
-            <label class="si-switch"><span>Slow motion<small>Armada bergerak 60% lebih lambat</small></span><input type="checkbox" data-cheat="slow"></label>
-            <label class="si-switch"><span>Tanpa bom<small>Musuh berhenti menjatuhkan bom</small></span><input type="checkbox" data-cheat="nobombs"></label>
-            <label class="si-switch"><span>Skor x2<small>Semua poin dikalikan dua</small></span><input type="checkbox" data-cheat="x2"></label>
-          </div>
-        </div>
-        <div class="si-foot">
-          <button class="si-btn" type="button" data-act="cheat-life">+1 nyawa</button>
-          <button class="si-btn" type="button" data-act="cheat-skip">Lewati level</button>
-          <button class="si-btn ghost" type="button" data-act="cheat-reset">Matikan semua</button>
-          <button class="si-btn primary" type="button" data-act="cheat-close">Tutup</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="si-ov" data-ov="pause" hidden>
-      <div class="si-card" role="dialog" aria-modal="true" aria-label="Jeda">
-        <div class="si-head"><h3>Jeda</h3></div>
-        <div class="si-body"><p>Papan, bot, dan timer dibekukan. Tekan <kbd>P</kbd>, <kbd>Esc</kbd>, atau Lanjut untuk bermain lagi.</p></div>
-        <div class="si-foot"><button class="si-btn primary" type="button" data-act="resume">Lanjut</button></div>
-      </div>
-    </div>
-
-    <div class="si-ov" data-ov="over" hidden>
-      <div class="si-card" role="dialog" aria-modal="true" aria-label="Hasil">
-        <div class="si-head"><h3 data-el="ovTitle">Game over</h3></div>
-        <div class="si-body"><p data-el="ovSub"></p></div>
-        <div class="si-foot">
-          <button class="si-btn primary" type="button" data-act="restart" data-el="ovAgain">Main lagi</button>
-          <button class="si-btn" type="button" data-act="rematch" data-el="ovRematch" hidden>Minta rematch</button>
-          <button class="si-btn" type="button" data-act="menu" data-el="ovMenu">Menu</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <div class="si-touch" data-chip="touch" hidden>
-    <button type="button" data-hold="l" aria-label="Gerak kiri">&#9664;</button>
-    <button type="button" data-hold="r" aria-label="Gerak kanan">&#9654;</button>
-    <button type="button" class="fire" data-hold="f" aria-label="Tembak">TEMBAK</button>
-  </div>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const shell = createGameShell(root, {
+      prefix: "si",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "level", score: "score0", best: "best" },
+        values: { level: 1, score0: 0, best: 0 },
+      },
+      info: [
+        { raw: '<span class="game-status si-chip" data-state="idle"><i class="game-status-dot"></i><span data-status>Siap</span></span>' },
+        { raw: '<span class="si-chip s0" data-chip="s0"><i class="dot"></i><span data-hud="name0">Kamu</span>&nbsp;<span class="si-lives" data-hud="lives0"></span></span>' },
+        { raw: '<span class="si-chip s1" data-chip="s1" hidden><i class="dot"></i><span data-hud="name1">Bot</span>&nbsp;<b data-hud="score1">0</b><span class="si-lives" data-hud="lives1"></span></span>' },
+        { raw: '<span class="si-chip" data-chip="turn" hidden>TURN <b data-hud="turn">1/6</b></span>' },
+        { raw: '<span class="si-chip si-bar-chip" data-chip="timer" hidden><span class="si-bar"><i data-hud="timerbar"></i></span></span>' },
+        { raw: '<span class="si-chip cheat" data-chip="cheat" hidden>CHEAT</span>' },
+      ],
+      controls: [
+        { icon: "gamepad2", label: "Pad", attrs: ' data-ui="pad" aria-label="Toggle control pad" title="Control pad (B)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", `
+            <svg class="board" viewBox="0 0 560 520" preserveAspectRatio="xMidYMid meet" aria-label="Papan Space Invaders">
+              <g data-el="stars"></g>
+              <line x1="14" y1="504" x2="546" y2="504" stroke="#ffffff18" stroke-width="2" stroke-dasharray="4 10"></line>
+              <g data-el="fleet"></g><g data-el="ships"></g><g data-el="bullets"></g><g data-el="bombs"></g><g data-el="fx"></g>
+              <text data-el="msg" x="280" y="240" text-anchor="middle" font-size="32" font-weight="800" letter-spacing="4" fill="#ffffff"></text>
+              <text data-el="msg2" x="280" y="270" text-anchor="middle" font-size="13" letter-spacing="1" fill="#ffffffb0"></text>
+            </svg>`);
+          return {};
+        },
+      },
+      overlays: {
+        menu: {
+          title: "Space Invaders",
+          body: '<div class="si-tut"><p>Pilih mode. Level dibangkitkan acak dan dijamin bisa diselesaikan.</p><ul><li><b>Solo</b>: habiskan formasi, naik level, skor tertinggi disimpan.</li><li><b>Duel</b>: giliran bergantian 18 detik, 6 giliran, skor tertinggi menang.</li><li>Tekan <kbd>H</kbd> untuk bantuan lengkap.</li></ul></div>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start-solo">Solo</button><button class="gui-btn" type="button" data-act="start-bot">Duel vs Bot</button><button class="gui-btn" type="button" data-help>Bantuan</button></div></div>',
+        },
+        lobby: {
+          title: "Duel Multiplayer",
+          body: '<div class="si-tut"><p data-el="lobbyNote">Posisi pemain (P1/P2) dan giliran pertama diundi acak saat pertandingan dimulai.</p></div>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start-duel" data-el="lobbyStart">Mulai pertandingan</button><button class="gui-btn" type="button" data-help>Bantuan</button></div></div>',
+        },
+        help: {
+          title: "Cara main",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: ["Tembak formasi invaders, hindari bom. Level acak dijamin bisa diselesaikan — satu jenis musuh, tanpa bos."] },
+            { title: "Controls", items: [
+              '<kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd>, gerakkan mouse di papan, atau sentuh & geser di papan.',
+              '<kbd>Spasi</kbd>, klik / tahan di papan, atau tombol TEMBAK.',
+              '<kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> jeda · <kbd>R</kbd> ulang · <kbd>Esc</kbd> tutup panel.',
+            ] },
+            { title: "Rules", items: [
+              "Habiskan formasi untuk naik level. Formasi makin cepat saat musuh menipis. Jangan biarkan mereka mendarat.",
+              "Duel (Bot / Multiplayer): giliran bergantian 18 detik, total 6 giliran, papan & level sama. Skor tertinggi menang.",
+              "Skor: musuh +10, level selesai +50. Satu jenis musuh, tanpa bos.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "god", label: "God mode" },
+            { key: "cheat", value: "rapid", label: "Rapid fire" },
+            { key: "cheat", value: "slow", label: "Slow motion" },
+            { key: "cheat", value: "nobombs", label: "Tanpa bom" },
+            { key: "cheat", value: "x2", label: "Skor x2" },
+          ],
+          cardActions: [
+            { key: "act", value: "cheat-life", label: "+1 nyawa" },
+            { key: "act", value: "cheat-skip", label: "Lewati level" },
+            { key: "act", value: "cheat-reset", label: "Matikan semua" },
+          ],
+          note: "Skor terbaik tidak disimpan saat cheat aktif. Tidak tersedia di multiplayer.",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        over: {
+          title: '<span data-el="ovTitle">Game over</span>',
+          body: '<p data-el="ovSub"></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="restart" data-el="ovAgain">Main lagi</button><button class="gui-btn" type="button" data-act="rematch" data-el="ovRematch" hidden>Minta rematch</button><button class="gui-btn" type="button" data-act="menu" data-el="ovMenu">Menu</button></div></div>',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          padEl.setAttribute("data-chip", "touch");
+          const pad = mk("div", { class: "si-touch" }, padEl);
+          for (const [hold, label, text, cls] of [["l", "Gerak kiri", "◀", ""], ["r", "Gerak kanan", "▶", ""], ["f", "Tembak", "TEMBAK", "fire"]]) mk("button", { type: "button", class: cls, "data-hold": hold, "aria-label": label, text }, pad);
+        },
+      },
+    });
 
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelector("[data-cheats]")?.setAttribute("data-only", "offline");
+    root.querySelector("[data-pause]")?.setAttribute("data-only", "offline");
     const svg = $("svg.board");
     const starsG = $('[data-el="stars"]'), fleetG = $('[data-el="fleet"]'), shipsG = $('[data-el="ships"]');
     const bulletsG = $('[data-el="bullets"]'), bombsG = $('[data-el="bombs"]'), fxG = $('[data-el="fx"]');
     const msgEl = $('[data-el="msg"]'), msg2El = $('[data-el="msg2"]');
     const statusWrap = $(".game-status"), statusEl = $("[data-status]");
     const btnPause = $("[data-pause]"), btnCheats = $("[data-cheats]");
-    const labelPause = btnPause && btnPause.querySelector(".si-btn-label");
-    const labelCheats = btnCheats && btnCheats.querySelector(".si-btn-label");
+    const labelPause = btnPause && btnPause.querySelector(".gui-btn-label");
+    const labelCheats = btnCheats && btnCheats.querySelector(".gui-btn-label");
     const hud = {
         name: [$('[data-hud="name0"]'), $('[data-hud="name1"]')],
         score: [$('[data-hud="score0"]'), $('[data-hud="score1"]')],
@@ -657,7 +553,12 @@ export function mount(root, context = {}) {
         if (t === "cheat") {
             state.cheated = state.cheated || anyCheats();
             if (cheats.nobombs) state.bombs.length = 0;
-            root.querySelectorAll("[data-cheat]").forEach((i) => { i.checked = cheats[i.dataset.cheat]; });
+            root.querySelectorAll("[data-cheat]").forEach((i) => {
+            const on = !!cheats[i.dataset.cheat];
+            i.classList.toggle("on", on);
+            const em = i.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
             pubForce = true;
             return;
         }
@@ -677,7 +578,11 @@ export function mount(root, context = {}) {
         }
         if (t === "cheat-reset") {
             for (const k in cheats) cheats[k] = false;
-            root.querySelectorAll("[data-cheat]").forEach((i) => { i.checked = false; });
+            root.querySelectorAll("[data-cheat]").forEach((i) => {
+            i.classList.remove("on");
+            const em = i.querySelector("em");
+            if (em) em.textContent = "OFF";
+        });
             pubForce = true;
         }
     }
@@ -1229,7 +1134,12 @@ export function mount(root, context = {}) {
     function handleChange(event) {
         const c = event.target.closest("[data-cheat]");
         if (!c || online) return;
-        cheats[c.dataset.cheat] = c.checked;
+        const k = c.dataset.cheat;
+        if (!(k in cheats)) return;
+        cheats[k] = !cheats[k];
+        c.classList.toggle("on", cheats[k]);
+        const em = c.querySelector("em");
+        if (em) em.textContent = cheats[k] ? "ON" : "OFF";
         submitAction({ t: "cheat" });
     }
     root.addEventListener("click", handleClick);
@@ -1320,6 +1230,7 @@ export function mount(root, context = {}) {
             svg.removeEventListener("pointercancel", onBoardUp);
             svg.removeEventListener("pointerleave", onBoardLeave);
             unsubs.forEach((u) => { try { u(); } catch (e) { } });
+            root.replaceChildren();
         },
     };
 }

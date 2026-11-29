@@ -10,6 +10,7 @@ STICKMAN FIGHTER — duel 2D side-scrolling realtime.
 - Overlay tutorial & overlay cheat (khusus mode AI).
 ============================================================= */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "stickman-fighter", // harus sama dengan nama file (tanpa .js)
@@ -329,243 +330,118 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
     const unsubs = [];
 
-    root.innerHTML = `
-<style>
-.sf-app{--sf-card:#131a24;--sf-line:#ffffff14;--sf-mut:#8b95a7;color:#e7eaf0;font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;max-width:1100px;margin:0 auto;width:100%;padding:0 12px calc(12px + env(safe-area-inset-bottom));box-sizing:border-box;display:flex;flex-direction:column;gap:10px;min-height:0}
-.sf-app *{box-sizing:border-box}
-.sf-hud{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.sf-side{flex:1 1 150px;min-width:108px}
-.sf-name{display:flex;gap:8px;align-items:baseline;font-size:13px;font-weight:700}
-.sf-right .sf-name{justify-content:flex-end}
-.sf-tag{font-size:9.5px;font-weight:800;color:#0d1117;background:#34d399;border-radius:5px;padding:1px 5px;letter-spacing:.5px}
-.sf-bar{position:relative;height:12px;border-radius:7px;background:#1b2330;overflow:hidden;margin-top:4px;border:1px solid var(--sf-line)}
-.sf-bar i{position:absolute;top:0;bottom:0;left:0;border-radius:7px}
-.sf-right .sf-bar i{left:auto;right:0}
-.sf-ghost{background:#f8717155;transition:width .7s ease}
-.sf-fill{background:linear-gradient(90deg,#34d399,#a7f3d0);transition:width .12s ease}
-.sf-right .sf-fill{background:linear-gradient(270deg,#f87171,#fecaca)}
-.sf-sp{height:5px;border-radius:4px;background:#1b2330;margin-top:4px;overflow:hidden;border:1px solid var(--sf-line)}
-.sf-sp i{display:block;height:100%;background:#8b5cf6;transition:width .2s}
-.sf-sp.sf-ready i{background:#c4b5fd;animation:sfPulse 1.2s infinite}
-@keyframes sfPulse{50%{opacity:.55}}
-.sf-mid{text-align:center;min-width:100px;flex:0 0 auto}
-.sf-timer{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
-.sf-pips{display:flex;gap:5px;justify-content:center;align-items:center;margin-top:2px}
-.sf-pips i{width:8px;height:8px;border-radius:50%;background:#2a3446}
-.sf-pips i.sf-w0{background:#34d399}
-.sf-pips i.sf-w1{background:#f87171}
-.sf-pips span{font-size:9.5px;color:var(--sf-mut);letter-spacing:1px;margin:0 4px}
-.sf-chip{display:inline-flex;align-items:center;gap:5px;padding:6px 8px;border:1px solid var(--sf-line);border-radius:8px;background:var(--sf-card);color:#cdd5e1;font-size:10px;white-space:nowrap}
-.sf-chip .game-status-dot{width:6px;height:6px;border-radius:50%;background:#34d399;flex:none}
-.sf-spacer{flex:1 1 auto}
-.sf-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.sf-btn{border:1px solid var(--sf-line);background:#0f1520;color:#e7eaf0;min-height:44px;border-radius:10px;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer}
-.sf-btn:hover:not(:disabled){border-color:#ffffff3a}
-.sf-btn:disabled{opacity:.4;cursor:not-allowed}
-.sf-icon-btn{position:relative;display:inline-flex;align-items:center;gap:6px}
-.sf-icon-btn svg{flex:none;display:block}
-.sf-badge{position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:#f87171}
-.sf-board{position:relative;padding:0;border-radius:14px;overflow:hidden;border:1px solid var(--sf-line);background:#0a0d16;aspect-ratio:960/420}
-.sf-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
-.sf-banner{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;pointer-events:none;text-align:center;z-index:3}
-.sf-banner b{font-size:clamp(28px,6vw,52px);font-weight:900;letter-spacing:3px;color:#fff;text-shadow:0 4px 24px #000}
-.sf-banner span{font-size:clamp(12px,2.4vw,16px);color:#cbd5e1;text-shadow:0 2px 10px #000;margin-top:6px}
-.sf-pop{animation:sfPop .45s cubic-bezier(.2,1.6,.4,1)}
-@keyframes sfPop{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}
-.sf-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:2}
-.sf-ov{position:absolute;inset:0;display:grid;place-items:center;background:#0a0d16cc;backdrop-filter:blur(4px);padding:12px;overflow:auto;z-index:5}
-.sf-card{width:min(94%,560px);max-height:100%;background:var(--sf-card);border:1px solid var(--sf-line);border-radius:14px;padding:16px;text-align:center;display:flex;flex-direction:column;overflow:hidden}
-.sf-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex:none;text-align:left}
-.sf-head h3,.sf-head h4{margin:0;font-size:19px}
-.sf-scroll{flex:1 1 auto;min-height:0;overflow:auto;text-align:center}
-.sf-scroll.sf-cheats{text-align:left}
-.sf-foot{flex:none;margin-top:10px}
-.sf-foot-btn{display:block;width:100%;margin-top:6px;padding:7px}
-.sf-note{color:var(--sf-mut);font-size:10.5px;display:block;margin-bottom:6px}
-.sf-muted{color:var(--sf-mut);font-size:12.5px;margin:6px 0}
-.sf-heroes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
-.sf-hero{border:1px solid var(--sf-line);background:#0f1520;border-radius:12px;padding:10px 6px;min-height:64px;color:#e7eaf0;cursor:pointer}
-.sf-hero b{display:block;color:var(--hc);font-size:15px}
-.sf-hero span{display:block;font-size:10.5px;color:var(--sf-mut);margin-top:3px;line-height:1.35}
-.sf-hero.sf-sel{border-color:var(--hc);box-shadow:0 0 0 1px var(--hc)}
-.sf-diff{display:flex;gap:6px;justify-content:center;margin:4px 0 10px;flex-wrap:wrap}
-.sf-diff button{border:1px solid var(--sf-line);background:#0f1520;color:#cdd5e1;min-height:44px;border-radius:9px;padding:6px 12px;font-size:12px;cursor:pointer}
-.sf-diff button.sf-sel{border-color:#8b5cf6;color:#fff;background:#231a3d}
-.sf-primary{width:100%;border:0;border-radius:10px;padding:12px;min-height:44px;font-size:15px;font-weight:800;color:#0d1117;background:linear-gradient(90deg,#34d399,#38bdf8);cursor:pointer;margin-top:4px}
-.sf-primary:hover{filter:brightness(1.1)}
-.sf-cheats label{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:5px 0;cursor:pointer;color:#c3cbd8}
-.sf-cheats input{accent-color:#8b5cf6}
-.sf-pad{display:none;flex-wrap:wrap;justify-content:center;gap:8px 10px;margin-top:10px;touch-action:none}
-.sf-pad>div{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
-.sf-vb{min-width:56px;height:56px;padding:0 12px;border-radius:12px;border:1px solid var(--sf-line);background:var(--sf-card);color:#e7eaf0;font-size:11.5px;font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
-.sf-vb:active{transform:scale(.94)}
-.sf-vb-a{background:#3b1d5e;border-color:#8b5cf655}
-.sf-vb-b{background:#172a45;border-color:#38bdf855}
-.sf-vb-s{background:#4c1d24;border-color:#f8717155}
-.sf-tut-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left;font-size:12.5px;margin:10px 0}
-.sf-tut-grid div{background:#0f1520;border:1px solid var(--sf-line);border-radius:10px;padding:8px 10px;line-height:1.55;color:#c3cbd8}
-.sf-tut-grid b{color:#e7eaf0}
-.sf-app :focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}
-@media (pointer:coarse),(max-width:820px){.sf-pad{display:flex}}
-.sf-app.sf-pad-on .sf-pad{display:flex}
-@media(max-width:560px){.sf-app{padding-left:8px;padding-right:8px}.sf-tut-grid{grid-template-columns:1fr}.sf-timer{font-size:19px}.sf-pad{gap:8px}.sf-vb{min-width:44px;height:48px;padding:0 8px;font-size:10.5px}}
-@media (prefers-reduced-motion:reduce){.sf-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- layout shell overrides (last: beat pointer:coarse min-height) --- */
-.sf-app.game-fill > .sf-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.sf-app .sf-hud .sf-btn{min-height:36px;padding:7px 10px;font-size:11px}
-@media (max-width:640px){
-.sf-app.game-fill > .sf-board:not(:has(.sf-ov:not([hidden]))){aspect-ratio:960/420;flex:0 0 auto}
-.sf-app.game-fill > .sf-board:has(.sf-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.sf-app .sf-hud{gap:5px}
-.sf-app .sf-hud .sf-side{flex:1 1 100px;min-width:88px}
-.sf-app .sf-hud .sf-mid{min-width:70px}
-.sf-app .sf-hud .sf-name{font-size:10px}
-.sf-app .sf-hud .sf-bar{height:9px}
-.sf-app .sf-hud .sf-chip{padding:4px 6px;font-size:9px}
-.sf-app .sf-hud .sf-status{display:none}
-.sf-app .sf-hud .sf-controls{gap:4px}
-.sf-app .sf-hud .sf-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.sf-app .sf-hud .sf-btn-label,.sf-app .sf-hud .sf-spacer{display:none}
-.sf-app .sf-ov{padding:8px}
-.sf-app .sf-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.sf-app .sf-scroll{scrollbar-width:none}
-.sf-app .sf-scroll::-webkit-scrollbar{display:none}
-.sf-app .sf-foot{position:static;margin:10px 0 0;padding:10px 0 0;border-top:1px solid var(--sf-line)}
-.sf-app .sf-note{display:none}
-.sf-tut-grid{grid-template-columns:1fr}
-}
-</style>
-<div class="game-app sf-app game-fill" data-sf>
-  <div class="sf-hud">
-    <div class="sf-side">
-      <div class="sf-name"><b data-n0>-</b><span class="sf-tag" data-tag0 hidden>KAMU</span></div>
-      <div class="sf-bar"><i class="sf-ghost" data-g0 style="width:100%"></i><i class="sf-fill" data-h0 style="width:100%"></i></div>
-      <div class="sf-sp" data-spwrap0><i data-s0 style="width:100%"></i></div>
-    </div>
-    <div class="sf-mid">
-      <div class="sf-timer" data-timer>60</div>
-      <div class="sf-pips"><i data-p0></i><i data-p1></i><span data-roundlab>RONDE 1</span><i data-q0></i><i data-q1></i></div>
-    </div>
-    <div class="sf-side sf-right">
-      <div class="sf-name"><span class="sf-tag" data-tag1 hidden>KAMU</span><b data-n1>-</b></div>
-      <div class="sf-bar"><i class="sf-ghost" data-g1 style="width:100%"></i><i class="sf-fill" data-h1 style="width:100%"></i></div>
-      <div class="sf-sp" data-spwrap1><i data-s1 style="width:100%"></i></div>
-    </div>
-    <span class="sf-chip sf-status"><i class="game-status-dot"></i><span data-status>Siap</span></span>
-    <span class="sf-spacer"></span>
-    <div class="sf-controls">
-      <button class="sf-btn sf-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="sf-btn-label">Help</span></button>
-      <button class="sf-btn sf-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<i class="sf-badge" data-cheatbadge hidden></i><span class="sf-btn-label">Cheats</span></button>
-      <button class="sf-btn sf-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="sf-btn-label">Pause</span></button>
-      <button class="sf-btn sf-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="sf-btn-label">Restart</span></button>
-      <button class="sf-btn sf-icon-btn" type="button" data-act="pad" aria-label="Virtual pad" title="Virtual pad">${iconSVG("gamepad2", { size: 14 })}<span class="sf-btn-label">Pad</span></button>
-      <button class="sf-btn sf-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="sf-btn-label">Exit game</span></button>
-    </div>
-  </div>
-  <section class="game-panel sf-board" data-board>
-    <svg class="sf-svg" viewBox="0 0 960 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena duel stickman">
-      <defs>
-        <linearGradient id="sfSky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#0b1026"/><stop offset="1" stop-color="#171d3a"/>
-        </linearGradient>
-      </defs>
-      <g data-g="sky"></g><g data-g="far"></g><g data-g="mid"></g><g data-g="world"></g><g data-g="fx"></g>
-    </svg>
-    <div class="sf-flash" data-flash></div>
-    <div class="sf-banner" data-banner hidden><b data-btext></b><span data-bsub></span></div>
-
-    <div class="sf-ov" data-ov="menu">
-      <div class="sf-card">
-        <div class="sf-head"><h3>Pilih jagoanmu</h3></div>
-        <div class="sf-scroll">
-          <p class="sf-muted">Cukup gerak + <b>tahan SERANG</b> (combo otomatis) + jurus. Arena baru tiap ronde, posisi &amp; giliran pertama diacak.</p>
-          <div class="sf-heroes">${HEROES.map((h, i) => `<button type="button" class="sf-hero" data-hero="${i}" style="--hc:${h.color}"><b>${h.name}</b><span>${h.sp} &mdash; ${h.spDesc}</span></button>`).join("")}</div>
-          <div class="sf-diff" data-diffwrap>${DIFFS.map((d, i) => `<button type="button" data-diff="${i}">${d.name}</button>`).join("")}</div>
-        </div>
-        <div class="sf-foot">
-          <button class="sf-primary" type="button" data-act="start">Mulai duel</button>
-          <p class="sf-muted" data-menunote></p>
-          <p class="sf-muted">Tekan <b>H</b> untuk panduan &bull; Total menang: <b data-wins>0</b></p>
-        </div>
-      </div>
-    </div>
-
-    <div class="sf-ov" data-ov="end" hidden>
-      <div class="sf-card">
-        <div class="sf-head"><h3 data-mtitle>Selesai</h3></div>
-        <div class="sf-scroll"><p class="sf-muted" data-mmsg></p></div>
-        <div class="sf-foot">
-          <button class="sf-primary" type="button" data-act="rematch">Main lagi (arena baru)</button>
-          <button class="sf-btn sf-foot-btn" type="button" data-act="menu" data-hostonly>Ganti jagoan</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="sf-ov" data-ov="wait" hidden>
-      <div class="sf-card">
-        <div class="sf-head"><h3>Menunggu host&hellip;</h3></div>
-        <div class="sf-scroll"><p class="sf-muted">Menunggu sinkronisasi pertandingan dari host.</p></div>
-      </div>
-    </div>
-
-    <div class="sf-ov" data-ov="help" hidden>
-      <div class="sf-card">
-        <div class="sf-head"><h3>Cara bermain</h3><button class="sf-btn sf-icon-btn" type="button" data-help-close aria-label="Tutup panduan" title="Tutup panduan">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="sf-scroll sf-help">
-          <div class="sf-tut-grid">
-            <div><b>Desktop</b><br>A/D atau &larr;/&rarr; gerak<br>W/&uarr;/Spasi lompat<br>J / klik kiri (tahan) serang<br>K / klik kanan (tahan) tangkis<br>L / E jurus</div>
-            <div><b>Mobile</b><br>Tombol &#9664; &#9654; gerak<br>LOMPAT, SERANG (tahan),<br>TAHAN (tangkis), JURUS<br>Bisa multi-sentuh bersamaan</div>
-            <div><b>Aturan</b><br>Menang 2 ronde = juara<br>Timer 60 detik; habis &rarr; HP terbanyak menang<br>Koin acak menentukan siapa menyerang duluan (lawan terkunci 0,8 detik)</div>
-            <div><b>Tips</b><br>Tahan SERANG dari dekat = combo pukulan-pukulan-tendangan<br>Tangkis mengurangi damage 80%<br>Fireball bisa dilompati; Frost membekukan; Volt menerjang<br>Pijakan satu arah: tembus dari bawah, mendarat di atas</div>
-          </div>
-          <p class="sf-muted">Online: posisi pemain (kiri/kanan) diacak otomatis oleh host. Cheat hanya tersedia saat melawan bot.</p>
-        </div>
-        <div class="sf-foot"><span class="sf-note">Tekan H untuk membuka panduan</span><button class="sf-primary" type="button" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-
-    <div class="sf-ov" data-ov="pause" hidden>
-      <div class="sf-card">
-        <div class="sf-head"><h3>Dijeda</h3></div>
-        <div class="sf-scroll"><p class="sf-muted">Timer, simulasi, dan bot dihentikan sementara.</p></div>
-        <div class="sf-foot"><button class="sf-primary" type="button" data-resume>Lanjutkan</button></div>
-      </div>
-    </div>
-
-    <div class="sf-ov" data-ov="cheats" hidden>
-      <div class="sf-card">
-        <div class="sf-head"><h4>&#128736; Cheat <span class="sf-muted" style="font-size:10px">(mode AI)</span></h4><button class="sf-btn sf-icon-btn" type="button" data-cheats-close aria-label="Tutup cheat" title="Tutup cheat">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="sf-scroll sf-cheats">
-          <label><input type="checkbox" data-cheat="god"> Darah kebal (God)</label>
-          <label><input type="checkbox" data-cheat="onehit"> Sekali pukul K.O.</label>
-          <label><input type="checkbox" data-cheat="nocd"> Jurus tanpa cooldown</label>
-          <label><input type="checkbox" data-cheat="speed"> Lari super cepat</label>
-          <label><input type="checkbox" data-cheat="botoff"> Bot diam di tempat</label>
-          <button class="sf-btn sf-foot-btn" type="button" data-act="heal">Pulihkan HP penuh</button>
-          <button class="sf-btn sf-foot-btn" type="button" data-act="winround">Langsung menang ronde</button>
-        </div>
-        <div class="sf-foot"><p class="sf-muted" data-cheatnote style="font-size:10.5px"></p><button class="sf-primary" type="button" data-cheats-close>Tutup</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="sf-pad" data-pad>
-    <div>
-      <button class="sf-vb" type="button" data-k="l" aria-label="Kiri">&#9664;</button>
-      <button class="sf-vb" type="button" data-k="r" aria-label="Kanan">&#9654;</button>
-    </div>
-    <div>
-      <button class="sf-vb" type="button" data-k="j">LOMPAT</button>
-      <button class="sf-vb sf-vb-a" type="button" data-k="a">SERANG</button>
-      <button class="sf-vb sf-vb-b" type="button" data-k="b">TAHAN</button>
-      <button class="sf-vb sf-vb-s" type="button" data-k="s">JURUS</button>
-    </div>
-  </div>
-</div>`;
+    /* ---------- UI kit shell ---------- */
+    const ui = createGameShell(root, {
+      prefix: "sf",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["level", "score", "hp", "lives", "combo"] },
+      info: [
+        { raw: '<span class="sf-side"><span class="sf-name"><b data-n0>-</b><span class="sf-tag" data-tag0 hidden>KAMU</span></span><span class="sf-bar"><i class="sf-ghost" data-g0 style="width:100%"></i><i class="sf-fill" data-h0 style="width:100%"></i></span><span class="sf-sp" data-spwrap0><i data-s0 style="width:100%"></i></span></span>' },
+        { raw: '<span class="sf-mid"><span class="sf-timer" data-timer>60</span><span class="sf-pips"><i data-p0></i><i data-p1></i><b data-roundlab>RONDE 1</b><i data-q0></i><i data-q1></i></span></span>' },
+        { raw: '<span class="sf-side sf-right"><span class="sf-name"><span class="sf-tag" data-tag1 hidden>KAMU</span><b data-n1>-</b></span><span class="sf-bar"><i class="sf-ghost" data-g1 style="width:100%"></i><i class="sf-fill" data-h1 style="width:100%"></i></span><span class="sf-sp" data-spwrap1><i data-s1 style="width:100%"></i></span></span>' },
+        { raw: '<span class="gui-chip sf-status"><i class="game-status-dot"></i><span data-status>Siap</span></span>' },
+      ],
+      controls: [
+        { label: "Pad", icon: "gamepad2", attrs: ' data-act="pad"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "sf-svg", viewBox: "0 0 960 420", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Arena duel stickman" }, board);
+          const defs = mk("defs", {}, svg);
+          const grad = mk("linearGradient", { id: "sfSky", x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+          mk("stop", { offset: 0, "stop-color": "#0b1026" }, grad);
+          mk("stop", { offset: 1, "stop-color": "#171d3a" }, grad);
+          for (const name of ["sky", "far", "mid", "world", "fx"]) mk("g", { "data-g": name }, svg);
+          mk("div", { class: "sf-flash", "data-flash": "" }, board);
+          const banner = mk("div", { class: "sf-banner", "data-banner": "", hidden: "" }, board);
+          mk("b", { "data-btext": "" }, banner);
+          mk("span", { "data-bsub": "" }, banner);
+          return { svg };
+        },
+      },
+      overlays: {
+        menu: {
+          title: "Pilih jagoanmu",
+          body: '<p class="sub">Cukup gerak + <b>tahan SERANG</b> (combo otomatis) + jurus. Arena baru tiap ronde, posisi & giliran pertama diacak.</p>' +
+            '<div class="sf-heroes">' + HEROES.map((h, i) => `<button type="button" class="sf-hero" data-hero="${i}" style="--hc:${h.color}"><b>${h.name}</b><span>${h.sp} — ${h.spDesc}</span></button>`).join("") + '</div>' +
+            '<div class="sf-diff" data-diffwrap>' + DIFFS.map((d, i) => `<button type="button" data-diff="${i}">${d.name}</button>`).join("") + '</div>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start">Mulai duel</button></div><p class="sub" data-menunote></p><p class="sub">Tekan <span class="gui-kbd">H</span> untuk panduan · Total menang: <b data-wins>0</b></p></div>',
+        },
+        end: {
+          title: '<span data-mtitle>Selesai</span>',
+          body: '<p class="sub" data-mmsg></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="rematch">Main lagi</button><button class="gui-btn ghost" type="button" data-act="menu" data-hostonly>Ganti jagoan</button></div></div>',
+        },
+        wait: {
+          title: "Menunggu host…",
+          paragraphs: ["Menunggu sinkronisasi pertandingan dari host."],
+        },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "A/D or ←/→ move · W/↑/Space jump · J / left click (hold) attack · K / right click (hold) block · L / E special",
+            ] },
+            { title: "Mobile", items: [
+              "◀ ▶ move · LOMPAT jump · SERANG (hold) attack · TAHAN block · JURUS special. Multi-touch works.",
+            ] },
+            { title: "Rules", items: [
+              "Win 2 rounds to take the match. Timer 60 seconds; when it runs out the higher HP wins.",
+              "A coin toss decides who attacks first (the opponent is locked for 0.8s).",
+              "Online player positions (left/right) are assigned randomly by the host. Cheats are only available vs bot.",
+            ] },
+            { title: "Tips", items: [
+              "Hold SERANG up close for a punch-punch-kick combo.",
+              "Blocking reduces damage by 80%. Fireball can be jumped; Frost freezes; Volt dashes.",
+              "Platforms are one-way: pass through from below, land on top.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Tutup", closeAction: "cheats-close",
+          toggles: [["god", "Darah kebal"], ["onehit", "Sekali pukul K.O."], ["nocd", "Jurus tanpa cooldown"], ["speed", "Lari super cepat"], ["botoff", "Bot diam"]].map(([value, label]) => ({ key: "cheat", value, label })),
+          cardActions: [
+            { key: "act", value: "heal", label: "Pulihkan HP penuh" },
+            { key: "act", value: "winround", label: "Langsung menang ronde" },
+          ],
+          noteAttrs: ' data-cheatnote',
+          note: "Cheat hanya memengaruhi kamu, bukan bot.",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const left = mk("div", {}, padEl);
+          for (const [key, label, icon] of [["l", "Kiri", "arrowLeft"], ["r", "Kanan", "arrowRight"]]) {
+            const b = mk("button", { class: "sf-vb", type: "button", "data-k": key, "aria-label": label }, left);
+            b.innerHTML = iconSVG(icon, { size: 18 });
+          }
+          const right = mk("div", {}, padEl);
+          for (const [key, label, cls] of [["j", "Lompat", ""], ["a", "Serang", "sf-vb-a"], ["b", "Tahan", "sf-vb-b"], ["s", "Jurus", "sf-vb-s"]]) {
+            mk("button", { class: "sf-vb" + (cls ? " " + cls : ""), type: "button", "data-k": key, text: label }, right);
+          }
+        },
+      },
+    });
+    if (window.matchMedia && window.matchMedia("(pointer:coarse)").matches) ui.app.classList.add("touch");
+    /* badge kecil di tombol Cheats (widget khusus game) */
+    const cheatBadge = document.createElement("i");
+    cheatBadge.className = "sf-badge";
+    cheatBadge.dataset.cheatbadge = "";
+    cheatBadge.hidden = true;
+    root.querySelector("[data-cheats]")?.appendChild(cheatBadge);
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
-    const app = $(".sf-app");
+    const app = ui.app;
     const board = $("[data-board]");
     const gSky = $('[data-g="sky"]'), gFar = $('[data-g="far"]'), gMid = $('[data-g="mid"]'),
         gWorld = $('[data-g="world"]'), gFx = $('[data-g="fx"]');
@@ -893,7 +769,7 @@ export function mount(root, context = {}) {
 
     /* ---------- klik UI ---------- */
     function handleClick(event) {
-        const t = event.target.closest("[data-act],[data-hero],[data-diff],[data-exit],[data-help],[data-help-close],[data-cheats],[data-cheats-close],[data-pause],[data-resume],[data-restart]");
+        const t = event.target.closest("[data-act],[data-hero],[data-diff],[data-exit],[data-help],[data-help-close],[data-cheats],[data-cheats-close],[data-pause],[data-resume],[data-restart],[data-cheat]");
         if (!t) return;
         if (t.hasAttribute("data-exit")) { onExit(); return; }
         if (t.closest("[data-help]")) { toggleHelp(); return; }
@@ -903,6 +779,15 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) { restartGame(); return; }
+        if (t.dataset.cheat !== undefined) {
+            if (online) return;
+            const on = !cheats[t.dataset.cheat];
+            cheats[t.dataset.cheat] = on;
+            t.classList.toggle("on", on);
+            const em = t.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            return;
+        }
         if (t.dataset.hero !== undefined) {
             selHero = clamp(Number(t.dataset.hero) | 0, 0, 2);
             submitAction({ t: "hero", h: selHero });
@@ -917,7 +802,7 @@ export function mount(root, context = {}) {
         if (a === "start") submitAction({ t: "start" });
         else if (a === "rematch") submitAction({ t: "rematch" });
         else if (a === "menu") submitAction({ t: "menu" });
-        else if (a === "pad") { padOn = !padOn; app.classList.toggle("sf-pad-on", padOn); }
+        else if (a === "pad") { padOn = !padOn; app.classList.toggle("sf-pad-on", padOn); ui.app.classList.toggle("touch", padOn); }
         else if (a === "heal") { if (vsBot && S && S.phase === "fight") S.f[0].hp = S.f[0].maxHp; }
         else if (a === "winround") { if (vsBot && S && S.phase === "fight") ko(S, 0); }
     }
@@ -1142,7 +1027,7 @@ export function mount(root, context = {}) {
         el.status.textContent = st[D.phase] || "Siap";
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".sf-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = pausePaused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", pausePaused ? "Resume" : "Pause");
             pbtn.title = pausePaused ? "Resume (P)" : "Pause (P)";
@@ -1172,7 +1057,7 @@ export function mount(root, context = {}) {
         }
         if (D && D.phase === "matchend") {
             const win = D.matchWinner === mySlot();
-            el.mtitle.textContent = win ? "Juara! 🏆" : "Kalah…";
+            el.mtitle.textContent = win ? "Juara!" : "Kalah…";
             el.mtitle.style.color = win ? "#34d399" : "#f87171";
             el.mmsg.textContent = D.names[D.matchWinner] + " menang " + D.wins[D.matchWinner] + "-" + D.wins[1 - D.matchWinner] + ". Arena & giliran pertama akan diacak ulang.";
             el.hostonly.hidden = online && !isHost;

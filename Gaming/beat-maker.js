@@ -4,6 +4,7 @@
    Register its metadata + module path in GAMES inside app.js. */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
   id: "beat-maker",
@@ -181,200 +182,95 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("beat-maker-help-seen", "1"); } catch (e) { /* storage blocked */ }
     }
 
-    /* ---------------- markup: HUD + fill board + overlay modals ---------------- */
-    function gridHTML() {
-        let h = '<span class="bm-corner" aria-hidden="true"></span>';
-        for (let s = 0; s < STEPS; s++) h += '<span class="bm-num">' + (s + 1) + "</span>";
-        for (let r = 0; r < ROWS; r++) {
-            h += '<span class="bm-label"><i style="--h:' + TRACKS[r].hue + '"></i>' + TRACKS[r].name + "</span>";
+    /* ---------------- shell (UI kit) ---------------- */
+    createGameShell(root, {
+      prefix: "bm",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["score", "best"],
+      },
+      info: [
+        { key: "seat", label: "YOU", value: "P1" },
+        { key: "turn", label: "TURN", value: "Ready" },
+        { raw: '<span class="gui-chip" data-chip="p0">P1 <b data-plives="0"></b></span>' },
+        { raw: '<span class="gui-chip" data-chip="p1">P2 <b data-plives="1"></b></span>' },
+        { key: "chain", label: "CHAIN", value: "0/" + MAX_CHAIN },
+        { raw: '<span class="gui-chip bm-note" data-chip="note"><span data-hud="note">Add one hit</span></span>' },
+      ],
+      controls: [
+        { label: "Listen", icon: "playCircle", attrs: ' data-listen aria-label="Listen" title="Listen (L)"' },
+        { label: "Mute", icon: "volume1", attrs: ' data-ui-action="mute" data-mute aria-pressed="false" aria-label="Mute" title="Mute (M)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const grid = mk("div", { class: "bm-grid", "data-grid": "" }, board);
+          mk("span", { class: "bm-corner", "aria-hidden": "true" }, grid);
+          for (let s = 0; s < STEPS; s++) mk("span", { class: "bm-num", text: String(s + 1) }, grid);
+          for (let r = 0; r < ROWS; r++) {
+            const label = mk("span", { class: "bm-label" }, grid);
+            mk("i", { style: "--h:" + TRACKS[r].hue }, label);
+            label.appendChild(document.createTextNode(TRACKS[r].name));
             for (let s = 0; s < STEPS; s++) {
-                h += '<button type="button" class="bm-cell" data-r="' + r + '" data-s="' + s +
-                    '" style="--h:' + TRACKS[r].hue + '" aria-label="' + TRACKS[r].name + " step " + (s + 1) + '"></button>';
+              mk("button", {
+                type: "button", class: "bm-cell", "data-r": r, "data-s": s,
+                style: "--h:" + TRACKS[r].hue,
+                "aria-label": TRACKS[r].name + " step " + (s + 1),
+              }, grid);
             }
-        }
-        return h;
-    }
-
-    root.innerHTML = `
-<style>
-.bm-game{--line:rgba(127,127,127,.28);--soft:rgba(127,127,127,.08);--accent:#818cf8;--gap:4px;color:#e5e7eb}
-.bm-game [hidden]{display:none!important}
-.bm-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;font:600 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.bm-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid var(--line);border-radius:999px;background:var(--soft);white-space:nowrap}
-.bm-chip b{font-weight:700;font-variant-numeric:tabular-nums;opacity:1}
-.bm-chip.active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);opacity:1}
-.bm-chip[data-chip="note"]{max-width:220px;overflow:hidden;text-overflow:ellipsis}
-.bm-spacer{flex:1 1 auto}
-.bm-btn{font:inherit;font-size:10px;min-height:32px;padding:5px 8px;border:1px solid var(--line);border-radius:9px;background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:border-color .15s,background .15s}
-.bm-btn:hover{border-color:var(--accent)}
-.bm-btn:disabled{opacity:.45;cursor:default}
-.bm-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.bm-btn.on{border-color:var(--accent);color:var(--accent)}
-.bm-icon-btn svg{flex:none;display:block}
-.bm-btn-icon{display:inline-flex;align-items:center}
-.bm-board{position:relative;display:flex;flex-direction:column;gap:8px;min-height:0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--soft);overflow:hidden}
-.bm-grid{display:grid;grid-template-columns:56px repeat(16,minmax(0,1fr));gap:var(--gap);align-items:center;align-content:center;flex:1 1 auto;min-height:0}
-.bm-corner{display:block}
-.bm-num{font-size:10px;text-align:center;opacity:.6;font-variant-numeric:tabular-nums}
-.bm-label{display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:11px;font-weight:600;opacity:.85;white-space:nowrap;padding-right:4px}
-.bm-label i{width:8px;height:8px;border-radius:50%;background:var(--h);flex:none}
-.bm-cell{position:relative;aspect-ratio:1.15/1;min-width:0;min-height:28px;border:1px solid var(--line);border-radius:8px;background:transparent;padding:0;cursor:pointer;transition:background .15s,border-color .15s,transform .15s}
-.bm-grid.locked .bm-cell{cursor:default}
-.bm-grid:not(.locked) .bm-cell:hover{border-color:var(--accent)}
-.bm-cell.used{background:var(--soft);box-shadow:inset 0 0 0 1.5px var(--h)}
-.bm-cell.flash,.bm-cell.pop{background:var(--h);border-color:transparent}
-.bm-cell.pop{transform:scale(1.06)}
-.bm-cell.bad{background:#ef4444;border-color:transparent}
-.bm-cell.hint{outline:2px solid var(--accent);outline-offset:1px;animation:bm-pulse 1s infinite}
-.bm-cell.cursor{outline:2px solid currentColor;outline-offset:1px}
-@keyframes bm-pulse{50%{outline-color:transparent}}
-.bm-ov{position:absolute;inset:0;z-index:30;display:grid;place-items:center;padding:14px;background:rgba(10,12,16,.55);border-radius:inherit}
-.bm-card{display:flex;flex-direction:column;gap:12px;width:min(420px,100%);max-height:100%;overflow:hidden;padding:18px;background:#16181d;color:#eceef2;border:1px solid rgba(255,255,255,.12);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
-.bm-card.bm-center{text-align:center;align-items:center;width:min(340px,100%)}
-.bm-card h3{margin:0;font-size:18px}
-.bm-card p{margin:0;font-size:13px;opacity:.8;line-height:1.5}
-.bm-head,.bm-foot{flex:none}
-.bm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
-.bm-head h3{font-size:15px}
-.bm-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding-top:10px;border-top:1px solid rgba(255,255,255,.14)}
-.bm-note-sm{font-size:11px;opacity:.7}
-.bm-cheats,.bm-help,.bm-stats{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;overflow:auto}
-.bm-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-content:start;gap:12px}
-.bm-help b{display:block;margin-bottom:4px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;opacity:.65}
-.bm-help ul{margin:0 0 10px;padding-left:16px;font-size:11px;line-height:1.6;opacity:.85}
-.bm-card .bm-btn{border-color:rgba(255,255,255,.24);color:#eceef2}
-.bm-card .bm-btn:hover{border-color:var(--accent)}
-.bm-card .bm-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.bm-crow{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;min-height:36px}
-.bm-sw{width:40px;height:24px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;position:relative;cursor:pointer;padding:0;flex:none;transition:background .15s,border-color .15s}
-.bm-sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#8a8f98;transition:left .15s,background .15s}
-.bm-sw[aria-checked="true"]{background:var(--accent);border-color:var(--accent)}
-.bm-sw[aria-checked="true"]::after{left:19px;background:#fff}
-@media (max-width:640px){
-.bm-hud{font-size:9px;gap:5px;margin-bottom:8px}
-.bm-chip{padding:4px 6px}
-.bm-grid{grid-template-columns:44px repeat(16,minmax(0,1fr))}
-.bm-label{font-size:9px;gap:3px}
-.bm-label i{width:6px;height:6px}
-.bm-num{font-size:8px}
-.bm-cell{min-height:40px;aspect-ratio:auto;border-radius:8px}
-.bm-board{padding:12px}
-.bm-card{padding:14px}
-}
-@media (pointer:coarse){
-.bm-game button:not(:disabled){min-height:44px}
-.bm-grid{grid-template-columns:48px repeat(16,44px);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding-bottom:4px}
-.bm-cell{min-height:44px}
-.bm-num,.bm-label{font-size:9px}
-}
-@media (prefers-reduced-motion:reduce){
-.bm-cell.hint{animation:none}
-.bm-cell,.bm-btn,.bm-sw,.bm-sw::after{transition:none}
-}
-
-/* --- fill height + mobile refinements (keep last) --- */
-.bm-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.bm-icon-btn svg{flex:none;display:block}
-.bm-card .bm-cheats,.bm-card .bm-help,.bm-card .bm-stats{min-height:0;overflow:auto}
-@media (max-width:640px){
-.bm-game.game-fill > .bm-board{flex:0 0 auto;min-height:0}
-.bm-game.game-fill > .bm-board:has(.bm-ov:not([hidden])){min-height:min(70dvh,620px)}
-.bm-game .bm-hud{gap:5px;margin-bottom:8px}
-.bm-game .bm-hud .bm-chip{padding:4px 6px;font-size:9px}
-.bm-game .bm-hud .bm-chip[data-chip="mode"],
-.bm-game .bm-hud .bm-chip[data-chip="step"],
-.bm-game .bm-hud .bm-chip[data-chip="note"]{display:none}
-.bm-game .bm-hud .bm-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.bm-game .bm-hud .bm-btn-label,
-.bm-game .bm-hud .bm-spacer{display:none}
-.bm-game .bm-ov{padding:8px}
-.bm-game .bm-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.bm-game .bm-cheats,.bm-game .bm-help,.bm-game .bm-stats{scrollbar-width:none}
-.bm-game .bm-cheats::-webkit-scrollbar,.bm-game .bm-help::-webkit-scrollbar,.bm-game .bm-stats::-webkit-scrollbar{display:none}
-.bm-game .bm-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid rgba(255,255,255,.14)}
-.bm-game .bm-note-sm{display:none}
-}
-</style>
-<div class="game-app bm-game game-fill" data-bm>
-  <div class="bm-hud">
-    <span class="bm-chip" data-chip="mode">MODE <b data-hud="mode">vs Bot</b></span>
-    <span class="bm-chip">YOU <b data-hud="seat">P1</b></span>
-    <span class="bm-chip" data-chip="turn">TURN <b data-hud="turn">Ready</b></span>
-    <span class="bm-chip" data-chip="p0">P1 <b data-plives="0"></b></span>
-    <span class="bm-chip" data-chip="p1">P2 <b data-plives="1"></b></span>
-    <span class="bm-chip">CHAIN <b data-hud="chain">0/${MAX_CHAIN}</b></span>
-    <span class="bm-chip" data-chip="step">STEP <b data-hud="step">0/0</b></span>
-    <span class="bm-chip" data-chip="note"><span data-hud="note">Add one hit</span></span>
-    <span class="bm-spacer"></span>
-    <button class="bm-btn bm-icon-btn" type="button" data-listen aria-label="Listen" title="Listen (L)">${iconSVG("playCircle", { size: 14 })}<span class="bm-btn-label">Listen</span></button>
-    <button class="bm-btn bm-icon-btn" type="button" data-mute aria-label="Mute" aria-pressed="false" title="Mute (M)"><span class="bm-btn-icon">${iconSVG("volume1", { size: 14 })}</span><span class="bm-btn-label">Mute</span></button>
-    <button class="bm-btn bm-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bm-btn-label">Help</span></button>
-    <button class="bm-btn bm-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bm-btn-label">Cheats</span></button>
-    <button class="bm-btn bm-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span class="bm-btn-icon">${iconSVG("pause", { size: 14 })}</span><span class="bm-btn-label">Pause</span></button>
-    <button class="bm-btn bm-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bm-btn-label">Restart</span></button>
-    <button class="bm-btn bm-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bm-btn-label">Exit</span></button>
-  </div>
-  <section class="game-panel bm-board" data-board>
-    <div class="bm-grid" data-grid>${gridHTML()}</div>
-    <div class="bm-ov" data-ov="over" hidden>
-      <div class="bm-card bm-center">
-        <h3 data-overtitle></h3>
-        <p data-oversub></p>
-        <button class="bm-btn primary" type="button" data-restart>Play again</button>
-      </div>
-    </div>
-    <div class="bm-ov" data-ov="pause" hidden>
-      <div class="bm-card bm-center">
-        <h3>Paused</h3>
-        <p>Timers and the bot are frozen.</p>
-        <button class="bm-btn primary" type="button" data-resume>Resume</button>
-      </div>
-    </div>
-    <div class="bm-ov" data-ov="cheat" hidden>
-      <div class="bm-card">
-        <div class="bm-head"><h3>Cheats</h3><button class="bm-btn" type="button" data-cheat-close aria-label="Close cheats">Close</button></div>
-        <div class="bm-cheats">
-          <div class="bm-crow"><span>Hint: next hit</span><button class="bm-sw" type="button" role="switch" aria-checked="false" aria-label="Hint: next hit" data-cheat="hint"></button></div>
-          <div class="bm-crow"><span>Auto-repeat my turn</span><button class="bm-sw" type="button" role="switch" aria-checked="false" aria-label="Auto-repeat my turn" data-cheat="auto"></button></div>
-          <div class="bm-crow"><span>Mark used cells</span><button class="bm-sw" type="button" role="switch" aria-checked="false" aria-label="Mark used cells" data-cheat="mark"></button></div>
-          <div class="bm-crow"><span>Slow preview</span><button class="bm-sw" type="button" role="switch" aria-checked="false" aria-label="Slow preview" data-cheat="slow"></button></div>
-          <div class="bm-crow" data-ai><span>Bot blunder &times;3</span><button class="bm-sw" type="button" role="switch" aria-checked="false" aria-label="Bot blunder times three" data-cheat="blunder"></button></div>
-          <div class="bm-crow" data-ai><span>Extra life</span><button class="bm-btn" type="button" data-life aria-label="Extra life">+1</button></div>
-        </div>
-      </div>
-    </div>
-    <div class="bm-ov" data-ov="help" hidden>
-      <div class="bm-card">
-        <div class="bm-head"><h3>How to play</h3><button class="bm-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="bm-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a grid cell to place your hit.</li>
-              <li>Keys 1-8 pick a track; arrows move; Space or Enter places a hit.</li>
-              <li>L replay &middot; M mute &middot; R restart</li>
-              <li>H help &middot; C cheats &middot; P/Esc pause</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a cell to place your hit; use the HUD icons for the rest.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Players alternate adding one hit to the shared beat.</li>
-              <li>On your replay turn, repeat the whole chain in order.</li>
-              <li>A wrong hit costs one life; you start with three.</li>
-              <li>First player to run out lives loses, or chain ${MAX_CHAIN} ends the duel.</li>
-            </ul>
-            <div class="bm-foot"><span class="bm-note-sm">Press H to reopen this guide</span><button class="bm-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+          }
+          return {};
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-overtitle></span>',
+          body: '<p data-oversub></p>',
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "hint", label: "Hint: next hit" },
+            { key: "cheat", value: "auto", label: "Auto-repeat my turn" },
+            { key: "cheat", value: "mark", label: "Mark used cells" },
+            { key: "cheat", value: "slow", label: "Slow preview" },
+            { key: "cheat", value: "blunder", label: "Bot blunder x3", attrs: " data-ai" },
+          ],
+          cardActions: [
+            { key: "life", value: "1", label: "+1 life", attrs: " data-ai" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a grid cell to place your hit.",
+              '<span class="gui-kbd">1</span>-<span class="gui-kbd">8</span> pick a track; arrows move; <span class="gui-kbd">Space</span> or <span class="gui-kbd">Enter</span> places a hit.',
+              '<span class="gui-kbd">L</span> listen · <span class="gui-kbd">M</span> mute · <span class="gui-kbd">R</span> restart',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a cell to place your hit; use the icons above the board for the rest.",
+            ] },
+            { title: "Rules", items: [
+              "Players alternate adding one hit to the shared beat.",
+              "On your replay turn, repeat the whole chain in order.",
+              "A wrong hit costs one life; you start with three.",
+              "First player to run out lives loses, or chain " + MAX_CHAIN + " ends the duel.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     /* ---------------- refs ---------------- */
     const q = (s) => root.querySelector(s);
@@ -413,22 +309,28 @@ export function mount(root, context = {}) {
         later(() => el.classList.remove(cls), ms);
     }
 
+    let pauseIconState = "pause", muteIconState = "volume1";
     function syncPauseBtn() {
         if (!pauseBtn) return;
-        const label = pauseBtn.querySelector(".bm-btn-label");
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        const icon = pauseBtn.querySelector(".bm-btn-icon");
-        if (icon) icon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
+        const icon = paused ? "play" : "pause";
+        if (icon !== pauseIconState) {
+            pauseIconState = icon;
+            const svg = pauseBtn.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+        }
     }
 
     function syncCheatBtn() {
-        if (!cheatsBtn) return;
         const active = Object.values(cheats).filter(Boolean).length;
-        cheatsBtn.classList.toggle("on", active > 0);
-        cheatsBtn.setAttribute("aria-pressed", String(cheatsOpen));
-        const label = cheatsBtn.querySelector(".bm-btn-label");
-        if (label) label.textContent = active ? "Cheats " + active : "Cheats";
+        if (cheatsBtn) {
+            cheatsBtn.classList.toggle("on", active > 0);
+            cheatsBtn.setAttribute("aria-pressed", String(cheatsOpen));
+            const label = cheatsBtn.querySelector(".gui-btn-label");
+            if (label) label.textContent = active ? "Cheats " + active : "Cheats";
+        }
     }
 
     function syncOverlays() {
@@ -483,7 +385,12 @@ export function mount(root, context = {}) {
         root.querySelectorAll("[data-ai]").forEach((el) => { el.hidden = online; });
         for (const k of Object.keys(cheats)) {
             const sw = q('[data-cheat="' + k + '"]');
-            if (sw) sw.setAttribute("aria-checked", String(cheats[k]));
+            if (sw) {
+                sw.setAttribute("aria-checked", String(cheats[k]));
+                sw.classList.toggle("on", cheats[k]);
+                const em = sw.querySelector("em");
+                if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+            }
         }
         syncPauseBtn();
         syncCheatBtn();
@@ -687,12 +594,17 @@ export function mount(root, context = {}) {
     }
 
     function syncMuteBtn() {
-        const label = muteBtn.querySelector(".bm-btn-label");
+        if (!muteBtn) return;
+        const label = muteBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = muted ? "Unmute" : "Mute";
         muteBtn.setAttribute("aria-label", muted ? "Unmute" : "Mute");
         muteBtn.setAttribute("aria-pressed", String(muted));
-        const icon = muteBtn.querySelector(".bm-btn-icon");
-        if (icon) icon.innerHTML = iconSVG(muted ? "volumeX" : "volume1", { size: 14 });
+        const icon = muted ? "volumeX" : "volume1";
+        if (icon !== muteIconState) {
+            muteIconState = icon;
+            const svg = muteBtn.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+        }
     }
 
     function handleClick(event) {
@@ -807,7 +719,7 @@ export function mount(root, context = {}) {
             for (const u of unsubs) { try { u(); } catch (e) { } }
             try { if (AC) AC.close(); } catch (e) { }
             AC = null;
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

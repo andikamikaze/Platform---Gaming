@@ -1,5 +1,6 @@
 /* ==== GAME: whack-a-mole.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
   Whack A Mole — turn-based duel (vs Bot / vs Player online).
   - Template baru: export META + export mount(root, context).
@@ -198,261 +199,108 @@ export function mount(root, context = {}) {
     const subs = [];
     const fx = [];
 
-    /* ---------- shell (minimalist light UI) ---------- */
-    root.innerHTML = `
-<style>
-.wam-app{--bg:#fafaf9;--card:#fff;--ink:#292524;--mut:#78716c;--line:#e7e5e4;--amber:#d97706;--sky:#0284c7;--red:#dc2626;--green:#059669;--pink:#db2777;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;width:100%;max-width:100%;margin:0 auto;padding:0 12px calc(12px + env(safe-area-inset-bottom));box-sizing:border-box}
-.wam-app *{box-sizing:border-box}
-.wam-app [hidden]{display:none!important}
-.wam.game-fill{display:flex;flex-direction:column;gap:10px;min-height:0}
-/* HUD — semua info & kontrol ada di sini; board hanya arena bermain */
-.wam-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace}
-.wam-chip{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:5px 8px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--mut);white-space:nowrap}
-.wam-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-.wam-chip.is-active{border-color:currentColor;box-shadow:0 0 0 1px currentColor}
-.wam-chip .dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex:none}
-.wam-seat{--seatc:var(--amber);color:var(--seatc)}
-.wam-seat[data-seat="1"]{--seatc:var(--sky)}
-.wam-pname{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
-.wam-you{font-size:9px;border:1px solid currentColor;border-radius:99px;padding:0 5px;flex:0 0 auto;font-style:normal}
-.wam-bar{width:46px;height:4px;border-radius:99px;background:var(--line);overflow:hidden}
-.wam-bar i{display:block;height:100%;width:0;background:currentColor;transition:width .25s}
-.wam-time{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
-.wam-time.is-low{color:var(--red)}
-.wam-pips{display:flex;gap:3px}
-.wam-pips i{width:6px;height:6px;border-radius:50%;background:var(--line)}
-.wam-pips i.on{background:var(--red)}
-.wam-spacer{flex:1 1 auto}
-.wam-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:10px;font-weight:700;border-radius:9px;min-height:34px;padding:6px 9px;cursor:pointer;touch-action:manipulation}
-.wam-btn:hover:not(:disabled){background:#f5f5f4;border-color:#d6d3d1}
-.wam-btn:disabled{opacity:.4;cursor:default}
-.wam-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.wam-btn.primary:hover:not(:disabled){background:#44403c;color:#fff}
-.wam-btn.ghost{background:var(--card);color:var(--ink)}
-.wam-btn.on{border-color:var(--amber);color:var(--amber);background:#fffbeb}
-.wam-icon-btn svg{flex:none;display:block}
-.wam-btn-label{white-space:nowrap}
-.wam :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
-/* board mengisi sisa tinggi window; rasio SVG tetap dijaga */
-.wam.game-fill > .game-panel[data-board]{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:0;border:1px solid var(--line);border-radius:14px;background:#f5f5f4;overflow:hidden}
-.wam-board{display:block;width:100%;height:100%;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.wam-bg{fill:#f5f5f4;stroke:var(--line);stroke-width:1.5}
-.wam-pit,.wam-lip{fill:#292524}
-.wam-rim{fill:none;stroke:#d6d3d1;stroke-width:1.5}
-.wam-hitzone{fill:transparent;cursor:pointer}
-.wam-board.is-waiting .wam-hitzone{cursor:default}
-.wam-key{fill:#a8a29e;font-size:10px;font-weight:600;text-anchor:middle;pointer-events:none;font-family:ui-monospace,monospace}
-.wam-tag{font-size:9px;font-weight:800;letter-spacing:.1em;text-anchor:middle;pointer-events:none;opacity:0}
-.wam-board.is-reveal .wam-tag{opacity:1}
-.wam-tag.m{fill:var(--amber)}.wam-tag.d{fill:var(--pink)}
-@media (pointer:coarse){.wam-key{display:none}}
-.wam-mole-body{fill:#b45309;stroke:#92400e;stroke-width:1.5}
-.wam-mole-belly{fill:#d97706}
-.wam-mole-eye{fill:#1c1917}
-.wam-mole-nose{fill:#fda4af}
-.wam-dizzy{stroke:#fde68a;stroke-width:2.2;stroke-linecap:round;fill:none}
-.wam-doll-body{fill:#f9a8d4;stroke:#ec4899;stroke-width:1.5}
-.wam-doll-ear{fill:#f472b6;stroke:#ec4899;stroke-width:1.5}
-.wam-doll-ear-in{fill:#fbcfe8}
-.wam-doll-eye{fill:#fff;stroke:#be185d;stroke-width:1.4}
-.wam-doll-stitch{stroke:#be185d;stroke-width:1.3;stroke-linecap:round;fill:none}
-.wam-doll-heart{fill:#ec4899}
-.wam-toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);max-width:calc(100% - 16px);background:var(--ink);color:#fff;font-size:11.5px;font-weight:600;padding:6px 14px;border-radius:99px;z-index:6;pointer-events:none;opacity:0;transition:opacity .2s;white-space:nowrap;box-sizing:border-box}
-.wam-toast.show{opacity:1}
-/* overlay: head/foot tetap, body bisa scroll */
-.wam-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(250,250,249,.92);backdrop-filter:blur(3px)}
-.wam-card{display:flex;flex-direction:column;width:min(420px,100%);max-width:100%;max-height:100%;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 6px 18px rgba(28,25,23,.08);text-align:left}
-.wam-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px}
-.wam-head h3{margin:0;font-size:16px;letter-spacing:-.01em}
-.wam-body{flex:1 1 auto;min-height:0;overflow:auto}
-.wam-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px}
-.wam-sub{margin:0 0 10px;font-size:12.5px;color:var(--mut);line-height:1.5}
-.wam-how{list-style:none;margin:0 0 10px;padding:0;text-align:left;display:grid;gap:7px}
-.wam-how li{display:flex;gap:9px;font-size:12.5px;line-height:1.45;align-items:flex-start}
-.wam-how .ic{flex:0 0 auto;width:22px;text-align:center}
-.wam-how b{color:var(--ink)}
-.wam-keys{font-size:11px;color:var(--mut);margin:0;line-height:1.8}
-.wam-app kbd{font-family:ui-monospace,monospace;font-size:10px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;background:#fafaf9}
-.wam-badge{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:99px;padding:3px 10px}
-.wam-badge.seat0{background:#fef3c7;color:#92400e}
-.wam-badge.seat1{background:#e0f2fe;color:#075985}
-.wam-badge.warn{background:#fee2e2;color:#991b1b}
-.wam-big{font-size:30px;font-weight:800;margin:2px 0 6px;font-variant-numeric:tabular-nums}
-.wam-coin{font-size:34px;display:inline-block;animation:wamflip 1.1s ease-in-out infinite}
-@keyframes wamflip{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.15)}}
-.wam-cheats{display:flex;flex-direction:column;gap:7px}
-.wam-cheat{display:flex;justify-content:space-between;align-items:center;gap:8px;font:inherit;font-size:12.5px;font-weight:600;min-height:44px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-align:left}
-.wam-cheat small{display:block;font-weight:500;color:var(--mut);font-size:10.5px}
-.wam-cheat .st{font-size:10px;font-weight:800;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:2px 8px;flex:0 0 auto}
-.wam-cheat[aria-pressed="true"]{border-color:var(--amber);background:#fffbeb}
-.wam-cheat[aria-pressed="true"] .st{color:#92400e;border-color:var(--amber);background:#fef3c7}
-.wam-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.wam-note{font-size:10.5px;color:var(--mut)}
-.wam-stats{font-size:12.5px;color:var(--mut);margin:0;line-height:1.7}
-.wam-final{display:grid;gap:4px;font-size:13px}
-.wam-final div{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;border:1px solid var(--line);border-radius:9px}
-.wam-final b{font-variant-numeric:tabular-nums}
-.wam-final .win{border-color:var(--green);background:#ecfdf5}
-/* touch pad adalah sibling board, bukan di dalamnya */
-.wam-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 auto;max-width:340px;width:100%}
-.wam-pad button{font:inherit;font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;min-height:56px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.wam-pad button:active{background:#f5f5f4;transform:scale(.97)}
-.wam-pad button:disabled{opacity:.35;cursor:default}
-/* --- layout redesign overrides (keep last) --- */
-.wam.game-fill > .game-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.wam.game-fill > .game-panel[data-board]:not(:has(.wam-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:480/396;min-height:0}
-.wam.game-fill > .game-panel[data-board]:has(.wam-ov:not([hidden])){flex:0 0 auto;aspect-ratio:auto;min-height:min(70dvh,620px)}
-.wam .wam-hud{gap:5px}
-.wam .wam-hud .wam-chip{padding:4px 6px;min-height:0;font-size:9px}
-.wam .wam-hud .wam-chip[data-hud="level"],.wam .wam-hud .wam-chip[data-hud="best"]{display:none}
-.wam .wam-hud .wam-bar{width:30px}
-.wam .wam-hud .wam-time{font-size:14px}
-.wam .wam-hud .wam-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.wam .wam-hud .wam-btn-label,.wam .wam-hud .wam-spacer{display:none}
-.wam .wam-ov{padding:8px}
-.wam .wam-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.wam .wam-body,.wam .wam-cheats{scrollbar-width:none}
-.wam .wam-body::-webkit-scrollbar,.wam .wam-cheats::-webkit-scrollbar{display:none}
-.wam .wam-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.wam .wam-note{display:none}
-}
-@media (pointer:coarse){
-.wam .wam-hud .wam-btn{min-height:32px;padding:5px 9px;font-size:9px}
-}
-@media (prefers-reduced-motion:reduce){.wam-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-</style>
-<div class="game-app wam-app game-fill" data-wam>
-  <div class="wam-hud">
-    <span class="wam-chip" data-hud="status"><i class="dot"></i><span data-status>Ready</span></span>
-    <span class="wam-chip wam-seat" data-seat="0" data-card="0">
-      <span class="wam-pname"><span data-name="0">Player 1</span><span class="wam-you" data-you="0" hidden>you</span></span>
-      <b data-score="0">0</b><span class="wam-bar"><i data-bar="0"></i></span>
-    </span>
-    <span class="wam-chip"><span data-time>–</span>s</span>
-    <span class="wam-chip" data-hud="level"><span data-level>Level 1/${GAME.MAX_LEVEL}</span></span>
-    <span class="wam-chip" data-pips title="Misses this turn">${'<i></i>'.repeat(GAME.MISS_LIMIT)}</span>
-    <span class="wam-chip wam-seat" data-seat="1" data-card="1">
-      <span class="wam-pname"><span data-name="1">Player 2</span><span class="wam-you" data-you="1" hidden>you</span></span>
-      <b data-score="1">0</b><span class="wam-bar"><i data-bar="1"></i></span>
-    </span>
-    <span class="wam-chip" data-hud="best">BEST <b data-besthud>0</b></span>
-    <span class="wam-spacer"></span>
-    <button class="wam-btn wam-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="wam-btn-label">Help</span></button>
-    <button class="wam-btn wam-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C) — offline only">${iconSVG("wrench", { size: 14 })}<span class="wam-btn-label">Cheats</span></button>
-    <button class="wam-btn wam-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P) — offline only">${iconSVG("pause", { size: 14 })}<span class="wam-btn-label" data-pauselabel>Pause</span></button>
-    <button class="wam-btn wam-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="wam-btn-label" data-restartlabel>Restart</span></button>
-    <button class="wam-btn wam-icon-btn" type="button" data-pad-toggle aria-label="Virtual pad" title="Toggle virtual pad" aria-pressed="false">${iconSVG("gamepad2", { size: 14 })}<span class="wam-btn-label">Pad</span></button>
-    <button class="wam-btn wam-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="wam-btn-label">Exit</span></button>
-  </div>
-
-  <section class="game-panel wam-panel" data-board>
-    <svg class="wam-board" data-svg viewBox="0 0 480 396" preserveAspectRatio="xMidYMid meet" aria-label="Whack A Mole board">
-      <rect class="wam-bg" x="1" y="1" width="478" height="394" rx="14"></rect>
-      <g data-field></g>
-      <g data-fx></g>
-    </svg>
-    <div class="wam-toast" data-toast aria-live="polite"></div>
-
-    <div class="wam-ov" data-ov="intro">
-      <div class="wam-card">
-        <div class="wam-head"><h3>Whack A Mole</h3><span class="wam-badge seat0" data-seatbadge>You are Player 1</span></div>
-        <div class="wam-body">
-          <p class="wam-sub">Whack moles, spare the dolls. First to ${GAME.TARGET} wins.</p>
-          <p class="wam-keys">Holes <kbd>1</kbd>–<kbd>9</kbd> / numpad · click or tap a hole · <kbd>P</kbd> pause · <kbd>H</kbd> help</p>
-          <p class="wam-sub" data-bestline hidden></p>
-        </div>
-        <div class="wam-foot"><span class="wam-note" data-waitstart hidden>Waiting for the host to start…</span><button class="wam-btn primary" type="button" data-act="start" data-startbtn>Start match</button></div>
-      </div>
-    </div>
-
-    <div class="wam-ov" data-ov="toss" hidden>
-      <div class="wam-card">
-        <div class="wam-head"><h3 data-tosstitle>Coin toss…</h3></div>
-        <div class="wam-body"><span class="wam-coin">🪙</span><p class="wam-sub" data-tosssub></p></div>
-      </div>
-    </div>
-
-    <div class="wam-ov" data-ov="result" hidden>
-      <div class="wam-card">
-        <div class="wam-head"><h3 data-restitle>Turn complete</h3></div>
-        <div class="wam-body">
-          <div class="wam-big" data-resgain>+0</div>
-          <p class="wam-stats" data-resstats></p>
-          <p class="wam-sub" data-reswait hidden>Next turn starting…</p>
-        </div>
-        <div class="wam-foot"><span class="wam-note">Space to continue</span><button class="wam-btn primary" type="button" data-act="next" data-nextbtn>Continue ⏵</button></div>
-      </div>
-    </div>
-
-    <div class="wam-ov" data-ov="over" hidden>
-      <div class="wam-card">
-        <div class="wam-head"><h3 data-overtitle>Game over</h3></div>
-        <div class="wam-body">
-          <p class="wam-sub" data-oversub></p>
-          <div class="wam-final" data-overfinal></div>
-          <p class="wam-stats" data-overstats></p>
-          <span class="wam-badge warn" data-overcheat hidden>🧪 Cheats used — score not saved</span>
-          <p class="wam-sub" data-overbest hidden></p>
-          <p class="wam-sub" data-overwait hidden>Waiting for the host to rematch…</p>
-        </div>
-        <div class="wam-foot"><span class="wam-note">Press R to restart</span><button class="wam-btn primary" type="button" data-act="rematch" data-rematchbtn>Rematch</button></div>
-      </div>
-    </div>
-
-    <div class="wam-ov" data-ov="pause" hidden>
-      <div class="wam-card">
-        <div class="wam-head"><h3>Paused</h3></div>
-        <div class="wam-body"><p class="wam-sub">The wave, timer and bot are frozen. Resume to continue.</p></div>
-        <div class="wam-foot"><span class="wam-note">Press P or Esc to resume</span><button class="wam-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="wam-ov" data-ov="help" hidden>
-      <div class="wam-card">
-        <div class="wam-head"><h3>How to play</h3><button class="wam-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="wam-body">
-          <ul class="wam-how">
-            <li><span class="ic">🐹</span><span>Mole (brown, round head) → <b>+${GAME.HIT}</b>. It must be at least halfway out.</span></li>
-            <li><span class="ic">🧸</span><span>Decoy doll (pink, ears + button eyes) → <b>${GAME.DECOY}</b>. Let it sink!</span></li>
-            <li><span class="ic">🕳️</span><span>Whacking an empty hole = miss. <b>${GAME.MISS_LIMIT} misses</b> ends your turn.</span></li>
-            <li><span class="ic">🏁</span><span>Both players face the <b>same generated wave</b> per level. Levels get faster with more dolls. First to <b>${GAME.TARGET}</b> after a full round wins; at level ${GAME.MAX_LEVEL} the highest score wins.</span></li>
-            <li><span class="ic">🎲</span><span>Random seat draw + coin toss decide positions and who starts. The starting seat alternates every level.</span></li>
-          </ul>
-          <p class="wam-keys">Holes map to <kbd>1</kbd>–<kbd>9</kbd> (reading order) or numpad <kbd>7 8 9 / 4 5 6 / 1 2 3</kbd>.<br><kbd>Space</kbd> start/continue · <kbd>P</kbd> pause · <kbd>R</kbd> restart · <kbd>C</kbd> cheats · <kbd>Esc</kbd> close</p>
-          <p class="wam-sub" data-helpnote hidden>Online match: the timer keeps running while this panel is open.</p>
-        </div>
-        <div class="wam-foot"><span class="wam-note">Press H to reopen this guide</span><button class="wam-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-
-    <div class="wam-ov" data-ov="cheats" hidden>
-      <div class="wam-card">
-        <div class="wam-head"><h3>🧪 Cheats</h3><button class="wam-btn" type="button" data-cheats-close aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="wam-body">
-          <p class="wam-sub">Offline only. Any cheat disables best-score saving.</p>
-          <div class="wam-cheats">
-            <button class="wam-cheat" type="button" data-cheat="slowmo" aria-pressed="false"><span>🐢 Slow motion<small>Wave runs at 55% speed.</small></span><span class="st">OFF</span></button>
-            <button class="wam-cheat" type="button" data-cheat="longup" aria-pressed="false"><span>⏱ Long uptime<small>Moles stay up 2.2× longer.</small></span><span class="st">OFF</span></button>
-            <button class="wam-cheat" type="button" data-cheat="auto" aria-pressed="false"><span>🎯 Auto-whack<small>A perfect hitter plays your turn.</small></span><span class="st">OFF</span></button>
-            <button class="wam-cheat" type="button" data-cheat="shield" aria-pressed="false"><span>🛡 Doll shield<small>Doll hits cost nothing.</small></span><span class="st">OFF</span></button>
-            <button class="wam-cheat" type="button" data-cheat="reveal" aria-pressed="false"><span>🏷 X-ray tags<small>Label every MOLE / DOLL.</small></span><span class="st">OFF</span></button>
-          </div>
-          <div class="wam-row">
-            <button class="wam-btn ghost" type="button" data-cheatcmd="score">+100 pts</button>
-            <button class="wam-btn ghost" type="button" data-cheatcmd="win">Instant win</button>
-            <button class="wam-btn ghost" type="button" data-cheatcmd="reset">Reset all</button>
-          </div>
-        </div>
-        <div class="wam-foot"><span class="wam-note">Cheats apply immediately</span><button class="wam-btn primary" type="button" data-cheats-close>Done</button></div>
-      </div>
-    </div>
-  </section>
-
-  <div class="wam-pad" data-pad hidden>${Array.from({ length: 9 }, (_, i) =>
-        `<button type="button" data-pad="${i}" aria-label="Whack hole ${i + 1}">${i + 1}</button>`).join("")}
-  </div>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "wam",
+      boardClass: "wam-panel",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["level", "score", "hp", "lives", "combo"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="game-status-dot"></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip wam-seat" data-seat="0" data-card="0"><span class="wam-pname"><span data-name="0">Player 1</span><span class="wam-you" data-you="0" hidden>you</span></span><b data-score="0">0</b><span class="wam-bar"><i data-bar="0"></i></span></span>' },
+        { raw: '<span class="gui-chip"><span data-time>—</span>s</span>' },
+        { raw: '<span class="gui-chip" data-hud="level"><span data-level>Level 1/' + GAME.MAX_LEVEL + '</span></span>' },
+        { raw: '<span class="gui-chip" data-pips title="Misses this turn">' + '<i></i>'.repeat(GAME.MISS_LIMIT) + '</span>' },
+        { raw: '<span class="gui-chip wam-seat" data-seat="1" data-card="1"><span class="wam-pname"><span data-name="1">Player 2</span><span class="wam-you" data-you="1" hidden>you</span></span><b data-score="1">0</b><span class="wam-bar"><i data-bar="1"></i></span></span>' },
+        { raw: '<span class="gui-chip" data-hud="best">BEST <b data-besthud>0</b></span>' },
+      ],
+      controls: [
+        { label: "Pad", icon: "gamepad2", attrs: ' data-act="pad-toggle" data-pad-toggle aria-pressed="false"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "wam-board", "data-svg": "", viewBox: "0 0 480 396", preserveAspectRatio: "xMidYMid meet", "aria-label": "Whack A Mole board" }, board);
+          mk("rect", { class: "wam-bg", x: 1, y: 1, width: 478, height: 394, rx: 14 }, svg);
+          mk("g", { "data-field": "" }, svg);
+          mk("g", { "data-fx": "" }, svg);
+          mk("div", { class: "wam-toast", "data-toast": "", "aria-live": "polite" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        intro: {
+          title: '<span>Whack A Mole</span><span class="gui-tag" data-seatbadge>You are Player 1</span>',
+          body: '<p class="sub">Whack moles, spare the dolls. First to ' + GAME.TARGET + ' wins.</p>' +
+            '<p class="sub">Holes <span class="gui-kbd">1</span>–<span class="gui-kbd">9</span> / numpad · click or tap a hole · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">H</span> help</p>' +
+            '<p class="sub" data-bestline hidden></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note" data-waitstart hidden>Waiting for the host to start…</span><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start" data-startbtn>Start match</button></div></div>',
+        },
+        toss: {
+          title: '<span data-tosstitle>Coin toss…</span>',
+          body: '<p class="sub" data-tosssub></p>',
+        },
+        result: {
+          title: '<span data-restitle>Turn complete</span>',
+          body: '<div class="wam-big" data-resgain>+0</div><p class="sub" data-resstats></p><p class="sub" data-reswait hidden>Next turn starting…</p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Space to continue</span><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="next" data-nextbtn>Continue</button></div></div>',
+        },
+        over: {
+          title: '<span data-overtitle>Game over</span>',
+          body: '<p class="sub" data-oversub></p><div class="wam-final" data-overfinal></div><p class="sub" data-overstats></p>' +
+            '<span class="gui-badge" data-overcheat hidden>Cheats used — score not saved</span>' +
+            '<p class="sub" data-overbest hidden></p><p class="sub" data-overwait hidden>Waiting for the host to rematch…</p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Press R to restart</span><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="rematch" data-rematchbtn>Rematch</button></div></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Targets", items: [
+              "Mole (brown, round head) → +" + GAME.HIT + ". It must be at least halfway out.",
+              "Decoy doll (pink, ears + button eyes) → " + GAME.DECOY + ". Let it sink!",
+              "Whacking an empty hole = miss. " + GAME.MISS_LIMIT + " misses ends your turn.",
+            ] },
+            { title: "Match", items: [
+              "Both players face the same generated wave per level. Levels get faster with more dolls.",
+              "First to " + GAME.TARGET + " after a full round wins; at level " + GAME.MAX_LEVEL + " the highest score wins.",
+              "Random seat draw + coin toss decide positions and who starts. The starting seat alternates every level.",
+            ] },
+            { title: "Controls", items: [
+              "Holes map to <span class=\"gui-kbd\">1</span>–<span class=\"gui-kbd\">9</span> (reading order) or numpad <span class=\"gui-kbd\">7 8 9 / 4 5 6 / 1 2 3</span>.",
+              '<span class="gui-kbd">Space</span> start/continue · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">Esc</span> close',
+            ] },
+            { title: "Online", paragraphs: ["The timer keeps running while the help panel is open."], noteAttrs: ' data-helpnote' },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          paragraphs: ["Offline only. Any cheat disables best-score saving."],
+          toggles: [["slowmo", "Slow motion"], ["longup", "Long uptime"], ["auto", "Auto-whack"], ["shield", "Doll shield"], ["reveal", "X-ray tags"]].map(([value, label]) => ({ key: "cheat", value, label })),
+          cardActions: [
+            { key: "cheatcmd", value: "score", label: "+100 pts" },
+            { key: "cheatcmd", value: "win", label: "Instant win" },
+            { key: "cheatcmd", value: "reset", label: "Reset all" },
+          ],
+          note: "Cheats apply immediately",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const grid = mk("div", { class: "wam-pad", "data-pad": "" }, padEl);
+          for (let i = 0; i < 9; i++) {
+            mk("button", { class: "wam-pad-btn", type: "button", "data-pad": String(i), "aria-label": "Whack hole " + (i + 1), text: String(i + 1) }, grid);
+          }
+        },
+      },
+    });
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
@@ -774,7 +622,7 @@ export function mount(root, context = {}) {
             publish();
         } else if (a.key === "win") {
             state.cheated = true;
-            gameOver(humanSeat(), "Cheat victory 🧪");
+            gameOver(humanSeat(), "Cheat victory");
         }
     }
     function applyAction(action, actor) {
@@ -937,6 +785,7 @@ export function mount(root, context = {}) {
         boardSvg.classList.toggle("is-waiting", !myTurn);
         boardSvg.classList.toggle("is-reveal", !online && cheats.reveal);
         padEl.toggleAttribute("hidden", !padOn);
+        ui.app.classList.toggle("touch", padOn);
         padBtn.classList.toggle("on", padOn);
         padBtn.setAttribute("aria-pressed", padOn ? "true" : "false");
         padEl.querySelectorAll("button").forEach((b) => { b.disabled = !myTurn || paused; });
@@ -944,15 +793,16 @@ export function mount(root, context = {}) {
         cheatsBtn.toggleAttribute("hidden", online);
         pauseBtn.toggleAttribute("hidden", online);
         pauseBtn.disabled = !state || state.phase !== "turn";
-        const pauseLabel = pauseBtn.querySelector(".wam-btn-label");
+        const pauseLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pauseLabel) pauseLabel.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.setAttribute("title", (paused ? "Resume" : "Pause") + " (P) — offline only");
         restartBtn.toggleAttribute("hidden", online && !room.isHost);
-        const restartLabel = restartBtn.querySelector(".wam-btn-label");
+        const restartLabel = restartBtn.querySelector(".gui-btn-label");
         if (restartLabel) restartLabel.textContent = online ? "Rematch" : "Restart";
         restartBtn.setAttribute("aria-label", online ? "Rematch" : "Restart");
-        $('[data-helpnote]').toggleAttribute("hidden", !online);
+        const helpNote = $('[data-helpnote]');
+        if (helpNote) helpNote.toggleAttribute("hidden", !online);
 
         /* overlays by phase — help/cheats suppress everything else */
         const phase = state ? state.phase : "intro";
@@ -998,7 +848,7 @@ export function mount(root, context = {}) {
             const gainEl = $("[data-resgain]");
             gainEl.textContent = (t.gain >= 0 ? "+" : "") + t.gain;
             gainEl.style.color = t.gain >= 0 ? "var(--green)" : "var(--red)";
-            $("[data-resstats]").textContent = "🐹 " + t.hits + " moles · 🧸 " + t.decoys + " dolls hit · 🕳 " + t.misses + " misses" +
+            $("[data-resstats]").textContent = "Moles " + t.hits + " · dolls hit " + t.decoys + " · misses " + t.misses +
                 (t.reason === "misses" ? " — turn ended early (miss limit)" : "");
             $("[data-nextbtn]").toggleAttribute("hidden", !isAuthority());
             $("[data-reswait]").toggleAttribute("hidden", isAuthority());
@@ -1007,7 +857,7 @@ export function mount(root, context = {}) {
         /* game over */
         if (phase === "gameOver") {
             const w = state.winner;
-            $("[data-overtitle]").textContent = w === -1 ? "Draw!" : w === mySeat() ? "You win! 🏆" : names[w] + " wins";
+            $("[data-overtitle]").textContent = w === -1 ? "Draw!" : w === mySeat() ? "You win!" : names[w] + " wins";
             $("[data-oversub]").textContent = state.winReason;
             const fin = $("[data-overfinal]");
             fin.innerHTML = "";
@@ -1027,7 +877,7 @@ export function mount(root, context = {}) {
             $("[data-overcheat]").toggleAttribute("hidden", !state.cheated);
             const b = readBest();
             $("[data-overbest]").toggleAttribute("hidden", online);
-            $("[data-overbest]").textContent = newBest ? "🎉 New best: " + b : "Best score: " + b;
+            $("[data-overbest]").textContent = newBest ? "New best: " + b : "Best score: " + b;
             $("[data-rematchbtn]").toggleAttribute("hidden", !isAuthority());
             $("[data-overwait]").toggleAttribute("hidden", isAuthority());
         }
@@ -1036,7 +886,8 @@ export function mount(root, context = {}) {
         $$("[data-cheat]").forEach((b) => {
             const on = cheats[b.dataset.cheat];
             b.setAttribute("aria-pressed", on ? "true" : "false");
-            b.querySelector(".st").textContent = on ? "ON" : "OFF";
+            const st = b.querySelector("em, .st");
+            if (st) st.textContent = on ? "ON" : "OFF";
         });
     }
 

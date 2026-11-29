@@ -1,5 +1,6 @@
 /* ==== GAME: tap-match.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
   Tap Match - template baru (export META + mount).
   - Mode "ai"   : lawan bot lokal, undian siapa jalan duluan.
@@ -211,7 +212,7 @@ function newGameState(online) {
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
@@ -273,227 +274,93 @@ export function mount(root, context = {}) {
     }
     let botTimer = null;
 
-    /* ---------- markup + CSS (scoped .tm) ---------- */
-    root.innerHTML = `
-<style>
-.tm{--tm-bg:#fafafa;--tm-card:#fff;--tm-ink:#18181b;--tm-mut:#71717a;--tm-line:#e4e4e7;--tm-acc:#2563eb;--tm-acc2:#d97706;--tm-good:#059669;--tm-bad:#dc2626;color:var(--tm-ink)}
-.tm [hidden]{display:none!important}
-.tm *,.tm *::before,.tm *::after{box-sizing:border-box}
-.tm{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.tm :where(svg,canvas,img){max-width:100%;height:auto}
-.tm :where(button,[role="button"]){touch-action:manipulation}
-.tm :where(button):focus-visible{outline:2px solid var(--tm-acc);outline-offset:2px}
-/* HUD: all game info + controls live here; the board is playfield only */
-.tm.game-fill{display:flex;flex-direction:column;gap:10px;width:100%}
-.tm-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace}
-.tm-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:6px 9px;border:1px solid var(--tm-line);border-radius:999px;background:var(--tm-card);color:var(--tm-mut);white-space:nowrap}
-.tm-chip b{color:var(--tm-ink);font-variant-numeric:tabular-nums}
-.tm-chip.good{color:var(--tm-good)}
-.tm-chip.bad{color:var(--tm-bad)}
-.tm-chip.turn{color:var(--tm-acc)}
-.tm-chip .game-status-dot{width:7px;height:7px;border-radius:50%;background:#a1a1aa;flex:none}
-.tm-seat{--seatc:var(--tm-acc)}
-.tm-seat[data-seat="1"]{--seatc:var(--tm-acc2)}
-.tm-seat.active{border-color:var(--seatc);box-shadow:0 0 0 1px var(--seatc)}
-.tm-seat-tag{flex:none;font-size:9px;font-weight:800;color:#fff;background:var(--seatc);border-radius:5px;padding:2px 5px}
-.tm-name{max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tm-you{font-style:normal;color:var(--seatc);font-weight:700}
-.tm-bar{width:42px;height:4px;border-radius:99px;background:var(--tm-line);overflow:hidden}
-.tm-bar i{display:block;height:100%;background:var(--seatc);border-radius:99px;transition:width .35s ease}
-.tm-mini{font-size:10px;color:var(--tm-mut)}
-.tm-spacer{flex:1 1 auto}
-.tm-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--tm-line);background:var(--tm-card);color:var(--tm-ink);font:inherit;font-size:10px;font-weight:700;border-radius:9px;min-height:36px;padding:6px 10px;cursor:pointer;touch-action:manipulation}
-.tm-btn:hover:not(:disabled){background:#f4f4f5;border-color:var(--tm-acc)}
-.tm-btn:disabled{opacity:.4;cursor:default}
-.tm-btn.primary{background:var(--tm-ink);border-color:var(--tm-ink);color:#fff}
-.tm-btn.primary:hover{background:#27272a}
-.tm-btn.on{border-color:var(--tm-acc);color:var(--tm-acc);background:#eff6ff}
-.tm-icon-btn svg{flex:none;display:block}
-.tm-btn-label{white-space:nowrap}
-.tm b.bump{animation:tm-bump .3s ease}
-@keyframes tm-bump{40%{transform:scale(1.18)}}
-/* board fills remaining height; the square playfield is measured in JS and centred */
-.tm.game-fill > .game-panel[data-board]{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:0;border:1px solid var(--tm-line);border-radius:14px;background:var(--tm-bg);overflow:hidden}
-.tm-wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:10px}
-.tm-play{position:relative;width:280px;height:280px;aspect-ratio:1/1;background:var(--tm-card);border:1px solid var(--tm-line);border-radius:14px;overflow:hidden;touch-action:manipulation;outline:none;cursor:pointer;user-select:none;-webkit-user-select:none;background-image:linear-gradient(to right,rgba(24,24,27,.05) 1px,transparent 1px),linear-gradient(to bottom,rgba(24,24,27,.05) 1px,transparent 1px);background-size:${100 / SIZE}% ${100 / SIZE}%}
-.tm-play:focus-visible{box-shadow:0 0 0 2px var(--tm-acc)}
-.tm-tiles{position:absolute;inset:0}
-.tm-tile{position:absolute;left:0;top:0;width:${100 / SIZE}%;height:${100 / SIZE}%;transform:translate(var(--tx,0%),var(--ty,0%));transition:transform .34s cubic-bezier(.22,.9,.32,1.12);will-change:transform}
-.tm-face{position:absolute;inset:8%;border-radius:26%;background:var(--k,#d4d4d8);box-shadow:inset 0 -3px 0 rgba(0,0,0,.14),inset 0 1px 0 rgba(255,255,255,.25);transition:transform .18s ease,opacity .18s ease,filter .15s ease,box-shadow .15s ease}
-.tm-face.k0{--k:#f87171}.tm-face.k1{--k:#fbbf24}.tm-face.k2{--k:#34d399}.tm-face.k3{--k:#60a5fa}
-.tm-tile.hl .tm-face{filter:brightness(1.07) saturate(1.05);transform:scale(1.05);box-shadow:inset 0 0 0 3px rgba(255,255,255,.85),inset 0 -3px 0 rgba(0,0,0,.14)}
-.tm-tile.pop{z-index:3}
-.tm-tile.pop .tm-face{transform:scale(1.35);opacity:0}
-.tm-cursor{position:absolute;left:0;top:0;width:${100 / SIZE}%;height:${100 / SIZE}%;transform:translate(var(--tx,0%),var(--ty,0%));transition:transform .12s ease;pointer-events:none;z-index:4}
-.tm-cursor::after{content:"";position:absolute;inset:4%;border:2px dashed var(--tm-ink);border-radius:26%;opacity:.7}
-.tm-fx{position:absolute;inset:0;pointer-events:none;z-index:5}
-.tm-float{position:absolute;transform:translate(-50%,-50%);font-weight:800;font-size:clamp(15px,3.4vw,22px);color:var(--fc,#18181b);text-shadow:0 1px 0 #fff,0 0 8px #fff;animation:tm-rise .85s ease-out forwards;white-space:nowrap}
-.tm-float.big{font-size:clamp(16px,3.8vw,24px)}
-@keyframes tm-rise{0%{opacity:0;transform:translate(-50%,-30%) scale(.8)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.05)}100%{opacity:0;transform:translate(-50%,-160%) scale(1)}}
-/* overlays: fixed head/foot, scrollable body */
-.tm-ov{position:absolute;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(250,250,250,.82);backdrop-filter:blur(5px);padding:14px;animation:tm-fade .22s ease both}
-@keyframes tm-fade{from{opacity:0}to{opacity:1}}
-.tm-ovcard{display:flex;flex-direction:column;width:min(430px,100%);max-width:100%;max-height:100%;overflow:hidden;background:var(--tm-card);border:1px solid var(--tm-line);border-radius:16px;box-shadow:0 4px 12px rgba(24,24,27,.1);padding:16px;animation:tm-up .28s ease both}
-@keyframes tm-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.tm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px}
-.tm-head h3{margin:0;font-size:17px}
-.tm-body{flex:1 1 auto;min-height:0;overflow:auto}
-.tm-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px}
-.tm-note{font-size:11px;color:var(--tm-mut)}
-.tm-steps{margin:0 0 10px;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px;font-size:12.5px;line-height:1.5}
-.tm-steps li{display:flex;gap:8px}
-.tm-stepno{flex:none;width:20px;height:20px;border-radius:6px;background:var(--tm-ink);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px}
-.tm-scoretable{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
-.tm-scoretable span{font-size:11.5px;font-weight:700;background:var(--tm-bg);border:1px solid var(--tm-line);border-radius:8px;padding:3px 7px;font-variant-numeric:tabular-nums}
-.tm-ovcard p{margin:0 0 10px;font-size:12.5px;color:var(--tm-mut);line-height:1.55}
-.tm-keys{font-size:11.5px;color:var(--tm-mut);line-height:1.8;margin:0 0 12px}
-.tm-keys kbd{background:var(--tm-bg);border:1px solid var(--tm-line);border-bottom-width:2px;border-radius:5px;padding:1px 5px;font-size:11px;font-family:inherit}
-.tm-ovbtns{display:flex;gap:8px;flex-wrap:wrap}
-.tm-cheats{display:flex;flex-direction:column;gap:7px}
-.tm-cheat{display:flex;align-items:center;gap:10px;text-align:left;width:100%;padding:9px 11px}
-.tm-cheat b{display:block;font-size:12.5px}
-.tm-cheat small{display:block;color:var(--tm-mut);font-weight:500;font-size:11.5px}
-/* touch pad is a sibling of the board */
-.tm-pad{display:none;align-items:center;justify-content:center;gap:18px;width:100%;max-width:640px;margin:0 auto;user-select:none;-webkit-user-select:none}
-.tm-pad.on{display:flex}
-@media (hover:none) and (pointer:coarse){.tm-pad{display:flex}}
-@media (max-width:760px){.tm-pad{display:flex}}
-.tm-dpad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px);gap:6px}
-.tm-pbtn{padding:0;border-radius:12px}
-.tm-up{grid-area:1/2}.tm-left{grid-area:2/1}.tm-center{grid-area:2/2}.tm-right{grid-area:2/3}.tm-down{grid-area:3/2}
-.tm-pad-side{display:flex;flex-direction:column;gap:8px}
-/* --- layout redesign overrides (keep last) --- */
-.tm.game-fill > .game-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.tm.game-fill > .game-panel[data-board]:not(:has(.tm-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:1/1;min-height:0}
-.tm.game-fill > .game-panel[data-board]:has(.tm-ov:not([hidden])){flex:0 0 auto;aspect-ratio:auto;min-height:min(70dvh,620px)}
-.tm .tm-hud{gap:5px}
-.tm .tm-hud .tm-chip{padding:4px 6px;min-height:0;font-size:9px}
-.tm .tm-hud .tm-chip[data-hud="msg"],.tm .tm-hud .tm-chip[data-hud="best"]{display:none}
-.tm .tm-hud .tm-bar{width:30px}
-.tm .tm-hud .tm-name{max-width:64px}
-.tm .tm-hud .tm-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.tm .tm-hud .tm-btn-label,.tm .tm-hud .tm-spacer{display:none}
-.tm .tm-ov{padding:8px}
-.tm .tm-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.tm .tm-body{scrollbar-width:none}
-.tm .tm-body::-webkit-scrollbar{display:none}
-.tm .tm-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--tm-line)}
-.tm .tm-note{display:none}
-}
-@media (pointer:coarse){
-.tm .tm-hud .tm-btn{min-height:32px;padding:5px 9px;font-size:9px}
-}
-@media (prefers-reduced-motion:reduce){
-.tm *,.tm *::before,.tm *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-</style>
-<div class="game-app tm game-fill" data-tm>
-  <div class="tm-hud">
-    <span class="tm-chip game-status" data-chip="status"><i class="game-status-dot"></i><span data-hud="status">Siap</span></span>
-    <span class="tm-chip tm-seat" data-seat="0"><span class="tm-seat-tag">P1</span><span class="tm-name" data-hud="name0">Kamu</span><b data-hud="score0">0</b><span class="tm-mini" data-hud="moves0">${MOVES_EACH} mv</span><span class="tm-bar"><i data-hud="bar0"></i></span></span>
-    <span class="tm-chip">TARGET <b>${TARGET}</b></span>
-    <span class="tm-chip tm-seat" data-seat="1"><span class="tm-seat-tag">P2</span><span class="tm-name" data-hud="name1">Bot</span><b data-hud="score1">0</b><span class="tm-mini" data-hud="moves1">${MOVES_EACH} mv</span><span class="tm-bar"><i data-hud="bar1"></i></span></span>
-    <span class="tm-chip" data-hud="best">BEST <b data-best>0</b></span>
-    <span class="tm-chip" data-hud="msg" hidden></span>
-    <span class="tm-chip" data-hud="preview" hidden></span>
-    <span class="tm-spacer"></span>
-    <button class="tm-btn tm-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="tm-btn-label">Help</span></button>
-    <button class="tm-btn tm-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="tm-btn-label">Cheats</span></button>
-    <button class="tm-btn tm-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="tm-btn-label">Pause</span></button>
-    <button class="tm-btn tm-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="tm-btn-label">Restart</span></button>
-    <button class="tm-btn tm-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="tm-btn-label">Exit game</span></button>
-    <button class="tm-btn tm-icon-btn" type="button" data-hint aria-label="Hint" title="Hint (K)">${iconSVG("lightbulb", { size: 14 })}<span class="tm-btn-label">Hint</span></button>
-    <button class="tm-btn tm-icon-btn" type="button" data-pad-toggle aria-label="Virtual controls" title="Virtual controls" aria-pressed="false">${iconSVG("gamepad2", { size: 14 })}<span class="tm-btn-label">Controls</span></button>
-  </div>
+    /* ---------- markup + CSS (scoped .tm) ---------- */  const kitUI = createGameShell(root, {
+    prefix: "tm",
+    boardClass: "tm-panel",
+    category: context.category || META.category,
+    hud: { keys: { best: "best" }, },
+    info: [
+    { raw: "<span class=\"tm-chip game-status gui-chip\" data-chip=\"status\"><i class=\"game-status-dot\"></i><span data-hud=\"status\">Siap</span></span>" },
+    { raw: "<span class=\"tm-chip tm-seat gui-chip\" data-seat=\"0\"><span class=\"tm-seat-tag\">P1</span><span class=\"tm-name\" data-hud=\"name0\">Kamu</span><b data-hud=\"score0\">0</b><span class=\"tm-mini\" data-hud=\"moves0\">${MOVES_EACH} mv</span><span class=\"tm-bar\"><i data-hud=\"bar0\"></i></span></span>" },
+    { raw: "<span class=\"tm-chip gui-chip\">TARGET <b>${TARGET}</b></span>" },
+    { raw: "<span class=\"tm-chip gui-chip\" data-hud=\"best\">BEST <b data-best=\"\">0</b></span>" },
+    { raw: "<span class=\"tm-chip gui-chip\" data-hud=\"msg\" hidden=\"\"></span>" },
+    { raw: "<span class=\"tm-chip gui-chip\" data-hud=\"preview\" hidden=\"\"></span>" }
+    ],
+    controls: [
+    { label: "Hint", attrs: "type=\"button\" data-hint=\"\"" },
+    { label: "Controls", attrs: "type=\"button\" data-pad-toggle=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"tm-wrap\">\r\n      <div class=\"tm-play\" data-boardgrid=\"\" role=\"application\" aria-label=\"Papan Tap Match\" tabindex=\"0\">\r\n        <div class=\"tm-tiles\" data-tiles=\"\"></div>\r\n        <div class=\"tm-cursor\" data-cursor=\"\" hidden=\"\"></div>\r\n        <div class=\"tm-fx\" data-fx=\"\"></div>\r\n      </div>\r\n    </div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "How to play", items: ["<span class=\"tm-stepno\">1</span><span>Ketuk grup berisi <b>${GROUP_MIN}+ balok sewarna</b> yang terhubung (atas/bawah/kiri/kanan) untuk membersihkannya.</span>","<span class=\"tm-stepno\">2</span><span>Balok di atasnya <b>jatuh</b>, lalu balok baru turun dari atas. Grup besar memberi poin jauh lebih besar.</span>","<span class=\"tm-stepno\">3</span><span>Pemain bergiliran, masing-masing <b>${MOVES_EACH} langkah</b>. Pertama mencapai <b>${TARGET} poin</b> menang; jika langkah habis, skor tertinggi menang.</span>","<span class=\"tm-stepno\">4</span><span>Level dibangkitkan acak dan <b>dijamin bisa diselesaikan</b>. Undian menentukan giliran pertama (dan posisi P1/P2 saat multiplayer).</span>"], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheats: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "cheat", value: "points", label: "+150 poinTambah skor kamu langsung" },
+      { key: "cheat", value: "moves", label: "+3 langkahTambah jatah langkah kamu" },
+      { key: "cheat", value: "shuffle", label: "Acak papanSebar ulang semua balok" },
+      { key: "cheat", value: "paint", label: "Kurangi jadi 2 warnaGrup raksasa jadi mudah dibuat" },
+      { key: "cheat", value: "skip", label: "Lewati giliran botRebut giliran saat bot berpikir" },
+      { key: "cheat", value: "hint", label: "Sorot grup terbaikGratis, tidak dihitung cheat" },
+      { key: "cheat", value: "win", label: "Menang instanAkhiri ronde sekarang" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    over: {
+      title: "<span data-over=\"title\">Selesai</span>",
+      body: "<div ></div> <div class=\"tm-body\"> <p data-over=\"body\"></p> <p data-over=\"wait\" hidden=\"\">Menunggu host memulai ulang…</p> </div> <div ><span >Best <b data-best2=\"\">0</b></span><div ><button class=\"gui-btn gui-primary\" type=\"button\" data-restart=\"\" data-over=\"again\">Main lagi</button><button class=\"gui-btn\" type=\"button\" data-exit=\"\">Keluar</button></div></div>",
+    },
+    wait: {
+      title: "Menunggu host…",
+      body: "<div ></div> <div class=\"tm-body\"><p>Papan akan muncul begitu host menyiarkan state permainan.</p></div>",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("data-pad", "");
+      padEl.insertAdjacentHTML("beforeend", "<div class=\"tm-dpad\">\r\n      <button class=\"tm-btn tm-pbtn tm-up\" type=\"button\" data-act=\"pad-up\" aria-label=\"Atas\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n      <button class=\"tm-btn tm-pbtn tm-left\" type=\"button\" data-act=\"pad-left\" aria-label=\"Kiri\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 6l-6 6 6 6\"></path></svg></button>\r\n      <button class=\"tm-btn tm-pbtn tm-center primary\" type=\"button\" data-act=\"pad-tap\" aria-label=\"Ketuk grup\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"8\"></circle><circle cx=\"12\" cy=\"12\" r=\"2.4\" fill=\"currentColor\" stroke=\"none\"></circle></svg></button>\r\n      <button class=\"tm-btn tm-pbtn tm-right\" type=\"button\" data-act=\"pad-right\" aria-label=\"Kanan\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 6l6 6-6 6\"></path></svg></button>\r\n      <button class=\"tm-btn tm-pbtn tm-down\" type=\"button\" data-act=\"pad-down\" aria-label=\"Bawah\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 10l6 6 6-6\"></path></svg></button>\r\n    </div>\r\n    <div class=\"tm-pad-side\">\r\n      <button class=\"tm-btn\" type=\"button\" data-hint=\"\">Hint</button>\r\n      <button class=\"tm-btn\" type=\"button\" data-help=\"\">Cara main</button>\r\n    </div>");
+    },
+  },
+  });
 
-  <section class="game-panel tm-panel" data-board>
-    <div class="tm-wrap">
-      <div class="tm-play" data-boardgrid role="application" aria-label="Papan Tap Match" tabindex="0">
-        <div class="tm-tiles" data-tiles></div>
-        <div class="tm-cursor" data-cursor hidden></div>
-        <div class="tm-fx" data-fx></div>
-      </div>
-    </div>
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  (() => { const b = root.querySelector('[data-ov="help"] .gui-body'); if (b && !root.querySelector('[data-act="start"]')) b.insertAdjacentHTML("beforeend", '<button type="button" class="gui-btn gui-primary" data-act="start">Start</button>'); })();
+  (() => { const c = root.querySelector('[data-seat="0"]'); if (c && !root.querySelector('[data-seat="1"]')) { const n = c.cloneNode(true); n.setAttribute("data-seat", "1"); for (const [a, b] of [["name0", "name1"], ["score0", "score1"], ["moves0", "moves1"], ["bar0", "bar1"]]) { const el = n.querySelector('[data-hud="' + a + '"]'); if (el) el.setAttribute("data-hud", b); } root.querySelector(".gui-info")?.appendChild(n); } })();
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("tm-btn-label"));
 
-    <div class="tm-ov" data-ov="help" hidden>
-      <div class="tm-ovcard">
-        <div class="tm-head"><h3>How to play</h3><button class="tm-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="tm-body">
-          <ol class="tm-steps">
-            <li><span class="tm-stepno">1</span><span>Ketuk grup berisi <b>${GROUP_MIN}+ balok sewarna</b> yang terhubung (atas/bawah/kiri/kanan) untuk membersihkannya.</span></li>
-            <li><span class="tm-stepno">2</span><span>Balok di atasnya <b>jatuh</b>, lalu balok baru turun dari atas. Grup besar memberi poin jauh lebih besar.</span></li>
-            <li><span class="tm-stepno">3</span><span>Pemain bergiliran, masing-masing <b>${MOVES_EACH} langkah</b>. Pertama mencapai <b>${TARGET} poin</b> menang; jika langkah habis, skor tertinggi menang.</span></li>
-            <li><span class="tm-stepno">4</span><span>Level dibangkitkan acak dan <b>dijamin bisa diselesaikan</b>. Undian menentukan giliran pertama (dan posisi P1/P2 saat multiplayer).</span></li>
-          </ol>
-          <div class="tm-scoretable"><span>2 = 20</span><span>3 = 35</span><span>4 = 60</span><span>5 = 95</span><span>6 = 140</span><span>8 = 260</span></div>
-          <p>Rumus poin: n x 10 + (n - 2)&sup2; x 5.</p>
-          <p class="tm-keys"><b>Desktop:</b> <kbd>panah</kbd>/<kbd>WASD</kbd> gerak &middot; <kbd>Enter</kbd>/<kbd>Spasi</kbd> ketuk &middot; <kbd>K</kbd> hint &middot; <kbd>H</kbd> bantuan &middot; <kbd>C</kbd> cheat &middot; <kbd>P</kbd> pause &middot; <kbd>R</kbd> ulangi.<br><b>Mobile:</b> gunakan D-pad dan tombol Ketuk di bawah papan; tombol di bar HUD membuka bantuan, cheat, pause, restart dan keluar.</p>
-        </div>
-        <div class="tm-foot"><span class="tm-note">Press H to reopen this guide</span><div class="tm-ovbtns"><button class="tm-btn primary" type="button" data-act="start">Mulai game</button><button class="tm-btn" type="button" data-help-close>Got it</button></div></div>
-      </div>
-    </div>
-
-    <div class="tm-ov" data-ov="cheats" hidden>
-      <div class="tm-ovcard">
-        <div class="tm-head"><h3>Cheats</h3><button class="tm-btn" type="button" data-cheats-close aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="tm-body">
-          <p>Hanya tersedia saat melawan bot. Jika cheat dipakai, skor terbaik tidak disimpan.</p>
-          <div class="tm-cheats">
-            <button class="tm-btn tm-cheat" type="button" data-cheat="points"><span><b>+150 poin</b><small>Tambah skor kamu langsung</small></span></button>
-            <button class="tm-btn tm-cheat" type="button" data-cheat="moves"><span><b>+3 langkah</b><small>Tambah jatah langkah kamu</small></span></button>
-            <button class="tm-btn tm-cheat" type="button" data-cheat="shuffle"><span><b>Acak papan</b><small>Sebar ulang semua balok</small></span></button>
-            <button class="tm-btn tm-cheat" type="button" data-cheat="paint"><span><b>Kurangi jadi 2 warna</b><small>Grup raksasa jadi mudah dibuat</small></span></button>
-            <button class="tm-btn tm-cheat" type="button" data-cheat="skip"><span><b>Lewati giliran bot</b><small>Rebut giliran saat bot berpikir</small></span></button>
-            <button class="tm-btn tm-cheat" type="button" data-cheat="hint"><span><b>Sorot grup terbaik</b><small>Gratis, tidak dihitung cheat</small></span></button>
-            <button class="tm-btn tm-cheat" type="button" data-cheat="win"><span><b>Menang instan</b><small>Akhiri ronde sekarang</small></span></button>
-          </div>
-        </div>
-        <div class="tm-foot"><span class="tm-note">Cheats apply immediately</span><button class="tm-btn" type="button" data-cheats-close>Done</button></div>
-      </div>
-    </div>
-
-    <div class="tm-ov" data-ov="pause" hidden>
-      <div class="tm-ovcard">
-        <div class="tm-head"><h3>Paused</h3></div>
-        <div class="tm-body"><p>Papan, jatah langkah dan giliran dibekukan. Timer animasi dan bot juga berhenti; semuanya lanjut lagi saat kamu melanjutkan.</p></div>
-        <div class="tm-foot"><span class="tm-note">Press P or Esc to resume</span><button class="tm-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="tm-ov" data-ov="over" hidden>
-      <div class="tm-ovcard">
-        <div class="tm-head"><h3 data-over="title">Selesai</h3></div>
-        <div class="tm-body">
-          <p data-over="body"></p>
-          <p data-over="wait" hidden>Menunggu host memulai ulang&hellip;</p>
-        </div>
-        <div class="tm-foot"><span class="tm-note">Best <b data-best2>0</b></span><div class="tm-ovbtns"><button class="tm-btn primary" type="button" data-restart data-over="again">Main lagi</button><button class="tm-btn" type="button" data-exit>Keluar</button></div></div>
-      </div>
-    </div>
-
-    <div class="tm-ov" data-ov="wait" hidden>
-      <div class="tm-ovcard">
-        <div class="tm-head"><h3>Menunggu host&hellip;</h3></div>
-        <div class="tm-body"><p>Papan akan muncul begitu host menyiarkan state permainan.</p></div>
-      </div>
-    </div>
-  </section>
-
-  <div class="tm-pad" data-pad>
-    <div class="tm-dpad">
-      <button class="tm-btn tm-pbtn tm-up" type="button" data-act="pad-up" aria-label="Atas"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg></button>
-      <button class="tm-btn tm-pbtn tm-left" type="button" data-act="pad-left" aria-label="Kiri"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg></button>
-      <button class="tm-btn tm-pbtn tm-center primary" type="button" data-act="pad-tap" aria-label="Ketuk grup"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></svg></button>
-      <button class="tm-btn tm-pbtn tm-right" type="button" data-act="pad-right" aria-label="Kanan"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg></button>
-      <button class="tm-btn tm-pbtn tm-down" type="button" data-act="pad-down" aria-label="Bawah"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg></button>
-    </div>
-    <div class="tm-pad-side">
-      <button class="tm-btn" type="button" data-hint>Hint</button>
-      <button class="tm-btn" type="button" data-help>Cara main</button>
-    </div>
-  </div>
-</div>`;
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
@@ -1132,7 +999,7 @@ export function mount(root, context = {}) {
             if (ro) ro.disconnect();
             unsubs.forEach((u) => { try { u(); } catch (e) { /* abaikan */ } });
             pool.clear();
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

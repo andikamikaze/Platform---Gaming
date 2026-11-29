@@ -1,5 +1,6 @@
 /* ==== GAME: lost-island.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
   - Template-compliant game module (export META + export mount).
@@ -612,201 +613,91 @@ export function mount(root, context = {}) {
         state.players[mySeat()].alive && !state.players[mySeat()].escaped;
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-    root.innerHTML = `
-<style>
-.li-wrap{--ink:#1e293b;--mut:#64748b;--line:#e2e8f0;--soft:#f8fafc;--ok:#10b981;--bad:#ef4444;max-width:720px;margin:0 auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px;color:var(--ink);font-family:inherit;width:100%;box-sizing:border-box;min-height:0}
-.li-wrap [hidden]{display:none!important}
-.li-wrap button{font-family:inherit}
-.li-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.li-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--mut);white-space:nowrap}
-.li-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-.li-timer b{font-size:13px}
-.li-status{display:inline-flex;align-items:center;gap:6px}
-.li-dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;display:inline-block;flex:none}
-.li-dot.on{background:var(--ok);animation:li-pulse 1.6s infinite}
-.li-dot.busy{background:#f59e0b}
-@keyframes li-pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.li-spacer{flex:1 1 auto}
-.li-players{flex:1 1 100%;display:flex;gap:8px;flex-wrap:wrap;min-width:0}
-.li-pcard{flex:1 1 210px;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:#fff;font-size:12px}
-.li-pcard.on{border-color:#cbd5e1;background:var(--soft)}
-.li-pcard.dead{opacity:.5}
-.li-pdot{width:10px;height:10px;border-radius:50%;flex:none}
-.li-pname{font-weight:700;white-space:nowrap}
-.li-hearts{display:flex;gap:3px}
-.li-heart{width:7px;height:7px;border-radius:50%;border:1.5px solid #fca5a5;display:inline-block}
-.li-heart.on{background:var(--bad);border-color:var(--bad)}
-.li-ap{display:flex;gap:3px;margin-left:2px}
-.li-pip{width:6px;height:6px;border-radius:2px;background:var(--line);display:inline-block}
-.li-pip.on{background:var(--ink)}
-.li-tools{display:flex;gap:6px;margin-left:auto;color:#cbd5e1;flex-wrap:wrap}
-.li-tool{display:inline-flex;align-items:center;gap:2px}
-.li-tool.have{color:var(--ink)}
-.li-tool b{font-size:10px}
-.li-board{position:relative;width:100%;min-height:0;padding:0;border:1px solid var(--line);background:var(--soft);border-radius:12px;overflow:hidden}
-.li-svg{display:block;width:100%;height:100%;touch-action:manipulation}
-.li-svg [data-tile]{cursor:pointer}
-.li-wait{padding:40px 16px;text-align:center;color:var(--mut);font-size:13px}
-.li-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#1e293bee;color:#f8fafc;font-size:12px;font-weight:600;padding:8px 14px;border-radius:999px;pointer-events:none;z-index:5;max-width:92%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.li-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto;background:rgba(248,250,252,.86);border-radius:12px}
-.li-card{display:flex;flex-direction:column;gap:8px;width:min(420px,100%);max-height:100%;padding:16px;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
-.li-cardhead,.li-foot{flex:none}
-.li-body{flex:1 1 auto;min-height:0;overflow:auto}
-.li-cardhead{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
-.li-x{min-width:32px;min-height:32px;border:1px solid var(--line);background:#fff;font-size:14px;line-height:1;color:var(--mut);border-radius:8px;cursor:pointer}
-.li-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--soft);font-size:12.5px}
-.li-rowico{color:var(--mut);display:inline-flex;flex:none}
-.li-rowname{font-weight:600}
-.li-costs{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
-.li-cost{font-size:11px;color:var(--bad);font-weight:600}
-.li-cost.ok{color:var(--ok)}
-.li-count{margin-left:auto;color:var(--mut);font-weight:600}
-.li-btn{min-height:40px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
-.li-btn:hover{background:var(--soft)}
-.li-btn:disabled{opacity:.45;cursor:default}
-.li-btn.sm{padding:6px 10px;font-size:11.5px;min-height:32px}
-.li-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.li-btn.warn{color:#b45309;border-color:#fde68a}
-.li-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.li-icon-btn svg{flex:none;display:block}
-.li-hud .li-btn{min-height:30px;padding:5px 8px;font-size:10px;gap:4px}
-.li-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.li-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.li-slot{position:relative;width:40px;height:40px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--mut);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
-.li-slot b{position:absolute;right:3px;bottom:2px;font-size:10px;color:var(--ink)}
-.li-slot.use{border-color:#a7f3d0;color:var(--ok)}
-.li-barsp{flex:1 1 8px}
-.li-actions{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
-.li-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.li-pad{display:none;justify-content:center;user-select:none}
-.li-dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px);gap:4px}
-.li-dbtn{border:1px solid var(--line);background:#fff;border-radius:9px;color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none}
-.li-dbtn:active{background:var(--soft)}
-.li-dbtn svg{width:18px;height:18px}
-.li-overtitle{margin:0;font-size:18px;font-weight:800}
-.li-overtitle.win{color:var(--ok)}
-.li-overtitle.lose{color:var(--bad)}
-.li-overtitle.draw{color:var(--mut)}
-.li-oversub{margin:0;font-size:13px;line-height:1.5;color:var(--mut)}
-.li-help b{display:block;margin:6px 0;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
-.li-help ul{margin:0 0 8px;padding-left:16px;font-size:12px;line-height:1.6;color:var(--mut)}
-.li-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--soft);color:var(--ink);font:inherit}
-.li-note{font-size:11px;color:var(--mut)}
-.li-wrap :is(button,input):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-@media (pointer:coarse){.li-pad{display:flex}}
-@media (prefers-reduced-motion:reduce){.li-wrap *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (keep last) --- */
-.li-wrap.game-fill>.li-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.li-wrap .li-icon-btn svg{flex:none;display:block}
-@media (pointer:coarse){.li-wrap button:not(:disabled){min-height:44px}}
-@media (max-width:640px){
-.li-wrap{padding:10px 8px;gap:8px}
-.li-wrap.game-fill>.li-board:not(:has(.li-ov:not([hidden]))){aspect-ratio:570/418;flex:0 0 auto}
-.li-wrap.game-fill>.li-board:has(.li-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.li-wrap .li-hud{gap:4px}
-.li-wrap .li-hud .li-chip{padding:3px 4px;font-size:9px;gap:4px}
-.li-wrap .li-hud .li-chip[data-hud="turn"],.li-wrap .li-hud .li-timer>span{display:none}
-.li-wrap .li-hud .li-btn{min-width:22px;min-height:30px;padding:3px 5px;font-size:9px;gap:3px}
-.li-wrap .li-hud .li-btn-label,.li-wrap .li-hud .li-spacer{display:none}
-.li-wrap .li-players{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
-.li-wrap .li-pcard{padding:5px 7px;font-size:10px;gap:5px}
-.li-wrap .li-tools{display:none}
-.li-wrap .li-ov{padding:8px}
-.li-wrap .li-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.li-wrap .li-body{scrollbar-width:none}
-.li-wrap .li-body::-webkit-scrollbar{display:none}
-.li-wrap .li-foot{margin:0;padding-top:8px;border-top:1px solid var(--line)}
-.li-wrap .li-costs{margin-left:0}
-.li-wrap .li-actions{margin-left:0}
-}
-</style>
-<div class="game-app li-wrap game-fill" data-li>
-  <div class="li-hud">
-    <span class="li-chip li-timer"><span>TIME</span> <b data-timer>--:--</b></span>
-    <span class="li-chip li-status"><i class="li-dot" data-dot></i><b data-status>Ready</b></span>
-    <span class="li-chip" data-hud="turn">TURN <b data-turn>0</b></span>
-    <span class="li-spacer"></span>
-    <button class="li-btn li-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="li-btn-label">Help</span></button>
-    <button class="li-btn li-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="li-btn-label">Cheats</span></button>
-    <button class="li-btn li-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="li-btn-label" data-pause-label>Pause</span></button>
-    <button class="li-btn li-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="li-btn-label">Restart</span></button>
-    <button class="li-btn li-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="li-btn-label">Exit</span></button>
-    <div class="li-players" data-players></div>
-  </div>
-  <section class="game-panel li-board" data-board>
-    <svg class="li-svg" data-svg viewBox="0 0 570 418" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Island map"></svg>
-    <div class="li-toast" data-toast hidden></div>
-    <div class="li-ov" data-ov="craft" hidden>
-      <div class="li-card">
-        <div class="li-cardhead"><span>Craft</span><button type="button" class="li-x" data-act="close" aria-label="Close">✕</button></div>
-        <div class="li-body" data-craftlist></div>
-      </div>
-    </div>
-    <div class="li-ov" data-ov="bag" hidden>
-      <div class="li-card">
-        <div class="li-cardhead"><span>Backpack</span><button type="button" class="li-x" data-act="close" aria-label="Close">✕</button></div>
-        <div class="li-body" data-baglist></div>
-      </div>
-    </div>
-    <div class="li-ov" data-ov="cheat" hidden>
-      <div class="li-card">
-        <div class="li-cardhead"><span>Cheats</span><button type="button" class="li-x" data-act="close" aria-label="Close">✕</button></div>
-        <div class="li-body" data-cheatlist></div>
-      </div>
-    </div>
-    <div class="li-ov" data-ov="pause" hidden>
-      <div class="li-card">
-        <div class="li-cardhead"><span>Paused</span></div>
-        <div class="li-body"><p class="li-oversub">The island is on hold. Your timer, actions and rival are frozen.</p></div>
-        <div class="li-foot"><span class="li-note">Press P or Esc to resume</span><button class="li-btn primary" type="button" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-    <div class="li-ov" data-ov="help" hidden>
-      <div class="li-card">
-        <div class="li-cardhead"><span>How to play</span><button type="button" class="li-x" data-help-close aria-label="Close">✕</button></div>
-        <div class="li-body li-help">
-          <b>Goal</b>
-          <ul><li>Gather resources, craft a bridge and the right barrier tool, cross to the helipad and fire a flare before your rival.</li><li>You have 300 seconds and 3 action points per turn. Swamps cost 1 HP each step.</li></ul>
-          <b>Desktop</b>
-          <ul><li><span class="li-kbd">W A S D</span> / arrows — move one tile (a click on a far tile auto-walks there)</li><li><span class="li-kbd">Space</span> or click your survivor — search / use / fire the flare</li><li><span class="li-kbd">E</span> end turn · <span class="li-kbd">Q</span> use herb · <span class="li-kbd">K</span> craft · <span class="li-kbd">B</span> bag</li><li><span class="li-kbd">H</span> help · <span class="li-kbd">C</span> cheats · <span class="li-kbd">P</span> pause · <span class="li-kbd">R</span> restart</li></ul>
-          <b>Mobile</b>
-          <ul><li>Tap a tile to walk, tap your survivor or press Search to interact.</li><li>Use the D-pad below the map, plus the Search / End turn buttons.</li></ul>
-        </div>
-        <div class="li-foot"><span class="li-note">Press H to reopen this guide</span><button class="li-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-    <div class="li-ov" data-ov="over" hidden>
-      <div class="li-card">
-        <div class="li-cardhead"><span>Expedition over</span></div>
-        <div class="li-body"><h2 class="li-overtitle" data-overtitle></h2><p class="li-oversub" data-oversub></p></div>
-        <div class="li-foot"><span class="li-note"></span><button type="button" class="li-btn primary" data-act="rematch">Play again</button><button type="button" class="li-btn" data-exit>Exit</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="li-controls">
-    <div class="li-bar" data-bar></div>
-    <div class="li-actions">
-      <button type="button" class="li-btn" data-act="search">${ico("flare", 13)} Search</button>
-      <button type="button" class="li-btn" data-act="end">End turn</button>
-    </div>
-  </div>
-  <div class="li-pad" data-pad>
-    <div class="li-dpad">
-      <button type="button" class="li-dbtn" data-dir="up" style="grid-area:1/2" aria-label="Up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg></button>
-      <button type="button" class="li-dbtn" data-dir="left" style="grid-area:2/1" aria-label="Left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
-      <button type="button" class="li-dbtn" data-dir="down" style="grid-area:2/2" aria-label="Down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg></button>
-      <button type="button" class="li-dbtn" data-dir="right" style="grid-area:2/3" aria-label="Right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6l6 6-6 6"/></svg></button>
-    </div>
-  </div>
-</div>`;
+    const shell = createGameShell(root, {
+      prefix: "li",
+      boardClass: "li-board",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["level", "score", "hp", "items"],
+        keys: { time: "timer" },
+      },
+      info: [
+        { raw: '<span class="gui-chip li-status"><i class="li-dot" data-dot></i><b data-status>Ready</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="turn">TURN <b data-turn>0</b></span>' },
+        { raw: '<div class="li-players" data-players></div>' },
+      ],
+      controls: [
+        { label: "Search", icon: "flare", attrs: ' data-act="search"' },
+        { label: "End turn", icon: "next", attrs: ' data-act="end"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "li-svg", "data-svg": "", viewBox: "0 0 570 418",
+            preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Island map",
+          }, board);
+          mk("div", { class: "li-toast", "data-toast": "", hidden: "" }, board);
+          mk("div", { class: "li-bar", "data-bar": "" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        craft: {
+          title: "Craft",
+          closeLabel: "Close", closeAction: "close",
+          body: '<div data-craftlist></div>',
+        },
+        bag: {
+          title: "Backpack",
+          closeLabel: "Close", closeAction: "close",
+          body: '<div data-baglist></div>',
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [{ key: "cheat", value: "god", label: "God mode (you)", attrs: ' data-role="toggle"' }, { key: "cheat", value: "time", label: "Freeze time", attrs: ' data-role="toggle"' }, { key: "cheat", value: "botfreeze", label: "Freeze bot", attrs: ' data-role="toggle"' }],
+          cardActions: [{ key: "cheat", value: "rich", label: "+5 all resources", attrs: ' data-role="action"' }, { key: "cheat", value: "tools", label: "+1 all tools", attrs: ' data-role="action"' }, { key: "cheat", value: "heal", label: "Full heal", attrs: ' data-role="action"' }, { key: "cheat", value: "teleport", label: "Teleport to helipad", attrs: ' data-role="action"' }, { key: "cheat", value: "win", label: "Instant win", attrs: ' data-role="action"' }, { key: "cheat", value: "newmap", label: "New island", attrs: ' data-role="action"' }],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", items: [
+              "Gather resources, craft a bridge and the right barrier tool, cross to the helipad and fire a flare before your rival.",
+              "You have 300 seconds and 3 action points per turn. Swamps cost 1 HP each step.",
+            ] },
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">W A S D</span> / arrows - move one tile (a click on a far tile auto-walks there)',
+              '<span class="gui-kbd">Space</span> or click your survivor - search / use / fire the flare',
+              '<span class="gui-kbd">E</span> end turn · <span class="gui-kbd">Q</span> use herb · <span class="gui-kbd">K</span> craft · <span class="gui-kbd">B</span> bag',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a tile to walk, tap your survivor or press Search to interact.",
+              "Use the D-pad below the map, plus the Search / End turn buttons.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        over: {
+          title: '<span data-overtitle></span>',
+          body: '<p data-oversub></p>',
+          primary: "Play again", primaryAction: "rematch",
+          primaryAttrs: ' data-act="rematch"',
+        },
+      },
+      pad: { dpad: true },
+    });
 
     const $ = (s) => root.querySelector(s);
     const svgEl = $("[data-svg]"), playersEl = $("[data-players]"), barEl = $("[data-bar]"),
-        timerEl = $("[data-timer]"), statusEl = $("[data-status]"), dotEl = $("[data-dot]"),
+        timerEl = $("[data-hud='timer']"), statusEl = $("[data-status]"), dotEl = $("[data-dot]"),
         turnEl = $("[data-turn]"), toastEl = $("[data-toast]"),
         craftList = $("[data-craftlist]"), bagList = $("[data-baglist]"),
-        cheatList = $("[data-cheatlist]"), pauseBtn = $("[data-pause]"),
+        pauseBtn = $("[data-pause]"),
         ovCraft = $('[data-ov="craft"]'), ovBag = $('[data-ov="bag"]'),
         ovCheat = $('[data-ov="cheat"]'), ovPause = $('[data-ov="pause"]'),
         ovHelp = $('[data-ov="help"]'), ovOver = $('[data-ov="over"]'),
@@ -885,12 +776,13 @@ export function mount(root, context = {}) {
     const gameNow = () => Date.now() - pauseShift;
 
     function syncHudButtons() {
-        const label = pauseBtn.querySelector(".li-btn-label");
+        if (!pauseBtn) return;
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = ui.pause ? "Resume" : "Pause";
-        const icon = pauseBtn.querySelector("[data-pause-icon]");
-        if (icon) icon.innerHTML = iconSVG(ui.pause ? "play" : "pause", { size: 14 });
         pauseBtn.setAttribute("aria-label", ui.pause ? "Resume" : "Pause");
-        pauseBtn.setAttribute("title", ui.pause ? "Resume (P)" : "Pause (P)");
+        const icon = pauseBtn.querySelector("svg");
+        if (icon) icon.outerHTML = iconSVG(ui.pause ? "play" : "pause", { size: 14 });
+        pauseBtn.title = ui.pause ? "Resume (P)" : "Pause (P)";
     }
 
     function toggleHelp(on) {
@@ -957,19 +849,23 @@ export function mount(root, context = {}) {
                 (it === "herb" ? '<button type="button" class="li-btn sm" data-act="use-herb"' + (use ? "" : " disabled") + ">Use</button>" : "") +
                 "</div>";
         }).join("");
-        const dis = playing ? "" : " disabled";
-        const tog = (id, label, on) =>
-            '<div class="li-row"><span class="li-rowname">' + label + '</span><span class="li-count"></span><button type="button" class="li-btn sm' +
-            (on ? " primary" : "") + '" data-cheat="' + id + '"' + dis + ">" + (on ? "On" : "Off") + "</button></div>";
-        const btn = (id, label) =>
-            '<div class="li-row"><span class="li-rowname">' + label + '</span><span class="li-count"></span><button type="button" class="li-btn sm" data-cheat="' +
-            id + '"' + dis + ">Apply</button></div>";
-        cheatList.innerHTML =
-            tog("god", "God mode (you)", p.god) +
-            tog("time", "Freeze time", state.cheats.freezeTime) +
-            (state.bot != null ? tog("botfreeze", "Freeze bot", state.cheats.botFreeze) : "") +
-            btn("rich", "+5 all resources") + btn("tools", "+1 all tools") + btn("heal", "Full heal") +
-            btn("teleport", "Teleport to helipad") + btn("win", "Instant win") + btn("newmap", "New island");
+        root.querySelectorAll("[data-cheat]").forEach((b) => {
+            const id = b.dataset.cheat;
+            let on = false;
+            if (id === "god") on = Boolean(p.god);
+            else if (id === "time") on = Boolean(state.cheats.freezeTime);
+            else if (id === "botfreeze") {
+                on = Boolean(state.cheats.botFreeze);
+                b.hidden = state.bot == null;
+            }
+            b.disabled = !playing;
+            b.classList.toggle("on", on);
+            if (b.dataset.role === "toggle") {
+                b.setAttribute("aria-pressed", String(on));
+                const em = b.querySelector("em");
+                if (em) em.textContent = on ? "ON" : "OFF";
+            }
+        });
         const show = (el, on) => on ? el.removeAttribute("hidden") : el.setAttribute("hidden", "");
         show(ovCraft, ui.craft && !blockingModal());
         show(ovBag, ui.bag && !blockingModal());
@@ -1112,16 +1008,16 @@ export function mount(root, context = {}) {
             if (a === "use-herb") { if (myTurn()) submitAction({ type: "use", item: "herb" }); return; }
             return;
         }
-        if (blockingModal()) return;
-        const craftB = t.closest("[data-craft]");
-        if (craftB) { submitAction({ type: "craft", item: craftB.dataset.craft }); return; }
-        const cheatB = t.closest("[data-cheat]");
-        if (cheatB) {
-            const c = cheatB.dataset.cheat;
+        const cheatBtnEl = t.closest("[data-cheat]");
+        if (cheatBtnEl) {
+            const c = cheatBtnEl.dataset.cheat;
             if (c === "newmap") submitAction({ type: "rematch" });
             else submitAction({ type: "cheat", cheat: c });
             return;
         }
+        if (blockingModal()) return;
+        const craftB = t.closest("[data-craft]");
+        if (craftB) { submitAction({ type: "craft", item: craftB.dataset.craft }); return; }
         const resB = t.closest("[data-res]");
         if (resB) {
             const r = resB.dataset.res;
@@ -1215,6 +1111,13 @@ export function mount(root, context = {}) {
         submitAction({ type: "move", dx: d[0], dy: d[1] });
     }
 
+    root.querySelectorAll("[data-close]").forEach((b) => { b.dataset.act = "close"; });
+    root.querySelectorAll("[data-pad]").forEach((b) => {
+        const dirs = { u: "up", l: "left", r: "right", d: "down" };
+        if (dirs[b.dataset.pad]) b.dataset.dir = dirs[b.dataset.pad];
+    });
+    const padWrap = root.querySelector(".gui-pad");
+    if (padWrap) padWrap.hidden = !(window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window);
     root.addEventListener("click", handleClick);
     root.addEventListener("contextmenu", onCtx);
     root.addEventListener("pointerdown", onPad);

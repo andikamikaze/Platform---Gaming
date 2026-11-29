@@ -1,5 +1,6 @@
 /* ==== GAME: tank-combat.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
   Template game baru:
   - META di bawah dibaca oleh tools/build-games-manifest.mjs (id = nama file tanpa .js).
@@ -231,213 +232,126 @@ export function mount(root, context = {}) {
     if (firstHelp) { try { localStorage.setItem("tankCombatHelpSeen", "1"); } catch (e) { /* storage blocked */ } }
     const cheats = { god: false, oneHit: false, fullAim: false, slow: false };
 
-    root.innerHTML = `
-<style>
-.tcx{--bg:#0b0f14;--panel:#10161d;--line:#1f2a37;--txt:#e5e7eb;--dim:#8b98a9;--acc:#f59e0b;--good:#4ade80;--bad:#f87171;color:var(--txt);font-family:ui-sans-serif,system-ui,sans-serif}
-.tcx [hidden]{display:none!important}
-.tcx-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.tcx-chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:11px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase;white-space:nowrap}
-.tcx-chip b{color:var(--txt);font-size:12px;font-variant-numeric:tabular-nums}
-.tcx-chip.flag{color:#fca5a5;border-color:#7f1d1d}
-.tcx-chip.status i{width:6px;height:6px;border-radius:50%;background:var(--good);display:inline-block}
-.tcx-bar{display:inline-block;width:86px;height:6px;background:#1c2733;border-radius:4px;overflow:hidden}
-.tcx-bar.sm{width:52px}
-.tcx-bar i{display:block;height:100%;width:100%;background:var(--good);border-radius:4px;transition:width .18s}
-.tcx-bar i.fuel{background:var(--acc)}
-.tcx-spacer{flex:1 1 auto}
-.tcx-btn{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 11px;font-size:12px;font-weight:600;cursor:pointer;letter-spacing:.03em}
-.tcx-btn:hover{border-color:#33465c}
-.tcx-btn.acc{background:var(--acc);border-color:var(--acc);color:#111827}
-.tcx-btn:disabled{opacity:.4;cursor:default}
-.tcx-icon-btn{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 10px;font-size:10px;text-transform:uppercase}
-.tcx-icon-btn svg{flex:none;display:block}
-.tcx-icon-btn.on{border-color:var(--acc);color:var(--acc)}
-.tcx-board-panel{position:relative;padding:0;overflow:hidden;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
-.tcx .tcx-board{display:block;width:100%;height:100%;aspect-ratio:auto;touch-action:none;cursor:crosshair;background:var(--bg)}
-.tcx-toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#0f172acc;border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-size:12px;pointer-events:none;max-width:92%;text-align:center;backdrop-filter:blur(3px);z-index:4}
-.tcx-toast.good{border-color:#14532d;color:#bbf7d0}
-.tcx-toast.warn{border-color:#78350f;color:#fde68a}
-.tcx-toast.bad{border-color:#7f1d1d;color:#fecaca}
-.tcx-ov{position:absolute;inset:0;display:grid;place-items:center;padding:12px;background:#0b0f14d9;backdrop-filter:blur(3px);z-index:5}
-.tcx-card{width:min(94%,560px);max-height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
-.tcx-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.tcx-head h3{margin:0;font-size:17px;letter-spacing:.03em}
-.tcx-tag{font:600 10px/1.4 ui-monospace,monospace;color:var(--dim);text-align:right}
-.tcx-body,.tcx-grid,.tcx-cheats,.tcx-help{flex:1 1 auto;min-height:0;overflow:auto}
-.tcx-foot{flex:none;display:flex;align-items:center;gap:8px;margin-top:12px}
-.tcx-card .sub{margin:0 0 12px;color:var(--dim);font-size:12.5px;line-height:1.55}
-.tcx-pickgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 0}
-.tcx-tank{background:#0d1319;border:1px solid var(--line);border-radius:10px;padding:9px;cursor:pointer;text-align:left;color:var(--txt)}
-.tcx-tank:hover{border-color:#33465c}
-.tcx-tank.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
-.tcx-tank .nm{font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px}
-.tcx-tank .nm i{width:8px;height:8px;border-radius:2px;display:inline-block}
-.tcx-tank .tr{font-size:10.5px;color:var(--dim);margin:3px 0 6px;line-height:1.35;min-height:28px}
-.tcx-tank .st{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:10px;color:var(--dim)}
-.tcx-tank .st b{color:var(--txt);font-weight:600}
-.tcx-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.tcx-help h4{margin:12px 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--acc)}
-.tcx-help p,.tcx-help li{font-size:12.5px;color:#c3ccd8;line-height:1.6;margin:2px 0}
-.tcx-help ul{margin:2px 0;padding-left:18px}
-.tcx-help kbd{background:#0d1319;border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:11px;font-family:ui-monospace,monospace}
-.tcx-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:12.5px}
-.tcx-cheatrow small{display:block;color:var(--dim);font-size:11px}
-.tcx-pill{min-width:52px;text-align:center;border-radius:999px;border:1px solid var(--line);background:#0d1319;color:var(--dim);padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer}
-.tcx-pill.on{background:#14532d;border-color:#166534;color:#bbf7d0}
-.tcx-controls{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 0 2px;flex-wrap:wrap;user-select:none;-webkit-user-select:none}
-.tcx-cluster{display:flex;gap:6px}
-.tcx-pad{width:50px;height:44px;display:grid;place-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--txt);font-size:15px;cursor:pointer;touch-action:none}
-.tcx-pad:active{background:#1a2430;border-color:var(--acc)}
-.tcx-fire{min-width:118px;height:44px;background:#7f1d1d;border:1px solid #991b1b;color:#fecaca;border-radius:10px;font-size:13px;font-weight:800;letter-spacing:.12em;cursor:pointer;touch-action:none}
-.tcx-fire:active{background:#ef4444;color:#fff}
-.tcx-controls.off .tcx-pad,.tcx-controls.off .tcx-fire,.tcx-controls.off .tcx-btn{opacity:.35;pointer-events:none}
-@media (pointer:coarse){.tcx-pad{width:58px;height:50px}.tcx-fire{height:50px}}
-
-/* --- Batch 02 design polish --- */
-.tcx :focus-visible,.tcx button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.tcx-hud{gap:8px;margin:12px 0}
-.tcx-chip{padding:6px 10px}
-.tcx-btn,.tcx-pill,.tcx-pad,.tcx-fire,.tcx-tank{min-height:44px}
-@media (pointer:coarse){.tcx button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.tcx *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (harus paling akhir) --- */
-.tcx.game-fill > .tcx-board-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.tcx.game-fill > .tcx-board-panel:not(:has(.tcx-ov:not([hidden]))){aspect-ratio:640/400;flex:0 0 auto}
-.tcx.game-fill > .tcx-board-panel:has(.tcx-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.tcx .tcx-hud{gap:5px;margin-bottom:8px}
-.tcx .tcx-hud .tcx-chip{padding:4px 6px;font-size:9px}
-.tcx .tcx-hud .tcx-chip[data-hud="best"],.tcx .tcx-hud .tcx-chip[data-hud="time"],.tcx .tcx-hud .tcx-chip.status{display:none}
-.tcx .tcx-hud .tcx-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.tcx .tcx-hud .tcx-btn-label,.tcx .tcx-hud .tcx-spacer{display:none}
-.tcx .tcx-ov{padding:8px}
-.tcx .tcx-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.tcx .tcx-body,.tcx .tcx-grid,.tcx .tcx-cheats,.tcx .tcx-help{scrollbar-width:none}
-.tcx .tcx-body::-webkit-scrollbar,.tcx .tcx-grid::-webkit-scrollbar,.tcx .tcx-cheats::-webkit-scrollbar,.tcx .tcx-help::-webkit-scrollbar{display:none}
-.tcx .tcx-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.tcx .tcx-pickgrid{grid-template-columns:repeat(2,1fr)}
-.tcx .tcx-bar{width:60px}
-.tcx .tcx-controls{padding:8px 0 0}
-.tcx .tcx-pad{width:48px;height:44px}
-.tcx .tcx-fire{min-width:104px;height:44px}
-}
-</style>
-<div class="game-app tcx game-fill" data-tcx>
-  <div class="tcx-hud">
-    <span class="tcx-chip status"><i data-dot></i><span data-status>Siap</span></span>
-    <span class="tcx-chip"><span data-hud="wlabel">Wave</span> <b data-hud="wave">1</b></span>
-    <span class="tcx-chip">Skor <b data-hud="score">0</b></span>
-    <span class="tcx-chip" data-chip="best">Rekor <b data-hud="best">0</b></span>
-    <span class="tcx-chip"><span data-hud="veh">—</span> <i class="tcx-bar"><i data-bar="hp"></i></i></span>
-    <span class="tcx-chip">BB <i class="tcx-bar sm"><i class="fuel" data-bar="fuel"></i></i></span>
-    <span class="tcx-chip" data-hud="timechip">⏱ <b data-hud="time">∞</b></span>
-    <span class="tcx-chip flag" data-hud="cheatflag" hidden>Cheat</span>
-    <span class="tcx-spacer"></span>
-    <button class="tcx-btn tcx-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="tcx-btn-label">Help</span></button>
-    <button class="tcx-btn tcx-icon-btn" type="button" data-cheats data-cheatbtn aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="tcx-btn-label">Cheats</span></button>
-    <button class="tcx-btn tcx-icon-btn" type="button" data-pause data-pausebtn aria-label="Pause" title="Pause (P)"><span data-ico="pause">${iconSVG("pause", { size: 14 })}</span><span data-ico="play" hidden>${iconSVG("play", { size: 14 })}</span><span class="tcx-btn-label">Pause</span></button>
-    <button class="tcx-btn tcx-icon-btn" type="button" data-skip data-skipbtn aria-label="Lewati giliran" title="Lewati giliran (E)">${iconSVG("skipForward", { size: 14 })}<span class="tcx-btn-label">Lewati</span></button>
-    <button class="tcx-btn tcx-icon-btn" type="button" data-restart data-restartbtn aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="tcx-btn-label">Restart</span></button>
-    <button class="tcx-btn tcx-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="tcx-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel tcx-board-panel" data-board>
-    <svg class="tcx-board" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Medan duel tank 2D side-scrolling">
-      <g data-g="far"></g><g data-g="mid"></g>
-      <g data-g="world"><g data-g="static"></g><g data-g="dyn"></g></g>
-      <g data-g="ui"></g>
-    </svg>
-    <div class="tcx-toast" data-toast hidden></div>
-    <div class="tcx-ov" data-ov="pick">
-      <div class="tcx-card">
-        <div class="tcx-head"><h3>Pilih Tankmu</h3><span class="tcx-tag" data-pickwait></span></div>
-        <div class="tcx-body">
-          <p class="sub">Setiap kelas punya gaya main berbeda. Angka damage &amp; HP sudah termasuk bonus arcade pemain.</p>
-          <div class="tcx-pickgrid" data-pickgrid></div>
-        </div>
-        <div class="tcx-foot">
-          <button class="tcx-btn" type="button" data-act="pickrand">🎲 Acak</button>
-          <span class="tcx-spacer"></span>
-          <button class="tcx-btn acc" type="button" data-act="begin" data-beginbtn>Mulai ▶</button>
-        </div>
-      </div>
-    </div>
-    <div class="tcx-ov" data-ov="help" hidden>
-      <div class="tcx-card">
-        <div class="tcx-head"><h3>How to play</h3><button class="tcx-btn" type="button" data-act="closehelp">Close</button></div>
-        <div class="tcx-help">
-          <p class="sub">Duel artileri bergiliran 2D side-scrolling. Keluar dari pangkalan, lempar peluru melengkung, hancurkan semua lawan sebelum tankmu rontok.</p>
-          <h4>Aturan Giliran</h4>
-          <ul>
-            <li>Koin dilempar tiap wave/partai: siapa jalan duluan itu <b>acak</b>.</li>
-            <li>Tiap giliran kamu boleh bergerak (dibatasi bahan bakar / BB), membidik bebas, lalu <b>satu tembakan mengakhiri giliran</b>.</li>
-            <li>Tombol <b>Lewati</b> mengakhiri giliran tanpa menembak (untuk pindah posisi).</li>
-            <li>Multiplayer: giliran dibatasi 45 detik, posisi kiri/kanan diacak saat partai dimulai.</li>
-          </ul>
-          <h4>Kontrol Desktop</h4>
-          <p><kbd>A</kbd>/<kbd>D</kbd> atau <kbd>←</kbd>/<kbd>→</kbd> gerak · <kbd>W</kbd>/<kbd>S</kbd> atau <kbd>↑</kbd>/<kbd>↓</kbd> sudut meriam · gerakkan <b>mouse</b> untuk membidik · <kbd>Spasi</kbd> / <b>klik</b> tembak · <kbd>E</kbd> lewati · <kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> jeda · <kbd>R</kbd> restart.</p>
-          <h4>Kontrol Mobile</h4>
-          <p>Tahan tombol ◀ ▶ untuk bergerak, ▲ ▼ untuk sudut, <b>drag di arena</b> untuk membidik cepat, lalu tekan <b>TEMBAK</b>.</p>
-          <h4>Tips</h4>
-          <ul>
-            <li>Perhatikan garis putus-putus: itu awal lintasan pelurumu. Gravitasi menariknya turun.</li>
-            <li>Tiap tank punya jarak efektif minimum &amp; maksimum — mortir harus mendekat, artileri menjaga jarak.</li>
-            <li>Musuh bervariasi: ringan, medium, mortir, MBT, roket, artileri, plus <b>bos bunker</b> tiap wave ke-5. Yang bertanda ★ adalah elite (lebih keras, skor ×2).</li>
-            <li>Wave dibuat generator acak yang memverifikasi solusi tembakan &amp; peluang menangmu — selalu bisa diselesaikan.</li>
-            <li>Cheat hanya tersedia melawan bot, dan skor ber-cheat tidak disimpan ke rekor.</li>
-          </ul>
-        </div>
-        <div class="tcx-foot"><span class="tcx-spacer"></span><button class="tcx-btn acc" type="button" data-act="closehelp">Mengerti</button></div>
-      </div>
-    </div>
-    <div class="tcx-ov" data-ov="cheat" hidden>
-      <div class="tcx-card">
-        <div class="tcx-head"><h3>Cheat <span style="color:#fca5a5;font-size:11px">(khusus vs bot)</span></h3><button class="tcx-btn" type="button" data-act="closecheat">Close</button></div>
-        <div class="tcx-cheats" data-cheatrows></div>
-        <div class="tcx-foot"><span class="tcx-spacer"></span><button class="tcx-btn acc" type="button" data-act="closecheat">Tutup</button></div>
-      </div>
-    </div>
-    <div class="tcx-ov" data-ov="clear" hidden>
-      <div class="tcx-card">
-        <div class="tcx-head"><h3 style="color:var(--good)">Wave selesai! ✦</h3></div>
-        <div class="tcx-body"><p class="sub" data-clearmsg></p></div>
-        <div class="tcx-foot"><span class="tcx-spacer"></span><button class="tcx-btn acc" type="button" data-act="next">Wave berikutnya ▶</button></div>
-      </div>
-    </div>
-    <div class="tcx-ov" data-ov="over" hidden>
-      <div class="tcx-card">
-        <div class="tcx-head"><h3 data-overtitle>—</h3></div>
-        <div class="tcx-body"><p class="sub" data-overmsg></p></div>
-        <div class="tcx-foot" data-overbtns></div>
-      </div>
-    </div>
-    <div class="tcx-ov" data-ov="pause" hidden>
-      <div class="tcx-card">
-        <div class="tcx-head"><h3>Dijeda</h3></div>
-        <div class="tcx-body"><p class="sub">Permainan dibekukan — timer, bot, dan animasi berhenti. Tekan <kbd>P</kbd> atau <kbd>Esc</kbd> untuk melanjutkan.</p></div>
-        <div class="tcx-foot">
-          <button class="tcx-btn" type="button" data-act="restart">Restart</button>
-          <span class="tcx-spacer"></span>
-          <button class="tcx-btn acc" type="button" data-act="resume">Lanjutkan ▶</button>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="tcx-controls off" data-controls>
-    <div class="tcx-cluster">
-      <button class="tcx-pad" type="button" data-hold="l" aria-label="Gerak kiri">◀</button>
-      <button class="tcx-pad" type="button" data-hold="r" aria-label="Gerak kanan">▶</button>
-    </div>
-    <div class="tcx-cluster">
-      <button class="tcx-pad" type="button" data-hold="u" aria-label="Naikkan sudut">▲</button>
-      <button class="tcx-pad" type="button" data-hold="d" aria-label="Turunkan sudut">▼</button>
-    </div>
-    <button class="tcx-fire" type="button" data-act="fire">TEMBAK</button>
-    <button class="tcx-btn" type="button" data-act="end">Lewati (E)</button>
-  </div>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const shell = createGameShell(root, {
+      prefix: "tcx",
+      boardClass: "tcx-board-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "wave", score: "score", best: "best" },
+        values: { wave: 1, score: 0, best },
+      },
+      info: [
+        { raw: '<span class="tcx-chip status"><i data-dot></i><span data-status>Siap</span></span>' },
+        { raw: '<span class="tcx-chip"><span data-hud="wlabel">Wave</span></span>' },
+        { raw: '<span class="tcx-chip"><span data-hud="veh">—</span> <i class="tcx-bar"><i data-bar="hp"></i></i></span>' },
+        { raw: '<span class="tcx-chip">BB <i class="tcx-bar sm"><i class="fuel" data-bar="fuel"></i></i></span>' },
+        { raw: '<span class="tcx-chip" data-hud="timechip">⏱ <b data-hud="time">∞</b></span>' },
+        { raw: '<span class="tcx-chip flag" data-hud="cheatflag" hidden>Cheat</span>' },
+      ],
+      controls: [
+        { icon: "skipForward", label: "Lewati", attrs: ' data-skip data-skipbtn aria-label="Lewati giliran" title="Lewati giliran (E)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", '<svg class="tcx-board" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Medan duel tank 2D side-scrolling"><g data-g="far"></g><g data-g="mid"></g><g data-g="world"><g data-g="static"></g><g data-g="dyn"></g></g><g data-g="ui"></g></svg>');
+          mk("div", { class: "tcx-toast", "data-toast": "", hidden: "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        pick: {
+          title: "Pilih Tankmu",
+          headExtra: '<span class="gui-tag" data-pickwait></span>',
+          body: '<p class="sub">Setiap kelas punya gaya main berbeda. Angka damage & HP sudah termasuk bonus arcade pemain.</p><div class="tcx-pickgrid" data-pickgrid></div>',
+          footHTML: '<div class="gui-foot"><button class="gui-btn" type="button" data-act="pickrand">Acak</button><span class="gui-spacer"></span><button class="gui-btn gui-primary" type="button" data-act="begin" data-beginbtn>Mulai</button></div>',
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "closehelp",
+          sections: [
+            { title: "Aturan Giliran", items: [
+              "Koin dilempar tiap wave/partai: siapa jalan duluan itu acak.",
+              "Tiap giliran kamu boleh bergerak (dibatasi bahan bakar / BB), membidik bebas, lalu satu tembakan mengakhiri giliran.",
+              "Tombol Lewati mengakhiri giliran tanpa menembak (untuk pindah posisi).",
+              "Multiplayer: giliran dibatasi 45 detik, posisi kiri/kanan diacak saat partai dimulai.",
+            ] },
+            { title: "Kontrol Desktop", items: [
+              '<span class="gui-kbd">A</span>/<span class="gui-kbd">D</span> atau arrows gerak · <span class="gui-kbd">W</span>/<span class="gui-kbd">S</span> sudut meriam · mouse untuk membidik · <span class="gui-kbd">Spasi</span> / klik tembak · <span class="gui-kbd">E</span> lewati · <span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Kontrol Mobile & tips", items: [
+              "Tahan tombol ◀ ▶ untuk bergerak, ▲ ▼ untuk sudut, drag di arena untuk membidik cepat, lalu tekan TEMBAK.",
+              "Perhatikan garis putus-putus: itu awal lintasan pelurumu. Gravitasi menariknya turun.",
+              "Tiap tank punya jarak efektif minimum & maksimum — mortir harus mendekat, artileri menjaga jarak.",
+              "Musuh bervariasi, plus bos bunker tiap wave ke-5. Yang bertanda ★ adalah elite (lebih keras, skor ×2).",
+              "Wave dibuat generator acak yang memverifikasi solusi tembakan — selalu bisa diselesaikan.",
+              "Cheat hanya tersedia melawan bot, dan skor ber-cheat tidak disimpan ke rekor.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan",
+          primary: "Mengerti", primaryAction: "closehelp",
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "closecheat",
+          toggles: [
+            { key: "cheat", value: "god", label: "Kebal" },
+            { key: "cheat", value: "onehit", label: "Sekali tembak KO" },
+            { key: "cheat", value: "aim", label: "Bidik penuh" },
+            { key: "cheat", value: "slow", label: "Musuh lambat" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "heal", label: "Isi Darah Penuh" },
+            { key: "cheat", value: "skip", label: "Lewati Wave" },
+            { key: "cheat", value: "score", label: "+500 Skor" },
+          ],
+          note: "Khusus vs bot",
+        },
+        clear: {
+          title: "Wave selesai!",
+          body: '<p class="sub" data-clearmsg></p>',
+          primary: "Wave berikutnya", primaryAction: "next",
+        },
+        over: {
+          title: '<span data-overtitle>—</span>',
+          body: '<p class="sub" data-overmsg></p>',
+          footHTML: '<div class="gui-foot" data-overbtns></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const rootPad = mk("div", { class: "tcx-controls off", "data-controls": "" }, padEl);
+          const c1 = mk("div", { class: "tcx-cluster" }, rootPad);
+          for (const [h, label, text] of [["l", "Gerak kiri", "◀"], ["r", "Gerak kanan", "▶"]]) mk("button", { class: "tcx-pad", type: "button", "data-hold": h, "aria-label": label, text }, c1);
+          const c2 = mk("div", { class: "tcx-cluster" }, rootPad);
+          for (const [h, label, text] of [["u", "Naikkan sudut", "▲"], ["d", "Turunkan sudut", "▼"]]) mk("button", { class: "tcx-pad", type: "button", "data-hold": h, "aria-label": label, text }, c2);
+          mk("button", { class: "tcx-fire", type: "button", "data-act": "fire", text: "TEMBAK" }, rootPad);
+          mk("button", { class: "tcx-btn", type: "button", "data-act": "end", text: "Lewati (E)" }, rootPad);
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
+    /* UI-kit alias: atribut lama tombol standar dipertahankan. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelector("[data-cheats]")?.setAttribute("data-cheatbtn", "");
+    const pb0 = root.querySelector("[data-pause]");
+    if (pb0) {
+        pb0.setAttribute("data-pausebtn", "");
+        for (const kind of ["pause", "play"]) {
+            const s = document.createElement("span");
+            s.setAttribute("data-ico", kind);
+            if (kind === "play") s.hidden = true;
+            pb0.appendChild(s);
+        }
+    }
+    root.querySelector("[data-restart]")?.setAttribute("data-restartbtn", "");
     const svgEl = $(".tcx-board");
     const farG = $('[data-g="far"]'), midG = $('[data-g="mid"]');
     const worldG = $('[data-g="world"]'), staticG = $('[data-g="static"]'), dynG = $('[data-g="dyn"]'), uiG = $('[data-g="ui"]');
@@ -446,7 +360,7 @@ export function mount(root, context = {}) {
     const toastEl = $("[data-toast]"), statusEl = $("[data-status]"), dotEl = $("[data-dot]");
     const controlsEl = $("[data-controls]");
     const pickGrid = $("[data-pickgrid]"), pickWait = $("[data-pickwait]"), beginBtn = $("[data-beginbtn]");
-    const cheatRows = $("[data-cheatrows]"), cheatBtn = $("[data-cheatbtn]");
+    const cheatRows = $('[data-ov="cheat"] .gui-body'), cheatBtn = $("[data-cheatbtn]");
     const pauseBtn = $("[data-pausebtn]"), skipBtn = $("[data-skipbtn]"), restartBtn = $("[data-restartbtn]");
     const hud = {
         wlabel: $('[data-hud="wlabel"]'), wave: $('[data-hud="wave"]'), score: $('[data-hud="score"]'),
@@ -1196,9 +1110,9 @@ export function mount(root, context = {}) {
         }
         const mt = myTank();
         hud.wlabel.textContent = online ? "Menang" : "Wave";
-        hud.wave.textContent = online ? state.wins[mySide() == null ? 0 : mySide()] + "–" + state.wins[mySide() === 0 ? 1 : 0] : state.wave;
-        hud.score.textContent = state.score;
-        hud.best.textContent = best;
+        hud.wave.textContent = String(online ? state.wins[mySide() == null ? 0 : mySide()] + "–" + state.wins[mySide() === 0 ? 1 : 0] : state.wave);
+        hud.score.textContent = String(state.score);
+        hud.best.textContent = String(best);
         bestChip.hidden = online;
         hud.veh.textContent = mt ? TANKS[mt.veh].label : "—";
         const hpf = mt ? mt.hp / mt.maxHp : 1;
@@ -1224,12 +1138,12 @@ export function mount(root, context = {}) {
         ovCheat.hidden = !cheatOpen || online;
         ovPause.hidden = !paused || helpOpen || cheatOpen;
         controlsEl.classList.toggle("off", !myTurn() || helpOpen || cheatOpen || paused);
-        const cheatLabel = cheatBtn.querySelector(".tcx-btn-label");
+        const cheatLabel = cheatBtn.querySelector(".gui-btn-label");
         const cheatCount = Object.keys(cheats).filter((k) => cheats[k]).length;
         cheatBtn.classList.toggle("on", cheatCount > 0);
         if (cheatLabel) cheatLabel.textContent = cheatCount ? "Cheats " + cheatCount : "Cheats";
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".tcx-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
@@ -1264,21 +1178,13 @@ export function mount(root, context = {}) {
                 : "";
         }
         if (cheatOpen && !online) {
-            const rows = [
-                ["god", "Mode Dewa", "HP tidak berkurang saat terkena tembakan", cheats.god],
-                ["onehit", "Satu Tembakan Mati", "Semua tembakanmu menghancurkan target", cheats.oneHit],
-                ["aim", "Garis Bidik Penuh", "Pratinjau lintasan lengkap + titik jatuh", cheats.fullAim],
-                ["slow", "Peluru Lambat", "Animasi peluru 2× lebih lambat (mudah dibaca)", cheats.slow],
-            ];
-            let h = "";
-            for (const [id, nm, ds, on] of rows) {
-                h += '<div class="tcx-cheatrow"><span>' + nm + '<small>' + ds + '</small></span>'
-                    + '<button type="button" class="tcx-pill' + (on ? " on" : "") + '" data-cheat="' + id + '">' + (on ? "ON" : "OFF") + '</button></div>';
-            }
-            h += '<div class="tcx-cheatrow"><span>Isi Darah Penuh<small>Perbaiki tankmu sekarang</small></span><button type="button" class="tcx-pill" data-cheat="heal">PAKAI</button></div>';
-            h += '<div class="tcx-cheatrow"><span>Lewati Wave<small>Lanjut ke wave berikutnya</small></span><button type="button" class="tcx-pill" data-cheat="skip">PAKAI</button></div>';
-            h += '<div class="tcx-cheatrow"><span>+500 Skor<small>Tambah skor instan</small></span><button type="button" class="tcx-pill" data-cheat="score">PAKAI</button></div>';
-            cheatRows.innerHTML = h;
+            const stateOf = { god: cheats.god, onehit: cheats.oneHit, aim: cheats.fullAim, slow: cheats.slow };
+            cheatRows.querySelectorAll("[data-cheat]").forEach((b) => {
+                const on = !!stateOf[b.dataset.cheat];
+                b.classList.toggle("on", on);
+                const em = b.querySelector("em");
+                if (em) em.textContent = on ? "ON" : "OFF";
+            });
         }
         if (state.phase === "clear") {
             const inf = state.waveInfo || {};
@@ -1508,7 +1414,7 @@ export function mount(root, context = {}) {
             if (raf) cancelAnimationFrame(raf);
             for (const [t, ev, fn, opt] of listeners) t.removeEventListener(ev, fn, opt);
             for (const u of unsubs) if (typeof u === "function") { try { u(); } catch (e) { } }
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

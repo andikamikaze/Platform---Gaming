@@ -1,5 +1,6 @@
 /* ==== GAME: shikaku.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
   Shikaku - puzzle module (template-compatible).
   1. META.id harus sama dengan nama file tanpa .js  -> "shikaku".
@@ -226,7 +227,7 @@ function rectAt(st, r, c) {
 /* ===================== mount ===================== */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
@@ -323,200 +324,95 @@ export function mount(root, context = {}) {
         };
     }
 
-    /* ---------- scaffold ---------- */
-    root.innerHTML = `
-<style>
-.shk{--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--card:#fff;--soft:#f8fafc;--bad:#ef4444;--ok:#10b981;color:var(--ink);min-width:0;min-height:0;flex:1 1 auto;gap:10px;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.shk *,.shk *::before,.shk *::after{box-sizing:border-box}
-.shk [hidden]{display:none!important}
-.shk :where(svg,canvas,img){max-width:100%}
-.shk :where(button,[role="button"],select,input){touch-action:manipulation}
-.shk :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.shk-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.shk-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--soft);color:var(--muted);white-space:nowrap}
-.shk-chip b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.shk-chip.err{color:var(--bad);border-color:#fecaca;background:#fef2f2;font-weight:700}
-.shk-chip:empty{display:none}
-.shk-dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;display:inline-block;flex:none}
-.shk-spacer{flex:1 1 auto}
-.shk-btn{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:11px;font-weight:600;padding:7px 11px;border-radius:9px;cursor:pointer;transition:background .15s,border-color .15s}
-.shk-btn:hover:not(:disabled){background:var(--soft)}
-.shk-btn:active:not(:disabled){transform:translateY(1px)}
-.shk-btn:disabled{opacity:.4;cursor:default}
-.shk-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.shk-btn.primary:hover:not(:disabled){background:#1e293b}
-.shk-btn.on{border-color:var(--ink);background:var(--ink);color:#fff}
-.shk-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.shk-icon-btn svg{flex:none;display:block}
-.shk-btn-label{white-space:nowrap}
-.shk-board{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-width:0;min-height:0;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
-.shk-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
-.shk-svg .shk-ln{stroke:#e2e8f0;stroke-width:1}
-.shk-svg .shk-brd{stroke:#cbd5e1;stroke-width:2;fill:none}
-.shk-svg text{pointer-events:none;user-select:none}
-.shk-flash{fill:rgba(239,68,68,.3);stroke:#ef4444;stroke-width:2.5;animation:shkfade .5s forwards}
-@keyframes shkfade{to{opacity:0}}
-.shk-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(248,250,252,.9);backdrop-filter:blur(3px);overflow:auto}
-.shk-card{display:flex;flex-direction:column;width:min(460px,100%);max-width:100%;max-height:100%;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:0 4px 12px rgba(15,23,42,.08);overflow:hidden;font-size:13px;line-height:1.55}
-.shk-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px}
-.shk-head h3{margin:0;font-size:16px;line-height:1.25;letter-spacing:-.01em}
-.shk-help,.shk-cheatlist,.shk-rules,.shk-keys,.shk-fineprint{flex:1 1 auto;min-height:0;overflow:auto}
-.shk-rules{margin:0 0 10px;padding-left:18px;display:flex;flex-direction:column;gap:4px}
-.shk-keys{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:10px}
-.shk-toss{flex:none;font-size:12.5px;font-weight:600;margin:0 0 10px}
-.shk-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;padding-top:10px;border-top:1px solid var(--line)}
-.shk-note{font-size:11px;color:var(--muted)}
-.shk-overbtns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.shk-cheatlist{display:flex;flex-direction:column;gap:6px}
-.shk-cheatrow{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px}
-.shk-cheatrow span{font-size:12.5px}
-.shk-pad{display:flex;gap:14px;align-items:center;justify-content:center;padding:4px 0}
-.shk-dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px}
-.shk-padbtn{border:1px solid var(--line);background:var(--card);border-radius:10px;font-size:16px;font-weight:700;color:var(--ink);cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.shk-padbtn:active{background:var(--soft)}
-.shk-padbtn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-.shk-padside{display:flex;flex-direction:column;gap:6px}
-.shk-padside .shk-btn{min-height:44px;min-width:84px}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.shk :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){flex-wrap:wrap;min-width:0;gap:8px}
-.shk :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.shk :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.shk :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .shk :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .shk :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){gap:8px}
-}
-@media (max-width:480px){
-  .shk :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .shk :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .shk *,.shk *::before,.shk *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* --- fill-height + mobile refinements (last, beat pointer:coarse 44px) --- */
-.shk.game-fill > .shk-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-  .shk.game-fill > .shk-board[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .shk .shk-hud{gap:5px}
-  .shk .shk-hud .shk-chip{padding:4px 6px;font-size:9px}
-  .shk .shk-hud .shk-chip[data-chip="size"],
-  .shk .shk-hud .shk-chip[data-chip="mode"],
-  .shk .shk-hud .shk-chip[data-el="status"]{display:none}
-  .shk .shk-hud .shk-btn-label{display:none}
-  .shk .shk-hud .shk-spacer{flex:0 0 100%;height:0;min-width:0}
-  .shk .shk-hud .shk-btn{min-height:32px;min-width:0;padding:4px;font-size:9px;gap:3px}
-  .shk .shk-ov{padding:8px}
-  .shk .shk-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .shk .shk-help,.shk .shk-cheatlist,.shk .shk-rules,.shk .shk-keys{scrollbar-width:none}
-  .shk .shk-help::-webkit-scrollbar,.shk .shk-cheatlist::-webkit-scrollbar,
-  .shk .shk-rules::-webkit-scrollbar,.shk .shk-keys::-webkit-scrollbar{display:none}
-  .shk .shk-foot{gap:6px;padding-top:8px}
-  .shk .shk-note{display:none}
-  .shk-dpad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(3,40px)}
-}
-@media (pointer:coarse){
-  .shk .shk-hud .shk-btn{min-height:32px;min-width:0;padding:4px;font-size:9px;gap:3px}
-  .shk .shk-card .shk-btn{min-height:44px}
-}
-</style>
-<div class="game-app shk game-fill" data-shk>
-  <div class="shk-hud">
-    <span class="shk-chip">LV <b data-hud="level">1</b></span>
-    <span class="shk-chip" data-chip="size">Grid <b data-hud="size">6×6</b></span>
-    <span class="shk-chip"><i class="shk-dot" data-el="turndot"></i><b data-hud="turn">-</b></span>
-    <span class="shk-chip" title="Skor kamu : lawan (total sel)">Skor <b data-hud="score">0 : 0</b></span>
-    <span class="shk-chip">Kotak <b data-hud="rects">0/0</b></span>
-    <span class="shk-chip">Waktu <b data-hud="time">0:00</b></span>
-    <span class="shk-chip" data-chip="mode">Mode <b data-hud="mode">vs Bot</b></span>
-    <span class="shk-chip" data-hud="assisted" hidden>🧪 cheat</span>
-    <span class="shk-chip" data-el="status">Kamu = P1</span>
-    <span class="shk-chip" data-el="msg" aria-live="polite"></span>
-    <span class="shk-spacer"></span>
-    <button class="shk-btn shk-icon-btn" type="button" data-help aria-label="How to play (H)" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="shk-btn-label">Help</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-cheats aria-label="Cheats (C)" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="shk-btn-label">Cheats</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-pause aria-label="Pause (P)" title="Pause (P)"><span class="shk-picon">${iconSVG("pause", { size: 14 })}</span><span class="shk-btn-label">Pause</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-restart aria-label="Restart (R)" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="shk-btn-label">Restart</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="shk-btn-label">Exit game</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-act="undo" aria-label="Undo (U)" title="Undo (U)">${iconSVG("rotateCcw", { size: 14 })}<span class="shk-btn-label">Undo</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-act="erase" aria-label="Erase mode (X)" title="Erase mode (X)">${iconSVG("ban", { size: 14 })}<span class="shk-btn-label">Hapus</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-act="pass" aria-label="Pass turn (L)" title="Pass turn (L)">${iconSVG("skipForward", { size: 14 })}<span class="shk-btn-label">Lewati</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-act="clear" aria-label="Clear board" title="Clear board">${iconSVG("trash", { size: 14 })}<span class="shk-btn-label">Bersihkan</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-act="new" aria-label="New puzzle (N)" title="New puzzle (N)">${iconSVG("sparkles", { size: 14 })}<span class="shk-btn-label">Baru</span></button>
-    <button class="shk-btn shk-icon-btn" type="button" data-act="pad-toggle" aria-label="Toggle touch pad" title="Toggle touch pad">${iconSVG("gamepad2", { size: 14 })}<span class="shk-btn-label">Pad</span></button>
-  </div>
-  <section class="game-panel shk-board" data-board>
-    <svg class="shk-svg" data-el="svg" viewBox="0 0 288 288" role="img" aria-label="Papan Shikaku">
-      <g data-el="gghost"></g>
-      <g data-el="gplaced"></g>
-      <g data-el="ggrid"></g>
-      <g data-el="gclues"></g>
-      <g data-el="gfx"></g>
-    </svg>
-    <div class="shk-ov" data-ov="help">
-      <div class="shk-card">
-        <div class="shk-head"><h3>Cara bermain</h3><button class="shk-btn" type="button" data-help-close aria-label="Tutup bantuan">Tutup</button></div>
-        <div class="shk-help">
-          <ol class="shk-rules">
-            <li>Bagi grid menjadi persegi panjang. Setiap kotak wajib memuat <b>tepat satu angka</b>, dan <b>luas kotak = angka itu</b> (jumlah sel).</li>
-            <li>Gambar kotak: <b>seret dari satu sel sudut ke sudut berlawanan</b>, atau <b>klik dua sel sudut</b>. Pratinjau hijau/biru = valid, merah = tidak valid.</li>
-            <li>Kotak tidak boleh tumpang tindih. Papan selesai bila seluruh grid tertutup.</li>
-            <li><b>Mode lawan</b>: giliran bergantian (undian acak). Skor = total sel yang kamu pasang. Skor terbesar menang; bila buntu dua giliran berturut-turut, permainan berakhir.</li>
-            <li>Menghapus: aktifkan <b>Hapus</b> lalu ketuk kotak <b>milikmu</b>, atau pakai <b>Undo</b> / <b>Bersihkan</b>.</li>
-          </ol>
-          <div class="shk-keys">
-            <div><b>Desktop</b>: seret / klik dua sudut • klik kanan = batal • Panah/WASD = kursor • Enter/Spasi = tandai sudut • U = undo • X = mode hapus • L = lewati • N = puzzle baru • H = bantuan • C = cheat • P = jeda • R = ulangi • Esc = tutup</div>
-            <div><b>Mobile</b>: seret langsung di grid, atau pakai tombol virtual (tombol 🎮 untuk menampilkan/menyembunyikan). ⊙ = tandai sudut.</div>
-          </div>
-          <p class="shk-toss" data-el="toss">Mengundi posisi pemain…</p>
-        </div>
-        <div class="shk-foot"><span class="shk-note">Tekan H untuk membuka lagi</span><button class="shk-btn primary" type="button" data-act="begin" data-help-close>Mulai bermain</button></div>
-      </div>
-    </div>
-    <div class="shk-ov" data-ov="over" hidden>
-      <div class="shk-card">
-        <div class="shk-head"><h3 data-el="overtitle">Selesai</h3><button class="shk-btn" type="button" data-act="over-close" aria-label="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-        <p class="shk-fineprint" data-el="oversub"></p>
-        <div class="shk-foot"><span class="shk-note" data-el="overnote"></span><span class="shk-overbtns"><button class="shk-btn primary" type="button" data-act="next">Level berikutnya</button><button class="shk-btn" type="button" data-act="restart">Ulangi puzzle</button></span></div>
-      </div>
-    </div>
-    <div class="shk-ov" data-ov="cheats" hidden>
-      <div class="shk-card">
-        <div class="shk-head"><h3>Cheat</h3><button class="shk-btn" type="button" data-cheats-close aria-label="Tutup cheat">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="shk-cheatlist">
-          <div class="shk-cheatrow"><span>👁 Lihat garis solusi</span><button class="shk-btn" type="button" data-act="cheat-solution" data-el="cheatsol">Off</button></div>
-          <div class="shk-cheatrow"><span>💡 Petunjuk satu langkah</span><button class="shk-btn" type="button" data-act="cheat-hint">Petunjuk</button></div>
-          <div class="shk-cheatrow"><span>⚡ Pasang langkah terbaik</span><button class="shk-btn" type="button" data-act="cheat-auto">Pasang</button></div>
-          <div class="shk-cheatrow"><span>🧩 Selesaikan papan</span><button class="shk-btn" type="button" data-act="cheat-solve" data-el="cheatsolve">Selesaikan</button></div>
-          <div class="shk-cheatrow"><span>⏭ Lompati giliran lawan</span><button class="shk-btn" type="button" data-act="cheat-skip" data-el="cheatskip">Lompati</button></div>
-          <div class="shk-cheatrow"><span>🧘 Mode santai (tanpa bot)</span><button class="shk-btn" type="button" data-act="cheat-solo" data-el="cheatsolo">Off</button></div>
-        </div>
-        <div class="shk-foot"><span class="shk-note">Aksi cheat menandai permainan sebagai "assisted".</span></div>
-      </div>
-    </div>
-    <div class="shk-ov" data-ov="pause" hidden>
-      <div class="shk-card">
-        <div class="shk-head"><h3>Dijeda</h3></div>
-        <p class="shk-fineprint">Papan, waktu, dan bot dibekukan sampai kamu melanjutkan.</p>
-        <div class="shk-foot"><span class="shk-note">Tekan P atau Esc untuk melanjutkan</span><button class="shk-btn primary" type="button" data-act="resume">Lanjutkan</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="shk-pad" data-el="pad" hidden>
-    <div class="shk-dpad">
-      <span></span><button class="shk-padbtn" type="button" data-pad="up" aria-label="Atas">▲</button><span></span>
-      <button class="shk-padbtn" type="button" data-pad="left" aria-label="Kiri">◀</button>
-      <button class="shk-padbtn" type="button" data-pad="set" aria-label="Tandai sudut">⊙</button>
-      <button class="shk-padbtn" type="button" data-pad="right" aria-label="Kanan">▶</button>
-      <span></span><button class="shk-padbtn" type="button" data-pad="down" aria-label="Bawah">▼</button><span></span>
-    </div>
-    <div class="shk-padside">
-      <button class="shk-btn" type="button" data-pad="cancel">✕ Batal</button>
-      <button class="shk-btn" type="button" data-pad="erase" data-el="paderase">🧽 Hapus</button>
-    </div>
-  </div>
-</div>`;
+    /* ---------- scaffold ---------- */  const kitUI = createGameShell(root, {
+    prefix: "shk",
+    boardClass: "shk-board",
+    category: context.category || META.category,
+    hud: { },
+    info: [
+    { raw: "<span class=\"shk-chip gui-chip\">LV <b data-hud=\"level\">1</b></span>" },
+    { raw: "<span class=\"shk-chip gui-chip\" data-chip=\"size\">Grid <b data-hud=\"size\">6×6</b></span>" },
+    { raw: "<span class=\"shk-chip gui-chip\"><i class=\"shk-dot\" data-el=\"turndot\"></i><b data-hud=\"turn\">-</b></span>" },
+    { raw: "<span class=\"shk-chip gui-chip\" title=\"Skor kamu : lawan (total sel)\">Skor <b data-hud=\"score\">0 : 0</b></span>" },
+    { raw: "<span class=\"shk-chip gui-chip\">Kotak <b data-hud=\"rects\">0/0</b></span>" },
+    { raw: "<span class=\"shk-chip gui-chip\">Waktu <b data-hud=\"time\">0:00</b></span>" },
+    { raw: "<span class=\"shk-chip gui-chip\" data-chip=\"mode\">Mode <b data-hud=\"mode\">vs Bot</b></span>" },
+    { raw: "<span class=\"shk-chip gui-chip\" data-hud=\"assisted\" hidden=\"\">🧪 cheat</span>" },
+    { raw: "<span class=\"shk-chip gui-chip\" data-el=\"status\">Kamu = P1</span>" },
+    { raw: "<span class=\"shk-chip gui-chip\" data-el=\"msg\" aria-live=\"polite\"></span>" }
+    ],
+    controls: [
+    { label: "Undo", icon: "rotateCcw", attrs: "type=\"button\" data-act=\"undo\"" },
+    { label: "Hapus", attrs: "type=\"button\" data-act=\"erase\"" },
+    { label: "Lewati", attrs: "type=\"button\" data-act=\"pass\"" },
+    { label: "Bersihkan", attrs: "type=\"button\" data-act=\"clear\"" },
+    { label: "Baru", attrs: "type=\"button\" data-act=\"new\"" },
+    { label: "Pad", attrs: "type=\"button\" data-act=\"pad-toggle\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<svg class=\"shk-svg\" data-el=\"svg\" viewBox=\"0 0 288 288\" role=\"img\" aria-label=\"Papan Shikaku\">\r\n      <g data-el=\"gghost\"></g>\r\n      <g data-el=\"gplaced\"></g>\r\n      <g data-el=\"ggrid\"></g>\r\n      <g data-el=\"gclues\"></g>\r\n      <g data-el=\"gfx\"></g>\r\n    </svg>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "How to play", items: ["Bagi grid menjadi persegi panjang. Setiap kotak wajib memuat <b>tepat satu angka</b>, dan <b>luas kotak = angka itu</b> (jumlah sel).","Gambar kotak: <b>seret dari satu sel sudut ke sudut berlawanan</b>, atau <b>klik dua sel sudut</b>. Pratinjau hijau/biru = valid, merah = tidak valid.","Kotak tidak boleh tumpang tindih. Papan selesai bila seluruh grid tertutup.","<b>Mode lawan</b>: giliran bergantian (undian acak). Skor = total sel yang kamu pasang. Skor terbesar menang; bila buntu dua giliran berturut-turut, permainan berakhir.","Menghapus: aktifkan <b>Hapus</b> lalu ketuk kotak <b>milikmu</b>, atau pakai <b>Undo</b> / <b>Bersihkan</b>."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheats: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "act", value: "cheat-solution", label: "Off", attrs: "data-el=\"cheatsol\"" },
+      { key: "act", value: "cheat-hint", label: "Petunjuk" },
+      { key: "act", value: "cheat-auto", label: "Pasang" },
+      { key: "act", value: "cheat-solve", label: "Selesaikan", attrs: "data-el=\"cheatsolve\"" },
+      { key: "act", value: "cheat-skip", label: "Lompati", attrs: "data-el=\"cheatskip\"" },
+      { key: "act", value: "cheat-solo", label: "Off", attrs: "data-el=\"cheatsolo\"" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    over: {
+      title: "<span data-el=\"overtitle\">Selesai</span>",
+      body: "<div ><button class=\"gui-btn\" type=\"button\" data-act=\"over-close\" aria-label=\"Tutup\">${iconSVG(\"x\", { size: 14 })}</button></div> <p class=\"shk-fineprint\" data-el=\"oversub\"></p> <div ><span data-el=\"overnote\"></span><span ><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"next\">Level berikutnya</button><button class=\"gui-btn\" type=\"button\" data-act=\"restart\">Ulangi puzzle</button></span></div>",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("data-el", "pad"); padEl.setAttribute("hidden", "");
+      padEl.insertAdjacentHTML("beforeend", "<div class=\"shk-dpad\">\r\n      <span></span><button class=\"shk-padbtn\" type=\"button\" data-pad=\"up\" aria-label=\"Atas\">▲</button><span></span>\r\n      <button class=\"shk-padbtn\" type=\"button\" data-pad=\"left\" aria-label=\"Kiri\">◀</button>\r\n      <button class=\"shk-padbtn\" type=\"button\" data-pad=\"set\" aria-label=\"Tandai sudut\">⊙</button>\r\n      <button class=\"shk-padbtn\" type=\"button\" data-pad=\"right\" aria-label=\"Kanan\">▶</button>\r\n      <span></span><button class=\"shk-padbtn\" type=\"button\" data-pad=\"down\" aria-label=\"Bawah\">▼</button><span></span>\r\n    </div>\r\n    <div class=\"shk-padside\">\r\n      <button class=\"shk-btn\" type=\"button\" data-pad=\"cancel\">✕ Batal</button>\r\n      <button class=\"shk-btn\" type=\"button\" data-pad=\"erase\" data-el=\"paderase\">🧽 Hapus</button>\r\n    </div>");
+    },
+  },
+  });
+
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  (() => { const b = kitUI.board; if (b && !root.querySelector('[data-el="toss"]')) b.insertAdjacentHTML("afterbegin", '<p class="shk-toss" data-el="toss"></p>'); })();
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("shk-btn-label"));
+
 
     const $ = (s, r) => (r || root).querySelector(s);
     const mk = (tag, attrs, parent) => {
@@ -1352,7 +1248,7 @@ export function mount(root, context = {}) {
             clearTimers();
             stopPadHold();
             unsubs.forEach((fn) => { try { fn(); } catch (err) { /* abaikan */ } });
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

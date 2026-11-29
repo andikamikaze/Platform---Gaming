@@ -1,8 +1,8 @@
-/* ==== GAME: sorry.js ==== */
-import { iconSVG } from "../JS/icons.js";
+﻿/* ==== GAME: sorry.js ==== */
+import { createGameShell } from "../JS/game-ui.js";
 
 /* =====================================================================
-   SORRY! — Ludo x UNO hybrid (template baru: META + mount)
+   SORRY! â€” Ludo x UNO hybrid (template baru: META + mount)
    - Mode "ai"  : kamu (human) vs bot Blue, giliran pertama acak.
    - Mode "room": multiplayer. Host = pemegang state kanonik.
                   Kursi Red/Blue diacak oleh host saat game mulai.
@@ -58,278 +58,129 @@ export function mount(root, context = {}) {
     /* encoding progres: -1 = pen, 0..39 = loop, 40..41 = cabang, 42 = home */
 
     /* ---------------- shell (design minimalis) ---------------- */
-    root.innerHTML = `
-  <style>
-/* Sorry! — indigo/violet accents and card colors kept; board and rail reflow. */
-.sorry-app{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--acc:#4f46e5;--soft:#f8fafc;color:var(--ink);width:100%;max-width:900px;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:12px;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.sorry-app *{box-sizing:border-box}
-.sorry-app [hidden]{display:none!important}
-.sorry-app :is(button,input,select):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.sorry-app .s-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;row-gap:8px;margin-bottom:8px}
-.sorry-app .s-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);padding:5px 11px;min-height:28px;border:1px solid var(--line);border-radius:999px;background:#fff;white-space:nowrap}
-.sorry-app .s-chip b{color:var(--ink);font-weight:600}
-.sorry-app .s-dot{width:8px;height:8px;border-radius:50%;background:#94a3b8;flex:none}
-.sorry-app .s-msg{font-size:12.5px;color:var(--mut);min-height:18px;margin:0 0 8px}
-.sorry-app .s-wrap{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;min-width:0}
-.sorry-app .s-board{flex:1 1 340px;min-width:0;max-width:540px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
-.sorry-app .s-board svg{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}
-.sorry-app .s-side{flex:0 0 208px;display:flex;flex-direction:column;gap:10px;max-width:100%;min-width:0}
-.sorry-app .s-deck{display:flex;gap:10px;align-items:center;min-height:56px;padding:10px 12px;border-radius:12px;background:#fff;border:1px solid var(--line);cursor:default;user-select:none;transition:border-color .2s, box-shadow .2s}
-.sorry-app .s-deck svg{width:26px;height:26px;flex:none;color:var(--mut)}
-.sorry-app .s-deck b{display:block;font-size:13.5px}
-.sorry-app .s-deck span{font-size:11px;color:var(--mut)}
-.sorry-app .s-deck.hot{cursor:pointer;border-color:var(--acc);animation:sDeck 1.2s ease-in-out infinite}
-.sorry-app .s-deck.hot svg{color:var(--acc)}
-.sorry-app .s-card{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:9px 11px;background:#fff;min-height:62px}
-.sorry-app .s-ic{flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:#eef2ff;color:var(--acc)}
-.sorry-app .s-ic svg{width:24px;height:24px}
-.sorry-app .s-c-swipe .s-ic{background:#fef3c7;color:#b45309}
-.sorry-app .s-c-sorry .s-ic{background:#fee2e2;color:#b91c1c}
-.sorry-app .s-c-split .s-ic{background:#ccfbf1;color:#0f766e}
-.sorry-app .s-tx b{display:block;font-size:12.5px;line-height:1.3}
-.sorry-app .s-tx span{color:var(--mut);font-size:11px;line-height:1.35;display:block}
-.sorry-app .s-split{display:flex;gap:8px}
-.sorry-app .s-split .s-btn{flex:1}
-.sorry-app .s-btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:8px 12px;min-height:36px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:border-color .15s, background .15s}
-.sorry-app .s-btn:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
-.sorry-app .s-btn:disabled{opacity:.4;cursor:default}
-.sorry-app .s-btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-.sorry-app .s-btn.primary:hover:not(:disabled){background:#4338ca;color:#fff}
-.sorry-app .s-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.sorry-app .s-tip{color:var(--mut);font-size:11px;line-height:1.5}
-.sorry-app .s-keys{color:var(--mut);font-size:11px;line-height:2}
-.sorry-app .s-kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:10.5px;background:var(--soft);font-family:inherit}
-.sorry-app .sorry-pawn{transition:transform .45s cubic-bezier(.4,.1,.2,1)}
-.sorry-app .sorry-pawn.hopping{transition:transform .16s linear}
-.sorry-app .sorry-pawn .ring{opacity:0}
-.sorry-app .sorry-pawn.movable,.sorry-app .sorry-pawn.target{cursor:pointer}
-.sorry-app .sorry-pawn.movable .ring,.sorry-app .sorry-pawn.target .ring{opacity:1;animation:sPulse .95s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
-.sorry-app .sorry-pawn.target .ring{stroke-dasharray:4 4}
-.sorry-app .sorry-pawn.movable:hover .body,.sorry-app .sorry-pawn.target:hover .body{filter:brightness(1.12)}
-/* virtual pad: touch / narrow screens only */
-.sorry-app .s-pad{display:none;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
-.sorry-app .s-pad .s-btn{min-height:48px;font-size:13px}
-.sorry-app .s-pad-split{display:none;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
-@media (pointer:coarse),(max-width:720px){
-  .sorry-app .s-pad{display:grid}
-  .sorry-app .s-pad-split.on{display:grid}
-  .sorry-app .s-keys{display:none}
-  .sorry-app .s-side{flex:1 1 100%}
-}
-/* overlay / modal */
-.sorry-app .s-ov{position:absolute;inset:0;display:grid;place-items:center;background:rgba(15,23,42,.42);backdrop-filter:blur(2px);z-index:30;border-radius:12px;padding:12px}
-.sorry-app .s-modal{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;max-width:340px;width:100%;box-shadow:0 10px 30px rgba(15,23,42,.14);text-align:center;max-height:100%;overflow:auto}
-.sorry-app .s-modal.wide{max-width:430px;text-align:left;max-height:min(72dvh,540px);overflow:auto}
-.sorry-app .s-modal h3{margin:0 0 6px;font-size:18px}
-.sorry-app .s-modal p{margin:0 0 14px;font-size:12.5px;color:var(--mut);line-height:1.55}
-.sorry-app .s-bigic{width:64px;height:64px;border-radius:16px;display:grid;place-items:center;margin:0 auto 12px;background:#eef2ff;color:var(--acc)}
-.sorry-app .s-bigic svg{width:42px;height:42px}
-.sorry-app .s-modal h4{margin:12px 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
-.sorry-app .s-modal ul{margin:0;padding-left:18px;font-size:12.5px;line-height:1.7;color:var(--ink)}
-.sorry-app .s-cheatgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
-.sorry-app .s-cheatgrid .s-btn{padding:8px 4px;font-size:12px}
-.sorry-app .s-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.sorry-app .s-win{color:#15803d}
-.sorry-app .s-lose{color:#b91c1c}
-@keyframes sDeck{0%,100%{box-shadow:0 0 0 0 rgba(79,70,229,.35)}50%{box-shadow:0 0 0 7px rgba(79,70,229,0)}}
-@keyframes sPulse{0%,100%{opacity:.25;transform:scale(1)}50%{opacity:1;transform:scale(1.28)}}
-@media (pointer:coarse){
-  .sorry-app .s-btn{min-height:44px}
-  .sorry-app .s-chip{min-height:44px;padding:8px 12px}
-}
-@media (prefers-reduced-motion:reduce){.sorry-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+    /* ---------------- shell (UI kit) ---------------- */
+    const kit = createGameShell(root, {
+      prefix: "sorry-app",
+      dataKey: "sorry",
+      boardClass: "s-board-area",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip s-chip" data-hud="turn"><i class="s-dot" data-el="turndot"></i>TURN <b data-el="turn">Ready</b></span>' },
+        { raw: '<span class="gui-chip s-chip" data-hud="seat">YOU <b data-el="seat">â€“</b></span>' },
+        { raw: '<span class="gui-chip s-chip" data-hud="h0">HOME <b data-el="h0">0/3</b></span>' },
+        { raw: '<span class="gui-chip s-chip" data-hud="h1">FOE <b data-el="h1">0/3</b></span>' },
+        { raw: '<span class="gui-chip s-chip" data-hud="cards">CARDS <b data-el="cards">0</b></span>' },
+        { raw: '<span class="gui-chip s-chip" data-hud="level">LV <b data-el="level">â€“</b></span>' },
+        { raw: '<span class="gui-chip s-chip" data-el="statusChip"><span data-status>Ready</span></span>' },
+      ],
+      controls: [
+        { label: "New level", icon: "sparkles", attrs: ' data-newlevel aria-label="New level" title="New level (N)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("p", { class: "s-msg", "data-el": "msg" }, board);
+          const wrap = mk("div", { class: "s-wrap" }, board);
+          const boardBox = mk("div", { class: "s-board" }, wrap);
+          mk("svg", { viewBox: "0 0 468 324", "font-family": "inherit", role: "img", "aria-label": "Sorry board" }, boardBox);
+          const side = mk("aside", { class: "s-side" }, wrap);
+          const deck = mk("div", { class: "s-deck", "data-act": "draw", "data-el": "deck", role: "button", tabindex: 0, "aria-label": "Draw a card" }, side);
+          deck.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><div><b>Draw a card</b><span>click / Space</span></div>');
+          mk("div", { "data-el": "cardslot" }, side);
+          const split = mk("div", { class: "s-split", "data-el": "split", hidden: "" }, side);
+          mk("button", { class: "s-btn", type: "button", "data-split": "1+3", text: "1 + 3" }, split);
+          mk("button", { class: "s-btn", type: "button", "data-split": "2+2", text: "2 + 2" }, split);
+          mk("div", { class: "s-tip", text: "Kartu angka menggerakkan pawn (dari pen, langkah 1 masuk track). Harus mendarat tepat di bendera â€” kelebihan langkah memantul mundur." }, side);
+          const keys = mk("div", { class: "s-keys" }, side);
+          keys.innerHTML = '<span class="s-kbd">Space</span> draw / play Â· <span class="s-kbd">1â€“3</span> pilih pawn<br><span class="s-kbd">Z</span>/<span class="s-kbd">X</span> split 1+3 / 2+2 Â· <span class="s-kbd">H</span> help<br><span class="s-kbd">C</span> cheats Â· <span class="s-kbd">R</span> restart Â· <span class="s-kbd">N</span> level baru';
+          return {};
+        },
+      },
+      overlays: {
+        wait: {
+          title: "Menunggu hostâ€¦",
+          paragraphs: ["Host sedang menyiapkan level dan mengacak kursi."],
+        },
+        card: {
+          title: '<span data-el="cardTitle">You drew</span>',
+          body: '<div class="s-bigic" data-el="cardIcon"></div><p><b data-el="cardName"></b><br><span data-el="cardHint"></span></p><button class="s-btn primary" type="button" data-act="play" data-el="cardBtn">Play card</button><p data-el="cardWait" hidden>Menunggu lawan memainkan kartuâ€¦ (otomatis lanjut)</p>',
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Cards", paragraphs: ["Bawa ketiga pawn kamu dari pen ke bendera HOME sebelum lawan. Setiap giliran: draw 1 kartu, lalu mainkan."], items: [
+              "<b>Move 1â€“4</b> â€” majukan 1 pawn sejumlah angka. Dari pen, langkah pertama masuk track.",
+              "<b>Swipe</b> â€” tukar posisi pawn kamu di track dengan pawn lawan terdekat.",
+              "<b>Sorry</b> â€” kirim 1 pawn lawan (track / cabang) kembali ke pen.",
+              "<b>Split</b> â€” bagi 4 langkah: 1+3 atau 2+2, boleh pada pawn yang sama.",
+            ] },
+            { title: "Movement", items: [
+              "Masuk jalur HOME hanya lewat gate berwarna kamu.",
+              "Harus mendarat <b>tepat</b> di bendera; kelebihan langkah memantul mundur.",
+              "Kartu tanpa sasaran valid otomatis dibuang (giliran lewat).",
+            ] },
+            { title: "Levels", items: [
+              "Tiap level = seed acak: komposisi deck, posisi awal, dan giliran pertama.",
+              "Generator memvalidasi via BFS bahwa semua pawn <b>pasti bisa</b> mencapai HOME.",
+              'Tekan <span class="gui-kbd">N</span> / tombol <b>New level</b> untuk level baru.',
+            ] },
+            { title: "Controls", items: [
+              'Desktop: klik deck / pawn, <span class="gui-kbd">Space</span> draw, <span class="gui-kbd">1â€“3</span> pilih pawn (pawn lawan saat Sorry), <span class="gui-kbd">Z</span>/<span class="gui-kbd">X</span> split.',
+              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">Esc</span> tutup overlay.',
+              "Mobile: gunakan virtual button di bawah papan.",
+              "Multiplayer: kursi Red/Blue diacak; giliran pertama acak. Cheat hanya untuk mode AI.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close-cheats",
+          note: "Press C to toggle cheats",
+          toggles: [
+            ...[1, 2, 3, 4].map((v) => ({ key: "cheat", value: "next-" + v, label: "Move " + v })),
+            { key: "cheat", value: "next-swipe", label: "Swipe" },
+            { key: "cheat", value: "next-sorry", label: "Sorry" },
+            { key: "cheat", value: "next-split", label: "Split" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "home-0", label: "Pawn 1 â†’ Home" },
+            { key: "cheat", value: "home-1", label: "Pawn 2 â†’ Home" },
+            { key: "cheat", value: "home-2", label: "Pawn 3 â†’ Home" },
+            { key: "cheat", value: "resetfoe", label: "Reset Blue" },
+            { key: "cheat", value: "skipfoe", label: "Skip giliran Blue" },
+            { key: "cheat", value: "win", label: "Instant win" },
+          ],
+        },
+        over: {
+          title: '<span data-el="ovTitle">Game over</span>',
+          body: '<p data-el="ovSub"></p><div class="s-row"><button class="s-btn primary" type="button" data-act="restart" data-el="ovRestart">Play again</button><button class="s-btn" type="button" data-act="newlevel" data-el="ovNew">New level</button></div><p data-el="ovWait" hidden>Host yang mengontrol restart.</p>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const pad = mk("div", { class: "s-pad", "data-el": "pad" }, padEl);
+          const draw = mk("button", { class: "s-btn primary", type: "button", "data-pad": "draw", "data-el": "padDraw" }, pad);
+          mk("span", { class: "gui-btn-label", text: "Draw" }, draw);
+          for (let i = 0; i < 3; i++) {
+            const b = mk("button", { class: "s-btn", type: "button", "data-pad": String(i), "data-el": "pad" + i }, pad);
+            mk("span", { class: "gui-btn-label", text: "Pawn " + (i + 1) }, b);
+          }
+          const split = mk("div", { class: "s-pad-split", "data-el": "padSplit", hidden: "" }, padEl);
+          mk("button", { class: "s-btn", type: "button", "data-split": "1+3", text: "Split 1 + 3" }, split);
+          mk("button", { class: "s-btn", type: "button", "data-split": "2+2", text: "Split 2 + 2" }, split);
+        },
+      },
+    });
 
-/* --- layout redesign: HUD bar + fill board + overlay modals (last) --- */
-.sorry-app.game-fill > .s-board-area{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--soft);position:relative;min-width:0;overflow:hidden}
-.sorry-app .s-board-area > .s-msg{flex:none;margin:0;min-height:17px}
-.sorry-app .s-wrap{flex:1 1 auto;min-height:0;align-items:center;justify-content:center;gap:14px}
-.sorry-app .s-board svg{aspect-ratio:468/324;height:auto;background:#fff}
-.sorry-app .s-spacer{flex:1 1 auto}
-.sorry-app .s-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.sorry-app .s-icon-btn svg{flex:none;display:block}
-.sorry-app .s-hud .s-btn{min-height:30px;padding:6px 8px;font-size:10px}
-.sorry-app .s-hud .s-chip{padding:5px 8px;font-size:11px;min-height:26px}
-.sorry-app .s-hud-actions{display:flex;align-items:center;gap:6px;flex:none}
-.sorry-app .s-chip[data-el="statusChip"]{max-width:190px;overflow:hidden;text-overflow:ellipsis}
-.sorry-app .s-modal{display:flex;flex-direction:column;overflow:hidden;max-height:100%}
-.sorry-app .s-modal.wide{max-width:460px;max-height:100%;overflow:hidden}
-.sorry-app .s-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.sorry-app .s-head h3{margin:0}
-.sorry-app .s-scroll{flex:1 1 auto;min-height:0;overflow:auto}
-.sorry-app .s-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px}
-.sorry-app .s-foot .s-btn{min-height:36px}
-.sorry-app .s-note{font-size:11px;color:var(--mut)}
-@media (max-width:640px){
-  .sorry-app.game-fill > .s-board-area:not(:has(.s-ov:not([hidden]))){aspect-ratio:auto;flex:1 1 auto}
-  .sorry-app.game-fill > .s-board-area:has(.s-ov:not([hidden])){flex:1 1 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .sorry-app .s-hud{gap:5px;row-gap:5px;margin-bottom:0}
-  .sorry-app .s-hud .s-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .sorry-app .s-hud .s-chip[data-hud="seat"],
-  .sorry-app .s-hud .s-chip[data-hud="h1"],
-  .sorry-app .s-hud .s-chip[data-hud="level"],
-  .sorry-app .s-hud .s-chip[data-el="statusChip"]{display:none}
-  .sorry-app .s-hud .s-btn{min-height:32px;padding:5px 7px;font-size:9px}
-  .sorry-app .s-hud .s-btn-label,
-  .sorry-app .s-hud .s-spacer{display:none}
-  .sorry-app .s-ov{padding:8px}
-  .sorry-app .s-modal{max-width:100%;max-height:100%;padding:14px;border-radius:12px}
-  .sorry-app .s-modal.wide{width:100%;height:100%;max-height:100%}
-  .sorry-app .s-scroll{scrollbar-width:none}
-  .sorry-app .s-scroll::-webkit-scrollbar{display:none}
-  .sorry-app .s-foot{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
-  .sorry-app .s-note{display:none}
-  .sorry-app .s-pad,.sorry-app .s-pad-split{margin-top:8px}
-}
-</style>
-  <div class="game-app sorry-app game-fill" data-sorry>
-    <div class="s-hud">
-      <span class="s-chip" data-hud="turn"><i class="s-dot" data-el="turndot"></i>TURN <b data-el="turn">–</b></span>
-      <span class="s-chip" data-hud="seat">YOU <b data-el="seat">–</b></span>
-      <span class="s-chip" data-hud="h0">HOME <b data-el="h0">0/3</b></span>
-      <span class="s-chip" data-hud="h1">FOE <b data-el="h1">0/3</b></span>
-      <span class="s-chip" data-hud="cards">CARDS <b data-el="cards">0</b></span>
-      <span class="s-chip" data-hud="level">LV <b data-el="level">–</b></span>
-      <span class="s-chip" data-el="statusChip"><span data-status>Ready</span></span>
-      <span class="s-spacer"></span>
-      <div class="s-hud-actions">
-        <button class="s-btn s-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="s-btn-label">Help</span></button>
-        <button class="s-btn s-icon-btn" type="button" data-cheats data-el="cheatBtn" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="s-btn-label">Cheats</span></button>
-        <button class="s-btn s-icon-btn" type="button" data-pause aria-label="Pause" title="Pause or Resume (P)">${iconSVG("pause", { size: 14 })}<span class="s-btn-label">Pause</span></button>
-        <button class="s-btn s-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="s-btn-label">Restart</span></button>
-        <button class="s-btn s-icon-btn" type="button" data-newlevel aria-label="New level" title="New level (N)">${iconSVG("sparkles", { size: 14 })}<span class="s-btn-label">New level</span></button>
-        <button class="s-btn s-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="s-btn-label">Exit</span></button>
-      </div>
-    </div>
-    <section class="game-panel s-board-area" data-board>
-      <p class="s-msg" data-el="msg"></p>
-        <div class="s-wrap">
-          <div class="s-board"><svg viewBox="0 0 468 324" font-family="inherit" role="img" aria-label="Sorry board"></svg></div>
-          <aside class="s-side">
-            <div class="s-deck" data-act="draw" data-el="deck" role="button" tabindex="0" aria-label="Draw a card">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg>
-              <div><b>Draw a card</b><span>click / Space</span></div>
-            </div>
-            <div data-el="cardslot"></div>
-            <div class="s-split" data-el="split" hidden>
-              <button class="s-btn" type="button" data-split="1+3">1 + 3</button>
-              <button class="s-btn" type="button" data-split="2+2">2 + 2</button>
-            </div>
-            <div class="s-tip">Kartu angka menggerakkan pawn (dari pen, langkah 1 masuk track). Harus mendarat tepat di bendera — kelebihan langkah memantul mundur.</div>
-            <div class="s-keys">
-              <span class="s-kbd">Space</span> draw / play &nbsp;<span class="s-kbd">1–3</span> pilih pawn<br>
-              <span class="s-kbd">Z</span>/<span class="s-kbd">X</span> split 1+3 / 2+2 &nbsp;<span class="s-kbd">H</span> help<br>
-              <span class="s-kbd">C</span> cheats &nbsp;<span class="s-kbd">R</span> restart &nbsp;<span class="s-kbd">N</span> level baru
-            </div>
-          </aside>
-        </div>
-        <div class="s-ov" data-ov="wait" hidden><div class="s-modal"><h3>Menunggu host…</h3><p>Host sedang menyiapkan level dan mengacak kursi.</p></div></div>
-
-        <div class="s-ov" data-ov="card" hidden>
-          <div class="s-modal">
-            <div class="s-bigic" data-el="cardIcon"></div>
-            <h3 data-el="cardTitle">You drew</h3>
-            <p><b data-el="cardName"></b><br><span data-el="cardHint"></span></p>
-            <button class="s-btn primary" type="button" data-act="play" data-el="cardBtn">Play card</button>
-            <p data-el="cardWait" hidden style="margin:0">Menunggu lawan memainkan kartu… (otomatis lanjut)</p>
-          </div>
-        </div>
-
-        <div class="s-ov" data-ov="help" hidden>
-          <div class="s-modal wide">
-            <div class="s-head"><h3>How to play</h3><button class="s-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-            <div class="s-scroll">
-              <p>Bawa ketiga pawn kamu dari pen ke bendera HOME sebelum lawan. Setiap giliran: draw 1 kartu, lalu mainkan.</p>
-              <h4>Kartu</h4>
-              <ul>
-                <li><b>Move 1–4</b> — majukan 1 pawn sejumlah angka. Dari pen, langkah pertama masuk track.</li>
-                <li><b>Swipe</b> — tukar posisi pawn kamu di track dengan pawn lawan terdekat.</li>
-                <li><b>Sorry</b> — kirim 1 pawn lawan (track / cabang) kembali ke pen.</li>
-                <li><b>Split</b> — bagi 4 langkah: 1+3 atau 2+2, boleh pada pawn yang sama.</li>
-              </ul>
-              <h4>Aturan gerak</h4>
-              <ul>
-                <li>Masuk jalur HOME hanya lewat gate berwarna kamu.</li>
-                <li>Harus mendarat <b>tepat</b> di bendera; kelebihan langkah memantul mundur.</li>
-                <li>Kartu tanpa sasaran valid otomatis dibuang (giliran lewat).</li>
-              </ul>
-              <h4>Level</h4>
-              <ul>
-                <li>Tiap level = seed acak: komposisi deck, posisi awal, dan giliran pertama.</li>
-                <li>Generator memvalidasi via BFS bahwa semua pawn <b>pasti bisa</b> mencapai HOME.</li>
-                <li>Tekan <span class="s-kbd">N</span> / tombol <b>New level</b> untuk level baru.</li>
-              </ul>
-              <h4>Kontrol</h4>
-              <ul>
-                <li>Desktop: klik deck / pawn, <span class="s-kbd">Space</span> draw, <span class="s-kbd">1–3</span> pilih pawn (pawn lawan saat Sorry), <span class="s-kbd">Z</span>/<span class="s-kbd">X</span> split.</li>
-                <li><span class="s-kbd">H</span> help · <span class="s-kbd">C</span> cheats · <span class="s-kbd">P</span> pause · <span class="s-kbd">R</span> restart · <span class="s-kbd">Esc</span> tutup overlay.</li>
-                <li>Mobile: gunakan virtual button di bawah papan.</li>
-                <li>Multiplayer: kursi Red/Blue diacak; giliran pertama acak. Cheat hanya untuk mode AI.</li>
-              </ul>
-            </div>
-            <div class="s-foot"><span class="s-note">Press H to reopen this guide</span><button class="s-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-
-        <div class="s-ov" data-ov="cheats" hidden>
-          <div class="s-modal wide">
-            <div class="s-head"><h3>Cheats <span style="font-size:11px;color:var(--mut)">(mode AI saja)</span></h3><button class="s-btn" type="button" data-close-cheats aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-            <div class="s-scroll">
-              <p>Menggunakan cheat menandai hasil akhir sebagai "cheated".</p>
-              <h4>Kartu berikutnya (draw kamu)</h4>
-              <div class="s-cheatgrid">
-                <button class="s-btn" type="button" data-cheat="next-1">Move 1</button>
-                <button class="s-btn" type="button" data-cheat="next-2">Move 2</button>
-                <button class="s-btn" type="button" data-cheat="next-3">Move 3</button>
-                <button class="s-btn" type="button" data-cheat="next-4">Move 4</button>
-                <button class="s-btn" type="button" data-cheat="next-swipe">Swipe</button>
-                <button class="s-btn" type="button" data-cheat="next-sorry">Sorry</button>
-                <button class="s-btn" type="button" data-cheat="next-split">Split</button>
-              </div>
-              <h4>Aksi instan</h4>
-              <div class="s-cheatgrid">
-                <button class="s-btn" type="button" data-cheat="home-0">Pawn 1 → Home</button>
-                <button class="s-btn" type="button" data-cheat="home-1">Pawn 2 → Home</button>
-                <button class="s-btn" type="button" data-cheat="home-2">Pawn 3 → Home</button>
-                <button class="s-btn" type="button" data-cheat="resetfoe">Reset Blue</button>
-                <button class="s-btn" type="button" data-cheat="skipfoe">Skip giliran Blue</button>
-                <button class="s-btn" type="button" data-cheat="win">Instant win</button>
-              </div>
-            </div>
-            <div class="s-foot"><span class="s-note">Press C to toggle cheats</span><button class="s-btn" type="button" data-close-cheats>Close</button></div>
-          </div>
-        </div>
-
-        <div class="s-ov" data-ov="over" hidden>
-          <div class="s-modal">
-            <h3 data-el="ovTitle">Game over</h3>
-            <p data-el="ovSub"></p>
-            <div class="s-row">
-              <button class="s-btn primary" type="button" data-act="restart" data-el="ovRestart">Play again</button>
-              <button class="s-btn" type="button" data-act="newlevel" data-el="ovNew">New level</button>
-            </div>
-            <p data-el="ovWait" hidden style="margin:10px 0 0">Host yang mengontrol restart.</p>
-          </div>
-        </div>
-
-        <div class="s-ov" data-ov="pause" hidden>
-          <div class="s-modal">
-            <h3>Paused</h3>
-            <p>Timer, bot, dan animasi dihentikan. Lanjutkan saat siap.</p>
-            <div class="s-row"><button class="s-btn primary" type="button" data-resume>Resume</button></div>
-          </div>
-        </div>
-    </section>
-    <div class="s-pad" data-el="pad">
-      <button class="s-btn primary" type="button" data-pad="draw" data-el="padDraw">Draw</button>
-      <button class="s-btn" type="button" data-pad="0" data-el="pad0">Pawn 1</button>
-      <button class="s-btn" type="button" data-pad="1" data-el="pad1">Pawn 2</button>
-      <button class="s-btn" type="button" data-pad="2" data-el="pad2">Pawn 3</button>
-    </div>
-    <div class="s-pad-split" data-el="padSplit" hidden>
-      <button class="s-btn" type="button" data-split="1+3">Split 1 + 3</button>
-      <button class="s-btn" type="button" data-split="2+2">Split 2 + 2</button>
-    </div>
-  </div>`;
+    /* UI-kit alias: standard actions still route through legacy data-act. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+        if (!b.hasAttribute("data-act")) b.dataset.act = b.dataset.uiAction;
+    });
 
     /* ---------------- referensi DOM ---------------- */
     const $ = (sel) => root.querySelector(sel);
@@ -659,7 +510,7 @@ export function mount(root, context = {}) {
             winner: null,
             seats: { host: hostSeat, guest: 1 - hostSeat },
             forcedCard: null, extraTurn: false, cheated: false,
-            msg: "Coin flip — " + COLOR_NAME[level.first] + " jalan duluan.",
+            msg: "Coin flip â€” " + COLOR_NAME[level.first] + " jalan duluan.",
         };
         ui.cheats = false;
         publish();
@@ -677,7 +528,7 @@ export function mount(root, context = {}) {
     }
     function discard(reason) {
         state.phase = "discard"; state.pick = null;
-        state.msg = reason + " — kartu dibuang.";
+        state.msg = reason + " â€” kartu dibuang.";
         publish();
     }
     function doPlay() {
@@ -688,23 +539,23 @@ export function mount(root, context = {}) {
         } else if (c.t === "swipe") {
             if (hasLoopPawns(seat) && hasLoopPawns(1 - seat)) {
                 state.phase = "choose"; state.pick = { kind: "swipe" };
-                state.msg = "Swipe — pilih pawn kamu untuk ditukar dengan lawan terdekat.";
+                state.msg = "Swipe â€” pilih pawn kamu untuk ditukar dengan lawan terdekat.";
             } else return discard("Swipe butuh pawn kedua pihak di track");
         } else if (c.t === "sorry") {
             if (state.pawns[1 - seat].some((p) => p >= 0 && p <= 41)) {
                 state.phase = "choose"; state.pick = { kind: "sorry" };
-                state.msg = "Sorry — pilih pawn lawan untuk dipulangkan ke pen.";
+                state.msg = "Sorry â€” pilih pawn lawan untuk dipulangkan ke pen.";
             } else return discard("Sorry butuh pawn lawan di papan");
         } else {
             state.phase = "splitpick";
-            state.msg = "Split 4 — pilih 1+3 atau 2+2.";
+            state.msg = "Split 4 â€” pilih 1+3 atau 2+2.";
         }
         publish();
     }
     function setLegs(mode) {
         state.legs = mode === "1+3" ? [1, 3] : mode === "3+1" ? [3, 1] : [2, 2];
         state.legIdx = 0; state.phase = "leg";
-        state.msg = "Split — pilih pawn pertama (maju " + state.legs[0] + ").";
+        state.msg = "Split â€” pilih pawn pertama (maju " + state.legs[0] + ").";
         publish();
     }
     function commitMove(seat, pi, path, after, msg) {
@@ -723,7 +574,7 @@ export function mount(root, context = {}) {
         state.swaps[seat]++;
         state.moves = { id: ++state.moveId, list: [{ pl: seat, pi, path: [a] }, { pl: op, pi: j, path: [b] }] };
         state.afterAnim = "end"; state.phase = "anim"; state.pick = null;
-        state.msg = "Swipe — " + COLOR_NAME[seat] + " bertukar posisi dengan " + COLOR_NAME[op] + ".";
+        state.msg = "Swipe â€” " + COLOR_NAME[seat] + " bertukar posisi dengan " + COLOR_NAME[op] + ".";
         publish();
     }
     function performKill(seat, j) {
@@ -731,7 +582,7 @@ export function mount(root, context = {}) {
         state.pawns[op][j] = -1; state.kills[seat]++;
         state.moves = { id: ++state.moveId, list: [{ pl: op, pi: j, path: [-1] }] };
         state.afterAnim = "end"; state.phase = "anim"; state.pick = null;
-        state.msg = "Sorry — pawn " + COLOR_NAME[op] + " kembali ke pen.";
+        state.msg = "Sorry â€” pawn " + COLOR_NAME[op] + " kembali ke pen.";
         publish();
     }
     function handlePick(seat, pl, pi) {
@@ -776,17 +627,17 @@ export function mount(root, context = {}) {
         if (isWin(mover)) return gameOver(mover);
         if (state.afterAnim === "leg") {
             state.phase = "leg";
-            state.msg = "Split — pilih pawn berikutnya (maju " + state.legs[state.legIdx] + ").";
+            state.msg = "Split â€” pilih pawn berikutnya (maju " + state.legs[state.legIdx] + ").";
             publish();
         } else endTurn();
     }
     function endTurn() {
         if (state.extraTurn && state.turn === 0) {
             state.extraTurn = false;
-            state.msg = "Cheat — giliran ekstra untuk kamu!";
+            state.msg = "Cheat â€” giliran ekstra untuk kamu!";
         } else {
             state.turn = 1 - state.turn;
-            state.msg = "Giliran " + COLOR_NAME[state.turn] + " — draw kartu.";
+            state.msg = "Giliran " + COLOR_NAME[state.turn] + " â€” draw kartu.";
         }
         state.phase = "draw"; state.card = null; state.cardBy = null;
         state.pick = null; state.moves = null; state.afterAnim = null;
@@ -874,7 +725,7 @@ export function mount(root, context = {}) {
         if (op.startsWith("next-")) {
             const k = op.slice(5);
             state.forcedCard = k === "swipe" ? { t: "swipe" } : k === "sorry" ? { t: "sorry" } : k === "split" ? { t: "split" } : { t: "n", v: +k };
-            state.msg = "Cheat — kartu berikutnya: " + cardName(state.forcedCard) + ".";
+            state.msg = "Cheat â€” kartu berikutnya: " + cardName(state.forcedCard) + ".";
             return publish();
         }
         if (op.startsWith("home-")) {
@@ -882,19 +733,19 @@ export function mount(root, context = {}) {
             state.pawns[0][i] = 42;
             state.moves = { id: ++state.moveId, list: [{ pl: 0, pi: i, path: [42] }] };
             if (isWin(0)) return gameOver(0);
-            state.msg = "Cheat — pawn " + (i + 1) + " langsung Home.";
+            state.msg = "Cheat â€” pawn " + (i + 1) + " langsung Home.";
             return publish();
         }
         if (op === "resetfoe") {
             state.pawns[1] = [-1, -1, -1];
             state.moves = { id: ++state.moveId, list: [0, 1, 2].map((j) => ({ pl: 1, pi: j, path: [-1] })) };
             if (state.phase === "choose" && state.pick?.kind === "sorry") return discard("Tidak ada pawn Blue tersisa");
-            state.msg = "Cheat — semua pawn Blue kembali ke pen.";
+            state.msg = "Cheat â€” semua pawn Blue kembali ke pen.";
             return publish();
         }
         if (op === "skipfoe") {
             if (state.turn !== 1 || state.phase === "anim") return;
-            state.msg = "Cheat — giliran Blue dilewati.";
+            state.msg = "Cheat â€” giliran Blue dilewati.";
             return endTurn();
         }
         if (op === "win") { state.pawns[0] = [42, 42, 42]; return gameOver(0); }
@@ -987,18 +838,15 @@ export function mount(root, context = {}) {
         ov.help.hidden = !ui.help;
         ov.cheats.hidden = !ui.cheats || online || ui.help;
         ov.pause.hidden = !ui.paused || ui.help || ui.cheats;
-        if (pbtn) {
-            const label = pbtn.querySelector(".s-btn-label");
-            if (label) label.textContent = ui.paused ? "Resume" : "Pause";
-            pbtn.setAttribute("aria-label", ui.paused ? "Resume" : "Pause");
-            pbtn.disabled = !state || (online && !isHost);
+        kit.setButton("pause", { label: ui.paused ? "Resume" : "Pause", disabled: !state || (online && !isHost) });
+        if (el.cheatBtn) {
+            el.cheatBtn.disabled = online;
+            el.cheatBtn.title = online ? "Cheat dinonaktifkan di multiplayer" : "Buka cheat overlay (C)";
         }
-        el.cheatBtn.disabled = online;
-        el.cheatBtn.title = online ? "Cheat dinonaktifkan di multiplayer" : "Buka cheat overlay (C)";
         if (!state) {
             ov.card.hidden = true;
             ov.over.hidden = true;
-            statusEl.textContent = online ? "Menunggu host…" : "Ready";
+            statusEl.textContent = online ? "Menunggu hostâ€¦" : "Ready";
             return;
         }
         const me = mySeat(), foe = 1 - me, mine = state.turn === me;
@@ -1018,22 +866,22 @@ export function mount(root, context = {}) {
         });
 
         // HUD
-        el.turn.textContent = nameOf(state.turn) + " · " + COLOR_NAME[state.turn];
+        el.turn.textContent = nameOf(state.turn) + " Â· " + COLOR_NAME[state.turn];
         el.turndot.style.background = COLS[state.turn];
         el.seat.textContent = COLOR_NAME[me];
         el.seat.style.color = DARK[me];
         el.h0.textContent = countHome(me) + "/3";
         el.h1.textContent = countHome(foe) + "/3";
         el.cards.textContent = state.cards[0] + state.cards[1];
-        el.level.textContent = state.level.label + " · " + state.level.scenario;
+        el.level.textContent = state.level.label + " Â· " + state.level.scenario;
         el.msg.textContent = state.msg;
         const lvS = svg.querySelector('[data-el="lvScenario"]');
         const lvN = svg.querySelector('[data-el="lvSeed"]');
-        if (lvS) lvS.textContent = "Level " + state.level.label + " · " + state.level.scenario;
-        if (lvN) lvN.textContent = "deck " + state.level.deckSize + " cards · solvable ✓";
+        if (lvS) lvS.textContent = "Level " + state.level.label + " Â· " + state.level.scenario;
+        if (lvN) lvN.textContent = "deck " + state.level.deckSize + " cards Â· solvable âœ“";
         statusEl.textContent = online
-            ? (room.isHost ? "Room · host · " : "Room · guest · ") + "You are " + COLOR_NAME[me]
-            : "Solo vs AI · You are " + COLOR_NAME[me];
+            ? (room.isHost ? "Room Â· host Â· " : "Room Â· guest Â· ") + "You are " + COLOR_NAME[me]
+            : "Solo vs AI Â· You are " + COLOR_NAME[me];
 
         // deck & kartu mini
         deckEl.classList.toggle("hot", state.phase === "draw" && mine);
@@ -1050,7 +898,8 @@ export function mount(root, context = {}) {
         el.padDraw.disabled = !(state.phase === "draw" && mine);
         for (let i = 0; i < 3; i++) {
             const b = el["pad" + i];
-            b.textContent = (sorryMode ? COLOR_NAME[foe] + " " : "Pawn ") + (i + 1);
+            const bl = b.querySelector(".gui-btn-label");
+            if (bl) bl.textContent = (sorryMode ? COLOR_NAME[foe] + " " : "Pawn ") + (i + 1);
             let ok = false;
             if (mine) {
                 const pl = sorryMode ? foe : me;
@@ -1087,10 +936,10 @@ export function mount(root, context = {}) {
             el.ovTitle.textContent = win ? "You win!" : nameOf(state.winner) + " wins!";
             el.ovTitle.className = win ? "s-win" : "s-lose";
             el.ovSub.textContent = "Level " + state.level.label + " (" + state.level.scenario + "). " +
-                "Kartu: " + COLOR_NAME[me] + " " + state.cards[me] + " – " + COLOR_NAME[foe] + " " + state.cards[foe] +
-                ". Kills " + state.kills[me] + "–" + state.kills[foe] +
-                ". Swaps " + state.swaps[me] + "–" + state.swaps[foe] +
-                (state.cheated ? " · (cheats used)" : "");
+                "Kartu: " + COLOR_NAME[me] + " " + state.cards[me] + " â€“ " + COLOR_NAME[foe] + " " + state.cards[foe] +
+                ". Kills " + state.kills[me] + "â€“" + state.kills[foe] +
+                ". Swaps " + state.swaps[me] + "â€“" + state.swaps[foe] +
+                (state.cheated ? " Â· (cheats used)" : "");
             const guestLocked = online && !room.isHost;
             el.ovRestart.disabled = guestLocked;
             el.ovNew.disabled = guestLocked;
@@ -1224,6 +1073,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
             subs.forEach((u) => { try { u(); } catch (_) { } });
+            root.replaceChildren();
         },
     };
 }

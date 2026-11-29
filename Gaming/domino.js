@@ -1,7 +1,7 @@
-/* ==== GAME: domino.js ==== */
+﻿/* ==== GAME: domino.js ==== */
 /* Domino - Draw / Block / All Fives. Solo vs bot or online (room). */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "domino", // harus sama dengan nama file (tanpa .js)
@@ -193,197 +193,86 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
     let state = null;
 
-    root.innerHTML = `
-<style>
-/* Domino — amber accent and tile art preserved; HUD + fill-height board. */
-.dm-app{--dm-acc:#f59e0b;--dm-line:rgba(127,127,127,.32);--dm-soft:rgba(127,127,127,.1);width:100%;max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:12px;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
-.dm-app *{box-sizing:border-box}
-.dm-app [hidden]{display:none!important}
-.dm-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.dm-chip{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:650;letter-spacing:.8px;text-transform:uppercase;opacity:.75;border:1px solid var(--dm-line);border-radius:999px;padding:4px 10px;min-height:28px;white-space:nowrap}
-.dm-chip b{font-weight:700;font-variant-numeric:tabular-nums;opacity:1}
-.dm-dot{width:7px;height:7px;border-radius:50%;background:#a1a1aa;flex:none}
-.dm-spacer{flex:1 1 auto;min-width:6px}
-.dm-app .dm-hud .dm-btn{min-height:32px;height:auto;padding:6px 10px;font-size:10px;letter-spacing:.04em}
-.dm-btn.on{border-color:var(--dm-acc);color:var(--dm-acc)}
-.dm-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.dm-icon-btn svg{flex:none;display:block}
-.dm-btn-label{white-space:nowrap}
-.dm-app .game-panel.dm-panel{position:relative;padding:12px;border:1px solid var(--dm-line);border-radius:14px;background:transparent;min-width:0;display:flex;flex-direction:column}
-.dm-app.game-fill>.dm-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.dm-board{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:8px;min-width:0}
-.dm-label{display:block;text-align:center;font-size:10.5px;font-weight:650;letter-spacing:.8px;text-transform:uppercase;opacity:.55;margin-bottom:4px;min-height:13px}
-.dm-row{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;align-items:center;min-height:38px;min-width:0}
-.dm-back{width:22px;height:34px;border-radius:5px;background:#52525b;border:1px solid #3f3f46}
-.dm-chainwrap{display:flex;gap:8px;align-items:stretch;min-width:0;flex:1 1 auto}
-.dm-chainbox{flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;background:var(--dm-soft);border:1px solid var(--dm-line);border-radius:12px;padding:8px;min-height:92px;display:flex;align-items:center}
-.dm-chain{display:flex;gap:4px;align-items:center;margin:0 auto}
-.dm-empty{opacity:.35;margin:0 auto;font-size:18px}
-.dm-tile{display:block;width:clamp(46px,11vw,64px);height:auto}
-.dm-tile.dm-vert{width:clamp(26px,6.5vw,42px)}
-.dm-tile.dm-mini{width:30px}
-.dm-end{width:44px;min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--dm-line);background:transparent;color:inherit;font-size:17px;font-weight:700;cursor:default;touch-action:manipulation}
-.dm-end.dm-live{border-color:var(--dm-acc);color:var(--dm-acc);background:rgba(245,158,11,.12);cursor:pointer;animation:dm-pulse 1.2s ease-in-out infinite}
-@keyframes dm-pulse{50%{box-shadow:0 0 0 4px rgba(245,158,11,.18)}}
-.dm-msg{text-align:center;font-size:13px;opacity:.75;min-height:18px}
-.dm-hand{min-height:56px}
-.dm-cell{position:relative;background:none;border:0;padding:4px;border-radius:9px;cursor:default;touch-action:manipulation;transition:transform .12s}
-.dm-cell.dm-ok{cursor:pointer}
-.dm-cell.dm-ok:hover{transform:translateY(-3px)}
-.dm-cell.dm-dim{opacity:.35}
-.dm-cell.dm-sel{outline:2px solid var(--dm-acc);outline-offset:1px}
-.dm-cell.dm-hint{outline:2px dashed #10b981;outline-offset:1px}
-.dm-hintbadge{position:absolute;top:-6px;right:-4px;background:#10b981;color:#fff;font-style:normal;font-size:10px;font-weight:700;border-radius:6px;padding:1px 5px}
-.dm-controls{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:4px}
-.dm-nav,.dm-primary{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
-.dm-btn{height:44px;min-width:44px;padding:0 14px;border-radius:9px;border:1px solid var(--dm-line);background:transparent;color:inherit;font:inherit;font-size:14px;font-weight:600;cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;gap:6px}
-.dm-btn:disabled{opacity:.35;cursor:default}
-.dm-btn.dm-acc{background:var(--dm-acc);border-color:var(--dm-acc);color:#1c1917}
-.dm-btn.dm-acc:disabled{background:transparent;color:inherit}
-.dm-btn.dm-small{height:36px;min-width:36px;padding:0 12px;font-size:13px}
-.dm-btn.dm-wide{width:100%;margin-top:8px}
-.dm-app kbd{font-size:10px;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.6}
-@media (hover:none){.dm-app kbd{display:none}}
-.dm-ov{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(9,9,11,.45);backdrop-filter:blur(3px);border-radius:14px;padding:12px}
-.dm-card{display:flex;flex-direction:column;overflow:hidden;background:#fafafa;color:#18181b;border-radius:14px;padding:16px 18px;width:min(100%,330px);max-height:100%;box-shadow:0 8px 24px rgba(0,0,0,.2)}
-.dm-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-bottom:6px}
-.dm-head h3{margin:0;font-size:18px;font-weight:650}
-.dm-stats,.dm-cheats,.dm-help{flex:1 1 auto;min-height:0;overflow:auto}
-.dm-card p{margin:6px 0;font-size:13.5px;line-height:1.45;opacity:.8}
-.dm-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex:none;padding-top:8px}
-.dm-foot.dm-stack{flex-direction:column;align-items:stretch}
-.dm-x{min-width:36px;min-height:36px;border:0;background:transparent;color:inherit;font-size:16px;line-height:1;cursor:pointer;opacity:.65}
-.dm-x:hover{opacity:1}
-.dm-card .dm-btn{border-color:#d4d4d8}
-.dm-card .dm-btn.dm-acc{border-color:var(--dm-acc)}
-.dm-win{color:#059669}
-.dm-lose{color:#dc2626}
-.dm-wait{opacity:.6;font-size:13.5px}
-.dm-cheatcard{width:min(100%,360px)}
-.dm-cheats{display:flex;flex-direction:column}
-.dm-crow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #e4e4e7;font-size:14px;min-height:44px}
-.dm-crow:last-child{border-bottom:0}
-.dm-sw{width:44px;height:26px;min-width:44px;border-radius:999px;border:1px solid #d4d4d8;background:#e4e4e7;position:relative;cursor:pointer;padding:0;touch-action:manipulation}
-.dm-sw span{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
-.dm-sw[aria-pressed="true"]{background:var(--dm-acc);border-color:var(--dm-acc)}
-.dm-sw[aria-pressed="true"] span{left:23px}
-.dm-peek{display:flex;flex-wrap:wrap;gap:4px;padding:8px 0}
-.dm-note{font-size:11.5px;opacity:.55;margin-top:8px}
-.dm-sep{font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;opacity:.5;margin-top:10px}
-.dm-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.dm-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;opacity:.6;text-transform:uppercase}
-.dm-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6}
-.dm-app button:focus-visible,.dm-cell:focus-visible{outline:2px solid var(--dm-acc);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.dm-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-@media (pointer:coarse){
-  .dm-btn.dm-small{min-height:44px;min-width:44px}
-  .dm-chip{min-height:44px;padding:8px 12px}
-}
-/* --- layout overrides last: beat pointer:coarse defaults --- */
-@media (max-width:640px){
-  .dm.game-fill>.dm-panel:not(:has(.dm-ov:not([hidden]))){aspect-ratio:auto;flex:0 0 auto}
-  .dm.game-fill>.dm-panel:has(.dm-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .dm{gap:8px}
-  .dm .dm-hud{gap:5px}
-  .dm .dm-hud .dm-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .dm .dm-hud .dm-chip[data-hud="chain"],.dm .dm-hud .dm-chip[data-hud="hand"],.dm .dm-hud .dm-chip[data-hud="seat"]{display:none}
-  .dm .dm-hud .dm-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .dm .dm-hud .dm-btn-label,.dm .dm-hud .dm-spacer{display:none}
-  .dm-ov{padding:8px}
-  .dm .dm-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .dm .dm-stats,.dm .dm-cheats,.dm .dm-help{scrollbar-width:none}
-  .dm .dm-stats::-webkit-scrollbar,.dm .dm-cheats::-webkit-scrollbar,.dm .dm-help::-webkit-scrollbar{display:none}
-  .dm-help{grid-template-columns:1fr;gap:8px}
-  .dm-foot{border-top:1px solid var(--dm-line)}
-  .dm-note{display:none}
-}
-@media (pointer:coarse){
-  .dm .dm-hud .dm-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .dm .dm-hud .dm-chip{min-height:0}
-  .dm .dm-card .dm-btn,.dm .dm-card .dm-x{min-height:44px}
-}
-</style>
-<div class="game-app dm-app dm game-fill" data-dm>
-  <div class="dm-hud">
-    <span class="dm-chip"><i class="dm-dot" data-hud="dot"></i><span data-hud="status" aria-live="polite">Ready</span></span>
-    <span class="dm-chip" data-hud="mode">—</span>
-    <span class="dm-chip" data-hud="round" hidden></span>
-    <span class="dm-chip" data-hud="score" hidden></span>
-    <span class="dm-chip" data-hud="bone" hidden></span>
-    <span class="dm-chip" data-hud="chain" hidden></span>
-    <span class="dm-chip" data-hud="hand" hidden></span>
-    <span class="dm-chip" data-hud="seat" hidden></span>
-    <span class="dm-spacer"></span>
-    <button class="dm-btn" type="button" data-modes title="Change mode" aria-label="Change mode">Mode</button>
-    <button class="dm-btn dm-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="dm-btn-label">Help</span></button>
-    <button class="dm-btn dm-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="dm-btn-label">Cheats</span></button>
-    <button class="dm-btn dm-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14 })}<span class="dm-btn-label">Pause</span></button>
-    <button class="dm-btn dm-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="dm-btn-label">Restart</span></button>
-    <button class="dm-btn dm-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="dm-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel dm-panel" data-board>
-    <div class="dm-board">
-      <div><span class="dm-label" data-g="opplabel"></span><div class="dm-row" data-g="opp"></div></div>
-      <div class="dm-chainwrap">
-        <button class="dm-end" type="button" data-end="L" aria-label="Left end">–</button>
-        <div class="dm-chainbox"><div class="dm-chain" data-g="chain"></div></div>
-        <button class="dm-end" type="button" data-end="R" aria-label="Right end">–</button>
-      </div>
-      <div class="dm-msg" data-g="msg" aria-live="polite"></div>
-      <div class="dm-row dm-hand" data-g="hand"></div>
-      <div class="dm-controls">
-        <div class="dm-nav">
-          <button class="dm-btn" type="button" data-act="sel-prev" aria-label="Previous tile">◀</button>
-          <button class="dm-btn" type="button" data-act="sel-next" aria-label="Next tile">▶</button>
-        </div>
-        <div class="dm-primary" data-g="primary"></div>
-      </div>
-    </div>
-    <div class="dm-ov" data-ov="menu" hidden><div class="dm-card" data-card="menu"></div></div>
-    <div class="dm-ov" data-ov="round" hidden><div class="dm-card" data-card="round"></div></div>
-    <div class="dm-ov" data-ov="over" hidden><div class="dm-card" data-card="over"></div></div>
-    <div class="dm-ov" data-ov="pause" hidden>
-      <div class="dm-card">
-        <div class="dm-head"><h3>Paused</h3></div>
-        <div class="dm-stats"><p>Timers and the bot are frozen.</p></div>
-        <div class="dm-foot"><span class="dm-note">Press P or Esc to resume</span><button class="dm-btn dm-acc" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="dm-ov" data-ov="cheat" hidden><div class="dm-card dm-cheatcard" data-card="cheat"></div></div>
-    <div class="dm-ov" data-ov="help" hidden>
-      <div class="dm-card dm-helpcard">
-        <div class="dm-head"><h3>How to play</h3><button class="dm-x" type="button" data-help-close aria-label="Close">✕</button></div>
-        <div class="dm-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a tile in your hand to play it; use <kbd>←</kbd> <kbd>→</kbd> to cycle legal tiles.</li>
-              <li><kbd>Enter</kbd> / <kbd>Space</kbd> play the selected tile; <kbd>L</kbd> / <kbd>E</kbd> pick the left / right end.</li>
-              <li><kbd>D</kbd> draw from the boneyard; <kbd>K</kbd> pass when no tile fits.</li>
-              <li><kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> restart · <kbd>Esc</kbd> close.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a tile to play. The HUD holds Help, Cheats, Pause, Restart, Mode and Exit.</li>
-              <li>Tap the highlighted end marker (or its on-screen button) when a tile fits both ends.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Match a tile to either open end of the chain. First player is random.</li>
-              <li>Draw: pull tiles until one fits, then play or pass. Block: pass when stuck.</li>
-              <li>All Fives: matching ends summing to a multiple of 5 scores those pips; first to 100 wins.</li>
-              <li>Empty your hand or lock the board with the lower pip total to win the round.</li>
-              <li>Pause freezes the bot and all timers; your progress resumes exactly where it stopped.</li>
-            </ul>
-            <div class="dm-foot"><span class="dm-note">Press H to reopen this guide</span><button class="dm-btn dm-acc" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "dm",
+      boardClass: "dm-panel",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip dm-chip"><i class="dm-dot" data-hud="dot"></i><span data-hud="status" aria-live="polite">Ready</span></span>' },
+        { raw: '<span class="gui-chip dm-chip" data-hud="mode">Solo</span>' },
+        { raw: '<span class="gui-chip dm-chip" data-hud="round" hidden></span>' },
+        { raw: '<span class="gui-chip dm-chip" data-hud="score" hidden></span>' },
+        { raw: '<span class="gui-chip dm-chip" data-hud="bone" hidden></span>' },
+        { raw: '<span class="gui-chip dm-chip" data-hud="chain" hidden></span>' },
+        { raw: '<span class="gui-chip dm-chip" data-hud="hand" hidden></span>' },
+        { raw: '<span class="gui-chip dm-chip" data-hud="seat" hidden></span>' },
+      ],
+      controls: [
+        { label: "Mode", attrs: ' data-modes title="Change mode" aria-label="Change mode"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const main = mk("div", { class: "dm-board" }, board);
+          const opp = mk("div", {}, main);
+          mk("span", { class: "dm-label", "data-g": "opplabel" }, opp);
+          mk("div", { class: "dm-row", "data-g": "opp" }, opp);
+          const chainWrap = mk("div", { class: "dm-chainwrap" }, main);
+          const lend = mk("button", { class: "dm-end", type: "button", "data-end": "L", "aria-label": "Left end" }, chainWrap);
+          mk("span", { class: "gui-btn-label", text: "-" }, lend);
+          const box = mk("div", { class: "dm-chainbox" }, chainWrap);
+          mk("div", { class: "dm-chain", "data-g": "chain" }, box);
+          const rend = mk("button", { class: "dm-end", type: "button", "data-end": "R", "aria-label": "Right end" }, chainWrap);
+          mk("span", { class: "gui-btn-label", text: "-" }, rend);
+          mk("div", { class: "dm-msg", "data-g": "msg", "aria-live": "polite" }, main);
+          mk("div", { class: "dm-row dm-hand", "data-g": "hand" }, main);
+          const controls = mk("div", { class: "dm-controls" }, main);
+          const nav = mk("div", { class: "dm-nav" }, controls);
+          mk("button", { class: "dm-btn", type: "button", "data-act": "sel-prev", "aria-label": "Previous tile", text: "Prev" }, nav);
+          mk("button", { class: "dm-btn", type: "button", "data-act": "sel-next", "aria-label": "Next tile", text: "Next" }, nav);
+          mk("div", { class: "dm-primary", "data-g": "primary" }, controls);
+          return {};
+        },
+      },
+      overlays: {
+        menu: { title: "Domino", body: '<div data-card="menu"></div>' },
+        round: { title: "Round", body: '<div data-card="round"></div>' },
+        over: { title: "Game over", body: '<div data-card="over"></div>' },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          body: '<div data-card="cheat"></div>',
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              'Click a tile in your hand to play it; use <span class="gui-kbd">â†</span> <span class="gui-kbd">â†’</span> to cycle legal tiles.',
+              '<span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> play the selected tile; <span class="gui-kbd">L</span> / <span class="gui-kbd">E</span> pick the left / right end.',
+              '<span class="gui-kbd">D</span> draw from the boneyard; <span class="gui-kbd">K</span> pass when no tile fits.',
+              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">Esc</span> close.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a tile to play. The HUD holds Help, Cheats, Pause, Restart, Mode and Exit.",
+              "Tap the highlighted end marker (or its on-screen button) when a tile fits both ends.",
+            ] },
+            { title: "Rules", items: [
+              "Match a tile to either open end of the chain. First player is random.",
+              "Draw: pull tiles until one fits, then play or pass. Block: pass when stuck.",
+              "All Fives: matching ends summing to a multiple of 5 scores those pips; first to 100 wins.",
+              "Empty your hand or lock the board with the lower pip total to win the round.",
+              "Pause freezes the bot and all timers; your progress resumes exactly where it stopped.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
     const statusEl = $('[data-hud="status"]');
@@ -692,7 +581,7 @@ export function mount(root, context = {}) {
             '<div class="dm-crow"><span>' + label + '</span><button type="button" class="dm-btn dm-small" data-cheat="' + key +
             '"' + (dis ? " disabled" : "") + ">Use</button></div>";
         const play = s && s.phase === "play";
-        let h = '<div class="dm-head"><h3>Cheats</h3><button type="button" class="dm-x" data-cheats-close aria-label="Close">✕</button></div>';
+        let h = "";
         h += '<div class="dm-cheats">';
         h += sw("Reveal opponent hand", "reveal");
         h += sw("Peek boneyard", "peek");
@@ -755,13 +644,8 @@ export function mount(root, context = {}) {
         const suppress = cheatOpen || helpOpen || paused;
         restartBtn.disabled = !s || s.phase === "menu" || !priv();
         modesBtn.disabled = !priv();
-        if (pauseBtn) {
-            pauseBtn.disabled = online;
-            const label = pauseBtn.querySelector(".dm-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", disabled: online });
+        pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         if (cheatsBtn) cheatsBtn.classList.toggle("on", cheatOpen);
         ov.menu.hidden = s ? (s.phase !== "menu" || suppress) : suppress;
         ov.round.hidden = !s || s.phase !== "round" || suppress;
@@ -779,12 +663,13 @@ export function mount(root, context = {}) {
 
         if (!s) {
             statusEl.textContent = "Connecting...";
-            chips.mode.textContent = "—";
+            chips.mode.textContent = "â€”";
             chips.round.hidden = chips.score.hidden = chips.bone.hidden =
                 chips.chain.hidden = chips.hand.hidden = chips.seat.hidden = true;
             oppLabel.textContent = ""; oppRow.innerHTML = ""; chainEl.innerHTML = "";
             handEl.innerHTML = ""; primaryEl.innerHTML = ""; msgEl.textContent = "";
-            lendBtn.textContent = rendBtn.textContent = "–";
+            lendBtn.querySelector(".gui-btn-label").textContent = "–";
+            rendBtn.querySelector(".gui-btn-label").textContent = "–";
             lendBtn.disabled = rendBtn.disabled = true;
             lendBtn.classList.remove("dm-live"); rendBtn.classList.remove("dm-live");
             navPrev.disabled = navNext.disabled = true;
@@ -807,7 +692,7 @@ export function mount(root, context = {}) {
                 s.phase === "play" ? (mine ? "Your turn" : online ? "Opponent's turn" : "Bot is thinking...") :
                     s.phase === "round" ? "Round over" :
                         s.winner == null ? "Tie" : s.winner === my ? "You win" : oppName() + " wins";
-        chips.mode.textContent = s.mode ? MODES[s.mode] : "—";
+        chips.mode.textContent = s.mode ? MODES[s.mode] : "â€”";
         chips.round.hidden = !(inGame && s.mode === "fives");
         chips.score.hidden = !(inGame && s.mode === "fives");
         if (inGame && s.mode === "fives") {
@@ -832,11 +717,11 @@ export function mount(root, context = {}) {
         /* chain + ends */
         chainEl.innerHTML = s.chain.length
             ? s.chain.map((e) => tileSVG({ a: e.L, b: e.R }, e.L === e.R, false)).join("")
-            : '<span class="dm-empty">—</span>';
+            : '<span class="dm-empty">â€”</span>';
         if (s.chain.length > lastChainLen) chainBox.scrollLeft = chainBox.scrollWidth;
         lastChainLen = s.chain.length;
-        lendBtn.textContent = s.leftEnd ?? "–";
-        rendBtn.textContent = s.rightEnd ?? "–";
+        lendBtn.querySelector(".gui-btn-label").textContent = s.leftEnd ?? "–";
+        rendBtn.querySelector(".gui-btn-label").textContent = s.rightEnd ?? "–";
         const lLive = chooseSideNow && selSides.includes("L");
         const rLive = chooseSideNow && selSides.includes("R");
         lendBtn.disabled = !lLive; rendBtn.disabled = !rLive;
@@ -863,16 +748,16 @@ export function mount(root, context = {}) {
         navPrev.disabled = navNext.disabled = !mine || !idxs.length;
         let p = "";
         if (chooseSideNow) {
-            p = '<button type="button" class="dm-btn dm-acc" data-side="L">◀ ' + s.leftEnd + " <kbd>L</kbd></button>" +
-                '<button type="button" class="dm-btn dm-acc" data-side="R">' + s.rightEnd + " ▶ <kbd>E</kbd></button>";
+            p = '<button type="button" class="dm-btn dm-acc" data-side="L">â—€ ' + s.leftEnd + " <kbd>L</kbd></button>" +
+                '<button type="button" class="dm-btn dm-acc" data-side="R">' + s.rightEnd + " â–¶ <kbd>E</kbd></button>";
         } else if (mine && idxs.length) {
-            p = '<button type="button" class="dm-btn dm-acc" data-act="play">Play <kbd>⏎</kbd></button>';
+            p = '<button type="button" class="dm-btn dm-acc" data-act="play">Play <kbd>âŽ</kbd></button>';
         } else if (canDraw()) {
             p = '<button type="button" class="dm-btn dm-acc" data-act="draw">Draw ' + s.boneyard.length + " <kbd>D</kbd></button>";
         } else if (canPass()) {
             p = '<button type="button" class="dm-btn dm-acc" data-act="pass">Pass <kbd>K</kbd></button>';
         } else {
-            p = '<button type="button" class="dm-btn" disabled>' + (inGame && s.phase === "play" ? "Wait" : "—") + "</button>";
+            p = '<button type="button" class="dm-btn" disabled>' + (inGame && s.phase === "play" ? "Wait" : "â€”") + "</button>";
         }
         primaryEl.innerHTML = p;
 
@@ -918,7 +803,7 @@ export function mount(root, context = {}) {
             "[data-mode],[data-cheat],[data-k],[data-side],[data-end]"
         );
         if (!el || el.disabled) return;
-        /* HUD / modal controls first — they keep working while paused. */
+        /* HUD / modal controls first â€” they keep working while paused. */
         if (el.hasAttribute("data-exit")) { onExit(); return; }
         if (el.hasAttribute("data-help")) { toggleHelp(); return; }
         if (el.hasAttribute("data-help-close")) { toggleHelp(false); return; }
@@ -1041,6 +926,7 @@ export function mount(root, context = {}) {
             timers.clear();
             deferredTimers = [];
             unsubs.forEach((u) => { try { u(); } catch (e) { console.warn(e); } });
+            root.replaceChildren();
         },
     };
 }

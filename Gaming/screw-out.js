@@ -6,6 +6,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "screw-out",
@@ -461,226 +462,113 @@ export function mount(root, context = {}) {
     const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const icon = (name) => iconSVG(name, { size: 14 });
 
-    /* ---------- shell: single HUD bar, fill board, sibling pad ---------- */
-    root.innerHTML = `
-<style>
-.so-app{width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:8px;color:#0f172a;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-.so-app *,.so-app *::before,.so-app *::after{box-sizing:border-box}
-.so-app [hidden]{display:none!important}
-.so-app :focus-visible{outline:2px solid #6366f1;outline-offset:2px}
-.so-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.so-chip{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 9px;border:1px solid #e2e8f0;border-radius:999px;background:#f8fafc;color:#475569;white-space:nowrap}
-.so-chip b{color:#0f172a;font-variant-numeric:tabular-nums}
-.so-chip svg{width:12px;height:12px}
-.so-chip .so-dot{width:7px;height:7px;border-radius:50%;flex:none}
-.so-chip[data-hud-chip="status"] .so-dot{background:#6366f1}
-.so-chip.turn{border-color:currentColor;background:#fff}
-.so-bar{width:52px;height:4px;border-radius:2px;background:#eef2f7;overflow:hidden;flex:none}
-.so-bar i{display:block;height:100%;background:#6366f1;transition:width .4s linear}
-.so-bar.warn i{background:#ef4444}
-.so-cheat-tag{font-size:10px;color:#b45309;background:#fef3c7;border-radius:999px;padding:3px 8px;border:1px solid #fde68a}
-.so-spacer{flex:1 1 auto;min-width:4px}
-.so-btn{font:inherit;font-size:11px;padding:6px 10px;min-height:32px;border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:9px;cursor:pointer}
-.so-btn:hover:not(:disabled){background:#f1f5f9;color:#0f172a}
-.so-btn:disabled{opacity:.4;cursor:default}
-.so-btn.primary{background:#0f172a;border-color:#0f172a;color:#fff}
-.so-btn.ghost{background:#fff;color:#334155;border-color:#e2e8f0}
-.so-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.so-icon-btn svg{flex:none;display:block}
-.so-btn-label{white-space:nowrap}
-.so-notice{flex:none;min-height:17px;text-align:center;font-size:12px;color:#64748b}
-.so-app.game-fill>.so-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;flex-direction:column;min-width:0;padding:0;border:1px solid #eef2f7;border-radius:12px;background:#f8fafc;background-image:radial-gradient(#e2e8f0 1px,transparent 1px);background-size:16px 16px;overflow:hidden}
-.so-play{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative}
-.so-svg{display:block;width:100%;flex:1 1 auto;min-height:0;touch-action:manipulation;cursor:pointer}
-.so-panel{filter:drop-shadow(0 2px 2px rgba(15,23,42,.16));transition:opacity .4s}
-.so-panel.gone{opacity:0;pointer-events:none}
-.so-screw{cursor:pointer}
-.so-screw:hover .so-head{filter:brightness(1.12)}
-.so-screw.out{opacity:0;transform:rotate(540deg) scale(.15);transform-box:fill-box;transform-origin:center;transition:transform .45s ease-in,opacity .4s ease-in;pointer-events:none}
-.so-screw.loose .so-cross{transform:rotate(45deg);transform-box:fill-box;transform-origin:center}
-.so-screw.hinted .so-head{animation:so-hint 1.2s ease 2}
-@keyframes so-hint{0%,100%{filter:none}50%{filter:brightness(1.5) drop-shadow(0 0 5px #f59e0b)}}
-.so-ghost{cursor:pointer;opacity:.7}
-.so-xray .so-ghost{opacity:1}
-.so-xray .so-ghost .so-gdot{transform:scale(1.7);transform-box:fill-box;transform-origin:center}
-.so-selring{animation:so-spin 7s linear infinite;transform-box:fill-box;transform-origin:center;pointer-events:none}
-@keyframes so-spin{to{transform:rotate(360deg)}}
-.so-tray{flex:none;display:flex;gap:10px;justify-content:center;padding:8px 0 2px;position:relative}
-.so-slot{width:76px;min-height:40px;border:1.5px dashed #cbd5e1;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:5px;padding:4px;background:#fff}
-.so-slot.full{border-style:solid;border-color:#94a3b8}
-.so-slot i{width:14px;height:14px;border-radius:50%;border:1.5px solid rgba(15,23,42,.35)}
-.so-slot.pop{animation:so-pop .4s ease}
-@keyframes so-pop{50%{transform:scale(1.12)}}
-.so-part{position:absolute;width:7px;height:7px;border-radius:50%;pointer-events:none;z-index:3}
-.so-shake{animation:so-shake .3s ease}
-@keyframes so-shake{30%{transform:translateX(-5px)}70%{transform:translateX(5px)}}
-.so-pad{display:none;gap:8px;justify-content:center;flex:none}
-.so-app.so-touch .so-pad{display:flex}
-.so-pad button{height:44px;min-width:44px;border:1px solid #e2e8f0;background:#fff;border-radius:12px;color:#334155;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0 10px}
-.so-pad button:active{background:#f1f5f9}
-.so-pad .so-pad-pick{flex:1;max-width:170px;background:#0f172a;color:#fff;border-color:#0f172a;gap:7px;font-size:13px;font-weight:600}
-.so-pad .so-pad-pick:disabled{background:#94a3b8;border-color:#94a3b8}
-.so-pad svg{width:18px;height:18px}
-.so-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(248,250,252,.9);backdrop-filter:blur(3px);border-radius:12px}
-.so-card{display:flex;flex-direction:column;gap:10px;width:min(440px,100%);max-height:100%;overflow:hidden;padding:16px;border:1px solid #e2e8f0;border-radius:14px;background:#fff;box-shadow:0 4px 12px rgba(15,23,42,.08)}
-.so-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.so-head h3{margin:0;font-size:17px;color:#0f172a}
-.so-head h3.win{color:#10b981}
-.so-head h3.lose{color:#ef4444}
-.so-card p{margin:0;font-size:13px;color:#64748b;line-height:1.5}
-.so-stats,.so-cheats,.so-help{flex:1 1 auto;min-height:0;overflow:auto}
-.so-score-line{font-size:14px;color:#0f172a;font-weight:600}
-.so-row{display:flex;gap:8px;flex-wrap:wrap}
-.so-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap;margin-top:2px}
-.so-note{font-size:11px;color:#b45309}
-.so-help b{display:block;margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8}
-.so-help b:first-child{margin-top:0}
-.so-help ol{margin:0;padding-left:18px;font-size:12.5px;color:#475569;line-height:1.55}
-.so-keys{font-size:12px;color:#475569;line-height:1.8}
-.so-kbd{display:inline-block;padding:1px 5px;border:1px solid #e2e8f0;border-bottom-width:2px;border-radius:5px;background:#f1f5f9;font:inherit}
-.so-cheats .so-cl{display:flex;flex-direction:column;gap:6px}
-.so-cheats .so-btn{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;color:#334155;border-color:#e2e8f0;font-weight:500;text-align:left}
-.so-cheats .so-btn.on{border-color:#6366f1;color:#6366f1;background:#eef2ff}
-@media (prefers-reduced-motion:reduce){.so-app *{animation:none!important;transition:none!important}}
-
-/* --- layout overrides last (beat design polish + pointer:coarse 44px) --- */
-@media (max-width:640px){
-.so-app.game-fill>.so-board:not(:has(.so-ov:not([hidden]))){aspect-ratio:4/3;flex:0 0 auto}
-.so-app.game-fill>.so-board:has(.so-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.so-app{gap:6px}
-.so-app .so-hud{gap:5px}
-.so-app .so-hud .so-chip{padding:4px 6px;font-size:9px;min-height:0}
-.so-app .so-hud .so-chip[data-hud-chip="status"],.so-app .so-hud .so-chip[data-hud-chip="hints"]{display:none}
-.so-app .so-hud .so-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.so-app .so-hud .so-btn-label,.so-app .so-hud .so-spacer{display:none}
-.so-app .so-board .so-ov{padding:8px}
-.so-app .so-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.so-app .so-stats,.so-app .so-cheats,.so-app .so-help{scrollbar-width:none}
-.so-app .so-stats::-webkit-scrollbar,.so-app .so-cheats::-webkit-scrollbar,.so-app .so-help::-webkit-scrollbar{display:none}
-.so-app .so-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid #e2e8f0}
-.so-app .so-note{display:none}
-}
-@media (pointer:coarse){
-.so-app .so-hud .so-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.so-app .so-card .so-btn{min-height:44px}
-}
-</style>
-<div class="game-app so-app game-fill" data-so${isTouch ? " so-touch" : ""}>
-  <div class="so-hud">
-    <span class="so-chip">LV <b data-hud="level">1</b>/${LEVEL_COUNT}</span>
-    <span class="so-chip">TIME <b data-hud="time">60</b>s <span class="so-bar" data-bar><i data-fill style="width:100%"></i></span></span>
-    <span class="so-chip" data-score0 hidden><i class="so-dot"></i><span data-name0>You</span>&nbsp;<b data-pts0>0</b></span>
-    <span class="so-chip" data-score1 hidden><i class="so-dot"></i><span data-name1>Bot</span>&nbsp;<b data-pts1>0</b></span>
-    <span class="so-chip" data-hud-chip="status"><i class="so-dot"></i><span data-status>Ready</span></span>
-    <span class="so-chip" data-hud-chip="hints">HINT <b data-hud="hints">3</b></span>
-    <span class="so-cheat-tag" data-cheattag hidden>cheated</span>
-    <span class="so-spacer"></span>
-    <button class="so-btn so-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${icon("helpCircle")}<span class="so-btn-label">Help</span></button>
-    <button class="so-btn so-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${icon("wrench")}<span class="so-btn-label">Cheats</span></button>
-    <button class="so-btn so-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${icon("pause")}<span class="so-btn-label">Pause</span></button>
-    <button class="so-btn so-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${icon("refresh")}<span class="so-btn-label">Restart</span></button>
-    <button class="so-btn so-icon-btn" type="button" data-hint aria-label="Hint" title="Hint (N)">${icon("lightbulb")}<span class="so-btn-label">Hint</span></button>
-    <button class="so-btn so-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${icon("logOut")}<span class="so-btn-label">Exit game</span></button>
-  </div>
-  <div class="so-notice" data-msg aria-live="polite">Pick a mode to begin.</div>
-  <section class="game-panel so-board" data-board>
-    <div class="so-play">
-      <svg class="so-svg" data-boardsvg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Screw Out board"></svg>
-      <div class="so-tray" data-tray></div>
-    </div>
-
-    <div class="so-ov" data-ov="ready">
-      <div class="so-card">
-        <div class="so-head"><h3>Screw Out</h3></div>
-        <div class="so-stats">
-          <p>Turn screws that are not covered by a higher panel. The tray holds three colors - the third screw of a color clears its slot. Free every panel before time runs out. If the tray fills with colors you cannot feed, you are stuck.</p>
-          <p data-seatinfo hidden></p>
-        </div>
-        <div class="so-foot"><span class="so-note">Press H for the guide</span><div class="so-row" data-readybtns></div></div>
-      </div>
-    </div>
-
-    <div class="so-ov" data-ov="over" hidden>
-      <div class="so-card">
-        <div class="so-head"><h3 data-over-title>Game over</h3></div>
-        <div class="so-stats">
-          <div class="so-score-line" data-over-score hidden></div>
-          <p data-over-reason></p>
-        </div>
-        <div class="so-foot"><span class="so-note">Press R to play again</span><div class="so-row" data-overbtns></div></div>
-      </div>
-    </div>
-
-    <div class="so-ov" data-ov="pause" hidden>
-      <div class="so-card">
-        <div class="so-head"><h3>Paused</h3></div>
-        <div class="so-stats"><p>The clock, bot and level timers are frozen.</p></div>
-        <div class="so-foot"><span class="so-note">Press P or Esc to resume</span><button class="so-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="so-ov" data-ov="cheat" hidden>
-      <div class="so-card">
-        <div class="so-head"><h3>Cheat workshop</h3><button class="so-btn" type="button" data-cheat-close aria-label="Close cheats">Close</button></div>
-        <div class="so-cheats">
-          <div class="so-cl">
-            <button class="so-btn" type="button" data-act="cheatTime"><span>+30 seconds</span><span>time</span></button>
-            <button class="so-btn" type="button" data-act="cheatFreeze" data-cfreeze><span>Freeze timer</span><span data-cfreeze-state>off</span></button>
-            <button class="so-btn" type="button" data-act="cheatTray"><span>Empty the tray</span><span>tray</span></button>
-            <button class="so-btn" type="button" data-act="cheatSolve"><span>Auto-solve one screw</span><span>+1</span></button>
-            <button class="so-btn" type="button" data-act="cheatPop"><span>Pop the top panel</span><span>boom</span></button>
-            <button class="so-btn" type="button" data-act="cheatSkip"><span>Skip this level</span><span>next</span></button>
-            <button class="so-btn" type="button" data-act="cheatAuto" data-cauto><span>Auto-play (bot drives you)</span><span data-cauto-state>off</span></button>
-            <button class="so-btn" type="button" data-act="xray" data-cxray><span>X-ray buried screws</span><span data-cxray-state>off</span></button>
-          </div>
-          <p class="so-note">Offline only. Using any cheat tags this run as cheated; cheats are disabled in online duels.</p>
-        </div>
-        <div class="so-foot"><span class="so-note">Press C or Esc to close</span><button class="so-btn ghost" type="button" data-cheat-close>Close</button></div>
-      </div>
-    </div>
-
-    <div class="so-ov" data-ov="help" hidden>
-      <div class="so-card">
-        <div class="so-head"><h3>How to play</h3><button class="so-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="so-help">
-          <div>
-            <b>Desktop</b>
-            <ol>
-              <li>Click a screw to unscrew it. Only screws <b>not covered</b> by a higher panel can turn - faint dots mark the buried ones.</li>
-              <li>Wheel or <span class="so-kbd">&larr;</span><span class="so-kbd">&rarr;</span> select, <span class="so-kbd">Enter</span>/<span class="so-kbd">Space</span> unscrew, <span class="so-kbd">1</span>-<span class="so-kbd">9</span> quick pick.</li>
-            </ol>
-            <b>Mobile</b>
-            <ol>
-              <li>Tap screws directly, or use the pad below the board: arrows to select, <b>Unscrew</b> to turn, bulb for a hint.</li>
-              <li>Use the HUD buttons for Help, Cheats, Pause, Restart, Hint and Exit.</li>
-            </ol>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ol>
-              <li>Every screw lands in the tray. The tray holds <b>3 colors</b>; the <b>3rd screw</b> of a color clears its slot.</li>
-              <li>Remove all screws of a panel and it pops loose. Screws with a <b>dashed ring</b> are tight: one turn loosens, a second extracts.</li>
-              <li>Tray full and only fresh colors reachable? You are <b>stuck</b>. Clear all ${LEVEL_COUNT} levels before the timer empties.</li>
-              <li>Vs bot / online: a coin toss decides who starts; players alternate turns and share the tray. Points: screw +10, loosen +2, trio +15, panel +25, level +20.</li>
-            </ol>
-            <b>Shortcuts</b>
-            <div class="so-keys"><span class="so-kbd">H</span> help &nbsp; <span class="so-kbd">C</span> cheats &nbsp; <span class="so-kbd">P</span> pause &nbsp; <span class="so-kbd">R</span> restart &nbsp; <span class="so-kbd">N</span> hint &nbsp; <span class="so-kbd">Esc</span> close</div>
-          </div>
-        </div>
-        <div class="so-foot"><span class="so-note">Press H to reopen this guide</span><button class="so-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="so-pad">
-    <button type="button" data-act="pad-prev" aria-label="Previous screw" title="Previous screw">${icon("arrowLeft")}</button>
-    <button type="button" class="so-pad-pick" data-act="pad-pick" data-padpick aria-label="Unscrew selected screw">${icon("wrench")}<span>Unscrew</span></button>
-    <button type="button" data-act="pad-next" aria-label="Next screw" title="Next screw">${icon("arrowRight")}</button>
-    <button type="button" data-act="hint" data-padhint aria-label="Hint" title="Hint (N)">${icon("lightbulb")}</button>
-  </div>
-</div>`;
+    /* ---------- shell (UI kit bersama) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "so",
+      boardClass: "so-board",
+      category: context.category || META.category,
+      hud: {
+        values: { level: 1, time: 60, best: "—", moves: "—" },
+      },
+      info: [
+        { raw: '<span class="gui-chip"><span class="so-bar" data-bar><i data-fill style="width:100%"></i></span></span>' },
+        { raw: '<span class="gui-chip so-chip" data-score0 hidden><i class="so-dot"></i><span data-name0>You</span>&nbsp;<b data-pts0>0</b></span>' },
+        { raw: '<span class="gui-chip so-chip" data-score1 hidden><i class="so-dot"></i><span data-name1>Bot</span>&nbsp;<b data-pts1>0</b></span>' },
+        { raw: '<span class="gui-chip so-chip" data-hud-chip="status"><i class="so-dot"></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip so-chip" data-hud-chip="hints">HINT <b data-hud="hints">3</b></span>' },
+        { raw: '<span class="gui-chip so-cheat-tag" data-cheattag hidden>cheated</span>' },
+        { raw: '<span class="gui-chip so-notice" data-msg aria-live="polite">Pick a mode to begin.</span>' },
+      ],
+      controls: [
+        { label: "Hint", icon: "lightbulb", attrs: ' data-act="hint" data-hint' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const play = mk("div", { class: "so-play" }, board);
+          mk("svg", {
+            class: "so-svg", "data-boardsvg": "", viewBox: `0 0 ${W} ${H}`,
+            preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Screw Out board",
+          }, play);
+          mk("div", { class: "so-tray", "data-tray": "" }, play);
+          return {};
+        },
+      },
+      overlays: {
+        ready: {
+          title: "Screw Out",
+          body: '<div class="so-stats"><p>Turn screws that are not covered by a higher panel. The tray holds three colors - the third screw of a color clears its slot. Free every panel before time runs out. If the tray fills with colors you cannot feed, you are stuck.</p><p data-seatinfo hidden></p></div>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Press H for the guide</span><div class="so-row" data-readybtns></div></div>',
+        },
+        over: {
+          title: '<span data-over-title>Game over</span>',
+          body: '<div class="so-stats"><div class="so-score-line" data-over-score hidden></div><p data-over-reason></p></div>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Press R to play again</span><div class="so-row" data-overbtns></div></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheat workshop",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ['<p class="so-note">Offline only. Using any cheat tags this run as cheated; cheats are disabled in online duels.</p>'],
+          toggles: [
+            { key: "cheat", value: "cheatFreeze", label: "Freeze timer", hint: "off", attrs: " data-cfreeze" },
+            { key: "cheat", value: "cheatAuto", label: "Auto-play (bot drives you)", hint: "off", attrs: " data-cauto" },
+            { key: "cheat", value: "xray", label: "X-ray buried screws", hint: "off", attrs: " data-cxray" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "cheatTime", label: "+30 seconds" },
+            { key: "cheat", value: "cheatTray", label: "Empty the tray" },
+            { key: "cheat", value: "cheatSolve", label: "Auto-solve one screw" },
+            { key: "cheat", value: "cheatPop", label: "Pop the top panel" },
+            { key: "cheat", value: "cheatSkip", label: "Skip this level" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a screw to unscrew it. Only screws <b>not covered</b> by a higher panel can turn - faint dots mark the buried ones.",
+              '<span class="gui-kbd">Wheel</span> or <span class="gui-kbd">←</span><span class="gui-kbd">→</span> select, <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> unscrew, <span class="gui-kbd">1</span>-<span class="gui-kbd">9</span> quick pick.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap screws directly, or use the pad below the board: arrows to select, <b>Unscrew</b> to turn, bulb for a hint.",
+              "Use the HUD buttons for Help, Cheats, Pause, Restart, Hint and Exit.",
+            ] },
+            { title: "Rules", items: [
+              "Every screw lands in the tray. The tray holds <b>3 colors</b>; the <b>3rd screw</b> of a color clears its slot.",
+              "Remove all screws of a panel and it pops loose. Screws with a <b>dashed ring</b> are tight: one turn loosens, a second extracts.",
+              `Tray full and only fresh colors reachable? You are <b>stuck</b>. Clear all ${LEVEL_COUNT} levels before the timer empties.`,
+              "Vs bot / online: a coin toss decides who starts; players alternate turns and share the tray. Points: screw +10, loosen +2, trio +15, panel +25, level +20.",
+            ] },
+            { title: "Shortcuts", paragraphs: [
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">N</span> hint · <span class="gui-kbd">Esc</span> close',
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const prev = mk("button", { type: "button", "data-act": "pad-prev", "aria-label": "Previous screw", title: "Previous screw" }, padEl);
+          prev.innerHTML = icon("arrowLeft");
+          const pick = mk("button", { type: "button", class: "so-pad-pick", "data-act": "pad-pick", "data-padpick": "", "aria-label": "Unscrew selected screw" }, padEl);
+          pick.innerHTML = icon("wrench") + "<span>Unscrew</span>";
+          const next = mk("button", { type: "button", "data-act": "pad-next", "aria-label": "Next screw", title: "Next screw" }, padEl);
+          next.innerHTML = icon("arrowRight");
+          const hint = mk("button", { type: "button", "data-act": "hint", "data-padhint": "", "aria-label": "Hint", title: "Hint (N)" }, padEl);
+          hint.innerHTML = icon("lightbulb");
+        },
+      },
+    });
+    if (isTouch) ui.app.classList.add("touch");
 
     const $ = (sel) => root.querySelector(sel);
-    const appEl = $("[data-so]");
+    const appEl = ui.app;
     const svgEl = $("[data-boardsvg]");
     const trayEl = $("[data-tray]");
     const noticeEl = $("[data-msg]");
@@ -1035,17 +923,17 @@ export function mount(root, context = {}) {
         else if (state.phase === "ready") status = online ? (room.isHost ? "Lobby - press Start" : "Waiting for host") : "Pick a mode";
         statusEl.textContent = status;
         noticeEl.textContent = state.msg || "";
+        ui.setChip("score", state.scores[mySeat()]);
         /* HUD controls */
         const pbtn = $("[data-pause]");
         pbtn.hidden = online;
-        pbtn.disabled = state.phase !== "playing" && state.phase !== "paused";
         const pausedNow = state.phase === "paused";
-        const plabel = pbtn.querySelector(".so-btn-label");
-        if (plabel) plabel.textContent = pausedNow ? "Resume" : "Pause";
-        pbtn.setAttribute("aria-label", pausedNow ? "Resume" : "Pause");
-        pbtn.setAttribute("title", pausedNow ? "Resume (P)" : "Pause (P)");
-        const picon = pbtn.querySelector("svg");
-        if (picon) picon.outerHTML = icon(pausedNow ? "play" : "pause");
+        ui.setButton("pause", {
+            label: pausedNow ? "Resume" : "Pause",
+            icon: pausedNow ? "play" : "pause",
+            disabled: state.phase !== "playing" && state.phase !== "paused",
+        });
+        pbtn.title = pausedNow ? "Resume (P)" : "Pause (P)";
         $("[data-cheats]").hidden = online;
         $("[data-restart]").hidden = online && !room.isHost;
         const hintBtn = $("[data-hint]");
@@ -1053,14 +941,18 @@ export function mount(root, context = {}) {
         hintBtn.disabled = state.phase !== "playing" || (state.versus && state.turn !== mySeat()) || state.hintsLeft <= 0;
         $("[data-padhint]").hidden = online;
         /* cheat overlay states */
-        const cf = $("[data-cfreeze]"); cf.classList.toggle("on", state.frozen);
-        $("[data-cfreeze-state]").textContent = state.frozen ? "on" : "off";
-        const ca = $("[data-cauto]"); ca.classList.toggle("on", state.autoPlay);
-        $("[data-cauto-state]").textContent = state.autoPlay ? "on" : "off";
-        const cx = $("[data-cxray]"); cx.classList.toggle("on", view.xray);
-        $("[data-cxray-state]").textContent = view.xray ? "on" : "off";
-        ov.cheat.querySelectorAll(".so-cl .so-btn").forEach((b) => {
-            const t = b.dataset.act;
+        const setCheatToggle = (name, on) => {
+            const b = ov.cheat.querySelector(`[data-cheat="${name}"]`);
+            if (!b) return;
+            b.classList.toggle("on", on);
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "on" : "off";
+        };
+        setCheatToggle("cheatFreeze", state.frozen);
+        setCheatToggle("cheatAuto", state.autoPlay);
+        setCheatToggle("xray", view.xray);
+        ov.cheat.querySelectorAll("[data-cheat]").forEach((b) => {
+            const t = b.dataset.cheat;
             const toggle = t === "cheatFreeze" || t === "cheatAuto" || t === "xray";
             b.disabled = !toggle && state.phase !== "playing" && state.phase !== "paused";
         });
@@ -1224,6 +1116,13 @@ export function mount(root, context = {}) {
         if (t.closest("[data-resume]")) { togglePause(); return; }
         if (t.closest("[data-restart]")) { restart(); return; }
         if (t.closest("[data-hint]")) { if (state && !online) submitAction({ type: "hint" }); return; }
+        const cheatBtnEl = t.closest("[data-cheat]");
+        if (cheatBtnEl && !cheatBtnEl.disabled) {
+            const k = cheatBtnEl.dataset.cheat;
+            if (k === "xray") { view.xray = !view.xray; submitAction({ type: "cheatXray" }); render(); return; }
+            if (!online) submitAction({ type: k });
+            return;
+        }
         const screwEl = t.closest("[data-screw]");
         if (screwEl && svgEl.contains(screwEl)) {
             tryPick(parseInt(screwEl.dataset.pi, 10), parseInt(screwEl.dataset.si, 10));
@@ -1335,6 +1234,7 @@ export function mount(root, context = {}) {
             scheduled.clear(); deferred = [];
             if (fx.raf) cancelAnimationFrame(fx.raf);
             fx.bodies.length = 0; fx.flies.length = 0;
+            root.replaceChildren();
         },
     };
 }

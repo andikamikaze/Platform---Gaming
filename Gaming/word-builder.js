@@ -6,7 +6,7 @@
     - Regenerate manifest: node tools/build-games-manifest.mjs
 */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "word-builder",
@@ -243,272 +243,126 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("wordBuilderHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------- markup (single HUD + fill-height board) ---------- */
-    root.innerHTML = `
-<style>
-.wb-app{--wb-ink:#17181c;--wb-mut:#7a7f8a;--wb-line:#e7e7ea;--wb-card:#ffffff;--wb-bg:#fbfbfc;--wb-acc:#4f46e5;--wb-rose:#e11d48;--wb-good:#059669;--wb-bad:#dc2626;
-  width:100%;max-width:680px;margin:0 auto;display:flex;flex-direction:column;gap:10px;color:var(--wb-ink);
-  font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.wb-app *{box-sizing:border-box}
-.wb-app [hidden]{display:none!important}
-.wb-app button:focus-visible{outline:2px solid var(--wb-acc);outline-offset:2px}
+    /* ---------- shell (UI kit bersama) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "wb",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["score", "best", "time"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="wb-dot" data-dot></i><b data-hud="status">Ready</b></span>' },
+        { raw: '<span class="gui-chip">YOU <b data-hud="seat">P1</b></span>' },
+        { raw: '<span class="gui-chip wb-chip" data-pchip="0">P1 <b data-hud="words0">0/${TARGET}</b> · <b data-hud="score0">0</b> · <b data-clock="0">${TIME_MS / 1000}s</b></span>' },
+        { raw: '<span class="gui-chip wb-chip" data-pchip="1">P2 <b data-hud="words1">0/${TARGET}</b> · <b data-hud="score1">0</b> · <b data-clock="1">${TIME_MS / 1000}s</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="bestchip">BEST <b data-hud="best">0</b></span>' },
+      ],
+      controls: [
+        { label: "Shuffle", icon: "repeat", attrs: ' data-act="shuffle" aria-label="Shuffle rack" title="Shuffle rack (Space)"' },
+        { label: "Pass", icon: "skipForward", attrs: ' data-act="pass" data-passbtn aria-label="Pass turn" title="Pass turn"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const play = mk("div", { class: "wb-play" }, board);
+          mk("div", { class: "wb-rack", "data-tiles": "" }, play);
+          mk("div", { class: "wb-tray", "data-tray": "" }, play);
+          const keys = mk("div", { class: "wb-keys" }, play);
+          mk("button", { class: "wb-btn", type: "button", "data-act": "back", title: "Backspace", text: "Backspace" }, keys);
+          mk("button", { class: "wb-btn", type: "button", "data-act": "clear", text: "Clear" }, keys);
+          mk("button", { class: "wb-btn wb-primary", type: "button", "data-act": "submit", title: "Enter", text: "Submit" }, keys);
+          mk("div", { class: "wb-msg", "data-msg": "", "aria-live": "polite" }, play);
+          mk("div", { class: "wb-hint", "data-hint": "", hidden: "" }, play);
+          mk("div", { class: "wb-found", "data-found": "" }, play);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Word Builder",
+          headExtra: '<span class="gui-note">LV <span data-startlevel>1</span></span>',
+          body: '<p class="wb-sub">A turn-based word duel. Same seven tiles, two players — first to <b>' + TARGET + ' words</b> wins.</p>' +
+            '<ul class="wb-rules">' +
+            '<li>Build words of <b>' + MIN_LEN + '+ letters</b> from the rack; each tile at most once per word.</li>' +
+            '<li>The rack is shared — every word can be claimed <b>only once</b> per round.</li>' +
+            '<li>Each side has a <b>' + (TIME_MS / 1000) + 's</b> clock. Passing costs ' + (PASS_COST_MS / 1000) + 's. Longer words score more.</li>' +
+            '<li>Two wrong guesses unlock a <b>hint</b> — more misses reveal more letters.</li>' +
+            '</ul><p class="wb-info" data-startinfo></p>',
+          primary: "Start game", primaryAction: "start",
+          actions: [{ label: "How to play", variant: "ghost", attrs: ' data-act="help"' }],
+        },
+        wait: {
+          title: "Waiting for host…",
+          body: '<p class="wb-sub">The host will start the round. Seats and the first move are drawn randomly.</p>',
+        },
+        over: {
+          title: '<span data-overtitle>Game over</span>',
+          headExtra: '<span class="gui-note">LV <span data-overlevel>1</span></span>',
+          body: '<p class="wb-sub" data-overreason></p><div class="wb-results" data-overresults></div><p class="wb-info" data-overbest></p>',
+          primary: "Next level", primaryAction: "next", primaryAttrs: ' data-act="next"',
+          actions: [{ label: "Replay level", attrs: ' data-act="restart"' }],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "helpclose",
+          sections: [
+            { title: "Goal", items: [
+              "Take turns building words (≥ " + MIN_LEN + " letters) from the shared 7-tile rack. Each tile once per word, each word once per round.",
+              "First to <b>" + TARGET + " words</b> wins. If the rack runs dry, the higher word count (then score) wins. If your " + (TIME_MS / 1000) + "s clock empties, you lose.",
+              "Score = letters × 10. <b>Pass</b> skips your turn and costs " + (PASS_COST_MS / 1000) + "s.",
+            ] },
+            { title: "Hints", items: [
+              "After <b>2 wrong guesses in a row</b>, a hint appears: the length + first letter of an easy remaining word. Every extra miss reveals one more letter. A correct word resets the streak.",
+            ] },
+            { title: "Desktop", items: [
+              'Type <span class="gui-kbd">A</span>–<span class="gui-kbd">Z</span> to add letters, or press <span class="gui-kbd">1</span>–<span class="gui-kbd">7</span> / click a tile.',
+              '<span class="gui-kbd">Enter</span> submit · <span class="gui-kbd">Backspace</span> delete · <span class="gui-kbd">Space</span> shuffle · <span class="gui-kbd">Esc</span> close panels · <span class="gui-kbd">?</span> this guide.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> new rack — hold <span class="gui-kbd">Shift</span> for these while it is your turn, since letters are game input.',
+              "Click a letter chip in the tray to remove it.",
+            ] },
+            { title: "Mobile", items: [
+              "Tap the letter tiles as your keyboard, then use the on-screen Backspace / Clear / Submit buttons. Tap a tray chip to remove a letter. Shuffle, Pass and the other controls live in the control bar.",
+            ] },
+            { title: "Levels & fairness", items: [
+              "Every rack is randomly generated and <b>verified solvable</b> (≥ " + MIN_WORDS + " valid words). Next level = fresh rack.",
+              "VS bot: a coin flip decides who starts. Multiplayer: seats (P1/P2) <b>and</b> the first move are re-drawn every round.",
+              "Solo play pauses while this guide, the cheat console or the pause panel is open. Online play never pauses.",
+            ] },
+            { title: "Cheats", items: [
+              "The cheat console works in solo/vs-bot only — it is disabled in online rooms.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "helpclose",
+        },
+        cheats: {
+          title: "Cheat console",
+          closeLabel: "Close", closeAction: "cheatclose",
+          paragraphs: [
+            '<p class="wb-sub">Solo only. The clock is paused while this panel is open.</p>',
+            '<div class="wb-answer" data-answers hidden></div>',
+          ],
+          toggles: [
+            { key: "cheat", value: "reveal", label: "Reveal answers", attrs: ' data-act="cheat-reveal"' },
+            { key: "cheat", value: "freeze", label: "Freeze my clock", attrs: ' data-act="cheat-freeze"' },
+          ],
+          cardActions: [
+            { key: "act", value: "cheat-time", label: "+30s clock", attrs: ' data-cheat="needplay"' },
+            { key: "act", value: "cheat-auto", label: "Auto-play best word", attrs: ' data-cheat="needplay"' },
+            { key: "act", value: "cheat-turn", label: "Force my turn", attrs: ' data-cheat="needplay"' },
+            { key: "act", value: "cheat-win", label: "Win instantly", attrs: ' data-cheat="needplay"' },
+          ],
+        },
+      },
+    });
 
-/* --- one HUD bar: info left, icon buttons right --- */
-.wb-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.wb-hud-info,.wb-hud-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.wb-hud-actions{margin-left:auto}
-.wb-spacer{flex:1 1 auto}
-.wb-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid var(--wb-line);border-radius:999px;background:var(--wb-card);color:var(--wb-mut);white-space:nowrap}
-.wb-chip b{color:var(--wb-ink);font-weight:700;font-variant-numeric:tabular-nums}
-.wb-chip.wb-active{border-color:var(--wb-acc);box-shadow:0 1px 5px rgba(79,70,229,.12)}
-.wb-dot{width:7px;height:7px;border-radius:50%;flex:none}
-.wb-low{color:var(--wb-bad)!important;animation:wb-pulse 1s ease-in-out infinite}
-.wb-btn{appearance:none;border:1px solid var(--wb-line);background:var(--wb-card);color:var(--wb-ink);border-radius:8px;padding:7px 11px;min-height:34px;font:inherit;font-size:11px;font-weight:700;cursor:pointer;transition:background .12s,border-color .12s,transform .12s}
-.wb-btn:hover:not(:disabled){border-color:#c9cbd4;transform:translateY(-1px)}
-.wb-btn:disabled{opacity:.4;cursor:default}
-.wb-btn.wb-primary{background:var(--wb-ink);border-color:var(--wb-ink);color:#fff}
-.wb-btn.wb-primary:hover:not(:disabled){background:#000}
-.wb-btn.wb-on{border-color:var(--wb-acc);color:var(--wb-acc);background:#eef2ff}
-.wb-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.wb-icon-btn svg{flex:none;display:block}
-
-/* --- board fills the remaining height, content stays proportional --- */
-.wb-board{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:0;padding:14px;background:var(--wb-bg);border:1px solid var(--wb-line);border-radius:14px;overflow:hidden}
-.wb-play{display:flex;flex-direction:column;gap:12px;width:100%;max-width:600px;max-height:100%;margin:auto;overflow:auto;padding:2px}
-.wb-rack{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:4px 0 0}
-.wb-tile{position:relative;width:clamp(46px,7vw,56px);height:clamp(54px,8vw,62px);border-radius:10px;background:var(--wb-card);border:1px solid var(--wb-line);display:grid;place-items:center;font-size:24px;font-weight:800;color:var(--wb-ink);cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.05);transition:transform .12s,border-color .12s,opacity .12s;font-family:inherit}
-.wb-tile:hover:not(:disabled){transform:translateY(-3px);border-color:var(--wb-acc)}
-.wb-tile:active:not(:disabled){transform:translateY(0)}
-.wb-tile:disabled{cursor:default}
-.wb-tile.wb-used{opacity:.28}
-.wb-tile.wb-lock{opacity:.55}
-.wb-idx{position:absolute;top:4px;right:7px;font-size:9px;font-style:normal;font-weight:700;color:var(--wb-mut)}
-.wb-tray{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;min-height:52px;border:1px dashed var(--wb-line);border-radius:10px;background:var(--wb-card);padding:8px 10px}
-.wb-ghost{color:var(--wb-mut);font-size:13px}
-.wb-chip-in{display:inline-flex;align-items:center;gap:6px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;border-radius:8px;padding:8px 12px;font-size:17px;font-weight:800;cursor:pointer;font-family:inherit;animation:wb-pop .18s ease-out}
-.wb-chip-in:focus-visible{outline:2px solid var(--wb-acc);outline-offset:2px}
-.wb-chip-in i{font-style:normal;font-size:11px;opacity:.45}
-.wb-chip-in:hover i{opacity:1;color:var(--wb-bad)}
-.wb-keys{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.wb-msg{min-height:20px;text-align:center;font-size:13px;font-weight:600;color:var(--wb-mut)}
-.wb-msg.wb-good{color:var(--wb-good)} .wb-msg.wb-bad{color:var(--wb-bad)}
-.wb-hint{text-align:center;font-size:13px;font-weight:700;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 12px;letter-spacing:.08em}
-.wb-hint small{display:block;font-weight:600;letter-spacing:0;color:#b45309;margin-top:4px}
-.wb-found{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;min-height:30px}
-.wb-chip-found{display:inline-block;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:700;letter-spacing:.05em;animation:wb-pop .22s ease-out}
-.wb-chip-found.p0{background:#eef2ff;color:#3730a3} .wb-chip-found.p1{background:#fff1f2;color:#9f1239}
-
-/* --- overlay modal: fixed head/foot, scrollable body --- */
-.wb-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;padding:12px;background:rgba(251,251,252,.94);backdrop-filter:blur(3px)}
-.wb-ov[data-ov="help"]{z-index:50}
-.wb-card{display:flex;flex-direction:column;width:min(470px,100%);max-height:100%;padding:16px 18px;background:var(--wb-card);border:1px solid var(--wb-line);border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.06);overflow:hidden}
-.wb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:8px}
-.wb-head h3{margin:0;font-size:19px}
-.wb-head h3.wb-win{color:var(--wb-good)} .wb-head h3.wb-lose{color:var(--wb-bad)}
-.wb-body{flex:1 1 auto;min-height:0;overflow:auto}
-.wb-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
-.wb-note{font-size:11px;color:var(--wb-mut)}
-.wb-sub{margin:0 0 12px;font-size:13.5px;color:var(--wb-mut);line-height:1.5}
-.wb-rules{margin:0 0 12px;padding-left:18px;font-size:13px;line-height:1.65;color:var(--wb-ink)}
-.wb-info{font-size:12.5px;color:var(--wb-mut);background:var(--wb-bg);border:1px solid var(--wb-line);border-radius:8px;padding:8px 10px;margin:0 0 12px}
-.wb-ovbtns{display:flex;gap:8px;flex-wrap:wrap}
-.wb-help h4{margin:12px 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--wb-mut)}
-.wb-help ul{margin:0;padding-left:18px;font-size:13px;line-height:1.65}
-.wb-help kbd{background:var(--wb-bg);border:1px solid var(--wb-line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11.5px;font-family:inherit;font-weight:700}
-.wb-results{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
-.wb-res{border:1px solid var(--wb-line);border-radius:8px;padding:10px 12px;font-size:12.5px}
-.wb-res b{display:block;font-size:13.5px}
-.wb-res span{color:var(--wb-mut)}
-.wb-res em{display:block;font-style:normal;margin-top:4px;letter-spacing:.04em;font-weight:600}
-.wb-res.p0{border-left:3px solid var(--wb-acc)} .wb-res.p1{border-left:3px solid var(--wb-rose)}
-.wb-cheatgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.wb-answer{max-height:170px;overflow:auto;border:1px solid var(--wb-line);border-radius:8px;padding:10px;margin-bottom:12px;background:var(--wb-bg)}
-.wb-answer p{margin:0 0 8px;font-size:12px;color:var(--wb-mut)}
-.wb-wordpick{display:inline-flex;gap:6px;align-items:baseline;margin:0 8px 8px 0;border:1px solid var(--wb-line);background:var(--wb-card);border-radius:8px;padding:6px 10px;min-height:40px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
-.wb-wordpick:hover{border-color:var(--wb-acc);color:var(--wb-acc)}
-.wb-wordpick small{color:var(--wb-mut);font-weight:600}
-@keyframes wb-pop{from{transform:scale(.5);opacity:0}to{transform:scale(1);opacity:1}}
-@keyframes wb-pulse{0%,100%{opacity:1}50%{opacity:.35}}
-@media (pointer:coarse){
-  .wb-app .wb-tile{width:56px;height:64px;font-size:26px}
-  .wb-app .wb-idx{display:none}
-  .wb-app .wb-keys .wb-btn{min-height:48px;padding:10px 18px;font-size:15px}
-  .wb-app .wb-chip-in{padding:10px 13px;font-size:19px}
-}
-@media (max-width:520px){
-  .wb-app .wb-board{padding:10px}
-  .wb-app .wb-tile{width:clamp(42px,12vw,52px);height:56px;font-size:21px}
-  .wb-app .wb-hud-info{gap:5px}
-  .wb-app .wb-cheatgrid{grid-template-columns:1fr}
-}
-@media (max-width:390px){.wb-app .wb-tile{width:clamp(38px,11vw,46px);height:52px;font-size:19px}}
-@media (prefers-reduced-motion:reduce){.wb-app *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (PALING AKHIR) --- */
-.wb-icon-btn svg{flex:none;display:block}
-.wb-card{overflow:hidden}
-.wb-head,.wb-foot{flex:none}
-.wb-body{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-.wb-app.game-fill > .wb-board:not(:has(.wb-ov:not([hidden]))){flex:1 1 auto;min-height:0}
-.wb-app.game-fill > .wb-board:has(.wb-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-.wb-app .wb-hud{gap:5px;margin-bottom:0}
-.wb-app .wb-hud .wb-hud-info,
-.wb-app .wb-hud .wb-hud-actions{gap:5px}
-.wb-app .wb-hud .wb-hud-actions{margin-left:auto}
-.wb-app .wb-hud .wb-chip{padding:4px 6px;font-size:9px;min-height:0}
-.wb-app .wb-hud .wb-chip[data-hud="bestchip"]{display:none}
-.wb-app .wb-hud .wb-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.wb-app .wb-hud .wb-btn-label,
-.wb-app .wb-hud .wb-spacer{display:none}
-.wb-app .wb-ov{padding:8px}
-.wb-app .wb-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.wb-app .wb-body{scrollbar-width:none}
-.wb-app .wb-body::-webkit-scrollbar{display:none}
-.wb-app .wb-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--wb-line)}
-.wb-app .wb-note{display:none}
-}
-</style>
-<div class="game-app wb-app game-fill" data-wb>
-  <div class="wb-hud">
-    <div class="wb-hud-info">
-      <span class="wb-chip"><i class="wb-dot" data-dot></i><b data-hud="status">Ready</b></span>
-      <span class="wb-chip">LV <b data-hud="level">1</b></span>
-      <span class="wb-chip">YOU <b data-hud="seat">P1</b></span>
-      <span class="wb-chip" data-pchip="0">P1 <b data-hud="words0">0/${TARGET}</b> · <b data-hud="score0">0</b> · <b data-clock="0">${TIME_MS / 1000}s</b></span>
-      <span class="wb-chip" data-pchip="1">P2 <b data-hud="words1">0/${TARGET}</b> · <b data-hud="score1">0</b> · <b data-clock="1">${TIME_MS / 1000}s</b></span>
-      <span class="wb-chip" data-hud="bestchip">BEST <b data-hud="best">0</b></span>
-    </div>
-    <span class="wb-spacer"></span>
-    <div class="wb-hud-actions">
-      <button class="wb-btn wb-icon-btn" type="button" data-act="shuffle" aria-label="Shuffle rack" title="Shuffle rack (Space)">${iconSVG("repeat", { size: 14 })}<span class="wb-btn-label">Shuffle</span></button>
-      <button class="wb-btn wb-icon-btn" type="button" data-act="pass" data-passbtn aria-label="Pass turn" title="Pass turn (−5s)">${iconSVG("skipForward", { size: 14 })}<span class="wb-btn-label">Pass</span></button>
-      <button class="wb-btn wb-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="wb-btn-label">Help</span></button>
-      <button class="wb-btn wb-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="wb-btn-label">Cheats</span></button>
-      <button class="wb-btn wb-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P / Esc)">${iconSVG("pause", { size: 14 })}<span class="wb-btn-label">Pause</span></button>
-      <button class="wb-btn wb-icon-btn" type="button" data-restart aria-label="Restart" title="New rack (R)">${iconSVG("refresh", { size: 14 })}<span class="wb-btn-label">Restart</span></button>
-      <button class="wb-btn wb-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="wb-btn-label">Exit game</span></button>
-    </div>
-  </div>
-  <section class="game-panel wb-board" data-board>
-    <div class="wb-play">
-      <div class="wb-rack" data-tiles></div>
-      <div class="wb-tray" data-tray></div>
-      <div class="wb-keys">
-        <button type="button" class="wb-btn" data-act="back" title="Backspace">⌫</button>
-        <button type="button" class="wb-btn" data-act="clear">Clear</button>
-        <button type="button" class="wb-btn wb-primary" data-act="submit" title="Enter">Submit ↵</button>
-      </div>
-      <div class="wb-msg" data-msg aria-live="polite"></div>
-      <div class="wb-hint" data-hint hidden></div>
-      <div class="wb-found" data-found></div>
-    </div>
-
-    <div class="wb-ov" data-ov="start">
-      <div class="wb-card" role="dialog" aria-label="Start game">
-        <div class="wb-head"><h3>Word Builder</h3><span class="wb-note">LV <span data-startlevel>1</span></span></div>
-        <div class="wb-body">
-          <p class="wb-sub">A turn-based word duel. Same seven tiles, two players — first to <b>${TARGET} words</b> wins.</p>
-          <ul class="wb-rules">
-            <li>Build words of <b>${MIN_LEN}+ letters</b> from the rack; each tile at most once per word.</li>
-            <li>The rack is shared — every word can be claimed <b>only once</b> per round.</li>
-            <li>Each side has a <b>${TIME_MS / 1000}s</b> clock. Passing costs ${PASS_COST_MS / 1000}s. Longer words score more.</li>
-            <li>Two wrong guesses unlock a <b>hint</b> — more misses reveal more letters.</li>
-          </ul>
-          <p class="wb-info" data-startinfo></p>
-        </div>
-        <div class="wb-foot">
-          <span class="wb-note">Press H for the guide</span>
-          <div class="wb-ovbtns">
-            <button type="button" class="wb-btn wb-primary" data-act="start">Start game</button>
-            <button type="button" class="wb-btn" data-act="help">How to play</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="wb-ov" data-ov="wait" hidden>
-      <div class="wb-card">
-        <div class="wb-head"><h3>Waiting for host…</h3></div>
-        <div class="wb-body"><p class="wb-sub">The host will start the round. Seats and the first move are drawn randomly.</p></div>
-      </div>
-    </div>
-    <div class="wb-ov" data-ov="over" hidden>
-      <div class="wb-card" role="dialog" aria-label="Round results">
-        <div class="wb-head"><h3 data-overtitle>Game over</h3><span class="wb-note">LV <span data-overlevel>1</span></span></div>
-        <div class="wb-body">
-          <p class="wb-sub" data-overreason></p>
-          <div class="wb-results" data-overresults></div>
-          <p class="wb-info" data-overbest></p>
-        </div>
-        <div class="wb-foot">
-          <span class="wb-note">Best is kept on this device</span>
-          <div class="wb-ovbtns">
-            <button type="button" class="wb-btn wb-primary" data-act="next">Next level</button>
-            <button type="button" class="wb-btn" data-act="restart">Replay level</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="wb-ov" data-ov="pause" hidden>
-      <div class="wb-card">
-        <div class="wb-head"><h3>Paused</h3></div>
-        <div class="wb-body"><p class="wb-sub">Clocks, the bot and pending timers are frozen. Online rounds never pause.</p></div>
-        <div class="wb-foot"><span class="wb-note">Press P or Esc to resume</span><button type="button" class="wb-btn wb-primary" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-    <div class="wb-ov" data-ov="help" hidden>
-      <div class="wb-card wb-help" role="dialog" aria-label="How to play">
-        <div class="wb-head"><h3>How to play</h3><button type="button" class="wb-btn" data-act="helpclose" aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="wb-body wb-help">
-          <h4>Goal</h4>
-          <ul>
-            <li>Take turns building words (≥ ${MIN_LEN} letters) from the shared 7-tile rack. Each tile once per word, each word once per round.</li>
-            <li>First to <b>${TARGET} words</b> wins. If the rack runs dry, the higher word count (then score) wins. If your ${TIME_MS / 1000}s clock empties, you lose.</li>
-            <li>Score = letters × 10. <b>Pass</b> skips your turn and costs ${PASS_COST_MS / 1000}s.</li>
-          </ul>
-          <h4>Hints</h4>
-          <ul><li>After <b>2 wrong guesses in a row</b>, a hint appears: the length + first letter of an easy remaining word. Every extra miss reveals one more letter. A correct word resets the streak.</li></ul>
-          <h4>Desktop — keyboard &amp; mouse</h4>
-          <ul>
-            <li>Type <kbd>A</kbd>–<kbd>Z</kbd> to add letters, or press <kbd>1</kbd>–<kbd>7</kbd> / click a tile.</li>
-            <li><kbd>Enter</kbd> submit · <kbd>Backspace</kbd> delete · <kbd>Space</kbd> shuffle · <kbd>Esc</kbd> close panels · <kbd>?</kbd> this guide.</li>
-            <li><kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> new rack — hold <kbd>Shift</kbd> for these while it is your turn, since letters are game input.</li>
-            <li>Click a letter chip in the tray to remove it.</li>
-          </ul>
-          <h4>Mobile — virtual keys</h4>
-          <ul><li>Tap the letter tiles as your keyboard, then use the on-screen <b>⌫ / Clear / Submit</b> buttons. Tap a tray chip to remove a letter. Shuffle, Pass and the other controls live in the HUD.</li></ul>
-          <h4>Levels &amp; fairness</h4>
-          <ul>
-            <li>Every rack is randomly generated and <b>verified solvable</b> (≥ ${MIN_WORDS} valid words). Next level = fresh rack.</li>
-            <li>VS bot: a coin flip decides who starts. Multiplayer: seats (P1/P2) <b>and</b> the first move are re-drawn every round.</li>
-            <li>Solo play pauses while this guide, the cheat console or the pause panel is open. Online play never pauses.</li>
-          </ul>
-          <h4>Cheats</h4>
-          <ul><li>The cheat console works in solo/vs-bot only — it is disabled in online rooms.</li></ul>
-        </div>
-        <div class="wb-foot"><span class="wb-note">Press H to reopen this guide</span><button type="button" class="wb-btn wb-primary" data-act="helpclose">Got it</button></div>
-      </div>
-    </div>
-    <div class="wb-ov" data-ov="cheats" hidden>
-      <div class="wb-card" role="dialog" aria-label="Cheat console">
-        <div class="wb-head"><h3>Cheat console</h3><button type="button" class="wb-btn" data-act="cheatclose" aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="wb-body">
-          <p class="wb-sub">Solo only. The clock is paused while this panel is open.</p>
-          <div class="wb-cheatgrid">
-            <button type="button" class="wb-btn" data-act="cheat-reveal" data-cheat="reveal">Reveal answers</button>
-            <button type="button" class="wb-btn" data-act="cheat-freeze" data-cheat="freeze">Freeze my clock</button>
-            <button type="button" class="wb-btn" data-act="cheat-time" data-cheat="needplay">+30s clock</button>
-            <button type="button" class="wb-btn" data-act="cheat-auto" data-cheat="needplay">Auto-play best word</button>
-            <button type="button" class="wb-btn" data-act="cheat-turn" data-cheat="needplay">Force my turn</button>
-            <button type="button" class="wb-btn" data-act="cheat-win" data-cheat="needplay">Win instantly</button>
-          </div>
-          <div class="wb-answer" data-answers hidden></div>
-        </div>
-        <div class="wb-foot"><span class="wb-note">Solo only</span><button type="button" class="wb-btn" data-act="cheatclose">Close</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* UI-kit alias: tombol overlay memakai data-act lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      const a = b.dataset.uiAction;
+      if (["start", "next", "resume", "helpclose", "cheatclose"].includes(a)) b.dataset.act = a;
+    });
 
     /* ---------- refs ---------- */
     const $ = (s, r) => (r || root).querySelector(s);
@@ -960,13 +814,15 @@ export function mount(root, context = {}) {
     function renderCheats() {
         btnCheats.disabled = online;
         btnCheats.title = online ? "Cheats are disabled in online rooms" : "Open the cheat console";
-        btnCheats.classList.toggle("wb-on", showCheats);
+        btnCheats.classList.toggle("on", showCheats);
         if (!showCheats || !state) return;
         const revealBtn = $('[data-cheat="reveal"]'), freezeBtn = $('[data-cheat="freeze"]');
-        revealBtn.textContent = `Reveal answers: ${cheatReveal ? "ON" : "OFF"}`;
-        revealBtn.classList.toggle("wb-on", cheatReveal);
-        freezeBtn.textContent = `Freeze my clock: ${freezeClock ? "ON" : "OFF"}`;
-        freezeBtn.classList.toggle("wb-on", freezeClock);
+        const revealEm = revealBtn.querySelector("em");
+        if (revealEm) revealEm.textContent = cheatReveal ? "ON" : "OFF";
+        revealBtn.classList.toggle("on", cheatReveal);
+        const freezeEm = freezeBtn.querySelector("em");
+        if (freezeEm) freezeEm.textContent = freezeClock ? "ON" : "OFF";
+        freezeBtn.classList.toggle("on", freezeClock);
         root.querySelectorAll('[data-cheat="needplay"]').forEach((b) => { b.disabled = !playing(); });
         answersEl.hidden = !cheatReveal;
         if (cheatReveal) {
@@ -976,10 +832,7 @@ export function mount(root, context = {}) {
         }
     }
     function syncHudButtons() {
-        const label = btnPause.querySelector(".wb-btn-label");
-        if (label) label.textContent = paused ? "Resume" : "Pause";
-        btnPause.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        btnPause.disabled = online;
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", disabled: online });
     }
     function render() {
         renderStatus();
@@ -1171,6 +1024,7 @@ export function mount(root, context = {}) {
             stopTick();
             if (guestTimer) { clearInterval(guestTimer); guestTimer = null; }
             clearTimers();
+            root.replaceChildren();
         },
     };
 }

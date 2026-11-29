@@ -1,6 +1,6 @@
-/* ==== GAME: tic-tac-toe.js ==== */
+﻿/* ==== GAME: tic-tac-toe.js ==== */
 /*
-  Tic Tac Toe — minimalist red vs blue.
+  Tic Tac Toe â€” minimalist red vs blue.
   - Solo vs bot (perfect minimax / easy), sisi X/O diacak tiap ronde.
   - Room mode: host-authoritative, mark diacak host lalu di-publish.
   - Puzzle generator acak yang diverifikasi minimax (selalu solvable).
@@ -9,14 +9,14 @@
   Jalankan: node tools/build-games-manifest.mjs
 */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "tic-tac-toe", // harus sama dengan nama file (tanpa .js)
     name: "Tic Tac Toe",
     category: "board",
     catLabel: "Board",
-    desc: "Line up three marks. Blue X versus red O — solo against a minimax bot or a friend in a room.",
+    desc: "Line up three marks. Blue X versus red O â€” solo against a minimax bot or a friend in a room.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6v36M31 6v36M6 17h36M6 31h36" stroke="#94a3b8" stroke-width="2.5"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#2563eb" stroke-width="3.4"/><circle cx="24" cy="24" r="4.6" stroke="#dc2626" stroke-width="3.4"/><path d="M32.5 32.5l7 7M39.5 32.5l-7 7" stroke="#2563eb" stroke-width="3.4"/></svg>',
     bg: ["#bfdbfe", "#fecaca"],
     bestKey: "ticTacToeBestStreak",
@@ -39,249 +39,94 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("ticTacToeHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------- markup + scoped styles (minimalist, red vs blue) ---------- */
-    root.innerHTML = `
-<style>
-.ttt-game{--x:#2563eb;--o:#dc2626;--ink:#111827;--mut:#6b7280;--line:#e5e7eb;--soft:#f3f4f6;
-  width:100%;max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:10px;color:var(--ink);
-  font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:4px 2px}
-.ttt-game *{box-sizing:border-box}
-.ttt-game [hidden]{display:none!important}
-.ttt-game :is(button,summary,[tabindex]):focus-visible{outline:2px solid var(--x);outline-offset:2px}
+    /* ---------- shell (UI kit) ---------- */
+    const kit = createGameShell(root, {
+      prefix: "ttt",
+      dataKey: "wrap",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["turn"],
+        values: { round: 1, score: 0, best: 0 },
+      },
+      info: [
+        { raw: '<span class="gui-chip"><i class="ttt-dot" data-hud="dot"></i><b data-hud="status">Ready</b></span>' },
+        { raw: '<span class="gui-chip">YOU <b data-hud="role">Ready</b></span>' },
+        { raw: '<span class="gui-chip">STREAK <b data-hud="streak">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="puzzlechip" hidden>PUZZLES <b data-hud="puzzles">0</b></span>' },
+      ],
+      controls: [
+        { label: "Perfect", icon: "brain", attrs: ' data-act="diff" data-btn="diff" aria-label="Bot difficulty" title="Toggle bot difficulty (Perfect / Easy)"' },
+        { label: "Puzzle", icon: "puzzle", attrs: ' data-act="puzzle" data-btn="puzzle" aria-label="Puzzle" title="Deal a solvable puzzle (N)"' },
+        { label: "Pad", icon: "grid", attrs: ' data-act="pad" data-btn="pad" aria-pressed="false" aria-label="Keypad" title="Toggle on-screen keypad"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svgEl = mk("svg", { class: "ttt-svg", viewBox: "0 0 300 300", "data-svg": "", "data-turn": 0, role: "img", "aria-label": "Tic tac toe board" }, board);
+          mk("g", { "data-cells": "" }, svgEl);
+          const grid = mk("g", { class: "ttt-grid" }, svgEl);
+          for (const [x1, y1, x2, y2] of [[100, 14, 100, 286], [200, 14, 200, 286], [14, 100, 286, 100], [14, 200, 286, 200]])
+            mk("line", { x1, y1, x2, y2 }, grid);
+          mk("g", { "data-ghost": "", class: "ttt-ghost" }, svgEl);
+          mk("g", { "data-marks": "" }, svgEl);
+          mk("g", { "data-win": "" }, svgEl);
+          mk("rect", { "data-cursor": "", class: "ttt-cursor ttt-hide", width: 84, height: 84, rx: 12 }, svgEl);
+          return { svg: svgEl };
+        },
+      },
+      overlays: {
+        wait: {
+          title: "Waiting for host",
+          paragraphs: ["The host is setting up the first round. Marks are drawn randomly."],
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: [{ key: "act", value: "cheat-hint", label: "Hint: outline my best move" }],
+          cardActions: [
+            { key: "act", value: "cheat-best", label: "Play my best move now" },
+            { key: "act", value: "cheat-undo", label: "Undo my last move" },
+            { key: "act", value: "cheat-skip", label: "Freeze bot: skip its next turn" },
+          ],
+          note: "Solo only Â· assisted rounds don't count",
+        },
+        result: {
+          title: '<span data-el="resTitle">Round over</span>',
+          body: '<p data-el="resSub"></p>',
+          actions: [
+            { label: "Play again", attrs: ' data-act="restart" data-el="resAgain"' },
+            { label: "Retry puzzle", attrs: ' data-act="retry" data-el="resRetry" hidden' },
+            { label: "New puzzle", attrs: ' data-act="puzzle" data-el="resNew" hidden' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Rules", items: [
+              "Place your mark on an empty cell. Three in a row, column or diagonal wins.",
+              "Marks are drawn randomly every round: blue X always opens, so you may start or answer â€” versus the bot or versus a friend in a room.",
+              "<b>Puzzle</b> deals a random mid-game position verified solvable: find the forced win against perfect defense. Retry keeps the same position.",
+              "<b>Cheats</b> (solo only) can hint, auto-play, undo or freeze the bot. Assisted rounds are not counted.",
+            ] },
+            { title: "Controls", items: [
+              'Mouse: click a cell, hover previews your mark. Keyboard: <span class="gui-kbd">1</span>â€“<span class="gui-kbd">9</span> place (left to right, top to bottom), arrows + <span class="gui-kbd">Enter</span> move and place.',
+              '<span class="gui-kbd">N</span> puzzle Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">H</span> help Â· <span class="gui-kbd">Esc</span> close.',
+              "On touch devices a 3Ã—3 keypad appears under the board.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: { build() { /* nine cell buttons are created below, as in the original game */ } },
+    });
 
-/* --- satu bar HUD: info di kiri, tombol ikon di kanan --- */
-.ttt-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;
-  font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ttt-hud-info,.ttt-hud-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.ttt-hud-info{min-width:0}
-.ttt-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;
-  border-radius:999px;padding:5px 9px;min-height:28px;color:var(--mut);white-space:nowrap}
-.ttt-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.ttt-dot{width:7px;height:7px;border-radius:50%;background:#9ca3af;display:inline-block;flex:none}
-.ttt-dot.is-you{background:var(--x)}
-.ttt-dot.is-opp{background:var(--o)}
-.ttt-dot.is-think{animation:ttt-pulse 1.1s infinite}
-@keyframes ttt-pulse{50%{opacity:.35}}
-.ttt-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;
-  padding:0 4px;border-radius:5px;font-size:10px;font-weight:700;color:#fff;vertical-align:-3px}
-.ttt-badge.is-x{background:var(--x)}
-.ttt-badge.is-o{background:var(--o)}
-.ttt-spacer{flex:1 1 auto}
-.ttt-btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);
-  border-radius:9px;padding:7px 11px;min-height:34px;font-size:11px;font-weight:600;cursor:pointer;
-  transition:background .15s,transform .05s}
-.ttt-btn:hover{background:var(--soft)}
-.ttt-btn:active{transform:translateY(1px)}
-.ttt-btn:disabled{opacity:.45;cursor:default}
-.ttt-btn.ttt-primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.ttt-btn.ttt-primary:hover{background:#000}
-.ttt-btn[aria-pressed="true"],.ttt-btn.on{background:var(--ink);border-color:var(--ink);color:#fff}
-.ttt-btn.ttt-cheaty{border-style:dashed}
-.ttt-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.ttt-icon-btn svg{flex:none;display:block}
-
-/* --- board: arena + overlay, tanpa wrapper tengah --- */
-.ttt-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;
-  padding:10px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;
-  container-type:size}
-.ttt-svg{display:block;width:100%;max-width:560px;aspect-ratio:1/1;height:auto;
-  margin:0 auto;touch-action:manipulation}
-@supports (width:1cqw){.ttt-svg{width:min(100cqw,100cqh,560px);max-width:none}}
-.ttt-cell{fill:rgba(0,0,0,0);transition:fill .15s}
-.ttt-cell.ttt-play{cursor:pointer}
-.ttt-svg[data-turn="1"] .ttt-cell.ttt-play:hover{fill:rgba(37,99,235,.08)}
-.ttt-svg[data-turn="2"] .ttt-cell.ttt-play:hover{fill:rgba(220,38,38,.08)}
-.ttt-cell.ttt-hint-x{fill:rgba(37,99,235,.10);stroke:var(--x);stroke-width:1.5;stroke-dasharray:5 4}
-.ttt-cell.ttt-hint-o{fill:rgba(220,38,38,.10);stroke:var(--o);stroke-width:1.5;stroke-dasharray:5 4}
-.ttt-cell.ttt-wincell-x{fill:rgba(37,99,235,.10)}
-.ttt-cell.ttt-wincell-o{fill:rgba(220,38,38,.10)}
-.ttt-grid line{stroke:var(--line);stroke-width:2;stroke-linecap:round}
-.ttt-x{stroke:var(--x);stroke-width:8;stroke-linecap:round;fill:none}
-.ttt-o{stroke:var(--o);stroke-width:8;fill:none}
-.ttt-mark{transition:opacity .2s}
-.ttt-svg.ttt-dim .ttt-mark{opacity:.25}
-.ttt-svg.ttt-dim .ttt-mark.ttt-hit{opacity:1}
-.ttt-ghost{opacity:.22;pointer-events:none}
-.ttt-ax{stroke-dasharray:56;stroke-dashoffset:56;animation:ttt-draw .18s ease-out forwards}
-.ttt-ao{stroke-dasharray:128;stroke-dashoffset:128;animation:ttt-draw .28s ease-out forwards}
-@keyframes ttt-draw{to{stroke-dashoffset:0}}
-.ttt-wl{stroke-width:5;stroke-linecap:round;opacity:.9;stroke-dasharray:300;stroke-dashoffset:300;
-  animation:ttt-draw .35s .05s ease-out forwards}
-.ttt-wl.is-x{stroke:var(--x)}
-.ttt-wl.is-o{stroke:var(--o)}
-.ttt-cursor{fill:none;stroke:#9ca3af;stroke-width:1.5;stroke-dasharray:4 3;pointer-events:none}
-.ttt-hide{display:none!important}
-
-/* --- overlay modal: flex column, head/foot tetap, body scroll --- */
-.ttt-ov{position:absolute;inset:0;z-index:20;display:grid;place-items:center;padding:12px;
-  background:rgba(255,255,255,.88);backdrop-filter:blur(3px);border-radius:12px;
-  animation:ttt-fade .2s ease-out}
-.ttt-ov[data-ov="cheats"]{z-index:25}
-.ttt-ov[data-ov="result"]{z-index:30}
-.ttt-ov[data-ov="pause"]{z-index:35}
-.ttt-ov[data-ov="wait"]{z-index:40}
-.ttt-ov[data-ov="help"]{z-index:50}
-@keyframes ttt-fade{from{opacity:0}}
-.ttt-card{display:flex;flex-direction:column;gap:10px;width:min(360px,100%);max-width:100%;
-  max-height:100%;padding:18px;background:#fff;border:1px solid var(--line);border-radius:12px;
-  box-shadow:0 8px 24px rgba(17,24,39,.08);overflow:hidden}
-.ttt-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.ttt-head h3{margin:0;font-size:17px;font-weight:650}
-.ttt-head h3.ttt-good{color:var(--x)}
-.ttt-head h3.ttt-bad{color:var(--o)}
-.ttt-body{flex:1 1 auto;min-height:0;overflow:auto}
-.ttt-body p{margin:0;color:var(--mut);font-size:12.5px}
-.ttt-body.ttt-center{text-align:center}
-.ttt-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.ttt-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.ttt-card.ttt-cheatcard{text-align:left}
-.ttt-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:10px;
-  padding:8px 0;min-height:44px;border-bottom:1px solid var(--soft);font-size:12.5px}
-.ttt-cheatrow:last-of-type{border-bottom:0}
-.ttt-note{font-size:11px;color:var(--mut)}
-.ttt-help{color:var(--mut);font-size:12.5px}
-.ttt-help ol{margin:0 0 10px;padding-left:18px}
-.ttt-help li{margin:5px 0}
-.ttt-help kbd{font:11px ui-monospace,monospace;background:var(--soft);border:1px solid var(--line);
-  border-radius:5px;padding:1px 5px;color:var(--ink)}
-
-/* --- keypad virtual: sibling setelah board --- */
-.ttt-pad{display:none;grid-template-columns:repeat(3,1fr);gap:8px;max-width:260px;margin:0 auto;width:100%;flex:none}
-@media (pointer:coarse),(max-width:640px){.ttt-pad{display:grid}}
-.ttt-game.pad-on .ttt-pad{display:grid}
-.ttt-game.pad-off .ttt-pad{display:none}
-.ttt-key{aspect-ratio:1/1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff;
-  font-size:17px;font-weight:650;color:var(--mut);cursor:pointer}
-.ttt-key:active{background:var(--soft)}
-.ttt-key:disabled{opacity:.5;cursor:default}
-.ttt-key.has-x{color:var(--x)}
-.ttt-key.has-o{color:var(--o)}
-@media (pointer:coarse){.ttt-btn{min-height:44px}.ttt-chip{min-height:44px;padding:8px 12px}}
-@media (prefers-reduced-motion:reduce){.ttt-game *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- fill height + mobile refinements (PALING AKHIR) --- */
-.ttt-icon-btn svg{flex:none;display:block}
-.ttt-card{overflow:hidden}
-.ttt-head,.ttt-foot{flex:none}
-.ttt-body{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-.ttt-game{gap:8px}
-.ttt-game .ttt-hud{gap:5px}
-.ttt-game .ttt-hud .ttt-hud-info,
-.ttt-game .ttt-hud .ttt-hud-actions{gap:5px}
-.ttt-game .ttt-hud .ttt-hud-actions{margin-left:auto}
-.ttt-game .ttt-hud .ttt-chip{padding:4px 6px;min-height:0;font-size:9px}
-.ttt-game .ttt-hud .ttt-chip[data-hud="puzzlechip"],
-.ttt-game .ttt-hud .ttt-chip[data-hud="bestchip"]{display:none}
-.ttt-game .ttt-hud .ttt-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.ttt-game .ttt-hud .ttt-btn-label,
-.ttt-game .ttt-hud .ttt-spacer{display:none}
-.ttt-game .ttt-board:not(:has(.ttt-ov:not([hidden]))){flex:1 1 auto;min-height:0}
-.ttt-game .ttt-board:has(.ttt-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-.ttt-game .ttt-ov{padding:8px}
-.ttt-game .ttt-card{width:100%;height:100%;max-height:100%;padding:12px}
-.ttt-game .ttt-body{scrollbar-width:none}
-.ttt-game .ttt-body::-webkit-scrollbar{display:none}
-}
-</style>
-<div class="game-app ttt-game game-fill" data-wrap>
-  <div class="ttt-hud">
-    <div class="ttt-hud-info">
-      <span class="ttt-chip"><i class="ttt-dot" data-hud="dot"></i><b data-hud="status">Ready</b></span>
-      <span class="ttt-chip">YOU <b data-hud="role">—</b></span>
-      <span class="ttt-chip" data-hud="roundchip">RND <b data-hud="round">1</b></span>
-      <span class="ttt-chip">SCORE <b data-hud="score">—</b></span>
-      <span class="ttt-chip" data-hud="bestchip">STREAK <b data-hud="streak">0</b> · BEST <b data-hud="best">0</b></span>
-      <span class="ttt-chip" data-hud="puzzlechip" hidden>PUZZLES <b data-hud="puzzles">0</b></span>
-    </div>
-    <span class="ttt-spacer"></span>
-    <div class="ttt-hud-actions">
-      <button class="ttt-btn ttt-icon-btn" type="button" data-act="diff" data-btn="diff"
-              aria-label="Bot difficulty" title="Toggle bot difficulty (Perfect / Easy)">${iconSVG("brain", { size: 14 })}<span class="ttt-btn-label">Perfect</span></button>
-      <button class="ttt-btn ttt-icon-btn" type="button" data-act="puzzle" data-btn="puzzle"
-              aria-label="Puzzle" title="Deal a solvable puzzle (N)">${iconSVG("puzzle", { size: 14 })}<span class="ttt-btn-label">Puzzle</span></button>
-      <button class="ttt-btn ttt-icon-btn" type="button" data-act="pad" data-btn="pad" aria-pressed="false"
-              aria-label="Keypad" title="Toggle on-screen keypad">${iconSVG("grid", { size: 14 })}<span class="ttt-btn-label">Pad</span></button>
-      <button class="ttt-btn ttt-icon-btn" type="button" data-help
-              aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ttt-btn-label">Help</span></button>
-      <button class="ttt-btn ttt-icon-btn" type="button" data-cheats
-              aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ttt-btn-label">Cheats</span></button>
-      <button class="ttt-btn ttt-icon-btn" type="button" data-pause
-              aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="ttt-btn-label">Pause</span></button>
-      <button class="ttt-btn ttt-icon-btn" type="button" data-restart
-              aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ttt-btn-label">Restart</span></button>
-      <button class="ttt-btn ttt-icon-btn" type="button" data-exit
-              aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ttt-btn-label">Exit game</span></button>
-    </div>
-  </div>
-  <section class="game-panel ttt-board" data-board>
-    <svg class="ttt-svg" viewBox="0 0 300 300" data-svg data-turn="0" role="img" aria-label="Tic tac toe board">
-      <g data-cells></g>
-      <g class="ttt-grid">
-        <line x1="100" y1="14" x2="100" y2="286"/><line x1="200" y1="14" x2="200" y2="286"/>
-        <line x1="14" y1="100" x2="286" y2="100"/><line x1="14" y1="200" x2="286" y2="200"/>
-      </g>
-      <g data-ghost class="ttt-ghost"></g>
-      <g data-marks></g>
-      <g data-win></g>
-      <rect data-cursor class="ttt-cursor ttt-hide" width="84" height="84" rx="12"/>
-    </svg>
-
-    <div class="ttt-ov" data-ov="wait" hidden><div class="ttt-card">
-      <div class="ttt-head"><h3>Waiting for host</h3></div>
-      <div class="ttt-body ttt-center"><p>The host is setting up the first round. Marks are drawn randomly.</p></div>
-    </div></div>
-
-    <div class="ttt-ov" data-ov="cheats" hidden><div class="ttt-card ttt-cheatcard">
-      <div class="ttt-head"><h3>Cheats</h3><button class="ttt-btn" type="button" data-act="cheats-close" aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-      <div class="ttt-body">
-        <div class="ttt-cheatrow"><span>Hint: outline my best move</span>
-          <button class="ttt-btn ttt-cheaty" type="button" data-act="cheat-hint" aria-pressed="false">Off</button></div>
-        <div class="ttt-cheatrow"><span>Play my best move now</span>
-          <button class="ttt-btn ttt-cheaty" type="button" data-act="cheat-best">Play</button></div>
-        <div class="ttt-cheatrow"><span>Undo my last move</span>
-          <button class="ttt-btn ttt-cheaty" type="button" data-act="cheat-undo">Undo</button></div>
-        <div class="ttt-cheatrow"><span>Freeze bot: skip its next turn</span>
-          <button class="ttt-btn ttt-cheaty" type="button" data-act="cheat-skip">Freeze</button></div>
-      </div>
-      <div class="ttt-foot"><span class="ttt-note">Solo only · assisted rounds don't count</span><button class="ttt-btn" type="button" data-act="cheats-close">Close</button></div>
-    </div></div>
-
-    <div class="ttt-ov" data-ov="result" hidden><div class="ttt-card">
-      <div class="ttt-head"><h3 data-res="title">Round over</h3></div>
-      <div class="ttt-body ttt-center"><p data-res="sub"></p></div>
-      <div class="ttt-foot"><span class="ttt-note"></span><div class="ttt-row">
-        <button class="ttt-btn ttt-primary" type="button" data-act="restart" data-res="again">Play again</button>
-        <button class="ttt-btn" type="button" data-act="retry" data-res="retry" hidden>Retry puzzle</button>
-        <button class="ttt-btn" type="button" data-act="puzzle" data-res="newpuzzle" hidden>New puzzle</button>
-      </div></div>
-    </div></div>
-
-    <div class="ttt-ov" data-ov="pause" hidden><div class="ttt-card">
-      <div class="ttt-head"><h3>Paused</h3></div>
-      <div class="ttt-body ttt-center"><p>Bot turns and pending timers are frozen. Take your time.</p></div>
-      <div class="ttt-foot"><span class="ttt-note">Press P or Esc to resume</span><button class="ttt-btn ttt-primary" type="button" data-resume>Resume</button></div>
-    </div></div>
-
-    <div class="ttt-ov" data-ov="help" hidden><div class="ttt-card">
-      <div class="ttt-head"><h3>How to play</h3><button class="ttt-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-      <div class="ttt-body ttt-help">
-        <ol>
-          <li>Place your mark on an empty cell. Three in a row, column or diagonal wins.</li>
-          <li>Marks are drawn randomly every round: blue X always opens, so you may start or answer — versus the bot or versus a friend in a room.</li>
-          <li><b>Puzzle</b> deals a random mid-game position verified solvable: find the forced win against perfect defense. Retry keeps the same position.</li>
-          <li><b>Cheats</b> (solo only) can hint, auto-play, undo or freeze the bot. Assisted rounds are not counted.</li>
-        </ol>
-        <div>Mouse: click a cell, hover previews your mark. Keyboard: <kbd>1</kbd>–<kbd>9</kbd> place (left to right, top to bottom),
-        <kbd>←↑↓→</kbd> + <kbd>Enter</kbd> move and place, <kbd>N</kbd> puzzle, <kbd>R</kbd> restart,
-        <kbd>P</kbd> pause, <kbd>C</kbd> cheats, <kbd>H</kbd> help, <kbd>Esc</kbd> close.
-        On touch devices a 3×3 keypad appears under the board.</div>
-      </div>
-      <div class="ttt-foot"><span class="ttt-note">Press H to reopen this guide</span><button class="ttt-btn ttt-primary" type="button" data-help-close>Got it</button></div>
-    </div></div>
-  </section>
-  <div class="ttt-pad" data-pad></div>
-</div>`;
+    /* UI-kit alias: legacy data-act handlers still receive standard button actions. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+        if (!b.hasAttribute("data-act")) b.dataset.act = b.dataset.uiAction;
+    });
 
     /* ---------- refs + helpers ---------- */
     const $ = (s, r) => (r || root).querySelector(s);
@@ -314,19 +159,13 @@ export function mount(root, context = {}) {
     const btnCheats = $('[data-cheats]');
     const btnPause = $('[data-pause]');
     const btnPad = $('[data-btn="pad"]');
-    const padEl = $("[data-pad]");
+    const padEl = $("[data-gui-pad]");
     const cheatHintBtn = $('[data-act="cheat-hint"]');
     const cheatBestBtn = $('[data-act="cheat-best"]');
     const cheatUndoBtn = $('[data-act="cheat-undo"]');
     const cheatSkipBtn = $('[data-act="cheat-skip"]');
 
-    const NS = "http://www.w3.org/2000/svg";
-    const mk = (tag, attrs, parent) => {
-        const el = document.createElementNS(NS, tag);
-        for (const k in attrs) el.setAttribute(k, attrs[k]);
-        if (parent) parent.appendChild(el);
-        return el;
-    };
+    const mk = kit.mk;
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
         ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const CX = (i) => 50 + (i % 3) * 100;
@@ -539,12 +378,12 @@ export function mount(root, context = {}) {
         ov.wait.hidden = !waiting || helpOpen || ui.cheats || paused;
         ov.result.hidden = !(over && ui.resultShown) || helpOpen || ui.cheats || paused;
 
-        const pLabel = btnPause.querySelector(".ttt-btn-label");
+        const pLabel = btnPause.querySelector(".gui-btn-label");
         if (pLabel) pLabel.textContent = paused ? "Resume" : "Pause";
         btnPause.setAttribute("aria-label", paused ? "Resume" : "Pause");
         btnPause.disabled = online;
 
-        const cLabel = btnCheats.querySelector(".ttt-btn-label");
+        const cLabel = btnCheats.querySelector(".gui-btn-label");
         if (cLabel) cLabel.textContent = ui.cheats ? "Cheats on" : "Cheats";
         btnCheats.setAttribute("aria-pressed", String(ui.cheats));
         btnCheats.classList.toggle("on", ui.cheats || ui.hint);
@@ -553,22 +392,22 @@ export function mount(root, context = {}) {
         btnDiff.hidden = online;
         btnPuzzle.hidden = online;
         if (!online) {
-            const dLabel = btnDiff.querySelector(".ttt-btn-label");
+            const dLabel = btnDiff.querySelector(".gui-btn-label");
             if (dLabel) dLabel.textContent = state && state.difficulty === "easy" ? "Easy" : "Perfect";
             btnDiff.setAttribute("aria-label", state && state.difficulty === "easy"
-                ? "Bot: Easy — click for Perfect" : "Bot: Perfect — click for Easy");
+                ? "Bot: Easy â€” click for Perfect" : "Bot: Perfect â€” click for Easy");
         }
     }
 
     function render() {
         syncOverlays();
         if (!state) { // guest menunggu state pertama dari host
-            hud.status.textContent = "Waiting for host…";
+            hud.status.textContent = "Waiting for hostâ€¦";
             hud.dot.className = "ttt-dot";
-            hud.role.textContent = "—";
-            hud.round.textContent = "—";
-            hud.score.textContent = "—";
-            hud.streak.textContent = "—";
+            hud.role.textContent = "â€”";
+            hud.round.textContent = "â€”";
+            hud.score.textContent = "â€”";
+            hud.streak.textContent = "â€”";
             hud.best.textContent = String(best);
             hud.puzzleChip.hidden = true;
             return;
@@ -617,14 +456,14 @@ export function mount(root, context = {}) {
         if (over) { hud.status.textContent = "Round over"; }
         else if (myTurn) { hud.status.textContent = "Your turn"; hud.dot.classList.add("is-you"); }
         else {
-            hud.status.textContent = online ? "Opponent's turn" : "Bot thinking…";
+            hud.status.textContent = online ? "Opponent's turn" : "Bot thinkingâ€¦";
             hud.dot.classList.add("is-opp");
             if (!online) hud.dot.classList.add("is-think");
         }
 
         const badge = (m) => `<b class="ttt-badge ${m === 1 ? "is-x" : "is-o"}">${m === 1 ? "X" : "O"}</b>`;
         if (state.puzzle) {
-            hud.role.innerHTML = `Puzzle ${badge(my)} — find the forced win.`;
+            hud.role.innerHTML = `Puzzle ${badge(my)} â€” find the forced win.`;
         } else if (online) {
             hud.role.innerHTML = `${badge(my)} vs ${esc(nameOf(1 - playerIndex))} ${badge(opp)}`;
         } else {
@@ -632,8 +471,8 @@ export function mount(root, context = {}) {
         }
         hud.round.textContent = state.puzzle ? "P#" + state.puzzle.num : String(state.round);
         hud.score.textContent = online
-            ? `${scoreOf(0)}–${scoreOf(1)} · D${state.score.d}`
-            : `${scoreOf(0)}–${scoreOf(1)} · D${state.score.d}`;
+            ? `${scoreOf(0)}â€“${scoreOf(1)} Â· D${state.score.d}`
+            : `${scoreOf(0)}â€“${scoreOf(1)} Â· D${state.score.d}`;
         hud.streak.textContent = String(state.streak);
         hud.best.textContent = String(best);
         hud.puzzleChip.hidden = !state.puzzle;
@@ -651,7 +490,9 @@ export function mount(root, context = {}) {
         /* cheat overlay controls */
         if (over) ui.cheats = false;
         cheatHintBtn.setAttribute("aria-pressed", String(ui.hint));
-        cheatHintBtn.textContent = ui.hint ? "On" : "Off";
+        cheatHintBtn.classList.toggle("on", ui.hint);
+        const hintEm = cheatHintBtn.querySelector("em");
+        if (hintEm) hintEm.textContent = ui.hint ? "On" : "Off";
         cheatBestBtn.disabled = !myTurn;
         cheatUndoBtn.disabled = !(state.phase === "play" && state.moves.some((m) => m.m === state.marks[0]));
         cheatSkipBtn.disabled = !(state.phase === "play") || state.skipAI;
@@ -670,9 +511,9 @@ export function mount(root, context = {}) {
 
     function renderResult() {
         const my = myMark(), w = state.winner;
-        const cheatNote = state.cheated ? " Cheat-assisted round — not counted." : "";
+        const cheatNote = state.cheated ? " Cheat-assisted round â€” not counted." : "";
         const sess = online
-            ? `Session: ${nameOf(0)} ${scoreOf(0)} · ${nameOf(1)} ${scoreOf(1)} · ${state.score.d} draws.`
+            ? `Session: ${nameOf(0)} ${scoreOf(0)} Â· ${nameOf(1)} ${scoreOf(1)} Â· ${state.score.d} draws.`
             : `Session: ${scoreOf(0)}W / ${scoreOf(1)}L / ${state.score.d}D.`;
         let title, sub, tone = "";
         if (state.puzzle) {
@@ -681,7 +522,7 @@ export function mount(root, context = {}) {
                 sub = `You found the forced win. Solved ${state.puzzlesSolved} this session.` + cheatNote;
             } else {
                 title = "Puzzle failed"; tone = "ttt-bad";
-                sub = (w === 0 ? "The win slipped away — perfect defense holds a draw."
+                sub = (w === 0 ? "The win slipped away â€” perfect defense holds a draw."
                     : "The bot punished the mistake.") + " Retry the same position or deal a new one." + cheatNote;
             }
         } else if (w === 0) {
@@ -762,7 +603,7 @@ export function mount(root, context = {}) {
         state.marks = freshMarks(); // undian lagi: siapa X (jalan dulu) siapa O
         state.puzzle = null;
         publish();
-        if (!online && state.marks[1] === 1) later(aiTurn, 650); // bot kebagian X → bot buka
+        if (!online && state.marks[1] === 1) later(aiTurn, 650); // bot kebagian X â†’ bot buka
     }
 
     function startPuzzle() {
@@ -979,7 +820,7 @@ export function mount(root, context = {}) {
         const k = e.key;
         if ((k === "Enter" || k === " ") && t && t.closest && t.closest("button,summary,a")) return;
 
-        /* prioritas: help → cheats → pause/Escape → aksi game */
+        /* prioritas: help â†’ cheats â†’ pause/Escape â†’ aksi game */
         if (k === "h" || k === "H") { toggleHelp(); e.preventDefault(); return; }
         if (k === "c" || k === "C") { toggleCheats(); e.preventDefault(); return; }
         if (k === "p" || k === "P" || k === "Escape") {
@@ -1046,7 +887,7 @@ export function mount(root, context = {}) {
     } else {
         state = initialState();
         render();
-        if (state.marks[1] === 1) later(aiTurn, 700); // bot kebagian X → bot jalan duluan
+        if (state.marks[1] === 1) later(aiTurn, 700); // bot kebagian X â†’ bot jalan duluan
     }
     syncFreeze();
 
@@ -1058,6 +899,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerout", onOut);
             document.removeEventListener("keydown", onKey);
             subs.forEach((off) => { if (typeof off === "function") off(); });
+            root.replaceChildren();
         },
     };
 }

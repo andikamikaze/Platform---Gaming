@@ -5,6 +5,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "uno",
@@ -221,272 +222,133 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("uno-help-seen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    root.innerHTML = `
-<style>
-.uno-app{width:100%;height:100%;min-height:0;display:flex;flex-direction:column;gap:10px;color:#0f172a;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;outline:none}
-.uno-app *{box-sizing:border-box}
-.uno-app [hidden]{display:none!important}
-.uno-app button:focus-visible{outline:2px solid #6366f1;outline-offset:2px}
-/* HUD: semua info + kontrol, tanpa intro/footer */
-.uno-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.uno-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;background:#f1f5f9;color:#475569;border-radius:99px;padding:4px 10px;font-size:11px;font-weight:700;white-space:nowrap}
-.uno-chip b{color:#0f172a;font-variant-numeric:tabular-nums}
-.uno-dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:#94a3b8}
-.uno-spacer{flex:1 1 auto;min-width:4px}
-.uno-btn{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;font-size:12px;font-weight:700;color:#0f172a;cursor:pointer;min-height:36px;transition:background .16s,transform .16s}
-.uno-btn:hover:not(:disabled){background:#f1f5f9}
-.uno-btn:disabled{opacity:.45;cursor:default}
-.uno-btn.primary{background:#0f172a;border-color:#0f172a;color:#fff}
-.uno-btn.primary:hover:not(:disabled){background:#1e293b}
-.uno-btn.on{border-color:#6366f1;color:#4338ca;background:#eef2ff}
-.uno-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.uno-icon-btn svg{flex:none;display:block}
-.uno-btn-label{white-space:nowrap}
-.uno-btn kbd{margin-left:6px}
-.uno-app kbd{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:4px;padding:0 4px;font-size:10px;font-family:inherit;color:#64748b}
-.uno-btn.primary kbd{background:#ffffff22;border-color:#ffffff33;color:#fff}
-/* Board mengisi sisa tinggi; konten proporsional dan ter-tengah */
-.uno-app.game-fill > .uno-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:0;border-radius:14px;overflow:hidden;background:#f8fafc}
-.uno-board{width:100%;max-width:920px;max-height:100%;min-height:0;display:flex;flex-direction:column;gap:10px;margin:auto;padding:14px;overflow:auto}
-.uno-panel{display:flex;flex-direction:column;gap:12px;min-width:0;overflow:hidden}
-.uno-zlabel{font-size:10.5px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#94a3b8;margin-bottom:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.uno-opps{display:flex;gap:8px;flex-wrap:wrap}
-.uno-opp{flex:1 1 150px;min-width:150px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;transition:border-color .16s,box-shadow .16s}
-.uno-opp.cur{border-color:#6366f1;box-shadow:0 0 0 2px #6366f122}
-.uno-opphead{display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:8px}
-.uno-count{margin-left:auto;background:#e2e8f0;border-radius:99px;padding:2px 8px;font-size:11px;font-weight:800;color:#334155}
-.uno-badge{background:#fde047;color:#713f12;border-radius:99px;padding:2px 8px;font-size:10px;font-weight:900;letter-spacing:.5px}
-.uno-backs{display:flex;gap:4px;flex-wrap:wrap;align-items:center;min-height:30px}
-.uno-back{width:20px;height:30px;border-radius:4px;background:#1e293b;flex:none}
-.uno-mini svg{width:30px;height:45px;display:block;border-radius:4px}
-.uno-more{font-size:11px;font-weight:800;color:#64748b}
-.uno-tablezone{background:#f8fafc;border:1px solid #eef2f7;border-radius:12px;padding:16px}
-.uno-table{display:flex;align-items:center;justify-content:center;gap:24px;flex-wrap:wrap}
-.uno-deck{position:relative;border:none;background:none;padding:0;min-width:44px;min-height:44px;cursor:pointer;transition:transform .16s}
-.uno-deck svg{width:66px;height:99px;display:block;border-radius:10px;box-shadow:0 3px 8px #0f172a1f}
-.uno-deck.ready:hover{transform:translateY(-3px)}
-.uno-deck.hint svg{box-shadow:0 0 0 3px #6366f155,0 3px 8px #0f172a1f}
-.uno-deckcount{position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;font-size:10.5px;font-weight:800;border-radius:99px;padding:1px 8px;pointer-events:none}
-.uno-piletag{font-size:10px;font-weight:800;letter-spacing:1.2px;color:#94a3b8;text-align:center;margin-top:12px}
-.uno-dir{text-align:center;color:#64748b}
-.uno-dir b{font-size:26px;display:block;line-height:1}
-.uno-dir small{font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase}
-.uno-discard svg{width:92px;height:138px;display:block;border-radius:12px;box-shadow:0 5px 14px #0f172a26}
-.uno-discard.pop svg{animation:unoPop .2s ease}
-.uno-colorchip{display:flex;align-items:center;gap:8px;justify-content:center;margin-top:8px;font-size:12px;font-weight:800;color:#334155}
-.uno-dotcard{width:11px;height:11px;border-radius:50%;display:inline-block;flex:none}
-.uno-last{text-align:center;font-size:12px;color:#64748b;margin-top:12px;min-height:16px}
-.uno-picker{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding:12px;background:#eef2ff;border-radius:10px}
-.uno-picker span{font-size:12.5px;font-weight:700;color:#3730a3}
-.uno-colorbtn{border:none;border-radius:9px;padding:10px 16px;font-size:12.5px;font-weight:800;cursor:pointer;color:#fff;min-height:44px}
-.uno-colorbtn small{opacity:.8;font-weight:700}
-.uno-hand{display:flex;gap:8px;overflow-x:auto;padding:8px 2px 12px;min-height:120px;align-items:flex-end;scrollbar-width:thin;overscroll-behavior-x:contain}
-.uno-card{border:none;background:none;padding:0;flex:none;cursor:pointer;transition:transform .16s,opacity .16s;border-radius:10px}
-.uno-card svg{width:72px;height:108px;display:block;border-radius:10px;box-shadow:0 3px 8px #0f172a1f}
-.uno-card.hot svg{box-shadow:0 0 0 2px #6366f1,0 4px 10px #0f172a29}
-.uno-card.hot:hover{transform:translateY(-7px)}
-.uno-card.off{opacity:.38;filter:saturate(.5)}
-.uno-card.idle{opacity:.8}
-.uno-card.sel svg{outline:3px solid #0f172a;outline-offset:2px}
-/* Touch pad adalah sibling board, bukan anak board */
-.uno-pad{display:none;justify-content:center;align-items:center;gap:8px;margin-top:2px}
-.uno-pad .uno-btn{min-width:48px;font-size:15px}
-.uno-toasts{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center;z-index:6;pointer-events:none;max-width:92%}
-.uno-toast{background:#0f172aee;color:#f8fafc;padding:6px 14px;border-radius:99px;font-size:12px;font-weight:700;animation:unoToast 2.2s forwards;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.uno-toast.good{background:#166534ee}
-.uno-toast.bad{background:#991b1bee}
-.uno-toast.warn{background:#92400eee}
-/* Overlay modal: head/foot tetap, isi bisa scroll */
-.uno-ov{position:absolute;inset:0;z-index:5;background:#f8fafcee;backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px}
-.uno-ovcard{display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px;max-width:560px;width:100%;max-height:100%;box-shadow:0 12px 28px #0f172a18}
-.uno-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
-.uno-head h3{margin:0;font-size:19px;line-height:1.25}
-.uno-body{flex:1 1 auto;min-height:0;overflow:auto}
-.uno-body p,.uno-ovsub{margin:8px 0;font-size:13px;line-height:1.6;color:#334155}
-.uno-body ul{margin:8px 0;padding-left:18px;font-size:13px;line-height:1.7;color:#334155}
-.uno-foot{flex:none;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0}
-.uno-ovbtns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.uno-ovhint{font-size:11.5px;color:#94a3b8}
-.uno-note{font-size:11.5px;color:#92400e;background:#fef3c7;border-radius:8px;padding:8px 12px;margin:8px 0}
-.uno-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.uno-help b{display:block;margin:10px 0 4px;font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#64748b}
-.uno-help p{margin:6px 0;font-size:12.5px;line-height:1.55}
-.uno-help ul{font-size:12.5px}
-.uno-kbd{display:inline-block;padding:1px 5px;border:1px solid #e2e8f0;border-bottom-width:2px;border-radius:5px;background:#f8fafc;font:600 10px/1.4 ui-monospace,monospace;color:#334155}
-.uno-cheats{display:flex;flex-direction:column}
-.uno-cheat{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid #f1f5f9;min-height:44px}
-.uno-cheat b{font-size:13px;display:block}
-.uno-cheat small{font-size:11.5px;color:#64748b}
-@keyframes unoPop{from{transform:scale(.85);opacity:.4}}
-@keyframes unoToast{0%{opacity:0;transform:translateY(-6px)}10%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
-@media (max-width:700px){
- .uno-app .uno-panel{padding:12px}
-}
-@media (prefers-reduced-motion:reduce){
- .uno-app *{animation:none!important;transition:none!important}
-}
-/* --- layout final: override pointer:coarse 44px dengan spesifisitas lebih tinggi --- */
-@media (max-width:640px){
- .uno-app{gap:6px}
- .uno-app .uno-hud{gap:4px}
- .uno-app .uno-hud .uno-chip{padding:4px 6px;font-size:9px;min-height:0}
- .uno-app .uno-hud .uno-chip[data-hud="skill"],
- .uno-app .uno-hud .uno-chip[data-hud="best"],
- .uno-app .uno-hud .uno-chip[data-hud="room"]{display:none}
- .uno-app .uno-hud .uno-btn-label,.uno-app .uno-hud .uno-spacer{display:none}
- .uno-app .uno-hud .uno-btn{min-height:32px;padding:5px 9px;font-size:9px}
- .uno-app.game-fill > .uno-panel:has(.uno-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
- .uno-app .uno-board{padding:10px;gap:8px}
- .uno-app .uno-card svg{width:58px;height:87px}
- .uno-app .uno-discard svg{width:78px;height:117px}
- .uno-app .uno-deck svg{width:56px;height:84px}
- .uno-app .uno-opp{min-width:120px;flex-basis:120px;padding:8px}
- .uno-app .uno-table{gap:16px}
- .uno-app .uno-tablezone{padding:12px}
- .uno-app .uno-ov{padding:8px}
- .uno-app .uno-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
- .uno-app .uno-body{scrollbar-width:none}
- .uno-app .uno-body::-webkit-scrollbar{display:none}
- .uno-app .uno-help{grid-template-columns:1fr;gap:8px}
- .uno-app .uno-foot{padding-top:8px}
- .uno-app .uno-note{display:none}
- .uno-app .uno-pad{display:flex}
-}
-@media (pointer:coarse){
- .uno-app .uno-hud .uno-btn{min-height:32px;padding:5px 9px;font-size:9px}
- .uno-app .uno-pad{display:flex}
- .uno-app .uno-pad .uno-btn{min-width:48px;min-height:44px}
- .uno-app .uno-ovcard .uno-btn{min-height:44px}
-}
-</style>
-<div class="game-app uno-app game-fill" data-uno>
-  <div class="uno-hud">
-    <span class="uno-chip">LV <b data-hud="level">1</b> <span data-hud="skill">Casual bots</span></span>
-    <span class="uno-chip" data-hud="bestchip">BEST <b data-hud="best">—</b></span>
-    <span class="uno-chip"><i class="uno-dot" data-status-dot></i><span data-status>Ready</span></span>
-    <span class="uno-chip">HAND <b data-hud="hand">0</b></span>
-    <span class="uno-chip">DECK <b data-hud="deck">0</b></span>
-    <span class="uno-chip" data-hud="room" hidden>ROOM · P<b data-hud="seat">1</b></span>
-    <span class="uno-chip" data-hud="cheated" hidden>🪄 cheated</span>
-    <span class="uno-spacer"></span>
-    <button class="uno-btn uno-icon-btn" type="button" data-act="draw" data-drawbtn aria-label="Draw a card" title="Draw a card (D)">${iconSVG("layers", { size: 14 })}<span class="uno-btn-label">Draw</span></button>
-    <button class="uno-btn uno-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="uno-btn-label">Help</span></button>
-    <button class="uno-btn uno-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)" ${online ? "disabled" : ""}>${iconSVG("wrench", { size: 14 })}<span class="uno-btn-label">Cheats</span></button>
-    <button class="uno-btn uno-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14 })}<span class="uno-btn-label">Pause</span></button>
-    <button class="uno-btn uno-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="uno-btn-label">Restart</span></button>
-    <button class="uno-btn uno-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="uno-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel uno-panel" data-board>
-    <div class="uno-board">
-      <div class="uno-zone">
-        <div class="uno-zlabel">Opponents</div>
-        <div class="uno-opps" data-opps></div>
-      </div>
+    createGameShell(root, {
+      prefix: "uno",
+      boardClass: "uno-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["score", "turn"],
+        disabledActions: online ? ["cheats", "pause"] : [],
+      },
+      info: [
+        { raw: '<span class="gui-chip" data-hud="skill">Casual bots</span>' },
+        { raw: '<span class="gui-chip"><i class="uno-dot" data-status-dot></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip">HAND <b data-hud="hand">0</b></span>' },
+        { raw: '<span class="gui-chip">DECK <b data-hud="deck">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="room" hidden>ROOM \u00b7 P<b data-hud="seat">1</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="cheated" hidden>cheated</span>' },
+      ],
+      controls: [
+        { label: "Draw", icon: "layers", attrs: ' data-act="draw" data-drawbtn aria-label="Draw a card" title="Draw a card (D)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "uno-board" }, board);
+          const oppsZone = mk("div", { class: "uno-zone" }, wrap);
+          mk("div", { class: "uno-zlabel", text: "Opponents" }, oppsZone);
+          mk("div", { class: "uno-opps", "data-opps": "" }, oppsZone);
+          const tableZone = mk("div", { class: "uno-zone uno-tablezone" }, wrap);
+          mk("div", { class: "uno-zlabel", text: "Table" }, tableZone);
+          const table = mk("div", { class: "uno-table" }, tableZone);
+          const deckWrap = mk("div", {}, table);
+          const deck = mk("button", { class: "uno-deck", type: "button", "data-act": "draw", "aria-label": "Draw a card (D)" }, deckWrap);
+          mk("span", { class: "uno-deckcount", "data-deckcount": "", text: "0" }, deck);
+          mk("div", { class: "uno-piletag", text: "DRAW" }, deckWrap);
+          mk("div", { class: "uno-dir", "data-dir": "" }, table);
+          const pile = mk("div", {}, table);
+          mk("div", { class: "uno-discard", "data-discard": "" }, pile);
+          const color = mk("div", { class: "uno-colorchip" }, pile);
+          mk("span", { class: "uno-dotcard", "data-colordot": "" }, color);
+          mk("span", { "data-colorname": "", text: "\u2014" }, color);
+          mk("div", { class: "uno-last", "data-last": "", "aria-live": "polite" }, tableZone);
+          const picker = mk("div", { class: "uno-picker", "data-picker": "", hidden: "" }, tableZone);
+          mk("span", { text: "Wild! Pick a color:" }, picker);
+          for (const [col, label, key, colorHex] of [["red", "Red", "1", "#ef4444"], ["yellow", "Yellow", "2", "#f59e0b"], ["green", "Green", "3", "#22c55e"], ["blue", "Blue", "4", "#3b82f6"]]) {
+            const b = mk("button", { class: "uno-colorbtn", type: "button", "data-act": "color", "data-color": col, style: "background:" + colorHex }, picker);
+            mk("span", { text: label + " " }, b);
+            mk("small", { text: key }, b);
+          }
+          const cancel = mk("button", { class: "gui-btn", type: "button", "data-act": "cancelColor" }, picker);
+          mk("span", { class: "gui-btn-label", text: "Cancel" }, cancel);
+          const handZone = mk("div", { class: "uno-zone" }, wrap);
+          const zl = mk("div", { class: "uno-zlabel" }, handZone);
+          mk("span", { text: "Your hand \u00b7 " }, zl);
+          mk("span", { class: "uno-badge", "data-handuno": "", hidden: "", text: "UNO!" }, zl);
+          mk("div", { class: "uno-hand", "data-hand": "" }, handZone);
+          mk("div", { class: "uno-toasts", "data-toasts": "", "aria-live": "polite" }, board);
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Your turn", paragraphs: ["Match the table's <b>color</b> or <b>number / symbol</b>. Wilds always fit \u2014 then pick the next color.", "<b>Stuck?</b> Tap the deck or <b>Draw</b>. If the drawn card fits it is played automatically; otherwise your turn passes."] },
+            { title: "Action cards", items: [
+              "<b>Skip</b> \u2014 next player loses a turn.",
+              "<b>Reverse</b> \u2014 flips direction (with 2 players it acts as a Skip).",
+              "<b>+2</b> \u2014 next player draws 2 and is skipped.",
+              "<b>Wild</b> \u2014 you choose the color.",
+              "<b>Wild +4</b> \u2014 choose a color; next player draws 4 and is skipped.",
+            ] },
+            { title: "Rules", paragraphs: [
+              "Be the first to empty your hand. UNO is called automatically at one card \u2014 no penalty, no timers.",
+              "Every deal is seeded and validated so you start with at least two playable cards. Win \u2192 next level with smarter bots. Lose \u2192 retry the <i>exact same deal</i>.",
+            ] },
+            { title: "Controls", items: [
+              '<span class="gui-kbd">\u2190 \u2192</span> select \u00b7 <span class="gui-kbd">Enter</span> play \u00b7 <span class="gui-kbd">D</span> draw \u00b7 <span class="gui-kbd">1\u20134</span> pick color',
+              '<span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause \u00b7 <span class="gui-kbd">R</span> restart \u00b7 <span class="gui-kbd">Esc</span> close',
+              "Mobile: tap cards or use the pad below the board.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ["Sandbox mode \u2014 using any cheat marks this round, and your best level will not increase. Cheats are disabled in room matches."],
+          toggles: [
+            { key: "cheat", value: "reveal", label: "Reveal bot hands" },
+            { key: "cheat", value: "free", label: "Free play" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "wild", label: "Add a Wild", hint: "+ Wild" },
+            { key: "cheat", value: "trim", label: "Burn 3 cards", hint: "Burn 3" },
+            { key: "cheat", value: "tax", label: "Tax the bots", hint: "Tax bots" },
+            { key: "cheat", value: "win", label: "Instant win", hint: "Win now" },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span data-overtitle>Game over</span>',
+          body: '<p data-overreason></p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions" data-overbtns></div></div>',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const row = mk("div", { class: "uno-pad" }, padEl);
+          const prev = mk("button", { class: "gui-btn", type: "button", "data-act": "selPrev", "aria-label": "Select previous card" }, row);
+          prev.insertAdjacentHTML("beforeend", iconSVG("chevronLeft", { size: 16 }));
+          const play = mk("button", { class: "gui-btn gui-primary", type: "button", "data-act": "playSel", "data-padplay": "" }, row);
+          mk("span", { class: "gui-btn-label", text: "Play" }, play);
+          const next = mk("button", { class: "gui-btn", type: "button", "data-act": "selNext", "aria-label": "Select next card" }, row);
+          next.insertAdjacentHTML("beforeend", iconSVG("chevronRight", { size: 16 }));
+        },
+      },
+    });
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+      root.querySelector(".game-app").classList.add("touch");
+    }
 
-      <div class="uno-zone uno-tablezone">
-        <div class="uno-zlabel">Table</div>
-        <div class="uno-table">
-          <div>
-            <button type="button" class="uno-deck" data-act="draw" aria-label="Draw a card (D)">${backSvg()}<span class="uno-deckcount" data-deckcount>0</span></button>
-            <div class="uno-piletag">DRAW</div>
-          </div>
-          <div class="uno-dir" data-dir><b>↻</b><small>Clockwise</small></div>
-          <div>
-            <div class="uno-discard" data-discard></div>
-            <div class="uno-colorchip"><span class="uno-dotcard" data-colordot></span><span data-colorname>—</span></div>
-          </div>
-        </div>
-        <div class="uno-last" data-last aria-live="polite"></div>
-        <div class="uno-picker" data-picker hidden>
-          <span>Wild! Pick a color:</span>
-          <button type="button" class="uno-colorbtn" data-act="color" data-color="red" style="background:#ef4444">Red <small>1</small></button>
-          <button type="button" class="uno-colorbtn" data-act="color" data-color="yellow" style="background:#f59e0b">Yellow <small>2</small></button>
-          <button type="button" class="uno-colorbtn" data-act="color" data-color="green" style="background:#22c55e">Green <small>3</small></button>
-          <button type="button" class="uno-colorbtn" data-act="color" data-color="blue" style="background:#3b82f6">Blue <small>4</small></button>
-          <button type="button" class="uno-btn" data-act="cancelColor">Cancel</button>
-        </div>
-      </div>
-
-      <div class="uno-zone">
-        <div class="uno-zlabel">Your hand · <span class="uno-badge" data-handuno hidden>UNO!</span></div>
-        <div class="uno-hand" data-hand></div>
-      </div>
-    </div>
-
-    <div class="uno-toasts" data-toasts aria-live="polite"></div>
-
-    <div class="uno-ov" data-ov="help" hidden>
-      <div class="uno-ovcard">
-        <div class="uno-head"><h3>How to play</h3><button class="uno-btn" type="button" data-act="closeHelp" aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="uno-body uno-help">
-          <div>
-            <b>Your turn</b>
-            <p>Match the table's <b>color</b> or <b>number / symbol</b>. Wilds always fit — then pick the next color.</p>
-            <p><b>Stuck?</b> Tap the deck or <b>Draw</b>. If the drawn card fits it is played automatically; otherwise your turn passes.</p>
-            <b>Action cards</b>
-            <ul>
-              <li><b>Skip</b> — next player loses a turn.</li>
-              <li><b>Reverse</b> — flips direction (with 2 players it acts as a Skip).</li>
-              <li><b>+2</b> — next player draws 2 and is skipped.</li>
-              <li><b>Wild</b> — you choose the color.</li>
-              <li><b>Wild +4</b> — choose a color; next player draws 4 and is skipped.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <p>Be the first to empty your hand. UNO is called automatically at one card — no penalty, no timers.</p>
-            <p>Every deal is seeded and validated so you start with at least two playable cards. Win → next level with smarter bots. Lose → retry the <i>exact same deal</i>.</p>
-            <b>Controls</b>
-            <ul>
-              <li><span class="uno-kbd">← →</span> select · <span class="uno-kbd">Enter</span> play · <span class="uno-kbd">D</span> draw · <span class="uno-kbd">1–4</span> pick color</li>
-              <li><span class="uno-kbd">H</span> help · <span class="uno-kbd">C</span> cheats · <span class="uno-kbd">P</span> pause · <span class="uno-kbd">R</span> restart · <span class="uno-kbd">Esc</span> close</li>
-              <li>Mobile: tap cards or use the ◀ Play ▶ pad below the board.</li>
-            </ul>
-            <div class="uno-foot"><span class="uno-note">Press H to reopen this guide</span><button class="uno-btn primary" type="button" data-act="closeHelp">Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="uno-ov" data-ov="cheats" hidden>
-      <div class="uno-ovcard">
-        <div class="uno-head"><h3>Cheats</h3><button class="uno-btn" type="button" data-act="closeCheats" aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="uno-body uno-cheats">
-          <div class="uno-note">Sandbox mode — using any cheat marks this round, and your best level won't increase. Cheats are disabled in room matches.</div>
-          <div data-cheatlist></div>
-        </div>
-        <div class="uno-foot"><span class="uno-note">Offline games only</span><button class="uno-btn" type="button" data-act="closeCheats">Close cheats</button></div>
-      </div>
-    </div>
-
-    <div class="uno-ov" data-ov="pause" hidden>
-      <div class="uno-ovcard">
-        <div class="uno-head"><h3>Paused</h3></div>
-        <div class="uno-body"><p>The board, bots and timers are frozen.</p></div>
-        <div class="uno-foot"><span class="uno-note">Press P or Esc to resume</span><button class="uno-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="uno-ov" data-ov="over" hidden>
-      <div class="uno-ovcard">
-        <div class="uno-head"><h3 data-overtitle>Game over</h3></div>
-        <div class="uno-body"><p class="uno-ovsub" data-overreason></p></div>
-        <div class="uno-foot"><div class="uno-ovbtns" data-overbtns></div></div>
-      </div>
-    </div>
-  </section>
-  <div class="uno-pad">
-    <button type="button" class="uno-btn" data-act="selPrev" aria-label="Select previous card">${iconSVG("chevronLeft", { size: 16 })}</button>
-    <button type="button" class="uno-btn primary" data-act="playSel" data-padplay>Play</button>
-    <button type="button" class="uno-btn" data-act="selNext" aria-label="Select next card">${iconSVG("chevronRight", { size: 16 })}</button>
-  </div>
-</div>`;
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
     const statusEl = $("[data-status]"), dotEl = $("[data-status-dot]");
     const hud = {
         level: $('[data-hud="level"]'), skill: $('[data-hud="skill"]'), best: $('[data-hud="best"]'),
-        bestChip: $('[data-hud="bestchip"]'), hand: $('[data-hud="hand"]'), deck: $('[data-hud="deck"]'),
+        bestChip: $('[data-chip="best"]'), hand: $('[data-hud="hand"]'), deck: $('[data-hud="deck"]'),
         room: $('[data-hud="room"]'), seat: $('[data-hud="seat"]'), cheated: $('[data-hud="cheated"]'),
     };
     const oppsEl = $("[data-opps]"), discardEl = $("[data-discard]");
@@ -495,14 +357,18 @@ export function mount(root, context = {}) {
     const pickerEl = $("[data-picker]"), handEl = $("[data-hand]");
     const handUnoEl = $("[data-handuno]");
     const drawBtn = $("[data-drawbtn]"), padPlayBtn = $("[data-padplay]");
-    const restartBtn = $(".uno-hud [data-restart]"), cheatsBtn = $("[data-cheats]"), pauseBtn = $("[data-pause]");
+    const restartBtn = $("[data-restart]"), cheatsBtn = $("[data-cheats]"), pauseBtn = $("[data-pause]");
     const toastsEl = $("[data-toasts]");
     const ov = {
         help: $('[data-ov="help"]'), cheats: $('[data-ov="cheats"]'),
         pause: $('[data-ov="pause"]'), over: $('[data-ov="over"]'),
     };
     const overTitle = $("[data-overtitle]"), overReason = $("[data-overreason]"), overBtns = $("[data-overbtns]");
-    const cheatList = $("[data-cheatlist]");
+    /* UI-kit aliases: legacy overlay close / cheat actions. */
+    root.querySelectorAll("[data-help-close]").forEach((b) => { b.dataset.act = "closeHelp"; });
+    root.querySelectorAll("[data-cheat-close]").forEach((b) => { b.dataset.act = "closeCheats"; });
+    const cheatRows = Array.from(root.querySelectorAll("[data-cheat]"));
+    cheatRows.forEach((b) => { b.dataset.act = "cheat"; });
 
     /* ---------------- identitas & kursi ---------------- */
     /* Multiplayer: kursi diacak lewat swapSeats. actor = index koneksi (host 0, guest 1). */
@@ -851,7 +717,7 @@ export function mount(root, context = {}) {
         hud.cheated.hidden = !state.cheated;
         const anyPlayable = me.hand.some((c) => free || canPlay(c, t, state.currentColor));
         if (state.phase === "over") {
-            statusEl.textContent = state.winner === my ? "You win! 🎉" : state.players[state.winner].name + " wins";
+            statusEl.textContent = state.winner === my ? "You win!" : state.players[state.winner].name + " wins";
             dotEl.style.background = "#64748b";
         } else if (myTurn) {
             statusEl.textContent = anyPlayable ? "Your turn — tap a glowing card" : "No match — tap the deck to draw";
@@ -910,7 +776,7 @@ export function mount(root, context = {}) {
         const blocked = helpOpen || cheatsOpen || paused;
         drawBtn.disabled = !myTurn || blocked;
         padPlayBtn.disabled = !myTurn || blocked || !(free || canPlay(me.hand[sel], t, state.currentColor));
-        const restartLabel = restartBtn.querySelector(".uno-btn-label");
+        const restartLabel = restartBtn.querySelector(".gui-btn-label");
         if (restartLabel) restartLabel.textContent = online ? "Rematch" : "Restart";
         restartBtn.setAttribute("aria-label", online ? "Rematch" : "Restart");
         cheatsBtn.hidden = online;
@@ -930,7 +796,7 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || helpOpen || cheatsOpen;
         ov.over.hidden = !resultOpen || helpOpen || cheatsOpen || paused;
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".uno-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtn.title = (paused ? "Resume" : "Pause") + " (P)";
@@ -947,25 +813,23 @@ export function mount(root, context = {}) {
 
     function renderCheats() {
         const c = state.cheats, dis = state.phase === "over";
-        const rows = [
-            { k: "reveal", label: "Reveal bot hands", desc: "See every opponent card.", btn: c.reveal ? "ON" : "OFF", on: c.reveal, toggle: true },
-            { k: "free", label: "Free play", desc: "Play any card, ignore matching.", btn: c.freePlay ? "ON" : "OFF", on: c.freePlay, toggle: true },
-            { k: "wild", label: "Add a Wild", desc: "Puts a Wild in your hand.", btn: "+ Wild" },
-            { k: "trim", label: "Burn 3 cards", desc: "Removes up to 3 cards (keeps 1).", btn: "Burn 3" },
-            { k: "tax", label: "Tax the bots", desc: "Every bot draws 2 cards.", btn: "Tax bots" },
-            { k: "win", label: "Instant win", desc: "End the round as the winner.", btn: "Win now" },
-        ];
-        cheatList.innerHTML = rows.map((r) =>
-            '<div class="uno-cheat"><div><b>' + r.label + "</b><small>" + r.desc + "</small></div>" +
-            '<button type="button" class="uno-btn' + (r.on ? " primary" : "") + '" data-act="cheat" data-cheat="' + r.k + '"' +
-            (dis && !r.toggle ? " disabled" : "") + ">" + r.btn + "</button></div>"
-        ).join("");
+        const toggles = { reveal: c.reveal, free: c.freePlay };
+        cheatRows.forEach((row) => {
+            const k = row.dataset.cheat;
+            if (Object.prototype.hasOwnProperty.call(toggles, k)) {
+                const on = !!toggles[k];
+                row.classList.toggle("on", on);
+                const em = row.querySelector("em");
+                if (em) em.textContent = on ? "ON" : "OFF";
+            }
+            if (dis && !Object.prototype.hasOwnProperty.call(toggles, k)) row.disabled = true;
+        });
     }
 
     function renderOver() {
         if (!state || state.phase !== "over") return;
         const my = mySeat(), win = state.winner === my;
-        overTitle.textContent = win ? "You win! 🎉" : state.players[state.winner].name + " wins";
+        overTitle.textContent = win ? "You win!" : state.players[state.winner].name + " wins";
         let reason;
         if (state.winReason === "stalemate") reason = "The piles ran dry — fewest cards takes the round.";
         else if (state.winReason === "cheat") reason = "Instant-win cheat was used.";
@@ -974,10 +838,10 @@ export function mount(root, context = {}) {
         if (!online && state.cheated) reason += " Cheats were used — best level not recorded.";
         overReason.textContent = reason;
         overBtns.innerHTML = online
-            ? '<button type="button" class="uno-btn primary" data-act="restart">Rematch</button>'
+            ? '<button type="button" class="gui-btn gui-primary" data-act="restart">Rematch</button>'
             : win
-                ? '<button type="button" class="uno-btn primary" data-act="nextLevel">Next level →</button><button type="button" class="uno-btn" data-act="restart">Replay level</button>'
-                : '<button type="button" class="uno-btn primary" data-act="restart">Retry same deal</button><span class="uno-ovhint">Same seed = same cards. You can beat it!</span>';
+                ? '<button type="button" class="gui-btn gui-primary" data-act="nextLevel">Next level</button><button type="button" class="gui-btn" data-act="restart">Replay level</button>'
+                : '<button type="button" class="gui-btn gui-primary" data-act="restart">Retry same deal</button><span class="uno-ovhint">Same seed = same cards. You can beat it!</span>';
     }
 
     /* ---------------- events: klik / keyboard / wheel ---------------- */
@@ -1104,7 +968,7 @@ export function mount(root, context = {}) {
             for (const off of offs) { try { off(); } catch (_) { } }
             offs.length = 0;
             state = null;
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

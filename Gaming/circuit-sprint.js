@@ -5,7 +5,7 @@
  * Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs
  */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "circuit-sprint",
@@ -174,168 +174,80 @@ export function mount(root, context = {}) {
         return actor >= 0 ? state.names[actor] || "Player" : "Bot";
     }
 
-    /* ---------------- DOM + CSS (minimalist, scoped) ---------------- */
-    root.innerHTML = `
-<style>
-.cs-root{color:#e7e9ee;font-size:14px;line-height:1.5}
-.cs-root [hidden]{display:none!important}
-.game-app.cs-root{gap:10px}
-.cs-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cs-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #ffffff14;border-radius:999px;background:#0b0d10b8;color:#b3bac5;white-space:nowrap}
-.cs-chip b{color:#fff;font-weight:700;font-variant-numeric:tabular-nums}
-.cs-dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
-.cs-spacer{flex:1 1 auto}
-.cs-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 18px;border-radius:9px;border:1px solid #ffffff22;background:#ffffff0d;color:#dfe4ea;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;transition:border-color .15s,background .15s}
-.cs-btn:hover{border-color:#ffffff40}
-.cs-btn.primary{background:#3b82f6;border-color:#3b82f6;color:#fff}
-.cs-btn.primary:hover{filter:brightness(1.1)}
-.cs-btn.ghost{background:transparent}
-.cs-btn:disabled{opacity:.45;cursor:not-allowed}
-.cs-btn.on{border-color:#3b82f6;color:#fff;background:#3b82f62b}
-.cs-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.cs-icon-btn svg{flex:none;display:block}
-.game-panel.cs-board{position:relative;width:100%;min-height:0;aspect-ratio:880/520;padding:0;border:1px solid #ffffff12;border-radius:12px;background:#101418;overflow:hidden}
-.cs-root.game-fill > .cs-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.cs-canvas{display:block;width:100%;height:100%;background:#101418;touch-action:none;cursor:crosshair}
-.cs-ov{position:absolute;inset:0;z-index:3;display:grid;place-items:center;padding:14px;background:#0b0d10c9;backdrop-filter:blur(6px)}
-.cs-card{display:flex;flex-direction:column;gap:12px;width:min(440px,100%);max-height:100%;overflow:hidden;padding:20px;border:1px solid #ffffff18;border-radius:14px;background:#0d1014f2;text-align:center}
-.cs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-.cs-head h3{margin:0;font-size:15px;font-weight:700}
-.cs-kicker{font-size:11px;letter-spacing:2.5px;text-transform:uppercase;color:#9aa1ad}
-.cs-title{font-size:26px;font-weight:700;margin:0}
-.cs-sub{font-size:13px;color:#b3bac5;margin:0;font-variant-numeric:tabular-nums}
-.cs-tracks{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;flex:1 1 auto;min-height:0;overflow:auto}
-.cs-track{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid #ffffff1f;background:#ffffff08;color:#dfe4ea;font-size:13px;cursor:pointer;transition:border-color .15s,background .15s}
-.cs-track:hover{border-color:#ffffff3d}
-.cs-track.on{border-color:#3b82f6;background:#3b82f61f;color:#fff}
-.cs-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap}
-.cs-foot-btns{display:flex;gap:8px;flex-wrap:wrap}
-.cs-rows{display:grid;gap:6px;width:100%;max-width:280px;flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.cs-row{display:flex;align-items:center;gap:9px;font-size:13px}
-.cs-row .cs-pos{width:22px;color:#9aa1ad;font-variant-numeric:tabular-nums}
-.cs-row .cs-name{flex:1;text-align:left}
-.cs-row .cs-time{color:#9aa1ad;font-variant-numeric:tabular-nums}
-.cs-cheat-list{display:grid;gap:8px;flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.cs-cheat{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:6px 10px;border:1px solid #ffffff14;border-radius:9px;font-size:13px;cursor:pointer}
-.cs-cheat input{appearance:none;-webkit-appearance:none;width:40px;height:24px;border-radius:999px;background:#ffffff22;position:relative;cursor:pointer;transition:background .15s;flex:none;margin:0}
-.cs-cheat input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
-.cs-cheat input:checked{background:#3b82f6}
-.cs-cheat input:checked::after{transform:translateX(16px)}
-.cs-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.cs-help b{display:block;margin-bottom:6px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#9aa1ad}
-.cs-help ul{margin:0 0 12px;padding-left:16px;font-size:12px;line-height:1.7;color:#b3bac5}
-.cs-kbd{display:inline-block;padding:1px 5px;border:1px solid #ffffff22;border-bottom-width:2px;border-radius:5px;background:#ffffff0d;color:#e7e9ee;font:inherit}
-.cs-note{font-size:12.5px;color:#b3bac5}
-@media (prefers-reduced-motion:reduce){
-.cs-track,.cs-btn,.cs-cheat input,.cs-cheat input::after{transition:none}
-}
-@media (pointer:coarse){.cs button:not(:disabled){min-height:44px}}
+    /* ---------------- shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "cs",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["pen"],
+        values: { lap: "1/" + LAPS, pos: "–", time: "0.0" },
+      },
+      info: [
+        { key: "track", label: "TRACK", value: "Oval" },
+        { key: "spd", label: "SPD", value: "0" },
+        { raw: '<span class="gui-chip low" data-hud="status">Ready</span>' },
+        { raw: '<span class="gui-chip low" data-hud="best">Best —</span>' },
+        { raw: '<span class="gui-chip"><i class="cs-dot" data-seat-dot></i><b data-seat-name>You</b></span>' },
+      ],
+      board: { type: "canvas", className: "cs-canvas", width: W, height: H },
+      overlays: {
+        setup: {
+          title: "Select circuit",
+          headExtra: '<span class="gui-tag" data-hud="mode">Solo</span>',
+          body: '<div class="gui-grid cs-tracks" data-tracks></div>' +
+                '<p class="sub" data-wait hidden>Waiting for host…</p>',
+          note: "Best —",
+          noteAttrs: ' data-best',
+          primary: "Start race", primaryAction: "start", primaryAttrs: ' data-act="start" data-start',
+        },
+        over: {
+          title: '<span data-res-title>P1</span>',
+          body: '<div class="gui-stats" data-rows></div>',
+          noteAttrs: ' data-res-stats',
+          actions: [
+            { label: "Race again", variant: "gui-primary", attrs: ' data-act="restart"' },
+            { label: "Circuits", attrs: ' data-act="setup"' },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: [["turbo", "Turbo engine"], ["grip", "Perfect grip"], ["grass", "Grass grip"],
+                    ["slow", "Slow bots"], ["ghost", "Ghost mode"], ["auto", "Autopilot"]]
+            .map(([value, label]) => ({ key: "cheat", value, label })),
+          note: "Host only · cheats void the best time",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">↑ / W</span> accelerate · <span class="gui-kbd">↓ / S</span> brake',
+              '<span class="gui-kbd">← →</span> / <span class="gui-kbd">A D</span> steer',
+              '<span class="gui-kbd">Space</span> brake · mouse click: steer toward cursor + accelerate',
+              "Right-click: brake",
+            ] },
+            { title: "Mobile", items: [
+              "Hold and drag on the canvas to steer and accelerate",
+              "Drag down or use a second finger to brake",
+            ] },
+            { title: "Rules", items: [
+              "Complete 3 laps, passing all 10 gates in order.",
+              "Best time per circuit is saved locally.",
+              "Cheats are host-only and void the best time.",
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (must stay last) --- */
-@media (max-width:640px){
-.game-app.cs-root{gap:8px}
-.cs .cs-hud{gap:5px}
-.cs .cs-hud .cs-chip{padding:4px 6px;font-size:9px}
-.cs .cs-hud .cs-chip[data-hud="status"],.cs .cs-hud .cs-chip[data-hud="best"]{display:none}
-.cs .cs-hud .cs-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.cs .cs-hud .cs-btn-label,.cs .cs-hud .cs-spacer{display:none}
-.cs-root.game-fill > .cs-board:not(:has(.cs-ov:not([hidden]))){aspect-ratio:880/520;flex:0 0 auto}
-.cs-root.game-fill > .cs-board:has(.cs-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.cs .cs-ov{padding:8px}
-.cs .cs-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.cs .cs-tracks,.cs .cs-cheat-list,.cs .cs-help,.cs .cs-rows{scrollbar-width:none}
-.cs .cs-tracks::-webkit-scrollbar,.cs .cs-cheat-list::-webkit-scrollbar,.cs .cs-help::-webkit-scrollbar,.cs .cs-rows::-webkit-scrollbar{display:none}
-.cs .cs-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid #ffffff1f}
-.cs .cs-note{display:none}
-}
-</style>
-<div class="game-app cs-root cs game-fill" data-cs>
-  <div class="cs-hud">
-    <span class="cs-chip">TRACK <b data-hud="track">Oval</b></span>
-    <span class="cs-chip">LAP <b data-hud="lap">1/${LAPS}</b></span>
-    <span class="cs-chip">POS <b data-hud="pos">–</b></span>
-    <span class="cs-chip">SPD <b data-hud="spd">0</b></span>
-    <span class="cs-chip">TIME <b data-hud="time">0.0</b></span>
-    <span class="cs-chip" data-hud="status">Ready</span>
-    <span class="cs-chip" data-hud="best">Best —</span>
-    <span class="cs-chip"><i class="cs-dot" data-seat-dot></i><b data-seat-name>You</b></span>
-    <span class="cs-spacer"></span>
-    <button class="cs-btn cs-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cs-btn-label">Help</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cs-btn-label">Cheats</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cs-btn-label">Pause</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cs-btn-label">Restart</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cs-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cs-board" data-board>
-    <canvas class="cs-canvas" data-canvas></canvas>
-    <div class="cs-ov" data-ov="setup">
-      <div class="cs-card">
-        <div class="cs-head"><h3>Select circuit</h3><span class="cs-kicker" data-hud="mode">Solo</span></div>
-        <div class="cs-tracks" data-tracks></div>
-        <div class="cs-foot"><span class="cs-note" data-best>Best —</span><button class="cs-btn primary" type="button" data-act="start" data-start>Start race</button></div>
-        <span class="cs-note" data-wait hidden>Waiting for host…</span>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="over" hidden>
-      <div class="cs-card">
-        <div class="cs-head"><h3 class="cs-title" data-res-title>P1</h3><span class="cs-kicker">Race result</span></div>
-        <div class="cs-rows" data-rows></div>
-        <div class="cs-foot"><span class="cs-sub" data-res-stats></span><div class="cs-foot-btns"><button class="cs-btn primary" type="button" data-act="restart">Race again</button><button class="cs-btn" type="button" data-act="setup">Circuits</button></div></div>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="pause" hidden>
-      <div class="cs-card">
-        <div class="cs-head"><h3>Paused</h3></div>
-        <div class="cs-foot"><span class="cs-note">Press P or Esc to resume</span><button class="cs-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="cheat" hidden>
-      <div class="cs-card">
-        <div class="cs-head"><h3>Cheats</h3><button class="cs-btn" type="button" data-cheats-close aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="cs-cheat-list">
-          <label class="cs-cheat"><span>Turbo engine</span><input type="checkbox" data-cheat="turbo"></label>
-          <label class="cs-cheat"><span>Perfect grip</span><input type="checkbox" data-cheat="grip"></label>
-          <label class="cs-cheat"><span>Grass grip</span><input type="checkbox" data-cheat="grass"></label>
-          <label class="cs-cheat"><span>Slow bots</span><input type="checkbox" data-cheat="slow"></label>
-          <label class="cs-cheat"><span>Ghost mode</span><input type="checkbox" data-cheat="ghost"></label>
-          <label class="cs-cheat"><span>Autopilot</span><input type="checkbox" data-cheat="auto"></label>
-        </div>
-        <div class="cs-foot"><span class="cs-note">Host only · cheats void the best time</span><button class="cs-btn primary" type="button" data-cheats-close>Done</button></div>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="help" hidden>
-      <div class="cs-card">
-        <div class="cs-head"><h3>How to play</h3><button class="cs-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="cs-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="cs-kbd">↑ / W</span> accelerate · <span class="cs-kbd">↓ / S</span> brake</li>
-              <li><span class="cs-kbd">← →</span> / <span class="cs-kbd">A D</span> steer</li>
-              <li><span class="cs-kbd">Space</span> brake · mouse click: steer toward cursor + accelerate</li>
-              <li>Right-click: brake</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Hold and drag on the canvas to steer and accelerate</li>
-              <li>Drag down or use a second finger to brake</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Complete 3 laps, passing all 10 gates in order.</li>
-              <li>Best time per circuit is saved locally.</li>
-              <li>Cheats are host-only and void the best time.</li>
-              <li><span class="cs-kbd">H</span> help · <span class="cs-kbd">C</span> cheats · <span class="cs-kbd">P</span> pause · <span class="cs-kbd">R</span> restart</li>
-            </ul>
-            <div class="cs-foot"><span class="cs-note">Press H to reopen this guide</span><button class="cs-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
 
     const $ = (s) => root.querySelector(s);
     const board = $("[data-board]");
@@ -707,7 +619,7 @@ export function mount(root, context = {}) {
 
     function handleClick(e) {
         if (!active) return;
-        const el = e.target.closest ? e.target.closest("[data-exit],[data-help],[data-help-close],[data-cheats],[data-cheats-close],[data-pause],[data-resume],[data-restart],[data-act],[data-track]") : null;
+        const el = e.target.closest ? e.target.closest("[data-exit],[data-help],[data-help-close],[data-cheats],[data-cheats-close],[data-pause],[data-resume],[data-restart],[data-act],[data-track],[data-cheat]") : null;
         if (!el) return;
         el.blur?.();
         if (el.hasAttribute("data-exit")) { onExit(); return; }
@@ -718,20 +630,21 @@ export function mount(root, context = {}) {
         if (el.hasAttribute("data-pause")) { togglePause(); return; }
         if (el.hasAttribute("data-resume")) { togglePause(false); return; }
         if (el.hasAttribute("data-restart")) { if (state && state.phase !== "count") submitAction({ t: "restart" }); return; }
+        if (el.hasAttribute("data-cheat")) {
+            if (!online) {
+                const k = el.dataset.cheat;
+                cheats[k] = !cheats[k];
+                if (cheats[k] && state && state.phase === "race") cheated = true;
+                syncUI();
+            }
+            return;
+        }
         if (el.dataset.track) { submitAction({ t: "track", id: el.dataset.track }); return; }
         if (el.dataset.act === "start") submitAction({ t: "start" });
         else if (el.dataset.act === "restart") submitAction({ t: "restart" });
         else if (el.dataset.act === "setup") submitAction({ t: "setup" });
     }
-    function handleChange(e) {
-        const el = e.target;
-        if (el.dataset && el.dataset.cheat && !online) {
-            cheats[el.dataset.cheat] = el.checked;
-            if (el.checked && state && state.phase === "race") cheated = true;
-        }
-    }
     root.addEventListener("click", handleClick);
-    root.addEventListener("change", handleChange);
 
     /* ---------------- HUD + overlays ---------------- */
     const setTxt = (el, v) => { if (el.textContent !== v) el.textContent = v; };
@@ -749,6 +662,16 @@ export function mount(root, context = {}) {
         setTxt(hud.time, (t / 1000).toFixed(1));
     }
 
+    function syncCheats() {
+        root.querySelectorAll("[data-cheat]").forEach((b) => {
+            const on = Boolean(cheats[b.dataset.cheat]);
+            b.setAttribute("aria-pressed", String(on));
+            b.classList.toggle("on", on);
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
+    }
+
     function syncUI() {
         if (!state) return;
         const ph = state.phase;
@@ -761,9 +684,9 @@ export function mount(root, context = {}) {
         cheatsBtn.hidden = online;
         if (online) cheatsOpen = false;
         cheatsBtn.classList.toggle("on", anyCheat());
-        const cLabel = cheatsBtn.querySelector(".cs-btn-label");
+        const cLabel = cheatsBtn.querySelector(".gui-btn-label");
         if (cLabel) setTxt(cLabel, anyCheat() ? "Cheats •" : "Cheats");
-        const pLabel = pauseBtn.querySelector(".cs-btn-label");
+        const pLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pLabel) setTxt(pLabel, state.paused ? "Resume" : "Pause");
         pauseBtn.setAttribute("aria-label", state.paused ? "Resume" : "Pause");
         pauseBtn.title = state.paused ? "Resume (P)" : "Pause (P)";
@@ -791,6 +714,7 @@ export function mount(root, context = {}) {
             ).join("");
         }
         if (staticTrack !== state.track) staticDirty = true;
+        syncCheats();
     }
 
     function toggleHelp(on) {
@@ -975,9 +899,9 @@ export function mount(root, context = {}) {
             canvas.removeEventListener("pointercancel", onPointerUp);
             canvas.removeEventListener("contextmenu", onCtx);
             root.removeEventListener("click", handleClick);
-            root.removeEventListener("change", handleChange);
             ro.disconnect();
             unsubs.forEach((u) => { try { u(); } catch { /* noop */ } });
+            root.replaceChildren();
         },
     };
 }

@@ -1,7 +1,7 @@
-/* ==== GAME: ludo.js ==== */
-import { iconSVG } from "../JS/icons.js";
+﻿/* ==== GAME: ludo.js ==== */
+import { createGameShell } from "../JS/game-ui.js";
 /*
-  Ludo — papan klasik, tampilan minimalis gelap.
+  Ludo â€” papan klasik, tampilan minimalis gelap.
   Mode AI  : Red (kamu) vs Blue AI, giliran pertama diundi.
   Mode room: host otoritatif, kursi Red/Blue diundi acak oleh host.
   Semua state serializable (aman untuk Firebase), animasi murni CSS.
@@ -85,189 +85,79 @@ export function mount(root, context = {}) {
         6: [[21, 18], [43, 18], [21, 32], [43, 32], [21, 46], [43, 46]],
     };
 
-    /* ---------------- shell: HUD bar + papan penuh tinggi ---------------- */
-    root.innerHTML = `
-<style>
-/* Ludo — HUD bar above a fill-height square board; info never overlaps the arena. */
-.ludo-app{--ld-line:#16213a;--ld-ink:#e2e8f0;--ld-mut:#8b93a7;width:100%;max-width:1100px;margin:0 auto;padding:14px;background:#0b1220;border:1px solid var(--ld-line);border-radius:14px;color:#cbd5e1;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.ludo-app *{box-sizing:border-box}
-.ludo-app [hidden]{display:none!important}
-.ludo-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ludo-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid #1f2b45;border-radius:999px;background:#0e1830;color:var(--ld-mut);white-space:nowrap;max-width:100%}
-.ludo-chip b{color:var(--ld-ink);font-weight:700;font-variant-numeric:tabular-nums}
-.ludo-status-dot{width:8px;height:8px;border-radius:50%;background:#ef4444;flex:0 0 auto}
-.ludo-spacer{flex:1 1 auto}
-.ludo-die-wrap{display:inline-flex;align-items:center;gap:6px;padding:4px 8px}
-.ludo-die-btn{background:none;border:0;padding:0;border-radius:10px;cursor:pointer;transition:transform .15s ease,opacity .15s ease,box-shadow .2s ease}
-.ludo-die-btn:disabled{opacity:.38;cursor:default}
-.ludo-die-btn:not(:disabled):hover{transform:translateY(-2px)}
-.ludo-die-btn.armed{box-shadow:0 0 0 2px #26334f,0 0 14px rgba(226,232,240,.14)}
-.ludo-app :is(button,select,input):focus-visible{outline:2px solid #94a3b8;outline-offset:2px}
-.ludo-die{display:block;width:36px;height:36px}
-.ludo-die-btn.pop .ludo-die{animation:ludoPop .34s ease}
-.ludo-force{font-size:10px;color:#fbbf24;letter-spacing:.03em}
-.ludo-players{display:flex;gap:6px;flex-wrap:wrap;min-width:0}
-.ludo-pchip{display:inline-flex;align-items:center;gap:7px;background:#0e1830;border:1px solid #1f2b45;border-radius:999px;padding:5px 9px;font-size:11px;color:#7c8aa5;transition:border-color .2s ease;min-width:0}
-.ludo-pchip.active{border-color:var(--pc)}
-.ludo-pchip .ludo-dot{width:8px;height:8px;border-radius:50%;background:var(--pc);flex:0 0 auto}
-.ludo-pname{color:var(--ld-ink);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;min-width:0}
-.ludo-pstat{white-space:nowrap}
-.ludo-pstat b{color:#cbd5e1;font-weight:600}
-.ludo-msg{max-width:270px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ld-mut)}
-.ludo-btn{background:#16223c;border:1px solid #26334f;color:#cbd5e1;border-radius:9px;padding:8px 13px;min-height:36px;font-size:12.5px;font-family:inherit;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
-.ludo-btn:hover{background:#1c2a49;border-color:#33436b;color:var(--ld-ink)}
-.ludo-btn:disabled{opacity:.4;cursor:default}
-.ludo-btn.primary{background:#e2e8f0;border-color:#e2e8f0;color:#0b1220;font-weight:600}
-.ludo-btn.primary:hover{background:#ffffff}
-.ludo-btn.on{border-color:#fbbf24;color:#fbbf24}
-.ludo-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.ludo-icon-btn svg{flex:none;display:block}
-.ludo-app .game-panel.ludo-board{margin:0;padding:0;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;border-color:var(--ld-line);background:#0d1526}
-.ludo-map{display:block;width:100%;height:100%}
-.ludo-pawn{transition:transform .3s cubic-bezier(.2,.8,.3,1)}
-.ludo-pawn .ring{opacity:0}
-.ludo-pawn .num{display:none;pointer-events:none}
-.ludo-pawn.movable{cursor:pointer}
-.ludo-pawn.movable .ring{opacity:1;animation:ludoPulse .95s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
-.ludo-pawn.movable .num{display:block}
-.ludo-pawn.movable .inner{display:none}
-.ludo-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;background:rgba(4,8,20,.72);backdrop-filter:blur(3px);padding:12px}
-.ludo-card{background:#0f172a;border:1px solid #223052;border-radius:14px;padding:18px;max-width:420px;width:100%;max-height:100%;display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center}
-.ludo-head{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;flex:none}
-.ludo-head h3{margin:0;font-size:16px;font-weight:700;color:var(--ld-ink)}
-.ludo-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;flex:none;margin-top:4px}
-.ludo-note{font-size:10px;color:#64748b}
-.ludo-ov-title{margin:0;font-size:19px;font-weight:700;color:var(--ld-ink)}
-.ludo-ov-sub{margin:0;font-size:12.5px;line-height:1.55;color:var(--ld-mut)}
-.ludo-cheat-card{max-width:360px;gap:10px}
-.ludo-cheat-note{margin:0;font-size:11px;color:#64748b}
-.ludo-cheats,.ludo-help{width:100%;display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.ludo-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
-.ludo-help b{display:block;margin-bottom:4px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.09em;color:#64748b;text-transform:uppercase}
-.ludo-help ul{margin:0 0 10px;padding-left:16px;font-size:11.5px;line-height:1.6;color:var(--ld-mut)}
-.ludo-cheat-sec{width:100%;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
-.ludo-cheat-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:#64748b}
-.ludo-dice-row{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;width:100%}
-.ludo-dice-btn{padding:8px 0;text-align:center}
-.ludo-dice-btn.sel{border-color:#fbbf24;color:#fbbf24}
-.ludo-cheat-list{display:flex;flex-direction:column;gap:6px;width:100%}
-.ludo-cheat-list .ludo-btn{width:100%;text-align:left}
-@keyframes ludoPulse{0%,100%{opacity:.25;transform:scale(1)}50%{opacity:1;transform:scale(1.26)}}
-@keyframes ludoPop{0%{transform:scale(1) rotate(0deg)}30%{transform:scale(.88) rotate(-9deg)}65%{transform:scale(1.09) rotate(7deg)}100%{transform:scale(1) rotate(0deg)}}
-@media (max-width:760px){.ludo-app{padding:12px}.ludo-players{order:-1;width:100%}}
-@media (pointer:coarse){.ludo-btn{min-height:44px}.ludo-dice-btn{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.ludo-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-/* --- fill height + mobile refinements (must stay last) --- */
-.ludo-app.game-fill > .ludo-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.ludo-app.game-fill > .ludo-board:not(:has(.ludo-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-.ludo-app.game-fill > .ludo-board:has(.ludo-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.ludo-app .ludo-hud{gap:5px;margin-bottom:8px}
-.ludo-app .ludo-hud .ludo-chip{padding:4px 6px;font-size:9px}
-.ludo-app .ludo-hud .ludo-msg{max-width:130px}
-.ludo-app .ludo-hud .ludo-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.ludo-app .ludo-hud .ludo-btn-label,.ludo-app .ludo-hud .ludo-spacer{display:none}
-.ludo-app .ludo-hud .ludo-die-btn{min-height:32px}
-.ludo-app .ludo-hud .ludo-force{display:none}
-.ludo-app .ludo-ov{padding:8px}
-.ludo-app .ludo-card{width:100%;height:100%;max-height:100%;padding:14px;border-radius:12px}
-.ludo-app .ludo-cheats,.ludo-app .ludo-help{scrollbar-width:none}
-.ludo-app .ludo-cheats::-webkit-scrollbar,.ludo-app .ludo-help::-webkit-scrollbar{display:none}
-.ludo-app .ludo-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--ld-line)}
-.ludo-app .ludo-note{display:none}
-}
-</style>
-<div class="game-app ludo-app game-fill" data-ludo>
-  <div class="ludo-hud">
-    <span class="ludo-chip"><i class="ludo-status-dot" data-dot></i><span data-status>Ready</span></span>
-    <span class="ludo-chip ludo-die-wrap">
-      <button class="ludo-die-btn" type="button" data-act="roll" aria-label="Roll die" title="Roll die (Space)" disabled>
-        <svg class="ludo-die" viewBox="0 0 64 64" aria-hidden="true"></svg>
-      </button>
-      <span class="ludo-force" data-force hidden></span>
-    </span>
-    <span class="ludo-players">
-      <span class="ludo-pchip" data-chip="0" style="--pc:#ef4444"><span class="ludo-dot"></span><span class="ludo-pname" data-name="0">You</span><span class="ludo-pstat"><b data-home="0">0</b>/4 · <b data-cap="0">0</b> caps</span></span>
-      <span class="ludo-pchip" data-chip="1" style="--pc:#3b82f6"><span class="ludo-dot"></span><span class="ludo-pname" data-name="1">Blue AI</span><span class="ludo-pstat"><b data-home="1">0</b>/4 · <b data-cap="1">0</b> caps</span></span>
-    </span>
-    <span class="ludo-chip ludo-msg" data-msg></span>
-    <span class="ludo-spacer"></span>
-    <button class="ludo-btn ludo-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ludo-btn-label">Help</span></button>
-    <button class="ludo-btn ludo-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ludo-btn-label">Cheats</span></button>
-    <button class="ludo-btn ludo-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="ludo-btn-label">Pause</span></button>
-    <button class="ludo-btn ludo-icon-btn" type="button" data-restart aria-label="Restart" title="Restart">${iconSVG("refresh", { size: 14 })}<span class="ludo-btn-label">Restart</span></button>
-    <button class="ludo-btn ludo-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ludo-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel ludo-board" data-board>
-    <svg class="ludo-map" viewBox="0 0 600 600" font-family="inherit" role="img" aria-label="Ludo board"></svg>
-    <div class="ludo-ov" data-ov="win" hidden>
-      <div class="ludo-card">
-        <div class="ludo-head"><h3 data-win-title></h3></div>
-        <p class="ludo-ov-sub" data-win-sub></p>
-        <div class="ludo-foot"><span class="ludo-note">Race complete</span><button class="ludo-btn primary" type="button" data-act="restart">Play again</button></div>
-      </div>
-    </div>
-    <div class="ludo-ov" data-ov="pause" hidden>
-      <div class="ludo-card">
-        <div class="ludo-head"><h3>Paused</h3></div>
-        <div class="ludo-foot"><span class="ludo-note">Press P or Esc to resume</span><button class="ludo-btn primary" type="button" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-    <div class="ludo-ov" data-ov="cheat" hidden>
-      <div class="ludo-card ludo-cheat-card">
-        <div class="ludo-head"><h3>Cheats</h3><button class="ludo-btn" type="button" data-act="cheat-close">Close</button></div>
-        <div class="ludo-cheats">
-          <p class="ludo-cheat-note">Offline only · you are Red</p>
-          <div class="ludo-cheat-sec">
-            <span class="ludo-cheat-label">Next roll</span>
-            <div class="ludo-dice-row">
-              ${[1, 2, 3, 4, 5, 6].map((v) => `<button class="ludo-btn ludo-dice-btn" type="button" data-cheat="dice" data-value="${v}">${v}</button>`).join("")}
-            </div>
-          </div>
-          <div class="ludo-cheat-list">
-            <button class="ludo-btn" type="button" data-cheat="shield" data-shield-btn>Shield: Off</button>
-            <button class="ludo-btn" type="button" data-cheat="release">Release all pawns</button>
-            <button class="ludo-btn" type="button" data-cheat="warp">Warp a pawn home</button>
-            <button class="ludo-btn" type="button" data-cheat="banish">Send foes to yard</button>
-            <button class="ludo-btn" type="button" data-cheat="win">Win instantly</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="ludo-ov" data-ov="help" hidden>
-      <div class="ludo-card">
-        <div class="ludo-head"><h3>How to play</h3><button class="ludo-btn" type="button" data-help-close>Close</button></div>
-        <div class="ludo-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="ludo-chip">Space</span> — roll the die</li>
-              <li><span class="ludo-chip">1</span>–<span class="ludo-chip">4</span> — pick a pawn to move</li>
-              <li><span class="ludo-chip">H</span> help · <span class="ludo-chip">C</span> cheats · <span class="ludo-chip">P</span> pause · <span class="ludo-chip">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap the die in the HUD to roll</li>
-              <li>Tap a glowing pawn on the board to move it</li>
-              <li>Use the HUD icon buttons for help, cheats, pause and restart</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Race all four pawns around the track and into your home triangle.</li>
-              <li>Roll a 6 to leave the yard; reach home with an exact roll.</li>
-              <li>Land on a foe to send it back to its yard — star cells are safe.</li>
-              <li>A 6 or a capture grants another roll; three 6s in a row forfeits the turn.</li>
-              <li>First player to bring all four pawns home wins.</li>
-            </ul>
-            <div class="ludo-foot"><span class="ludo-note">Press H to reopen this guide</span><button class="ludo-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "ludo-app",
+      dataKey: "ludo",
+      boardClass: "ludo-board",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip ludo-chip"><i class="ludo-status-dot" data-dot></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip ludo-chip ludo-die-wrap"><button class="ludo-die-btn" type="button" data-act="roll" aria-label="Roll die" title="Roll die (Space)" disabled><svg class="ludo-die" viewBox="0 0 64 64" aria-hidden="true"></svg></button><span class="ludo-force" data-force hidden></span></span>' },
+        { raw: '<span class="ludo-players"><span class="ludo-pchip" data-chip="0" style="--pc:#ef4444"><span class="ludo-dot"></span><span class="ludo-pname" data-name="0">You</span><span class="ludo-pstat"><b data-home="0">0</b>/4 Â· <b data-cap="0">0</b> caps</span></span><span class="ludo-pchip" data-chip="1" style="--pc:#3b82f6"><span class="ludo-dot"></span><span class="ludo-pname" data-name="1">Blue AI</span><span class="ludo-pstat"><b data-home="1">0</b>/4 Â· <b data-cap="1">0</b> caps</span></span></span>' },
+        { raw: '<span class="gui-chip ludo-chip ludo-msg" data-msg></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("svg", { class: "ludo-map", viewBox: "0 0 600 600", "font-family": "inherit", role: "img", "aria-label": "Ludo board" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        win: {
+          title: '<span data-el="winTitle"></span>',
+          body: '<p class="ludo-ov-sub" data-el="winSub"></p>',
+          note: "Race complete",
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [{ key: "cheat", value: "shield", label: "Shield" }],
+          cardActions: [
+            ...[1, 2, 3, 4, 5, 6].map((v) => ({ key: "cheat", value: "dice", label: String(v), attrs: ' data-value="' + v + '"' })),
+            { key: "cheat", value: "release", label: "Release all pawns" },
+            { key: "cheat", value: "warp", label: "Warp a pawn home" },
+            { key: "cheat", value: "banish", label: "Send foes to yard" },
+            { key: "cheat", value: "win", label: "Win instantly" },
+          ],
+          note: "Offline only Â· you are Red",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">Space</span> â€” roll the die',
+              '<span class="gui-kbd">1</span>â€“<span class="gui-kbd">4</span> â€” pick a pawn to move',
+              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap the die in the HUD to roll",
+              "Tap a glowing pawn on the board to move it",
+              "Use the HUD icon buttons for help, cheats, pause and restart",
+            ] },
+            { title: "Rules", items: [
+              "Race all four pawns around the track and into your home triangle.",
+              "Roll a 6 to leave the yard; reach home with an exact roll.",
+              "Land on a foe to send it back to its yard â€” star cells are safe.",
+              "A 6 or a capture grants another roll; three 6s in a row forfeits the turn.",
+              "First player to bring all four pawns home wins.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+
+    /* UI-kit alias: data-ui-action is reused by the legacy data-act router. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+        if (!b.hasAttribute("data-act")) b.dataset.act = b.dataset.uiAction;
+    });
 
     /* ---------------- refs ---------------- */
     const board = root.querySelector("[data-board]");
@@ -279,8 +169,8 @@ export function mount(root, context = {}) {
     const msgEl = root.querySelector("[data-msg]");
     const forceEl = root.querySelector("[data-force]");
     const ovWin = root.querySelector('[data-ov="win"]');
-    const winTitle = root.querySelector("[data-win-title]");
-    const winSub = root.querySelector("[data-win-sub]");
+    const winTitle = root.querySelector('[data-el="winTitle"]');
+    const winSub = root.querySelector('[data-el="winSub"]');
     const ovPause = root.querySelector('[data-ov="pause"]');
     const ovCheat = root.querySelector('[data-ov="cheat"]');
     const ovHelp = root.querySelector('[data-ov="help"]');
@@ -349,7 +239,7 @@ export function mount(root, context = {}) {
             forceDice: null,
             shield: false,
             seats,
-            msg: "Coin toss — " + PL[first].label + " starts.",
+            msg: "Coin toss â€” " + PL[first].label + " starts.",
         });
     }
 
@@ -461,7 +351,7 @@ export function mount(root, context = {}) {
     /* ---------------- render ---------------- */
     function render() {
         if (!state) {
-            statusEl.textContent = online ? "Waiting for host…" : "Ready";
+            statusEl.textContent = online ? "Waiting for hostâ€¦" : "Ready";
             statusDot.style.background = "#64748b";
             msgEl.textContent = "";
             msgEl.title = "";
@@ -485,7 +375,7 @@ export function mount(root, context = {}) {
 
         showDie(state.dice);
         forceEl.hidden = !state.forceDice;
-        if (state.forceDice) forceEl.textContent = "next · " + state.forceDice;
+        if (state.forceDice) forceEl.textContent = "next Â· " + state.forceDice;
 
         const total = state.rolls[0] + state.rolls[1];
         if (total !== lastRollTotal) {
@@ -525,8 +415,8 @@ export function mount(root, context = {}) {
             winTitle.textContent = mineWin ? "You win" : PL[state.winner].label + " wins";
             winTitle.style.color = mineWin ? "#4ade80" : "#f87171";
             winSub.textContent =
-                "Captures — Red " + state.caps[0] + " · Blue " + state.caps[1] +
-                ". Rolls — Red " + state.rolls[0] + " · Blue " + state.rolls[1] + ".";
+                "Captures â€” Red " + state.caps[0] + " Â· Blue " + state.caps[1] +
+                ". Rolls â€” Red " + state.rolls[0] + " Â· Blue " + state.rolls[1] + ".";
         }
         syncUI();
     }
@@ -546,15 +436,12 @@ export function mount(root, context = {}) {
         dieBtn.classList.toggle("armed", canRoll);
 
         if (cheatToggleBtn) cheatToggleBtn.classList.toggle("on", cheatOpen);
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".ludo-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pauseBtn.title = (paused ? "Resume" : "Pause") + " (P)";
-            pauseBtn.disabled = online;
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", disabled: online });
+        pauseBtn.title = (paused ? "Resume" : "Pause") + " (P)";
         if (cheatOpen && state) {
-            shieldBtn.textContent = "Shield: " + (state.shield ? "On" : "Off");
+            shieldBtn.classList.toggle("on", Boolean(state.shield));
+            const shieldEm = shieldBtn.querySelector("em");
+            if (shieldEm) shieldEm.textContent = state.shield ? "ON" : "OFF";
             diceBtns.forEach((b) => b.classList.toggle("sel", +b.dataset.value === state.forceDice));
             cheatBtns.forEach((b) => { b.disabled = over; });
         }
@@ -688,18 +575,18 @@ export function mount(root, context = {}) {
             const v = Number(action.value);
             if (Number.isInteger(v) && v >= 1 && v <= 6) {
                 state.forceDice = v;
-                state.msg = "Cheat armed — next roll is " + v + ".";
+                state.msg = "Cheat armed â€” next roll is " + v + ".";
             }
         } else if (c === "shield") {
             state.shield = !state.shield;
-            state.msg = "Cheat — shield " + (state.shield ? "on." : "off.");
+            state.msg = "Cheat â€” shield " + (state.shield ? "on." : "off.");
         } else if (c === "release") {
             state.pawns[0] = state.pawns[0].map((p) => (p === -1 ? 0 : p));
-            state.msg = "Cheat — all pawns released.";
+            state.msg = "Cheat â€” all pawns released.";
         } else if (c === "warp") {
             let bi = -1, bp = -2;
             state.pawns[0].forEach((p, i) => { if (p < 56 && p > bp) { bp = p; bi = i; } });
-            if (bi >= 0) { state.pawns[0][bi] = 56; state.msg = "Cheat — a pawn warped home."; }
+            if (bi >= 0) { state.pawns[0][bi] = 56; state.msg = "Cheat â€” a pawn warped home."; }
             if (state.pawns[0].every((p) => p === 56)) {
                 state.winner = 0; state.phase = "over"; state.movable = [];
                 state.msg = "You win!";
@@ -707,7 +594,7 @@ export function mount(root, context = {}) {
             }
         } else if (c === "banish") {
             state.pawns[1] = state.pawns[1].map((p) => (p >= 0 && p < 56 ? -1 : p));
-            state.msg = "Cheat — foes sent to the yard.";
+            state.msg = "Cheat â€” foes sent to the yard.";
         } else if (c === "win") {
             state.pawns[0] = [56, 56, 56, 56];
             state.winner = 0; state.phase = "over"; state.movable = [];
@@ -768,14 +655,14 @@ export function mount(root, context = {}) {
                 state.sixes = v === 6 ? state.sixes + 1 : 0;
                 const name = PL[actor].label;
                 if (state.sixes >= 3) {
-                    state.msg = name + " rolled a third 6 — turn forfeited.";
+                    state.msg = name + " rolled a third 6 â€” turn forfeited.";
                     passTurn();
                     publish();
                     break;
                 }
                 const mov = movablePawns(actor, v);
                 if (!mov.length) {
-                    state.msg = name + " rolled " + v + " — no possible move.";
+                    state.msg = name + " rolled " + v + " â€” no possible move.";
                     passTurn();
                     publish();
                     break;
@@ -788,7 +675,7 @@ export function mount(root, context = {}) {
                 }
                 state.phase = "choose";
                 state.movable = mov;
-                state.msg = name + " rolled " + v + " — pick a pawn.";
+                state.msg = name + " rolled " + v + " â€” pick a pawn.";
                 publish();
                 break;
             }
@@ -874,7 +761,7 @@ export function mount(root, context = {}) {
     function onKey(e) {
         if (e.repeat) return;
         const k = e.key, code = e.code;
-        // Prioritas: help → cheats → pause → Escape → aksi game.
+        // Prioritas: help â†’ cheats â†’ pause â†’ Escape â†’ aksi game.
         if (code === "KeyH") { toggleHelp(); e.preventDefault(); return; }
         if (code === "KeyC") { if (!helpOpen) setCheatOpen(!cheatOpen); e.preventDefault(); return; }
         if (code === "KeyP" || code === "Escape") {
@@ -935,6 +822,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKey);
             subs.forEach((u) => { try { u(); } catch (_) { } });
             subs.length = 0;
+            root.replaceChildren();
         },
     };
 }

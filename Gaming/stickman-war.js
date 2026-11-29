@@ -5,7 +5,7 @@ Format template: export const META + export function mount().
 Setelah menyalin file ini, jalankan: node tools/build-games-manifest.mjs
 ============================================================= */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "stickman-war", // harus sama dengan nama file (tanpa .js)
@@ -357,228 +357,95 @@ export function mount(root, context = {}) {
     const sig = { signal: ac.signal };
     const stars = (() => { const r = rng(7); const a = []; for (let i = 0; i < 70; i++) a.push({ x: r() * 2200, y: r() * 170, s: r() * 1.2 + 0.5, a: r() * 0.45 + 0.15 }); return a; })();
 
-    /* ---------- markup + gaya (minimalis) ---------- */
-    root.innerHTML = `
-<style>
-.sw{--sw-line:#ffffff14;--sw-tx:#e7ecf3;--sw-mut:#8fa3b8;--sw-gold:#fbbf24;--sw-ok:#34d399;--sw-bad:#f87171;width:100%;max-width:100%;box-sizing:border-box;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--sw-tx);line-height:1.45}
-.sw *{box-sizing:border-box}
-.sw [hidden]{display:none!important}
-.sw button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.sw-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.sw-spacer{flex:1 1 auto}
-.sw-btn{display:inline-flex;align-items:center;gap:6px;background:#ffffff08;border:1px solid var(--sw-line);border-radius:9px;padding:8px 11px;min-height:34px;color:var(--sw-tx);font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;font-family:inherit}
-.sw-btn:hover{border-color:#ffffff3a}
-.sw-icon-btn svg{flex:none;display:block}
-.sw-dot{width:7px;height:7px;border-radius:50%;background:var(--sw-ok);flex:none}
-.sw-chip{display:inline-flex;align-items:center;gap:8px;background:#ffffff08;border:1px solid var(--sw-line);border-radius:999px;padding:6px 12px;font-size:12px;color:var(--sw-mut);white-space:nowrap}
-.sw-chip b{color:var(--sw-tx);font-variant-numeric:tabular-nums}
-.sw-goldv{color:var(--sw-gold)!important}
-.sw-lname{color:var(--sw-mut);font-size:11px;max-width:120px;overflow:hidden;text-overflow:ellipsis}
-.sw-bar{width:44px;height:4px;border-radius:2px;background:#ffffff14;overflow:hidden}
-.sw-bar i{display:block;height:100%;width:100%;border-radius:2px;background:var(--sw-ok)}
-.sw-inc{width:34px;height:3px}
-.sw-inc i{background:var(--sw-gold)}
-.sw-badge{color:#fbbf24;border-color:#fbbf2455;background:#fbbf2412;font-weight:800;letter-spacing:.5px}
-.sw-board{position:relative;width:100%;padding:0;border:1px solid var(--sw-line);border-radius:12px;overflow:hidden;background:#0a1410;user-select:none;-webkit-user-select:none}
-.sw-board canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
-.sw-board canvas:active{cursor:grabbing}
-.sw-toast{position:absolute;top:32px;left:50%;transform:translateX(-50%);background:#0d1a14ee;border:1px solid #ffffff22;color:var(--sw-tx);border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:600;pointer-events:none;opacity:0;transition:opacity .18s,top .18s;z-index:5;max-width:calc(100% - 24px);text-align:center}
-.sw-toast.show{opacity:1;top:40px}
-.sw-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#040a08b8;z-index:10;padding:16px}
-.sw-ov[hidden]{display:none}
-.sw-card{display:flex;flex-direction:column;overflow:hidden;background:#0d1a14f2;border:1px solid #ffffff1c;border-radius:14px;padding:20px 24px;width:min(560px,100%);max-height:92%;max-height:100%;animation:sw-pop .2s ease}
-.sw-card .sw-ovhead,.sw-card .sw-ovbtns,.sw-card h3,.sw-card .sw-sub:last-child{flex:none}
-.sw-card .sw-steps,.sw-card .sw-legend,.sw-card .sw-cols,.sw-card .sw-tip,.sw-card .sw-cheats,.sw-card .sw-stats{flex:1 1 auto;min-height:0;overflow:auto}
-@keyframes sw-pop{from{opacity:0;transform:scale(.96) translateY(6px)}to{opacity:1;transform:none}}
-.sw-card h3{margin:0 0 4px;font-size:19px}
-.sw-sub{margin:0 0 10px;color:var(--sw-mut);font-size:13px;line-height:1.5}
-.sw-steps{margin:0 0 12px;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.45}
-.sw-steps b{color:var(--sw-ok)}
-.sw-legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
-.sw-leg{background:#ffffff06;border:1px solid var(--sw-line);border-radius:8px;padding:8px;text-align:center;font-size:11px;color:var(--sw-mut)}
-.sw-leg b{display:block;color:var(--sw-tx);font-size:11.5px;margin:4px 0 2px}
-.sw-leg .sw-uic{display:flex;justify-content:center}
-.sw-cols{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
-.sw-cols>div{background:#ffffff06;border:1px solid var(--sw-line);border-radius:8px;padding:12px;font-size:11.5px;color:var(--sw-mut);line-height:1.55}
-.sw-cols h4{margin:0 0 4px;font-size:12px;color:var(--sw-tx)}
-.sw-tip{font-size:12px;color:#fcd34d;background:#fcd34d12;border:1px solid #fcd34d2e;border-radius:8px;padding:8px 12px;margin:0 0 12px;line-height:1.5}
-.sw-ovbtns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.sw-cta{background:var(--sw-ok);color:#04120b;border:1px solid var(--sw-ok);border-radius:8px;padding:10px 18px;min-height:44px;font-weight:800;font-size:14px;cursor:pointer}
-.sw-cta:hover{filter:brightness(1.1)}
-.sw-ghost{background:transparent;color:var(--sw-tx);border:1px solid #ffffff2a;border-radius:8px;padding:10px 14px;min-height:44px;font-weight:700;font-size:13px;cursor:pointer}
-.sw-ghost:hover{border-color:#ffffff55}
-.sw-x{margin-left:auto;background:none;border:0;color:var(--sw-mut);font-size:16px;cursor:pointer;padding:8px 12px;min-height:44px}
-.sw-ovhead{display:flex;align-items:center;gap:8px}
-.sw-center{text-align:center}
-.sw-stats{display:flex;justify-content:center;gap:18px;margin:10px 0}
-.sw-stats b{display:block;font-size:20px;color:var(--sw-tx)}
-.sw-stats span{font-size:11px;color:var(--sw-mut)}
-.sw-win{color:var(--sw-ok)}
-.sw-lose{color:var(--sw-bad)}
-.sw-cheats{display:grid;gap:8px;margin-bottom:12px}
-.sw-cheat{display:flex;align-items:center;gap:12px;background:#ffffff06;border:1px solid var(--sw-line);border-radius:8px;padding:10px 12px;min-height:44px;color:var(--sw-tx);font-size:13px;font-weight:600;cursor:pointer;text-align:left;width:100%}
-.sw-cheat:hover{border-color:#ffffff3a}
-.sw-cheat .sw-dot{width:10px;height:10px;border-radius:50%;background:#ffffff22;flex:none}
-.sw-cheat[aria-pressed="true"]{border-color:#fbbf2466;background:#fbbf2410}
-.sw-cheat[aria-pressed="true"] .sw-dot{background:var(--sw-gold)}
-.sw-cheat small{margin-left:auto;color:var(--sw-mut);font-weight:500}
-.sw-controls{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
-.sw-units{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:1;min-width:0}
-.sw-unit{position:relative;display:flex;align-items:center;gap:8px;background:#ffffff07;border:1px solid var(--sw-line);border-radius:10px;padding:8px 10px;min-height:54px;color:var(--sw-tx);cursor:pointer;transition:transform .08s,border-color .15s,background .15s;font-family:inherit}
-.sw-unit:hover{border-color:var(--uc);background:#ffffff0d}
-.sw-unit:active{transform:scale(.96)}
-.sw-unit .sw-uic{color:var(--uc);flex:none;display:flex}
-.sw-utx{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;min-width:0}
-.sw-utx b{font-size:12.5px}
-.sw-utx i{font-style:normal;font-size:11.5px;color:var(--sw-gold);font-weight:700;display:flex;align-items:center;gap:3px}
-.sw-unit kbd{position:absolute;top:4px;right:6px;font-size:9.5px;color:var(--sw-mut);border:1px solid var(--sw-line);border-radius:4px;padding:0 4px;font-family:inherit}
-.sw-unit.is-off{opacity:.45}
-.sw-unit.is-off .sw-utx i{color:var(--sw-bad)}
-.sw-unit.pulse{animation:sw-pulse .3s}
-@keyframes sw-pulse{0%{box-shadow:0 0 0 0 var(--uc)}100%{box-shadow:0 0 0 8px transparent}}
-.sw-tools{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap}
-.sw-tool{width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;background:#ffffff07;border:1px solid var(--sw-line);border-radius:8px;color:var(--sw-mut);cursor:pointer;font-size:12px;font-weight:800;font-family:inherit;flex:none}
-.sw-tool:hover{color:var(--sw-tx);border-color:#ffffff3a}
-.sw-tool[aria-pressed="true"]{color:var(--sw-ok);border-color:#34d39955;background:#34d39910}
-.sw-padbtn{display:none}
-.sw-hint{font-size:11px;color:var(--sw-mut);text-align:center;line-height:1.5}
-.sw-flash{animation:sw-flash .35s}
-@keyframes sw-flash{0%,100%{background:#ffffff08}50%{background:#f8717133;border-color:#f87171}}
-@media (max-width:640px){
-.sw{gap:8px}
-.sw-units{grid-template-columns:repeat(2,minmax(0,1fr))}
-.sw-controls{flex-direction:column}
-.sw-tools{justify-content:center}
-.sw-legend{grid-template-columns:repeat(2,1fr)}
-.sw-cols{grid-template-columns:1fr}
-.sw-chip{font-size:11px;padding:6px 10px;min-height:32px}
-.sw-lname{max-width:80px}
-.sw-card{padding:16px}
-}
-@media (pointer:coarse){.sw-padbtn{display:flex}.sw-unit kbd{display:none}.sw-x{min-width:44px}}
-@media (prefers-reduced-motion:reduce){.sw-card,.sw-unit.pulse,.sw-flash{animation:none}.sw *{transition-duration:.01ms!important}}
-
-/* --- fill height + mobile refinements (paling akhir, spesifisitas tinggi) --- */
-.sw.game-fill>.sw-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.sw.game-fill>.sw-board:not(:has(.sw-ov:not([hidden]))){aspect-ratio:640/400;flex:0 0 auto}
-.sw.game-fill>.sw-board:has(.sw-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.sw .sw-hud{gap:4px;margin-bottom:0}
-.sw .sw-hud .sw-chip{padding:3px 5px;font-size:8px;min-height:0;gap:4px}
-.sw .sw-hud .sw-chip .sw-bar{width:22px}
-.sw .sw-hud .sw-lname{display:none}
-.sw .sw-hud .sw-chip[data-hud="statuswrap"],
-.sw .sw-hud .sw-chip:has([data-hud="first"]),
-.sw .sw-hud .sw-chip:has([data-hud="army"]){display:none}
-.sw .sw-hud .sw-spacer{display:none}
-.sw .sw-hud .sw-btn{min-height:32px;padding:5px 7px;font-size:9px;gap:3px}
-.sw .sw-hud .sw-btn:not([data-tool="speed"]) .sw-btn-label{display:none}
-.sw .sw-hud .sw-icon-btn svg{width:13px;height:13px}
-.sw .sw-ov{padding:8px}
-.sw .sw-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.sw .sw-card .sw-steps,.sw .sw-card .sw-legend,.sw .sw-card .sw-cols,.sw .sw-card .sw-tip,.sw .sw-card .sw-cheats,.sw .sw-card .sw-stats{scrollbar-width:none}
-.sw .sw-card .sw-steps::-webkit-scrollbar,.sw .sw-card .sw-legend::-webkit-scrollbar,.sw .sw-card .sw-cols::-webkit-scrollbar,.sw .sw-card .sw-tip::-webkit-scrollbar,.sw .sw-card .sw-cheats::-webkit-scrollbar,.sw .sw-card .sw-stats::-webkit-scrollbar{display:none}
-.sw .sw-ovbtns{position:sticky;bottom:0;background:#0d1a14;padding-top:8px;margin-top:4px}
-.sw .sw-hint{display:none}
-}
-@media (pointer:coarse){.sw .sw-hud .sw-btn{min-height:32px}}
-</style>
-<div class="game-app sw game-fill" data-sw>
-  <div class="sw-hud">
-    <span class="sw-chip" data-hud="statuswrap"><i class="sw-dot" data-dot></i><span data-hud="status">Siap</span></span>
-    <span class="sw-chip">Lv <b data-hud="level">1</b><span class="sw-lname" data-hud="lname"></span></span>
-    <span class="sw-chip" data-goldchip>Emas <b class="sw-goldv" data-hud="gold">60</b><span class="sw-bar sw-inc"><i data-hud="inc"></i></span></span>
-    <span class="sw-chip">Markasmu <b data-hud="pbase">300</b><span class="sw-bar"><i data-hud="pbar"></i></span></span>
-    <span class="sw-chip">Lawan <b data-hud="ebase">300</b><span class="sw-bar"><i data-hud="ebar"></i></span></span>
-    <span class="sw-chip">Pasukan <b data-hud="army">0</b>/14</span>
-    <span class="sw-chip">Duluan <b data-hud="first">-</b></span>
-    <span class="sw-chip sw-badge" data-hud="cheat" hidden>CHEAT</span>
-    <span class="sw-chip" data-hud="bestwrap" hidden>Rekor <b data-hud="best">0</b></span>
-    <span class="sw-spacer"></span>
-    <button class="sw-btn sw-icon-btn" type="button" data-tool="speed" aria-label="Kecepatan game" title="Kecepatan game (1×/2×)"><span class="sw-btn-label" data-hud="speed">1×</span></button>
-    <button class="sw-btn sw-icon-btn" type="button" data-tool="follow" aria-label="Kamera ikuti pertempuran" title="Kamera auto (F)" aria-pressed="true">${iconSVG("camera", { size: 14 })}<span class="sw-btn-label" data-hud="follow">Auto</span></button>
-    <button class="sw-btn sw-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="sw-btn-label">Help</span></button>
-    <button class="sw-btn sw-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="sw-btn-label">Cheats</span></button>
-    <button class="sw-btn sw-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="sw-btn-label">Pause</span></button>
-    <button class="sw-btn sw-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="sw-btn-label">Restart</span></button>
-    <button class="sw-btn sw-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="sw-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel sw-board" data-board>
-    <canvas data-canvas role="img" aria-label="Medan perang stickman 2D side-scrolling"></canvas>
-        <div class="sw-toast" data-toast hidden></div>
-        <div class="sw-ov" data-ov="help">
-          <div class="sw-card">
-            <div class="sw-ovhead"><h3 data-h="helpTitle">Stickman War</h3><button type="button" class="sw-x" data-close="help" aria-label="Tutup">✕</button></div>
-            <p class="sw-sub" data-h="helpSub"></p>
-            <ol class="sw-steps">
-              <li><b>Emas mengalir otomatis.</b> Pantau bar kecil di chip Emas — itu income berikutnya.</li>
-              <li><b>Rekrut pasukan.</b> Klik tombol unit (atau tekan 1–4). Unit berjalan &amp; bertarung sendiri.</li>
-              <li><b>Ratakan markas lawan</b> sebelum markasmu hancur. Membunuh musuh = bonus emas.</li>
-            </ol>
-            <div class="sw-legend" data-legend></div>
-            <div class="sw-cols">
-              <div><h4>⌨ Desktop</h4>1–4 rekrut · Space jeda · F kamera auto · A/D atau seret = geser · scroll = geser · H bantuan · C cheat · R ulang · Enter mulai</div>
-              <div><h4>📱 Mobile</h4>Ketuk tombol unit · seret medan untuk geser · tombol ◀ ▶ geser kamera · ketuk minimap untuk lompat</div>
-            </div>
-            <p class="sw-tip">💡 Mulai dengan 1 Shieldman di depan, 2 Archer di belakang, lalu Medic. Shield menahan, Archer menembak dari jauh, Medic menyembuhkan. Side &amp; giliran pertama diacak tiap laga!</p>
-            <div class="sw-ovbtns">
-              <button type="button" class="sw-cta" data-act="start" data-h="startBtn">Mulai bertempur ▸</button>
-              <button type="button" class="sw-ghost" data-act="closehelp" data-h="closeHelpBtn" hidden>Lanjut main</button>
-              <span class="sw-sub" data-h="wait" hidden style="margin:0">Menunggu host memulai…</span>
-            </div>
-          </div>
-        </div>
-        <div class="sw-ov" data-ov="end" hidden>
-          <div class="sw-card sw-center">
-            <h3 data-h="endTitle">Menang!</h3>
-            <p class="sw-sub" data-h="endSub"></p>
-            <div class="sw-stats">
-              <div><b data-h="stK">0</b><span>Kill</span></div>
-              <div><b data-h="stG">0</b><span>Emas didapat</span></div>
-              <div><b data-h="stT">0s</b><span>Waktu</span></div>
-            </div>
-            <p class="sw-sub" data-h="endBest"></p>
-            <div class="sw-ovbtns" style="justify-content:center">
-              <button type="button" class="sw-cta" data-act="next" data-h="nextBtn">Lanjut ▸</button>
-              <button type="button" class="sw-ghost" data-act="restart" data-h="retryBtn">Ulang level</button>
-              <span class="sw-sub" data-h="endWait" hidden style="margin:0">Menunggu host…</span>
-            </div>
-          </div>
-        </div>
-        <div class="sw-ov" data-ov="pause" hidden>
-          <div class="sw-card sw-center">
-            <h3>Jeda</h3>
-            <p class="sw-sub">Tekan Space atau tombol lanjut.</p>
-            <div class="sw-ovbtns" style="justify-content:center">
-              <button type="button" class="sw-cta" data-act="resume" data-h="resumeBtn">Lanjut ▸</button>
-              <span class="sw-sub" data-h="pauseWait" hidden style="margin:0">Host menjeda permainan.</span>
-            </div>
-          </div>
-        </div>
-        <div class="sw-ov" data-ov="cheat" hidden>
-          <div class="sw-card">
-            <div class="sw-ovhead"><h3>🐞 Cheat</h3><button type="button" class="sw-x" data-close="cheat" aria-label="Tutup">✕</button></div>
-            <p class="sw-sub">Biar santai. Rekor tidak dicatat selama cheat dipakai.</p>
-            <div class="sw-cheats">
-              <button type="button" class="sw-cheat" data-cheat="gold" aria-pressed="false"><span class="sw-dot"></span>Emas tak terbatas<small>toggle</small></button>
-              <button type="button" class="sw-cheat" data-cheat="god" aria-pressed="false"><span class="sw-dot"></span>Mode kebal (markas &amp; pasukan)<small>toggle</small></button>
-              <button type="button" class="sw-cheat" data-cheat="onehit" aria-pressed="false"><span class="sw-dot"></span>Sekali pukul mati<small>toggle</small></button>
-              <button type="button" class="sw-cheat" data-cheat="freeze" aria-pressed="false"><span class="sw-dot"></span>Bekukan musuh<small>toggle</small></button>
-              <button type="button" class="sw-cheat" data-cheat="gold250"><span class="sw-dot"></span>+250 emas<small>klik</small></button>
-              <button type="button" class="sw-cheat" data-cheat="heal"><span class="sw-dot"></span>Pulihkan markas &amp; pasukan<small>klik</small></button>
-              <button type="button" class="sw-cheat" data-cheat="squad"><span class="sw-dot"></span>Pasukan gratis (shield + archer + medic)<small>klik</small></button>
-              <button type="button" class="sw-cheat" data-cheat="nuke"><span class="sw-dot"></span>Ratakan markas musuh<small>menang instan</small></button>
-            </div>
-            <div class="sw-ovbtns"><button type="button" class="sw-ghost" data-act="closecheat">Tutup</button></div>
-          </div>
-        </div>
-  </section>
-  <div class="sw-controls">
-    <div class="sw-units" data-units></div>
-    <div class="sw-tools" data-tools></div>
-  </div>
-  <div class="sw-hint" data-hint></div>
-</div>`;
+    /* ---------------- shell (UI kit): HUD + board + overlays ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "sw",
+      dataKey: "sw",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["turn", "score", "best"],
+        values: { gold: "60" },
+      },
+      info: [
+        { raw: '<span class="gui-chip" data-hud="statuswrap"><i class="sw-dot" data-dot></i><span data-hud="status">Siap</span></span>' },
+        { raw: '<span class="gui-chip">Lv <b data-hud="level">1</b><span class="sw-lname" data-hud="lname"></span></span>' },
+        { raw: '<span class="gui-chip" data-goldchip>Emas <b class="sw-goldv" data-hud="gold">60</b><span class="sw-bar sw-inc"><i data-hud="inc"></i></span></span>' },
+        { raw: '<span class="gui-chip">Markasmu <b data-hud="pbase">300</b><span class="sw-bar"><i data-hud="pbar"></i></span></span>' },
+        { raw: '<span class="gui-chip">Lawan <b data-hud="ebase">300</b><span class="sw-bar"><i data-hud="ebar"></i></span></span>' },
+        { raw: '<span class="gui-chip">Pasukan <b data-hud="army">0</b>/14</span>' },
+        { raw: '<span class="gui-chip">Duluan <b data-hud="first">-</b></span>' },
+        { raw: '<span class="gui-chip sw-badge" data-hud="cheat" hidden>CHEAT</span>' },
+        { raw: '<span class="gui-chip" data-hud="bestwrap" hidden>Rekor <b data-hud="best">0</b></span>' },
+      ],
+      controls: [
+        { label: "1×", attrs: ' data-tool="speed" title="Kecepatan game (1×/2×)"' },
+        { label: "Auto", icon: "camera", attrs: ' data-tool="follow" title="Kamera auto (F)" aria-pressed="true"' },
+      ],
+      board: { type: "canvas", width: 920, height: 560 },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Langkah", items: [
+              "<b>Emas mengalir otomatis.</b> Pantau bar kecil di chip Emas \u2014 itu income berikutnya.",
+              "<b>Rekrut pasukan.</b> Klik tombol unit (atau tekan 1\u20134). Unit berjalan & bertarung sendiri.",
+              "<b>Ratakan markas lawan</b> sebelum markasmu hancur. Membunuh musuh = bonus emas.",
+            ] },
+            { title: "Desktop", paragraphs: [
+              "1\u20134 rekrut \u00b7 Space jeda \u00b7 F kamera auto \u00b7 A/D atau seret = geser \u00b7 scroll = geser \u00b7 H bantuan \u00b7 C cheat \u00b7 R ulang \u00b7 Enter mulai",
+            ] },
+            { title: "Mobile", paragraphs: [
+              "Ketuk tombol unit \u00b7 seret medan untuk geser \u00b7 tombol geser kamera \u00b7 ketuk minimap untuk lompat",
+            ] },
+            { title: "Tips", paragraphs: [
+              "Mulai dengan 1 Shieldman di depan, 2 Archer di belakang, lalu Medic. Shield menahan, Archer menembak dari jauh, Medic menyembuhkan. Sisi & giliran pertama diacak tiap laga!",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          noteAttrs: ' data-h="wait" hidden',
+          primary: "Got it", primaryAction: "help-close",
+          primaryAttrs: ' data-h="startBtn"',
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "closecheat",
+          note: "Biar santai. Rekor tidak dicatat selama cheat dipakai.",
+          toggles: [
+            { key: "cheat", value: "gold", label: "Emas tak terbatas" },
+            { key: "cheat", value: "god", label: "Mode kebal (markas & pasukan)" },
+            { key: "cheat", value: "onehit", label: "Sekali pukul mati" },
+            { key: "cheat", value: "freeze", label: "Bekukan musuh" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "gold250", label: "+250 emas" },
+            { key: "cheat", value: "heal", label: "Pulihkan markas & pasukan" },
+            { key: "cheat", value: "squad", label: "Pasukan gratis" },
+            { key: "cheat", value: "nuke", label: "Ratakan markas musuh" },
+          ],
+        },
+        pause: {
+          title: "Paused", primary: "Resume", primaryAction: "resume",
+          primaryAttrs: ' data-h="resumeBtn"',
+          noteAttrs: ' data-h="pauseWait" hidden',
+        },
+        end: {
+          title: '<span data-h="endTitle">Menang!</span>',
+          body: '<p data-h="endSub"></p><div class="gui-stats"><div class="gui-stat-box"><u>Kill</u><b data-h="stK">0</b></div><div class="gui-stat-box"><u>Emas didapat</u><b data-h="stG">0</b></div><div class="gui-stat-box"><u>Waktu</u><b data-h="stT">0s</b></div></div><p data-h="endBest"></p>',
+          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-act="next" data-h="nextBtn"><span class="gui-btn-label">Lanjut</span></button><button class="gui-btn" type="button" data-act="restart" data-h="retryBtn"><span class="gui-btn-label">Ulang level</span></button><span class="gui-note" data-h="endWait" hidden>Menunggu host\u2026</span></div>',
+        },
+      },
+      onBuild(ui) {
+        ui.mk("div", { class: "sw-toast", "data-toast": "", hidden: "" }, ui.board);
+        const controls = ui.mk("div", { class: "sw-controls" }, ui.app);
+        ui.mk("div", { class: "sw-units", "data-units": "" }, controls);
+        ui.mk("div", { class: "sw-tools", "data-tools": "" }, controls);
+        ui.mk("div", { class: "sw-hint", "data-hint": "" }, ui.app);
+        const helpBody = ui.overlay("help")?.querySelector(".gui-body");
+        if (helpBody) ui.mk("div", { class: "sw-legend", "data-legend": "" }, helpBody);
+      },
+    });
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
 
     /* ---------- referensi DOM ---------- */
     const $ = (s) => root.querySelector(s);
@@ -610,7 +477,7 @@ export function mount(root, context = {}) {
     const toolPause = $("[data-pause]"), toolSpeed = $('[data-tool="speed"]'), toolFollow = $('[data-tool="follow"]'),
         toolCheat = $("[data-cheats]"), toolRestart = $("[data-restart]");
     const cheatToggles = {};
-    root.querySelectorAll(".sw-cheat[data-cheat]").forEach((b) => { if (["gold", "god", "onehit", "freeze"].includes(b.dataset.cheat)) cheatToggles[b.dataset.cheat] = b; });
+    root.querySelectorAll('[data-ov="cheat"] [data-cheat]').forEach((b) => { if (["gold", "god", "onehit", "freeze"].includes(b.dataset.cheat)) cheatToggles[b.dataset.cheat] = b; });
     $("[data-hint]").textContent = coarse
         ? "Ketuk tombol untuk rekrut · seret medan / tombol ◀ ▶ untuk geser · ketuk minimap untuk lompat."
         : "1–4 rekrut · Space jeda · F kamera auto · A/D atau seret untuk geser · H bantuan · C cheat · R ulang.";
@@ -984,12 +851,22 @@ export function mount(root, context = {}) {
         ovCheat.hidden = !cheatOpen || helpOpen;
         txt(H.helpTitle, ready ? "Stickman War — Level " + u.level : "Cara main");
         txt(H.helpSub, ready ? (u.name || "") + (online ? " · multiplayer" : " · vs BOT") : "Ringkasan cepat biar langsung jago.");
-        H.startBtn.hidden = !(ready && isHost);
-        H.closeHelpBtn.hidden = ready && isHost;
-        H.wait.hidden = !(!isHost && (ready || !u.has));
+        if (H.startBtn) {
+            const label = H.startBtn.querySelector(".gui-btn-label");
+            const readyHost = ready && isHost;
+            if (label) label.textContent = readyHost ? "Mulai bertempur" : "Got it";
+            if (readyHost) {
+                H.startBtn.dataset.act = "start";
+                H.startBtn.removeAttribute("data-help-close");
+            } else {
+                H.startBtn.dataset.act = "help-close";
+                H.startBtn.setAttribute("data-help-close", "");
+            }
+        }
+        if (H.wait) H.wait.hidden = !(!isHost && (ready || !u.has));
         if (u.phase === "ended") {
             const win = u.winner === u.my;
-            txt(H.endTitle, win ? "Menang! 🎉" : "Kalah…");
+            txt(H.endTitle, win ? "Menang!" : "Kalah…");
             H.endTitle.className = win ? "sw-win" : "sw-lose";
             txt(H.endSub, win ? "Markas lawan rata di " + u.name + "." : "Markasmu rata di " + u.name + ". Coba komposisi lain!");
             txt(H.stK, String(u.kills)); txt(H.stG, String(Math.floor(u.earned))); txt(H.stT, Math.round(u.time) + "s");
@@ -1021,7 +898,7 @@ export function mount(root, context = {}) {
             hud.pbar.style.background = ARMY_COL[u.my];
             hud.ebar.style.background = ARMY_COL[u.foe];
         }
-        const pLabel = toolPause.querySelector(".sw-btn-label");
+        const pLabel = toolPause.querySelector(".gui-btn-label");
         if (pLabel) pLabel.textContent = u.phase === "paused" ? "Resume" : "Pause";
         toolPause.setAttribute("aria-label", u.phase === "paused" ? "Resume" : "Pause");
         txt(hud.speed, (u.speed || 1) + "×");
@@ -1374,6 +1251,7 @@ export function mount(root, context = {}) {
             ac.abort();
             if (ro) ro.disconnect();
             for (const off of subs) { try { if (typeof off === "function") off(); } catch (err) { } }
+            root.replaceChildren();
         },
     };
 }

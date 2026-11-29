@@ -1,5 +1,6 @@
 /* ==== GAME: cooking-simulator.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* Cooking Simulator - minimalist race-cooking game.
    Fill the customer order (any order), stop one timing bar, dish is served
@@ -116,135 +117,22 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- layout: HUD bar + fill board + overlay modals ---------------- */
-    root.innerHTML = `
-<style>
-.cs-scope{--ink:#1c1917;--mut:#78716c;--line:#e7e5e4;--acc:#ea580c;--soft:#fafaf9;color:var(--ink)}
-.cs-scope *{box-sizing:border-box}
-.cs-scope [hidden]{display:none!important}
-.cs-scope.game-fill{display:flex;flex-direction:column;gap:10px;min-height:100%}
-/* HUD: all run info lives here; the board only holds game content */
-.cs-scope .cs-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cs-scope .cs-chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--mut);border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:6px 10px;white-space:nowrap}
-.cs-scope .cs-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.cs-scope .cs-chip.cs-turn{color:var(--acc);border-color:#fed7aa;background:#fff7ed}
-.cs-scope .cs-spacer{flex:1 1 auto}
-.cs-scope .cs-icon-btn{display:inline-flex;align-items:center;gap:6px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.04em;color:var(--mut);background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:34px;cursor:pointer}
-.cs-scope .cs-icon-btn svg{flex:none;display:block}
-.cs-scope .cs-icon-btn:hover:not(:disabled),.cs-scope .cs-icon-btn:focus-visible{border-color:var(--acc);color:var(--acc)}
-.cs-scope .cs-icon-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.cs-scope .cs-icon-btn.on{border-color:var(--acc);color:var(--acc);background:#fff7ed}
-.cs-scope .cs-icon-btn:disabled{opacity:.45;cursor:default}
-/* board */
-.cs-scope .cs-panel{position:relative;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:12px;overflow-x:hidden;overflow-y:auto}
-.cs-scope .cs-score{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:none}
-.cs-scope .cs-player{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
-.cs-scope .cs-player.on{border-color:var(--acc)}
-.cs-scope .cs-player-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:8px}
-.cs-scope .cs-pname{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cs-scope .cs-you{font-style:normal;font-size:9px;font-weight:700;letter-spacing:.5px;color:var(--acc);border:1px solid #fed7aa;border-radius:4px;padding:1px 4px}
-.cs-scope .cs-prog{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
-.cs-scope .cs-prog i{display:block;height:100%;background:var(--acc);border-radius:3px;transition:width .2s}
-.cs-scope .cs-grid{display:grid;grid-template-columns:minmax(200px,300px) 1fr;gap:12px;align-items:start;flex:1 1 auto;min-height:0}
-.cs-scope .cs-col{display:flex;flex-direction:column;gap:12px;min-width:0}
-.cs-scope .cs-card{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px}
-.cs-scope .cs-label{font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin-bottom:8px}
-.cs-scope .cs-order-name{font-size:16px;font-weight:700;margin-bottom:8px}
-.cs-scope .cs-order-ings{display:flex;flex-wrap:wrap;gap:8px}
-.cs-scope .cs-ing-chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:999px;padding:4px 10px 4px 6px;background:var(--soft)}
-.cs-scope .cs-ing-chip svg{width:18px;height:18px}
-.cs-scope .cs-recipes{display:flex;flex-direction:column;gap:4px}
-.cs-scope .cs-recipe{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:600;border:1px solid transparent;border-radius:8px;padding:6px 8px}
-.cs-scope .cs-recipe.now{background:#fff7ed;border-color:#fed7aa}
-.cs-scope .cs-recipe-ings{display:flex;gap:4px;flex:none}
-.cs-scope .cs-recipe-ings svg{width:16px;height:16px}
-.cs-scope .cs-tray{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.cs-scope .cs-slot{width:44px;height:52px;border:1px dashed var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;background:var(--soft)}
-.cs-scope .cs-slot.filled{border-style:solid;border-color:var(--acc);background:#fff7ed}
-.cs-scope .cs-slot svg{width:26px;height:26px}
-.cs-scope .cs-barwrap{margin-bottom:12px}
-.cs-scope .cs-bar{position:relative;height:28px;border-radius:8px;background:var(--line);border:1px solid var(--line);overflow:hidden;cursor:pointer}
-.cs-scope .cs-zone{position:absolute;top:0;bottom:0;left:35%;width:30%;background:#dcfce7}
-.cs-scope .cs-zone::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#22c55e}
-.cs-scope .cs-marker{position:absolute;top:0;bottom:0;width:4px;margin-left:-2px;background:var(--acc);border-radius:2px;left:0}
-.cs-scope .cs-shimmer{position:absolute;top:0;bottom:0;width:30%;background:linear-gradient(90deg,transparent,#fdba74,transparent);animation:cs-slide 1s linear infinite}
-@keyframes cs-slide{0%{left:-30%}100%{left:100%}}
-.cs-scope .cs-actions{display:flex;gap:8px}
-.cs-scope .cs-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:600;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px;cursor:pointer;touch-action:manipulation}
-.cs-scope .cs-btn:hover:not(:disabled),.cs-scope .cs-btn:focus-visible{border-color:var(--acc)}
-.cs-scope .cs-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.cs-scope .cs-btn:disabled{opacity:.45;cursor:default}
-.cs-scope .cs-btn.cs-primary{background:var(--acc);border-color:var(--acc);color:#fff}
-.cs-scope .cs-btn.cs-primary:disabled{background:#fdba74;border-color:#fdba74}
-.cs-scope .cs-btn kbd{font-size:10px;font-weight:600;font-family:inherit;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7}
-.cs-scope .cs-pulse{animation:cs-pulse 1s ease-in-out infinite}
-@keyframes cs-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
-.cs-scope .cs-note{margin-top:12px;font-size:13px;color:var(--mut);min-height:18px}
-.cs-scope .cs-pantry{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.cs-scope .cs-ing{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:11.5px;font-weight:600;color:var(--ink);cursor:pointer;touch-action:manipulation}
-.cs-scope .cs-ing:hover:not(:disabled),.cs-scope .cs-ing:focus-visible{border-color:var(--acc)}
-.cs-scope .cs-ing:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.cs-scope .cs-ing:disabled{opacity:.45;cursor:default}
-.cs-scope .cs-ing svg{width:26px;height:26px}
-.cs-scope .cs-ing kbd{position:absolute;top:3px;right:5px;font-size:9px;font-family:inherit;color:var(--mut)}
-/* overlays: flex-column cards, scrollable body, sticky footer */
-.cs-scope .cs-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(250,250,249,.94);border-radius:12px;padding:12px;overflow:auto}
-.cs-scope .cs-ov-card{display:flex;flex-direction:column;width:min(520px,100%);max-height:100%;overflow:hidden;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:16px 20px;box-shadow:0 4px 16px rgba(0,0,0,.06)}
-.cs-scope .cs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px}
-.cs-scope .cs-head h3{margin:0;font-size:17px;font-weight:700}
-.cs-scope .cs-head .cs-btn{flex:0 0 auto}
-.cs-scope .cs-body{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;text-align:center}
-.cs-scope .cs-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px}
-.cs-scope .cs-dialog-sub{font-size:13px;color:var(--mut);margin:0}
-.cs-scope .cs-note-inline{font:600 10px/1.4 ui-monospace,monospace;color:var(--mut);text-align:left}
-.cs-scope .cs-cheat-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;text-align:left}
-.cs-scope .cs-cheat-row input{accent-color:var(--acc);width:16px;height:16px;flex:none}
-.cs-scope .cs-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;text-align:left}
-.cs-scope .cs-help b{display:block;margin-bottom:6px;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
-.cs-scope .cs-help ul{margin:0 0 12px;padding-left:16px;font-size:11px;line-height:1.7;color:var(--mut)}
-.cs-scope .cs-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#fff;color:var(--ink);font:inherit}
-@media (max-width:720px){.cs-scope .cs-grid{grid-template-columns:1fr}}
-@media (max-width:480px){.cs-scope .cs-pantry{grid-template-columns:repeat(2,1fr)}.cs-scope .cs-score{grid-template-columns:1fr 1fr}}
-@media (pointer:coarse){.cs-scope .cs-btn{min-height:52px;font-size:15px}.cs-scope .cs-ing{min-height:64px}.cs-scope .cs-btn kbd,.cs-scope .cs-ing kbd{display:none}.cs-scope .cs-bar{height:34px}}
-@media (prefers-reduced-motion:reduce){.cs-scope *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (keep LAST: beats pointer:coarse 44px) --- */
-.cs-scope.game-fill > .cs-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.cs-scope.game-fill > .cs-panel[data-board]:has(.cs-ov:not([hidden])){overflow:hidden}
-.cs-scope .cs-icon-btn svg{flex:none;display:block}
-.cs-scope .cs-ov-card .cs-body{min-height:0;overflow:auto}
-.cs-scope .cs-ov-card .cs-head,.cs-scope .cs-ov-card .cs-foot{flex:none}
-@media (max-width:640px){
-.cs-scope .cs-hud{gap:5px;margin-bottom:0}
-.cs-scope .cs-hud .cs-chip{padding:4px 6px;font-size:9px}
-.cs-scope .cs-hud .cs-chip.cs-turn{display:none}
-.cs-scope .cs-hud .cs-icon-btn{min-height:32px!important;padding:5px 9px;font-size:9px}
-.cs-scope .cs-hud .cs-btn-label,.cs-scope .cs-hud .cs-spacer{display:none}
-.cs-scope.game-fill > .cs-panel[data-board]{min-height:min(70dvh,620px)}
-.cs-scope .cs-ov{padding:8px}
-.cs-scope .cs-ov-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.cs-scope .cs-ov,.cs-scope .cs-body,.cs-scope .cs-help{scrollbar-width:none}
-.cs-scope .cs-ov::-webkit-scrollbar,.cs-scope .cs-body::-webkit-scrollbar,.cs-scope .cs-help::-webkit-scrollbar{display:none}
-.cs-scope .cs-foot{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.cs-scope .cs-note-inline{display:none}
-}
-@media (pointer:coarse){.cs-scope .cs-hud .cs-icon-btn{min-height:32px!important;padding:5px 9px;font-size:9px}}
-</style>
-<div class="game-app cs-scope game-fill" data-cs>
-  <div class="cs-hud">
-    <span class="cs-chip">LV <b data-hud="level">1/${MAX_LEVEL}</b></span>
-    <span class="cs-chip">TARGET <b data-hud="target">—</b></span>
-    <span class="cs-chip cs-turn" data-hud="turn">—</span>
-    <span class="cs-chip">P1 <b data-hud="p1">0</b></span>
-    <span class="cs-chip">P2 <b data-hud="p2">0</b></span>
-    <span class="cs-chip" data-hud="status">Ready</span>
-    <span class="cs-spacer"></span>
-    <button class="cs-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cs-btn-label">Help</span></button>
-    <button class="cs-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cs-btn-label">Cheats</span></button>
-    <button class="cs-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cs-btn-label">Pause</span></button>
-    <button class="cs-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cs-btn-label">Restart</span></button>
-    <button class="cs-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cs-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cs-panel" data-board>
+    createGameShell(root, {
+      prefix: "cs",
+      boardClass: "cs-panel",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["day", "score", "best"], values: { target: "—" } },
+      info: [
+        { raw: '<span class="gui-chip">LV <b data-hud="level">1/' + MAX_LEVEL + '</b></span>' },
+        { raw: '<span class="gui-chip cs-turn" data-hud="turn">—</span>' },
+        { raw: '<span class="gui-chip">P1 <b data-hud="p1">0</b></span>' },
+        { raw: '<span class="gui-chip">P2 <b data-hud="p2">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="status">Ready</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board) {
+          board.insertAdjacentHTML("beforeend", `
     <div class="cs-score" data-score></div>
     <div class="cs-grid">
       <div class="cs-col">
@@ -280,66 +168,57 @@ export function mount(root, context = {}) {
           <div class="cs-pantry" data-pantry></div>
         </div>
       </div>
-    </div>
-    <div class="cs-ov" data-ov="result" hidden>
-      <div class="cs-ov-card">
-        <div class="cs-head"><h3 data-ov-title></h3></div>
-        <div class="cs-body"><p class="cs-dialog-sub" data-ov-sub></p></div>
-        <div class="cs-foot"><span class="cs-note-inline">Press R to play again</span><button class="cs-btn cs-primary" type="button" data-act="restart">Play again</button></div>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="pause" hidden>
-      <div class="cs-ov-card">
-        <div class="cs-head"><h3>Paused</h3></div>
-        <div class="cs-body"><p class="cs-dialog-sub">The kitchen is frozen. Timers, the bot and the timing marker are stopped.</p></div>
-        <div class="cs-foot"><span class="cs-note-inline">Press P or Esc to resume</span><button class="cs-btn cs-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="cheat" hidden>
-      <div class="cs-ov-card">
-        <div class="cs-head"><h3>Cheats</h3><button class="cs-btn" type="button" data-act="closeCheats">Close</button></div>
-        <div class="cs-body">
-          <label class="cs-cheat-row"><span>Perfect timing (always 100)</span><input type="checkbox" data-cheat="perfect"></label>
-          <label class="cs-cheat-row" data-slowbot-row><span>Slow &amp; sloppy bot</span><input type="checkbox" data-cheat="slowBot"></label>
-          <button class="cs-btn" type="button" data-act="fill">Auto-fill tray</button>
-          <button class="cs-btn" type="button" data-act="points">+100 points</button>
-        </div>
-        <div class="cs-foot"><span class="cs-note-inline">Local cheats only</span><button class="cs-btn cs-primary" type="button" data-act="closeCheats">Done</button></div>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="help" hidden>
-      <div class="cs-ov-card">
-        <div class="cs-head"><h3>How to play</h3><button class="cs-btn" type="button" data-help-close>Close</button></div>
-        <div class="cs-body cs-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="cs-kbd">1</span>–<span class="cs-kbd">8</span> — add an ingredient to the tray</li>
-              <li><span class="cs-kbd">Backspace</span> — undo · <span class="cs-kbd">X</span> — clear tray</li>
-              <li><span class="cs-kbd">Space</span> / click the bar — cook, then stop the marker</li>
-              <li><span class="cs-kbd">H</span> help · <span class="cs-kbd">C</span> cheats · <span class="cs-kbd">P</span> pause · <span class="cs-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap pantry tiles to fill the tray, then tap Cook.</li>
-              <li>Tap the timing bar (or Stop) when the marker crosses the green zone.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Fill the customer order in any order; matching ingredients + timing decide quality.</li>
-              <li>First to the level target wins the level. Five random levels.</li>
-              <li>Solo: race the bot. Room: a coin toss decides who cooks first.</li>
-              <li>Best level reached is saved on the game-over screen.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="cs-foot"><span class="cs-note-inline">Press H to reopen this guide</span><button class="cs-btn cs-primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    </div>`);
+          return {};
+        },
+      },
+      overlays: {
+        result: {
+          title: '<span data-ov-title></span>',
+          body: '<p data-ov-sub></p>',
+          note: "Press R to play again",
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats", closeLabel: "Close", closeAction: "closeCheats",
+          toggles: [
+            { key: "cheat", value: "perfect", label: "Perfect timing (always 100)" },
+            { key: "cheat", value: "slowBot", label: "Slow & sloppy bot", attrs: ' data-slowbot-row' },
+          ],
+          cardActions: [
+            { key: "act", value: "fill", label: "Auto-fill tray" },
+            { key: "act", value: "points", label: "+100 points" },
+          ],
+          note: "Local cheats only",
+        },
+        help: {
+          title: "How to play", closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">8</span> — add an ingredient to the tray',
+              '<span class="gui-kbd">Backspace</span> — undo · <span class="gui-kbd">X</span> — clear tray',
+              '<span class="gui-kbd">Space</span> / click the bar — cook, then stop the marker',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap pantry tiles to fill the tray, then tap Cook.",
+              "Tap the timing bar (or Stop) when the marker crosses the green zone.",
+            ] },
+            { title: "Rules", items: [
+              "Fill the customer order in any order; matching ingredients + timing decide quality.",
+              "First to the level target wins the level. Five random levels.",
+              "Solo: race the bot. Room: a coin toss decides who cooks first.",
+              "Best level reached is saved on the game-over screen.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
 
     /* ---------------- refs ---------------- */
     const q = (s) => root.querySelector(s);
@@ -372,6 +251,26 @@ export function mount(root, context = {}) {
     const ovTitle = q("[data-ov-title]");
     const ovSub = q("[data-ov-sub]");
     const fillBtn = q('[data-act="fill"]');
+    /* The kit renders cheats as toggle cards; keep a small alias so the
+       original cheat-state code keeps working with buttons instead of boxes. */
+    const setCheat = (key, value) => {
+        if (!(key in cheat)) return;
+        cheat[key] = Boolean(value);
+        if (key === "slowBot" && !online && state && !state.over && state.turn === 1 && state.phase === "prep") {
+            clearBotTimers();
+            maybeBot();
+        }
+        render();
+    };
+    const syncCheatToggles = () => {
+        for (const node of [perfectBox, slowBox]) {
+            if (!node) continue;
+            const on = !!cheat[node.dataset.cheat];
+            node.classList.toggle("on", on);
+            const em = node.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        }
+    };
     const pointsBtn = q('[data-act="points"]');
     const slowRow = q("[data-slowbot-row]");
     const perfectBox = q('[data-cheat="perfect"]');
@@ -752,13 +651,13 @@ export function mount(root, context = {}) {
     function syncHudButtons() {
         const active = Object.keys(cheat).filter((k) => cheat[k]).length;
         if (cheatsBtn) {
-            const label = cheatsBtn.querySelector(".cs-btn-label");
+            const label = cheatsBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = cheatOpen ? "Close" : (active ? "Cheats " + active : "Cheats");
             cheatsBtn.setAttribute("aria-label", cheatOpen ? "Close cheats" : "Cheats");
             cheatsBtn.classList.toggle("on", cheatOpen || active > 0);
         }
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".cs-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = userPaused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", userPaused ? "Resume" : "Pause");
             pauseBtn.setAttribute("title", userPaused ? "Resume (P)" : "Pause (P)");
@@ -783,6 +682,7 @@ export function mount(root, context = {}) {
             ovCheat.hidden = !cheatOpen || helpOpen;
             ovHelp.hidden = !helpOpen;
             syncHudButtons();
+            syncCheatToggles();
             return;
         }
         const me = myIndex();
@@ -857,6 +757,7 @@ export function mount(root, context = {}) {
         ovCheat.hidden = !cheatOpen || helpOpen;
         ovHelp.hidden = !helpOpen;
         syncHudButtons();
+        syncCheatToggles();
 
         syncMarker();
     }
@@ -879,10 +780,7 @@ export function mount(root, context = {}) {
         cheatOpen = typeof on === "boolean" ? on : !cheatOpen;
         if (cheatOpen) helpOpen = false;
         render();
-        if (cheatOpen) {
-            perfectBox.checked = cheat.perfect;
-            if (slowBox) slowBox.checked = cheat.slowBot;
-        }
+        if (cheatOpen) syncCheatToggles();
     }
     function togglePause(on) {
         userPaused = typeof on === "boolean" ? on : !userPaused;
@@ -912,6 +810,8 @@ export function mount(root, context = {}) {
         const ing = el.closest("[data-ing]");
         if (ing) { submitAction({ type: "pick", id: ing.dataset.ing }); return; }
         if (el.closest("[data-bar]")) { tryMain(); return; }
+        const cheatToggle = el.closest("[data-cheat]");
+        if (cheatToggle) { setCheat(cheatToggle.dataset.cheat, !cheat[cheatToggle.dataset.cheat]); return; }
         const btn = el.closest("[data-act]");
         if (!btn || btn.disabled) return;
         const act = btn.dataset.act;
@@ -1005,6 +905,7 @@ export function mount(root, context = {}) {
             if (rafId) cancelAnimationFrame(rafId);
             rafId = 0;
             unsubs.forEach((u) => { if (typeof u === "function") u(); });
+            root.replaceChildren();
         },
     };
 }

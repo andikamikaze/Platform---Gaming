@@ -5,6 +5,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "number-link",
@@ -122,7 +123,7 @@ const STORE_SETTINGS = "numberLinkSettings_v1";
 /* ============================= MOUNT ============================= */
 export function mount(root, context = {}) {
     // PRD §1.2: multiplayer = non-goal. Mode room diabaikan; game selalu lokal.
-    const { playerName = "Player", onExit = () => { } } = context;
+    const { playerName = "Player", onExit = () => { } , category = META.category} = context;
 
     /* ---------- penyimpanan lokal (FR-9) ---------- */
     const load = (k, fb) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? fb; } catch { return fb; } };
@@ -231,151 +232,58 @@ export function mount(root, context = {}) {
         else { p.length = i; if (p.length < 2) delete S.paths[n]; }
     }
 
-    /* ---------- shell HTML + CSS (scoped, tema gelap/terang) ---------- */
-    root.innerHTML = `
-<style>
-.nl-app{--bg:#0b1220;--panel:#111a2e;--cell:#1a2440;--grid:#3b4a6b;--text:#e8edf7;--mut:#93a1bd;--line:#26324e;--disc:#0b1220;--block:#05070d;--blockline:#31405f;--accent:#6366f1;
-  position:relative;background:var(--bg);color:var(--text);border-radius:18px;padding:14px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;}
-.nl-app.nl-light{--bg:#f2f5fb;--panel:#ffffff;--cell:#ffffff;--grid:#b6c0d4;--text:#101828;--mut:#5b6779;--line:#e3e8f2;--disc:#ffffff;--block:#0b0f19;--blockline:#0b0f19;}
-.nl-panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;}
-.nl-btn{appearance:none;border:0;border-radius:12px;background:var(--accent);color:#fff;font-weight:700;font-size:.9rem;padding:11px 16px;min-height:44px;cursor:pointer;transition:transform .08s,filter .15s;}
-.nl-btn:hover{filter:brightness(1.1);} .nl-btn:active{transform:scale(.96);}
-.nl-btn:disabled{opacity:.4;cursor:default;transform:none;}
-.nl-btn.nl-ghost{background:transparent;color:var(--text);border:1px solid var(--line);}
-.nl-btn.nl-warn{background:#dc2626;}
-.nl-icon-btn{appearance:none;border:1px solid var(--line);background:transparent;color:var(--text);border-radius:10px;width:44px;height:44px;font-size:1.05rem;cursor:pointer;flex:none;}
-.nl-icon-btn:active{transform:scale(.94);}
-/* Home */
-.nl-home{display:flex;flex-direction:column;align-items:center;gap:14px;padding:22px 8px;text-align:center;}
-.nl-home-logo{width:84px;height:84px;}
-.nl-home h3{margin:0;font-size:1.5rem;letter-spacing:.5px;}
-.nl-home .nl-sub{color:var(--mut);font-size:.85rem;margin:0;}
-.nl-home-stars{font-size:.95rem;color:#fbbf24;font-weight:700;}
-.nl-home-btns{display:flex;flex-direction:column;gap:10px;width:min(100%,280px);}
-/* Level select */
-.nl-lv-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
-.nl-lv-head h3{margin:0;flex:1;font-size:1rem;}
-.nl-tier-title{font-size:.78rem;font-weight:800;letter-spacing:.8px;text-transform:uppercase;margin:12px 2px 6px;display:flex;align-items:center;gap:8px;}
-.nl-tier-title::after{content:"";flex:1;height:1px;background:var(--line);}
-.nl-tier-easy{color:#22c55e;} .nl-tier-medium{color:#f59e0b;} .nl-tier-hard{color:#ef4444;}
-.nl-tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;}
-.nl-tile{appearance:none;border:1px solid var(--line);background:var(--cell);color:var(--text);border-radius:12px;min-height:56px;padding:6px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;}
-.nl-tile:not(:disabled):hover{border-color:var(--accent);}
-.nl-tile:disabled{opacity:.4;cursor:default;}
-.nl-tile-num{font-weight:800;font-size:1.05rem;line-height:1;}
-.nl-tile-stars{font-size:.6rem;letter-spacing:1px;color:#fbbf24;}
-.nl-tile-stars .off{color:var(--grid);}
-.nl-tile.nl-done{border-color:#fbbf2466;}
-/* Game */
-.nl-chip{font-size:.66rem;font-weight:800;text-transform:uppercase;letter-spacing:.6px;border-radius:999px;padding:3px 9px;border:1px solid currentColor;}
-@keyframes nl-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
-svg.nl-board{display:block;width:100%;height:auto;touch-action:none;cursor:pointer;}
-svg.nl-board .nl-cell{fill:var(--cell);stroke:var(--grid);stroke-width:2;stroke-dasharray:1 7;stroke-linecap:round;}
-svg.nl-board .nl-blocked{fill:var(--block);stroke:var(--blockline);stroke-dasharray:none;}
-svg.nl-board .nl-path{fill:none;stroke-width:30;stroke-linecap:round;stroke-linejoin:round;opacity:.8;transition:opacity .12s;}
-svg.nl-board .nl-path.nl-active{stroke-width:34;opacity:1;}
-svg.nl-board .nl-end circle{fill-opacity:.16;transition:fill-opacity .18s;}
-svg.nl-board .nl-end text{font-size:46px;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none;}
-svg.nl-board .nl-end.nl-done circle{fill-opacity:1;}
-svg.nl-board .nl-end.nl-done text{fill:var(--disc);}
-svg.nl-board .nl-end.nl-target circle{animation:nl-pulse 1s ease-in-out infinite;}
-@keyframes nl-pulse{0%,100%{fill-opacity:.16}50%{fill-opacity:.45}}
-svg.nl-board .nl-flash{fill:#ef4444;opacity:.55;animation:nl-fade .3s forwards;pointer-events:none;}
-@keyframes nl-fade{to{opacity:0}}
-.nl-controls{display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap;}
-.nl-controls .nl-btn{flex:1;min-width:96px;max-width:160px;}
-.nl-linkbtn{appearance:none;background:none;border:none;color:var(--mut);font-size:.78rem;text-decoration:underline;cursor:pointer;padding:8px;min-height:44px;}
-.nl-sol-banner{margin-top:10px;border:1px dashed var(--grid);border-radius:12px;padding:10px;font-size:.8rem;color:var(--mut);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;text-align:center;}
-/* Overlay & modal */
-.nl-overlay{position:absolute;inset:0;z-index:40;background:rgba(4,8,18,.62);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;border-radius:18px;padding:16px;}
-.nl-overlay[hidden]{display:none;}
-.nl-modal{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:22px;width:min(100%,340px);max-height:90%;overflow:auto;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.45);}
-.nl-modal h3{margin:6px 0 4px;font-size:1.25rem;}
-.nl-modal .nl-sub{color:var(--mut);font-size:.83rem;margin:0 0 12px;}
-.nl-stars-big{font-size:2.5rem;letter-spacing:6px;line-height:1;margin:4px 0 2px;}
-.nl-stars-big span{display:inline-block;color:var(--grid);}
-.nl-stars-big span.on{color:#fbbf24;animation:nl-pop .45s backwards;}
-.nl-stars-big span.on:nth-child(2){animation-delay:.15s;}
-.nl-stars-big span.on:nth-child(3){animation-delay:.3s;}
-@keyframes nl-pop{0%{transform:scale(.2);opacity:0}60%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
-.nl-win-stats{display:flex;justify-content:center;gap:18px;margin:12px 0;font-size:.8rem;color:var(--mut);}
-.nl-win-stats b{display:block;font-size:1.05rem;color:var(--text);}
-.nl-modal-btns{display:flex;flex-direction:column;gap:8px;margin-top:12px;}
-.nl-tut-list{text-align:left;font-size:.85rem;color:var(--text);display:flex;flex-direction:column;gap:10px;margin:12px 0;}
-.nl-tut-list div{display:flex;gap:10px;align-items:flex-start;}
-.nl-tut-list .ic{flex:none;width:30px;height:30px;border-radius:8px;background:var(--cell);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:1rem;}
-.nl-set-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:.9rem;}
-.nl-set-row:last-of-type{border-bottom:0;}
-.nl-switch{appearance:none;border:1px solid var(--line);background:var(--cell);color:var(--text);border-radius:999px;padding:8px 14px;min-height:40px;font-size:.8rem;font-weight:700;cursor:pointer;}
-.nl-switch.on{background:var(--accent);border-color:var(--accent);color:#fff;}
-@media (max-width:360px){ .nl-app{padding:8px;} .nl-panel{padding:8px;} }
-@media (prefers-reduced-motion:reduce){ .nl-app *{animation:none!important;transition:none!important;} }
+    /* ---------- shell HTML + CSS (scoped, tema gelap/terang) ---------- */  const kitUI = createGameShell(root, {
+    prefix: "nl",
+    boardClass: "nl-panel nl-board",
+    category: context.category || META.category,
+    hud: { keys: { level: "level", time: "time", moves: "moves", best: "best" }, },
+    info: [
+    { raw: "<span class=\"nl-chip gui-chip\" data-hud=\"tier-chip\">TIER <b data-hud=\"tier\">Mudah</b></span>" },
+    { raw: "<span class=\"nl-chip gui-chip\" data-hud=\"hints-chip\">HINTS <b data-hud=\"hints\">0</b></span>" },
+    { raw: "<span class=\"nl-chip gui-chip\">LINKED <b data-hud=\"linked\">0/0</b></span>" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"nl-controls\" data-controls=\"\">\r\n    <button class=\"nl-btn nl-ghost\" type=\"button\" data-action=\"undo\" data-undo=\"\">↩ Undo</button>\r\n    <button class=\"nl-btn nl-ghost\" type=\"button\" data-action=\"reset\">⟳ Reset</button>\r\n    <button class=\"nl-btn\" type=\"button\" data-action=\"hint\">💡 Petunjuk</button>\r\n    <button class=\"nl-linkbtn\" type=\"button\" data-action=\"show-solution\" data-solbtn=\"\" hidden=\"\">Lihat Solusi</button>\r\n  </div>\n<div data-solbanner=\"\"></div>\n<div class=\"nl-overlay\" data-overlay=\"\" hidden=\"\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "How to play", items: ["Follow the on-screen instructions to play."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      }
+    },
+  });
 
-/* --- layout shell: HUD bar + fill-height board + sibling controls (terakhir) --- */
-.nl-app.nl-app{display:flex;flex-direction:column;gap:10px}
-.nl-app [hidden]{display:none!important}
-.nl-app .nl-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.nl-app .nl-hud .nl-chip{padding:5px 9px;font-size:10px}
-.nl-app .nl-hud .nl-chip b{font-variant-numeric:tabular-nums}
-.nl-app .nl-spacer{flex:1 1 auto}
-.nl-app .nl-hud .nl-btn.nl-icon-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:6px 10px;font-size:10px;border-radius:10px}
-.nl-app .nl-hud .nl-btn.nl-icon-btn svg{flex:none;display:block}
-.nl-app .nl-hud .nl-btn.on{border-color:var(--accent);color:var(--accent)}
-.nl-app.game-fill > .nl-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:flex;align-items:center;justify-content:center;width:100%;padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden}
-.nl-app.game-fill > .nl-board.nl-menu{overflow:auto;align-items:flex-start;justify-content:flex-start}
-.nl-app .nl-board > svg.nl-board{display:block;max-width:100%;max-height:100%;touch-action:none;cursor:pointer}
-.nl-app .nl-board > svg.nl-board.nl-shake{animation:nl-shake .22s}
-.nl-app .nl-controls{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;flex:none}
-.nl-app .nl-controls .nl-btn{flex:1 1 96px;min-width:96px;max-width:180px}
-.nl-app .nl-modal{display:flex;flex-direction:column;max-height:calc(100% - 8px);overflow:auto}
-.nl-app .nl-modal .nl-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.nl-app .nl-modal .nl-head h3{margin:0;font-size:1.15rem}
-.nl-app .nl-modal .nl-body{flex:1 1 auto;min-height:0;overflow:auto}
-.nl-app .nl-modal .nl-foot{position:sticky;bottom:-22px;margin:12px -22px -22px;padding:12px 22px;background:var(--panel);border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
-.nl-app .nl-cheats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
-.nl-app .nl-note{font-size:.72rem;color:var(--mut);margin-right:auto}
-@media (max-width:640px){
- .nl-app .nl-hud{gap:5px;margin-bottom:2px}
- .nl-app .nl-hud .nl-chip{padding:4px 6px;font-size:9px}
- .nl-app .nl-hud .nl-chip[data-hud="tier-chip"],.nl-app .nl-hud .nl-chip[data-hud="hints-chip"],.nl-app .nl-hud .nl-chip[data-hud="best-chip"]{display:none}
- .nl-app .nl-hud .nl-btn.nl-icon-btn{min-height:32px;padding:5px 8px;font-size:9px}
- .nl-app .nl-hud .nl-btn-label,.nl-app .nl-spacer{display:none}
- .nl-app .nl-board{padding:6px}
- .nl-app .nl-controls .nl-btn{min-height:34px;padding:6px 8px;font-size:11px}
- .nl-app .nl-overlay{padding:8px}
- .nl-app .nl-modal{width:100%;height:100%;max-height:100%;padding:14px;border-radius:12px}
- .nl-app .nl-modal .nl-body{scrollbar-width:none}
- .nl-app .nl-modal .nl-body::-webkit-scrollbar{display:none}
- .nl-app .nl-modal .nl-foot{position:static;margin:10px -14px -14px;padding:10px 14px}
- .nl-app .nl-note{display:none}
-}
-</style>
-<div class="game-app nl-app game-fill${settings.theme === "light" ? " nl-light" : ""}" data-nl>
-  <div class="nl-hud">
-    <span class="nl-chip">LV <b data-hud="level">1</b></span>
-    <span class="nl-chip" data-hud="tier-chip">TIER <b data-hud="tier">Mudah</b></span>
-    <span class="nl-chip">TIME <b data-hud="time">0:00</b></span>
-    <span class="nl-chip">MOVES <b data-hud="moves">0</b></span>
-    <span class="nl-chip" data-hud="hints-chip">HINTS <b data-hud="hints">0</b></span>
-    <span class="nl-chip">LINKED <b data-hud="linked">0/0</b></span>
-    <span class="nl-chip" data-hud="best-chip">BEST <b data-hud="best">★ 0</b></span>
-    <span class="nl-spacer"></span>
-    <button class="nl-btn nl-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="nl-btn-label">Help</span></button>
-    <button class="nl-btn nl-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="nl-btn-label">Cheats</span></button>
-    <button class="nl-btn nl-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="nl-btn-label">Pause</span></button>
-    <button class="nl-btn nl-icon-btn" type="button" data-restart aria-label="Restart" title="Restart">${iconSVG("refresh", { size: 14 })}<span class="nl-btn-label">Restart</span></button>
-    <button class="nl-btn nl-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="nl-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel nl-panel nl-board" data-board></section>
-  <div class="nl-controls" data-controls>
-    <button class="nl-btn nl-ghost" type="button" data-action="undo" data-undo>↩ Undo</button>
-    <button class="nl-btn nl-ghost" type="button" data-action="reset">⟳ Reset</button>
-    <button class="nl-btn" type="button" data-action="hint">💡 Petunjuk</button>
-    <button class="nl-linkbtn" type="button" data-action="show-solution" data-solbtn hidden>Lihat Solusi</button>
-  </div>
-  <div data-solbanner></div>
-  <div class="nl-overlay" data-overlay hidden></div>
-</div>`;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  kitUI.app.classList.add("nl-app");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("nl-btn-label"));
+
 
     const app = root.querySelector(".nl-app");
     const panel = root.querySelector("[data-board]");

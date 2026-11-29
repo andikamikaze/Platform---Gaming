@@ -17,7 +17,7 @@ export const META = {
     bestKey: "hauntedHouseBestTime",
 };
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* ================= pure helpers (also used by tests) ================= */
 
@@ -276,217 +276,104 @@ export function mount(root, context = {}) {
     }
 
     /* ------------------------------ DOM ------------------------------ */
-    root.innerHTML = `
-<style>
-.hh{--hh-line:#26304a;--hh-dim:#8b93a7;--hh-fg:#e7eaf2;--hh-cyan:#22d3ee;--hh-amber:#fbbf24;--hh-red:#f87171;--hh-card:#0d1220;color:var(--hh-fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;gap:10px}
-.hh [hidden]{display:none!important}
-.hh .hh-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.hh .hh-chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:5px 10px;border:1px solid var(--hh-line);border-radius:999px;font-size:11px;color:var(--hh-dim);background:#ffffff06;white-space:nowrap}
-.hh .hh-chip b{color:var(--hh-fg);font-weight:700;font-variant-numeric:tabular-nums}
-.hh .hh-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
-.hh .hh-batt{width:46px;height:8px;border-radius:99px;background:#1b2236;overflow:hidden;display:inline-block}
-.hh .hh-batt i{display:block;height:100%;background:var(--hh-cyan);border-radius:99px;transition:width .2s}
-.hh .hh-spacer{flex:1 1 8px}
-.hh .hh-btn{min-height:38px;border:1px solid var(--hh-line);background:transparent;color:var(--hh-fg);border-radius:9px;padding:7px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}
-.hh .hh-btn:hover{background:#ffffff10;border-color:#3b476b}
-.hh .hh-btn.hh-acc{border-color:#22d3ee55;color:var(--hh-cyan);background:#22d3ee14}
-.hh .hh-btn.hh-warn{border-color:#fbbf2455;color:var(--hh-amber)}
-.hh .hh-btn.on{border-color:var(--hh-cyan);color:var(--hh-cyan);background:#22d3ee14}
-.hh .hh-btn:disabled{opacity:.4;cursor:default}
-.hh .hh-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.hh .hh-icon-btn svg{flex:none;display:block}
-.hh .hh-panel{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:0;padding:0;border:1px solid var(--hh-line);border-radius:12px;overflow:hidden;background:#0a0e17}
-.hh canvas{display:block;width:auto;height:auto;max-width:100%;max-height:100%;aspect-ratio:16/9;touch-action:none;cursor:crosshair}
-.hh .hh-toast{position:absolute;top:8px;left:50%;transform:translateX(-50%);max-width:92%;padding:8px 14px;border-radius:999px;background:#0d1220ee;border:1px solid var(--hh-line);font-size:12px;color:var(--hh-fg);opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:5}
-.hh .hh-flash{position:absolute;inset:0;background:radial-gradient(ellipse at center,#ef444400 35%,#7f1d1dbb 100%);opacity:0;pointer-events:none;z-index:4}
-.hh .hh-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto;background:#05070dd9;z-index:6}
-.hh .hh-card{width:min(430px,100%);max-height:100%;display:flex;flex-direction:column;gap:10px;overflow:hidden;background:var(--hh-card);border:1px solid var(--hh-line);border-radius:12px;padding:16px 18px;text-align:center}
-.hh .hh-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-.hh .hh-head h3{margin:0;font-size:17px;font-weight:700;letter-spacing:.2px}
-.hh .hh-body{flex:1 1 auto;min-height:0;overflow:auto}
-.hh .hh-body p{margin:0 0 12px;font-size:13px;line-height:1.55;color:var(--hh-dim)}
-.hh .hh-foot{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;flex:none}
-.hh .hh-hint{font-size:11.5px;line-height:1.5;color:#5b6478;text-align:center}
-.hh .hh-keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;text-align:left;font-size:12.5px;line-height:1.45;color:var(--hh-dim);margin:0 0 12px}
-.hh .hh-keys b{color:var(--hh-fg);font-weight:600;white-space:nowrap}
-.hh .hh-list{list-style:none;margin:0;padding:0;text-align:left;font-size:13px;line-height:1.9;color:var(--hh-dim)}
-.hh .hh-list b{color:var(--hh-amber)}
-.hh .hh-scroll{flex:1 1 auto;min-height:0;overflow:auto}
-.hh .hh-digits{display:flex;gap:8px;justify-content:center;margin-bottom:12px}
-.hh .hh-digits span{width:40px;height:48px;border:1px solid var(--hh-line);border-radius:10px;display:grid;place-items:center;font-size:20px;font-weight:700;background:#0a0e17}
-.hh .hh-pad{display:grid;grid-template-columns:repeat(3,minmax(0,64px));gap:8px;justify-content:center;margin-bottom:12px}
-.hh .hh-pad button{min-height:44px;border:1px solid var(--hh-line);border-radius:9px;background:#ffffff08;color:var(--hh-fg);font-size:15px;font-weight:650;cursor:pointer}
-.hh .hh-pad button:hover{background:#ffffff18}
-.hh .hh-cheats{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.hh .hh-cheat{display:flex;align-items:center;gap:10px;min-height:44px;text-align:left;font-size:13px;color:var(--hh-fg);padding:8px 2px;border-bottom:1px solid #1b2236;cursor:pointer}
-.hh .hh-cheat input{accent-color:var(--hh-amber);width:18px;height:18px}
-.hh .hh-cheat small{color:var(--hh-dim);margin-left:auto;font-size:11px}
-.hh .hh-touch{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;padding:8px 4px 0;pointer-events:none}
-.hh .hh-touch button{pointer-events:auto;width:52px;height:52px;min-width:44px;min-height:44px;border-radius:12px;border:1px solid #3b476b88;background:#0d1220bb;color:var(--hh-fg);font-size:17px;touch-action:none;user-select:none;-webkit-user-select:none}
-.hh .hh-touch button:active{background:#22d3ee33}
-.hh .hh-dpad{display:flex;flex-direction:column;align-items:center;gap:6px}
-.hh .hh-dpad .hh-row{display:flex;gap:6px}
-.hh .hh-acts{display:flex;gap:8px}
-.hh .hh-acts button{border-radius:50%}
-.hh .hh-acts .hh-e{width:62px;height:62px;border-color:#22d3ee66;color:var(--hh-cyan)}
-.hh .hh-shake{animation:hh-shake .3s}
-.hh :is(button,input):focus-visible{outline:2px solid var(--hh-cyan);outline-offset:2px}
-@keyframes hh-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
-@media (prefers-reduced-motion:reduce){.hh *{animation:none!important;transition:none!important}}
-
-/* --- layout akhir: override mobile + HUD (paling akhir) --- */
-.hh .hh-card{display:flex;flex-direction:column;overflow:hidden}
-.hh .hh-head,.hh .hh-foot{flex:none}
-.hh .hh-body,.hh .hh-cheats,.hh .hh-scroll{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-.hh{gap:6px}
-.hh.game-fill > .hh-panel[data-board]:not(:has(.hh-ov:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
-.hh.game-fill > .hh-panel[data-board]:has(.hh-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.hh .hh-hud{gap:5px}
-.hh .hh-hud .hh-chip{padding:4px 6px;font-size:9px;min-height:26px}
-.hh .hh-hud .hh-chip[data-el="statusChip"],.hh .hh-hud .hh-chip[data-el="nerveChip"],.hh .hh-hud .hh-chip[data-el="matchChip"]{display:none}
-.hh .hh-hud .hh-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.hh .hh-hud .hh-btn-label,.hh .hh-hud .hh-spacer{display:none}
-.hh .hh-ov{padding:8px}
-.hh .hh-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.hh .hh-body,.hh .hh-cheats,.hh .hh-scroll{scrollbar-width:none}
-.hh .hh-body::-webkit-scrollbar,.hh .hh-cheats::-webkit-scrollbar,.hh .hh-scroll::-webkit-scrollbar{display:none}
-.hh .hh-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--hh-line)}
-.hh .hh-hint{display:none}
-.hh .hh-digits span{width:36px;height:44px;font-size:18px}
-.hh .hh-pad{grid-template-columns:repeat(3,minmax(0,56px))}
-.hh .hh-touch{padding:6px 2px 0;gap:8px}
-}
-@media (pointer:coarse){.hh .hh-hud .hh-btn{min-height:32px;padding:5px 9px;font-size:9px}}
-</style>
-<div class="game-app hh game-fill" data-hh>
-  <div class="hh-hud">
-    <span class="hh-chip" data-el="nerveChip" title="Nerves">Nerve <span data-hud="nerves"></span></span>
-    <span class="hh-chip">Time <b data-hud="time">4:00</b></span>
-    <span class="hh-chip" title="Flashlight battery">Torch <span class="hh-batt"><i data-hud="batt"></i></span></span>
-    <span class="hh-chip" data-el="matchChip">Matches <b data-hud="matches">2</b></span>
-    <span class="hh-chip">Clues <b data-hud="clues">0/4</b></span>
-    <span class="hh-chip">Ghost <b data-hud="ghost">-</b></span>
-    <span class="hh-chip" data-el="statusChip">Status <b data-status>Ready</b></span>
-    <span class="hh-spacer"></span>
-    <button class="hh-btn hh-icon-btn" type="button" data-act="journal" data-el="journalBtn" aria-label="Clue journal" title="Clue journal (J)">${iconSVG("bookOpen", { size: 14 })}<span class="hh-btn-label">Journal</span></button>
-    <button class="hh-btn hh-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="hh-btn-label">Help</span></button>
-    <button class="hh-btn hh-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="hh-btn-label">Cheats</span></button>
-    <button class="hh-btn hh-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="hh-btn-label">Pause</span></button>
-    <button class="hh-btn hh-icon-btn" type="button" data-restart aria-label="Restart" title="Restart game (R)">${iconSVG("refresh", { size: 14 })}<span class="hh-btn-label">Restart</span></button>
-    <button class="hh-btn hh-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="hh-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel hh-panel" data-board>
-    <canvas width="960" height="540"></canvas>
-    <div class="hh-toast" data-el="toast"></div>
-    <div class="hh-flash" data-el="flash"></div>
-
-    <div class="hh-ov" data-ov="help" hidden>
-      <div class="hh-card">
-        <div class="hh-head"><h3>How to play</h3><button class="hh-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="hh-body">
-          <p>Find the <b>4 digits</b> hidden in the house and the note that tells their order, then unlock the <b>front door in the Foyer</b>. The ghost drifts through walls - light keeps it away. You have <b>3 nerves</b> and <b>4 minutes</b>.</p>
-          <div class="hh-keys">
-            <b>A / D or arrows</b><span>move left / right</span>
-            <b>W / S</b><span>climb stairs up / down</span>
-            <b>E / click</b><span>inspect, open doors, flip switches</span>
-            <b>F</b><span>flashlight (drains battery, repels the ghost)</span>
-            <b>M</b><span>strike a match (short glow, repels the ghost)</span>
-            <b>J / C / P / R</b><span>journal / cheats / pause / restart</span>
-            <b>H / Esc</b><span>help / close overlay</span>
-          </div>
-          <p>Lit rooms are safe - the ghost refuses to enter. The basement hatch is locked; the brass key is somewhere upstairs. Salts in the basement restore a nerve.</p>
-        </div>
-        <div class="hh-foot">
-          <span class="hh-hint">Press H to reopen this guide</span>
-          <button class="hh-btn hh-acc" data-act="start" data-el="startBtn">Start</button>
-          <button class="hh-btn hh-acc" data-act="closehelp" data-el="closeHelpBtn">Got it</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="hh-ov" data-ov="journal" hidden>
-      <div class="hh-card">
-        <div class="hh-head"><h3>Clue journal</h3><button class="hh-btn" type="button" data-act="closejournal" aria-label="Close journal">Close</button></div>
-        <ul class="hh-list hh-scroll" data-el="journalList"></ul>
-      </div>
-    </div>
-
-    <div class="hh-ov" data-ov="keypad" hidden>
-      <div class="hh-card" data-el="padCard">
-        <div class="hh-head"><h3>Front door keypad</h3><button class="hh-btn" type="button" data-act="closepad" aria-label="Close keypad">Close</button></div>
-        <div class="hh-body">
-          <p data-el="padMsg">Enter the 4-digit code.</p>
-          <div class="hh-digits"><span data-d="0"></span><span data-d="1"></span><span data-d="2"></span><span data-d="3"></span></div>
-          <div class="hh-pad" data-el="pad">
-            <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
-            <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
-            <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
-            <button data-k="clr">CLR</button><button data-k="0">0</button><button data-k="ok">OK</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="hh-ov" data-ov="cheats" hidden>
-      <div class="hh-card">
-        <div class="hh-head"><h3>Cheats</h3><button class="hh-btn" type="button" data-act="closecheats" aria-label="Close cheats">Close</button></div>
-        <div class="hh-cheats">
-          <p>Using cheats disables your best-time record.</p>
-          <label class="hh-cheat"><input type="checkbox" data-cheat="god"> Invincible <small>ghost can't hurt you</small></label>
-          <label class="hh-cheat"><input type="checkbox" data-cheat="freeze"> Freeze ghost <small>it stops moving</small></label>
-          <label class="hh-cheat"><input type="checkbox" data-cheat="light"> Lights on <small>see the whole house</small></label>
-          <label class="hh-cheat"><input type="checkbox" data-cheat="power"> Infinite power <small>battery & matches</small></label>
-          <label class="hh-cheat"><input type="checkbox" data-cheat="reveal"> Reveal code <small>digits shown in journal</small></label>
-        </div>
-        <div class="hh-foot">
-          <button class="hh-btn hh-warn" data-act="cheatTime">+60 seconds</button>
-          <button class="hh-btn" data-act="closecheats">Close</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="hh-ov" data-ov="pause" hidden>
-      <div class="hh-card">
-        <div class="hh-head"><h3>Paused</h3></div>
-        <div class="hh-body"><p>The house is frozen. Press P or Esc to resume.</p></div>
-        <div class="hh-foot">
-          <button class="hh-btn hh-acc" type="button" data-resume>Resume</button>
-          <button class="hh-btn" type="button" data-exit>Exit game</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="hh-ov" data-ov="end" hidden>
-      <div class="hh-card">
-        <div class="hh-head"><h3 data-el="endTitle">Game over</h3></div>
-        <div class="hh-body"><p data-el="endSub"></p></div>
-        <div class="hh-foot">
-          <button class="hh-btn hh-acc" data-act="restart">Play again</button>
-          <button class="hh-btn" data-exit>Exit game</button>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="hh-touch" data-el="touch" hidden>
-    <div class="hh-dpad">
-      <button type="button" data-vk="u" aria-label="Up">&#9650;</button>
-      <div class="hh-row">
-        <button type="button" data-vk="l" aria-label="Left">&#9664;</button>
-        <button type="button" data-vk="d" aria-label="Down">&#9660;</button>
-        <button type="button" data-vk="r" aria-label="Right">&#9654;</button>
-      </div>
-    </div>
-    <div class="hh-acts">
-      <button type="button" data-va="match" aria-label="Strike a match">M</button>
-      <button type="button" data-va="flash" aria-label="Flashlight">F</button>
-      <button type="button" data-va="interact" class="hh-e" aria-label="Interact">E</button>
-    </div>
-  </div>
-</div>`;
+    /* ------------------------------ DOM ------------------------------ */
+    const shell = createGameShell(root, {
+      prefix: "hh",
+      boardClass: "hh-panel",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["level", "score", "hp", "items"],
+        keys: { time: "time" },
+      },
+      info: [
+        { raw: '<span class="gui-chip" data-el="nerveChip" title="Nerves">Nerve <span data-hud="nerves"></span></span>' },
+        { raw: '<span class="gui-chip" title="Flashlight battery">Torch <span class="hh-batt"><i data-hud="batt"></i></span></span>' },
+        { raw: '<span class="gui-chip" data-el="matchChip">Matches <b data-hud="matches">2</b></span>' },
+        { raw: '<span class="gui-chip">Clues <b data-hud="clues">0/4</b></span>' },
+        { raw: '<span class="gui-chip">Ghost <b data-hud="ghost">-</b></span>' },
+        { raw: '<span class="gui-chip" data-el="statusChip">Status <b data-status>Ready</b></span>' },
+      ],
+      controls: [
+        { label: "Journal", icon: "bookOpen", attrs: ' data-act="journal" data-el="journalBtn"' },
+      ],
+      board: { type: "canvas", className: "hh-canvas", width: 960, height: 540 },
+      onBuild(sh) {
+        sh.mk("div", { class: "hh-toast", "data-el": "toast" }, sh.board);
+        sh.mk("div", { class: "hh-flash", "data-el": "flash" }, sh.board);
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: [
+              "Find the <b>4 digits</b> hidden in the house and the note that tells their order, then unlock the <b>front door in the Foyer</b>. The ghost drifts through walls - light keeps it away. You have <b>3 nerves</b> and <b>4 minutes</b>.",
+            ] },
+            { title: "Controls", items: [
+              '<span class="gui-kbd">A / D</span> or arrows - move left / right',
+              '<span class="gui-kbd">W / S</span> - climb stairs up / down',
+              '<span class="gui-kbd">E</span> / click - inspect, open doors, flip switches',
+              '<span class="gui-kbd">F</span> - flashlight (drains battery, repels the ghost)',
+              '<span class="gui-kbd">M</span> - strike a match (short glow, repels the ghost)',
+              '<span class="gui-kbd">J / C / P / R</span> - journal / cheats / pause / restart',
+              '<span class="gui-kbd">H / Esc</span> - help / close overlay',
+            ] },
+            { title: "Rules", paragraphs: [
+              "Lit rooms are safe - the ghost refuses to enter. The basement hatch is locked; the brass key is somewhere upstairs. Salts in the basement restore a nerve.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+          primaryAttrs: ' data-el="helpPrimary"',
+        },
+        journal: {
+          title: "Clue journal",
+          closeLabel: "Close", closeAction: "closejournal",
+          body: '<ul class="hh-list" data-el="journalList"></ul>',
+        },
+        keypad: {
+          title: "Front door keypad",
+          closeLabel: "Close", closeAction: "closepad",
+          body: '<p data-el="padMsg">Enter the 4-digit code.</p>' +
+            '<div class="hh-digits"><span data-d="0"></span><span data-d="1"></span><span data-d="2"></span><span data-d="3"></span></div>' +
+            '<div class="hh-pad" data-el="pad"><button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-k="clr">clr</button><button data-k="0">0</button><button data-k="ok">ok</button></div>',
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "closecheats",
+          paragraphs: ["Using cheats disables your best-time record."],
+          toggles: [{ key: "cheat", value: "god", label: "Invincible", hint: "ghost can't hurt you" }, { key: "cheat", value: "freeze", label: "Freeze ghost", hint: "it stops moving" }, { key: "cheat", value: "light", label: "Lights on", hint: "see the whole house" }, { key: "cheat", value: "power", label: "Infinite power", hint: "battery & matches" }, { key: "cheat", value: "reveal", label: "Reveal code", hint: "digits shown in journal" }],
+          cardActions: [
+            { key: "act", value: "cheatTime", label: "+60 seconds", attrs: ' data-act="cheatTime"' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        end: {
+          title: '<span data-el="endTitle">Game over</span>',
+          body: '<p data-el="endSub"></p>',
+          primary: "Play again", primaryAction: "restart",
+          primaryAttrs: ' data-act="restart"',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          padEl.dataset.el = "touch";
+          padEl.hidden = true;
+          const layout = mk("div", { class: "hh-touch-layout" }, padEl);
+          const dpad = mk("div", { class: "hh-dpad" }, layout);
+          mk("button", { class: "gui-key", type: "button", "data-vk": "u", "aria-label": "Up", text: "U" }, dpad);
+          const row = mk("div", { class: "hh-row" }, dpad);
+          for (const [vk, label] of [["l","L"],["d","D"],["r","R"]])
+            mk("button", { class: "gui-key", type: "button", "data-vk": vk, "aria-label": label, text: label }, row);
+          const acts = mk("div", { class: "hh-acts" }, layout);
+          for (const [va, label] of [["match","M"],["flash","F"],["interact","E"]])
+            mk("button", { class: "gui-key", type: "button", "data-va": va, "aria-label": label, text: label }, acts);
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
-    const cv = $("canvas");
+    const cv = shell.canvas;
     const ctx = cv.getContext("2d");
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.width = VIEW_W * dpr; cv.height = VIEW_H * dpr;
@@ -506,9 +393,15 @@ export function mount(root, context = {}) {
     };
     const buttons = {
         help: $("[data-help]"), cheats: $("[data-cheats]"), pause: $("[data-pause]"),
-        journal: $('[data-el="journalBtn"]'), start: $('[data-el="startBtn"]'),
-        closeHelp: $('[data-el="closeHelpBtn"]'),
+        journal: $('[data-el="journalBtn"]'),
     };
+    root.querySelectorAll("[data-closejournal],[data-closepad],[data-closecheats]").forEach((b) => {
+        if (b.hasAttribute("data-closejournal")) b.dataset.act = "closejournal";
+        else if (b.hasAttribute("data-closepad")) b.dataset.act = "closepad";
+        else b.dataset.act = "closecheats";
+    });
+    const padCardEl = ov.keypad.querySelector(".gui-card");
+    if (padCardEl) padCardEl.dataset.el = "padCard";
     const isTouch = window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
     if (isTouch) $('[data-el="touch"]').removeAttribute("hidden");
 
@@ -1170,7 +1063,7 @@ export function mount(root, context = {}) {
             state.phase === "intro" ? "Ready" : state.phase === "playing" ? (online ? "Live" : "Playing") : state.phase === "won" ? "Escaped" : "Caught");
 
         /* Label teks tombol ikon diperbarui lewat span, bukan textContent. */
-        const plabel = buttons.pause.querySelector(".hh-btn-label");
+        const plabel = buttons.pause.querySelector(".gui-btn-label");
         if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
         buttons.pause.setAttribute("aria-label", paused ? "Resume" : "Pause");
         buttons.pause.title = paused ? "Resume (P)" : "Pause (P)";
@@ -1199,8 +1092,8 @@ export function mount(root, context = {}) {
         const ph = state ? state.phase : "waiting";
         const modal = ui.help || ui.cheats || paused;
         ov.help.hidden = !(ui.help || ph === "intro");
-        buttons.start.hidden = ph !== "intro";
-        buttons.closeHelp.hidden = ph === "intro";
+        const helpPrimaryLabel = $('[data-el="helpPrimary"] .gui-btn-label');
+        if (helpPrimaryLabel) helpPrimaryLabel.textContent = ph === "intro" ? "Start" : "Got it";
         ov.journal.hidden = !ui.journal || ph === "intro" || modal;
         ov.keypad.hidden = !ui.keypad || ph !== "playing" || modal;
         ov.cheats.hidden = !ui.cheats || ui.help;
@@ -1210,7 +1103,13 @@ export function mount(root, context = {}) {
             const sig = JSON.stringify([state.found, state.orderKnown, state.hasKey, state.cheats.reveal]);
             if (hudCache.journal !== sig) { hudCache.journal = sig; renderJournal(); }
         }
-        if (ui.cheats && state && !ov.cheats.hidden) root.querySelectorAll("[data-cheat]").forEach((c) => { c.checked = Boolean(state.cheats[c.dataset.cheat]); });
+        if (ui.cheats && state && !ov.cheats.hidden) root.querySelectorAll("[data-cheat]").forEach((c) => {
+            const on = Boolean(state.cheats[c.dataset.cheat]);
+            c.classList.toggle("on", on);
+            c.setAttribute("aria-pressed", String(on));
+            const em = c.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
     }
 
     /* Overlay saling menekan: help → cheats → pause. */
@@ -1450,15 +1349,21 @@ export function mount(root, context = {}) {
 
     /* buttons */
     function onClick(e) {
-        const el = e.target.closest("[data-act],[data-k],[data-exit],[data-va],[data-help],[data-help-close],[data-cheats],[data-pause],[data-resume],[data-restart]");
+        const el = e.target.closest("[data-act],[data-k],[data-exit],[data-va],[data-help],[data-help-close],[data-cheats],[data-pause],[data-resume],[data-restart],[data-cheat],[data-cheat-close]");
         if (!el) return;
         if (el.hasAttribute("data-exit")) { onExit(); return; }
         if (el.hasAttribute("data-help")) { toggleHelp(); return; }
-        if (el.hasAttribute("data-help-close")) { toggleHelp(false); return; }
+        if (el.hasAttribute("data-help-close")) {
+            if (state && state.phase === "intro") { ui.help = false; submitAction({ type: "start" }); }
+            else toggleHelp(false);
+            return;
+        }
         if (el.hasAttribute("data-cheats")) { if (!ui.help) toggleCheats(); return; }
         if (el.hasAttribute("data-pause")) { if (!ui.help && !ui.cheats) togglePause(); return; }
         if (el.hasAttribute("data-resume")) { togglePause(false); return; }
         if (el.hasAttribute("data-restart")) { restartGame(); return; }
+        const ch = el.closest("[data-cheat]");
+        if (ch) { if (!paused && !ui.help) submitAction({ type: "cheat", key: ch.dataset.cheat }); return; }
         switch (el.dataset.act) {
             case "start": ui.help = false; submitAction({ type: "start" }); return;
             case "restart": restartGame(); return;

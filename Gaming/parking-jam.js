@@ -4,6 +4,7 @@
    Setelah mengubah META, jalankan: node tools/build-games-manifest.mjs */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "parking-jam", // harus sama dengan nama file: parking-jam.js
@@ -177,7 +178,7 @@ function botChoose(cars, reps = {}) {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     /* connection index: 0 = host, 1 = guest. The SEAT (P1/P2) is shuffled per deal
        via state.seats, so it is resolved dynamically with mySeat(). */
@@ -225,218 +226,96 @@ export function mount(root, context = {}) {
     if (!seenHelp) {
         helpOpen = true;
         try { localStorage.setItem("parkingJamHelpSeen", "1"); } catch (e) { /* blocked */ }
+    }  const kitUI = createGameShell(root, {
+    prefix: "pj",
+    boardClass: "pj-board",
+    category: context.category || META.category,
+    hud: { keys: { moves: "moves", best: "best" }, },
+    info: [
+    { raw: "<span class=\"pj-chip gui-chip\">DEAL <b data-hud=\"deal\">—</b></span>" },
+    { raw: "<span class=\"pj-chip gui-chip\">MODE <b data-hud=\"side\">—</b></span>" },
+    { raw: "<span class=\"pj-chip gui-chip\">DIFF <b data-hud=\"diff\">—</b></span>" },
+    { raw: "<span class=\"pj-chip gui-chip\"><span data-hud=\"moveslabel\">Moves</span>&nbsp;<b data-hud=\"moves\">0</b></span>" },
+    { raw: "<span class=\"pj-chip gui-chip\">PAR&nbsp;<b data-hud=\"par\">-</b></span>" },
+    { raw: "<span class=\"pj-chip pj-turn gui-chip\" data-hud=\"turnchip\"><i></i><b data-hud=\"turn\">...</b></span>" },
+    { raw: "<span class=\"pj-chip gui-chip\">BEST&nbsp;<b data-hud=\"best\">-</b></span>" },
+    { raw: "<span class=\"pj-chip gui-chip\" data-hud=\"status\">Loading...</span>" },
+    { raw: "<span class=\"pj-flex gui-chip\"></span>" }
+    ],
+    controls: [
+    { label: "vs Bot", attrs: "type=\"button\" data-act=\"solo\" data-val=\"0\"" },
+    { label: "Solo", attrs: "type=\"button\" data-act=\"solo\" data-val=\"1\"" },
+    { label: "Easy", attrs: "type=\"button\" data-act=\"diff\" data-val=\"easy\"" },
+    { label: "Classic", attrs: "type=\"button\" data-act=\"diff\" data-val=\"classic\"" },
+    { label: "Hard", attrs: "type=\"button\" data-act=\"diff\" data-val=\"hard\"" },
+    { label: "Undo", icon: "rotateCcw", attrs: "type=\"button\" data-undo=\"\"" },
+    { label: "New deal", attrs: "type=\"button\" data-new=\"\"" },
+    { label: "Pad", attrs: "type=\"button\" data-pad-toggle=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<svg class=\"pj-svg\" viewBox=\"0 0 354 320\" data-el=\"svg\" role=\"img\" aria-label=\"Parking Jam board\" preserveAspectRatio=\"xMidYMid meet\"></svg>\r\n    <div class=\"pj-toast\" data-el=\"toast\" hidden=\"\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "How to play", items: ["<b>Mouse</b> - click a car, then a glowing slot. Or drag it along its lane.","<b>Keyboard</b> - <span class=\"gui-kbd\">Tab</span> pick car · <span class=\"gui-kbd\">←↑↓→</span>/<span class=\"gui-kbd\">WASD</span> slide · <span class=\"gui-kbd\">Enter</span> dash for the exit · <span class=\"gui-kbd\">1-9</span> pick car · <span class=\"gui-kbd\">G</span> hint · <span class=\"gui-kbd\">U</span> undo · <span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart · <span class=\"gui-kbd\">B</span> pad.","<b>Touch</b> - tap or drag cars, plus the on-screen pad under the board.","<b>Versus</b> - one slide per turn. Whoever slides the gold car out wins. A coin toss picks the starter, and seats (P1/P2) are shuffled online.","<b>Cheats</b> - hint, auto-slide, tow truck, skip turn, instant escape. Assisted wins are marked."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "cheat", value: "hint", label: "Hintshow the best next slide" },
+      { key: "cheat", value: "auto", label: "Auto-slideplay the best slide for me" },
+      { key: "cheat", value: "tow", label: "Tow truckremove the selected car" },
+      { key: "cheat", value: "skip", label: "Skip turnpass the move to the rival" },
+      { key: "cheat", value: "escape", label: "Instant escapewin right now" },
+      { key: "cheat", value: "undo", label: "Undotake back the last slide" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    result: {
+      title: "<span data-el=\"resTitle\">Escaped!</span>",
+      body: "<div ></div> <div class=\"pj-stats\"><p data-el=\"resReason\"></p><p data-el=\"resStats\"></p></div> <div > <div class=\"pj-row\"> <button type=\"button\" class=\"gui-btn gui-primary\" data-act=\"new\">New deal</button> <button type=\"button\" data-act=\"retry\">Rematch</button> </div> <button type=\"button\" class=\"pj-link\" data-act=\"dismiss\">View board</button> </div>",
     }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("data-el", "pad"); padEl.setAttribute("hidden", "");
+      padEl.insertAdjacentHTML("beforeend", "<span></span><button type=\"button\" data-pad=\"up\" aria-label=\"Slide up\">▲</button><span></span>\r\n    <button type=\"button\" data-pad=\"left\" aria-label=\"Slide left\">◀</button>\r\n    <button type=\"button\" data-pad=\"cycle\" aria-label=\"Next car\">⟳</button>\r\n    <button type=\"button\" data-pad=\"right\" aria-label=\"Slide right\">▶</button>\r\n    <span></span><button type=\"button\" data-pad=\"down\" aria-label=\"Slide down\">▼</button><span></span>\r\n    <button type=\"button\" class=\"wide\" data-pad=\"exit\">Drive for the exit ⏎</button>");
+    },
+  },
+  });
 
-    root.innerHTML = `
-<style>
-.pj-root{--pj-ink:#292524;--pj-mut:#78716c;--pj-line:#e7e5e4;--pj-paper:#fafaf9;--pj-card:#fff;--pj-amber:#f59e0b;--pj-soft:#f5f5f4;color:var(--pj-ink)}
-.pj-root [hidden]{display:none!important}
-.pj-root .pj-hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.pj-root .pj-flex{flex:1 1 auto}
-.pj-root .pj-seg{display:inline-flex;border:1px solid var(--pj-line);border-radius:999px;background:var(--pj-card);overflow:hidden}
-.pj-root .pj-seg button{appearance:none;border:0;background:transparent;padding:5px 11px;font:inherit;font-size:12px;color:var(--pj-mut);cursor:pointer}
-.pj-root .pj-seg button.on{background:var(--pj-ink);color:#fff}
-.pj-root .pj-chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--pj-mut);border:1px solid var(--pj-line);background:var(--pj-card);border-radius:999px;padding:5px 10px;white-space:nowrap}
-.pj-root .pj-chip b{color:var(--pj-ink);font-weight:650}
-.pj-root .pj-btn{appearance:none;border:1px solid var(--pj-line);background:var(--pj-card);color:var(--pj-ink);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;cursor:pointer}
-.pj-root .pj-btn:hover{background:var(--pj-soft)}
-.pj-root .pj-btn:disabled{opacity:.4;cursor:default}
-.pj-root .pj-iconbtn{display:inline-flex;align-items:center;gap:6px;min-height:30px}
-.pj-root .pj-iconbtn svg{flex:none;display:block}
-.pj-root .pj-btn-label{white-space:nowrap}
-.pj-root .pj-panel{padding:0}
-.pj-root .pj-board{position:relative;display:flex;align-items:center;justify-content:center;width:100%;flex:1 1 auto;min-height:0;padding:0;border:0;border-radius:12px;overflow:hidden;outline:none;user-select:none;-webkit-user-select:none}
-.pj-root .pj-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;background:var(--pj-paper);touch-action:none;cursor:grab}
-.pj-root .pj-grid line{stroke:#eae7e2;stroke-width:1}
-.pj-root .pj-wall{fill:none;stroke:#d6d3d1;stroke-width:3;stroke-linecap:round}
-.pj-root .pj-car{cursor:grab}
-.pj-root .pj-car.sel .pj-body{stroke:var(--pj-amber);stroke-width:3}
-.pj-root .pj-move{fill:var(--pj-amber);fill-opacity:.13;stroke:var(--pj-amber);stroke-opacity:.55;stroke-dasharray:5 4;cursor:pointer}
-.pj-root .pj-move:hover{fill-opacity:.3}
-.pj-root .pj-hint{animation:pjPulse 1s ease-in-out infinite}
-.pj-root .pj-exit{animation:pjPulse 1.6s ease-in-out infinite}
-.pj-root .pj-escape{animation:pjOut .8s ease-in forwards}
-@keyframes pjPulse{0%,100%{opacity:.35}50%{opacity:1}}
-@keyframes pjOut{to{transform:translateX(70px);opacity:0}}
-.pj-root .pj-turn i{width:7px;height:7px;border-radius:50%;background:#a8a29e;display:inline-block}
-.pj-root .pj-turn.me i{background:#10b981}
-.pj-root .pj-turn.them i{background:var(--pj-amber)}
-.pj-root .pj-pad{display:grid;grid-template-columns:repeat(3,58px);grid-auto-rows:46px;gap:6px;justify-content:center;margin-top:10px}
-.pj-root .pj-pad button{appearance:none;border:1px solid var(--pj-line);background:var(--pj-card);border-radius:12px;font-size:16px;color:var(--pj-ink);cursor:pointer;touch-action:manipulation}
-.pj-root .pj-pad button:active{transform:scale(.95);background:var(--pj-soft)}
-.pj-root .pj-pad button:disabled{opacity:.35}
-.pj-root .pj-pad .wide{grid-column:1/-1;font-size:12.5px;font-weight:600}
-.pj-root .pj-overlay{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(250,250,249,.92);backdrop-filter:blur(3px);border-radius:12px;padding:12px;overflow:auto}
-.pj-root .pj-card{display:flex;flex-direction:column;overflow:hidden;max-height:100%;background:var(--pj-card);border:1px solid var(--pj-line);border-radius:16px;box-shadow:0 4px 12px rgba(28,25,23,.10);padding:16px;max-width:390px;width:100%}
-.pj-root .pj-card h3{margin:0;font-size:17px;letter-spacing:-.01em}
-.pj-root .pj-card p{margin:0 0 8px;font-size:12.5px;line-height:1.55;color:var(--pj-mut)}
-.pj-root .pj-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:8px}
-.pj-root .pj-foot{flex:none;display:grid;gap:8px;margin-top:10px}
-.pj-root .pj-help,.pj-root .pj-how,.pj-root .pj-cheats,.pj-root .pj-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.pj-root .pj-how{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:7px;font-size:12px;line-height:1.5;color:var(--pj-ink)}
-.pj-root kbd{border:1px solid var(--pj-line);border-bottom-width:2px;border-radius:5px;padding:0 4px;font-size:10.5px;background:var(--pj-soft);font-family:inherit}
-.pj-root .pj-primary{appearance:none;width:100%;border:0;border-radius:10px;background:var(--pj-ink);color:#fff;padding:9px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
-.pj-root .pj-primary:hover{background:#44403c}
-.pj-root .pj-ghostbtn{appearance:none;width:100%;border:1px solid var(--pj-line);border-radius:10px;background:var(--pj-card);color:var(--pj-ink);padding:9px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
-.pj-root .pj-row{display:flex;gap:8px;margin-top:4px}
-.pj-root .pj-link{appearance:none;border:0;background:none;color:var(--pj-mut);font:inherit;font-size:11.5px;cursor:pointer;padding:0;text-decoration:underline}
-.pj-root .pj-stats{font-size:12px;color:var(--pj-ink)}
-.pj-root .pj-res-title.win{color:#b45309}
-.pj-root .pj-res-title.lose{color:#b91c1c}
-.pj-root .pj-cheats{display:grid;gap:6px;align-content:start}
-.pj-root .pj-cheats button[data-cheat]{appearance:none;display:grid;gap:1px;text-align:left;border:1px solid var(--pj-line);background:var(--pj-card);border-radius:10px;padding:7px 9px;font:inherit;font-size:12px;font-weight:600;color:var(--pj-ink);cursor:pointer}
-.pj-root .pj-cheats button[data-cheat]:hover{background:var(--pj-soft)}
-.pj-root .pj-cheats small{font-weight:400;color:var(--pj-mut);font-size:10.5px}
-.pj-root .pj-note{margin:2px 0 0;font-size:10.5px;color:var(--pj-mut)}
-.pj-root .pj-toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:7;background:var(--pj-ink);color:#fff;font-size:11.5px;padding:6px 12px;border-radius:999px;pointer-events:none;max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.pj-root{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.pj-root *,.pj-root *::before,.pj-root *::after{box-sizing:border-box}
-.pj-root :where(svg,canvas,img){max-width:100%;height:auto}
-.pj-root :where(button,[role="button"],select,input){touch-action:manipulation}
-.pj-root :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--pj-amber);outline-offset:2px}
-/* 4px spacing grid: HUD/control rows wrap instead of overflowing on narrow screens. */
-.pj-root :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){flex-wrap:wrap;min-width:0;gap:8px}
-/* Thin borders and calm surfaces instead of heavy elevation. */
-.pj-root :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-/* Clear type hierarchy: 12px metadata, compact headings. */
-.pj-root :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.pj-root :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .pj-root :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .pj-root :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"],[class*="intro"]){gap:8px}
-}
-@media (max-width:480px){
-  .pj-root :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .pj-root :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .pj-root *,.pj-root *::before,.pj-root *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* ==== fill-height + mobile refinements (keep last) ==== */
-@media (max-width:640px){
-  .pj-root.game-fill > .pj-board:not(:has(.pj-overlay:not([hidden]))){aspect-ratio:354/320;flex:0 0 auto}
-  .pj-root.game-fill > .pj-board:has(.pj-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .pj-root .pj-hud{gap:5px;margin-bottom:8px}
-  .pj-root .pj-hud .pj-chip{padding:4px 6px;font-size:9px}
-  .pj-root .pj-hud .pj-chip[data-hud="deal"],
-  .pj-root .pj-hud .pj-chip[data-hud="side"],
-  .pj-root .pj-hud .pj-chip[data-hud="diff"],
-  .pj-root .pj-hud .pj-chip[data-hud="best"],
-  .pj-root .pj-hud .pj-chip[data-hud="status"]{display:none}
-  .pj-root .pj-hud .pj-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-  .pj-root .pj-hud .pj-btn-label,
-  .pj-root .pj-hud .pj-spacer{display:none}
-  .pj-root .pj-hud .pj-seg button{min-height:30px;min-width:0;padding:4px 7px;font-size:9px}
-  .pj-root .pj-overlay{padding:8px}
-  .pj-root .pj-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .pj-root .pj-help,.pj-root .pj-how,.pj-root .pj-cheats,.pj-root .pj-stats{scrollbar-width:none}
-  .pj-root .pj-help::-webkit-scrollbar,.pj-root .pj-how::-webkit-scrollbar,
-  .pj-root .pj-cheats::-webkit-scrollbar,.pj-root .pj-stats::-webkit-scrollbar{display:none}
-  .pj-root .pj-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--pj-line)}
-  .pj-root .pj-note{display:none}
-  .pj-root .pj-pad{grid-template-columns:repeat(3,52px);grid-auto-rows:44px;margin-top:8px}
-}
-</style>
-<div class="game-app pj-root game-fill" data-pj>
-  <!-- single HUD bar: info + game controls + icon buttons -->
-  <div class="pj-hud">
-    <span class="pj-chip">DEAL <b data-hud="deal">—</b></span>
-    <span class="pj-chip">MODE <b data-hud="side">—</b></span>
-    <span class="pj-chip">DIFF <b data-hud="diff">—</b></span>
-    <span class="pj-chip"><span data-hud="moveslabel">Moves</span>&nbsp;<b data-hud="moves">0</b></span>
-    <span class="pj-chip">PAR&nbsp;<b data-hud="par">-</b></span>
-    <span class="pj-chip pj-turn" data-hud="turnchip"><i></i><b data-hud="turn">...</b></span>
-    <span class="pj-chip">BEST&nbsp;<b data-hud="best">-</b></span>
-    <span class="pj-chip" data-hud="status">Loading...</span>
-    <span class="pj-flex"></span>
-    <div class="pj-seg" data-el="modeSeg" ${online ? "hidden" : ""}>
-      <button type="button" data-act="solo" data-val="0">vs Bot</button>
-      <button type="button" data-act="solo" data-val="1">Solo</button>
-    </div>
-    <div class="pj-seg">
-      <button type="button" data-act="diff" data-val="easy">Easy</button>
-      <button type="button" data-act="diff" data-val="classic">Classic</button>
-      <button type="button" data-act="diff" data-val="hard">Hard</button>
-    </div>
-    <button type="button" class="pj-btn pj-iconbtn" data-undo title="Undo (U)" aria-label="Undo">${iconSVG("refresh", { size: 14 })}<span class="pj-btn-label">Undo</span></button>
-    <button type="button" class="pj-btn pj-iconbtn" data-restart title="Retry this deal (R)" aria-label="Restart">${iconSVG("refresh", { size: 14 })}<span class="pj-btn-label">Restart</span></button>
-    <button type="button" class="pj-btn pj-iconbtn" data-new title="New random deal (N)" aria-label="New deal">${iconSVG("car", { size: 14 })}<span class="pj-btn-label">New deal</span></button>
-    <button type="button" class="pj-btn pj-iconbtn" data-pad-toggle title="Toggle touch pad (B)" aria-label="Toggle touch pad">${iconSVG("gamepad2", { size: 14 })}<span class="pj-btn-label">Pad</span></button>
-    <button class="pj-btn pj-iconbtn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pj-btn-label">Help</span></button>
-    <button class="pj-btn pj-iconbtn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="pj-btn-label">Cheats</span></button>
-    <button class="pj-btn pj-iconbtn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="pj-btn-label">Pause</span></button>
-    <button class="pj-btn pj-iconbtn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="pj-btn-label">Exit game</span></button>
-  </div>
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  (() => { const b = root.querySelector('[data-ov="help"] .gui-body'); if (b && !root.querySelector('[data-el="helpGoal"]')) b.insertAdjacentHTML('afterbegin', '<p data-el="helpGoal"></p>'); })();
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("pj-btn-label"));
 
-  <!-- board = arena + overlays, no .pj-stage wrapper -->
-  <section class="game-panel pj-board" data-board tabindex="0">
-    <svg class="pj-svg" viewBox="0 0 354 320" data-el="svg" role="img" aria-label="Parking Jam board" preserveAspectRatio="xMidYMid meet"></svg>
-    <div class="pj-toast" data-el="toast" hidden></div>
-    <div class="pj-overlay" data-ov="help">
-      <div class="pj-card">
-        <div class="pj-head"><h3>How to play</h3><button class="pj-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="pj-help">
-          <p data-el="helpGoal"></p>
-          <ul class="pj-how">
-            <li><b>Mouse</b> - click a car, then a glowing slot. Or drag it along its lane.</li>
-            <li><b>Keyboard</b> - <kbd>Tab</kbd> pick car &middot; <kbd>&#8592;&#8593;&#8595;&#8594;</kbd>/<kbd>WASD</kbd> slide &middot; <kbd>Enter</kbd> dash for the exit &middot; <kbd>1-9</kbd> pick car &middot; <kbd>G</kbd> hint &middot; <kbd>U</kbd> undo &middot; <kbd>H</kbd> help &middot; <kbd>C</kbd> cheats &middot; <kbd>P</kbd> pause &middot; <kbd>R</kbd> restart &middot; <kbd>B</kbd> pad.</li>
-            <li><b>Touch</b> - tap or drag cars, plus the on-screen pad under the board.</li>
-            <li><b>Versus</b> - one slide per turn. Whoever slides the gold car out wins. A coin toss picks the starter, and seats (P1/P2) are shuffled online.</li>
-            <li><b>Cheats</b> - hint, auto-slide, tow truck, skip turn, instant escape. Assisted wins are marked.</li>
-          </ul>
-        </div>
-        <div class="pj-foot"><button type="button" class="pj-primary" data-act="start">Let's play</button></div>
-      </div>
-    </div>
-    <div class="pj-overlay" data-ov="result" hidden>
-      <div class="pj-card">
-        <div class="pj-head"><h3 class="pj-res-title" data-el="resTitle">Escaped!</h3></div>
-        <div class="pj-stats"><p data-el="resReason"></p><p data-el="resStats"></p></div>
-        <div class="pj-foot">
-          <div class="pj-row">
-            <button type="button" class="pj-primary" data-act="new">New deal</button>
-            <button type="button" class="pj-ghostbtn" data-act="retry">Rematch</button>
-          </div>
-          <button type="button" class="pj-link" data-act="dismiss">View board</button>
-        </div>
-      </div>
-    </div>
-    <div class="pj-overlay" data-ov="pause" hidden>
-      <div class="pj-card">
-        <div class="pj-head"><h3>Paused</h3></div>
-        <div class="pj-help"><p>The board and the bot are frozen. Press Resume or P to continue.</p></div>
-        <div class="pj-foot"><button type="button" class="pj-primary" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="pj-overlay" data-ov="cheat" hidden>
-      <div class="pj-card">
-        <div class="pj-head"><h3>Cheats</h3><button class="pj-btn" type="button" data-cheats-close aria-label="Close cheats">Close</button></div>
-        <div class="pj-cheats">
-          <button type="button" data-cheat="hint">Hint<small>show the best next slide</small></button>
-          <button type="button" data-cheat="auto">Auto-slide<small>play the best slide for me</small></button>
-          <button type="button" data-cheat="tow">Tow truck<small>remove the selected car</small></button>
-          <button type="button" data-cheat="skip">Skip turn<small>pass the move to the rival</small></button>
-          <button type="button" data-cheat="escape">Instant escape<small>win right now</small></button>
-          <button type="button" data-cheat="undo">Undo<small>take back the last slide</small></button>
-          <p class="pj-note">Assisted wins are marked and do not count toward your best score.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- touch pad is a sibling after the board, never inside it -->
-  <div class="pj-pad" data-el="pad" hidden>
-    <span></span><button type="button" data-pad="up" aria-label="Slide up">&#9650;</button><span></span>
-    <button type="button" data-pad="left" aria-label="Slide left">&#9664;</button>
-    <button type="button" data-pad="cycle" aria-label="Next car">&#10227;</button>
-    <button type="button" data-pad="right" aria-label="Slide right">&#9654;</button>
-    <span></span><button type="button" data-pad="down" aria-label="Slide down">&#9660;</button><span></span>
-    <button type="button" class="wide" data-pad="exit">Drive for the exit &#9166;</button>
-  </div>
-</div>`;
 
     /* ---- refs ---- */
     const $ = (s) => root.querySelector(s);

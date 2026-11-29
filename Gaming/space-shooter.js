@@ -1,6 +1,7 @@
 /* ==== GAME: space-shooter.js ==== */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
     - File ini mengikuti template game (META + mount).
@@ -148,7 +149,11 @@ export function mount(root, context = {}) {
     function anyCheat() { return cheats.god || cheats.rapid || cheats.triple || cheats.slow; }
     function resetCheats() {
         cheats.god = cheats.rapid = cheats.triple = cheats.slow = false;
-        root.querySelectorAll("[data-cheat]").forEach((el) => { el.checked = false; });
+        root.querySelectorAll("[data-cheat]").forEach((el) => {
+            el.classList.remove("on");
+            const em = el.querySelector("em");
+            if (em) em.textContent = "OFF";
+        });
     }
 
     function newMatch(matchMode) {
@@ -447,226 +452,101 @@ export function mount(root, context = {}) {
         checkDeaths(s);
     }
 
-    /* ================= UI (minimalis) ================= */
-    root.innerHTML = `
-<div class="game-app ss-app game-fill" data-ss>
-<style>
-.ss-app{--ss-line:#e2e8f0;--ss-ink:#0f172a;--ss-mut:#64748b;--ss-acc:#6366f1;--ss-board:#0b1020;display:flex;flex-direction:column;gap:8px;width:100%;min-width:0;max-width:900px;height:100%;min-height:0;margin:0 auto;padding:0 12px calc(12px + env(safe-area-inset-bottom));box-sizing:border-box;color:var(--ss-ink)}
-.ss-app *{box-sizing:border-box}
-.ss-app [hidden]{display:none!important}
-.ss-hud{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ss-chip,.ss-status{display:inline-flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--ss-line);border-radius:999px;background:#fff;font-size:10px;color:var(--ss-mut);white-space:nowrap}
-.ss-chip b{color:var(--ss-ink);font-variant-numeric:tabular-nums;font-weight:600}
-.ss-status .game-status-dot{background:#10b981;flex:none}
-.ss-dot{width:8px;height:8px;border-radius:50%;background:#818cf8;flex:none}
-.ss-hpbar{width:40px;height:6px;border-radius:3px;background:#eef2f7;overflow:hidden;flex:none}
-.ss-hpfill{display:block;height:100%;width:100%;border-radius:3px;background:#10b981;transition:width .15s linear}
-.ss-cheatflag{color:#b45309;border-color:#fcd34d;background:#fffbeb;font-weight:700;letter-spacing:.06em}
-.ss-spacer{flex:1 1 auto}
-.ss-btn{appearance:none;border:1px solid var(--ss-line);background:#fff;color:var(--ss-ink);border-radius:9px;padding:6px 7px;min-height:32px;font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.03em;text-transform:uppercase;cursor:pointer}
-.ss-btn:hover{border-color:var(--ss-acc);color:var(--ss-acc)}
-.ss-btn:disabled{opacity:.45;cursor:default}
-.ss-btn.primary{background:var(--ss-acc);border-color:var(--ss-acc);color:#fff}
-.ss-btn.primary:hover{color:#fff;filter:brightness(1.06)}
-.ss-btn.ghost{background:#fff;color:var(--ss-ink);border-color:var(--ss-line)}
-.ss-btn.on{border-color:var(--ss-acc);color:var(--ss-acc);background:#eef0ff}
-.ss-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.ss-icon-btn svg{flex:none;display:block}
-.ss-app.game-fill > .ss-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.ss-board{position:relative;border:0;padding:0;border-radius:14px;overflow:hidden;background:var(--ss-board);user-select:none;-webkit-user-select:none}
-.ss-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.ss-banner{fill:#fff;font-weight:800;letter-spacing:5px}
-.ss-bannersub{fill:#94a3b8;font-weight:500;letter-spacing:1px}
-.ss-shiplabel{fill:#7c8db0;font-size:9px;letter-spacing:1px}
-.ss-lerp [data-ent]{transition:transform .12s linear}
-.ss-overlay{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(7,11,26,.76);backdrop-filter:blur(4px)}
-.ss-card{display:flex;flex-direction:column;width:100%;max-width:460px;max-height:100%;overflow:hidden;background:#fff;border:1px solid var(--ss-line);border-radius:14px;box-shadow:0 6px 18px rgba(2,6,23,.28)}
-.ss-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:20px 22px 0}
-.ss-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:0 22px}
-.ss-list,.ss-cheats,.ss-scores,.ss-help{flex:1 1 auto;min-height:0;overflow:auto}
-.ss-foot{flex:none;display:flex;flex-wrap:wrap;gap:8px;padding:0 22px 20px}
-.ss-kicker{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ss-acc);margin:0 0 4px}
-.ss-card h3{margin:0 0 6px;font-size:19px;letter-spacing:-.01em}
-.ss-card p{margin:6px 0;font-size:13px;line-height:1.55;color:#334155}
-.ss-list{margin:10px 0;padding-left:16px;display:grid;gap:6px;font-size:13px;line-height:1.5;color:#334155}
-.ss-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:10px}
-.ss-help b{display:block;margin-bottom:6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ss-mut)}
-.ss-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;color:#334155}
-.ss-kbd{display:inline-block;padding:1px 6px;border:1px solid var(--ss-line);border-bottom-width:2px;border-radius:5px;background:#f8fafc;font-size:11px;font-family:ui-monospace,monospace}
-.ss-touch{display:none;gap:10px;margin-top:8px}
-@media (pointer:coarse),(max-width:720px){.ss-touch{display:flex}}
-.ss-pad{flex:1;min-height:56px;border-radius:10px;border:1px solid var(--ss-line);background:#fff;color:var(--ss-ink);font-size:17px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
-.ss-pad:active{transform:translateY(1px);background:#f1f5f9}
-.ss-pad.fire{flex:1.5;background:var(--ss-acc);border-color:var(--ss-acc);color:#fff;font-weight:800;letter-spacing:.12em;font-size:13px}
-.ss-pad.fire:active{background:#4f46e5}
-.ss-cheat{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px dashed var(--ss-line);font-size:13px}
-.ss-cheat small{display:block;color:var(--ss-mut);font-size:11px}
-.ss-cheat input{width:20px;height:20px;accent-color:var(--ss-acc);flex:none}
-.ss-scores{font-size:13px;display:grid;gap:4px;margin:10px 0 0}
-.ss-scores div{display:flex;justify-content:space-between;border-bottom:1px dashed var(--ss-line);padding:4px 2px}
-.ss-note{font-size:11.5px;color:var(--ss-mut);margin:8px 0 0}
-.ss-app :focus-visible,.ss-app button:focus-visible{outline:2px solid var(--ss-acc);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.ss-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-@media (pointer:coarse){.ss-app button:not(:disabled){min-height:44px}}
-/* --- layout redesign overrides (keep last) --- */
-@media (max-width:640px){
- .ss-app{gap:6px;padding-left:8px;padding-right:8px}
- .ss-app.game-fill > .ss-board:not(:has(.ss-overlay:not([hidden]))){flex:0 0 auto;aspect-ratio:560/520;min-height:0}
- .ss-app.game-fill > .ss-board:has(.ss-overlay:not([hidden])){flex:0 0 auto;aspect-ratio:auto;min-height:min(70dvh,620px)}
- .ss-app .ss-hud{gap:5px}
- .ss-app .ss-hud .ss-chip,.ss-app .ss-hud .ss-status{padding:4px 6px;font-size:9px}
- .ss-app .ss-hud .ss-chip[data-low]{display:none}
- .ss-app .ss-hud .ss-btn{min-height:32px;padding:5px 9px;font-size:9px}
- .ss-app .ss-hud .ss-btn-label,.ss-app .ss-hud .ss-spacer{display:none}
- .ss-overlay{padding:8px}
- .ss-app .ss-card{width:100%;height:100%;max-height:100%;padding:0;border-radius:12px}
- .ss-app .ss-head{padding:12px 12px 0}
- .ss-app .ss-scroll,.ss-app .ss-foot{padding-left:12px;padding-right:12px}
- .ss-app .ss-foot{padding-bottom:12px}
- .ss-app .ss-list,.ss-app .ss-cheats,.ss-app .ss-scores,.ss-app .ss-help{scrollbar-width:none}
- .ss-app .ss-list::-webkit-scrollbar,.ss-app .ss-cheats::-webkit-scrollbar,.ss-app .ss-scores::-webkit-scrollbar,.ss-app .ss-help::-webkit-scrollbar{display:none}
- .ss-app .ss-note{display:none}
-}
-</style>
-  <div class="ss-hud">
-    <span class="ss-status"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <span class="ss-chip" data-pchip="0"><i class="ss-dot" data-pdot="0"></i><b data-pname="0">P1</b><span class="ss-hpbar"><span class="ss-hpfill" data-php="0"></span></span><b data-pscore="0">0</b></span>
-    <span class="ss-chip" data-pchip="1" hidden><i class="ss-dot" data-pdot="1"></i><b data-pname="1">P2</b><span class="ss-hpbar"><span class="ss-hpfill" data-php="1"></span></span><b data-pscore="1">0</b></span>
-    <span class="ss-chip">LV <b data-level>1</b>/${TOTAL_LEVELS}</span>
-    <span class="ss-chip" data-seedchip hidden data-low title="Layout seed"><b data-seed>—</b></span>
-    <span class="ss-chip" data-bestchip hidden data-low title="Best score">B <b data-best>0</b></span>
-    <span class="ss-chip ss-cheatflag" data-cheatflag hidden>CHEATS</span>
-    <span class="ss-spacer"></span>
-    <button class="ss-btn ss-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ss-btn-label">Help</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ss-btn-label">Cheats</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="ss-btn-label">Pause</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-restart aria-label="Restart" title="Restart">${iconSVG("refresh", { size: 14 })}<span class="ss-btn-label">Restart</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ss-btn-label">Exit</span></button>
-  </div>
-  <section class="game-panel ss-board" data-board>
-    <svg data-svg class="ss-canvas" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Space Shooter board">
-      <rect x="0" y="0" width="${W}" height="${H}" fill="#0b1020"></rect>
-      <g data-g="stars"></g>
-      <g data-g="shots"></g>
-      <g data-g="bombs"></g>
-      <g data-g="enemies"></g>
-      <g data-g="boss"></g>
-      <g data-g="ships"></g>
-      <g data-g="fx"></g>
-      <text class="ss-banner" data-banner x="${W / 2}" y="232" font-size="32" text-anchor="middle" hidden></text>
-      <text class="ss-bannersub" data-bannersub x="${W / 2}" y="262" font-size="13" text-anchor="middle" hidden></text>
-    </svg>
-
-    <div class="ss-overlay" data-ov="start" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><div><p class="ss-kicker">Space Shooter</p><h3>Ready to launch?</h3></div></div>
-        <div class="ss-scroll">
-          <ul class="ss-list">
-            <li><b>Move</b> — mouse, <span class="ss-kbd">A</span>/<span class="ss-kbd">D</span> or arrow keys, or the on-screen pads.</li>
-            <li><b>Fire</b> — hold click / <span class="ss-kbd">Space</span> / the FIRE pad.</li>
-            <li><b>Goal</b> — clear 4 random sectors, then destroy the flagship. Every layout is generated to be beatable.</li>
-            <li><b>VS Bot</b> — a coin flip decides who moves first (2.2s head start). Highest score wins if both survive.</li>
-          </ul>
-          <p class="ss-note">Collisions cost 25 HP, leaked enemies 10 HP, bombs 18 HP. Each cleared sector repairs +8 HP.</p>
-        </div>
-        <div class="ss-foot">
-          <button class="ss-btn primary" type="button" data-start="solo">Solo campaign</button>
-          <button class="ss-btn ghost" type="button" data-start="duel">VS Bot</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="ss-overlay" data-ov="lobby" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><div><p class="ss-kicker">Online duel</p><h3>Two ships, one sector</h3></div></div>
-        <div class="ss-scroll">
-          <p data-lobbytext>Waiting for the host to start…</p>
-          <ul class="ss-list">
-            <li>Player slots (P1 left / P2 right) are <b>randomly assigned</b> every match.</li>
-            <li>A coin flip decides who gets the 2.2s first-move head start.</li>
-          </ul>
-        </div>
-        <div class="ss-foot">
-          <button class="ss-btn primary" type="button" data-start="duel" data-lobbystart>Start match</button>
-          <button class="ss-btn ghost" type="button" data-ready>I am ready</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="ss-overlay" data-ov="pause" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><div><p class="ss-kicker">Paused</p><h3>Take a breath</h3></div></div>
-        <div class="ss-scroll"><p>Press <span class="ss-kbd">P</span> or any control to resume.</p></div>
-        <div class="ss-foot"><button class="ss-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="ss-overlay" data-ov="help" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><div><p class="ss-kicker">How to play</p><h3>Field manual</h3></div><button class="ss-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="ss-scroll">
-          <div class="ss-help">
-            <div>
-              <b>Desktop</b>
-              <ul>
-                <li>The ship follows your mouse; hold click to fire.</li>
-                <li><span class="ss-kbd">A</span>/<span class="ss-kbd">D</span> or arrows to move, <span class="ss-kbd">Space</span> to fire.</li>
-                <li><span class="ss-kbd">P</span> pause · <span class="ss-kbd">H</span> help · <span class="ss-kbd">C</span> cheats · <span class="ss-kbd">R</span> rematch.</li>
-              </ul>
-              <b>Mobile</b>
-              <ul><li>Drag on the board, or hold the on-screen pads. FIRE auto-repeats.</li></ul>
-            </div>
-            <div>
-              <b>Rules</b>
-              <ul>
-                <li><b>Enemies</b> — one identical drone, one hit each. A leak costs 10 HP; a collision 25 HP; a bomb 18 HP.</li>
-                <li><b>Flagship</b> — sector ${TOTAL_LEVELS}: it strafes and drops aimed bombs. Dodge and keep firing.</li>
-                <li><b>Scoring</b> — drone 15, flagship hit 5, flagship kill 300. Each cleared sector repairs +8 HP.</li>
-                <li><b>Duel</b> — random slots; coin flip gives a 2.2s head start. If a ship dies the other wins; if the flagship falls, the higher score wins.</li>
-                <li><b>Layouts</b> — every sector is seeded and mathematically checked to be solvable.</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-        <div class="ss-foot"><span class="ss-note">Press H to reopen this guide</span><button class="ss-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-
-    <div class="ss-overlay" data-ov="cheats" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><div><p class="ss-kicker">Cheats</p><h3>Bend the rules</h3></div><button class="ss-btn" type="button" data-closecheats aria-label="Close cheats">Close</button></div>
-        <div class="ss-scroll">
-          <p class="ss-note">Local modes only. Using cheats disables best-score saving for the match.</p>
-          <label class="ss-cheat"><span>God mode<small>Ignore all damage</small></span><input type="checkbox" data-cheat="god"></label>
-          <label class="ss-cheat"><span>Rapid fire<small>Cooldown 0.27s → 0.07s</small></span><input type="checkbox" data-cheat="rapid"></label>
-          <label class="ss-cheat"><span>Triple shot<small>Three-way spread</small></span><input type="checkbox" data-cheat="triple"></label>
-          <label class="ss-cheat"><span>Slow motion<small>Enemies and bombs at 55% speed</small></span><input type="checkbox" data-cheat="slow"></label>
-        </div>
-        <div class="ss-foot">
-          <button class="ss-btn ghost" type="button" data-cheatact="heal">Full heal</button>
-          <button class="ss-btn ghost" type="button" data-cheatact="skip">Skip sector</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="ss-overlay" data-ov="over" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><div><p class="ss-kicker">Match result</p><h3 data-overtitle>Game over</h3></div></div>
-        <div class="ss-scroll"><p data-overreason></p><div class="ss-scores" data-overscores></div></div>
-        <div class="ss-foot">
-          <button class="ss-btn primary" type="button" data-again>Play again</button>
-          <button class="ss-btn ghost" type="button" data-menu>Change mode</button>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <div class="ss-touch">
-    <button class="ss-pad" type="button" data-hold="left" aria-label="Move left">◀</button>
-    <button class="ss-pad" type="button" data-hold="right" aria-label="Move right">▶</button>
-    <button class="ss-pad fire" type="button" data-hold="fire" aria-label="Fire">FIRE</button>
-  </div>
-</div>`;
+    /* ================= UI (UI kit) ================= */
+    const ui = createGameShell(root, {
+      prefix: "ss",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["level", "score", "hp", "lives", "combo"] },
+      info: [
+        { raw: '<span class="gui-chip ss-status"><i class="game-status-dot"></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip" data-pchip="0"><i class="ss-dot" data-pdot="0"></i><b data-pname="0">P1</b><span class="ss-hpbar"><span class="ss-hpfill" data-php="0"></span></span><b data-pscore="0">0</b></span>' },
+        { raw: '<span class="gui-chip" data-pchip="1" hidden><i class="ss-dot" data-pdot="1"></i><b data-pname="1">P2</b><span class="ss-hpbar"><span class="ss-hpfill" data-php="1"></span></span><b data-pscore="1">0</b></span>' },
+        { raw: '<span class="gui-chip">LV <b data-level>1</b>/' + TOTAL_LEVELS + '</span>' },
+        { raw: '<span class="gui-chip" data-seedchip hidden data-low title="Layout seed"><b data-seed>—</b></span>' },
+        { raw: '<span class="gui-chip" data-bestchip hidden data-low title="Best score">B <b data-best>0</b></span>' },
+        { raw: '<span class="gui-chip ss-cheatflag" data-cheatflag hidden>CHEATS</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "ss-canvas", "data-svg": "", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet", "aria-label": "Space Shooter board" }, board);
+          mk("rect", { x: 0, y: 0, width: W, height: H, fill: "#0b1020" }, svg);
+          for (const name of ["stars", "shots", "bombs", "enemies", "boss", "ships", "fx"]) mk("g", { "data-g": name }, svg);
+          mk("text", { class: "ss-banner", "data-banner": "", x: W / 2, y: 232, "font-size": 32, "text-anchor": "middle", hidden: "" }, svg);
+          mk("text", { class: "ss-bannersub", "data-bannersub": "", x: W / 2, y: 262, "font-size": 13, "text-anchor": "middle", hidden: "" }, svg);
+          return { svg };
+        },
+      },
+      overlays: {
+        start: {
+          title: "Space Shooter",
+          body: '<ul class="gui-stats"><li><b>Move</b> — mouse, <span class="gui-kbd">A</span>/<span class="gui-kbd">D</span> or arrow keys, or the on-screen pads.</li>' +
+            '<li><b>Fire</b> — hold click / <span class="gui-kbd">Space</span> / the FIRE pad.</li>' +
+            '<li><b>Goal</b> — clear ' + TOTAL_LEVELS + ' random sectors, then destroy the flagship.</li>' +
+            '<li><b>VS Bot</b> — a coin flip decides who moves first. Highest score wins if both survive.</li></ul>',
+          note: "Collisions cost 25 HP, leaked enemies 10 HP, bombs 18 HP.",
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-start="solo">Solo campaign</button><button class="gui-btn ghost" type="button" data-start="duel">VS Bot</button></div></div>',
+        },
+        lobby: {
+          title: "Online duel",
+          body: '<p class="sub" data-lobbytext>Waiting for the host to start…</p><ul><li>Player slots are <b>randomly assigned</b> every match.</li><li>A coin flip decides who gets the head start.</li></ul>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-start="duel" data-lobbystart>Start match</button><button class="gui-btn ghost" type="button" data-ready>I am ready</button></div></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "closehelp",
+          sections: [
+            { title: "Desktop", items: [
+              "The ship follows your mouse; hold click to fire.",
+              '<span class="gui-kbd">A</span>/<span class="gui-kbd">D</span> or arrows to move, <span class="gui-kbd">Space</span> to fire.',
+              '<span class="gui-kbd">P</span> pause · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">R</span> rematch.',
+            ] },
+            { title: "Mobile", items: ["Drag on the board, or hold the on-screen pads. FIRE auto-repeats."] },
+            { title: "Rules", items: [
+              "Enemies — one identical drone, one hit each. A leak costs 10 HP; a collision 25 HP; a bomb 18 HP.",
+              "Flagship — sector " + TOTAL_LEVELS + ": it strafes and drops aimed bombs. Dodge and keep firing.",
+              "Scoring — drone 15, flagship hit 5, flagship kill 300. Each cleared sector repairs +8 HP.",
+              "Duel — random slots; coin flip gives a head start. If a ship dies the other wins; if the flagship falls, the higher score wins.",
+              "Layouts — every sector is seeded and mathematically checked to be solvable.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "closehelp",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "closecheats",
+          paragraphs: ["Local modes only. Using cheats disables best-score saving for the match."],
+          toggles: [["god", "God mode"], ["rapid", "Rapid fire"], ["triple", "Triple shot"], ["slow", "Slow motion"]].map(([value, label]) => ({ key: "cheat", value, label })),
+          cardActions: [
+            { key: "cheatact", value: "heal", label: "Full heal" },
+            { key: "cheatact", value: "skip", label: "Skip sector" },
+          ],
+        },
+        over: {
+          title: '<span data-overtitle>Game over</span>',
+          body: '<p class="sub" data-overreason></p><div class="gui-stats" data-overscores></div>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-again>Play again</button><button class="gui-btn ghost" type="button" data-menu>Change mode</button></div></div>',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          for (const [hold, label, icon, cls] of [
+            ["left", "Move left", "arrowLeft", ""],
+            ["right", "Move right", "arrowRight", ""],
+            ["fire", "Fire", "target", "fire"],
+          ]) {
+            const b = mk("button", { class: "ss-pad" + (cls ? " " + cls : ""), type: "button", "data-hold": hold, "aria-label": label }, padEl);
+            b.innerHTML = iconSVG(icon, { size: 18 });
+          }
+        },
+      },
+    });
+    if (window.matchMedia && (window.matchMedia("(pointer:coarse)").matches || window.matchMedia("(max-width:720px)").matches)) ui.app.classList.add("touch");
 
     /* ================= refs ================= */
     const $ = (sel) => root.querySelector(sel);
@@ -889,7 +769,7 @@ export function mount(root, context = {}) {
         ovStart.hidden = !startScreen || Boolean(s) || blocked;
         ovLobby.hidden = !s || s.phase !== "lobby" || blocked;
         ovOver.hidden = !s || s.phase !== "over" || blocked;
-        const label = pauseBtn.querySelector(".ss-btn-label");
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         const want = paused ? "play" : "pause";
         if (want !== pauseIcon) {
@@ -1130,6 +1010,18 @@ export function mount(root, context = {}) {
         }
         if (t.closest("[data-again]")) { submitAction({ type: "rematch" }); return; }
         if (t.closest("[data-menu]")) { backToMenu(); return; }
+        const ct = t.closest("[data-cheat]");
+        if (ct) {
+            const key = ct.getAttribute("data-cheat");
+            if (!key || online) return;
+            cheats[key] = !cheats[key];
+            if (cheats[key]) cheated = true;
+            ct.classList.toggle("on", cheats[key]);
+            const em = ct.querySelector("em");
+            if (em) em.textContent = cheats[key] ? "ON" : "OFF";
+            render(state);
+            return;
+        }
         const ca = t.closest("[data-cheatact]");
         if (ca) { doCheatAct(ca.getAttribute("data-cheatact")); return; }
     }

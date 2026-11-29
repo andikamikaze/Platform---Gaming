@@ -12,6 +12,7 @@
 /* ================================================================== */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "odd-one-out",
@@ -247,275 +248,125 @@ export function mount(root, context = {}) {
     let state = null;
     let destroyed = false;
 
-    root.innerHTML = `
-<style>
-.ooo-root{--ooo-ink:#26313f;--ooo-muted:#7b8494;--ooo-line:#e7e3da;--ooo-paper:#ffffff;--ooo-soft:#faf8f4;--ooo-accent:#f97316;--ooo-accent-soft:#fff3e8;--ooo-good:#16a34a;--ooo-good-soft:#f0fdf4;--ooo-bad:#dc2626;--ooo-bad-soft:#fef2f2;--ooo-warn:#d97706;--ooo-warn-soft:#fffbeb;color:var(--ooo-ink);width:100%;min-width:0}
-.ooo-root *{box-sizing:border-box}
-.ooo-root [hidden]{display:none!important}
-.ooo-root.ooo-game{min-height:0}
-.ooo-root .ooo-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:8px 10px;background:var(--ooo-paper);border:1px solid var(--ooo-line);border-radius:10px;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ooo-root .ooo-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;min-height:32px;background:var(--ooo-soft);border:1px solid var(--ooo-line);border-radius:999px;white-space:nowrap;color:var(--ooo-muted);font-size:11px;font-weight:700}
-.ooo-root .ooo-chip b{color:var(--ooo-ink);font-size:13px;font-variant-numeric:tabular-nums}
-.ooo-root .ooo-hud .game-status{gap:5px}
-.ooo-root .ooo-seat{flex:0 0 auto;gap:5px}
-.ooo-root .ooo-seat.ooo-active{border-color:var(--ooo-accent);background:var(--ooo-accent-soft)}
-.ooo-root .ooo-seat-name{max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ooo-root .ooo-seat-score{font-size:14px}
-.ooo-root .ooo-seat-tag{font-size:9px;letter-spacing:.04em;color:var(--ooo-muted)}
-.ooo-root .ooo-seat.ooo-active .ooo-seat-tag{color:var(--ooo-accent)}
-.ooo-root .ooo-vs{font-size:10px;font-weight:800;color:var(--ooo-muted)}
-.ooo-root .ooo-meta{max-width:260px;overflow:hidden;text-overflow:ellipsis}
-.ooo-root .ooo-timer-row{gap:6px}
-.ooo-root .ooo-timer{width:76px;height:6px;border-radius:999px;background:var(--ooo-line);overflow:hidden}
-.ooo-root .ooo-timer-fill{display:block;height:100%;width:100%;border-radius:999px;background:var(--ooo-accent)}
-.ooo-root .ooo-timer-row.ooo-low .ooo-timer-fill{background:var(--ooo-bad)}
-.ooo-root .ooo-timer-row.ooo-frozen .ooo-timer-fill{background:#38bdf8}
-.ooo-root .ooo-timer-num{min-width:22px;text-align:center;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ooo-ink)}
-.ooo-root .ooo-timer-row.ooo-low .ooo-timer-num{color:var(--ooo-bad)}
-.ooo-root .ooo-spacer{flex:1 1 auto}
-.ooo-root .ooo-hud .ooo-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 9px;border:1px solid var(--ooo-line);border-radius:8px;background:var(--ooo-paper);color:var(--ooo-ink);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;touch-action:manipulation;transition:border-color .16s,background .16s}
-.ooo-root .ooo-hud .ooo-btn svg{flex:none;display:block}
-.ooo-root .ooo-hud .ooo-btn:hover{border-color:var(--ooo-accent)}
-.ooo-root .ooo-hud .ooo-btn.ooo-on{border-color:var(--ooo-accent);background:var(--ooo-accent-soft)}
-.ooo-root .ooo-hud .ooo-btn:disabled{opacity:.45;cursor:default}
-.ooo-root .ooo-hud .ooo-btn:focus-visible,.ooo-root .ooo-vbtn:focus-visible,.ooo-root .ooo-cell:focus-visible{outline:2px solid var(--ooo-accent);outline-offset:2px}
-.ooo-root .ooo-game>.ooo-panel{flex:1 1 auto;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:12px}
-.ooo-root .ooo-play{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%;max-width:620px;margin:0 auto;padding:8px 4px}
-.ooo-root .ooo-prompt{font-size:14px;font-weight:700;text-align:center;min-height:20px;line-height:1.4}
-.ooo-root .ooo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:8px;justify-content:center;width:100%}
-.ooo-root .ooo-cell{position:relative;aspect-ratio:1/1;appearance:none;background:var(--ooo-paper);border:1px solid var(--ooo-line);border-radius:12px;padding:8px;cursor:default;transition:transform .16s,border-color .16s,background .16s,box-shadow .16s;-webkit-tap-highlight-color:transparent}
-.ooo-root .ooo-cell svg{width:100%;height:100%;display:block;pointer-events:none}
-.ooo-root .ooo-num{position:absolute;top:5px;left:8px;font-size:10px;font-weight:700;color:var(--ooo-muted);pointer-events:none}
-.ooo-root .ooo-grid.ooo-mine .ooo-cell{cursor:pointer}
-.ooo-root .ooo-grid.ooo-mine .ooo-cell:hover{border-color:#f3c9a8;transform:translateY(-2px)}
-.ooo-root .ooo-grid.ooo-mine .ooo-cell:active{transform:scale(.96)}
-.ooo-root .ooo-cell.ooo-cursor{box-shadow:0 0 0 3px rgba(249,115,22,.35);border-color:var(--ooo-accent)}
-.ooo-root .ooo-cell.ooo-xray{outline:2px dashed var(--ooo-accent);outline-offset:3px}
-.ooo-root .ooo-cell.ooo-look{border-color:#93c5fd;background:#eff6ff}
-.ooo-root .ooo-cell.ooo-good{border-color:var(--ooo-good);background:var(--ooo-good-soft);animation:ooo-pop .5s ease}
-.ooo-root .ooo-cell.ooo-bad{border-color:var(--ooo-bad);background:var(--ooo-bad-soft);animation:ooo-shake .45s ease}
-.ooo-root .ooo-cell.ooo-reveal{border-color:var(--ooo-warn);background:var(--ooo-warn-soft);animation:ooo-pulse .8s ease infinite}
-.ooo-root .ooo-msg{min-height:20px;font-size:13px;font-weight:600;color:var(--ooo-muted);text-align:center;line-height:1.4}
-.ooo-root .ooo-pad{display:flex;flex-direction:column;gap:8px;margin-top:8px}
-.ooo-root .ooo-nums{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
-.ooo-root .ooo-dpad{display:grid;grid-template-columns:repeat(4,44px) minmax(0,1fr);gap:4px;justify-content:center}
-.ooo-root .ooo-vbtn{min-height:44px;background:var(--ooo-paper);border:1px solid var(--ooo-line);border-radius:10px;font-size:15px;font-weight:800;color:var(--ooo-ink);cursor:pointer;touch-action:manipulation}
-.ooo-root .ooo-vbtn:active{transform:scale(.95);border-color:var(--ooo-accent)}
-.ooo-root .ooo-vbtn.ooo-pick{background:var(--ooo-accent);border-color:var(--ooo-accent);color:#fff;letter-spacing:.08em}
-.ooo-root .ooo-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(250,248,244,.88);backdrop-filter:blur(3px);border-radius:12px}
-.ooo-root .ooo-card{display:flex;flex-direction:column;width:100%;max-width:430px;max-height:100%;overflow:hidden;background:var(--ooo-paper);border:1px solid var(--ooo-line);border-radius:12px;padding:14px;text-align:center}
-.ooo-root .ooo-head{flex:none;display:flex;align-items:center;justify-content:center;gap:8px}
-.ooo-root .ooo-foot{flex:none;padding-top:10px;margin-top:10px;border-top:1px solid var(--ooo-line)}
-.ooo-root .ooo-scroll{flex:1 1 auto;min-height:0;overflow:auto;text-align:left;scrollbar-width:none}
-.ooo-root .ooo-scroll::-webkit-scrollbar{display:none}
-.ooo-root .ooo-ov-title{margin:0;font-size:19px;font-weight:800}
-.ooo-root .ooo-ov-sub{margin:0 0 8px;font-size:13px;line-height:1.5;color:var(--ooo-muted);text-align:center}
-.ooo-root .ooo-ov-note{margin:0 0 10px;font-size:12px;font-weight:700;color:var(--ooo-accent);text-align:center}
-.ooo-root .ooo-ov-badge{margin:0 0 8px;font-size:12px;font-weight:800;color:var(--ooo-warn);text-align:center}
-.ooo-root .ooo-ov-wait{margin:8px 0 0;font-size:12px;font-weight:700;color:var(--ooo-muted);text-align:center}
-.ooo-root .ooo-ov-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.ooo-root .ooo-btn{appearance:none;border:1px solid var(--ooo-accent);background:var(--ooo-accent);color:#fff;font-weight:800;font-size:14px;padding:8px 16px;min-height:44px;border-radius:10px;cursor:pointer;transition:filter .16s}
-.ooo-root .ooo-btn:hover{filter:brightness(1.05)}
-.ooo-root .ooo-btn:focus-visible{outline:2px solid var(--ooo-accent);outline-offset:2px}
-.ooo-root .ooo-btn.ghost{background:var(--ooo-paper);color:var(--ooo-ink);border-color:var(--ooo-line)}
-.ooo-root .ooo-btn.ooo-mini{padding:6px 12px;min-height:36px;font-size:12px}
-.ooo-root .ooo-btn:disabled{opacity:.45;cursor:default}
-.ooo-root .ooo-diffrow{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
-.ooo-root .ooo-difflabel{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--ooo-muted)}
-.ooo-root .ooo-diffchip{border:1px solid var(--ooo-line);background:var(--ooo-paper);border-radius:999px;padding:6px 12px;min-height:36px;font-size:12px;font-weight:700;cursor:pointer;color:var(--ooo-ink);transition:border-color .16s,background .16s}
-.ooo-root .ooo-diffchip.ooo-sel{border-color:var(--ooo-accent);background:var(--ooo-accent-soft);color:var(--ooo-accent)}
-.ooo-root .ooo-help ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-.ooo-root .ooo-help li{font-size:12.5px;line-height:1.5;color:var(--ooo-ink)}
-.ooo-root .ooo-cheat-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;min-height:44px;border-bottom:1px dashed var(--ooo-line);text-align:left}
-.ooo-root .ooo-cheat-row b{display:block;font-size:13px}
-.ooo-root .ooo-cheat-row small{display:block;font-size:11px;color:var(--ooo-muted);line-height:1.35}
-.ooo-root .ooo-switch{position:relative;flex:none;width:44px;height:24px;border-radius:999px;border:1px solid var(--ooo-line);background:#e8e4db;cursor:pointer;transition:background .16s,border-color .16s;padding:0}
-.ooo-root .ooo-switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .16s}
-.ooo-root .ooo-switch[aria-checked="true"]{background:var(--ooo-accent);border-color:var(--ooo-accent)}
-.ooo-root .ooo-switch[aria-checked="true"]::after{transform:translateX(20px)}
-.ooo-root .ooo-cheat-note{margin:8px 0 0;font-size:11px;color:var(--ooo-muted);line-height:1.45;text-align:left}
-.ooo-root .game-status-dot{background:#9ca3af}
-.ooo-root .game-status[data-tone="you"] .game-status-dot{background:var(--ooo-good)}
-.ooo-root .game-status[data-tone="bot"] .game-status-dot{background:#38bdf8}
-.ooo-root .game-status[data-tone="wait"] .game-status-dot{background:var(--ooo-warn)}
-.ooo-root .game-status[data-tone="bad"] .game-status-dot{background:var(--ooo-bad)}
-@keyframes ooo-pop{0%{transform:scale(1)}45%{transform:scale(1.08)}100%{transform:scale(1)}}
-@keyframes ooo-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}65%{transform:translateX(6px)}}
-@keyframes ooo-pulse{0%,100%{box-shadow:0 0 0 0 rgba(217,119,6,.5)}55%{box-shadow:0 0 0 10px rgba(217,119,6,0)}}
-@media (max-width:640px){
-.ooo-root.ooo-game>.ooo-panel{flex:0 0 auto;min-height:0}
-.ooo-root.ooo-game>.ooo-panel:has(.ooo-ov:not([hidden])){min-height:min(70dvh,620px)}
-.ooo-root .ooo-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
-.ooo-root .ooo-cell{padding:7px;border-radius:10px}
-.ooo-root .ooo-prompt{font-size:12px}
-.ooo-root .ooo-msg{font-size:11px}
-.ooo-root .ooo-hud{gap:5px;padding:6px 8px;margin-bottom:6px}
-.ooo-root .ooo-hud .ooo-chip{padding:4px 7px;min-height:28px;font-size:9px}
-.ooo-root .ooo-hud .ooo-seat-name{max-width:56px}
-.ooo-root .ooo-hud .ooo-seat-tag,.ooo-root .ooo-hud .ooo-meta,.ooo-root .ooo-hud .ooo-vs,.ooo-root .ooo-hud .ooo-btn-label,.ooo-root .ooo-hud .ooo-spacer{display:none}
-.ooo-root .ooo-hud .ooo-timer{width:54px}
-.ooo-root .ooo-hud .ooo-btn{min-width:32px;min-height:32px;padding:5px 7px;font-size:9px}
-.ooo-root .ooo-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.ooo-root .ooo-dpad{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(72px,1.4fr)}
-.ooo-root .ooo-vbtn{min-height:44px}
-}
-@media (prefers-reduced-motion:reduce){.ooo-root *{animation:none!important;transition-duration:.01ms!important}}
-</style>
-<div class="game-app ooo-root ooo-game game-fill">
-  <div class="ooo-hud">
-    <span class="game-status ooo-chip" data-statuswrap><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>
-    <span class="ooo-chip ooo-seat" data-seat="0">
-      <span class="ooo-seat-name" data-name>Player 1</span><b class="ooo-seat-score" data-score>0</b><span class="ooo-seat-tag" data-tag></span>
-    </span>
-    <span class="ooo-vs">vs</span>
-    <span class="ooo-chip ooo-seat" data-seat="1">
-      <span class="ooo-seat-name" data-name>Player 2</span><b class="ooo-seat-score" data-score>0</b><span class="ooo-seat-tag" data-tag></span>
-    </span>
-    <span class="ooo-chip ooo-meta" data-meta></span>
-    <span class="ooo-chip ooo-timer-row" data-timer-row>
-      <span class="ooo-timer" role="progressbar" aria-label="Time left" aria-valuemin="0" aria-valuemax="${TURN_MS / 1000}" data-timerbar>
-        <i class="ooo-timer-fill" data-timer></i>
-      </span>
-      <span class="ooo-timer-num" data-tnum>${TURN_MS / 1000}</span>
-    </span>
-    <span class="ooo-spacer"></span>
-    <button class="ooo-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ooo-btn-label">Help</span></button>
-    <button class="ooo-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ooo-btn-label">Cheats</span></button>
-    <button class="ooo-btn" type="button" data-act="pad" data-pad-btn aria-label="On-screen buttons" title="On-screen buttons">${iconSVG("gamepad2", { size: 14 })}<span class="ooo-btn-label">Buttons</span></button>
-    <button class="ooo-btn" type="button" data-pause data-pause-btn aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="ooo-btn-label">Pause</span></button>
-    <button class="ooo-btn" type="button" data-restart data-restart-btn aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ooo-btn-label">Restart</span></button>
-    <button class="ooo-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ooo-btn-label">Exit</span></button>
-  </div>
+    /* ---------------- shell (UI kit) ---------------- */
+    createGameShell(root, {
+      prefix: "ooo",
+      boardClass: "ooo-panel",
+      category: context.category || META.category,
+      hud: {
+        values: { round: `1/${TURNS}` },
+        hiddenChips: ["score", "best", "turn"],
+      },
+      info: [
+        { raw: '<span class="gui-chip game-status" data-statuswrap><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>' },
+        { raw: '<span class="gui-chip ooo-seat" data-seat="0"><span class="ooo-seat-name" data-name>Player 1</span><b class="ooo-seat-score" data-score>0</b><span class="ooo-seat-tag" data-tag></span></span>' },
+        { raw: '<span class="gui-chip ooo-seat" data-seat="1"><span class="ooo-seat-name" data-name>Player 2</span><b class="ooo-seat-score" data-score>0</b><span class="ooo-seat-tag" data-tag></span></span>' },
+        { raw: `<span class="gui-chip ooo-timer-row" data-timer-row><span class="ooo-timer" role="progressbar" aria-label="Time left" aria-valuemin="0" aria-valuemax="${TURN_MS / 1000}" data-timerbar><i class="ooo-timer-fill" data-timer></i></span><span class="ooo-timer-num" data-tnum>${TURN_MS / 1000}</span></span>` },
+        { raw: '<span class="gui-chip ooo-meta" data-meta></span>' },
+      ],
+      controls: [
+        { label: "Buttons", icon: "gamepad2", attrs: ' data-act="pad" data-pad-btn' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const play = mk("div", { class: "ooo-play" }, board);
+          mk("div", { class: "ooo-prompt", "data-prompt": "" }, play);
+          mk("div", { class: "ooo-grid", "data-grid": "", role: "group", "aria-label": "Six pictures — find the odd one" }, play);
+          mk("div", { class: "ooo-msg", "data-msg": "", "aria-live": "polite" }, play);
+          return {};
+        },
+      },
+      overlays: {
+        intro: {
+          title: "Odd One Out",
+          body: `<p class="ooo-ov-sub">Each turn shows six pictures and exactly one is different — another color, smaller, mirrored, another shape, tilted, or missing a detail. Tap it before the ${TURN_MS / 1000}-second bar empties!</p>
+            <p class="ooo-ov-note" data-intro-note>A coin toss decides who starts.</p>
+            <div class="ooo-diffrow" data-diffrow>
+              <span class="ooo-difflabel">Bot level</span>
+              <button type="button" class="ooo-diffchip" data-act="difficulty" data-val="easy">Easy</button>
+              <button type="button" class="ooo-diffchip" data-act="difficulty" data-val="normal">Normal</button>
+              <button type="button" class="ooo-diffchip" data-act="difficulty" data-val="hard">Hard</button>
+            </div>
+            <p class="ooo-ov-wait" data-intro-wait hidden>Waiting for the host to start…</p>`,
+          primary: "Start game", primaryAction: "restart", primaryAttrs: ' data-startbtn',
+          actions: [{ label: "How to play", variant: "ghost", attrs: ' data-help' }],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", items: [
+              "Six pictures appear; exactly one is different. Pick it before the timer empties to score 1 point.",
+            ] },
+            { title: "Turns", items: [
+              `You and your opponent alternate for ${TURNS} turns (${TURNS / 2} each). A coin toss picks who goes first; in multiplayer your Player 1 / Player 2 seat is also random every match.`,
+              `Most points after ${TURNS} turns wins. Equal scores = draw.`,
+            ] },
+            { title: "What can differ", items: [
+              "Color · size · mirror · shape · tilt · missing detail. The prompt above the grid always tells you what to look for.",
+            ] },
+            { title: "Desktop", items: [
+              "Hover to aim, click to pick.",
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">6</span> pick directly, arrows or WASD move the ring, <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> picks.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a picture, or use the number row and D-pad from the Buttons control.",
+            ] },
+            { title: "Cheats", items: [
+              "X-ray vision, timer freeze, +10s, auto-answer and a clumsy bot. Cheated matches are marked assisted.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheat menu",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ['<p class="ooo-cheat-note">Using cheats marks this match as assisted. The game keeps running while this menu is open — freeze the timer first if you need a pause.</p>'],
+          toggles: [
+            { key: "cheat", value: "xray", label: "X-ray vision" },
+            { key: "cheat", value: "freeze", label: "Freeze timer" },
+            { key: "cheat", value: "weak", label: "Clumsy bot", attrs: " data-weakrow" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "time", label: "+10 seconds" },
+            { key: "cheat", value: "auto", label: "Auto-answer" },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span data-ov-title></span>',
+          body: '<p class="ooo-ov-sub" data-ov-reason></p><p class="ooo-ov-badge" data-ov-badge hidden>assisted match</p><p class="ooo-ov-wait" data-over-wait hidden>Waiting for the host to start a rematch…</p>',
+          primary: "Play again", primaryAction: "restart", primaryAttrs: ' data-againbtn',
+          actions: [{ label: "How to play", variant: "ghost", attrs: ' data-help' }],
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const nums = mk("div", { class: "ooo-nums" }, padEl);
+          for (let i = 0; i < 6; i++) mk("button", { type: "button", class: "ooo-vbtn", "data-num": String(i), text: String(i + 1) }, nums);
+          const dp = mk("div", { class: "ooo-dpad" }, padEl);
+          mk("button", { type: "button", class: "ooo-vbtn", "data-pad": "left", "aria-label": "Move left", text: "◀" }, dp);
+          mk("button", { type: "button", class: "ooo-vbtn", "data-pad": "up", "aria-label": "Move up", text: "▲" }, dp);
+          mk("button", { type: "button", class: "ooo-vbtn", "data-pad": "down", "aria-label": "Move down", text: "▼" }, dp);
+          mk("button", { type: "button", class: "ooo-vbtn", "data-pad": "right", "aria-label": "Move right", text: "▶" }, dp);
+          mk("button", { type: "button", class: "ooo-vbtn ooo-pick", "data-pad": "pick", text: "PICK" }, dp);
+        },
+      },
+    });
 
-  <section class="game-panel ooo-panel" data-board>
-    <div class="ooo-play">
-      <div class="ooo-prompt" data-prompt></div>
-      <div class="ooo-grid" data-grid role="group" aria-label="Six pictures — find the odd one"></div>
-      <div class="ooo-msg" data-msg aria-live="polite"></div>
-    </div>
-
-    <div class="ooo-ov" data-ov="intro">
-      <div class="ooo-card">
-        <div class="ooo-head"><h3 class="ooo-ov-title">Odd One Out</h3></div>
-        <div class="ooo-scroll">
-          <p class="ooo-ov-sub">Each turn shows six pictures and exactly one is different — another color, smaller, mirrored, another shape, tilted, or missing a detail. Tap it before the ${TURN_MS / 1000}-second bar empties!</p>
-          <p class="ooo-ov-note" data-intro-note>🪙 A coin toss decides who starts.</p>
-          <div class="ooo-diffrow" data-diffrow>
-            <span class="ooo-difflabel">Bot level</span>
-            <button type="button" class="ooo-diffchip" data-act="difficulty" data-val="easy">Easy</button>
-            <button type="button" class="ooo-diffchip" data-act="difficulty" data-val="normal">Normal</button>
-            <button type="button" class="ooo-diffchip" data-act="difficulty" data-val="hard">Hard</button>
-          </div>
-          <p class="ooo-ov-wait" data-intro-wait hidden>Waiting for the host to start…</p>
-        </div>
-        <div class="ooo-foot">
-          <div class="ooo-ov-btns">
-            <button type="button" class="ooo-btn" data-restart data-startbtn>Start game</button>
-            <button type="button" class="ooo-btn ghost" data-help>How to play</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="ooo-ov" data-ov="help" hidden>
-      <div class="ooo-card ooo-help">
-        <div class="ooo-head">
-          <h3 class="ooo-ov-title">How to play</h3>
-          <button class="ooo-btn ghost ooo-mini" type="button" data-act="close-help" aria-label="Close help" title="Close help">${iconSVG("x", { size: 14 })}</button>
-        </div>
-        <div class="ooo-scroll">
-          <ul>
-            <li>🎯 <b>Goal</b> — six pictures appear; exactly one is different. Pick it before the timer empties to score 1 point.</li>
-            <li>🔀 <b>Turns</b> — you and your opponent alternate for ${TURNS} turns (${TURNS / 2} each). A coin toss picks who goes first; in multiplayer your Player 1 / Player 2 seat is also random every match.</li>
-            <li>🏆 <b>Winning</b> — most points after ${TURNS} turns wins. Equal scores = draw.</li>
-            <li>🧩 <b>What can differ</b> — 🎨 color · 📏 size · 🪞 mirror · 🔷 shape · 🌀 tilt · 🔍 missing detail. The prompt above the grid always tells you what to look for.</li>
-            <li>🖱 <b>Mouse</b> — hover to aim, click to pick.</li>
-            <li>⌨ <b>Keyboard</b> — 1–6 pick directly, arrows or WASD move the ring, Enter/Space picks, H help, C cheats, P pause, R restart.</li>
-            <li>📱 <b>Touch</b> — tap a picture, or use the number row and D-pad from the Buttons control in the HUD.</li>
-            <li>🛠 <b>Cheats</b> — press C for X-ray vision, timer freeze, +10s, auto-answer and a clumsy bot. Cheated matches are marked “assisted”.</li>
-          </ul>
-        </div>
-        <div class="ooo-foot"><div class="ooo-ov-btns"><button type="button" class="ooo-btn" data-act="close-help">Got it</button></div></div>
-      </div>
-    </div>
-
-    <div class="ooo-ov" data-ov="cheats" hidden>
-      <div class="ooo-card">
-        <div class="ooo-head">
-          <h3 class="ooo-ov-title">🛠 Cheat menu</h3>
-          <button class="ooo-btn ghost ooo-mini" type="button" data-act="close-cheats" aria-label="Close cheats" title="Close cheats">${iconSVG("x", { size: 14 })}</button>
-        </div>
-        <div class="ooo-scroll">
-          <div class="ooo-cheat-row">
-            <div><b>👁 X-ray vision</b><small>Outline the odd picture (only you see it).</small></div>
-            <button type="button" class="ooo-switch" role="switch" aria-checked="false" data-cheat="xray" aria-label="X-ray vision"></button>
-          </div>
-          <div class="ooo-cheat-row">
-            <div><b>❄️ Freeze timer</b><small>Stop the countdown for everyone.</small></div>
-            <button type="button" class="ooo-switch" role="switch" aria-checked="false" data-cheat="freeze" aria-label="Freeze timer"></button>
-          </div>
-          <div class="ooo-cheat-row" data-weakrow>
-            <div><b>🤖 Clumsy bot</b><small>The bot gets slow and forgetful.</small></div>
-            <button type="button" class="ooo-switch" role="switch" aria-checked="false" data-cheat="weak" aria-label="Clumsy bot"></button>
-          </div>
-          <div class="ooo-cheat-row">
-            <div><b>⏱ +10 seconds</b><small>Add time to the current turn.</small></div>
-            <button type="button" class="ooo-btn ghost ooo-mini" data-cheat="time">+10s</button>
-          </div>
-          <div class="ooo-cheat-row">
-            <div><b>🎯 Auto-answer</b><small>Instantly pick the odd one (your turn only).</small></div>
-            <button type="button" class="ooo-btn ghost ooo-mini" data-cheat="auto">Solve</button>
-          </div>
-          <p class="ooo-cheat-note">Using cheats marks this match as “assisted”. The game keeps running while this menu is open — freeze the timer first if you need a pause.</p>
-        </div>
-        <div class="ooo-foot"><div class="ooo-ov-btns"><button type="button" class="ooo-btn" data-act="close-cheats">Close</button></div></div>
-      </div>
-    </div>
-
-    <div class="ooo-ov" data-ov="pause" hidden>
-      <div class="ooo-card">
-        <div class="ooo-head"><h3 class="ooo-ov-title">Paused</h3></div>
-        <div class="ooo-scroll"><p class="ooo-ov-sub">The timer and the bot are stopped. Take your time — nothing will count down.</p></div>
-        <div class="ooo-foot"><div class="ooo-ov-btns"><button type="button" class="ooo-btn" data-act="resume">Resume</button></div></div>
-      </div>
-    </div>
-
-    <div class="ooo-ov" data-ov="over" hidden>
-      <div class="ooo-card">
-        <div class="ooo-head"><h3 class="ooo-ov-title" data-ov-title>Game over</h3></div>
-        <div class="ooo-scroll">
-          <p class="ooo-ov-sub" data-ov-reason></p>
-          <p class="ooo-ov-badge" data-ov-badge hidden>🛠 assisted match</p>
-          <p class="ooo-ov-wait" data-over-wait hidden>Waiting for the host to start a rematch…</p>
-        </div>
-        <div class="ooo-foot">
-          <div class="ooo-ov-btns">
-            <button type="button" class="ooo-btn" data-restart data-againbtn>Play again</button>
-            <button type="button" class="ooo-btn ghost" data-help>How to play</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <div class="ooo-pad" data-padwrap hidden>
-    <div class="ooo-nums">
-      <button type="button" class="ooo-vbtn" data-num="0">1</button>
-      <button type="button" class="ooo-vbtn" data-num="1">2</button>
-      <button type="button" class="ooo-vbtn" data-num="2">3</button>
-      <button type="button" class="ooo-vbtn" data-num="3">4</button>
-      <button type="button" class="ooo-vbtn" data-num="4">5</button>
-      <button type="button" class="ooo-vbtn" data-num="5">6</button>
-    </div>
-    <div class="ooo-dpad">
-      <button type="button" class="ooo-vbtn" data-pad="left" aria-label="Move left">◀</button>
-      <button type="button" class="ooo-vbtn" data-pad="up" aria-label="Move up">▲</button>
-      <button type="button" class="ooo-vbtn" data-pad="down" aria-label="Move down">▼</button>
-      <button type="button" class="ooo-vbtn" data-pad="right" aria-label="Move right">▶</button>
-      <button type="button" class="ooo-vbtn ooo-pick" data-pad="pick">PICK</button>
-    </div>
-  </div>
-</div>`;
+    /* UI-kit alias: tombol standar & aksi overlay memakai atribut lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      const a = b.dataset.uiAction;
+      if (a === "pause") b.dataset.pauseBtn = "";
+      if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.act = "restart"; }
+      if (a === "help") b.dataset.act = "help";
+    });
+    root.querySelectorAll("[data-cheat-close]").forEach((b) => { b.dataset.act = "close-cheats"; });
+    const roundEl = root.querySelector('[data-hud="round"]');
+    const padWrap = root.querySelector("[data-gui-pad]");
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
@@ -531,7 +382,6 @@ export function mount(root, context = {}) {
     const statusEl = $("[data-status]");
     const statusWrap = $("[data-statuswrap]");
     const seatEls = $$("[data-seat]");
-    const padWrap = $("[data-padwrap]");
     const ovIntro = $('[data-ov="intro"]');
     const ovHelp = $('[data-ov="help"]');
     const ovCheats = $('[data-ov="cheats"]');
@@ -873,7 +723,7 @@ export function mount(root, context = {}) {
         timerFill.style.width = (frac * 100).toFixed(1) + "%";
         timerRow.classList.toggle("ooo-low", !state.frozen && left <= 5000);
         timerRow.classList.toggle("ooo-frozen", state.frozen);
-        tnumEl.textContent = state.frozen ? "❄" : String(secs);
+        tnumEl.textContent = state.frozen ? "FZ" : String(secs);
         timerBar.setAttribute("aria-valuenow", String(secs));
         timerBar.setAttribute("aria-valuemax", String(Math.max(TURN_MS / 1000, secs)));
     }
@@ -912,13 +762,14 @@ export function mount(root, context = {}) {
 
         /* meta line */
         if (state) {
-            const bits = ["Turn " + Math.min(state.turn + 1, TURNS) + "/" + TURNS];
-            if (state.phase !== "intro") bits.push("🪙 " + displayName(state.firstSeat) + " started");
+            if (roundEl) roundEl.textContent = Math.min(state.turn + 1, TURNS) + "/" + TURNS;
+            const bits = [];
+            if (state.phase !== "intro") bits.push(displayName(state.firstSeat) + " started");
             if (online && seat !== null) bits.push("You are " + seatLabel(seat));
             bits.push("Best " + ui.best + "/" + TURNS);
-            if (state.cheated || ui.localAssisted) bits.push("🛠 assisted");
+            if (state.cheated || ui.localAssisted) bits.push("assisted");
             metaEl.textContent = bits.join(" · ");
-        } else metaEl.textContent = "";
+        } else { metaEl.textContent = ""; if (roundEl) roundEl.textContent = "1/" + TURNS; }
 
         /* rebuild the grid only when the round identity changes */
         const rd = currentRound();
@@ -975,8 +826,8 @@ export function mount(root, context = {}) {
         startBtn.toggleAttribute("hidden", guest);
         introWait.toggleAttribute("hidden", !guest);
         introNote.textContent = online
-            ? "🪙 Coin toss decides who starts, and your Player 1 / Player 2 seat is random every match."
-            : "🪙 A coin toss decides whether you or the bot starts.";
+            ? "Coin toss decides who starts, and your Player 1 / Player 2 seat is random every match."
+            : "A coin toss decides whether you or the bot starts.";
         if (state && online && seat !== null && state.phase === "intro") {
             introNote.textContent += " You are " + seatLabel(seat) + ".";
         }
@@ -984,7 +835,7 @@ export function mount(root, context = {}) {
         /* over card */
         if (state && state.phase === "over") {
             const w = state.winner;
-            ovTitle.textContent = w === -1 ? "It's a draw! 🤝" : (w === seat ? "You win! 🎉" : displayName(w) + " wins!");
+            ovTitle.textContent = w === -1 ? "It's a draw!" : (w === seat ? "You win!" : displayName(w) + " wins!");
             ovReason.textContent = displayName(0) + " " + state.scores[0] + " — " + state.scores[1] + " " + displayName(1) +
                 ". Your best: " + ui.best + "/" + TURNS + ".";
             ovBadge.toggleAttribute("hidden", !(state.cheated || ui.localAssisted));
@@ -1000,16 +851,23 @@ export function mount(root, context = {}) {
             pauseBtn.dataset.iconState = wantIcon;
             const ico = pauseBtn.querySelector("svg");
             if (ico) ico.outerHTML = iconSVG(wantIcon, { size: 14 });
-            const label = pauseBtn.querySelector(".ooo-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
         }
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        padBtn.classList.toggle("ooo-on", ui.pad);
+        padBtn.classList.toggle("on", ui.pad);
         padWrap.toggleAttribute("hidden", !(ui.pad && state && state.phase === "playing"));
         weakRow.toggleAttribute("hidden", !vsBot);
-        cheatBtns.xray.setAttribute("aria-checked", ui.xray ? "true" : "false");
-        cheatBtns.weak.setAttribute("aria-checked", ui.botWeak ? "true" : "false");
-        cheatBtns.freeze.setAttribute("aria-checked", state && state.frozen ? "true" : "false");
+        const setCheatToggle = (key, on) => {
+            const b = cheatBtns[key];
+            if (!b) return;
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            b.classList.toggle("on", !!on);
+        };
+        setCheatToggle("xray", ui.xray);
+        setCheatToggle("weak", ui.botWeak);
+        setCheatToggle("freeze", state && state.frozen);
         cheatBtns.freeze.disabled = !(state && state.phase === "playing");
         cheatBtns.time.disabled = !(state && state.phase === "playing");
         cheatBtns.auto.disabled = !isMyTurn();
@@ -1175,6 +1033,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("focusin", handleHover);
             document.removeEventListener("keydown", handleKey);
             [offRoom, offState, offAction].forEach(function (off) { if (typeof off === "function") off(); });
+            root.replaceChildren();
         },
     };
 }

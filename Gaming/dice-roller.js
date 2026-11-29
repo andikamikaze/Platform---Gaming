@@ -5,6 +5,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "dice-roller", // harus sama dengan nama file (tanpa .js)
@@ -84,208 +85,130 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("diceRollerHelpSeen", "1"); } catch (err) { /* storage blocked */ }
     }
 
-    /* ---------------- shell: HUD + fill-height board + overlay modal ---------------- */
-    root.innerHTML = `
-<style>
-.dd-app{--line:#ffffff14;--mut:#9ca3af;--ink:#e5e7eb;--acc:#818cf8;display:flex;flex-direction:column;gap:10px;min-width:0;min-height:100%;color:#e5e7eb}
-.dd-app [hidden]{display:none!important}
-/* HUD bar */
-.dd-app .dd-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.dd-app .dd-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--line);border-radius:999px;background:#ffffff06;color:var(--mut);white-space:nowrap}
-.dd-app .dd-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.dd-app .dd-status i{width:6px;height:6px;border-radius:50%;background:#34d399;flex:none}
-.dd-app .dd-chip[data-hud="flags"]{color:#fcd34d;border-color:#fcd34d55}
-.dd-app .dd-spacer{flex:1 1 auto}
-.dd-app .dd-callset{display:flex;align-items:center;gap:4px}
-.dd-app .dd-num{min-width:30px;height:30px;padding:0;border-radius:7px;border:1px solid #ffffff1c;background:transparent;color:#9ca3af;font-size:12px;font-weight:700;cursor:pointer;font-variant-numeric:tabular-nums;transition:background .15s ease,color .15s ease,border-color .15s ease}
-.dd-app .dd-num.on{background:#6366f1;border-color:#818cf8;color:#fff}
-.dd-app .dd-num:disabled{opacity:.4;cursor:default}
-.dd-app .dd-roll{min-height:32px;padding:0 14px;border-radius:8px;border:1px solid #818cf8;background:#6366f1;color:#fff;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;transition:opacity .15s ease,transform .08s ease}
-.dd-app .dd-roll:active{transform:translateY(1px)}
-.dd-app .dd-roll:disabled{opacity:.35;cursor:default;border-color:#ffffff22;background:#ffffff10;color:#9ca3af}
-.dd-app .dd-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:#ffffff10;color:#e5e7eb;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;white-space:nowrap}
-.dd-app .dd-btn:hover{border-color:var(--acc);color:#fff}
-.dd-app .dd-btn.on{border-color:#fcd34d;color:#fcd34d;background:#fcd34d12}
-.dd-app .dd-btn svg{flex:none;display:block}
-.dd-app .dd-btn:disabled{opacity:.4;cursor:default}
-/* board = arena + overlays */
-.dd-app .dd-panel{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:12px;padding:16px 12px;min-width:0;overflow:hidden;border-color:var(--line);background:#0f1424}
-.dd-app .dd-score{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-width:520px;flex:none}
-.dd-app .dd-seat{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#ffffff06;min-width:0;transition:border-color .16s ease,background .16s ease}
-.dd-app .dd-seat.on{border-color:#818cf8;background:#6366f11f}
-.dd-app .dd-seat-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
-.dd-app .dd-seat-name{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9ca3af;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dd-app .dd-seat.on .dd-seat-name{color:#c7d2fe}
-.dd-app .dd-seat-left{font-size:11px;color:#6b7280;font-variant-numeric:tabular-nums;white-space:nowrap}
-.dd-app .dd-seat-score{font-size:28px;font-weight:800;line-height:1;color:#e5e7eb;font-variant-numeric:tabular-nums}
-.dd-app .dd-seat-score small{font-size:12px;font-weight:600;color:#6b7280}
-.dd-app .dd-bar{height:4px;border-radius:99px;background:#ffffff12;overflow:hidden}
-.dd-app .dd-bar i{display:block;height:100%;width:0;background:#6366f1;border-radius:99px;transition:width .2s ease}
-.dd-app .dd-rolled{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#6b7280;min-height:14px;text-align:center}
-.dd-app .dd-dice{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;min-height:52px;max-width:100%}
-.dd-app .dd-die{width:52px;height:52px;flex:none}
-.dd-app .dd-die svg{display:block;width:100%;height:100%}
-.dd-app .dd-die-bg{fill:#f8fafc;stroke:#94a3b8;stroke-width:2}
-.dd-app .dd-pip{fill:#1e293b}
-.dd-app .dd-die.rolling{animation:ddTumble .22s linear infinite}
-.dd-app .dd-result{display:flex;align-items:baseline;justify-content:center;gap:12px;min-height:32px;flex-wrap:wrap}
-.dd-app .dd-total{font-size:28px;font-weight:800;color:#a5b4fc;line-height:1;font-variant-numeric:tabular-nums}
-.dd-app .dd-bonus{font-size:11.5px;font-weight:700;color:#fcd34d;border:1px solid #fcd34d33;border-radius:999px;padding:4px 10px}
-/* overlays (help / cheats / pause / result) */
-.dd-app .dd-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;background:#0b0e1ac9;backdrop-filter:blur(3px);border-radius:inherit;padding:16px}
-.dd-app .dd-card{display:flex;flex-direction:column;align-items:stretch;gap:12px;width:100%;max-width:340px;padding:18px;border:1px solid #ffffff16;border-radius:12px;background:#131725;text-align:center;max-height:100%;overflow:hidden}
-.dd-app .dd-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
-.dd-app .dd-head h3{margin:0;font-size:19px;font-weight:800;color:#e5e7eb}
-.dd-app .dd-head h3.win{color:#86efac}
-.dd-app .dd-head h3.lose{color:#fca5a5}
-.dd-app .dd-body,.dd-app .dd-cheats,.dd-app .dd-help{flex:1 1 auto;min-height:0;overflow:auto}
-.dd-app .dd-body p{margin:0;font-size:12.5px;color:#9ca3af;line-height:1.5;font-variant-numeric:tabular-nums}
-.dd-app .dd-foot{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
-.dd-app .dd-note{margin-right:auto;font-size:10px;color:#6b7280;line-height:1.4}
-.dd-app .dd-card .dd-btn{min-height:44px;padding:0 18px;font-size:12px}
-.dd-app .dd-card .dd-btn.primary{background:#6366f1;border-color:#818cf8;color:#fff}
-.dd-app .dd-cheats{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left}
-.dd-app .dd-cheat{min-height:44px;padding:8px 10px;border-radius:9px;border:1px solid #ffffff1c;background:#ffffff0a;color:#e5e7eb;font-size:11px;font-weight:700;cursor:pointer}
-.dd-app .dd-cheat:hover{border-color:var(--acc)}
-.dd-app .dd-cheat.on{border-color:#fcd34d;color:#fcd34d;background:#fcd34d12}
-.dd-app .dd-cheat:disabled{opacity:.4;cursor:default}
-.dd-app .dd-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px;text-align:left}
-.dd-app .dd-help b{display:block;margin-bottom:6px;font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#a5b4fc}
-.dd-app .dd-help ul{margin:0 0 12px;padding-left:16px;font-size:11px;line-height:1.65;color:#9ca3af}
-.dd-app kbd{display:inline-block;padding:1px 5px;border:1px solid #ffffff26;border-bottom-width:2px;border-radius:5px;background:#ffffff0a;color:#e5e7eb;font:inherit}
-.dd-app button:focus-visible{outline:2px solid #a5b4fc;outline-offset:2px}
-@keyframes ddTumble{0%{transform:rotate(0) translateY(0)}25%{transform:rotate(-10deg) translateY(-6px)}50%{transform:rotate(7deg) translateY(-3px)}75%{transform:rotate(-5deg) translateY(-7px)}100%{transform:rotate(0) translateY(0)}}
-@media (prefers-reduced-motion:reduce){.dd-app .dd-die.rolling{animation:none}.dd-app .dd-bar i,.dd-app .dd-num,.dd-app .dd-roll,.dd-app .dd-seat{transition:none}}
-/* --- layout overrides (keep last: beat pointer:coarse min-height:44px) --- */
-.dd-app.game-fill > .dd-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (pointer:coarse){.dd-app button:not(:disabled){min-height:44px}}
-@media (max-width:640px){
-.dd-app.game-fill > .dd-panel:not(:has(.dd-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.dd-app.game-fill > .dd-panel:has(.dd-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.dd-app .dd-hud{gap:5px}
-.dd-app .dd-hud .dd-chip{padding:4px 6px;font-size:9px}
-.dd-app .dd-hud .dd-chip[data-hud="first"],.dd-app .dd-hud .dd-chip[data-hud="mode"],.dd-app .dd-hud .dd-chip[data-hud="left-chip"]{display:none}
-.dd-app .dd-hud .dd-btn{min-height:30px;padding:4px 6px;font-size:9px}
-.dd-app .dd-hud .dd-btn-label,.dd-app .dd-spacer{display:none}
-.dd-app .dd-hud .dd-num{min-width:24px;height:28px;font-size:11px}
-.dd-app .dd-hud .dd-callset{gap:4px}
-.dd-app .dd-hud .dd-status span{display:none}
-.dd-app .dd-hud .dd-roll{min-height:30px;padding:0 10px;font-size:9px}
-.dd-app .dd-panel{padding:12px 8px;gap:10px}
-.dd-app .dd-die{width:44px;height:44px}
-.dd-app .dd-dice{gap:8px}
-.dd-app .dd-seat-score{font-size:24px}
-.dd-app .dd-ov{padding:8px}
-.dd-app .dd-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.dd-app .dd-body,.dd-app .dd-cheats,.dd-app .dd-help{scrollbar-width:none}
-.dd-app .dd-body::-webkit-scrollbar,.dd-app .dd-cheats::-webkit-scrollbar,.dd-app .dd-help::-webkit-scrollbar{display:none}
-.dd-app .dd-note{display:none}
-}
-</style>
-<div class="game-app dd-app game-fill" data-dd>
-  <div class="dd-hud">
-    <span class="dd-chip dd-status"><i></i><span data-status>Ready</span></span>
-    <span class="dd-chip">YOU <b data-hud="you">0/${TARGET}</b></span>
-    <span class="dd-chip"><span data-hud="rival-label">BOT</span> <b data-hud="rival">0/${TARGET}</b></span>
-    <span class="dd-chip" data-hud="left-chip">LEFT <b data-hud="left">${MAX_ROLLS}</b></span>
-    <span class="dd-chip" data-hud="first">FIRST —</span>
-    <span class="dd-chip" data-hud="mode">vs Bot</span>
-    <span class="dd-chip" data-hud="flags" hidden></span>
-    <span class="dd-spacer"></span>
-    <div class="dd-callset" data-chips role="group" aria-label="Choose dice count"></div>
-    <button class="dd-roll" type="button" data-act="roll">Roll</button>
-    <button class="dd-btn dd-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="dd-btn-label">Help</span></button>
-    <button class="dd-btn dd-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="dd-btn-label">Cheats</span></button>
-    <button class="dd-btn dd-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span class="dd-icon">${iconSVG("pause", { size: 14 })}</span><span class="dd-btn-label">Pause</span></button>
-    <button class="dd-btn dd-icon-btn" type="button" data-act="restart" aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="dd-btn-label">Restart</span></button>
-    <button class="dd-btn dd-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="dd-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel dd-panel" data-board>
-    <div class="dd-score">
-      <div class="dd-seat" data-seat="0">
-        <div class="dd-seat-top"><span class="dd-seat-name" data-name></span><span class="dd-seat-left" data-left></span></div>
-        <div class="dd-seat-score"><span data-score>0</span><small> / ${TARGET}</small></div>
-        <div class="dd-bar"><i data-bar></i></div>
-      </div>
-      <div class="dd-seat" data-seat="1">
-        <div class="dd-seat-top"><span class="dd-seat-name" data-name></span><span class="dd-seat-left" data-left></span></div>
-        <div class="dd-seat-score"><span data-score>0</span><small> / ${TARGET}</small></div>
-        <div class="dd-bar"><i data-bar></i></div>
-      </div>
-    </div>
-    <div class="dd-rolled" data-rolled></div>
-    <div class="dd-dice" data-dice></div>
-    <div class="dd-result" data-result hidden>
-      <span class="dd-total" data-total></span>
-      <span class="dd-bonus" data-bonus hidden></span>
-    </div>
-    <div class="dd-ov" data-ov="over" hidden>
-      <div class="dd-card">
-        <div class="dd-head"><h3 data-ovtitle></h3></div>
-        <div class="dd-body"><p data-ovsub></p></div>
-        <div class="dd-foot"><span class="dd-note">R to restart</span><button class="dd-btn primary" type="button" data-act="restart">Play again</button></div>
-      </div>
-    </div>
-    <div class="dd-ov" data-ov="pause" hidden>
-      <div class="dd-card">
-        <div class="dd-head"><h3>Paused</h3></div>
-        <div class="dd-body"><p>Timers, bot moves and the dice animation are frozen.</p></div>
-        <div class="dd-foot"><span class="dd-note">P or Esc to resume</span><button class="dd-btn primary" type="button" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-    <div class="dd-ov" data-ov="cheat" hidden>
-      <div class="dd-card">
-        <div class="dd-head"><h3>Cheats</h3><button class="dd-btn" type="button" data-act="cheats-close" aria-label="Close cheats">Close</button></div>
-        <div class="dd-cheats">
-          <button class="dd-cheat" type="button" data-cheat="points">+25 points</button>
-          <button class="dd-cheat" type="button" data-cheat="rolls">+3 rolls</button>
-          <button class="dd-cheat" type="button" data-cheat="lucky">Lucky roll</button>
-          <button class="dd-cheat" type="button" data-cheat="skip">Skip bot</button>
-        </div>
-        <div class="dd-foot"><span class="dd-note">C to close</span><button class="dd-btn primary" type="button" data-act="cheats-close">Done</button></div>
-      </div>
-    </div>
-    <div class="dd-ov" data-ov="help" hidden>
-      <div class="dd-card">
-        <div class="dd-head"><h3>How to play</h3><button class="dd-btn" type="button" data-act="help-close" aria-label="Close help">Close</button></div>
-        <div class="dd-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><kbd>1</kbd>–<kbd>6</kbd> choose how many dice to roll.</li>
-              <li><kbd>Space</kbd> / <kbd>Enter</kbd> roll · <kbd>R</kbd> restart.</li>
-              <li><kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> / <kbd>Esc</kbd> pause.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a number in the HUD, then tap Roll.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>First to 250 points wins; each player gets 15 rolls.</li>
-              <li>Bonuses: N of a kind = 50 × N, straight 1–N = 40, three pairs = 30.</li>
-              <li>A coin flip decides who starts; turns alternate.</li>
-              <li>Cheats are available in solo mode only.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="dd-foot"><span class="dd-note">Press H to reopen this guide</span><button class="dd-btn primary" type="button" data-act="help-close">Got it</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------------- shell: shared HUD, board and overlays ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "dd-app",
+      dataKey: "dd",
+      category: context.category || META.category,
+      boardClass: "dd-panel",
+      hud: {
+        keys: { score: "you", turn: "first" },
+        hiddenChips: ["bet", "best"],
+        values: { you: "0/" + TARGET, first: "" },
+      },
+      info: [
+        { raw: '<span class="gui-chip" data-status>Ready</span>' },
+        { raw: '<span class="gui-chip"><span data-hud="rival-label">BOT</span> <b data-hud="rival">0/' + TARGET + '</b></span>' },
+        { raw: '<span class="gui-chip">LEFT <b data-hud="left">' + MAX_ROLLS + '</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="mode">vs Bot</span>' },
+        { raw: '<span class="gui-chip" data-hud="flags" hidden></span>' },
+      ],
+      controls: [
+        { label: "1", attrs: ' data-n="1" aria-label="1 die"' },
+        { label: "2", attrs: ' data-n="2" aria-label="2 dice"' },
+        { label: "3", attrs: ' data-n="3" aria-label="3 dice"' },
+        { label: "4", attrs: ' data-n="4" aria-label="4 dice"' },
+        { label: "5", attrs: ' data-n="5" aria-label="5 dice"' },
+        { label: "6", attrs: ' data-n="6" aria-label="6 dice"' },
+        { label: "Roll", attrs: ' data-act="roll"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const score = mk("div", { class: "dd-score" }, board);
+          for (const i of [0, 1]) {
+            const seat = mk("div", { class: "dd-seat", "data-seat": String(i) }, score);
+            const top = mk("div", { class: "dd-seat-top" }, seat);
+            mk("span", { class: "dd-seat-name", "data-name": "" }, top);
+            mk("span", { class: "dd-seat-left", "data-left": "" }, top);
+            const big = mk("div", { class: "dd-seat-score" }, seat);
+            mk("span", { "data-score": "" }, big);
+            mk("small", { text: " / " + TARGET }, big);
+            const bar = mk("div", { class: "dd-bar" }, seat);
+            mk("i", { "data-bar": "" }, bar);
+          }
+          mk("div", { class: "dd-rolled", "data-rolled": "" }, board);
+          mk("div", { class: "dd-dice", "data-dice": "" }, board);
+          const result = mk("div", { class: "dd-result", "data-result": "", hidden: "" }, board);
+          mk("span", { class: "dd-total", "data-total": "" }, result);
+          mk("span", { class: "dd-bonus", "data-bonus": "", hidden: "" }, result);
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-ovtitle></span>',
+          body: '<p><span data-ovsub></span></p>',
+          note: "R to restart",
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          note: "C to close",
+          cardActions: [
+            { key: "cheat", value: "points", label: "+25 points" },
+            { key: "cheat", value: "rolls", label: "+3 rolls" },
+            { key: "cheat", value: "lucky", label: "Lucky roll" },
+            { key: "cheat", value: "skip", label: "Skip bot" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">6</span> choose how many dice to roll.',
+              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> roll · <span class="gui-kbd">R</span> restart.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> / <span class="gui-kbd">Esc</span> pause.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a number in the controls, then tap Roll.",
+            ] },
+            { title: "Rules", items: [
+              "First to 250 points wins; each player gets 15 rolls.",
+              "Bonuses: N of a kind = 50 × N, straight 1–N = 40, three pairs = 30.",
+              "A coin flip decides who starts; turns alternate.",
+              "Cheats are available in solo mode only.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
+    /* alias legacy conventions onto kit-generated controls */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-n]").forEach((b) => { b.classList.add("dd-num"); });
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
+    /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
+    const setHudButton = (action, { label, icon, active, disabled } = {}) => {
+        const b = root.querySelector('[data-ui-action="' + action + '"]');
+        if (!b) return;
+        if (label !== undefined) {
+            const span = b.querySelector(".gui-btn-label");
+            if (span) span.textContent = label;
+            b.setAttribute("aria-label", label);
+        }
+        if (icon) {
+            const svg = b.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+        }
+        if (active !== undefined) b.classList.toggle("on", active);
+        if (disabled !== undefined) b.disabled = disabled;
+    };
+
     const statusEl = $("[data-status]");
     const diceBox = $("[data-dice]");
     const rolledEl = $("[data-rolled]");
     const resultBox = $("[data-result]");
     const totalEl = $("[data-total]");
     const bonusEl = $("[data-bonus]");
-    const chipsBox = $("[data-chips]");
     const rollBtn = $('[data-act="roll"]');
     const overOv = $('[data-ov="over"]');
     const cheatOv = $('[data-ov="cheat"]');
@@ -334,17 +257,7 @@ export function mount(root, context = {}) {
         });
     }
 
-    const chipEls = [];
-    for (let n = 1; n <= 6; n++) {
-        const c = document.createElement("button");
-        c.type = "button";
-        c.className = "dd-num";
-        c.textContent = String(n);
-        c.dataset.n = String(n);
-        c.setAttribute("aria-label", n + (n === 1 ? " die" : " dice"));
-        chipsBox.appendChild(c);
-        chipEls.push(c);
-    }
+    const chipEls = [...root.querySelectorAll("[data-n]")];
 
     /* ---------------- state ---------------- */
     let state = null;
@@ -537,9 +450,9 @@ export function mount(root, context = {}) {
         hud.you.textContent = (st ? st.scores[0] : 0) + "/" + TARGET;
         hud.rival.textContent = (st ? st.scores[1] : 0) + "/" + TARGET;
         hud.rivalLabel.textContent = online ? "P" + (me === 0 ? 2 : 1) : "BOT";
-        hud.left.textContent = st && me != null ? String(st.left[me]) : "–";
-        hud.first.textContent = "FIRST " + (st && me != null
-            ? (st.first === me ? "YOU" : seatName(st.first)) : "—");
+        hud.left.textContent = st && me != null ? String(st.left[me]) : "";
+        hud.first.textContent = st && me != null
+            ? (st.first === me ? "YOU" : seatName(st.first)) : "";
         hud.mode.textContent = online
             ? "Online · you are " + (me != null ? seatName(me) : "…") : "vs Bot";
         const flags = st && !online
@@ -600,23 +513,11 @@ export function mount(root, context = {}) {
         cheatBtns.forEach((b) => { b.disabled = !st || st.phase !== "play" || frozen(); });
 
         const cbtn = root.querySelector("[data-cheats]");
-        if (cbtn) {
-            const active = st && !online
-                ? (st.lucky ? 1 : 0) + (st.skipBot ? 1 : 0) : 0;
-            cbtn.classList.toggle("on", active > 0);
-            const label = cbtn.querySelector(".dd-btn-label");
-            if (label) label.textContent = active > 0 ? "Cheats " + active : "Cheats";
-            cbtn.disabled = online;
-        }
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".dd-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            const icon = pauseBtn.querySelector(".dd-icon");
-            if (icon) icon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-            pauseBtn.disabled = online;
-        }
+        const active = st && !online
+            ? (st.lucky ? 1 : 0) + (st.skipBot ? 1 : 0) : 0;
+        setHudButton("cheats", { label: active > 0 ? "Cheats " + active : "Cheats", active: active > 0, disabled: online });
+        setHudButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", disabled: online });
+        if (pauseBtn) pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         if (!frozen()) scheduleBot();
     }
 

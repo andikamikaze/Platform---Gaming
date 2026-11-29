@@ -5,6 +5,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "fruit-slice",
@@ -71,197 +72,85 @@ export function mount(root, context = {}) {
         return { vx, vy, y: H + 30 };
     }
 
-    /* ---------------- shell (HUD + fill-height board) ---------------- */
-    root.innerHTML = `
-<style>
-.fs-app{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--accent:#f43f5e;display:flex;flex-direction:column;gap:8px;width:100%;height:100%;min-height:0;max-width:680px;margin:0 auto;color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:0 12px calc(12px + env(safe-area-inset-bottom));box-sizing:border-box}
-.fs-app *{box-sizing:border-box}
-.fs-app [hidden]{display:none!important}
-.fs-app :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.fs-hud{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.fs-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--mut);white-space:nowrap}
-.fs-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums;display:inline-block}
-.fs-app .game-status{display:inline-flex;align-items:center;gap:6px;min-height:0}
-.fs-app .game-status-dot{width:7px;height:7px;border-radius:50%;background:#94a3b8;display:inline-block;flex:none}
-.fs-app .game-status[data-state="playing"] .game-status-dot{background:#22c55e}
-.fs-app .game-status[data-state="paused"] .game-status-dot{background:#f59e0b}
-.fs-app .game-status[data-state="over"] .game-status-dot{background:#ef4444}
-.fs-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.fs-hearts{display:inline-flex;gap:2px;align-items:center}
-.fs-flex{flex:1 1 auto}
-.fs-combo,.fs-combo b{color:var(--accent);font-weight:700}
-.fs-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:6px 10px;min-height:32px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-.fs-btn:hover{border-color:var(--accent);color:var(--accent)}
-.fs-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.fs-btn.primary:hover{background:#1e293b;color:#fff}
-.fs-btn.on{border-color:var(--accent);color:var(--accent);background:#fff1f2}
-.fs-btn:disabled{opacity:.4;cursor:not-allowed}
-.fs-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.fs-icon-btn svg{flex:none;display:block}
-.fs-seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
-.fs-seg button{min-height:32px;border:0;background:#fff;padding:6px 9px;font:700 10px/1 ui-monospace,monospace;color:var(--mut);cursor:pointer}
-.fs-seg button[aria-pressed="true"]{background:var(--ink);color:#fff}
-.fs-cdot{width:6px;height:6px;border-radius:50%;background:var(--accent);display:inline-block;margin-left:6px;vertical-align:middle}
-.fs-board{position:relative;display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:${W}/${H};padding:0;border:1px solid var(--line);border-radius:12px;background:#0b1220;overflow:hidden}
-.fs-board.shake{animation:fs-shake .3s linear}
-.fs-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
-.fs-flash{position:absolute;inset:0;z-index:2;pointer-events:none;opacity:0;background:radial-gradient(circle,rgba(244,63,94,.30),rgba(244,63,94,0) 70%)}
-.fs-flash.on{animation:fs-flash .35s ease-out}
-.fs-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(248,250,252,.82);backdrop-filter:blur(4px)}
-.fs-card{display:flex;flex-direction:column;gap:10px;width:min(320px,100%);max-height:100%;padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:#fff;text-align:center;box-shadow:0 6px 18px rgba(15,23,42,.08);overflow:hidden}
-.fs-card h3{margin:0;font-size:18px;font-weight:650;flex:none}
-.fs-card p{margin:0;font-size:12.5px;color:var(--mut);line-height:1.5}
-.fs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-.fs-head h3{font-size:16px}
-.fs-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:4px}
-.fs-note{font:600 10px/1.4 ui-monospace,monospace;color:var(--mut);text-align:left}
-.fs-card .fs-btn{min-height:38px}
-.fs-wait{font-size:12.5px;color:var(--mut)}
-.fs-cheats,.fs-help,.fs-stats{display:grid;gap:6px;flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.fs-help{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
-.fs-help>div{min-width:0}
-.fs-help b{display:block;margin-bottom:5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--mut);text-transform:uppercase}
-.fs-help ul{margin:0 0 10px;padding-left:16px;font:600 11px/1.6 ui-monospace,monospace;color:var(--mut)}
-.fs-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#f8fafc;color:var(--ink);font:inherit}
-.fs-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:40px;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#fff;font-size:12px;color:var(--ink);cursor:pointer;text-align:left}
-.fs-row:hover{border-color:var(--accent)}
-.fs-row[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:#fff1f2}
-.fs-sw{position:relative;width:34px;height:20px;border-radius:999px;background:#e2e8f0;transition:background .15s;flex:none}
-.fs-sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.15)}
-.fs-row[aria-pressed="true"] .fs-sw{background:var(--ink)}
-.fs-row[aria-pressed="true"] .fs-sw::after{transform:translateX(14px)}
-.fs-cheat-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;flex:none;margin-top:4px}
-.fs-bump{animation:fs-bump .18s ease-out}
-.fs-app text.fs-pop{font-weight:700;font-family:system-ui,sans-serif;paint-order:stroke;stroke:#0b1220;stroke-width:3px;pointer-events:none}
-@keyframes fs-bump{0%{transform:scale(1.35)}100%{transform:scale(1)}}
-@keyframes fs-shake{0%,100%{transform:translate(0,0)}20%{transform:translate(-5px,2px)}40%{transform:translate(5px,-2px)}60%{transform:translate(-4px,-2px)}80%{transform:translate(3px,2px)}}
-@keyframes fs-flash{0%{opacity:1}100%{opacity:0}}
-@media (prefers-reduced-motion:reduce){.fs-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- layout overrides (keep last) --- */
-.fs-app.game-fill > .fs-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (pointer:coarse){.fs-app button:not(:disabled){min-height:44px}}
-.fs-app .fs-hud .fs-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.fs-app .fs-hud .fs-chip{padding:4px 6px;font-size:9px}
-@media (max-width:640px){
-.fs-app{gap:6px;padding-left:8px;padding-right:8px}
-.fs-app.game-fill > .fs-board:not(:has(.fs-ov:not([hidden]))){aspect-ratio:${W}/${H};flex:0 0 auto}
-.fs-app.game-fill > .fs-board:has(.fs-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.fs-app .fs-hud{gap:5px}
-.fs-app .fs-hud .fs-chip[data-hud="best"],.fs-app .fs-hud .fs-chip[data-hud="combo"]{display:none}
-.fs-app .fs-hud .fs-btn-label,.fs-app .fs-hud .fs-flex{display:none}
-.fs-app .fs-hud .fs-seg button{padding:5px 7px;font-size:9px}
-.fs-ov{padding:8px}
-.fs-app .fs-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.fs-app .fs-cheats,.fs-app .fs-help,.fs-app .fs-stats{scrollbar-width:none}
-.fs-app .fs-cheats::-webkit-scrollbar,.fs-app .fs-help::-webkit-scrollbar,.fs-app .fs-stats::-webkit-scrollbar{display:none}
-.fs-app .fs-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.fs-app .fs-note{display:none}
-}
-</style>
-<div class="game-app fs-app game-fill" data-fs>
-  <div class="fs-hud">
-    <span class="fs-chip game-status" data-state="ready"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <span class="fs-chip" data-hud="mode" data-sub>Endless</span>
-    <span class="fs-chip"><i class="fs-dot" data-hud="dot0" hidden></i><span data-hud="lab0">Score</span> <b data-hud="s0">0</b> <span class="fs-hearts" data-hud="h0"></span></span>
-    <span class="fs-chip" data-hud="p2" hidden><i class="fs-dot" data-hud="dot1"></i><span data-hud="lab1">Bot</span> <b data-hud="s1">0</b> <span class="fs-hearts" data-hud="h1"></span></span>
-    <span class="fs-chip fs-combo" data-hud="combo" hidden>Combo ×<b data-hud="comboN">2</b></span>
-    <span class="fs-chip" data-hud="timer" hidden><b data-hud="time">${MATCH_S}</b>s</span>
-    <span class="fs-chip" data-hud="best">Best <b data-hud="bestN">0</b></span>
-    <span class="fs-flex"></span>
-    <span class="fs-seg" data-el="seg">
-      <button type="button" data-act="mode-solo" aria-pressed="true">Solo</button>
-      <button type="button" data-act="mode-vs" aria-pressed="false">VS Bot</button>
-    </span>
-    <button class="fs-btn fs-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="fs-btn-label">Help</span></button>
-    <button class="fs-btn fs-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="fs-btn-label">Cheats</span></button>
-    <button class="fs-btn fs-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="fs-btn-label">Pause</span></button>
-    <button class="fs-btn fs-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="fs-btn-label">Restart</span></button>
-    <button class="fs-btn fs-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="fs-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel fs-board" data-board>
-    <svg class="fs-svg" data-el="board" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Fruit Slice board">
-      <rect x="0" y="0" width="${W}" height="${H}" rx="0" fill="#0b1220"/>
-      <g data-el="halves"></g>
-      <g data-el="items"></g>
-      <g data-el="juice"></g>
-      <g data-el="rings"></g>
-      <g data-el="pops"></g>
-      <g data-el="cursor" hidden><circle data-el="curRing" r="11" fill="none" stroke="#fff" stroke-width="1.5"/><circle data-el="curDot" r="2" fill="#fff"/></g>
-      <polyline data-el="trail" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".8" points=""/>
-    </svg>
-    <div class="fs-flash" data-el="flash"></div>
-    <div class="fs-ov" data-ov="start">
-      <div class="fs-card">
-        <h3>Fruit Slice</h3>
-        <p data-el="wait" hidden>Waiting for host…</p>
-        <button class="fs-btn primary" type="button" data-act="start" data-el="startBtn">Start</button>
-      </div>
-    </div>
-    <div class="fs-ov" data-ov="over" hidden>
-      <div class="fs-card">
-        <h3 data-el="ovTitle">Game over</h3>
-        <p data-el="ovSub"></p>
-        <button class="fs-btn primary" type="button" data-act="start" data-el="again">Play again</button>
-      </div>
-    </div>
-    <div class="fs-ov" data-ov="pause" hidden>
-      <div class="fs-card">
-        <h3>Paused</h3>
-        <p>Take a breath — the arena is frozen.</p>
-        <button class="fs-btn primary" type="button" data-act="resume">Resume</button>
-      </div>
-    </div>
-    <div class="fs-ov" data-ov="cheats" hidden>
-      <div class="fs-card">
-        <div class="fs-head"><h3>Cheats</h3><button class="fs-btn" type="button" data-act="cheat-close" aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="fs-cheats">
-          <button class="fs-row" type="button" data-cheat="lives" aria-pressed="false">Infinite lives<span class="fs-sw"></span></button>
-          <button class="fs-row" type="button" data-cheat="noBomb" aria-pressed="false">No bombs<span class="fs-sw"></span></button>
-          <button class="fs-row" type="button" data-cheat="slow" aria-pressed="false">Slow motion<span class="fs-sw"></span></button>
-          <button class="fs-row" type="button" data-cheat="wide" aria-pressed="false">Wide blade<span class="fs-sw"></span></button>
-          <button class="fs-row" type="button" data-cheat="auto" aria-pressed="false">Auto slice<span class="fs-sw"></span></button>
-          <button class="fs-row" type="button" data-cheat="double" aria-pressed="false">Double points<span class="fs-sw"></span></button>
-        </div>
-        <div class="fs-cheat-actions">
-          <button class="fs-btn" type="button" data-act="cheat-add">+50 points</button>
-          <button class="fs-btn primary" type="button" data-act="cheat-close">Done</button>
-        </div>
-      </div>
-    </div>
-    <div class="fs-ov" data-ov="help" hidden>
-      <div class="fs-card">
-        <div class="fs-head"><h3>How to play</h3><button class="fs-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="fs-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="fs-kbd">Drag</span> the mouse across fruit to slice</li>
-              <li><span class="fs-kbd">W A S D</span> / arrows — move blade, <span class="fs-kbd">Space</span> — slice</li>
-              <li><span class="fs-kbd">H</span> help · <span class="fs-kbd">C</span> cheats · <span class="fs-kbd">P</span> pause · <span class="fs-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Drag a finger through several fruit in one stroke for a combo.</li>
-              <li>Tap the arena to resume after a pause.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Slice fruit for points; quick consecutive slices chain a combo bonus.</li>
-              <li>Never slice a bomb — it costs a life and resets the combo.</li>
-              <li>Missed fruit costs a life in Solo; you get 3 lives per run.</li>
-              <li>VS Bot is a 60-second score race with a brief headstart.</li>
-              <li>Best score is saved locally; cheats mark the run as cheated.</li>
-            </ul>
-            <div class="fs-foot"><span class="fs-note">Press H to reopen this guide</span><button class="fs-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "fs",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["level", "score", "hp", "lives", "combo"] },
+      info: [
+        { raw: '<span class="gui-chip game-status" data-state="ready"><i class="game-status-dot"></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip" data-hud="mode" data-sub>Endless</span>' },
+        { raw: '<span class="gui-chip"><i class="fs-dot" data-hud="dot0" hidden></i><span data-hud="lab0">Score</span> <b data-hud="s0">0</b> <span class="fs-hearts" data-hud="h0"></span></span>' },
+        { raw: '<span class="gui-chip" data-hud="p2" hidden><i class="fs-dot" data-hud="dot1"></i><span data-hud="lab1">Bot</span> <b data-hud="s1">0</b> <span class="fs-hearts" data-hud="h1"></span></span>' },
+        { raw: '<span class="gui-chip fs-combo" data-hud="combo" hidden>Combo ×<b data-hud="comboN">2</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="timer" hidden><b data-hud="time">60</b>s</span>' },
+        { raw: '<span class="gui-chip" data-hud="best">Best <b data-hud="bestN">0</b></span>' },
+      ],
+      controls: [
+        { label: "Solo", attrs: ' data-act="mode-solo" aria-pressed="true"' },
+        { label: "VS Bot", attrs: ' data-act="mode-vs" aria-pressed="false"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "fs-svg", "data-el": "board", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet", "aria-label": "Fruit Slice board" }, board);
+          mk("rect", { x: 0, y: 0, width: W, height: H, rx: 0, fill: "#0b1220" }, svg);
+          for (const ref of ["halves", "items", "juice", "rings", "pops"]) mk("g", { "data-el": ref }, svg);
+          const cur = mk("g", { "data-el": "cursor", hidden: "" }, svg);
+          mk("circle", { "data-el": "curRing", r: 11, fill: "none", stroke: "#fff", "stroke-width": 1.5 }, cur);
+          mk("circle", { "data-el": "curDot", r: 2, fill: "#fff" }, cur);
+          mk("polyline", { "data-el": "trail", fill: "none", stroke: "#fff", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: 0.8, points: "" }, svg);
+          mk("div", { class: "fs-flash", "data-el": "flash" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        start: {
+          title: "Fruit Slice",
+          body: '<p class="sub" data-el="wait" hidden>Waiting for host…</p>',
+          primary: "Start", primaryAction: "start", primaryAttrs: ' data-el="startBtn"',
+        },
+        over: {
+          title: '<span data-el="ovTitle">Game over</span>',
+          body: '<p class="sub" data-el="ovSub"></p>',
+          primary: "Play again", primaryAction: "start", primaryAttrs: ' data-el="again"',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [["lives", "Infinite lives"], ["noBomb", "No bombs"], ["slow", "Slow motion"], ["wide", "Wide blade"], ["auto", "Auto slice"], ["double", "Double points"]].map(([value, label]) => ({ key: "cheat", value, label })),
+          cardActions: [{ key: "cheatact", value: "add", label: "+50 points" }],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">Drag</span> the mouse across fruit to slice',
+              '<span class="gui-kbd">W A S D</span> / arrows — move blade, <span class="gui-kbd">Space</span> — slice',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Drag a finger through several fruit in one stroke for a combo.",
+              "Tap the arena to resume after a pause.",
+            ] },
+            { title: "Rules", items: [
+              "Slice fruit for points; quick consecutive slices chain a combo bonus.",
+              "Never slice a bomb — it costs a life and resets the combo.",
+              "Missed fruit costs a life in Solo; you get 3 lives per run.",
+              "VS Bot is a 60-second score race with a brief headstart.",
+              "Best score is saved locally; cheats mark the run as cheated.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
@@ -297,7 +186,7 @@ export function mount(root, context = {}) {
     const startBtn = $('[data-el="startBtn"]'), waitEl = $('[data-el="wait"]');
     const againBtn = $('[data-el="again"]');
     const ovTitle = $('[data-el="ovTitle"]'), ovSub = $('[data-el="ovSub"]');
-    const segEl = $('[data-el="seg"]');
+    const segEl = $("[data-gui-controls]");
     const segSolo = $('[data-act="mode-solo"]'), segVs = $('[data-act="mode-vs"]');
     const restartBtn = $("[data-restart]");
     const pauseBtn = $("[data-pause]");
@@ -306,6 +195,9 @@ export function mount(root, context = {}) {
     root.querySelectorAll("[data-cheat]").forEach((el) => {
         cheatRows[el.getAttribute("data-cheat")] = el;
     });
+    /* UI-kit alias: tombol standar & aksi cepat memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.act = "cheat-" + b.dataset.cheatact; });
     cursorEl.setAttribute("transform", "translate(" + W / 2 + " " + H / 2 + ")");
 
     /* ---------------- state ---------------- */
@@ -936,7 +828,11 @@ export function mount(root, context = {}) {
         segSolo.setAttribute("aria-pressed", String(sub === "solo"));
         segVs.setAttribute("aria-pressed", String(sub === "vs"));
         if (cdot) cdot.hidden = !anyCheat();
-        for (const k in cheatRows) cheatRows[k].setAttribute("aria-pressed", String(cheats[k]));
+        for (const k in cheatRows) {
+            cheatRows[k].setAttribute("aria-pressed", String(cheats[k]));
+            const em = cheatRows[k].querySelector("em");
+            if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+        }
         if (!state) {
             statusWrap.dataset.state = "ready";
             statusEl.textContent = "Connecting";
@@ -976,7 +872,7 @@ export function mount(root, context = {}) {
         statusWrap.dataset.state = st.phase;
         statusEl.textContent = statusText();
         const paused = st.phase === "paused";
-        const plabel = pauseBtn.querySelector(".fs-btn-label");
+        const plabel = pauseBtn.querySelector(".gui-btn-label");
         if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");

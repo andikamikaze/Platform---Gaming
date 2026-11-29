@@ -9,6 +9,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "hole-io", // harus sama dengan nama file (tanpa .js)
@@ -251,190 +252,118 @@ export function mount(root, context = {}) {
     let state = null;
 
     /* ---------- shell: HUD satu baris + board penuh + overlay ---------- */
-    root.innerHTML = `
-<style>
-#hole-io-app{--hi-line:#e6e8ee;--hi-ink:#111827;--hi-mut:#6b7280;--hi-acc:#6366f1;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--hi-ink)}
-#hole-io-app [hidden]{display:none!important}
-.hi .hi-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;font:600 11px/1 ui-sans-serif,system-ui,sans-serif}
-.hi .hi-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--hi-line);background:#fafafa;border-radius:999px;padding:5px 10px;font-size:11px;font-weight:600;color:var(--hi-mut);white-space:nowrap}
-.hi .hi-chip b{color:var(--hi-ink);font-variant-numeric:tabular-nums;font-size:12px}
-.hi .hi-chip[data-accent]{border-color:#c7d2fe;background:#eef2ff;color:#4f46e5}
-.hi .hi-chip[data-accent] b{color:#4338ca}
-.hi .hi-spacer{flex:1 1 auto}
-.hi .hi-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:6px 10px;border:1px solid var(--hi-line);border-radius:9px;background:#fff;color:var(--hi-ink);font-size:10px;font-weight:700;white-space:nowrap;cursor:pointer}
-.hi .hi-btn:hover{border-color:var(--hi-acc);color:var(--hi-acc)}
-.hi .hi-btn:disabled{opacity:.45;cursor:not-allowed}
-.hi .hi-btn.on{border-color:var(--hi-acc);color:var(--hi-acc);background:#eef2ff}
-.hi .hi-btn.primary{background:var(--hi-acc);border-color:var(--hi-acc);color:#fff}
-.hi .hi-btn.primary:hover{color:#fff;opacity:.92}
-.hi .hi-icon-btn svg{flex:none;display:block}
-.hi .hi-board{position:relative;display:block;width:100%;padding:0;border:1px solid var(--hi-line);border-radius:12px;background:#fbfbfd;overflow:hidden}
-.hi .hi-svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;border-radius:12px;background:#fbfbfd;cursor:crosshair}
-.hi .hi-toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:7;white-space:nowrap}
-.hi .hi-toast[data-show="1"]{opacity:.92}
-.hi .hi-pad{display:none;justify-content:center;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,46px);gap:6px;margin-top:10px;user-select:none;-webkit-user-select:none}
-@media (pointer:coarse){.hi .hi-pad{display:grid}}
-.hi .hi-pbtn{border:1px solid var(--hi-line);background:rgba(255,255,255,.92);border-radius:12px;display:grid;place-items:center;color:#374151;touch-action:none;padding:0;cursor:pointer}
-.hi .hi-pbtn:active{background:#eef2ff;border-color:#c7d2fe;color:#4f46e5}
-.hi .hi-pbtn svg{width:20px;height:20px}
-.hi .hi-ov{position:absolute;inset:0;z-index:8;display:grid;place-items:center;padding:14px;background:rgba(17,24,39,.18);backdrop-filter:blur(2px)}
-.hi .hi-over,.hi .hi-pause{background:rgba(251,251,253,.86);backdrop-filter:blur(3px);z-index:9}
-.hi .hi-help{background:rgba(251,251,253,.92);backdrop-filter:blur(3px);z-index:10}
-.hi .hi-card{display:flex;flex-direction:column;width:min(360px,100%);max-height:100%;overflow:hidden;padding:16px 18px;border:1px solid var(--hi-line);border-radius:14px;background:#fff;box-shadow:0 12px 32px rgba(16,24,40,.14)}
-.hi .hi-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.hi .hi-head h3{margin:0;font-size:15px;font-weight:800}
-.hi .hi-cheat-list,.hi .hi-stats,.hi .hi-help{flex:1 1 auto;min-height:0;overflow:auto}
-.hi .hi-crow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid #f1f2f6;font-size:13px}
-.hi .hi-switch{width:36px;height:21px;border-radius:999px;border:1px solid var(--hi-line);background:#f3f4f6;position:relative;cursor:pointer;padding:0;transition:background .15s;flex:none}
-.hi .hi-switch::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;border:1px solid #d1d5db;transition:left .15s}
-.hi .hi-switch[aria-pressed="true"]{background:var(--hi-acc);border-color:var(--hi-acc)}
-.hi .hi-switch[aria-pressed="true"]::after{left:17px;border-color:#fff}
-.hi .hi-stats p{margin:8px 0;font-size:13px;color:var(--hi-mut);font-variant-numeric:tabular-nums}
-.hi .hi-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid #f1f2f6}
-.hi .hi-note{font-size:11px;color:var(--hi-mut)}
-.hi .hi-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.hi .hi-help b{display:block;margin-bottom:6px;font-size:11px;color:var(--hi-mut);text-transform:uppercase;letter-spacing:.06em}
-.hi .hi-help ul{margin:0 0 12px;padding-left:16px;font-size:12px;line-height:1.65;color:var(--hi-mut)}
-.hi .hi-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--hi-line);border-bottom-width:2px;border-radius:5px;background:#fafafa;color:var(--hi-ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
-.hi .hi-win{color:#16a34a}
-.hi .hi-lose{color:#dc2626}
-.hi .hi-over-card{text-align:center}
-.hi .hi-over-card .hi-head{justify-content:center}
-@media (max-width:560px){
-.hi .hi-chip{padding:3px 8px;font-size:10.5px}
-.hi .hi-pad{grid-template-columns:repeat(3,42px);grid-template-rows:repeat(3,42px)}
-}
-
-/* --- Batch 02 design polish --- */
-#hole-io-app :focus-visible,#hole-io-app button:focus-visible{outline:2px solid var(--hi-acc);outline-offset:2px}
-.hi .hi-hud{gap:8px;margin:0 0 12px}
-.hi .hi-btn{min-height:44px;padding:10px 16px}
-@media (pointer:coarse){.hi button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){#hole-io-app *{transition:none!important;animation:none!important}}
-
-/* --- fill height + mobile refinements (letak PALING AKHIR) --- */
-.hi.game-fill > .hi-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.hi.game-fill .hi-hud{gap:6px;margin:0 0 10px}
-.hi.game-fill .hi-hud .hi-chip{padding:4px 8px;font-size:10.5px}
-.hi.game-fill .hi-hud .hi-btn{min-height:36px;padding:6px 9px;font-size:10px}
-@media (max-width:640px){
-.hi.game-fill > .hi-board:not(:has(.hi-ov:not([hidden]))){aspect-ratio:800/520;flex:0 0 auto}
-.hi.game-fill > .hi-board:has(.hi-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.hi .hi-hud{gap:5px;margin-bottom:8px}
-.hi .hi-hud .hi-chip{padding:4px 6px;font-size:9px}
-.hi .hi-hud .hi-chip[data-hud="rank"],.hi .hi-hud .hi-chip[data-hud="size"],.hi .hi-hud .hi-chip[data-hud="best"],.hi .hi-hud .hi-chip[data-hud="mode"]{display:none}
-.hi .hi-hud .hi-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.hi .hi-hud .hi-btn-label,.hi .hi-hud .hi-spacer{display:none}
-.hi .hi-ov{padding:8px}
-.hi .hi-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.hi .hi-cheat-list,.hi .hi-stats,.hi .hi-help{scrollbar-width:none}
-.hi .hi-cheat-list::-webkit-scrollbar,.hi .hi-stats::-webkit-scrollbar,.hi .hi-help::-webkit-scrollbar{display:none}
-.hi .hi-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--hi-line)}
-.hi .hi-note{display:none}
-}
-</style>
-<div class="game-app hi game-fill" id="hole-io-app" data-hi>
-  <div class="hi-hud">
-    <span class="hi-chip" data-accent>Kamu <b data-hud="you">0</b></span>
-    <span class="hi-chip">Peringkat <b data-hud="rank">#1</b></span>
-    <span class="hi-chip">Ukuran <b data-hud="size">16</b></span>
-    <span class="hi-chip">Wave <b data-hud="wave">1</b></span>
-    <span class="hi-chip">Waktu <b data-hud="time">90</b>s</span>
-    <span class="hi-chip">Terbaik <b data-hud="best">0</b></span>
-    <span class="hi-chip" data-hud="status">Siap</span>
-    <span class="hi-chip" data-hud="mode">Solo vs 3 bot · Player</span>
-    <span class="hi-spacer"></span>
-    <button class="hi-btn hi-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="hi-btn-label">Help</span></button>
-    <button class="hi-btn hi-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="hi-btn-label">Cheats</span></button>
-    <button class="hi-btn hi-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span class="hi-btn-icon" data-icon-slot>${iconSVG("pause", { size: 14 })}</span><span class="hi-btn-label">Pause</span></button>
-    <button class="hi-btn hi-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="hi-btn-label">Restart</span></button>
-    <button class="hi-btn hi-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="hi-btn-label">Exit</span></button>
-  </div>
-  <section class="game-panel hi-board" data-board>
-    <svg class="hi-svg" data-svg viewBox="0 0 ${VIEW_W} ${VIEW_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena Hole Io">
-      <defs>
-        <pattern id="hi-grid" width="80" height="80" patternUnits="userSpaceOnUse">
-          <path d="M80 0H0V80" fill="none" stroke="#eef0f4" stroke-width="1"/>
-        </pattern>
-      </defs>
-      <g data-g="world">
-        <rect x="0" y="0" width="${WORLD_W}" height="${WORLD_H}" fill="#fbfbfd"/>
-        <rect x="0" y="0" width="${WORLD_W}" height="${WORLD_H}" fill="url(#hi-grid)"/>
-        <rect x="1" y="1" width="${WORLD_W - 2}" height="${WORLD_H - 2}" rx="6" fill="none" stroke="#e6e8ee" stroke-width="2"/>
-        <g data-g="city"></g>
-        <g data-g="holes"></g>
-      </g>
-      <g data-g="ui" pointer-events="none"></g>
-      <rect data-hit x="0" y="0" width="${VIEW_W}" height="${VIEW_H}" fill="transparent"/>
-    </svg>
-    <div class="hi-toast" data-toast></div>
-    <div class="hi-ov hi-cheat" data-ov="cheat" hidden>
-      <div class="hi-card">
-        <div class="hi-head"><h3>Cheat</h3><button class="hi-btn" type="button" data-act="cheat-close">Tutup</button></div>
-        <div class="hi-cheat-list">
-          <div class="hi-crow"><span>Kecepatan ×2</span><button class="hi-switch" type="button" data-act="cheat-toggle" data-key="speed" aria-pressed="false" aria-label="Kecepatan kali dua"></button></div>
-          <div class="hi-crow"><span>Lubang raksasa</span><button class="hi-switch" type="button" data-act="cheat-toggle" data-key="size" aria-pressed="false" aria-label="Lubang raksasa"></button></div>
-          <div class="hi-crow"><span>Telan apa saja</span><button class="hi-switch" type="button" data-act="cheat-toggle" data-key="any" aria-pressed="false" aria-label="Telan apa saja"></button></div>
-          <div class="hi-crow"><span>Bekukan bot</span><button class="hi-switch" type="button" data-act="cheat-toggle" data-key="freeze" aria-pressed="false" aria-label="Bekukan bot"></button></div>
-          <div class="hi-crow"><span>Waktu ×0.25</span><button class="hi-switch" type="button" data-act="cheat-toggle" data-key="slow" aria-pressed="false" aria-label="Perlambat waktu"></button></div>
-          <div class="hi-crow"><span>Tambah poin</span><button class="hi-btn" type="button" data-act="cheat-points">+500</button></div>
-        </div>
-        <div class="hi-foot"><span class="hi-note">Hanya untuk mode solo</span><button class="hi-btn primary" type="button" data-act="cheat-close">Selesai</button></div>
-      </div>
-    </div>
-    <div class="hi-ov hi-over" data-ov="over" hidden>
-      <div class="hi-card hi-over-card">
-        <div class="hi-head"><h3 data-over-title class="hi-win">—</h3></div>
-        <div class="hi-stats"><p data-over-line>—</p></div>
-        <div class="hi-foot"><span class="hi-note">Tekan R untuk mengulang</span><button class="hi-btn primary" type="button" data-act="restart">Main lagi</button></div>
-      </div>
-    </div>
-    <div class="hi-ov hi-pause" data-ov="pause" hidden>
-      <div class="hi-card">
-        <div class="hi-head"><h3>Dijeda</h3></div>
-        <div class="hi-stats"><p>Waktu, bot, dan timer dibekukan.</p></div>
-        <div class="hi-foot"><span class="hi-note">Tekan P atau Esc untuk lanjut</span><button class="hi-btn primary" type="button" data-act="resume">Lanjut</button></div>
-      </div>
-    </div>
-    <div class="hi-ov hi-help" data-ov="help" hidden>
-      <div class="hi-card">
-        <div class="hi-head"><h3>Cara bermain</h3><button class="hi-btn" type="button" data-help-close>Tutup</button></div>
-        <div class="hi-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="hi-kbd">W A S D</span> / panah — arahkan lubang</li>
-              <li>Klik-tahan &amp; geser mouse — arahkan ke target</li>
-              <li><span class="hi-kbd">H</span> panduan · <span class="hi-kbd">C</span> cheat · <span class="hi-kbd">P</span> jeda · <span class="hi-kbd">R</span> ulang</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Gunakan D-pad di bawah arena untuk bergerak</li>
-              <li>Tekan-tahan pada arena untuk mengarahkan lubang</li>
-            </ul>
-          </div>
-          <div>
-            <b>Aturan</b>
-            <ul>
-              <li>Telan objek yang muat lubang agar makin besar.</li>
-              <li>Objek tidak bisa ditelan sampai lubang cukup besar.</li>
-              <li>Habiskan kota untuk naik wave dan dapat bonus waktu.</li>
-              <li>Kalahkan tiga rival bot sebelum waktu habis.</li>
-              <li>Skor terbaik tersimpan otomatis di perangkat.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="hi-foot"><span class="hi-note">Tekan H untuk membuka panduan</span><button class="hi-btn primary" type="button" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="hi-pad" data-pad>
-    <button class="hi-pbtn" type="button" style="grid-area:1/2" data-dir="up" aria-label="Atas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-7 6 7"/></svg></button>
-    <button class="hi-pbtn" type="button" style="grid-area:2/1" data-dir="left" aria-label="Kiri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-7 6 7 6"/></svg></button>
-    <button class="hi-pbtn" type="button" style="grid-area:2/3" data-dir="right" aria-label="Kanan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l7 6-7 6"/></svg></button>
-    <button class="hi-pbtn" type="button" style="grid-area:3/2" data-dir="down" aria-label="Bawah"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 7 6-7"/></svg></button>
-  </div>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const shell = createGameShell(root, {
+      prefix: "hi",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["wave", "hp"],
+        keys: { level: "wave", score: "you" },
+        values: { wave: "1", you: "0", best: "0" },
+      },
+      info: [
+        { raw: '<span class="hi-chip">Peringkat <b data-hud="rank">#1</b></span>' },
+        { raw: '<span class="hi-chip">Ukuran <b data-hud="size">16</b></span>' },
+        { raw: '<span class="hi-chip">Waktu <b data-hud="time">90</b>s</span>' },
+        { raw: '<span class="hi-chip" data-hud="status">Siap</span>' },
+        { raw: '<span class="hi-chip" data-hud="mode">Solo vs 3 bot · Player</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", `
+            <svg class="hi-svg" data-svg viewBox="0 0 ${VIEW_W} ${VIEW_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena Hole Io">
+              <defs>
+                <pattern id="hi-grid" width="80" height="80" patternUnits="userSpaceOnUse">
+                  <path d="M80 0H0V80" fill="none" stroke="#eef0f4" stroke-width="1"/>
+                </pattern>
+              </defs>
+              <g data-g="world">
+                <rect x="0" y="0" width="${WORLD_W}" height="${WORLD_H}" fill="#fbfbfd"/>
+                <rect x="0" y="0" width="${WORLD_W}" height="${WORLD_H}" fill="url(#hi-grid)"/>
+                <rect x="1" y="1" width="${WORLD_W - 2}" height="${WORLD_H - 2}" rx="6" fill="none" stroke="#e6e8ee" stroke-width="2"/>
+                <g data-g="city"></g><g data-g="holes"></g>
+              </g>
+              <g data-g="ui" pointer-events="none"></g>
+              <rect data-hit x="0" y="0" width="${VIEW_W}" height="${VIEW_H}" fill="transparent"/>
+            </svg>`);
+          mk("div", { class: "hi-toast", "data-toast": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Tutup", closeAction: "cheat-close",
+          toggles: [
+            { key: "act", value: "cheat-toggle", label: "Kecepatan ×2", attrs: ' data-key="speed" aria-label="Kecepatan kali dua"' },
+            { key: "act", value: "cheat-toggle", label: "Lubang raksasa", attrs: ' data-key="size" aria-label="Lubang raksasa"' },
+            { key: "act", value: "cheat-toggle", label: "Telan apa saja", attrs: ' data-key="any" aria-label="Telan apa saja"' },
+            { key: "act", value: "cheat-toggle", label: "Bekukan bot", attrs: ' data-key="freeze" aria-label="Bekukan bot"' },
+            { key: "act", value: "cheat-toggle", label: "Waktu ×0.25", attrs: ' data-key="slow" aria-label="Perlambat waktu"' },
+          ],
+          cardActions: [{ key: "act", value: "cheat-points", label: "+500" }],
+          note: "Hanya untuk mode solo",
+        },
+        over: {
+          title: '<span data-over-title class="hi-win">—</span>',
+          body: '<p data-over-line>—</p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Tekan R untuk mengulang</span><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="restart">Main lagi</button></div></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">W A S D</span> / panah — arahkan lubang',
+              "Klik-tahan & geser mouse — arahkan ke target",
+              '<span class="gui-kbd">H</span> panduan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">R</span> ulang',
+            ] },
+            { title: "Mobile", items: [
+              "Gunakan D-pad di bawah arena untuk bergerak",
+              "Tekan-tahan pada arena untuk mengarahkan lubang",
+            ] },
+            { title: "Aturan", items: [
+              "Telan objek yang muat lubang agar makin besar.",
+              "Objek tidak bisa ditelan sampai lubang cukup besar.",
+              "Habiskan kota untuk naik wave dan dapat bonus waktu.",
+              "Kalahkan tiga rival bot sebelum waktu habis.",
+              "Skor terbaik tersimpan otomatis di perangkat.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const pad = mk("div", { class: "hi-pad", "data-pad": "" }, padEl);
+          for (const [dir, label, d] of [
+            ["up", "Atas", "M6 15l6-7 6 7"],
+            ["left", "Kiri", "M15 6l-7 6 7 6"],
+            ["right", "Kanan", "M9 6l7 6-7 6"],
+            ["down", "Bawah", "M6 9l6 7 6-7"],
+          ]) {
+            const b = mk("button", { class: "hi-pbtn", type: "button", "data-dir": dir, "aria-label": label, style: `grid-area:${dir === "up" ? "1/2" : dir === "left" ? "2/1" : dir === "right" ? "2/3" : "3/2"}` }, pad);
+            b.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`);
+          }
+        },
+      },
+    });
+    shell.app.id = "hole-io-app";
+    /* UI-kit alias: close cheat memakai data-act seperti game lama. */
+    root.querySelector("[data-cheat-close]")?.setAttribute("data-act", "cheat-close");
+    /* Pause icon slot agar logika lama tetap bisa mengganti ikon. */
+    const pbtn0 = root.querySelector("[data-pause]");
+    if (pbtn0 && pbtn0.querySelector("svg")) {
+        const slot = document.createElement("span");
+        slot.setAttribute("data-icon-slot", "");
+        pbtn0.querySelector("svg").replaceWith(slot);
+    }
 
     /* ---------- refs ---------- */
     const $ = (s, r) => (r || root).querySelector(s);
@@ -705,7 +634,7 @@ export function mount(root, context = {}) {
     }
     function syncControls() {
         if (pbtn) {
-            const label = pbtn.querySelector(".hi-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pbtn.title = paused ? "Resume (P)" : "Pause (P)";
@@ -716,7 +645,7 @@ export function mount(root, context = {}) {
         if (cbtn) {
             const active = Object.keys(cheats).filter((k) => cheats[k]).length;
             cbtn.classList.toggle("on", active > 0);
-            const label = cbtn.querySelector(".hi-btn-label");
+            const label = cbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = active > 0 ? "Cheats " + active : "Cheats";
             cbtn.disabled = online;
         }
@@ -882,7 +811,11 @@ export function mount(root, context = {}) {
     }
     function syncCheatUI() {
         cheatsEl.querySelectorAll("[data-key]").forEach((b) => {
-            b.setAttribute("aria-pressed", cheats[b.dataset.key] ? "true" : "false");
+            const on = !!cheats[b.dataset.key];
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+            b.classList.toggle("on", on);
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
         });
     }
 
@@ -1097,6 +1030,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             offs.forEach((f) => { try { f(); } catch (_) { } });
             offs.length = 0;
+            root.replaceChildren();
         },
     };
 }

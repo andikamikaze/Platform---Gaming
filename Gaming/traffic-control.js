@@ -6,6 +6,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "traffic-control",
@@ -350,169 +351,100 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- HTML skeleton (HUD + board + pad) ---------------- */
-    root.innerHTML = `
-<div class="game-app tc-app game-fill" data-tc>
-<style>
-.tc-app{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--paper:#fff;--bg:#f6f8fa;--acc:#2563eb;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
-.tc-app *{box-sizing:border-box}
-.tc-app [hidden]{display:none!important}
-.tc-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-.tc-chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--bg);white-space:nowrap}
-.tc-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-.tc-chip.warn b{color:var(--bad)}
-.tc-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;flex:none}
-.tc-turnbar{width:46px;height:4px;border-radius:2px;background:var(--line);overflow:hidden;display:inline-block}
-.tc-turnbar i{display:block;height:100%;background:var(--acc);width:100%}
-.tc-cheatbadge{color:var(--warn);border-color:#fde68a;background:#fffbeb;font-weight:600}
-.tc-spacer{flex:1 1 auto}
-.tc-btn{appearance:none;border:1px solid var(--acc);background:var(--acc);color:#fff;font-weight:600;font-size:13px;font-family:inherit;border-radius:8px;padding:9px 14px;min-height:44px;cursor:pointer}
-.tc-btn.ghost{background:var(--paper);color:var(--ink);border-color:var(--line)}
-.tc-btn:disabled{opacity:.5;cursor:default}
-.tc-hud .tc-btn{background:var(--paper);color:var(--ink);border-color:var(--line);font-size:10px;min-height:32px;padding:6px 10px}
-.tc-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.tc-icon-btn svg{flex:none;display:block}
-.tc-board{position:relative;width:100%;max-width:920px;margin:0 auto;aspect-ratio:960/820;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#f3f5f7;user-select:none;-webkit-user-select:none;touch-action:manipulation}
-.tc-board[data-live="1"]{cursor:pointer}
-.tc-board svg{position:absolute;inset:0;width:100%;height:100%;display:block}
-.tc-ov{position:absolute;inset:0;display:grid;place-items:center;background:rgba(246,248,250,.88);backdrop-filter:blur(3px);padding:12px;overflow:auto;z-index:5}
-.tc-card{display:flex;flex-direction:column;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px 20px;max-width:560px;width:100%;max-height:100%;overflow:hidden;box-shadow:0 4px 16px rgba(15,23,42,.06);animation:tcPop .18s ease-out}
-@keyframes tcPop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.tc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.tc-head h3{margin:0;font-size:19px}
-.tc-body{flex:1 1 auto;min-height:0;overflow:auto}
-.tc-foot{display:flex;flex-wrap:wrap;gap:8px;flex:none;margin-top:4px}
-.tc-card p{margin:8px 0;font-size:13.5px;color:var(--mut);line-height:1.55}
-.tc-card p b{color:var(--ink)}
-.tc-mapinfo{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-.tc-seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:4px 0}
-.tc-seg button{border:0;background:var(--paper);padding:8px 14px;min-height:40px;font-size:13px;font-family:inherit;color:var(--mut);cursor:pointer}
-.tc-seg button.on{background:var(--acc);color:#fff;font-weight:600}
-.tc-steps{display:grid;gap:8px;margin:12px 0}
-.tc-step{display:flex;gap:8px;font-size:13px;color:var(--mut);line-height:1.5}
-.tc-step b{color:var(--ink)}
-.tc-num{flex:0 0 22px;height:22px;border-radius:50%;background:var(--bg);border:1px solid var(--line);display:grid;place-items:center;font-size:11.5px;color:var(--ink);font-weight:600}
-.tc-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13.5px}
-.tc-cheatrow small{display:block;color:var(--mut);font-size:11.5px}
-.tc-toggle{border:1px solid var(--line);border-radius:999px;padding:8px 12px;min-height:44px;font-size:12px;font-family:inherit;background:var(--bg);color:var(--mut);cursor:pointer;min-width:52px}
-.tc-toggle.on{background:#dcfce7;border-color:#86efac;color:#166534;font-weight:600}
-.tc-pad{display:flex;justify-content:center;width:100%;max-width:920px;margin:0 auto}
-.tc-switch{flex:1 1 0;min-width:0;min-height:56px;border:1px solid var(--acc);border-radius:10px;background:var(--acc);color:#fff;font-family:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;touch-action:manipulation}
-.tc-switch b{font-size:16px}
-.tc-switch small{font-size:11.5px;opacity:.85}
-.tc-switch svg{display:block}
-.tc-switch:disabled{background:#e2e8f0;border-color:var(--line);color:#94a3b8;cursor:default}
-.tc-btn:focus-visible,.tc-seg button:focus-visible,.tc-toggle:focus-visible,.tc-switch:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.tc-app *{animation:none!important;transition:none!important}}
+    const ui = createGameShell(root, {
+      prefix: "tc",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["day", "score", "best", "target"] },
+      info: [
+        { raw: '<span class="gui-chip"><i class="tc-dot" data-dot></i><b data-status>Ready</b></span>' },
+        { raw: '<span class="gui-chip">Passed <b data-hud-passed>0</b>/<b data-hud-target>–</b></span>' },
+        { raw: '<span class="gui-chip" data-chip-queue>Queue <b data-hud-queue>0</b>/<b data-hud-qlimit>–</b></span>' },
+        { raw: '<span class="gui-chip"><i class="tc-dot" data-green-dot></i><b data-hud-green>N–S</b></span>' },
+        { raw: '<span class="gui-chip" data-chip-turn hidden><b data-turn-name>You</b><span data-turn-time>12s</span><span class="tc-turnbar"><i data-turn-bar></i></span></span>' },
+        { raw: '<span class="gui-chip" data-chip-map>–</span>' },
+        { raw: '<span class="gui-chip" data-chip-best hidden>Best <b data-hud-best>0</b></span>' },
+        { raw: '<span class="gui-chip tc-cheatbadge" data-chip-cheat hidden>CHEATS</span>' },
+      ],
+      controls: [
+        { label: "Switch lights", icon: "toggleRight", attrs: ' data-hud-switch title="Switch lights (Space)" aria-label="Switch lights"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("svg", { "data-svg": "", viewBox: "0 0 960 820", "aria-hidden": "true" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        wait: {
+          title: "Waiting for host…",
+          paragraphs: ['Hi <b data-player></b> — the host is setting up the junction. The game will appear here automatically.'],
+        },
+        intro: {
+          title: "Traffic Control",
+          body: `<p>Green serves one axis. Switch with the big button, <b>Space</b>, or a click on the junction. A fast car near the stop line <b>runs the yellow</b> — switch only on a clear crossing, and never let a road fill up.</p><div class="tc-mapinfo" data-intro-info></div><div class="tc-seg" data-mode-row><button type="button" data-act="mode" data-mode="solo">Solo</button><button type="button" data-act="mode" data-mode="duel">Vs Bot</button></div><p data-first-note></p><p data-guest-note hidden>Only the host can start. You'll be assigned a random seat.</p>`,
+          actions: [
+            { label: "Start game", attrs: ' data-act="start" data-btn-start' },
+            { label: "New map", variant: "ghost", attrs: ' data-act="reroll" data-btn-reroll' },
+            { label: "How to play", variant: "ghost", attrs: " data-help" },
+          ],
+        },
+        over: {
+          title: '<span data-over-title>Game over</span>',
+          body: '<p data-over-reason></p><p data-over-scores></p>',
+          actions: [
+            { label: "Play again", attrs: ' data-act="restart"' },
+            { label: "Next level", variant: "ghost", attrs: ' data-act="next" data-btn-next hidden' },
+            { label: "New map", variant: "ghost", attrs: ' data-act="reroll" data-btn-reroll2' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Steps", items: [
+              "<b>One green at a time.</b> North–South or East–West flows; the rest queue at the stop line.",
+              "<b>Switch:</b> big button, <b>Space</b>, or click/tap the junction. A short yellow plays before the other axis goes green.",
+              "<b>Yellow runners:</b> a car at speed near the line will not stop (amber outline). Switch while one is crossing and it gets hit — crash = game over.",
+              "<b>Gridlock:</b> if one approach fills up, the city jams. Watch the Queue chip and give the busy road green in time.",
+              "<b>Duel (bot / online):</b> control alternates every 12 s. Cars that exit during your shift score for you; a crash or jam on your shift loses the duel. First controller and seats are random.",
+            ] },
+            { title: "Keys", items: [
+              '<span class="gui-kbd">Space</span> switch · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">Esc</span> close',
+            ] },
+          ],
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats", closeLabel: "Close", closeAction: "cheats-close",
+          paragraphs: ["Local mode only. Using any cheat disables best-score saving."],
+          toggles: [
+            ["ghost", "Ghost mode"], ["noJam", "No gridlock"], ["freeze", "Freeze spawns"],
+            ["slow", "Slow motion"], ["auto", "Autopilot"],
+          ].map(([key, label]) => ({ key: "act", value: "cheat-toggle", label, attrs: ` data-key="${key}"` })),
+          cardActions: [
+            ["pass5", "+5 passed"], ["clear", "Clear traffic"], ["skip", "Skip yellow"],
+          ].map(([key, label]) => ({ key: "act", value: "cheat-btn", label, attrs: ` data-key="${key}"` })),
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const b = mk("button", { class: "tc-switch", type: "button", "data-act": "switch" }, padEl);
+          const head = mk("span", {}, b);
+          head.innerHTML = iconSVG("toggleRight", { size: 16 }) + " <b>Switch lights</b>";
+          mk("small", { "data-switch-sub": "", text: "Green: N–S" }, b);
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (keep last) --- */
-.tc-icon-btn svg{flex:none;display:block}
-.tc-card .tc-body,.tc-card .tc-steps{min-height:0;overflow:auto}
-@media (max-width:640px){
-.tc-app.game-fill > .tc-board:not(:has(.tc-ov:not([hidden]))){aspect-ratio:960/820;flex:0 0 auto}
-.tc-app.game-fill > .tc-board:has(.tc-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.tc-app .tc-hud{gap:5px;margin-bottom:8px}
-.tc-app .tc-hud .tc-chip{padding:4px 6px;font-size:9px}
-.tc-app .tc-hud .tc-chip[data-chip-map],.tc-app .tc-hud .tc-chip[data-chip-best]{display:none}
-.tc-app .tc-hud .tc-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.tc-app .tc-hud .tc-btn-label,.tc-app .tc-hud .tc-spacer{display:none}
-.tc-app .tc-ov{padding:8px}
-.tc-app .tc-card{width:100%;height:100%;max-height:100%;padding:12px}
-.tc-app .tc-card .tc-body,.tc-app .tc-card .tc-steps{scrollbar-width:none}
-.tc-app .tc-card .tc-body::-webkit-scrollbar,.tc-app .tc-card .tc-steps::-webkit-scrollbar{display:none}
-.tc-app .tc-foot{position:static;margin:0;padding-top:10px}
-.tc-app .tc-switch{min-height:62px}
-}
-</style>
-<div class="tc-hud">
-  <span class="tc-chip"><i class="tc-dot" data-dot></i><b data-status>Ready</b></span>
-  <span class="tc-chip">Passed <b data-hud-passed>0</b>/<b data-hud-target>–</b></span>
-  <span class="tc-chip" data-chip-queue>Queue <b data-hud-queue>0</b>/<b data-hud-qlimit>–</b></span>
-  <span class="tc-chip"><i class="tc-dot" data-green-dot></i><b data-hud-green>N–S</b></span>
-  <span class="tc-chip" data-chip-turn hidden><b data-turn-name>You</b><span data-turn-time>12s</span><span class="tc-turnbar"><i data-turn-bar></i></span></span>
-  <span class="tc-chip" data-chip-map>–</span>
-  <span class="tc-chip" data-chip-best hidden>Best <b data-hud-best>0</b></span>
-  <span class="tc-chip tc-cheatbadge" data-chip-cheat hidden>CHEATS</span>
-  <span class="tc-spacer"></span>
-  <button class="tc-btn tc-icon-btn" type="button" data-hud-switch title="Switch lights (Space)" aria-label="Switch lights">${iconSVG("toggleRight", { size: 14 })}<span class="tc-btn-label">Switch</span></button>
-  <button class="tc-btn tc-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="tc-btn-label">Help</span></button>
-  <button class="tc-btn tc-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="tc-btn-label">Cheats</span></button>
-  <button class="tc-btn tc-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="tc-btn-label" data-pause-label>Pause</span></button>
-  <button class="tc-btn tc-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="tc-btn-label">Restart</span></button>
-  <button class="tc-btn tc-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="tc-btn-label">Exit game</span></button>
-</div>
-<section class="game-panel tc-board" data-board>
-  <svg data-svg viewBox="0 0 960 820" aria-hidden="true"></svg>
-  <div class="tc-ov" data-ov-wait hidden><div class="tc-card">
-    <div class="tc-head"><h3>Waiting for host…</h3></div>
-    <div class="tc-body"><p>Hi <b data-player></b> — the host is setting up the junction. The game will appear here automatically.</p></div>
-  </div></div>
-  <div class="tc-ov" data-ov-intro hidden><div class="tc-card">
-    <div class="tc-head"><h3>Traffic Control</h3></div>
-    <div class="tc-body">
-      <p>Green serves one axis. Switch with the big button, <b>Space</b>, or a click on the junction. A fast car near the stop line <b>runs the yellow</b> — switch only on a clear crossing, and never let a road fill up.</p>
-      <div class="tc-mapinfo" data-intro-info></div>
-      <div class="tc-seg" data-mode-row>
-        <button type="button" data-act="mode" data-mode="solo">Solo</button>
-        <button type="button" data-act="mode" data-mode="duel">Vs Bot</button>
-      </div>
-      <p data-first-note></p>
-      <p data-guest-note hidden>Only the host can start. You'll be assigned a random seat.</p>
-    </div>
-    <div class="tc-foot">
-      <button class="tc-btn" type="button" data-act="start" data-btn-start>Start game</button>
-      <button class="tc-btn ghost" type="button" data-act="reroll" data-btn-reroll>🎲 New map</button>
-      <button class="tc-btn ghost" type="button" data-help>How to play</button>
-    </div>
-  </div></div>
-  <div class="tc-ov" data-ov-over hidden><div class="tc-card">
-    <div class="tc-head"><h3 data-over-title>Game over</h3></div>
-    <div class="tc-body"><p data-over-reason></p><p data-over-scores></p></div>
-    <div class="tc-foot">
-      <button class="tc-btn" type="button" data-act="restart">Play again</button>
-      <button class="tc-btn ghost" type="button" data-act="next" data-btn-next hidden>Next level →</button>
-      <button class="tc-btn ghost" type="button" data-act="reroll" data-btn-reroll2>🎲 New map</button>
-    </div>
-  </div></div>
-  <div class="tc-ov" data-ov-pause hidden><div class="tc-card">
-    <div class="tc-head"><h3>Paused</h3></div>
-    <div class="tc-body"><p>Take a breath. The cars will wait.</p></div>
-    <div class="tc-foot"><button class="tc-btn" type="button" data-act="pause">Resume</button></div>
-  </div></div>
-  <div class="tc-ov" data-ov-help hidden><div class="tc-card">
-    <div class="tc-head"><h3>How to play</h3><button class="tc-btn ghost" type="button" data-help-close aria-label="Close help">Close</button></div>
-    <div class="tc-body">
-      <div class="tc-steps">
-        <div class="tc-step"><span class="tc-num">1</span><span><b>One green at a time.</b> North–South or East–West flows; the rest queue at the stop line.</span></div>
-        <div class="tc-step"><span class="tc-num">2</span><span><b>Switch:</b> big button, <b>Space</b>, or click/tap the junction. A short yellow plays before the other axis goes green.</span></div>
-        <div class="tc-step"><span class="tc-num">3</span><span><b>Yellow runners:</b> a car at speed near the line will not stop (amber outline). Switch while one is crossing and it gets hit — crash = game over.</span></div>
-        <div class="tc-step"><span class="tc-num">4</span><span><b>Gridlock:</b> if one approach fills up, the city jams. Watch the Queue chip and give the busy road green in time.</span></div>
-        <div class="tc-step"><span class="tc-num">5</span><span><b>Duel (bot / online):</b> control alternates every 12 s. Cars that exit during your shift score for you; a crash or jam on your shift loses the duel. First controller and seats are random.</span></div>
-      </div>
-      <p><b>Keys:</b> Space switch · H help · C cheats · P pause · R restart · Esc close.</p>
-    </div>
-    <div class="tc-foot"><button class="tc-btn" type="button" data-help-close>Got it</button></div>
-  </div></div>
-  <div class="tc-ov" data-ov-cheats hidden><div class="tc-card">
-    <div class="tc-head"><h3>Cheats</h3><button class="tc-btn ghost" type="button" data-cheats-close aria-label="Close cheats">Close</button></div>
-    <div class="tc-body">
-      <p>Local mode only. Using any cheat disables best-score saving.</p>
-      <div class="tc-cheatrow"><span>Ghost mode<small>Collisions are ignored</small></span><button class="tc-toggle" type="button" data-act="cheat-toggle" data-key="ghost">OFF</button></div>
-      <div class="tc-cheatrow"><span>No gridlock<small>Full roads never jam</small></span><button class="tc-toggle" type="button" data-act="cheat-toggle" data-key="noJam">OFF</button></div>
-      <div class="tc-cheatrow"><span>Freeze spawns<small>No new cars enter</small></span><button class="tc-toggle" type="button" data-act="cheat-toggle" data-key="freeze">OFF</button></div>
-      <div class="tc-cheatrow"><span>Slow motion<small>Everything at 55% speed</small></span><button class="tc-toggle" type="button" data-act="cheat-toggle" data-key="slow">OFF</button></div>
-      <div class="tc-cheatrow"><span>Autopilot<small>Smart switching on your shift</small></span><button class="tc-toggle" type="button" data-act="cheat-toggle" data-key="auto">OFF</button></div>
-    </div>
-    <div class="tc-foot">
-      <button class="tc-btn ghost" type="button" data-act="cheat-btn" data-key="pass5">+5 passed</button>
-      <button class="tc-btn ghost" type="button" data-act="cheat-btn" data-key="clear">Clear traffic</button>
-      <button class="tc-btn ghost" type="button" data-act="cheat-btn" data-key="skip">Skip yellow</button>
-    </div>
-  </div></div>
-</section>
-<div class="tc-pad">
-  <button class="tc-switch" type="button" data-act="switch"><span>${iconSVG("toggleRight", { size: 16 })} <b>Switch lights</b></span><small data-switch-sub>Green: N–S</small></button>
-</div>
-</div>`;
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-resume]").forEach((b) => { b.dataset.act = "pause"; });
+    const pauseIconWrap = document.createElement("span");
+    pauseIconWrap.dataset.pauseIcon = "";
+    const pauseSvg = root.querySelector('[data-ui-action="pause"] svg');
+    if (pauseSvg) { pauseSvg.before(pauseIconWrap); pauseIconWrap.append(pauseSvg); }
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ui.app.classList.add("touch");
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
@@ -523,15 +455,15 @@ export function mount(root, context = {}) {
     const chipTurn = $('[data-chip-turn]'), turnName = $('[data-turn-name]'), turnTime = $('[data-turn-time]'), turnBar = $('[data-turn-bar]');
     const chipMap = $('[data-chip-map]'), chipBest = $('[data-chip-best]'), hudBest = $('[data-hud-best]'), chipCheat = $('[data-chip-cheat]');
     const statusEl = $('[data-status]'), dotEl = $('[data-dot]');
-    const ovWait = $('[data-ov-wait]'), ovIntro = $('[data-ov-intro]'), ovOver = $('[data-ov-over]');
-    const ovPause = $('[data-ov-pause]'), ovHelp = $('[data-ov-help]'), ovCheats = $('[data-ov-cheats]');
+    const ovWait = $('[data-ov="wait"]'), ovIntro = $('[data-ov="intro"]'), ovOver = $('[data-ov="over"]');
+    const ovPause = $('[data-ov="pause"]'), ovHelp = $('[data-ov="help"]'), ovCheats = $('[data-ov="cheats"]');
     const introInfo = $('[data-intro-info]'), modeRow = $('[data-mode-row]'), firstNote = $('[data-first-note]');
     const btnStart = $('[data-btn-start]'), btnReroll = $('[data-btn-reroll]'), btnReroll2 = $('[data-btn-reroll2]');
     const guestNote = $('[data-guest-note]'), btnNext = $('[data-btn-next]');
     const overTitle = $('[data-over-title]'), overReason = $('[data-over-reason]'), overScores = $('[data-over-scores]');
     const switchBtn = $('[data-act="switch"]'), switchSub = $('[data-switch-sub]');
     const hudSwitch = $('[data-hud-switch]');
-    const btnPause = $('[data-pause]'), pauseIcon = $('[data-pause-icon]'), pauseLabel = $('[data-pause-label]');
+    const btnPause = $('[data-pause]'), pauseIcon = $('[data-pause-icon]'), pauseLabel = btnPause.querySelector(".gui-btn-label");
     const btnCheats = $('[data-cheats]'), btnRestart = $('[data-restart]');
     $('[data-player]').textContent = playerName;
 
@@ -735,7 +667,7 @@ export function mount(root, context = {}) {
                     m.gridlock + " cars). Give the busy road green more often." +
                     (duel ? " The other seat wins the duel." : "");
             }
-            overTitle.style.color = iWin ? "var(--ok)" : (duel && o.winner === -1 ? "var(--warn)" : "var(--bad)");
+            overTitle.style.color = iWin ? "#16a34a" : (duel && o.winner === -1 ? "#d97706" : "#dc2626");
             overScores.textContent = duel
                 ? nameOf(0) + " " + state.scores[0] + " — " + state.scores[1] + " " + nameOf(1)
                 : "Level " + state.level + " · " + state.passed + " passed";
@@ -749,7 +681,8 @@ export function mount(root, context = {}) {
                 if (b.dataset.act !== "cheat-toggle") return;
                 const on = !!state.cheats[b.dataset.key];
                 b.classList.toggle("on", on);
-                b.textContent = on ? "ON" : "OFF";
+                const em = b.querySelector("em");
+                if (em) em.textContent = on ? "ON" : "OFF";
             });
         }
     }
@@ -966,7 +899,7 @@ export function mount(root, context = {}) {
             else if (act === "cheat-btn") submitAction({ type: "cheat", op: btn.dataset.key, key: btn.dataset.key });
             return;
         }
-        if (t.closest("[data-board]") && !t.closest(".tc-ov") && !t.closest("button")) trySwitch();
+        if (t.closest("[data-board]") && !t.closest(".gui-ov") && !t.closest("button")) trySwitch();
     }
     function handleKey(e) {
         if (destroyed || !state) return;
@@ -1035,6 +968,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", handleKey);
             carEls.clear();
             laneCache.clear();
+            root.replaceChildren();
         },
     };
 }

@@ -8,6 +8,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "alphabet-learning",
@@ -256,207 +257,106 @@ export function mount(root, context = {}) {
         };
     }
 
-    /* ---------- shell (minimalist) ---------- */
-    root.innerHTML = `
-<style>
-.alx{--ink:#171a20;--mut:#8a919e;--line:#e7e9ee;--bg:#f7f8fa;--card:#fff;--acc:#10b981;--bad:#ef4444;--r:12px;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.alx *{box-sizing:border-box}
-.alx button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
-.alx :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.alx-app{--ink:#171a20;--mut:#8a919e;--line:#e7e9ee;--bg:#f7f8fa;--card:#fff;--acc:#10b981;--bad:#ef4444;--r:12px;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.alx-board{position:relative;padding:0;overflow:hidden}
-.alx-hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:8px;padding:8px 12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
-.alx-app .alx-status{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--card)}
-.alx-app .alx-status i{width:8px;height:8px;border-radius:50%;background:var(--mut)}
-.alx-app .alx-status.live i{background:var(--acc);animation:alxPulse 1.2s ease infinite}
-.alx-app .alx-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;min-height:32px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation}
-.alx-app .alx-btn svg{flex:none;display:block}
-.alx-app .alx-btn.on{border-color:var(--acc);color:var(--acc)}
-.alx-app .alx-btn:disabled{opacity:.4;cursor:default}
-.alx-spacer{flex:1 1 auto}
-.alx-subchip{font-size:12px;color:var(--mut)}
-.alx-panel{position:relative;padding:16px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);display:flex;flex-direction:column;gap:12px}
-.alx .alx-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-.alx .alx-chip{border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--mut);background:var(--card)}
-.alx .alx-chip b{color:var(--ink);font-weight:700}
-.alx .alx-chip.turn{border-color:var(--acc);color:var(--acc)}
-.alx .alx-chip.turn b{color:var(--acc)}
-.alx .alx-card{text-align:center;padding:12px 8px 4px}
-.alx .alx-tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--mut);margin-bottom:8px}
-.alx .alx-display{font-size:clamp(56px,16vw,88px);font-weight:800;line-height:1.05;letter-spacing:1px}
-.alx .alx-display.word{font-size:clamp(28px,7vw,42px)}
-.alx .alx-display.name{font-size:clamp(30px,8vw,46px);letter-spacing:.5px}
-.alx .alx-prompt{margin-top:8px;font-size:13px;color:var(--mut);font-weight:600;line-height:1.4}
-.alx .alx-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.alx .alx-opt{position:relative;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:12px 8px;min-height:64px;font-size:26px;font-weight:700;transition:border-color .16s,background .16s,opacity .16s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.alx .alx-opt:hover:not(:disabled){border-color:var(--ink)}
-.alx .alx-opt .num{position:absolute;top:8px;left:9px;font-size:10px;font-weight:600;color:var(--mut)}
-.alx .alx-opt .val.sm{font-size:18px}
-.alx .alx-opt.good{border-color:var(--acc);background:#ecfdf5;color:#065f46}
-.alx .alx-opt.bad{border-color:var(--bad);background:#fef2f2;color:#7f1d1d}
-.alx .alx-opt.hint{outline:2px dashed var(--acc);outline-offset:2px}
-.alx .alx-opt.dim{opacity:.55}
-.alx .alx-fb{min-height:24px;text-align:center;font-size:13px;font-weight:600;color:var(--mut);line-height:1.4}
-.alx .alx-fb.good{color:var(--acc)}
-.alx .alx-fb.bad{color:var(--bad)}
-.alx .alx-trace{display:flex;flex-direction:column;align-items:center;gap:12px}
-.alx .alx-tsvg{width:min(230px,62vw);height:auto;touch-action:none;border:1px solid var(--line);border-radius:10px;background:var(--bg);max-width:100%}
-.alx .alx-tsvg.dim{opacity:.5}
-.alx .alx-guide{stroke:#e2e5ea;stroke-width:9;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.alx .alx-ink{stroke:var(--ink);stroke-width:9;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.alx .alx-tsvg.done .alx-ink{stroke:var(--acc)}
-.alx .alx-trow{display:flex;align-items:center;gap:12px;width:min(260px,70vw);max-width:100%}
-.alx .alx-tbar{flex:1;height:6px;border-radius:999px;background:var(--line);overflow:hidden}
-.alx .alx-tbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .16s}
-.alx .alx-tpct{font-size:12px;color:var(--mut);min-width:42px;text-align:right;font-weight:600}
-.alx .alx-vpad{display:none;grid-template-columns:1fr;justify-items:center;gap:8px}
-.alx .alx-vpad button{border:1px solid var(--line);border-radius:8px;background:var(--card);min-height:44px;padding:8px 0;font-size:16px;font-weight:700}
-.alx .alx-vpad button small{display:block;font-size:10px;color:var(--mut);font-weight:600;margin-top:2px}
-@media (pointer:coarse),(max-width:560px){.alx .alx-vpad{display:grid}}
-.alx .alx-ov{position:absolute;inset:0;z-index:5;display:grid;place-items:center;overflow:auto;padding:12px;background:rgba(247,248,250,.94);border-radius:inherit}
-.alx .alx-dialog{width:min(92%,340px);max-height:100%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;text-align:center}
-.alx .alx-dialog h3{margin:0;font-size:18px;font-weight:700}
-.alx .alx-dialog p{margin:0;font-size:13px;color:var(--mut);line-height:1.5}
-.alx .alx-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;text-align:left}
-.alx .alx-help b{display:block;margin-bottom:4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
-.alx .alx-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;color:var(--mut)}
-.alx .alx-btn{border:1px solid var(--line);border-radius:8px;background:var(--card);min-height:44px;padding:8px 16px;font-size:14px;font-weight:600;transition:border-color .16s}
-.alx .alx-btn:hover{border-color:var(--ink)}
-.alx .alx-btn.primary{background:var(--ink);border-color:var(--ink);color:var(--card)}
-.alx .alx-btn:disabled{opacity:.4;cursor:default}
-.alx .alx-cheats .alx-crow{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;font-weight:600;min-height:44px;padding:8px 0;border-bottom:1px solid var(--line)}
-.alx .alx-cheats .alx-crow:last-of-type{border-bottom:0}
-.alx .alx-toggle{min-width:64px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:8px 12px;font-size:12px;font-weight:700}
-.alx .alx-toggle.on{background:var(--acc);border-color:var(--acc);color:#fff}
-.alx .alx-mini{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:8px 12px;font-size:12px;font-weight:700}
-.alx .alx-dlg-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.alx .alx-write{width:min(94%,360px)}
-.alx .alx-gsvg{width:min(200px,56vw);height:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin:0 auto;max-width:100%}
-.alx .alx-gstroke{stroke:var(--ink);stroke-width:8;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.alx .alx-gnum circle{fill:var(--acc)}
-.alx .alx-gnum text{fill:#fff;font-size:9px;font-weight:700;text-anchor:middle;dominant-baseline:central}
-.alx .alx-gnum{opacity:0}
-.alx .alx-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.alx .alx-actions .game-action-button{border:1px solid var(--line);border-radius:8px;background:var(--card);min-height:44px;padding:8px 12px;font-size:13px;font-weight:600}
-.alx .alx-actions .game-action-button:hover{border-color:var(--ink)}
-@keyframes alxDraw{to{stroke-dashoffset:0}}
-@keyframes alxFade{to{opacity:1}}
-@keyframes alxPulse{50%{opacity:.35}}
-@media (max-width:640px){
-.alx-app .alx-hud{gap:5px 8px;padding:6px 8px;margin-bottom:6px}
-.alx-app .alx-hud .alx-btn{min-width:28px;min-height:28px;padding:4px 6px;font-size:10px}
-.alx-app .alx-hud .alx-btn-label,.alx-app .alx-spacer,.alx-app .alx-subchip{display:none}
-.alx-panel{flex:0 0 auto;min-height:min(70dvh,620px);padding:12px}
-.alx .alx-vpad button{max-width:160px}
-.alx .alx-ov{padding:8px}
-}
-@media (max-width:480px){
-.alx .alx-display{font-size:clamp(52px,15vw,72px)}
-.alx .alx-opts{gap:8px}
-.alx .alx-opt{min-height:56px;font-size:24px}
-.alx .alx-dialog{width:min(96%,360px);padding:12px}
-.alx .alx-tsvg{width:min(210px,60vw)}
-.alx .alx-vpad{gap:6px}
-}
-@media (prefers-reduced-motion:reduce){.alx *{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
-</style>
-<div class="game-app alx alx-app game-fill">
-  <div class="alx-hud">
-    <span class="alx-status" data-statuswrap><i></i><span data-status>Ready</span></span>
-    <span class="alx-subchip" data-sub></span>
-    <div class="alx-chips" data-chips></div>
-    <span class="alx-spacer"></span>
-    <button class="alx-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="alx-btn-label">Help</span></button>
-    <button class="alx-btn" type="button" data-act="cheat" aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="alx-btn-label">Cheats</span></button>
-    <button class="alx-btn" type="button" data-act="menu" data-menu-btn aria-label="Menu" title="Menu (M)">${iconSVG("menu", { size: 14 })}<span class="alx-btn-label">Menu</span></button>
-    <button class="alx-btn" type="button" data-act="write" aria-label="Write" title="Write (W)">${iconSVG("pencil", { size: 14 })}<span class="alx-btn-label">Write</span></button>
-    <button class="alx-btn" type="button" data-act="sound" data-sound-btn aria-label="Sound" title="Sound (S)">${iconSVG("volume", { size: 14 })}<span class="alx-btn-label">Sound</span></button>
-    <button class="alx-btn" type="button" data-act="pause" data-pause-btn aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="alx-btn-label">Pause</span></button>
-    <button class="alx-btn" type="button" data-act="restart" aria-label="Restart" title="Restart">${iconSVG("refresh", { size: 14 })}<span class="alx-btn-label">Restart</span></button>
-    <button class="alx-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="alx-btn-label">Exit</span></button>
-  </div>
-  <section class="game-panel alx-panel alx-board" data-board>
-    <div class="alx-card">
-      <span class="alx-tag" data-tag hidden></span>
-      <div class="alx-display" data-display>A</div>
-      <div class="alx-prompt" data-prompt></div>
-    </div>
-    <div class="alx-opts" data-opts></div>
-    <div class="alx-trace" data-trace hidden></div>
-    <div class="alx-fb" data-fb aria-live="polite"></div>
-    <div class="alx-vpad" data-vpad>
-      <button type="button" data-act="cheat-skip">Skip</button>
-    </div>
-    <div class="alx-ov" data-ov="menu" hidden><div class="alx-dialog" data-menu></div></div>
-    <div class="alx-ov" data-ov="over" hidden><div class="alx-dialog" data-over></div></div>
-    <div class="alx-ov" data-ov="cheat" hidden>
-      <div class="alx-dialog alx-cheats">
-        <div class="alx-dlg-head"><h3>Cheats</h3><button type="button" class="alx-mini" data-act="cheat-close">Close</button></div>
-        <div class="alx-crow"><span>Reveal answer</span><button type="button" class="alx-toggle" data-cheat="reveal" aria-pressed="false">Off</button></div>
-        <div class="alx-crow"><span>Auto answer</span><button type="button" class="alx-toggle" data-cheat="auto" aria-pressed="false">Off</button></div>
-        <div class="alx-crow"><span>Freeze time</span><button type="button" class="alx-toggle" data-cheat="freeze" aria-pressed="false">Off</button></div>
-        <div class="alx-crow"><span>Bot blunders</span><button type="button" class="alx-toggle" data-cheat="botweak" aria-pressed="false">Off</button></div>
-        <div class="alx-crow"><span>Time +15s</span><button type="button" class="alx-mini" data-act="cheat-time">Add</button></div>
-        <div class="alx-crow"><span>Skip question</span><button type="button" class="alx-mini" data-act="cheat-skip">Skip</button></div>
-        <div class="alx-crow"><span>Learn 5 letters</span><button type="button" class="alx-mini" data-act="cheat-learn">Learn</button></div>
-        <div class="alx-crow"><span>Win now</span><button type="button" class="alx-mini" data-act="cheat-win">Win</button></div>
-      </div>
-    </div>
-    <div class="alx-ov" data-ov="write" hidden>
-      <div class="alx-dialog alx-write">
-        <div class="alx-dlg-head">
-          <button type="button" class="alx-mini" data-act="write-prev" aria-label="Previous letter">&lt;</button>
-          <h3 data-wletter>Write · A</h3>
-          <button type="button" class="alx-mini" data-act="write-next" aria-label="Next letter">&gt;</button>
-        </div>
-        <div data-guide></div>
-        <button type="button" class="alx-btn" data-act="write-replay">Replay strokes</button>
-        <div data-practice></div>
-        <button type="button" class="alx-btn primary" data-act="write-close">Done</button>
-      </div>
-    </div>
-    <div class="alx-ov" data-ov="help" hidden>
-      <div class="alx-dialog">
-        <div class="alx-dlg-head"><h3>How to play</h3><button type="button" class="alx-mini" data-act="help-close">Close</button></div>
-        <div class="alx-help">
-          <div>
-            <b>Goal</b>
-            <ul>
-              <li>Learn all 26 letters, or score 20 correct answers in 60 seconds.</li>
-              <li>Race mode: first player to 7 correct answers wins.</li>
-              <li>Every question has exactly one correct answer.</li>
-            </ul>
-            <b>Desktop</b>
-            <ul>
-              <li><kbd>1</kbd>–<kbd>4</kbd> pick an answer; arrow keys move focus.</li>
-              <li><kbd>M</kbd> menu · <kbd>W</kbd> write · <kbd>C</kbd> cheats · <kbd>S</kbd> sound · <kbd>P</kbd> pause · <kbd>H</kbd> help.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap an answer card directly; use <b>Skip</b> to pass a question.</li>
-              <li>The writing pad traces letters with a finger or mouse.</li>
-            </ul>
-            <b>Tips</b>
-            <ul>
-              <li>There are 11 question types: matching, case, order, names, words, vowels and tracing.</li>
-              <li>Cheats are client-side helpers and can be toggled from the HUD.</li>
-            </ul>
-            <button type="button" class="alx-btn primary" data-act="help-close">Got it</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="alx-ov" data-ov="pause" hidden>
-      <div class="alx-dialog">
-        <div class="alx-dlg-head"><h3>Paused</h3></div>
-        <p>The question timer and turns are stopped.</p>
-        <button type="button" class="alx-btn primary" data-act="resume">Resume <kbd>P</kbd></button>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const kit = createGameShell(root, {
+      prefix: "alx",
+      boardClass: "alx-panel alx-board",
+      category: context.category || META.category,
+      hud: { values: { score: 0 }, hiddenChips: ["round", "lives", "time"] },
+      info: [
+        { raw: '<span class="gui-chip alx-status" data-statuswrap><i></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip alx-subchip" data-sub></span>' },
+        { raw: '<span class="alx-chips" data-chips></span>' },
+      ],
+      controls: [
+        { label: "Menu", icon: "menu", attrs: ' data-act="menu" data-menu-btn' },
+        { label: "Write", icon: "pencil", attrs: ' data-act="write"' },
+        { label: "Sound", icon: "volume", attrs: ' data-act="sound" data-sound-btn' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const card = mk("div", { class: "alx-card" }, board);
+          mk("span", { class: "alx-tag", "data-tag": "", hidden: "" }, card);
+          mk("div", { class: "alx-display", "data-display": "", text: "A" }, card);
+          mk("div", { class: "alx-prompt", "data-prompt": "" }, card);
+          mk("div", { class: "alx-opts", "data-opts": "" }, board);
+          mk("div", { class: "alx-trace", "data-trace": "", hidden: "" }, board);
+          mk("div", { class: "alx-fb", "data-fb": "", "aria-live": "polite" }, board);
+          const vpad = mk("div", { class: "alx-vpad", "data-vpad": "" }, board);
+          mk("button", { type: "button", "data-act": "cheat-skip", text: "Skip" }, vpad);
+          return {};
+        },
+      },
+      overlays: {
+        menu: { title: "Alphabet Learning", body: '<div data-el="menuBody"></div>' },
+        over: {
+          title: '<span data-el="overTitle">Game over</span>',
+          body: '<div data-el="overBody"></div>',
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "reveal", label: "Reveal answer" },
+            { key: "cheat", value: "auto", label: "Auto answer" },
+            { key: "cheat", value: "freeze", label: "Freeze time" },
+            { key: "cheat", value: "botweak", label: "Bot blunders" },
+          ],
+          cardActions: [
+            { key: "cheatact", value: "cheat-time", label: "Time +15s" },
+            { key: "cheatact", value: "cheat-skip", label: "Skip question" },
+            { key: "cheatact", value: "cheat-learn", label: "Learn 5 letters" },
+            { key: "cheatact", value: "cheat-win", label: "Win now" },
+          ],
+        },
+        write: {
+          title: '<span data-el="wletter">Write · A</span>',
+          headExtra: '<button class="gui-btn gui-btn-small" type="button" data-act="write-prev" aria-label="Previous letter">&lt;</button>' +
+            '<button class="gui-btn gui-btn-small" type="button" data-act="write-next" aria-label="Next letter">&gt;</button>',
+          body: '<div data-el="guide"></div><div data-el="practice"></div>',
+          actions: [
+            { label: "Replay strokes", attrs: ' data-act="write-replay"' },
+            { label: "Done", variant: "gui-primary", attrs: ' data-act="write-close"' },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", items: [
+              "Learn all 26 letters, or score 20 correct answers in 60 seconds.",
+              "Race mode: first player to 7 correct answers wins.",
+              "Every question has exactly one correct answer.",
+            ] },
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">4</span> pick an answer; arrow keys move focus.',
+              '<span class="gui-kbd">M</span> menu · <span class="gui-kbd">W</span> write · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">S</span> sound · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">H</span> help.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap an answer card directly; use Skip to pass a question.",
+              "The writing pad traces letters with a finger or mouse.",
+            ] },
+            { title: "Tips", items: [
+              "There are 11 question types: matching, case, order, names, words, vowels and tracing.",
+              "Cheats are client-side helpers and can be toggled from the control row.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+
+    /* UI-kit alias: tombol standar & aksi cheat memakai data-act lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      const a = b.dataset.uiAction;
+      b.dataset.act = a === "cheats" ? "cheat" : a;
+    });
+    root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.act = b.dataset.cheatact; });
+    const pauseAlias = root.querySelector('[data-ui-action="pause"]');
+    if (pauseAlias) pauseAlias.dataset.pauseBtn = "";
 
     const $ = (s, r) => (r || root).querySelector(s);
     const subEl = $("[data-sub]"), statusEl = $("[data-status]"), statusWrap = $("[data-statuswrap]");
@@ -466,8 +366,8 @@ export function mount(root, context = {}) {
     const ovMenu = $('[data-ov="menu"]'), ovOver = $('[data-ov="over"]');
     const ovCheat = $('[data-ov="cheat"]'), ovWrite = $('[data-ov="write"]');
     const ovHelp = $('[data-ov="help"]'), ovPause = $('[data-ov="pause"]');
-    const menuBox = $("[data-menu]"), overBox = $("[data-over]");
-    const guideBox = $("[data-guide]"), practiceBox = $("[data-practice]"), wLetterEl = $("[data-wletter]");
+    const menuBox = $('[data-el="menuBody"]'), overBox = $('[data-el="overBody"]');
+    const guideBox = $('[data-el="guide"]'), practiceBox = $('[data-el="practice"]'), wLetterEl = $('[data-el="wletter"]');
     const soundBtn = $("[data-sound-btn]"), menuBtn = $("[data-menu-btn]");
 
     function toggleHelp(on) {
@@ -754,6 +654,9 @@ export function mount(root, context = {}) {
         chipsEl.innerHTML = chips;
         statusEl.textContent = status;
         statusWrap.classList.toggle("live", live);
+        if (s) {
+            kit.setChip("score", isRace() ? s.scores[mySeat()] : (s.mode === "challenge" ? s.scores[0] : 0));
+        }
         subEl.textContent = sub;
 
         /* opsi: feedback, hint cheat, dim saat terkunci / bukan giliran */
@@ -792,10 +695,10 @@ export function mount(root, context = {}) {
 
         if (soundBtn.dataset.iconState !== String(soundOn)) {
             soundBtn.dataset.iconState = String(soundOn);
-            const label = soundBtn.querySelector(".alx-btn-label");
+            const label = soundBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = soundOn ? "Sound" : "Muted";
             const ico = soundBtn.querySelector("svg");
-            if (ico) ico.outerHTML = iconSVG(soundOn ? "volume" : "volumeX", { size: 14 });
+            if (ico) ico.replaceWith(iconSVG(soundOn ? "volume" : "volumeX", { size: 14 }));
         }
         soundBtn.classList.toggle("on", soundOn);
         const pauseBtn = $("[data-pause-btn]");
@@ -803,16 +706,14 @@ export function mount(root, context = {}) {
             const want = paused ? "play" : "pause";
             if (pauseBtn.dataset.iconState !== want) {
                 pauseBtn.dataset.iconState = want;
-                const ico = pauseBtn.querySelector("svg");
-                if (ico) ico.outerHTML = iconSVG(want, { size: 14 });
-                const label = pauseBtn.querySelector(".alx-btn-label");
-                if (label) label.textContent = paused ? "Resume" : "Pause";
+                kit.setButton("pause", { label: paused ? "Resume" : "Pause", icon: want });
             }
         }
         menuBtn.hidden = online && !room.isHost;
         root.querySelectorAll("[data-cheat]").forEach((b) => {
             const on = cheats[b.dataset.cheat];
-            b.textContent = on ? "On" : "Off";
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
             b.classList.toggle("on", on);
             b.setAttribute("aria-pressed", String(on));
             if (b.dataset.cheat === "freeze") b.disabled = !s || s.mode !== "challenge";
@@ -1126,7 +1027,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", handleKey);
             unsubs.forEach((fn) => { if (typeof fn === "function") fn(); });
             if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

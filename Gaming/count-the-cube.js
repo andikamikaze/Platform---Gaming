@@ -3,6 +3,7 @@
    Random starter, random seats, wireframe verification before next round. */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "count-the-cube", // harus sama dengan nama file (tanpa .js)
@@ -187,189 +188,85 @@ export function mount(root, context = {}) {
         return svgOpen(B.vb(10)) + parts.join("") + "</svg>";
     }
 
-    /* ---------------- shell: HUD + fill board + overlays ---------------- */
-    root.innerHTML = `
-<style>
-.cc-app{--line:#e2e8f0;--ink:#0f172a;--mut:#64748b;--acc:#4f46e5;--good:#059669;--bad:#dc2626;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:0}
-.cc-app *{box-sizing:border-box}
-.cc-app [hidden]{display:none!important}
-.cc-app h3{margin:0;font-size:18px;font-weight:700}
-.cc-hud{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cc-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--mut);white-space:nowrap}
-.cc-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.cc-side{gap:5px}
-.cc-side .nm{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cc-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);flex:none}
-.cc-dot.off{background:var(--line)}
-.cc-status-dot{width:7px;height:7px;border-radius:50%;background:var(--good);flex:none}
-.cc-spacer{flex:1 1 auto}
-.cc-btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;min-height:44px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer;transition:border-color .16s,background .16s;touch-action:manipulation;font-family:inherit}
-.cc-btn:hover{border-color:var(--acc)}
-.cc-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.cc-btn:disabled{opacity:.45;cursor:default}
-.cc-btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-.cc-btn.primary:hover{background:#4338ca}
-.cc-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.cc-icon-btn svg{flex:none;display:block}
-.cc-btn.on{border-color:var(--acc);color:var(--acc);background:#eef2ff}
-.cc-board{position:relative;width:100%;flex:1 1 auto;min-height:0;overflow:hidden;background:#f8fafc;border:1px solid var(--line);border-radius:12px}
-.cc-scene{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:8px;touch-action:none;user-select:none;cursor:grab;overflow:hidden}
-.cc-scene:active{cursor:grabbing}
-.cc-scene svg{max-width:100%;max-height:100%}
-.cc-reveal{position:absolute;top:8px;right:8px;font-size:12px;font-weight:700;color:var(--acc);background:#eef2ff;border:1px solid #c7d2fe;border-radius:999px;padding:4px 12px;z-index:2}
-.cc-controls{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;flex:none}
-.cc-answer{display:flex;align-items:center;gap:8px}
-.cc-input{width:110px;min-height:48px;text-align:center;font-size:26px;font-weight:700;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;letter-spacing:2px;outline:none;font-family:inherit}
-.cc-input:focus{border-color:var(--acc);outline:2px solid var(--acc);outline-offset:1px}
-.cc-input:disabled{background:#f8fafc;color:var(--mut)}
-.cc-pad{display:grid;grid-template-columns:repeat(3,minmax(50px,64px));gap:6px}
-.cc-key{height:44px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:18px;font-weight:700;color:var(--ink);cursor:pointer;touch-action:manipulation;font-family:inherit}
-.cc-key:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.cc-key:active{background:#eef2ff;border-color:var(--acc)}
-.cc-key:disabled{opacity:.45}
-.cc-feedback{flex:1 1 100%;min-height:20px;text-align:center;font-size:14px;font-weight:600;color:var(--mut);line-height:1.4}
-.cc-feedback.good{color:var(--good)}
-.cc-feedback.bad{color:var(--bad)}
-.cc-overlay{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(248,250,252,.94);border-radius:inherit}
-.cc-card{width:min(92%,420px);max-height:100%;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:#fff;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:0 4px 12px rgba(15,23,42,.06)}
-.cc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.cc-head h3{font-size:15px}
-.cc-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
-.cc-note{font-size:11px;color:var(--mut);line-height:1.5}
-.cc-cheats,.cc-help,.cc-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.cc-cheat-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;font-size:13px;font-weight:600}
-.cc-switch{position:relative;width:44px;height:26px;border-radius:999px;border:1px solid var(--line);background:#e2e8f0;cursor:pointer;transition:background .16s;flex:none;margin:0;padding:0}
-.cc-switch:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.cc-switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .16s}
-.cc-switch[aria-pressed="true"]{background:var(--acc);border-color:var(--acc)}
-.cc-switch[aria-pressed="true"]::after{transform:translateX(18px)}
-.cc-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
-.cc-help b{display:block;margin-bottom:6px;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
-.cc-help ul{margin:0 0 12px;padding-left:16px;font-size:12px;line-height:1.7;color:var(--mut)}
-.cc-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#f8fafc;color:var(--ink);font:inherit}
-.cc-stats p{margin:0;font-size:13px;color:var(--mut);line-height:1.5}
-@media (hover:hover) and (pointer:fine){.cc-app .cc-pad{display:none}}
-@media (max-width:480px){
-.cc-app .cc-controls{gap:8px}
-.cc-app .cc-input{width:92px;font-size:22px}
-}
-@media (pointer:coarse){
-.cc-app .cc-switch{width:52px;height:44px}
-.cc-app .cc-switch::after{top:11px;width:20px;height:20px}
-.cc-app .cc-switch[aria-pressed="true"]::after{transform:translateX(26px)}
-}
-@media (prefers-reduced-motion:reduce){.cc-app *{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
-/* --- layout redesign overrides (keep last) --- */
-.cc-app.game-fill > .cc-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.cc-app.game-fill > .cc-board:not(:has(.cc-overlay:not([hidden]))){aspect-ratio:16/10;flex:0 0 auto}
-.cc-app.game-fill > .cc-board:has(.cc-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.cc-app .cc-hud{gap:5px}
-.cc-app .cc-hud .cc-chip{padding:4px 6px;font-size:9px}
-.cc-app .cc-hud .cc-chip[data-hud="status"]{display:none}
-.cc-app .cc-hud .cc-side .nm{max-width:46px}
-.cc-app .cc-hud .cc-btn{min-height:32px;padding:5px 7px;font-size:9px}
-.cc-app .cc-hud .cc-btn-label,.cc-app .cc-hud .cc-spacer{display:none}
-.cc-app .cc-overlay{padding:8px}
-.cc-app .cc-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.cc-app .cc-cheats,.cc-app .cc-help,.cc-app .cc-stats{scrollbar-width:none}
-.cc-app .cc-cheats::-webkit-scrollbar,.cc-app .cc-help::-webkit-scrollbar,.cc-app .cc-stats::-webkit-scrollbar{display:none}
-.cc-app .cc-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.cc-app .cc-note{display:none}
-.cc-app .cc-controls{gap:6px}
-.cc-app .cc-input{width:82px;min-height:40px;font-size:20px;padding:4px 8px}
-.cc-app .cc-key{height:40px;font-size:16px}
-}
-</style>
-<div class="game-app cc-app game-fill" data-cc>
-  <div class="cc-hud">
-    <span class="cc-chip">ROUND <b data-round>1</b>/${ROUNDS}</span>
-    <span class="cc-chip cc-side" data-side="0"><i class="cc-dot" data-lv></i><span class="nm" data-nm></span><b data-sc>0</b></span>
-    <span class="cc-chip cc-side" data-side="1"><i class="cc-dot" data-lv></i><span class="nm" data-nm></span><b data-sc>0</b></span>
-    <span class="cc-chip" data-hud="status"><i class="cc-status-dot"></i><span data-status aria-live="polite">Your turn</span></span>
-    <span class="cc-spacer"></span>
-    <button class="cc-btn cc-icon-btn" type="button" data-act="rotate" aria-label="Rotate view" title="Rotate view (Q/E)">${iconSVG("rotateCw", { size: 14 })}<span class="cc-btn-label">Rotate</span></button>
-    <button class="cc-btn cc-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cc-btn-label">Help</span></button>
-    <button class="cc-btn cc-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cc-btn-label">Cheats</span></button>
-    <button class="cc-btn cc-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cc-btn-label">Pause</span></button>
-    <button class="cc-btn cc-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cc-btn-label">Restart</span></button>
-    <button class="cc-btn cc-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cc-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cc-board" data-board>
-    <div class="cc-scene" data-scene></div>
-    <span class="cc-reveal" data-reveal hidden></span>
-    <div class="cc-overlay" data-ov="over" hidden>
-      <div class="cc-card">
-        <div class="cc-head"><h3 data-over-title>Game over</h3></div>
-        <div class="cc-stats"><p data-over-reason></p></div>
-        <div class="cc-foot"><span class="cc-note">Better luck next round</span><button class="cc-btn primary" type="button" data-act="restart">Play again</button></div>
-      </div>
-    </div>
-    <div class="cc-overlay" data-ov="pause" hidden>
-      <div class="cc-card">
-        <div class="cc-head"><h3>Paused</h3></div>
-        <div class="cc-foot"><span class="cc-note">Press P or Esc to resume</span><button class="cc-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cc-overlay" data-ov="cheat" hidden>
-      <div class="cc-card">
-        <div class="cc-head"><h3>Cheats</h3><button class="cc-btn" type="button" data-act="close-cheats">Close</button></div>
-        <div class="cc-cheats">
-          <div class="cc-cheat-row"><span>Show total</span><button type="button" class="cc-switch" data-cheat="reveal" aria-pressed="false" aria-label="Show total"></button></div>
-          <div class="cc-cheat-row"><span>X-ray wireframe</span><button type="button" class="cc-switch" data-cheat="xray" aria-pressed="false" aria-label="X-ray wireframe"></button></div>
-          <div class="cc-cheat-row"><span>Auto-fill answer</span><button type="button" class="cc-btn" data-act="autofill">Fill</button></div>
-          <div class="cc-cheat-row" data-cheat-bot><span>Bot always wrong</span><button type="button" class="cc-switch" data-cheat="botBlunder" aria-pressed="false" aria-label="Bot always wrong"></button></div>
-        </div>
-        <div class="cc-foot"><span class="cc-note">Cheats are local to this device</span><button class="cc-btn" type="button" data-act="close-cheats">Close</button></div>
-      </div>
-    </div>
-    <div class="cc-overlay" data-ov="help" hidden>
-      <div class="cc-card">
-        <div class="cc-head"><h3>How to play</h3><button class="cc-btn" type="button" data-help-close>Close</button></div>
-        <div class="cc-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Type the number of cubes, then press <span class="cc-kbd">Enter</span> or click Check.</li>
-              <li><span class="cc-kbd">Q</span>/<span class="cc-kbd">E</span> or <span class="cc-kbd">&#8592;</span>/<span class="cc-kbd">&#8594;</span> rotate the stack; drag or scroll the scene too.</li>
-              <li><span class="cc-kbd">Backspace</span> deletes a digit; <span class="cc-kbd">Enter</span> submits or advances.</li>
-              <li><span class="cc-kbd">H</span> help &middot; <span class="cc-kbd">C</span> cheats &middot; <span class="cc-kbd">P</span>/<span class="cc-kbd">Esc</span> pause &middot; <span class="cc-kbd">R</span> restart.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap the number pad, then Check. Rotate with the Rotate button or drag the stack.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Count every cube in the stack, including hidden ones.</li>
-              <li>Players take turns; a correct answer scores, a wrong one costs a life.</li>
-              <li>After each answer the wireframe view reveals the exact column counts.</li>
-              <li>First to run the other out of lives &mdash; or leading after ${ROUNDS} rounds &mdash; wins.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="cc-foot"><span class="cc-note">Press H to reopen this guide</span><button class="cc-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="cc-controls">
-    <div class="cc-answer">
-      <input class="cc-input" data-input inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" placeholder="0" aria-label="Your answer" disabled>
-      <button type="button" class="cc-btn primary" data-act="submit" disabled>Check</button>
-      <button type="button" class="cc-btn primary" data-act="next" hidden>Next round</button>
-    </div>
-    <div class="cc-pad" data-pad></div>
-    <div class="cc-feedback" data-fb aria-live="polite"></div>
-  </div>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "cc",
+      boardClass: "cc-board",
+      category: context.category || META.category,
+      hud: { values: { round: 1, score: 0, lives: LIVES }, hiddenChips: ["time"] },
+      info: [
+        { raw: '<span class="gui-chip cc-side-chip"><span class="cc-status-dot"></span><span data-status aria-live="polite">Your turn</span></span>' },
+        { raw: '<span class="gui-chip cc-side" data-side="0"><i class="cc-dot" data-lv></i><span class="nm" data-nm></span><b data-sc>0</b></span>' },
+        { raw: '<span class="gui-chip cc-side" data-side="1"><i class="cc-dot" data-lv></i><span class="nm" data-nm></span><b data-sc>0</b></span>' },
+      ],
+      controls: [
+        { label: "Rotate", icon: "rotateCw", attrs: ' data-act="rotate"' },
+        { label: "Check", attrs: ' data-act="submit"' },
+        { label: "Next round", attrs: ' data-act="next"', hidden: true },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const scene = mk("div", { class: "cc-scene", "data-scene": "" }, board);
+          mk("span", { class: "cc-reveal", "data-reveal": "", hidden: "" }, board);
+          const answer = mk("div", { class: "cc-answer" }, board);
+          mk("input", { class: "cc-input", "data-input": "", inputmode: "numeric", pattern: "[0-9]*", maxlength: 3, autocomplete: "off", placeholder: "0", "aria-label": "Your answer", disabled: "" }, answer);
+          const pad = mk("div", { class: "cc-pad", "data-pad": "" }, board);
+          mk("div", { class: "cc-feedback", "data-fb": "", "aria-live": "polite" }, board);
+          return { scene, pad };
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-el="overTitle">Game over</span>',
+          body: '<p data-el="overReason"></p>',
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close-cheats",
+          toggles: [
+            { key: "cheat", value: "reveal", label: "Show total" },
+            { key: "cheat", value: "xray", label: "X-ray wireframe" },
+            ...(online ? [] : [{ key: "cheat", value: "botBlunder", label: "Bot always wrong" }]),
+          ],
+          cardActions: [{ key: "cheatact", value: "autofill", label: "Auto-fill answer" }],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              'Type the number of cubes, then press <span class="gui-kbd">Enter</span> or click Check.',
+              '<span class="gui-kbd">Q</span>/<span class="gui-kbd">E</span> or <span class="gui-kbd">←</span>/<span class="gui-kbd">→</span> rotate the stack; drag or scroll the scene too.',
+              '<span class="gui-kbd">Backspace</span> deletes a digit; <span class="gui-kbd">Enter</span> submits or advances.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: ["Tap the number pad, then Check. Rotate with the Rotate button or drag the stack."] },
+            { title: "Rules", items: [
+              "Count every cube in the stack, including hidden ones.",
+              "Players take turns; a correct answer scores, a wrong one costs a life.",
+              "After each answer the wireframe view reveals the exact column counts.",
+              "First to run the other out of lives — or leading after " + ROUNDS + " rounds — wins.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
+
+    /* UI-kit alias: tombol standar & aksi cheat memakai data-act/data-* lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.act = b.dataset.cheatact; });
+    const roundAlias = root.querySelector('[data-hud="round"]');
+    if (roundAlias) roundAlias.dataset.round = "";
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
     const board = $("[data-board]");
     const statusEl = $("[data-status]"),
-        roundEl = $("[data-round]"),
         sceneEl = $("[data-scene]"),
         revealEl = $("[data-reveal]"),
         inputEl = $("[data-input]"),
@@ -377,9 +274,9 @@ export function mount(root, context = {}) {
         nextBtn = $('[data-act="next"]'),
         padEl = $("[data-pad]"),
         fbEl = $("[data-fb]"),
-        pauseBtn = $("[data-pause]"),
-        overTitleEl = $("[data-over-title]"),
-        overReasonEl = $("[data-over-reason]");
+        pauseBtn = $('[data-ui-action="pause"]'),
+        overTitleEl = $('[data-el="overTitle"]'),
+        overReasonEl = $('[data-el="overReason"]');
     const ov = {
         over: $('[data-ov="over"]'),
         pause: $('[data-ov="pause"]'),
@@ -387,7 +284,6 @@ export function mount(root, context = {}) {
         help: $('[data-ov="help"]'),
     };
     const sideEls = [root.querySelector('[data-side="0"]'), root.querySelector('[data-side="1"]')];
-    if (online) $("[data-cheat-bot]").hidden = true;
 
     /* ---------------- local (non-synced) state ---------------- */
     let viewRot = 0,
@@ -485,10 +381,16 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
         ov.cheat.hidden = !cheatsOpen || helpOpen || paused;
         ov.help.hidden = !helpOpen;
-        const label = pauseBtn.querySelector(".cc-btn-label");
-        if (label) label.textContent = paused ? "Resume" : "Pause";
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
+        root.querySelectorAll("[data-cheat]").forEach((b) => {
+            const on = Boolean(cheats[b.dataset.cheat]);
+            b.classList.toggle("on", on);
+            b.setAttribute("aria-pressed", String(on));
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
     }
 
     /* ---------------- render ---------------- */
@@ -504,7 +406,9 @@ export function mount(root, context = {}) {
             viewRot = 0;
             inputEl.value = "";
         }
-        roundEl.textContent = String(state.round);
+        ui.setChip("round", state.round);
+        ui.setChip("score", state.players[0].score);
+        ui.setChip("lives", state.players[0].lives);
         const me = mySeat();
         for (let s = 0; s < 2; s++) {
             const card = sideEls[s],
@@ -696,6 +600,9 @@ export function mount(root, context = {}) {
             const k = sw.dataset.cheat;
             cheats[k] = !cheats[k];
             sw.setAttribute("aria-pressed", String(cheats[k]));
+            sw.classList.toggle("on", cheats[k]);
+            const em = sw.querySelector("em");
+            if (em) em.textContent = cheats[k] ? "ON" : "OFF";
             render();
             return;
         }
@@ -825,6 +732,7 @@ export function mount(root, context = {}) {
             sceneEl.removeEventListener("wheel", onWheel);
             if (botTimer) clearTimeout(botTimer);
             unsubs.forEach((u) => { try { if (typeof u === "function") u(); } catch (_) { } });
+            root.replaceChildren();
         },
     };
 }

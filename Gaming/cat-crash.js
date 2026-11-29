@@ -1,5 +1,5 @@
 /* ==== JS/games/cat-crash.js ==== */
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
  * CAT CRASH — Angry-Birds-inspired, 2D side-scrolling.
@@ -126,209 +126,117 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("catCrashHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------- shell UI (minimalis, tanpa tutorial) ---------- */
-    root.innerHTML = `
-<style>
-.cc-app{--ink:#292524;--line:#e7e5e4;--paper:#fafaf9;--accent:#f59e0b;color:var(--ink);gap:8px}
-.cc-app [hidden]{display:none!important}
-.cc-panel{padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
-.cc-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);font-size:12px}
-.cc-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:var(--paper);font-variant-numeric:tabular-nums;white-space:nowrap}
-.cc-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.cc-spacer{flex:1 1 auto}
-.cc-ammo{display:flex;gap:6px}
-.cc-ammo button{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:#fff;display:grid;place-items:center;cursor:pointer;padding:0;position:relative}
-.cc-ammo button.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-.cc-ammo button:disabled{opacity:.3;cursor:default}
-.cc-ammo .n{position:absolute;right:3px;bottom:1px;font-size:9px;color:#78716c}
-.cc-ctrl{display:inline-flex;align-items:center;gap:4px}
-.cc-lbl{font-size:10px;letter-spacing:.08em;color:#78716c}
-.cc-val{min-width:38px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums}
-.cc-board{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;overflow:hidden;background:#f8fafc}
-.cc-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;background:#f8fafc}
-.cc-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer;line-height:1}
-.cc-btn:hover{border-color:#d6d3d1}
-.cc-btn:disabled{opacity:.35;cursor:default}
-.cc-btn.icon{width:34px;height:34px;padding:0;display:grid;place-items:center;font-size:15px}
-.cc-icon-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 10px}
-.cc-icon-btn svg{flex:none;display:block}
-.cc-btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
-.cc-fire{min-width:72px;height:36px}
-.cc-ability{height:36px;border-color:var(--accent);color:#b45309}
-.cc-banner,.cc-ov{position:absolute;inset:0;display:grid;place-items:center;padding:14px;background:rgba(250,250,249,.82);backdrop-filter:blur(2px)}
-.cc-banner{pointer-events:none;padding:0}
-.cc-card{display:flex;flex-direction:column;width:min(420px,100%);max-height:100%;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 22px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.06)}
-.cc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px}
-.cc-head h3{margin:0;font-size:18px}
-.cc-body{flex:1 1 auto;min-height:0;overflow:auto}
-.cc-card p{margin:0 0 12px;font-size:13px;color:#57534e}
-.cc-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.cc-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px}
-.cc-note{font-size:10px;color:#78716c}
-.cc-cheats{display:grid;gap:8px;font-size:12px}
-.cc-cheats label{display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer}
-.cc-cheats input{accent-color:var(--accent)}
-.cc-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;font-size:12px;color:#57534e}
-.cc-help b{display:block;margin-bottom:5px;color:var(--ink)}
-.cc-help ul{margin:0 0 10px;padding-left:16px;line-height:1.6}
-.cc-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--paper);color:var(--ink);font:inherit}
-.cc-debris{animation:cc-fall .6s ease-in forwards}
-@keyframes cc-fall{to{transform:translateY(46px) rotate(80deg);opacity:0}}
-.cc-pop{animation:cc-rise .8s ease-out forwards;font:600 13px system-ui,sans-serif;fill:#292524}
-@keyframes cc-rise{to{transform:translateY(-30px);opacity:0}}
-.cc-ring{animation:cc-ring .45s ease-out forwards;transform-box:fill-box;transform-origin:center}
-@keyframes cc-ring{to{transform:scale(2.4);opacity:0}}
-.cc-streak{animation:cc-fade .4s ease-out forwards}
-@keyframes cc-fade{to{opacity:0}}
-
-/* --- Batch 02 design polish --- */
-.cc-app :focus-visible,.cc-app button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.cc-hud{padding:12px 16px;gap:12px}
-.cc-ammo button{width:44px;height:44px}
-.cc-btn,.cc-btn.icon,.cc-fire,.cc-ability{min-height:44px}
-.cc-btn.icon{width:44px}
-.cc-card{box-shadow:none;padding:24px}
-@media (pointer:coarse){.cc-app button:not(:disabled){min-height:44px;min-width:44px}}
-@media (prefers-reduced-motion:reduce){.cc-debris,.cc-pop,.cc-ring,.cc-streak{animation:none!important}}
-
-/* --- fill height + mobile refinements --- */
-.cc-app.game-fill > .cc-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.cc-icon-btn svg{flex:none;display:block}
-.cc-card{display:flex;flex-direction:column;overflow:hidden}
-.cc-head,.cc-foot{flex:none}
-.cc-body,.cc-cheats,.cc-help{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
- .cc-app.game-fill > .cc-board:not(:has(.cc-ov:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
- .cc-app.game-fill > .cc-board:has(.cc-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
- .cc-app .cc-hud{gap:5px;padding:8px;margin-bottom:0;font-size:9px}
- .cc-app .cc-hud .cc-chip{padding:4px 6px;font-size:9px}
- .cc-app .cc-hud .cc-chip[data-hud="statuswrap"],.cc-app .cc-hud [data-hud="p1"],
- .cc-app .cc-hud [data-hud="p2"],.cc-app .cc-hud [data-hud="turn"]{display:none}
- .cc-app .cc-hud button{min-height:28px;min-width:28px;padding:5px 6px;font-size:9px}
- .cc-app .cc-hud .cc-btn-label,.cc-app .cc-hud .cc-spacer,.cc-app .cc-hud .cc-ctrl{display:none}
- .cc-app .cc-hud .cc-icon-btn{gap:4px;padding:5px 6px}
- .cc-app .cc-hud .cc-ammo button{width:28px;height:28px}
- .cc-app .cc-hud .cc-fire{min-width:48px}
- .cc-app .cc-ov{padding:8px}
- .cc-app .cc-card{width:100%;height:100%;max-height:100%;padding:12px}
- .cc-app .cc-body,.cc-app .cc-cheats,.cc-app .cc-help{scrollbar-width:none}
- .cc-app .cc-body::-webkit-scrollbar,.cc-app .cc-cheats::-webkit-scrollbar,.cc-app .cc-help::-webkit-scrollbar{display:none}
- .cc-app .cc-foot{position:static;margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line)}
- .cc-app .cc-note{display:none}
-}
-</style>
-<div class="game-app cc-app game-fill">
-  <div class="cc-hud">
-    <span class="cc-chip">LV <b data-hud="level">1</b>/3</span>
-    <span class="cc-chip"><i class="cc-dot" style="background:${P_COLOR[0]}"></i><span data-hud="p1">P1</span>&nbsp;<b data-hud="s1">0</b></span>
-    <span class="cc-chip" data-hud="p2wrap"><i class="cc-dot" style="background:${P_COLOR[1]}"></i><span data-hud="p2">P2</span>&nbsp;<b data-hud="s2">0</b></span>
-    <span class="cc-chip"><i class="cc-dot" data-hud="turndot"></i><span data-hud="turn">—</span></span>
-    <span class="cc-chip" data-hud="statuswrap"><span data-status aria-live="polite">Ready</span></span>
-    <span class="cc-spacer"></span>
-    <span class="cc-ctrl">
-      <button class="cc-btn icon" type="button" data-hold="panL" aria-label="Pan camera left" title="Pan camera left"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M9 2L4 7l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button class="cc-btn icon" type="button" data-hold="panR" aria-label="Pan camera right" title="Pan camera right"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M5 2l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button class="cc-btn icon" type="button" data-act="home" aria-label="Back to slingshot" title="Back to slingshot"><svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 0v3M7 11v3M0 7h3M11 7h3" stroke="currentColor" stroke-width="1.6"/></svg></button>
-    </span>
-    <span class="cc-ctrl"><span class="cc-lbl">ANG</span>
-      <button class="cc-btn icon" type="button" data-hold="angD" aria-label="Lower angle" title="Lower angle">−</button><b class="cc-val" data-val="angle">45°</b><button class="cc-btn icon" type="button" data-hold="angU" aria-label="Raise angle" title="Raise angle">+</button>
-    </span>
-    <span class="cc-ctrl"><span class="cc-lbl">PWR</span>
-      <button class="cc-btn icon" type="button" data-hold="powD" aria-label="Less power" title="Less power">−</button><b class="cc-val" data-val="power">62%</b><button class="cc-btn icon" type="button" data-hold="powU" aria-label="More power" title="More power">+</button>
-    </span>
-    <span class="cc-ammo" data-ammo></span>
-    <button class="cc-btn cc-ability" type="button" data-act="ability" hidden>Ability</button>
-    <button class="cc-btn primary cc-fire" type="button" data-act="fire">Fire</button>
-    <button class="cc-btn cc-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cc-btn-label">Help</span></button>
-    <button class="cc-btn cc-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cc-btn-label">Cheats</span></button>
-    <button class="cc-btn cc-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cc-btn-label">Pause</span></button>
-    <button class="cc-btn cc-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cc-btn-label">Restart</span></button>
-    <button class="cc-btn cc-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cc-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cc-panel cc-board" data-board>
-    <svg class="cc-svg" data-svg viewBox="0 0 ${VIEW_W} ${VIEW_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cat Crash arena">
-      <rect x="0" y="0" width="${WORLD_W}" height="${VIEW_H}" fill="#f8fafc"/>
-      <g data-far></g>
-      <g data-near></g>
-      <g>
-        <rect x="0" y="${GROUND}" width="${WORLD_W}" height="${VIEW_H - GROUND}" fill="#eceae7"/>
-        <path d="M0 ${GROUND}H${WORLD_W}" stroke="#d6d3d1" stroke-width="2"/>
-        <g data-sling></g>
-        <g data-blocks></g>
-        <g data-dogs></g>
-        <g data-aim></g>
-        <g data-cat></g>
-        <g data-fx></g>
-        <g data-marker></g>
-      </g>
-    </svg>
-    <div class="cc-banner" data-banner hidden><div class="cc-card"><div class="cc-head"><h3 data-banner-title></h3></div><p data-banner-sub></p></div></div>
-    <div class="cc-ov" data-ov="over" hidden>
-      <div class="cc-card">
-        <div class="cc-head"><h3 data-over-title></h3></div>
-        <div class="cc-body"><p data-over-sub></p></div>
-        <div class="cc-foot"><span class="cc-note">Best <b data-over-best>0</b></span>
-          <span class="cc-row"><button class="cc-btn primary" type="button" data-act="rematch">Rematch</button><button class="cc-btn" type="button" data-exit>Exit</button></span>
-        </div>
-      </div>
-    </div>
-    <div class="cc-ov" data-ov="cheat" hidden>
-      <div class="cc-card">
-        <div class="cc-head"><h3>Cheats</h3><button class="cc-btn" type="button" data-close-cheats>Close</button></div>
-        <div class="cc-body cc-cheats">
-          <label>Infinite ammo <input type="checkbox" data-cheat="ammo"></label>
-          <label>One-hit KO <input type="checkbox" data-cheat="onehit"></label>
-          <label>Max power +35% <input type="checkbox" data-cheat="power"></label>
-          <label>Slow motion <input type="checkbox" data-cheat="slow"></label>
-          <label>Long trajectory <input type="checkbox" data-cheat="arc"></label>
-        </div>
-        <div class="cc-foot"><span class="cc-row"><button class="cc-btn" type="button" data-act="cheat-ammo">+Ammo</button><button class="cc-btn" type="button" data-act="cheat-clear">Clear</button><button class="cc-btn" type="button" data-act="cheat-skip">Skip</button></span></div>
-      </div>
-    </div>
-    <div class="cc-ov" data-ov="pause" hidden>
-      <div class="cc-card">
-        <div class="cc-head"><h3>Paused</h3></div>
-        <div class="cc-body"><p>Game, timers and bot are frozen. Press P to continue.</p></div>
-        <div class="cc-foot"><span class="cc-row"><button class="cc-btn primary" type="button" data-resume>Resume</button></span></div>
-      </div>
-    </div>
-    <div class="cc-ov" data-ov="help" hidden>
-      <div class="cc-card">
-        <div class="cc-head"><h3>How to play</h3><button class="cc-btn" type="button" data-help-close>Close</button></div>
-        <div class="cc-body cc-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="cc-kbd">Drag</span> the cat from the slingshot, release to launch</li>
-              <li><span class="cc-kbd">A D</span> / wheel — pan camera · <span class="cc-kbd">Home</span> — recenter</li>
-              <li><span class="cc-kbd">↑ ↓ ← →</span> or <span class="cc-kbd">W S</span> — angle / power</li>
-              <li><span class="cc-kbd">1-4</span> — pick cat · <span class="cc-kbd">Space</span> — fire / ability</li>
-              <li><span class="cc-kbd">H</span> help · <span class="cc-kbd">C</span> cheats · <span class="cc-kbd">P</span> pause · <span class="cc-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Drag on the arena to aim and launch, tap the flying cat for its ability</li>
-              <li>Drag near the slingshot to set angle/power; pick a cat in the HUD</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Knock out every dog in three arenas before your cats run out.</li>
-              <li>Heavy cats smash stone; the white cat explodes on impact.</li>
-              <li>Clear a level for a +1000 bonus plus +250 per spare cat.</li>
-              <li>Turns alternate with the bot; the last KO grants +1000.</li>
-              <li>Cheats are host-only and do not work in online rooms.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="cc-foot"><span class="cc-note">Press H to reopen this guide</span><button class="cc-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell UI (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "cc-app",
+      dataKey: "cc",
+      boardClass: "cc-panel cc-board",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["score", "best", "wave", "hp"] },
+      info: [
+        { raw: `<span class="cc-chip">LV <b data-hud="level">1</b>/3</span>` },
+        { raw: `<span class="cc-chip"><i class="cc-dot" style="background:${P_COLOR[0]}"></i><span data-hud="p1">P1</span>&nbsp;<b data-hud="s1">0</b></span>` },
+        { raw: `<span class="cc-chip" data-hud="p2wrap"><i class="cc-dot" style="background:${P_COLOR[1]}"></i><span data-hud="p2">P2</span>&nbsp;<b data-hud="s2">0</b></span>` },
+        { raw: `<span class="cc-chip"><i class="cc-dot" data-hud="turndot"></i><span data-hud="turn">—</span></span>` },
+        { raw: `<span class="cc-chip" data-hud="statuswrap"><span data-status aria-live="polite">Ready</span></span>` },
+        { raw: `<span class="cc-ammo" data-ammo></span>` },
+        { raw: `<b class="cc-val" data-val="angle">45°</b>` },
+        { raw: `<b class="cc-val" data-val="power">62%</b>` },
+      ],
+      controls: [
+        { icon: "arrowLeft", attrs: ' data-hold="panL" aria-label="Pan camera left" title="Pan camera left"' },
+        { icon: "arrowRight", attrs: ' data-hold="panR" aria-label="Pan camera right" title="Pan camera right"' },
+        { icon: "home", attrs: ' data-act="home" aria-label="Back to slingshot" title="Back to slingshot"' },
+        { icon: "minus", attrs: ' data-hold="angD" aria-label="Lower angle" title="Lower angle"' },
+        { icon: "plus", attrs: ' data-hold="angU" aria-label="Raise angle" title="Raise angle"' },
+        { icon: "minus", attrs: ' data-hold="powD" aria-label="Less power" title="Less power"' },
+        { icon: "plus", attrs: ' data-hold="powU" aria-label="More power" title="More power"' },
+        { label: "Ability", variant: "gui-primary", attrs: ' data-act="ability" hidden' },
+        { label: "Fire", variant: "gui-primary", attrs: ' data-act="fire"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", `
+            <svg class="cc-svg" data-svg viewBox="0 0 ${VIEW_W} ${VIEW_H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cat Crash arena">
+              <rect x="0" y="0" width="${WORLD_W}" height="${VIEW_H}" fill="#f8fafc"/>
+              <g data-far></g>
+              <g data-near></g>
+              <g>
+                <rect x="0" y="${GROUND}" width="${WORLD_W}" height="${VIEW_H - GROUND}" fill="#eceae7"/>
+                <path d="M0 ${GROUND}H${WORLD_W}" stroke="#d6d3d1" stroke-width="2"/>
+                <g data-sling></g>
+                <g data-blocks></g>
+                <g data-dogs></g>
+                <g data-aim></g>
+                <g data-cat></g>
+                <g data-fx></g>
+                <g data-marker></g>
+              </g>
+            </svg>`);
+          const banner = mk("div", { class: "cc-banner", "data-banner": "", hidden: "" }, board);
+          banner.insertAdjacentHTML("beforeend", '<div class="cc-card"><div class="cc-head"><h3 data-banner-title></h3></div><p data-banner-sub></p></div>');
+          return {};
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-over-title></span>',
+          body: '<p data-over-sub></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Best <b data-over-best>0</b></span><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="rematch">Rematch</button><button class="gui-btn" type="button" data-exit>Exit</button></div></div>',
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close-cheats",
+          toggles: [
+            { key: "cheat", value: "ammo", label: "Infinite ammo" },
+            { key: "cheat", value: "onehit", label: "One-hit KO" },
+            { key: "cheat", value: "power", label: "Max power +35%" },
+            { key: "cheat", value: "slow", label: "Slow motion" },
+            { key: "cheat", value: "arc", label: "Long trajectory" },
+          ],
+          cardActions: [
+            { key: "act", value: "cheat-ammo", label: "+Ammo" },
+            { key: "act", value: "cheat-clear", label: "Clear" },
+            { key: "act", value: "cheat-skip", label: "Skip" },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">Drag</span> the cat from the slingshot, release to launch',
+              '<span class="gui-kbd">A D</span> / wheel — pan camera · <span class="gui-kbd">Home</span> — recenter',
+              '<span class="gui-kbd">↑ ↓ ← →</span> or <span class="gui-kbd">W S</span> — angle / power',
+              '<span class="gui-kbd">1-4</span> — pick cat · <span class="gui-kbd">Space</span> — fire / ability',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Drag on the arena to aim and launch, tap the flying cat for its ability",
+              "Drag near the slingshot to set angle/power; pick a cat in the info panel",
+            ] },
+            { title: "Rules", items: [
+              "Knock out every dog in three arenas before your cats run out.",
+              "Heavy cats smash stone; the white cat explodes on impact.",
+              "Clear a level for a +1000 bonus plus +250 per spare cat.",
+              "Turns alternate with the bot; the last KO grants +1000.",
+              "Cheats are host-only and do not work in online rooms.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     const $ = (s, r) => (r || root).querySelector(s);
+    /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     const board = $("[data-board]"), svg = $("[data-svg]");
     const farG = $("[data-far]"), nearG = $("[data-near]"), slingG = $("[data-sling]");
     const blocksG = $("[data-blocks]"), dogsG = $("[data-dogs]"), aimG = $("[data-aim]");
@@ -368,7 +276,7 @@ export function mount(root, context = {}) {
         cheatOv.hidden = !cheatsOpen || helpOpen;
         pauseOv.hidden = !paused || cheatsOpen || helpOpen;
         helpOv.hidden = !helpOpen;
-        const label = pauseBtn.querySelector(".cc-btn-label");
+        const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
@@ -1023,6 +931,17 @@ export function mount(root, context = {}) {
                 if (helpOpen) toggleHelp(false);
                 cheatsOpen = !cheatsOpen;
                 syncOverlays();
+            }
+            return;
+        }
+        const cheatToggle = e.target.closest('[data-ov="cheat"] [data-cheat]');
+        if (cheatToggle && !online) {
+            const k = cheatToggle.dataset.cheat;
+            if (k in cheats) {
+                cheats[k] = !cheats[k];
+                cheatToggle.classList.toggle("on", cheats[k]);
+                const em = cheatToggle.querySelector("em");
+                if (em) em.textContent = cheats[k] ? "ON" : "OFF";
             }
             return;
         }

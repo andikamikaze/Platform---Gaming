@@ -11,6 +11,7 @@
 /* =============================================================== */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "periodic-quiz", // must match the file name (without .js)
@@ -449,179 +450,6 @@ function reduce(state, action, actor, online) {
     }
 }
 
-/* ---- styles (injected into the shell) ---- */
-const CSS_TEXT = `
-/* ---- minimalist light theme, scoped to this game ---- */
-.pq-app{position:relative;min-width:0;--ink:#111827;--mut:#6b7280;--line:#e5e7eb;--card:#ffffff;--bg:#f6f7fb;--acc:#4f46e5;--acc2:#ec4899;--good:#10b981;--bad:#ef4444;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
-.pq-app [hidden]{display:none!important}
-.pq-app button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
-.pq-app button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.pq-app .pq-panel{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-height:420px;min-width:0;overflow:hidden}
-.pq-app .pq-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
-.pq-app .pq-center{text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
-/* players + match info */
-.pq-app .pq-head{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:stretch}
-.pq-app .pq-player{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px;min-width:0;transition:box-shadow .16s}
-.pq-app .pq-player.s1{border-left-color:var(--acc2)}
-.pq-app .pq-player.on{box-shadow:0 0 0 3px rgba(79,70,229,.14)}
-.pq-app .pq-player.s1.on{box-shadow:0 0 0 3px rgba(236,72,153,.14)}
-.pq-app .pq-pname{font-weight:800;font-size:13.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.pq-app .pq-tag{font-size:10px;font-weight:700;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:2px 8px}
-.pq-app .pq-pstats{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.pq-app .pq-pstats b{font-size:18px;color:var(--ink)}
-.pq-app .pq-hearts{color:var(--bad);letter-spacing:2px;font-size:13px}
-.pq-app .pq-mid{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:120px}
-.pq-app .pq-chip{font-size:10.5px;font-weight:700;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 10px;white-space:nowrap}
-.pq-app .pq-toss{font-size:10.5px;color:var(--mut);text-align:center}
-/* prompt + clock */
-.pq-app .pq-prompt{display:flex;flex-direction:column;gap:8px;padding:12px 16px}
-.pq-app .pq-kind{align-self:center;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);background:rgba(79,70,229,.08);border-radius:999px;padding:4px 12px}
-.pq-app .pq-q{font-size:19px;font-weight:800;text-align:center;line-height:1.35}
-.pq-app .pq-clock{display:flex;align-items:center;gap:8px}
-.pq-app .pq-timer{flex:1;height:6px;background:var(--line);border-radius:999px;overflow:hidden}
-.pq-app .pq-timer i{display:block;height:100%;background:var(--acc);border-radius:999px;transition:width .2s linear}
-.pq-app .pq-timer i.low{background:var(--bad)}
-.pq-app .pq-tleft{font-size:11px;font-weight:700;color:var(--mut);min-width:32px;text-align:right}
-/* periodic table */
-.pq-app .pq-tablewrap{overflow-x:auto;max-width:100%;padding:4px 2px;min-width:0}
-.pq-app .pq-table{display:grid;grid-template-columns:repeat(18,minmax(26px,1fr));gap:3px;min-width:540px;max-width:880px;margin:0 auto}
-.pq-app .pq-cell{position:relative;aspect-ratio:1;border:0;border-radius:6px;font-weight:800;font-size:clamp(9px,1.4vw,13px);color:#0b1020;display:grid;place-items:center;cursor:default;padding:0;transition:transform .08s}
-.pq-app .pq-table.live .pq-cell{cursor:pointer}
-.pq-app .pq-table.live .pq-cell:hover{transform:scale(1.1)}
-.pq-app .pq-z{position:absolute;top:1px;left:3px;font-size:7px;font-weight:700;opacity:.6}
-.pq-app .pq-cell.cur{box-shadow:0 0 0 2px var(--ink)}
-.pq-app .pq-cell.good{box-shadow:0 0 0 3px var(--good)}
-.pq-app .pq-cell.bad{box-shadow:0 0 0 3px var(--bad)}
-.pq-app .pq-cell.hint{outline:2px dashed var(--acc);outline-offset:1px;animation:pq-pulse 1s infinite}
-.pq-app .pq-cell.scan{box-shadow:0 0 0 1.5px rgba(17,24,39,.35)}
-.pq-app .pq-ph{aspect-ratio:1;border:1px dashed var(--line);border-radius:6px;display:grid;place-items:center;font-size:8px;color:var(--mut);font-weight:700;background:var(--card)}
-.pq-app .pq-spacer{height:8px}
-.pq-app .pq-legend{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:center;font-size:10px;color:var(--mut)}
-.pq-app .pq-legend i{width:9px;height:9px;border-radius:3px;display:inline-block;margin-right:4px;vertical-align:-1px}
-/* options */
-.pq-app .pq-opts{display:grid;grid-template-columns:repeat(2,minmax(0,230px));gap:8px;justify-content:center;width:100%}
-.pq-app .pq-opt{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--card);border-radius:10px;min-height:56px;padding:12px;font-size:15px;font-weight:700;cursor:pointer;text-align:left;transition:border-color .16s,background .16s}
-.pq-app .pq-opt kbd{flex:none;width:20px;height:20px;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;font-size:11px;font-weight:800;color:var(--mut);background:var(--bg)}
-.pq-app .pq-opt:not(:disabled):hover{border-color:var(--acc)}
-.pq-app .pq-opt.good{background:#ecfdf5;border-color:var(--good)}
-.pq-app .pq-opt.bad{background:#fef2f2;border-color:var(--bad)}
-.pq-app .pq-opt.hint{border-style:dashed;border-color:var(--acc)}
-.pq-app .pq-opt.gone{visibility:hidden}
-.pq-app .pq-opt:disabled{cursor:default;opacity:.85}
-/* feedback + cursor strip + d-pad */
-.pq-app .pq-fb{min-height:24px;text-align:center;font-weight:700;font-size:14px;color:var(--mut);line-height:1.4}
-.pq-app .pq-fb.good{color:var(--good)}
-.pq-app .pq-fb.bad{color:var(--bad)}
-.pq-app .pq-strip{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap}
-.pq-app .pq-focus{font-size:13px;color:var(--mut)}
-.pq-app .pq-focus b{font-size:16px;color:var(--ink);margin-right:4px}
-.pq-app .pq-pad{display:grid;grid-template-columns:repeat(3,58px);grid-auto-rows:44px;gap:8px;justify-content:center}
-.pq-app .pq-pad button{border:1px solid var(--line);background:var(--card);border-radius:10px;font-size:16px;font-weight:800;cursor:pointer}
-.pq-app .pq-pad button:not(:disabled):active{background:#eef2ff}
-.pq-app .pq-pad button:disabled{opacity:.45;cursor:default}
-.pq-app .pq-pick{color:var(--acc);font-size:13px}
-/* buttons */
-.pq-app .pq-mini{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;color:var(--mut);cursor:pointer}
-.pq-app .pq-mini:hover{border-color:var(--acc);color:var(--acc)}
-.pq-app .pq-cta{border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:8px;min-height:44px;padding:8px 20px;font-size:15px;font-weight:800;cursor:pointer}
-.pq-app .pq-cta:hover{filter:brightness(1.07)}
-.pq-app .pq-cta.alt{background:var(--card);color:var(--ink);border:1px solid var(--line)}
-/* menu + results */
-.pq-app .pq-menu h3,.pq-app .pq-over h3{margin:0 0 4px;font-size:20px}
-.pq-app .pq-sub{margin:0 0 12px;font-size:13px;color:var(--mut);line-height:1.5}
-.pq-app .pq-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px}
-.pq-app .pq-level{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:4px;text-align:left;cursor:pointer;font-size:11.5px;color:var(--mut)}
-.pq-app .pq-level b{font-size:14px;color:var(--ink)}
-.pq-app .pq-level.sel{border-color:var(--acc);box-shadow:0 0 0 3px rgba(79,70,229,.12)}
-.pq-app .pq-level:disabled{cursor:default;opacity:.7}
-.pq-app .pq-facts{margin:0 0 12px;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:var(--mut)}
-.pq-app .pq-best{font-size:12.5px;color:var(--mut);margin:0 0 12px}
-.pq-app .pq-wait{font-size:13px;color:var(--mut);font-weight:700}
-.pq-app .pq-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.pq-app .pq-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
-.pq-app .pq-stat{border:1px solid var(--line);border-radius:10px;padding:12px;font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:4px}
-.pq-app .pq-stat b{color:var(--ink);font-size:13px}
-.pq-app .pq-badge{display:inline-block;font-size:10.5px;font-weight:800;border-radius:999px;padding:4px 10px;background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;margin-bottom:12px}
-/* overlays */
-.pq-app .pq-overlay{position:absolute;inset:0;background:rgba(17,24,39,.45);display:grid;place-items:center;padding:12px;z-index:30;border-radius:14px;overflow:auto}
-.pq-app .pq-modal{background:var(--card);border:1px solid var(--line);border-radius:12px;max-width:580px;width:100%;max-height:100%;overflow:auto;padding:20px;position:relative}
-.pq-app .pq-modal h3{margin:0 0 8px;font-size:18px}
-.pq-app .pq-x{position:absolute;top:8px;right:8px;border:1px solid var(--line);background:var(--card);border-radius:8px;width:36px;height:36px;cursor:pointer;font-weight:800;color:var(--mut)}
-.pq-app .pq-help h4{margin:12px 0 4px;font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut)}
-.pq-app .pq-help p,.pq-app .pq-help li{font-size:13px;line-height:1.55;color:var(--mut);margin:0 0 8px}
-.pq-app .pq-help ul{margin:0;padding-left:18px}
-.pq-app .pq-help kbd{border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:11px;background:var(--bg)}
-.pq-app .pq-cheat{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px}
-.pq-app .pq-cheat div{font-size:12.5px;color:var(--mut)}
-.pq-app .pq-cheat div b{display:block;font-size:13px;color:var(--ink)}
-.pq-app .pq-cheat button{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:8px 12px;font-size:12px;font-weight:800;cursor:pointer;color:var(--acc)}
-.pq-app .pq-cheat button:disabled{opacity:.45;cursor:default;color:var(--mut)}
-.pq-app .pq-note{font-size:11.5px;color:var(--mut);margin-top:12px}
-@keyframes pq-pulse{50%{outline-color:transparent}}
-@media (max-width:640px){
-.pq-app .pq-head{grid-template-columns:1fr 1fr;gap:8px}
-.pq-app .pq-mid{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;min-width:0}
-.pq-app .pq-q{font-size:16px}
-.pq-app .pq-panel{padding:10px;gap:8px}
-.pq-app .pq-opts{grid-template-columns:1fr 1fr;gap:8px}
-.pq-app .pq-opt{font-size:13.5px;padding:10px}
-.pq-app .pq-modal{padding:16px}
-}
-@media (pointer:coarse){
-.pq-app .pq-mini{min-height:44px;padding:8px 12px}
-.pq-app .pq-x{width:44px;height:44px}
-.pq-app .pq-cheat button{min-height:44px}
-}
-@media (prefers-reduced-motion:reduce){.pq-app *{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
-
-/* ---- layout system: HUD + fill-height board (keep LAST) ---- */
-.pq-app.game-fill > .pq-panel[data-board]{position:relative;flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.pq-app .pq-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;min-width:0;font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
-.pq-app .pq-hud .pq-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;font-size:10.5px;white-space:nowrap}
-.pq-app .pq-hud .pq-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-.pq-app .pq-hud .pq-chip.on{border-color:var(--acc);color:var(--acc)}
-.pq-app .pq-hud .pq-bar{width:46px;height:5px;background:var(--line);border-radius:999px;overflow:hidden}
-.pq-app .pq-hud .pq-bar i{display:block;height:100%;width:100%;background:var(--acc);border-radius:999px;transition:width .2s linear}
-.pq-app .pq-hud .pq-bar i.low{background:var(--bad)}
-.pq-app .pq-hud .pq-spacer{flex:1 1 auto}
-.pq-app .pq-hud .pq-hbtn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:6px 10px;border:1px solid var(--line);background:var(--card);border-radius:999px;font-size:10px;font-weight:800;color:var(--mut);cursor:pointer}
-.pq-app .pq-hud .pq-hbtn:hover{border-color:var(--acc);color:var(--acc)}
-.pq-app .pq-hud .pq-hbtn.on{border-color:var(--acc);color:var(--acc);background:#eef2ff}
-.pq-app .pq-hud .pq-hbtn svg{flex:none;display:block}
-.pq-app .pq-content{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding-right:2px}
-.pq-app .pq-padhost{flex:none}
-.pq-app .pq-padhost:empty{display:none}
-.pq-app .pq-modal{display:flex;flex-direction:column;overflow:hidden;max-height:100%}
-.pq-app .pq-modal .pq-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;padding-bottom:10px;border-bottom:1px solid var(--line)}
-.pq-app .pq-modal .pq-head h3{margin:0;font-size:16px}
-.pq-app .pq-modal .pq-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding-top:10px}
-.pq-app .pq-modal .pq-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-@media (max-width:640px){
-.pq-app.game-fill > .pq-panel[data-board]:has(.pq-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-.pq-app .pq-hud{gap:5px;margin-bottom:8px}
-.pq-app .pq-hud .pq-chip{padding:4px 6px;font-size:9px}
-.pq-app .pq-hud .pq-chip[data-hud="best"],
-.pq-app .pq-hud .pq-chip[data-hud="toss"],
-.pq-app .pq-hud .pq-chip[data-hud="lv"],
-.pq-app .pq-hud .pq-chip[data-hud="status"]{display:none}
-.pq-app .pq-hud .pq-bar{width:36px}
-.pq-app .pq-hud .pq-hbtn{min-height:32px;padding:5px 9px;font-size:10px}
-.pq-app .pq-hud .pq-hlbl,
-.pq-app .pq-hud .pq-spacer{display:none}
-.pq-app .pq-overlay{padding:8px}
-.pq-app .pq-modal{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.pq-app .pq-scroll,
-.pq-app .pq-cheat-scroll,
-.pq-app .pq-content{scrollbar-width:none}
-.pq-app .pq-scroll::-webkit-scrollbar,
-.pq-app .pq-cheat-scroll::-webkit-scrollbar,
-.pq-app .pq-content::-webkit-scrollbar{display:none}
-.pq-app .pq-modal .pq-foot{position:static;margin-top:8px;padding-top:8px}
-.pq-app .pq-note{display:none}
-.pq-app .pq-padhost .pq-pad{grid-template-columns:repeat(3,46px);grid-auto-rows:40px}
-}
-`;
-
 /* =============================================================== */
 /* mount() - UI + input + networking wiring (template contract)     */
 /* =============================================================== */
@@ -707,81 +535,99 @@ export function mount(root, context = {}) {
 
     const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
-    root.innerHTML = `
-<style>${CSS_TEXT}</style>
-<div class="game-app pq-app game-fill" data-pq>
-  <div class="pq-hud">
-    <span class="pq-chip" data-hud="p0">YOU 0✓ 3♥</span>
-    <span class="pq-chip" data-hud="p1">BOT 0✓ 3♥</span>
-    <span class="pq-chip">LV <b data-hud="lv">1</b></span>
-    <span class="pq-chip">Q <b data-hud="q">—</b></span>
-    <span class="pq-chip">TURN <b data-hud="turn">—</b></span>
-    <span class="pq-chip">BEST <b data-hud="best">0</b></span>
-    <span class="pq-chip" data-hud="toss"></span>
-    <span class="pq-chip pq-clock" data-clock hidden>TIME <b data-hud="time">0s</b><span class="pq-bar"><i data-hud="timerbar"></i></span></span>
-    <span class="pq-chip" data-hud="status">Ready</span>
-    <span class="pq-spacer"></span>
-    <button class="pq-hbtn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pq-hlbl">Help</span></button>
-    <button class="pq-hbtn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="pq-hlbl">Cheats</span></button>
-    <button class="pq-hbtn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="pq-hlbl">Pause</span></button>
-    <button class="pq-hbtn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="pq-hlbl">Restart</span></button>
-    <button class="pq-hbtn" type="button" data-act="pad-toggle" data-pad-toggle aria-label="Toggle D-pad" title="Toggle D-pad">${iconSVG("gamepad2", { size: 14 })}<span class="pq-hlbl">D-pad</span></button>
-    <button class="pq-hbtn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="pq-hlbl">Exit game</span></button>
-  </div>
-  <section class="game-panel pq-panel" data-board>
-    <div class="pq-content" data-content></div>
-    <div class="pq-overlay" data-ov="help" hidden>
-      <div class="pq-modal pq-help">
-        <div class="pq-head"><h3>How to play</h3><button class="pq-mini" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="pq-scroll">
-          <h4>Goal</h4>
-          <p>You and a rival (bot or friend) take turns answering. Each side has ${LIVES} lives; a wrong answer or a ${TURN_MS / 1000}-second timeout costs one. The match ends when all questions are done or someone runs out of lives - most correct answers wins, equal scores is a draw.</p>
-          <h4>Question types</h4>
-          <ul>
-            <li><b>Find on table</b> - tap the cell matching the given name + symbol.</li>
-            <li><b>Name</b> - pick the element with the given atomic number.</li>
-            <li><b>Symbol</b> - pick the symbol belonging to the element.</li>
-            <li><b>Atomic number</b> - pick the number of the given element.</li>
-          </ul>
-          <h4>Turns &amp; luck</h4>
-          <p>A coin toss decides who answers first and turns alternate. In multiplayer, seats (Player 1 / Player 2) are re-shuffled at every start - the host is not always Player 1. Only the host runs the clock and referees the match.</p>
-          <h4>Desktop controls</h4>
-          <ul>
-            <li>Mouse: click cells, options and buttons. Hovering a cell shows its info.</li>
-            <li><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd> move the table cursor, <kbd>Enter</kbd>/<kbd>Space</kbd> picks the cell.</li>
-            <li><kbd>1</kbd>-<kbd>4</kbd> picks an option · <kbd>1</kbd>-<kbd>3</kbd> selects a level in the menu.</li>
-            <li><kbd>Space</kbd> start / rematch · <kbd>R</kbd> restart · <kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>Esc</kbd> close overlays.</li>
-          </ul>
-          <h4>Mobile controls</h4>
-          <p>Tap cells or options directly, or steer the cursor with the on-screen D-pad and confirm with ✓ Pick. Toggle the pad with the D-pad button in the HUD. The table scrolls sideways on narrow screens and follows the cursor.</p>
-          <h4>Levels</h4>
-          <p>Foundations: 10 questions, 45 familiar elements, bot 55%. Main table: 12 questions, periods 1-6, bot 72%. Full table: 14 questions, all 118 elements, bot 85%. Every match is randomly generated and always solvable: unique options with exactly one correct answer, real table targets and equal turns.</p>
-          <h4>Cheats</h4>
-          <p>Offline (vs bot) only: reveal, 50:50, +1 life, skip, bot blunder and auto-solve. Using any cheat disables personal-best saving for that match.</p>
-        </div>
-        <div class="pq-foot"><span class="pq-note">Press H to reopen this guide</span><button class="pq-cta" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-    <div class="pq-overlay" data-ov="cheats" hidden>
-      <div class="pq-modal">
-        <div class="pq-head"><h3>Cheat console</h3><button class="pq-mini" type="button" data-cheats-close aria-label="Close cheats">Close</button></div>
-        <div class="pq-scroll pq-cheat-scroll">
-          <p class="pq-sub">Offline only. Anything you use here marks the match as cheated.</p>
-          <div data-cheat-body></div>
-        </div>
-        <div class="pq-foot"><span class="pq-note">Tip: press <b>C</b> to toggle this console, <b>Esc</b> to close.</span><button class="pq-cta alt" type="button" data-cheats-close>Done</button></div>
-      </div>
-    </div>
-    <div class="pq-overlay" data-ov="pause" hidden>
-      <div class="pq-modal pq-center">
-        <div class="pq-head"><h3>Paused</h3><span class="pq-tag">Clock stopped</span></div>
-        <div class="pq-scroll"><p class="pq-sub">The turn clock, bot and reveal timers are frozen. Resume to continue exactly where you left off.</p></div>
-        <div class="pq-foot"><span class="pq-note">Press P or Esc to resume</span><button class="pq-cta" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="pq-padhost" data-padhost></div>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const kit = createGameShell(root, {
+      prefix: "pq",
+      boardClass: "pq-panel",
+      category: context.category || META.category,
+      hud: { keys: { round: "q" }, values: { q: "1/10", score: 0 }, hiddenChips: ["lives", "time"] },
+      info: [
+        { raw: '<span class="gui-chip" data-hud="p0">YOU 0✓ 3♥</span>' },
+        { raw: '<span class="gui-chip" data-hud="p1">BOT 0✓ 3♥</span>' },
+        { raw: '<span class="gui-chip">LV <b data-hud="lv">1</b></span>' },
+        { raw: '<span class="gui-chip">TURN <b data-hud="turn">—</b></span>' },
+        { raw: '<span class="gui-chip"' + (online ? " hidden" : "") + '>BEST <b data-hud="best">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="toss"></span>' },
+        { raw: '<span class="gui-chip pq-clock" data-clock hidden>TIME <b data-hud="time">0s</b><span class="pq-bar"><i data-hud="timerbar"></i></span></span>' },
+        { raw: '<span class="gui-chip" data-hud="status">Ready</span>' },
+      ],
+      controls: [
+        { label: "D-pad", icon: "gamepad2", attrs: ' data-act="pad-toggle" data-pad-toggle' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("div", { class: "pq-content", "data-content": "" }, board);
+          return {};
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          mk("div", { class: "pq-padhost", "data-padhost": "" }, padEl);
+          return {};
+        },
+      },
+      overlays: {
+        menu: {
+          title: "Choose a level",
+          body: '<div data-el="menuBody"></div>',
+        },
+        over: {
+          title: "Match over",
+          body: '<div data-el="overBody"></div>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheats: {
+          title: "Cheat console",
+          closeLabel: "Close", closeAction: "cheats-close",
+          paragraphs: ["Offline only. Anything you use here marks the match as cheated."],
+          cardActions: [
+            { key: "cheat", value: "reveal", label: "Reveal answer" },
+            { key: "cheat", value: "fifty", label: "50:50" },
+            { key: "cheat", value: "life", label: "+1 life" },
+            { key: "cheat", value: "skip", label: "Skip question" },
+            { key: "cheat", value: "blunder", label: "Bot blunder" },
+            { key: "cheat", value: "solve", label: "Auto-solve" },
+          ],
+          note: "Press C to toggle this console, Esc to close.",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: [
+              "You and a rival (bot or friend) take turns answering. Each side has " + LIVES + " lives; a wrong answer or a " + (TURN_MS / 1000) + "-second timeout costs one. The match ends when all questions are done or someone runs out of lives - most correct answers wins, equal scores is a draw.",
+            ] },
+            { title: "Question types", items: [
+              "<b>Find on table</b> - tap the cell matching the given name + symbol.",
+              "<b>Name</b> - pick the element with the given atomic number.",
+              "<b>Symbol</b> - pick the symbol belonging to the element.",
+              "<b>Atomic number</b> - pick the number of the given element.",
+            ] },
+            { title: "Turns & luck", paragraphs: [
+              "A coin toss decides who answers first and turns alternate. In multiplayer, seats (Player 1 / Player 2) are re-shuffled at every start - the host is not always Player 1. Only the host runs the clock and referees the match.",
+            ] },
+            { title: "Desktop controls", items: [
+              "Mouse: click cells, options and buttons. Hovering a cell shows its info.",
+              '<span class="gui-kbd">←</span> <span class="gui-kbd">↑</span> <span class="gui-kbd">→</span> <span class="gui-kbd">↓</span> move the table cursor, <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> picks the cell.',
+              '<span class="gui-kbd">1</span>-<span class="gui-kbd">4</span> picks an option · <span class="gui-kbd">1</span>-<span class="gui-kbd">3</span> selects a level in the menu.',
+              '<span class="gui-kbd">Space</span> start / rematch · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">Esc</span> close overlays.',
+            ] },
+            { title: "Mobile controls", paragraphs: [
+              "Tap cells or options directly, or steer the cursor with the on-screen D-pad and confirm with Pick. Toggle the pad with the D-pad button in the HUD. The table scrolls sideways on narrow screens and follows the cursor.",
+            ] },
+            { title: "Levels", paragraphs: [
+              "Foundations: 10 questions, 45 familiar elements, bot 55%. Main table: 12 questions, periods 1-6, bot 72%. Full table: 14 questions, all 118 elements, bot 85%. Every match is randomly generated and always solvable: unique options with exactly one correct answer, real table targets and equal turns.",
+            ] },
+            { title: "Cheats", paragraphs: [
+              "Offline (vs bot) only: reveal, 50:50, +1 life, skip, bot blunder and auto-solve. Using any cheat disables personal-best saving for that match.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     const $ = (sel) => root.querySelector(sel);
     const board = $("[data-board]");
@@ -793,7 +639,10 @@ export function mount(root, context = {}) {
     const helpOv = $('[data-ov="help"]');
     const cheatOv = $('[data-ov="cheats"]');
     const pauseOv = $('[data-ov="pause"]');
-    const cheatBody = $("[data-cheat-body]");
+    const menuOv = $('[data-ov="menu"]');
+    const overOv = $('[data-ov="over"]');
+    const menuBody = $('[data-el="menuBody"]');
+    const overBody = $('[data-el="overBody"]');
 
     /* ---------------- helpers ---------------- */
     const seatOfMe = () => (online ? (state ? (room.isHost ? state.hostSeat : 1 - state.hostSeat) : -1) : 0);
@@ -911,10 +760,10 @@ export function mount(root, context = {}) {
         const last = state.last;
         if (state.phase === "reveal" && last) {
             const who = esc(state.players[last.seat].name);
-            if (last.skipped) return '<div class="pq-fb" aria-live="polite">⏭ ' + who + " skipped - no penalty, no point.</div>";
-            if (last.timeout) return '<div class="pq-fb bad" aria-live="polite">⏱ Time is up for ' + who + " - it was " + esc(answerText(q)) + ".</div>";
-            if (last.good) return '<div class="pq-fb good" aria-live="polite">✔ ' + who + " scores!</div>";
-            return '<div class="pq-fb bad" aria-live="polite">✘ Wrong - it was ' + esc(answerText(q)) + ".</div>";
+            if (last.skipped) return '<div class="pq-fb" aria-live="polite">' + who + " skipped - no penalty, no point.</div>";
+            if (last.timeout) return '<div class="pq-fb bad" aria-live="polite">Time is up for ' + who + " - it was " + esc(answerText(q)) + ".</div>";
+            if (last.good) return '<div class="pq-fb good" aria-live="polite">' + who + " scores!</div>";
+            return '<div class="pq-fb bad" aria-live="polite">Wrong - it was ' + esc(answerText(q)) + ".</div>";
         }
         if (myTurn()) {
             const hint = q.kind === "find" ? "Your turn - tap a cell, or steer with arrows / D-pad and press Enter." : "Your turn - pick an option (keys 1-4).";
@@ -941,8 +790,8 @@ export function mount(root, context = {}) {
         const startable = canStart();
         let h = '<div class="pq-card pq-menu"><h3>Choose a level</h3><p class="pq-sub">Every match is freshly generated and always solvable: unique options, real table targets, equal turns. The coin toss and (in multiplayer) the seats are rolled when the match starts.</p><div class="pq-levels">';
         h += LEVELS.map((L) => '<button type="button" class="pq-level' + (ui.level === L.id ? " sel" : "") + '" data-level="' + L.id + '"' + (startable ? "" : " disabled") + "><b>" + L.id + ". " + L.name + "</b><span>" + L.rounds + " questions · " + L.desc + "</span><span>Bot accuracy " + Math.round(L.bot * 100) + "%</span></button>").join("");
-        h += '</div><ul class="pq-facts"><li>🪙 A coin toss decides who answers first.</li><li>' +
-            (online ? "🎲 Seats are shuffled at every start - the host is not always Player 1." : "🤖 You face the bot; it answers with level-based accuracy.") +
+        h += '</div><ul class="pq-facts"><li>A coin toss decides who answers first.</li><li>' +
+            (online ? "Seats are shuffled at every start - the host is not always Player 1." : "You face the bot; it answers with level-based accuracy.") +
             "</li><li>♥ " + LIVES + " lives each · wrong or late answers cost one.</li></ul>";
         if (!online && best > 0) h += '<p class="pq-best">Personal best (no cheats): <b>' + best + "</b> correct in one match</p>";
         h += startable
@@ -954,7 +803,7 @@ export function mount(root, context = {}) {
         const me = seatOfMe();
         const w = state.winner;
         const winName = w === "draw" ? null : esc(state.players[w].name);
-        const title = w === "draw" ? "It is a draw" : w === me ? (online ? "You win! 🎉" : "You beat the bot! 🎉") : online ? winName + " wins" : "The bot wins";
+        const title = w === "draw" ? "It is a draw" : w === me ? (online ? "You win!" : "You beat the bot!") : online ? winName + " wins" : "The bot wins";
         const sub = state.reason === "lives"
             ? esc(state.players[1 - w].name) + " ran out of lives."
             : "All " + state.total + " questions answered.";
@@ -983,7 +832,13 @@ export function mount(root, context = {}) {
             { id: "blunder", t: "Bot blunder", d: "Force the bot's next answer to be wrong.", label: state && state.botBlunder ? "Armed" : "Use", dis: !(playing || revealOk) || Boolean(state && state.botBlunder) },
             { id: "solve", t: "Auto-solve", d: "Instantly answer the current question correctly.", label: "Use", dis: !mine },
         ];
-        cheatBody.innerHTML = rows.map((r) => '<div class="pq-cheat"><div><b>' + r.t + "</b>" + r.d + '</div><button type="button" data-cheat="' + r.id + '"' + (r.dis ? " disabled" : "") + ">" + r.label + "</button></div>").join("");
+        root.querySelectorAll("[data-cheat]").forEach((btn) => {
+            const row = rows.find((r) => r.id === btn.dataset.cheat);
+            if (!row) return;
+            btn.disabled = Boolean(row.dis);
+            const em = btn.querySelector("em");
+            if (em) em.textContent = row.label;
+        });
     }
     function render() {
         if (!state) {
@@ -993,9 +848,13 @@ export function mount(root, context = {}) {
         }
         const qKey = state.seed + ":" + state.idx;
         if (ui.qKey !== qKey) { ui.qKey = qKey; ui.reveal = false; ui.fifty = null; }
-        if (state.phase === "menu") content.innerHTML = menuHTML();
-        else if (state.phase === "over") content.innerHTML = overHTML();
-        else content.innerHTML = gameHTML();
+        const menuVisible = state.phase === "menu";
+        const overVisible = state.phase === "over";
+        menuOv.hidden = !menuVisible || ui.help || ui.cheats || paused;
+        overOv.hidden = !overVisible || ui.help || ui.cheats || paused;
+        if (menuVisible && menuBody) menuBody.innerHTML = menuHTML();
+        if (overVisible && overBody) overBody.innerHTML = overHTML();
+        content.innerHTML = (!menuVisible && !overVisible) ? gameHTML() : "";
         const q = currentQ();
         padHost.innerHTML = (!ui.help && !ui.cheats && !paused && q && q.kind === "find" && ui.pad) ? padHTML() : "";
         updateCheats();
@@ -1024,8 +883,9 @@ export function mount(root, context = {}) {
             : "—");
         const bestChip = $('[data-hud="best"]');
         if (bestChip) { bestChip.textContent = String(best); bestChip.hidden = online; }
+        kit.setChip("score", s && s.players ? s.players[seatOfMe() < 0 ? 0 : seatOfMe()].correct : 0);
         setText('[data-hud="toss"]', s && (s.phase === "playing" || s.phase === "reveal")
-            ? "🪙 " + s.players[s.first].name + (online ? " · you are P" + (seatOfMe() + 1) : "")
+            ? s.players[s.first].name + (online ? " · you are P" + (seatOfMe() + 1) : "")
             : "");
         clockChip.hidden = !s || s.phase !== "playing";
         if (!clockChip.hidden) {
@@ -1043,19 +903,22 @@ export function mount(root, context = {}) {
         cheatsBtn.hidden = online;
         const pbtn = $("[data-pause]");
         pbtn.hidden = online;
-        const plabel = pbtn.querySelector(".pq-hlbl");
+        const plabel = pbtn.querySelector(".gui-btn-label");
         if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
+        kit.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pbtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         const padbtn = $("[data-pad-toggle]");
         padbtn.classList.toggle("on", ui.pad);
-        const padlabel = padbtn.querySelector(".pq-hlbl");
+        const padlabel = padbtn.querySelector(".gui-btn-label");
         if (padlabel) padlabel.textContent = "D-pad " + (ui.pad ? "on" : "off");
         padbtn.setAttribute("aria-label", "D-pad " + (ui.pad ? "on" : "off"));
 
         helpOv.hidden = !ui.help;
-        cheatOv.hidden = online || !ui.cheats || ui.help;
+        cheatOv.hidden = online || !ui.cheats || ui.help || paused;
         pauseOv.hidden = online || !paused || ui.help || ui.cheats;
+        menuOv.hidden = !s || s.phase !== "menu" || ui.help || ui.cheats || paused;
+        overOv.hidden = !s || s.phase !== "over" || ui.help || ui.cheats || paused;
         syncOverlayPause();
     }
     function paintClock(remain) {
@@ -1200,7 +1063,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { setPaused(); return; }
         if (t.closest("[data-resume]")) { setPaused(false); return; }
         if (t.closest("[data-restart]")) { restart(); return; }
-        if (t.classList && t.classList.contains("pq-overlay")) {
+        if (t.classList && t.classList.contains("gui-ov")) {
             const which = t.dataset.ov;
             if (which === "help") toggleHelp(false);
             else if (which === "cheats") toggleCheats(false);
@@ -1312,6 +1175,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKey);
             clearAllTimers();
             clearInterval(tickI);
+            root.replaceChildren();
         },
     };
 }

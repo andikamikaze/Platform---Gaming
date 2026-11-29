@@ -3,7 +3,7 @@
    Fixed, hand-validated levels. Race a rival (bot or human) for the gold key.
    Enemies telegraph and move on a cadence, so damage is never guaranteed. */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "mini-dungeon",
@@ -463,183 +463,92 @@ export function mount(root, context = {}) {
     };
     const px = (t) => t * TS + TS / 2;
 
-    root.innerHTML = `
-<style>
-.md-app{max-width:940px;width:100%;box-sizing:border-box;margin:0 auto;padding:12px;display:flex;flex-direction:column;gap:10px;color:#e6ebf2;font-family:inherit}
-.md-app *{box-sizing:border-box}
-.md-app [hidden]{display:none!important}
-.md-app :is(button):focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
-.md-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.md-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;font-size:11px;color:#c3ccda;background:#ffffff08;border:1px solid #ffffff12;border-radius:999px;padding:5px 10px;line-height:1;white-space:nowrap}
-.md-chip b{color:#eef2f8;font-weight:700;font-variant-numeric:tabular-nums}
-.md-hearts{gap:3px;padding:4px 9px}
-.md-hearts svg{display:block}
-.md-turn{font-weight:700}
-.md-dot{width:7px;height:7px;border-radius:50%;background:#5b6678;transition:background .2s}
-.md-dot.on{background:#38bdf8;box-shadow:0 0 8px #38bdf8aa}
-.md-beat{width:12px;height:12px;margin-left:2px;border-radius:3px;background:#ffffff14;border:1px solid #ffffff1f;transform:rotate(45deg)}
-.md-cheatflag{color:#facc15;font-size:12px}
-.md-spacer{flex:1 1 auto}
-.md-btn{font-family:inherit;font-size:11px;font-weight:700;letter-spacing:.04em;min-height:32px;padding:6px 10px;border-radius:9px;border:1px solid #ffffff14;background:#ffffff0a;color:#dbe1ea;cursor:pointer}
-.md-btn:hover:not(:disabled){background:#ffffff16;border-color:#38bdf855}
-.md-btn:disabled{opacity:.4;cursor:not-allowed}
-.md-btn.primary{background:#38bdf8;border-color:#38bdf8;color:#06202c}
-.md-btn.primary:hover:not(:disabled){background:#7dd3fc}
-.md-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.md-icon-btn svg{flex:none;display:block}
-.md-btn.on{border-color:#facc1588;color:#facc15}
-.md-app .md-board{position:relative;width:100%;aspect-ratio:21/15;padding:0;border:1px solid #ffffff10;border-radius:12px;background:#0f141d;overflow:hidden;min-width:0}
-.md-canvas{display:block;width:100%;height:100%;border-radius:11px;touch-action:none;cursor:pointer;background:#0a0e15}
-.md-toast{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);max-width:92%;background:#111831ee;border:1px solid #ffffff1f;border-radius:999px;padding:6px 14px;font-size:12px;font-weight:600;color:#dbe1ea;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity .2s;z-index:3}
-.md-ov{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:12px;overflow:auto;background:#0a0e15d9;border-radius:11px}
-.md-card{width:min(380px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;background:#141a26;border:1px solid #ffffff14;border-radius:12px;padding:18px;text-align:center}
-.md-head{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:10px}
-.md-head h3{margin:0;font-size:19px;font-weight:700}
-.md-body,.md-help,.md-cheats{flex:1 1 auto;min-height:0;overflow:auto}
-.md-body p{margin:0 0 12px;font-size:12.5px;line-height:1.55;color:#9aa6b8}
-.md-wait{margin:12px 0 0!important;font-size:12px;color:#7c8798}
-.md-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}
-.md-cardbtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.md-note{font-size:10.5px;color:#7c8798}
-.md-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;text-align:left}
-.md-help b{display:block;margin:0 0 6px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;color:#94a3b8;text-transform:uppercase}
-.md-help ul{margin:0 0 12px;padding-left:16px;font:600 11px/1.7 ui-monospace,monospace;color:#aab4c4}
-.md-kbd{display:inline-block;padding:1px 5px;border:1px solid #ffffff1f;border-bottom-width:2px;border-radius:5px;background:#ffffff08;color:#e6ebf2;font:inherit}
-.md-help .md-foot{grid-column:1/-1}
-.md-switch{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;background:#ffffff07;border:1px solid #ffffff10;border-radius:9px;color:#c3ccda;font-size:12px;padding:8px 10px;margin-bottom:6px;cursor:pointer;font-family:inherit;text-align:left}
-.md-switch i{width:26px;height:15px;border-radius:999px;background:#3a4356;position:relative;transition:background .18s;flex:0 0 auto}
-.md-switch i::after{content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:#cbd5e1;transition:left .18s}
-.md-switch[aria-pressed="true"]{color:#eef2f8;border-color:#38bdf855}
-.md-switch[aria-pressed="true"] i{background:#38bdf8}
-.md-switch[aria-pressed="true"] i::after{left:13px}
-.md-cheatgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
-.md-cheatgrid button{min-height:44px;background:#ffffff07;border:1px solid #ffffff10;border-radius:9px;color:#c3ccda;font-size:11.5px;padding:8px 6px;cursor:pointer;font-family:inherit}
-.md-cheatgrid button:hover,.md-switch:hover{background:#ffffff12}
-@media (max-width:640px){
-.md-app{padding:12px 8px;gap:8px}
-.md-app .md-board{padding:0}
-.md-chip{font-size:10px;padding:4px 8px;min-height:26px}
-.md-card{padding:16px}
-.md-ov{padding:8px}
-}
-@media (prefers-reduced-motion:reduce){.md-app *{animation:none!important;transition:none!important}}
-
-/* --- fill height + mobile refinements (keep last) --- */
-.md.game-fill > .md-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.md-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.md-icon-btn svg{flex:none;display:block}
-.md-card{overflow:hidden}
-.md-head,.md-foot{flex:none}
-.md-body,.md-help,.md-cheats{flex:1 1 auto;min-height:0;overflow:auto}
-@media (pointer:coarse){.md button:not(:disabled){min-height:44px}}
-@media (max-width:640px){
-.md.game-fill > .md-board:not(:has(.md-ov:not([hidden]))){aspect-ratio:21/15;flex:0 0 auto}
-.md.game-fill > .md-board:has(.md-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.md .md-hud{gap:5px;margin-bottom:0}
-.md .md-hud .md-chip{padding:4px 6px;font-size:9px}
-.md .md-hud .md-chip[data-hud="status"],.md .md-hud .md-chip[data-hud="beat"]{display:none}
-.md .md-hud .md-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.md .md-hud .md-btn-label,.md .md-hud .md-spacer{display:none}
-.md .md-ov{padding:8px}
-.md .md-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.md .md-body,.md .md-cheats,.md .md-help{scrollbar-width:none}
-.md .md-body::-webkit-scrollbar,.md .md-cheats::-webkit-scrollbar,.md .md-help::-webkit-scrollbar{display:none}
-.md .md-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid #ffffff14}
-.md .md-note{display:none}
-}
-</style>
-<div class="game-app md-app game-fill" data-md>
-  <div class="md-hud">
-    <span class="md-chip md-hearts" data-hud="hearts" data-hearts></span>
-    <span class="md-chip"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="12" r="3.4"/><path d="M11.4 12h8M16 12v3M19 12v3"/></svg>KEY <b data-hud="key" data-keytext>—</b></span>
-    <span class="md-chip">◉ <b data-hud="coins" data-coins>0</b></span>
-    <span class="md-chip">LV <b data-hud="level" data-level>1</b>/${LEVELS.length}</span>
-    <span class="md-chip">SCORE <b data-hud="score" data-score>0</b></span>
-    <span class="md-chip md-turn" data-hud="turn" data-turn>—</span>
-    <span class="md-chip" data-hud="status"><i class="md-dot" data-dot></i><span data-status>Ready</span></span>
-    <span class="md-beat" data-hud="beat" data-beat></span>
-    <span class="md-cheatflag" data-hud="cheatflag" data-cheatflag hidden>⚡</span>
-    <span class="md-spacer"></span>
-    <button class="md-btn md-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="md-btn-label">Help</span></button>
-    <button class="md-btn md-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="md-btn-label">Cheats</span></button>
-    <button class="md-btn md-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="md-btn-label">Pause</span></button>
-    <button class="md-btn md-icon-btn" type="button" data-wait aria-label="Wait one beat" title="Wait one beat (Space)">${iconSVG("clock", { size: 14 })}<span class="md-btn-label">Wait</span></button>
-    <button class="md-btn md-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="md-btn-label">Restart</span></button>
-    <button class="md-btn md-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="md-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel md-board" data-board>
-    <svg class="md-canvas" data-canvas viewBox="0 0 ${VW} ${VH}" preserveAspectRatio="xMidYMid meet" aria-label="Mini Dungeon board">
-      <rect x="0" y="0" width="${VW}" height="${VH}" rx="12" fill="#0a0e15"></rect>
-      <g data-tiles></g><g data-items></g><g data-foes></g><g data-players></g><g data-fx></g>
-      <rect data-beatflash x="0" y="0" width="${VW}" height="${VH}" rx="12" fill="#ffffff" opacity="0" pointer-events="none"></rect>
-      <rect data-hover width="${TS - 2}" height="${TS - 2}" rx="4" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0" pointer-events="none"></rect>
-    </svg>
-    <div class="md-toast" data-toast></div>
-    <div class="md-ov" data-ov="end" hidden>
-      <div class="md-card">
-        <div class="md-head"><h3 data-endtitle>—</h3></div>
-        <div class="md-body"><p data-endsub></p><p class="md-wait" data-endwait hidden>Waiting for host…</p></div>
-        <div class="md-foot"><span class="md-note">Best <b data-endbest>0</b></span><div class="md-cardbtns"><button class="md-btn primary" type="button" data-endprimary hidden>—</button><button class="md-btn" type="button" data-exit>Exit game</button></div></div>
-      </div>
-    </div>
-    <div class="md-ov" data-ov="pause" hidden>
-      <div class="md-card">
-        <div class="md-head"><h3>Paused</h3></div>
-        <div class="md-body"><p>The rival's turn, enemy cadence and effects are frozen. Press <span class="md-kbd">P</span> or <span class="md-kbd">Esc</span> to resume.</p></div>
-        <div class="md-foot"><span class="md-note">Crypt held</span><button class="md-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="md-ov" data-ov="cheat" hidden>
-      <div class="md-card">
-        <div class="md-head"><h3>Cheats</h3><button class="md-btn" type="button" data-cheat-close aria-label="Close cheats">Close</button></div>
-        <div class="md-cheats">
-          <button class="md-switch" type="button" data-cheat="god" aria-pressed="false"><i></i>God mode</button>
-          <button class="md-switch" type="button" data-cheat="reveal" aria-pressed="false"><i></i>Reveal map</button>
-          <button class="md-switch" type="button" data-cheat="freeze" aria-pressed="false"><i></i>Freeze enemies</button>
-          <div class="md-cheatgrid">
-            <button type="button" data-cheat="heal">Full heal</button>
-            <button type="button" data-cheat="key">Give key</button>
-            <button type="button" data-cheat="slay">Slay all</button>
-            <button type="button" data-cheat="warp">Warp to exit</button>
-            <button type="button" data-cheat="coins">+10 coins</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="md-ov" data-ov="help" hidden>
-      <div class="md-card">
-        <div class="md-head"><h3>How to play</h3><button class="md-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="md-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="md-kbd">W A S D</span> / arrows — step one tile</li>
-              <li><span class="md-kbd">Space</span> / <span class="md-kbd">.</span> — wait a beat</li>
-              <li>Click an adjacent tile — step or attack; click yourself — wait</li>
-              <li><span class="md-kbd">H</span> help · <span class="md-kbd">C</span> cheats · <span class="md-kbd">P</span> pause · <span class="md-kbd">R</span> restart · <span class="md-kbd">Esc</span> close</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap an adjacent tile to move or attack, swipe to step, tap yourself to wait.</li>
-              <li>Use the HUD icons for Help, Cheats, Pause, Wait, Restart and Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Grab the gold key, then reach the exit arch to escape.</li>
-              <li>You and your rival take turns; enemies strike on a telegraphed cadence.</li>
-              <li>Coins, kills and a clean escape build your score; potions restore health.</li>
-              <li>The exit stays locked until the key holder reaches it; you can steal it from your rival.</li>
-              <li>Cheats, pause and restart are unavailable in multiplayer rooms.</li>
-            </ul>
-            <div class="md-foot"><span class="md-note">Press H to reopen this guide</span><button class="md-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    const shell = createGameShell(root, {
+      prefix: "md",
+      boardClass: "md-board",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["hp", "items", "time"] },
+      info: [
+        { raw: '<span class="gui-chip md-hearts" data-el="hearts"></span>' },
+        { raw: '<span class="gui-chip">KEY <b data-hud="key" data-el="keytext">—</b></span>' },
+        { raw: '<span class="gui-chip">COINS <b data-hud="coins" data-el="coins">0</b></span>' },
+        { raw: '<span class="gui-chip md-turn" data-el="turn">—</span>' },
+        { raw: '<span class="gui-chip" data-el="status"><i class="md-dot" data-dot></i><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip md-beat" data-el="beat"></span>' },
+        { raw: '<span class="gui-chip" data-hud="cheatflag" data-el="cheatflag" hidden>CHEAT</span>' },
+      ],
+      controls: [
+        { label: "Wait", icon: "clock", attrs: ' data-wait' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "md-canvas", "data-canvas": "",
+            viewBox: `0 0 ${VW} ${VH}`, preserveAspectRatio: "xMidYMid meet",
+            "aria-label": "Mini Dungeon board",
+          }, board);
+          mk("rect", { x: 0, y: 0, width: VW, height: VH, rx: 12, fill: "#0a0e15" }, svg);
+          mk("g", { "data-tiles": "" }, svg);
+          mk("g", { "data-items": "" }, svg);
+          mk("g", { "data-foes": "" }, svg);
+          mk("g", { "data-players": "" }, svg);
+          mk("g", { "data-fx": "" }, svg);
+          mk("rect", {
+            "data-beatflash": "", x: 0, y: 0, width: VW, height: VH,
+            rx: 12, fill: "#ffffff", opacity: 0, "pointer-events": "none",
+          }, svg);
+          mk("rect", {
+            "data-hover": "", width: TS - 2, height: TS - 2, rx: 4,
+            fill: "none", stroke: "#38bdf8", "stroke-width": 2,
+            opacity: 0, "pointer-events": "none",
+          }, svg);
+          mk("div", { class: "md-toast", "data-toast": "" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        end: {
+          title: '<span data-endtitle>—</span>',
+          body: '<p data-endsub></p><p class="md-wait" data-endwait hidden>Waiting for host…</p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">Best <b data-endbest>0</b></span>' +
+            '<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-endprimary hidden>' +
+            '<span class="gui-btn-label">—</span></button></div></div>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [{ key: "cheat", value: "god", label: "God mode" }, { key: "cheat", value: "reveal", label: "Reveal map" }, { key: "cheat", value: "freeze", label: "Freeze enemies" }],
+          cardActions: [{ key: "cheat", value: "heal", label: "Full heal" }, { key: "cheat", value: "key", label: "Give key" }, { key: "cheat", value: "slay", label: "Slay all" }, { key: "cheat", value: "warp", label: "Warp to exit" }, { key: "cheat", value: "coins", label: "+10 coins" }],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">W A S D</span> / arrows - step one tile',
+              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">.</span> - wait a beat',
+              "Click an adjacent tile - step or attack; click yourself - wait",
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">Esc</span> close',
+            ] },
+            { title: "Mobile", items: [
+              "Tap an adjacent tile to move or attack, swipe to step, tap yourself to wait.",
+              "Use the HUD icons for Help, Cheats, Pause, Wait, Restart and Exit.",
+            ] },
+            { title: "Rules", items: [
+              "Grab the gold key, then reach the exit arch to escape.",
+              "You and your rival take turns; enemies strike on a telegraphed cadence.",
+              "Coins, kills and a clean escape build your score; potions restore health.",
+              "The exit stays locked until the key holder reaches it; you can steal it from your rival.",
+              "Cheats, pause and restart are unavailable in multiplayer rooms.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     const $ = (sel) => root.querySelector(sel);
     const board = $("[data-board]");
@@ -647,9 +556,9 @@ export function mount(root, context = {}) {
     const tilesG = $("[data-tiles]"), itemsG = $("[data-items]"), foesG = $("[data-foes]"), playersG = $("[data-players]"), fxG = $("[data-fx]");
     const beatFlash = $("[data-beatflash]"), hoverRect = $("[data-hover]");
     const hud = {
-        hearts: $("[data-hearts]"), key: $("[data-keytext]"), coins: $("[data-coins]"),
-        level: $("[data-level]"), score: $("[data-score]"), turn: $("[data-turn]"),
-        beat: $("[data-beat]"), cheatFlag: $("[data-cheatflag]"),
+        hearts: $("[data-el='hearts']"), key: $("[data-el='keytext']"), coins: $("[data-el='coins']"),
+        level: $("[data-hud='level']"), score: $("[data-hud='score']"), turn: $("[data-el='turn']"),
+        beat: $("[data-el='beat']"), cheatFlag: $("[data-el='cheatflag']"),
         status: $("[data-status]"), dot: $("[data-dot]"),
     };
     const toastEl = $("[data-toast]");
@@ -930,9 +839,16 @@ export function mount(root, context = {}) {
             const txt = msgText(state.msg);
             if (txt) { toastEl.textContent = txt; toastEl.style.opacity = "1"; toastT = 2.6; }
         }
-        cheatBtns.god.setAttribute("aria-pressed", String(mp.god));
-        cheatBtns.reveal.setAttribute("aria-pressed", String(state.cheats.reveal));
-        cheatBtns.freeze.setAttribute("aria-pressed", String(state.cheats.freeze));
+        for (const [name, on] of [
+            ["god", mp.god], ["reveal", state.cheats.reveal], ["freeze", state.cheats.freeze],
+        ]) {
+            const b = cheatBtns[name];
+            if (!b) continue;
+            b.classList.toggle("on", Boolean(on));
+            b.setAttribute("aria-pressed", String(Boolean(on)));
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        }
 
         /* Overlays suppress each other: help > cheats > pause > result. */
         const blocked = helpOpen || cheatsOpen || paused;
@@ -958,12 +874,17 @@ export function mount(root, context = {}) {
             endTitle.style.color = won || state.phase === "clear" ? "#34d399" : state.phase === "draw" ? "#c4b5fd" : "#f87171";
             endSub.textContent = sub;
             endBest.textContent = String(best);
-            if (primary) { endPrimary.hidden = false; endPrimary.dataset.act = primary[0]; endPrimary.textContent = primary[1]; }
+            if (primary) {
+                endPrimary.hidden = false;
+                endPrimary.dataset.act = primary[0];
+                const label = endPrimary.querySelector(".gui-btn-label");
+                if (label) label.textContent = primary[1];
+            }
             else endPrimary.hidden = true;
             endWait.hidden = !(online && !canManage);
         }
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".md-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");

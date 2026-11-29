@@ -10,6 +10,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* ---------- artwork: 5 gambar, tanpa defs/id sehingga string yang sama
    bisa ditanam di setiap keping; viewBox per keping memotong gambar ---------- */
@@ -313,7 +314,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
@@ -341,231 +342,95 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("jigsaw-puzzle-help-seen", "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------- shell + gaya minimalis (scoped .jp-app) ---------- */
-    root.innerHTML = `
-<style>
-.jp-app{--jp-bg:#f6f7f9;--jp-panel:#fff;--jp-line:#e4e7ec;--jp-ink:#16181d;--jp-mut:#69707d;--jp-acc:#4f46e5;--jp-acc-soft:#eef2ff;--jp-s0:#4f46e5;--jp-s1:#d97706;color:var(--jp-ink);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
-.jp-app *{box-sizing:border-box}
-.jp-app :focus-visible{outline:2px solid var(--jp-acc);outline-offset:2px}
-.jp-app .jp-hud{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin:0 0 10px;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.jp-app .jp-chip{display:flex;flex-direction:column;gap:2px;padding:4px 6px;background:var(--jp-panel);border:1px solid var(--jp-line);border-radius:8px;min-width:42px}
-.jp-app .jp-chip small{font-size:8px;letter-spacing:.06em;text-transform:uppercase;color:var(--jp-mut)}
-.jp-app .jp-chip b{font-size:11px;font-weight:600}
-.jp-app .jp-chip.status{justify-content:center;min-width:62px}
-.jp-app .jp-chip.s0 b{color:var(--jp-s0)}
-.jp-app .jp-chip.s1 b{color:var(--jp-s1)}
-.jp-app .jp-chip.turn{border-color:var(--jp-acc);background:var(--jp-acc-soft)}
-.jp-app .jp-seg{display:flex;border:1px solid var(--jp-line);border-radius:9px;overflow:hidden;background:var(--jp-panel)}
-.jp-app .jp-seg button{border:0;background:transparent;padding:4px 7px;font-size:10px;color:var(--jp-mut);cursor:pointer}
-.jp-app .jp-seg button.on{background:var(--jp-acc);color:#fff}
-.jp-app .jp-sp{flex:1 1 auto}
-.jp-app .jp-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.jp-app .jp-icon-btn svg{flex:none;display:block}
-.jp-app .jp-stage{position:relative;display:flex;flex-direction:column;background:var(--jp-bg);border:1px solid var(--jp-line);border-radius:14px;padding:12px;min-height:0}
-.jp-app.game-fill > .jp-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.jp-app .jp-layout{display:flex;gap:14px;flex-wrap:wrap;align-items:center;justify-content:center;flex:1 1 auto;min-height:0}
-.jp-app .jp-board-col{flex:0 1 min(430px,calc((100dvh - 230px) * 4 / 3));min-width:250px;height:100%;display:flex;flex-direction:column;justify-content:center}
-.jp-app .jp-board{position:relative;width:100%;aspect-ratio:4/3;display:grid;background:#eceef2;border:1px solid var(--jp-line);border-radius:10px;overflow:hidden}
-.jp-app .jp-ghost{position:absolute;inset:0;opacity:0;transition:opacity .2s;pointer-events:none}
-.jp-app .jp-ghost.on{opacity:.2}
-.jp-app .jp-ghost svg{width:100%;height:100%;display:block}
-.jp-app .jp-cell{position:relative;border:0;padding:0;margin:0;background:transparent;cursor:pointer;min-width:0;min-height:0}
-.jp-app .jp-cell::after{content:"";position:absolute;inset:0;border:1px dashed #cfd4dc;pointer-events:none}
-.jp-app .jp-cell:hover:not(:disabled)::after{background:rgba(79,70,229,.06)}
-.jp-app .jp-cell.cur::after{border:2px solid var(--jp-acc)}
-.jp-app .jp-cell.locked{cursor:default}
-.jp-app .jp-cell.locked::after{border:0}
-.jp-app .jp-cell svg{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
-.jp-app .jp-own{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;pointer-events:none}
-.jp-app .jp-own.s0{background:var(--jp-s0)}
-.jp-app .jp-own.s1{background:var(--jp-s1)}
-.jp-app .jp-cell.pop svg{animation:jp-pop .3s ease}
-.jp-app .jp-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:5px 7px;border:1px solid var(--jp-line);border-radius:9px;background:var(--jp-panel);color:var(--jp-ink);font-size:10.5px;font-weight:550;cursor:pointer;transition:border-color .15s,background .15s;-webkit-tap-highlight-color:transparent}
-.jp-app .jp-btn:hover:not(:disabled){border-color:var(--jp-acc)}
-.jp-app .jp-btn:disabled{opacity:.45;cursor:default}
-.jp-app .jp-btn.primary{background:var(--jp-acc);border-color:var(--jp-acc);color:#fff}
-.jp-app .jp-btn.primary:hover:not(:disabled){background:#4338ca}
-.jp-app .jp-btn.on{background:var(--jp-acc-soft);border-color:var(--jp-acc);color:var(--jp-acc)}
-.jp-app .jp-btn svg{flex:none}
-.jp-app .jp-kbd{font:10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--jp-line);border-bottom-width:2px;border-radius:4px;padding:2px 4px;color:var(--jp-mut);background:#fafafa}
-.jp-app .jp-side{flex:1 1 230px;min-width:220px;max-width:360px;display:flex;flex-direction:column;gap:8px}
-.jp-app .jp-tray-head{display:flex;justify-content:space-between;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--jp-mut)}
-.jp-app .jp-tray{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;justify-content:center;padding:10px;background:var(--jp-panel);border:1px solid var(--jp-line);border-radius:12px;min-height:120px;max-height:340px;overflow-y:auto}
-.jp-app .jp-tray.wait{opacity:.65}
-.jp-app .jp-piece{position:relative;width:70px;height:70px;padding:6px;border:1px solid var(--jp-line);border-radius:10px;background:#fbfbfc;cursor:pointer;overflow:hidden;transition:border-color .15s,box-shadow .15s;-webkit-tap-highlight-color:transparent}
-.jp-app .jp-piece:hover{border-color:#b9bfd0}
-.jp-app .jp-piece.sel{border-color:var(--jp-acc);box-shadow:0 0 0 2px var(--jp-acc-soft),0 0 0 3.5px var(--jp-acc)}
-.jp-app .jp-piece svg{width:100%;height:100%;display:block;transform:rotate(var(--rot,0deg));transition:transform .16s ease;pointer-events:none}
-.jp-app .jp-piece.shake{animation:jp-shake .3s}
-.jp-app .jp-empty{color:var(--jp-mut);font-size:12px;padding:16px;text-align:center;width:100%}
-.jp-app .jp-overlay{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(246,247,249,.92);backdrop-filter:blur(3px);border-radius:14px;padding:16px}
-.jp-app .jp-overlay[hidden]{display:none}
-.jp-app .jp-card{width:min(440px,100%);background:var(--jp-panel);border:1px solid var(--jp-line);border-radius:14px;padding:18px;text-align:center;display:flex;flex-direction:column;gap:10px;max-height:100%;overflow:hidden}
-.jp-app .jp-head,.jp-app .jp-foot{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
-.jp-app .jp-head{justify-content:space-between}
-.jp-app .jp-body{flex:1 1 auto;min-height:0;overflow:auto}
-.jp-app .jp-card h3{margin:0;font-size:16px;font-weight:650}
-.jp-app .jp-art{border:1px solid var(--jp-line);border-radius:10px;overflow:hidden}
-.jp-app .jp-art svg{display:block;width:100%;height:auto}
-.jp-app .jp-meta{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;color:var(--jp-mut);font-size:12px}
-.jp-app .jp-meta span{border:1px solid var(--jp-line);border-radius:999px;padding:3px 9px}
-.jp-app .jp-seats{font-size:12.5px;color:var(--jp-mut);display:flex;flex-direction:column;gap:3px}
-.jp-app .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 5px;vertical-align:middle}
-.jp-app .dot.s0{background:var(--jp-s0)}
-.jp-app .dot.s1{background:var(--jp-s1)}
-.jp-app .jp-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
-.jp-app .jp-score{font-size:26px;font-weight:700;letter-spacing:.02em}
-.jp-app .jp-cheats{z-index:30}
-.jp-app .jp-cheat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.jp-app .jp-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;text-align:left}
-.jp-app .jp-help b{display:block;margin-bottom:6px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--jp-mut)}
-.jp-app .jp-help ul{margin:0 0 12px;padding-left:16px;font-size:12px;line-height:1.7;color:var(--jp-mut)}
-.jp-app .jp-note{font-size:11px;color:var(--jp-mut);margin:0}
-.jp-app .jp-toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:40;background:#16181d;color:#fff;font-size:12px;padding:7px 12px;border-radius:999px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
-.jp-app .jp-toast.show{opacity:.95}
-@keyframes jp-pop{0%{transform:scale(.6)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
-@keyframes jp-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
-@media (max-width:720px){
-.jp-app .jp-layout{flex-direction:column;align-items:stretch}
-.jp-app .jp-side{max-width:none;width:100%}
-.jp-app .jp-tray{max-height:220px}
-.jp-app .jp-board-col{flex:0 0 auto;width:100%;min-width:0;height:auto}
-.jp-app .jp-piece{width:62px;height:62px}
-}
-@media (pointer:coarse){
-.jp-app .jp-kbd{display:none}
-.jp-app .jp-btn{min-height:42px}
-.jp-app .jp-piece{width:64px;height:64px}
-}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.jp-app{min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.jp-app *,.jp-app *::before,.jp-app *::after{box-sizing:border-box}
-.jp-app :where(svg,canvas,img){max-width:100%;height:auto}
-.jp-app :where(button,[role="button"],select,input){touch-action:manipulation}
-.jp-app :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--jp-acc);outline-offset:2px}
-.jp-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="tools"],[class*="seg"],[class*="row"]){flex-wrap:wrap;min-width:0;gap:8px}
-.jp-app :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.jp-app :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.jp-app :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .jp-app :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-  .jp-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="tools"],[class*="seg"],[class*="row"]){gap:8px}
-}
-@media (max-width:480px){.jp-app :where(kbd,[class*="kbd"]){display:none}}
-@media (pointer:coarse){
-  .jp-app :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .jp-app *,.jp-app *::before,.jp-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* ==== fill height + mobile refinements (LAST: beats pointer:coarse 44px) ==== */
-@media (max-width:640px){
-.jp-app.game-fill > .jp-stage:not(:has(.jp-overlay:not([hidden]))){aspect-ratio:auto;min-height:0}
-.jp-app.game-fill > .jp-stage:has(.jp-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.jp-app .jp-hud{gap:5px;margin-bottom:8px}
-.jp-app .jp-hud .jp-chip{padding:4px 6px;font-size:9px;min-width:0}
-.jp-app .jp-hud .jp-chip[data-hud="grid"],.jp-app .jp-hud .jp-chip[data-hud="best"]{display:none}
-.jp-app .jp-hud .jp-btn,.jp-app .jp-hud .jp-seg button{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.jp-app .jp-hud .jp-btn-label,.jp-app .jp-hud .jp-sp{display:none}
-.jp-app .jp-overlay{padding:8px}
-.jp-app .jp-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.jp-app .jp-body,.jp-app .jp-cheat-grid,.jp-app .jp-help{scrollbar-width:none}
-.jp-app .jp-body::-webkit-scrollbar,.jp-app .jp-cheat-grid::-webkit-scrollbar,.jp-app .jp-help::-webkit-scrollbar{display:none}
-.jp-app .jp-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--jp-line)}
-.jp-app .jp-note{display:none}
-}
-</style>
-<div class="jp-app game-app game-fill" data-jp>
-  <div class="jp-hud" data-hud>
-    <span class="jp-chip status" data-status aria-live="polite"><span data-hudval="status">Ready</span></span>
-    <span class="jp-chip"><small>Mode</small><b data-hudval="mode">Solo</b></span>
-    <span class="jp-chip"><small>Level</small><b data-hudval="level">1</b></span>
-    <span class="jp-chip" data-hud="grid"><small>Grid</small><b data-hudval="grid">3 x 3</b></span>
-    <span class="jp-chip"><small>Placed</small><b data-hudval="placed">0/9</b></span>
-    <span class="jp-chip"><small>Time</small><b data-hudval="time">0:00</b></span>
-    <span class="jp-chip"><small>Score</small><b data-hudval="score">0 pts</b></span>
-    <span class="jp-chip" data-hud="turn" hidden><small>Turn</small><b data-hudval="turn">You</b></span>
-    <span class="jp-chip" data-hud="best"><small>Best</small><b data-hudval="best">Lv 0</b></span>
-    <span class="jp-seg" data-seg>
-      <button type="button" data-mode="solo">Solo</button>
-      <button type="button" data-mode="bot">VS Bot</button>
-    </span>
-    <span class="jp-sp"></span>
-    <button class="jp-btn jp-icon-btn" type="button" data-act="rotate" aria-label="Rotate piece" title="Rotate piece (X)">${icon("rotate")}<span class="jp-btn-label">Rotate</span></button>
-    <button class="jp-btn jp-icon-btn" type="button" data-act="peek" aria-label="Peek at picture" title="Peek at picture (V)">${icon("eye")}<span class="jp-btn-label">Peek</span></button>
-    <button class="jp-btn jp-icon-btn" type="button" data-act="deselect" aria-label="Clear selection" title="Clear selection (Esc)">${icon("x")}<span class="jp-btn-label">Clear</span></button>
-    <button class="jp-btn jp-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="jp-btn-label">Help</span></button>
-    <button class="jp-btn jp-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="jp-btn-label">Cheats</span></button>
-    <button class="jp-btn jp-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="jp-btn-label">Pause</span></button>
-    <button class="jp-btn jp-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="jp-btn-label">Restart</span></button>
-    <button class="jp-btn jp-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="jp-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel jp-stage" data-board>
-    <div class="jp-layout">
-      <div class="jp-board-col"><div class="jp-board" data-grid></div></div>
-      <div class="jp-side">
-        <div class="jp-tray-head"><span>Pieces</span><span data-traycount></span></div>
-        <div class="jp-tray" data-tray></div>
-      </div>
-    </div>
-    <div class="jp-overlay" data-ov="ref" hidden><div class="jp-card" data-ref></div></div>
-    <div class="jp-overlay" data-ov="done" hidden><div class="jp-card" data-done></div></div>
-    <div class="jp-overlay jp-cheats" data-ov="cheats" hidden>
-      <div class="jp-card">
-        <div class="jp-head"><h3>Cheats</h3><button class="jp-btn" type="button" data-act="close-cheats" aria-label="Close cheats">Close</button></div>
-        <div class="jp-body jp-cheat-grid">
-          <button type="button" class="jp-btn" data-cheat="reveal"><span data-reveal-label>Reveal picture</span></button>
-          <button type="button" class="jp-btn" data-cheat="straighten">Straighten all</button>
-          <button type="button" class="jp-btn" data-cheat="placeOne">Place one</button>
-          <button type="button" class="jp-btn" data-cheat="finish">Finish level</button>
-          <button type="button" class="jp-btn" data-cheat="clearMisses">Clear misses</button>
-          <button type="button" class="jp-btn" data-cheat="skip">Skip level</button>
-        </div>
-        <div class="jp-foot"><p class="jp-note" data-cheatnote></p></div>
-      </div>
-    </div>
-    <div class="jp-overlay" data-ov="pause" hidden>
-      <div class="jp-card">
-        <div class="jp-head"><h3>Paused</h3></div>
-        <div class="jp-body"><p>Timer and bot are frozen. Press P or Esc to resume.</p></div>
-        <div class="jp-foot"><button class="jp-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="jp-overlay" data-ov="help" hidden>
-      <div class="jp-card">
-        <div class="jp-head"><h3>How to play</h3><button class="jp-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="jp-body jp-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Pick a piece from the tray, then click a grid cell to place it.</li>
-              <li><span class="jp-kbd">X</span> / right-click piece — rotate 90 degrees</li>
-              <li><span class="jp-kbd">V</span> — peek at the full picture</li>
-              <li>Arrows — move cursor · <span class="jp-kbd">Enter</span> — place · <span class="jp-kbd">Esc</span> — clear selection</li>
-              <li><span class="jp-kbd">H</span> help · <span class="jp-kbd">C</span> cheats · <span class="jp-kbd">P</span> pause · <span class="jp-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a piece, then tap a cell. Tap the selected piece again to deselect.</li>
-              <li>Use the Rotate and Peek buttons in the HUD.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>A piece fits only in its home cell and only when its rotation is 0.</li>
-              <li>Wrong cell or angle counts as a miss; a wrong placement toggles the turn in races.</li>
-              <li>Solo: finish the picture. VS Bot / multiplayer: most correctly placed pieces wins.</li>
-              <li>A reference picture appears at the start of every level.</li>
-            </ul>
-            <div class="jp-foot"><span class="jp-note">Press H to reopen this guide</span><button class="jp-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="jp-toast" data-toast aria-live="polite"></div>
-  </section>
-</div>`;
+    /* ---------- shell + gaya minimalis (scoped .jp-app) ---------- */  const kitUI = createGameShell(root, {
+    prefix: "jp",
+    boardClass: "jp-stage",
+    category: context.category || META.category,
+    hud: { keys: { level: "level", score: "score", best: "best", time: "time" }, },
+    info: [
+    { raw: "<span class=\"jp-chip status gui-chip\" data-status=\"\" aria-live=\"polite\"><span data-hudval=\"status\">Ready</span></span>" },
+    { raw: "<span class=\"jp-chip gui-chip\"><small>Mode</small><b data-hudval=\"mode\">Solo</b></span>" },
+    { raw: "<span class=\"jp-chip gui-chip\" data-hud=\"grid\"><small>Grid</small><b data-hudval=\"grid\">3 x 3</b></span>" },
+    { raw: "<span class=\"jp-chip gui-chip\"><small>Placed</small><b data-hudval=\"placed\">0/9</b></span>" },
+    { raw: "<span class=\"jp-chip gui-chip\" data-hud=\"turn\" hidden=\"\"><small>Turn</small><b data-hudval=\"turn\">You</b></span>" },
+    { raw: "<span class=\"jp-sp gui-chip\"></span>" },
+    { raw: '<span class="gui-chip" data-hud></span>' }
+    ],
+    controls: [
+    { label: "Solo", attrs: "type=\"button\" data-mode=\"solo\"" },
+    { label: "VS Bot", attrs: "type=\"button\" data-mode=\"bot\"" },
+    { label: "Rotate", attrs: "type=\"button\" data-act=\"rotate\"" },
+    { label: "Peek", attrs: "type=\"button\" data-act=\"peek\"" },
+    { label: "Clear", attrs: "type=\"button\" data-act=\"deselect\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"jp-layout\">\r\n      <div class=\"jp-board-col\"><div class=\"jp-board\" data-grid=\"\"></div></div>\r\n      <div class=\"jp-side\">\r\n        <div class=\"jp-tray-head\"><span>Pieces</span><span data-traycount=\"\"></span></div>\r\n        <div class=\"jp-tray\" data-tray=\"\"></div>\r\n      </div>\r\n    </div>\r\n    \r\n    \r\n    \r\n    \r\n    \r\n    <div class=\"jp-toast\" data-toast=\"\" aria-live=\"polite\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Desktop", items: ["Pick a piece from the tray, then click a grid cell to place it.","<span class=\"gui-kbd\">X</span> / right-click piece — rotate 90 degrees","<span class=\"gui-kbd\">V</span> — peek at the full picture","Arrows — move cursor · <span class=\"gui-kbd\">Enter</span> — place · <span class=\"gui-kbd\">Esc</span> — clear selection","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart"], paragraphs: [] },
+      { title: "Mobile", items: ["Tap a piece, then tap a cell. Tap the selected piece again to deselect.","Use the Rotate and Peek buttons in the HUD."], paragraphs: [] },
+      { title: "Rules", items: ["A piece fits only in its home cell and only when its rotation is 0.","Wrong cell or angle counts as a miss; a wrong placement toggles the turn in races.","Solo: finish the picture. VS Bot / multiplayer: most correctly placed pieces wins.","A reference picture appears at the start of every level."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheats: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        paragraphs: ["<span data-reveal-label=\"\">Reveal picture</span>","<p class=\"jp-note\" data-cheatnote=\"\"></p>"],
+        cardActions: [
+      { key: "cheat", value: "reveal", label: "Reveal picture" },
+      { key: "cheat", value: "straighten", label: "Straighten all" },
+      { key: "cheat", value: "placeOne", label: "Place one" },
+      { key: "cheat", value: "finish", label: "Finish level" },
+      { key: "cheat", value: "clearMisses", label: "Clear misses" },
+      { key: "cheat", value: "skip", label: "Skip level" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    ref: {
+      title: "ref",
+      body: "",
+    },
+    done: {
+      title: "done",
+      body: "",
+    }
+    },
+  });
+
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelector(".gui-controls")?.setAttribute("data-seg", "");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("jp-btn-label"));
+  root.querySelectorAll("[data-hud]").forEach((el) => el.setAttribute("data-hudval", el.dataset.hud || ""));
+  root.querySelector('[data-ov="ref"]')?.setAttribute("data-ref", "");
+  root.querySelector('[data-ov="done"]')?.setAttribute("data-done", "");
+
 
     const $ = (s) => root.querySelector(s);
     const segEl = $("[data-seg]");

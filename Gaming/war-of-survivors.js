@@ -6,6 +6,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "war-of-survivors",
@@ -366,157 +367,102 @@ export function mount(root, context = {}) {
     const blocked = () => ui.paused || ui.help || ui.cheat;
 
     /* ---------- skeleton ---------- */
-    root.innerHTML = `
-<style>
-.wos{--bg:#0f1317;--panel:#151a21;--line:#242c37;--ink:#e7eaee;--mut:#8b95a3;--acc:#7fb0ff;--ok:#6fd08c;--warn:#e8b45a;--bad:#e46a6a;color:var(--ink);display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-width:0;min-height:0;max-width:920px;margin:0 auto;padding:8px 12px;box-sizing:border-box;font-size:13px}
-.wos *{box-sizing:border-box}
-.wos [hidden]{display:none!important}
-.wos-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0}
-.wos-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:10.5px;color:var(--mut);background:#12171e;white-space:nowrap}
-.wos-chip b{color:var(--ink)}
-.wos-chip.hot b{color:var(--warn)}
-.wos-chip.cheat{border-color:#57262a;color:var(--bad)}
-.wos-status{gap:6px}
-.wos-status-dot{width:7px;height:7px;border-radius:999px;background:var(--ok);display:inline-block;flex:none}
-.wos-spacer{flex:1 1 auto}
-.wos-btn{background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 12px;min-height:40px;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
-.wos-btn:hover:not(:disabled),.wos-btn:focus-visible{border-color:var(--acc)}
-.wos-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.wos-btn.on{border-color:var(--acc);color:var(--acc)}
-.wos-btn:disabled{opacity:.35;cursor:default}
-.wos-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.wos-icon-btn svg{flex:none;display:block}
-.wos-board{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;align-items:stretch;padding:0;overflow:hidden}
-.wos-scroll{display:flex;flex-direction:column;gap:8px;height:100%;min-height:0;overflow:auto;padding:2px}
-.wos-sec{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;flex:none}
-.wos-step{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin:0 0 8px;font-weight:700}
-.wos-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
-.wos-card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;background:#12171e}
-.wos-card:hover{border-color:#334052}
-.wos-card:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.wos-card.sel{border-color:var(--acc)}
-.wos-card.dead{opacity:.45;cursor:default}
-.wos-cname{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.wos-cname b{font-size:12.5px}
-.wos-trait{font-size:9.5px;color:var(--acc);font-weight:700}
-.wos-tags{display:flex;gap:4px;flex-wrap:wrap;min-height:14px;margin:4px 0 8px}
-.wos-tag{font-size:8.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:#ffffff10;color:var(--mut)}
-.wos-tag.warn{background:#3a2c10;color:var(--warn)}
-.wos-tag.bad{background:#3d1518;color:var(--bad)}
-.wos-g{display:flex;align-items:center;gap:4px;font-size:8px;color:var(--mut);font-weight:700;margin:2px 0}
-.wos-g .lbl{width:24px;flex:none}
-.wos-g .val{width:18px;flex:none;text-align:right;color:var(--ink)}
-.wos-track{flex:1;height:4px;border-radius:99px;background:#0b0f13;overflow:hidden}
-.wos-track i{display:block;height:100%}
-.wos-act-pill{margin-top:8px;font-size:10.5px;color:var(--ink);font-weight:600;min-height:13px}
-.wos-scene{border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:8px}
-.wos-scene svg{display:block;width:100%;height:auto}
-.wos-fore{font-size:11.5px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:8px;color:var(--mut)}
-.wos-fore.ok{border-color:#2c4a33;color:var(--ok)}
-.wos-fore.bad{border-color:#57262a;color:var(--bad)}
-.wos-turn{font-size:11.5px;color:var(--mut);margin-bottom:8px}
-.wos-turn b{color:var(--ink)}
-.wos-acts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-.wos-act{flex:1 1 90px;text-align:left;background:#12171e;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 10px;min-height:44px;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
-.wos-act small{display:block;font-size:8.5px;color:var(--mut);font-weight:500;margin-top:2px}
-.wos-act:hover:not(:disabled),.wos-act:focus-visible{border-color:var(--acc)}
-.wos-act:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.wos-act.on{border-color:var(--acc);background:#1a2333}
-.wos-act:disabled{opacity:.35;cursor:default}
-.wos-zones{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-.wos-zone{flex:1 1 110px;display:flex;justify-content:space-between;gap:8px;align-items:center;background:#12171e;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 10px;min-height:44px;font:inherit;font-size:11px;font-weight:600;cursor:pointer;text-align:left}
-.wos-zone small{display:block;font-size:8.5px;color:var(--mut);font-weight:500}
-.wos-zone:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.wos-zone.on{border-color:var(--acc);background:#1a2333}
-.wos-zone:disabled{opacity:.35;cursor:default}
-.wos-go{width:100%;background:var(--acc);color:#0b1220;border:1px solid var(--acc);border-radius:8px;padding:12px;min-height:44px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
-.wos-go:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.wos-go:disabled{opacity:.35;cursor:default}
-.wos-report{list-style:none;margin:8px 0 0;padding:0;font-size:11px;color:var(--mut);line-height:1.6}
-.wos-check{list-style:none;margin:0;padding:0}
-.wos-check li{display:flex;gap:8px;font-size:11.5px;color:var(--mut);line-height:1.7}
-.wos-check li.done{color:var(--ok)}
-.wos-check .mk{flex:none;width:14px}
-.wos-hud-note{font-size:10px;color:var(--mut);margin:0}
-.wos-vpad:empty{display:none}
-.wos-vpad{position:sticky;bottom:calc(6px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(8,1fr);gap:8px;background:#12171ef2;border:1px solid var(--line);border-radius:10px;padding:8px;z-index:4;flex:none}
-.wos-vpad button{min-height:44px;background:#151c26;border:1px solid var(--line);color:var(--ink);border-radius:8px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
-.wos-vpad button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.wos-vpad button:disabled{opacity:.35}
-.wos-vpad .end{background:var(--acc);color:#0b1220;border-color:var(--acc)}
-.wos-ov{position:absolute;inset:0;background:#0b0f13d9;display:flex;align-items:flex-start;justify-content:center;padding:16px;z-index:6;overflow:auto}
-.wos-card-modal{display:flex;flex-direction:column;width:min(560px,100%);max-height:100%;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:12px}
-.wos-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 16px 8px}
-.wos-head h3{margin:0;font-size:15px}
-.wos-body,.wos-cheats,.wos-help{flex:1 1 auto;min-height:0;overflow:auto;padding:0 16px}
-.wos-body p,.wos-body li{font-size:12px;color:var(--mut);line-height:1.6}
-.wos-body table{width:100%;border-collapse:collapse;font-size:11.5px;margin:8px 0}
-.wos-body td{padding:4px 6px;border-bottom:1px solid var(--line);color:var(--mut)}
-.wos-body td:first-child{color:var(--ink);white-space:nowrap}
-.wos-foot{flex:none;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:12px 16px 16px;border-top:1px solid var(--line)}
-.wos-note{font-size:10.5px;color:var(--mut);margin-right:auto}
-.wos-cheatgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.wos-seed{display:flex;gap:8px;margin-top:8px}
-.wos-seed input{flex:1;min-width:0;background:#0b0f13;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 10px;min-height:44px;font:inherit;font-size:12px}
-.wos-seed input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.wos-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
-.wos-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#0b0f13;color:var(--ink);font:inherit;font-size:10px}
-@media (max-width:640px){.wos-vpad{grid-template-columns:repeat(4,1fr)}.wos-cards{grid-template-columns:1fr 1fr}.wos-cheatgrid{grid-template-columns:1fr}}
-@media (max-width:400px){.wos-cheatgrid{grid-template-columns:1fr}}
-@media (prefers-reduced-motion:reduce){.wos *{animation:none!important;transition:none!important}}
+    createGameShell(root, {
+      prefix: "wos",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["day", "score", "best", "target"] },
+      info: [
+        { raw: '<span class="gui-chip wos-status"><i class="wos-status-dot"></i><span data-hud="status">Ready</span></span>' },
+        { raw: '<span class="gui-chip">SUP <b data-hud="supplies">Food 0 · Wood 0 · Meds 0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="defchip">DEF <b data-hud="def">0</b> (<span data-hud="boards">0/3</span>)</span>' },
+        { raw: '<span class="gui-chip">ALIVE <b data-hud="alive">3/3</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="scoreschip">SCORE <b data-hud="scores">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="bestchip">BEST <b data-hud="best">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="seedchip">SEED <b data-hud="seed">0</b> · <span data-hud="area">—</span></span>' },
+        { raw: '<span class="gui-chip cheat" data-hud="cheatflag" hidden>CHEATS</span>' },
+      ],
+      controls: [
+        { label: "Solo", attrs: ' data-act="mode-solo" data-mode aria-label="Solo mode"' },
+        { label: "VS Bot", attrs: ' data-act="mode-bot" data-mode aria-label="Vs Bot mode"' },
+        { label: "Pad", attrs: ' data-ui="vpad" data-vpadbtn aria-label="Toggle touch pad" title="Toggle touch pad"' },
+        { label: "New", attrs: ' data-act="new" data-new aria-label="New level" title="New level (R)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("div", { class: "wos-scroll", "data-scroll": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play", closeLabel: "Close", closeAction: "help-close",
+          wide: true,
+          sections: [
+            { title: "Goal", paragraphs: [
+              "Survive until the ceasefire at dawn after the last day. Each day is one turn: give every survivor one action, then press End Day. Everything resolves at once — scavenging, the night raid, and dawn (everyone automatically eats 1 food if hungry).",
+            ] },
+            { title: "Actions", items: [
+              "<b>Rest</b>: fatigue -55. Exhausted survivors (80+) work at half effect and lose 8 hp each dawn.",
+              "<b>Scavenge</b>: pick a zone: Ruins (safe, wood), Market (food), Clinic (meds, risky). Injuries cost hp and half the loot.",
+              "<b>Guard</b>: adds 26 defense tonight (Boris 40). Raids are forecast — match their strength.",
+              "<b>Board Up</b>: spends 4 wood for +12 permanent defense (max 3 boards). Breaches tear one board off.",
+              "<b>Heal</b>: spends 1 med, +35 hp to self.",
+            ] },
+            { title: "Traits & losing", paragraphs: [
+              "Marko's meals restore more hunger · Katia hauls +50% loot with -10% risk · Boris takes -30% injury and guards best.",
+              "Hunger 80+ or exhaustion drains hp every dawn. At 0 hp a survivor falls. If everyone falls, the run ends.",
+            ] },
+            { title: "Match modes", paragraphs: [
+              "Solo, or take turns commanding the same house against the Bot / a friend. A coin toss decides who commands day 1 and which seat (P1/P2) you get. Higher score wins the shift war.",
+            ] },
+            { title: "Keys", items: [
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">5</span> Rest / Scavenge / Guard / Board / Heal',
+              '<span class="gui-kbd">Z</span> <span class="gui-kbd">X</span> <span class="gui-kbd">V</span> Ruins / Market / Clinic',
+              '<span class="gui-kbd">←</span> <span class="gui-kbd">→</span> cycle survivor · right-click a card cycles its action',
+              '<span class="gui-kbd">Enter</span> End Day',
+              '<span class="gui-kbd">H</span> <span class="gui-kbd">C</span> <span class="gui-kbd">P</span> <span class="gui-kbd">R</span> <span class="gui-kbd">Esc</span> help · cheats · pause · restart · close overlays',
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats", closeLabel: "Close", closeAction: "close-cheats",
+          paragraphs: ["Using any cheat marks the run — best scores are not saved."],
+          toggles: [
+            { key: "cheat", value: "god", label: "God mode (no deaths)" },
+          ],
+          cardActions: [
+            ["supply", "Max supplies (30 each)"], ["heal", "Full heal team"], ["feed", "Feed team (hunger 0)"],
+            ["rest", "Rested team (fatigue 0)"], ["boards", "Max boards"], ["win", "Skip to ceasefire"],
+          ].map(([value, label]) => ({ key: "cheat", value, label })),
+          footHTML: '<div class="gui-foot"><label class="wos-seed"><input type="number" placeholder="Load a specific seed..." data-seedinp><button class="gui-btn" type="button" data-cheat="seed">Load seed</button></label></div>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        end: {
+          title: '<span data-end-title></span>',
+          body: '<p data-end-body></p><p data-end-verdict></p><p data-end-note></p>',
+          actions: [
+            { label: "New level", attrs: ' data-act="new"' },
+            { label: "Replay seed", attrs: ' data-act="replay"' },
+            { label: "Exit", attrs: " data-exit" },
+          ],
+        },
+      },
+      pad: { build() {} },
+    });
 
-/* --- layout redesign overrides (keep last) --- */
-.wos.game-fill > .wos-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (pointer:coarse){.wos button:not(:disabled){min-height:44px}}
-@media (max-width:640px){
-.wos.game-fill > .wos-board:not(:has(.wos-ov)){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.wos.game-fill > .wos-board:has(.wos-ov){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.wos .wos-hud{gap:4px;margin:0}
-.wos .wos-hud .wos-chip{padding:4px 5px;font-size:9px}
-.wos .wos-hud .wos-chip[data-hud="seedchip"],
-.wos .wos-hud .wos-chip[data-hud="scoreschip"],
-.wos .wos-hud .wos-chip[data-hud="bestchip"],
-.wos .wos-hud .wos-chip[data-hud="defchip"]{display:none}
-.wos .wos-hud .wos-btn{min-height:32px;padding:5px 6px;font-size:9px}
-.wos .wos-hud .wos-btn-label,
-.wos .wos-spacer{display:none}
-.wos .wos-ov{padding:8px}
-.wos .wos-card-modal{width:100%;height:100%;max-height:100%;border-radius:10px}
-.wos .wos-head,.wos .wos-foot{padding:12px}
-.wos .wos-body,.wos .wos-cheats,.wos .wos-help{scrollbar-width:none}
-.wos .wos-body::-webkit-scrollbar,
-.wos .wos-cheats::-webkit-scrollbar,
-.wos .wos-help::-webkit-scrollbar{display:none}
-.wos .wos-foot{position:static;margin:0;padding:10px 12px;border-top:1px solid var(--line)}
-.wos .wos-note{display:none}
-}
-</style>
-<div class="game-app wos game-fill" data-wos>
-  <div class="wos-hud">
-    <span class="wos-chip wos-status"><i class="wos-status-dot"></i><span data-hud="status">Ready</span></span>
-    <span class="wos-chip">📦 <b data-hud="supplies">🍞 0 🪵 0 💊 0</b></span>
-    <span class="wos-chip" data-hud="defchip">🛡 <b data-hud="def">0</b> (<span data-hud="boards">0/3</span>)</span>
-    <span class="wos-chip">👥 <b data-hud="alive">3/3</b></span>
-    <span class="wos-chip hot" data-hud="scoreschip">⭐ <b data-hud="scores">0</b></span>
-    <span class="wos-chip" data-hud="bestchip">🏆 <b data-hud="best">0</b></span>
-    <span class="wos-chip" data-hud="seedchip">🎲 <b data-hud="seed">0</b> · <span data-hud="area">—</span></span>
-    <span class="wos-chip cheat" data-hud="cheatflag" hidden>CHEATS</span>
-    <span class="wos-spacer"></span>
-    <button class="wos-btn" type="button" data-act="mode-solo" data-mode aria-label="Solo mode">Solo</button>
-    <button class="wos-btn" type="button" data-act="mode-bot" data-mode aria-label="Vs Bot mode">VS Bot</button>
-    <button class="wos-btn" type="button" data-ui="vpad" data-vpadbtn aria-label="Toggle touch pad" title="Toggle touch pad">🎮 <span class="wos-btn-label">Pad</span></button>
-    <button class="wos-btn" type="button" data-act="new" data-new aria-label="New level" title="New level (R)">🎲 <span class="wos-btn-label">New</span></button>
-    <button class="wos-btn wos-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="wos-btn-label">Help</span></button>
-    <button class="wos-btn wos-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="wos-btn-label">Cheats</span></button>
-    <button class="wos-btn wos-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="wos-btn-label">Pause</span></button>
-    <button class="wos-btn wos-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="wos-btn-label">Restart</span></button>
-    <button class="wos-btn wos-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="wos-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel wos-board" data-board>
-    <div class="wos-scroll" data-scroll></div>
-  </section>
-  <div class="wos-vpad" data-vpad></div>
-</div>`;
+    const appEl = root.querySelector(".game-app");
+    const padHostEl = root.querySelector(".gui-pad");
+    if (padHostEl) padHostEl.dataset.vpad = "";
+    const pauseIconWrap = document.createElement("span");
+    pauseIconWrap.dataset.pauseIcon = "";
+    const pauseSvg = root.querySelector('[data-ui-action="pause"] svg');
+    if (pauseSvg) { pauseSvg.before(pauseIconWrap); pauseIconWrap.append(pauseSvg); }
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-resume]").forEach((b) => { b.dataset.ui = "resume"; });
+    root.querySelectorAll("[data-close-cheats]").forEach((b) => { b.dataset.ui = "closecheat"; });
 
     const board = root.querySelector("[data-scroll]");
     const vpadEl = root.querySelector("[data-vpad]");
@@ -651,11 +597,7 @@ export function mount(root, context = {}) {
             h += `</ul></div>`;
         }
 
-        /* overlays — one at a time, priority: help → cheats → pause → result */
-        if (ui.help) h += helpOverlay();
-        else if (ui.cheat && state) h += cheatOverlay(state);
-        else if (ui.paused) h += pauseOverlay();
-        else if (state && state.phase !== "play") h += endOverlay(state);
+        /* overlays are kit-generated and toggled from syncUI() */
         return h;
     }
 
@@ -678,71 +620,7 @@ export function mount(root, context = {}) {
       </div>`;
     }
 
-    function helpOverlay() {
-        return `<div class="wos-ov"><div class="wos-card-modal">
-      <div class="wos-head"><h3>How to play</h3><button class="wos-btn" type="button" data-help-close aria-label="Close help">×</button></div>
-      <div class="wos-body wos-help">
-        <div>
-          <b>Goal</b>
-          <p>Survive until the ceasefire at dawn after the last day. Each day is one turn: give every survivor <b>one action</b>, then press <b>End Day</b>. Everything resolves at once — scavenging, the night raid, and dawn (everyone automatically eats 1 food if hungry).</p>
-          <b>Actions</b>
-          <table>
-            <tr><td>😴 Rest</td><td>fatigue -55. Exhausted survivors (80+) work at half effect and lose 8 hp each dawn.</td></tr>
-            <tr><td>🎒 Scavenge</td><td>pick a zone: Ruins (safe, wood), Market (food), Clinic (meds, risky). Injuries cost hp and half the loot.</td></tr>
-            <tr><td>🛡 Guard</td><td>adds 26 defense tonight (Boris 40). Raids are forecast — match their strength.</td></tr>
-            <tr><td>🔨 Board Up</td><td>spends 4 wood for +12 permanent defense (max 3 boards). Breaches tear one board off.</td></tr>
-            <tr><td>💊 Heal</td><td>spends 1 med, +35 hp to self.</td></tr>
-          </table>
-        </div>
-        <div>
-          <b>Traits &amp; losing</b>
-          <p>Marko's meals restore more hunger · Katia hauls +50% loot with -10% risk · Boris takes -30% injury and guards best.</p>
-          <p>Hunger 80+ or exhaustion drains hp every dawn. At 0 hp a survivor falls. If everyone falls, the run ends.</p>
-          <b>Match modes</b>
-          <p>Solo, or take turns commanding the same house against the Bot / a friend. A coin toss decides who commands day 1 and which seat (P1/P2) you get. Higher score wins the shift war.</p>
-          <b>Keys</b>
-          <table>
-            <tr><td><span class="wos-kbd">1</span>–<span class="wos-kbd">5</span></td><td>Rest / Scavenge / Guard / Board / Heal</td></tr>
-            <tr><td><span class="wos-kbd">Z</span> <span class="wos-kbd">X</span> <span class="wos-kbd">V</span></td><td>Ruins / Market / Clinic</td></tr>
-            <tr><td><span class="wos-kbd">←</span> <span class="wos-kbd">→</span></td><td>cycle survivor · right-click a card cycles its action</td></tr>
-            <tr><td><span class="wos-kbd">Enter</span></td><td>End Day</td></tr>
-            <tr><td><span class="wos-kbd">H</span> <span class="wos-kbd">C</span> <span class="wos-kbd">P</span> <span class="wos-kbd">R</span> <span class="wos-kbd">Esc</span></td><td>help · cheats · pause · restart · close overlays</td></tr>
-          </table>
-          <p>Tip: follow the ✓ checklist. Every generated level is verified to be winnable.</p>
-        </div>
-      </div>
-      <div class="wos-foot"><span class="wos-note">Press H to reopen this guide</span><button class="wos-btn" type="button" data-help-close>Got it — play</button></div>
-    </div></div>`;
-    }
-    function cheatOverlay(st) {
-        const can = authority();
-        const dis = can ? "" : "disabled";
-        return `<div class="wos-ov"><div class="wos-card-modal">
-      <div class="wos-head"><h3>Cheat console</h3><button class="wos-btn" type="button" data-ui="closecheat" aria-label="Close cheats">×</button></div>
-      <div class="wos-body wos-cheats">
-        <p>Using any cheat marks the run — best scores are not saved. ${can ? "" : "Only the host can cheat in a room match."}</p>
-        <div class="wos-cheatgrid">
-          <button type="button" class="wos-btn${st.cheats.god ? " on" : ""}" data-cheat="god" ${dis}>${st.cheats.god ? "✓ " : ""}God mode (no deaths)</button>
-          <button type="button" class="wos-btn" data-cheat="supply" ${dis}>📦 Max supplies (30 each)</button>
-          <button type="button" class="wos-btn" data-cheat="heal" ${dis}>💊 Full heal team</button>
-          <button type="button" class="wos-btn" data-cheat="feed" ${dis}>🍞 Feed team (hunger 0)</button>
-          <button type="button" class="wos-btn" data-cheat="rest" ${dis}>😴 Rested team (fatigue 0)</button>
-          <button type="button" class="wos-btn" data-cheat="boards" ${dis}>🛡 Max boards</button>
-          <button type="button" class="wos-btn" data-cheat="win" ${dis}>🕊 Skip to ceasefire</button>
-        </div>
-        <div class="wos-seed"><input type="number" placeholder="Load a specific seed..." data-seedinp ${dis}><button type="button" class="wos-btn" data-cheat="seed" ${dis}>Load seed</button></div>
-      </div>
-      <div class="wos-foot"><span class="wos-note">Press C to toggle this panel</span><button class="wos-btn" type="button" data-ui="closecheat">Close</button></div>
-    </div></div>`;
-    }
-    function pauseOverlay() {
-        return `<div class="wos-ov"><div class="wos-card-modal">
-      <div class="wos-head"><h3>Paused</h3></div>
-      <div class="wos-body"><p>The match is frozen. The bot timer is stopped and resumes exactly where it left off when you continue.</p></div>
-      <div class="wos-foot"><span class="wos-note">P / Esc to resume</span><button class="wos-btn" type="button" data-ui="resume">Resume</button></div>
-    </div></div>`;
-    }
-    function endOverlay(st) {
+    function updateEndContent(st) {
         const won = st.phase === "won";
         const alive = living();
         const my = st.scores[myToken()] || 0;
@@ -754,21 +632,16 @@ export function mount(root, context = {}) {
             const other = st.scores[otherTok] || 0;
             verdict = my > other ? `You win the shift war ${my}–${other}!` : my < other ? `${seatLabel(otherTok)} wins the shift war ${other}–${my}.` : `Shared victory — ${my}–${other}.`;
         }
-        return `<div class="wos-ov"><div class="wos-card-modal">
-      <div class="wos-head"><h3>${won ? "🕊 Ceasefire" : "🌑 The house fell silent"}</h3></div>
-      <div class="wos-body">
-        <p>${won
-                ? `Dawn after day ${st.level.days}. ${alive.length}/3 made it: ${alive.map((p) => p.name).join(", ") || "no one"}. The guns fall silent.`
-                : `The last survivor fell on day ${Math.min(st.day, st.level.days)}. Seed ${st.seed} — ${esc(st.level.name)}.`}</p>
-        <p><b>${verdict}</b></p>
-        ${st.cheats.used ? `<p class="wos-note">Cheat-assisted run — best score not saved.</p>` : !online && won ? `<p class="wos-note">Best score: ${best}</p>` : ""}
-      </div>
-      <div class="wos-foot">
-        <button type="button" class="wos-btn" data-act="new" ${authority() ? "" : "disabled"}>🎲 New level</button>
-        <button type="button" class="wos-btn" data-act="replay" ${authority() ? "" : "disabled"}>↻ Replay seed</button>
-        <button type="button" class="wos-btn" data-exit>Exit</button>
-      </div>
-    </div></div>`;
+        const titleEl = root.querySelector("[data-end-title]");
+        if (!titleEl) return;
+        titleEl.textContent = won ? "Ceasefire" : "The house fell silent";
+        root.querySelector("[data-end-body]").textContent = won
+            ? `Dawn after day ${st.level.days}. ${alive.length}/3 made it: ${alive.map((p) => p.name).join(", ") || "no one"}. The guns fall silent.`
+            : `The last survivor fell on day ${Math.min(st.day, st.level.days)}. Seed ${st.seed} — ${esc(st.level.name)}.`;
+        root.querySelector("[data-end-verdict]").textContent = verdict;
+        root.querySelector("[data-end-note]").textContent = st.cheats.used
+            ? "Cheat-assisted run — best score not saved."
+            : (!online && won ? "Best score: " + best : "");
     }
 
     function syncUI() {
@@ -776,18 +649,18 @@ export function mount(root, context = {}) {
         const txt = (key, v) => { const el = hudRefs[key]; if (el) el.textContent = v; };
         if (!st) {
             txt("status", online ? "Waiting for host..." : "Ready");
-            txt("supplies", "🍞 0 🪵 0 💊 0");
+            txt("supplies", "Food 0 · Wood 0 · Meds 0");
             txt("scores", "0");
             const cf = hudRefs.cheatflag;
             if (cf) cf.hidden = true;
         } else {
             txt("status",
-                st.phase === "won" ? "Ceasefire 🕊" :
+                st.phase === "won" ? "Ceasefire" :
                     st.phase === "lost" ? "Fallen" :
                         ui.paused ? "Paused" :
                             myTurn() ? `Your turn · Day ${st.day}/${st.level.days}` :
                                 `${seatLabel(turnToken(st))} commands · Day ${st.day}`);
-            txt("supplies", `🍞 ${st.inv.food} 🪵 ${st.inv.wood} 💊 ${st.inv.meds}`);
+            txt("supplies", `Food ${st.inv.food} · Wood ${st.inv.wood} · Meds ${st.inv.meds}`);
             txt("def", estimateDefense(st));
             txt("boards", `${st.security}/${MAX_BOARDS}`);
             txt("alive", `${living().length}/3`);
@@ -810,7 +683,7 @@ export function mount(root, context = {}) {
 
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".wos-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = ui.paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", ui.paused ? "Resume" : "Pause");
             pbtn.disabled = !st || st.phase !== "play" || (online && !room.isHost);
@@ -820,11 +693,31 @@ export function mount(root, context = {}) {
         const cbtn = root.querySelector("[data-cheats]");
         if (cbtn) {
             cbtn.classList.toggle("on", ui.cheat || !!(st && st.cheats.used));
-            const label = cbtn.querySelector(".wos-btn-label");
+            const label = cbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = ui.cheat ? "Close" : "Cheats";
         }
         const hbtn = root.querySelector("[data-help]");
         if (hbtn) hbtn.classList.toggle("on", ui.help);
+        if (appEl) appEl.classList.toggle("touch", ui.vpad);
+
+        /* kit overlays — one at a time, priority: help → cheats → pause → result */
+        const setOv = (name, on) => {
+            const node = root.querySelector(`[data-ov="${name}"]`);
+            if (node) node.hidden = !on;
+        };
+        setOv("help", ui.help);
+        setOv("cheats", ui.cheat && !ui.help);
+        setOv("pause", ui.paused && !ui.help && !ui.cheat);
+        const showEnd = !!st && st.phase !== "play" && !ui.help && !ui.cheat && !ui.paused;
+        setOv("end", showEnd);
+        if (showEnd) updateEndContent(st);
+        const godToggle = root.querySelector('[data-ov="cheats"] [data-cheat="god"]');
+        if (godToggle) {
+            const on = !!(st && st.cheats.god);
+            godToggle.classList.toggle("on", on);
+            const em = godToggle.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        }
     }
 
     function render() {
@@ -1137,6 +1030,7 @@ export function mount(root, context = {}) {
                 if (mq.removeEventListener) mq.removeEventListener("change", mqHandler);
                 else if (mq.removeListener) mq.removeListener(mqHandler);
             }
+            root.replaceChildren();
         },
     };
 }

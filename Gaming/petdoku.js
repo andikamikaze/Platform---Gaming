@@ -5,6 +5,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "petdoku",
@@ -182,246 +183,95 @@ const HELP_DIAGRAM =
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
-    let state = null;
+    let state = null;  const kitUI = createGameShell(root, {
+    prefix: "pd",
+    boardClass: "pd-panel",
+    category: context.category || META.category,
+    hud: { },
+    info: [
+    { raw: "<span class=\"pd-chip gui-chip\"><i class=\"game-status-dot\" data-dot=\"\"></i><span data-hud=\"status\">Ready</span></span>" },
+    { raw: "<span class=\"pd-chip gui-chip\"><span data-hud=\"roundlabel\">Level</span> <b data-hud=\"round\">1</b></span>" },
+    { raw: "<span class=\"pd-chip gui-chip\">Placed <b data-hud=\"placed\">0/6</b></span>" },
+    { raw: "<span class=\"pd-chip gui-chip\">Time <b data-hud=\"time\">0:00</b></span>" },
+    { raw: "<span class=\"pd-chip gui-chip\" data-chip=\"turn\" hidden=\"\"><span class=\"pd-seat-dot\" data-hud=\"turndot\"></span><b data-hud=\"turn\">—</b></span>" },
+    { raw: "<span class=\"pd-chip gui-chip\" data-chip=\"score\" hidden=\"\">Score <b data-hud=\"score\">0 · 0</b></span>" },
+    { raw: "<span class=\"pd-chip gui-chip\" data-chip=\"best\" hidden=\"\">Best <b data-hud=\"best\">—</b></span>" },
+    { raw: "<span class=\"pd-chip gui-chip\" data-chip=\"assist\" hidden=\"\">assisted</span>" }
+    ],
+    controls: [
+    { label: "Pad", attrs: "type=\"button\" data-pad=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"pd-content\">\r\n      <div class=\"pd-board\" data-el=\"board\" role=\"grid\" aria-label=\"Petdoku 6 by 6 board\"></div>\r\n      <div class=\"pd-msg\" data-el=\"msg\" aria-live=\"polite\"></div>\r\n      <div class=\"pd-tray\" data-el=\"tray\"></div>\r\n      <div class=\"pd-pad\">\r\n        <div class=\"pd-dpad\">\r\n          <span></span><button class=\"pd-btn\" type=\"button\" data-act=\"up\" aria-label=\"Move up\">↑</button><span></span>\r\n          <button class=\"pd-btn\" type=\"button\" data-act=\"left\" aria-label=\"Move left\">←</button>\r\n          <button class=\"pd-btn\" type=\"button\" data-act=\"down\" aria-label=\"Move down\">↓</button>\r\n          <button class=\"pd-btn\" type=\"button\" data-act=\"right\" aria-label=\"Move right\">→</button>\r\n        </div>\r\n        <div class=\"pd-pad-acts\">\r\n          <button class=\"pd-btn pd-btn-primary\" type=\"button\" data-act=\"place\">Place</button>\r\n          <button class=\"pd-btn\" type=\"button\" data-act=\"erase\" data-el=\"erasebtn\">Erase</button>\r\n        </div>\r\n      </div>\r\n      <div class=\"pd-keys\">\r\n        <span class=\"pd-keys-desktop\">1–6 pick a pet · Arrows/WASD move · Enter place · Backspace remove · C cheats · H help · P pause · R restart</span>\r\n        <span class=\"pd-keys-touch\">Tap a pet below, then tap a cell — or use the on-screen pad.</span>\r\n      </div>\r\n    </div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Rules", items: ["Place all <b>six pets</b> on the empty 6×6 grid.","Exactly <b>one pet per row</b> and <b>one per column</b>.","Pets may <b>never touch</b> — sides or diagonals.","Color budgets: Brown ≤2 · Grey ≤1 · White ≤2 · Orange ≤1.","Each pet is used once. Every level is generated solvable.","Players <b>alternate turns</b>, one pet per turn. Placed pets are locked.","Whoever places the <b>6th pet wins</b>. No legal move on your turn = you lose.","First move is a <b>coin flip</b> each round; online seats are randomized too.","<b>1–6</b> pick pet · <b>Arrows/WASD</b> move cursor · <b>Enter/Space</b> place.","<b>Click</b> place · <b>Right-click / Backspace</b> remove (solo) · <b>Esc</b> deselect.","<b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart round.","Tap a pet, tap a cell. Use the <b>Pad</b> (d-pad + Place/Erase) if you prefer buttons."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "cheat", value: "hint", label: "Show" },
+      { key: "cheat", value: "safe", label: "Place" },
+      { key: "cheat", value: "xray", label: "ON", attrs: "data-el=\"xraybtn\"" },
+      { key: "cheat", value: "undo", label: "Undo", attrs: "data-el=\"undobtn\"" },
+      { key: "cheat", value: "solve", label: "Solve", attrs: "data-el=\"solvebtn\"" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    menu: {
+      title: "Petdoku",
+      body: "<div ><span >6 × 6</span></div> <div class=\"pd-body\"><p>The board starts empty. Place all six pets: one per row, one per column, never touching — not even diagonally. Every level is freshly generated and guaranteed solvable.</p></div> <div ><button class=\"gui-btn\" type=\"button\" data-help=\"\">How to play</button><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"solo\">Solo puzzle</button><button class=\"gui-btn\" type=\"button\" data-act=\"bot\">VS Bot</button></div> <div data-el=\"menubest\" hidden=\"\"></div>",
+    },
+    ready: {
+      title: "Multiplayer",
+      body: "<div ><span >Room</span></div> <div class=\"pd-body\"><p data-el=\"readyseat\">Connecting to room…</p><p data-el=\"readyfirst\"></p></div> <div ><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"begin\" data-el=\"beginbtn\" hidden=\"\">Start match</button></div> <div >Seats and first move are randomized. Either player can start.</div>",
+    },
+    end: {
+      title: "<span data-el=\"endtitle\">Round over</span>",
+      body: "<div ><span >Result</span></div> <div class=\"pd-body\"><p data-el=\"endsub\"></p></div> <div ><button class=\"gui-btn\" type=\"button\" data-act=\"reset\" data-el=\"resetbtn\" hidden=\"\">Reset match</button><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"next\" data-el=\"nextbtn\">Next round</button></div>",
+    }
+    },
+  });
 
-    root.innerHTML = `
-<style>
-.pd-root{--pd-bg:#fafaf9;--pd-card:#ffffff;--pd-ink:#292524;--pd-mut:#78716c;--pd-line:#e7e5e4;--pd-soft:#f5f5f4;--pd-acc:#6366f1;--pd-acc-soft:#eef2ff;--pd-warn:#dc2626;--pd-amber:#f59e0b;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--pd-ink);display:flex;flex-direction:column;gap:8px;min-height:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.pd-root *,.pd-root *::before,.pd-root *::after{box-sizing:border-box}
-.pd-root [hidden]{display:none!important}
-.pd-root :where(svg,canvas,img){max-width:100%}
-.pd-root :where(button):focus-visible{outline:2px solid var(--pd-acc);outline-offset:2px}
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelector('[data-ui-action="cheats"]')?.setAttribute("data-el", "cheatbtn");
+  root.querySelector('[data-ui-action="restart"]')?.setAttribute("data-el", "restartbtn");
+  root.querySelector('[data-ui-action="pause"]')?.setAttribute("data-el", "pausebtn");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("pd-btn-label"));
 
-/* one HUD row: info left, icon controls right */
-.pd-root .pd-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex:none;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.pd-root .pd-chip{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:5px 9px;border:1px solid var(--pd-line);border-radius:999px;background:var(--pd-card);color:var(--pd-mut);white-space:nowrap}
-.pd-root .pd-chip b{color:var(--pd-ink);font-weight:700;font-variant-numeric:tabular-nums}
-.pd-root .pd-chip .game-status-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex:none}
-.pd-root .pd-chip .game-status-dot.pd-wait{background:var(--pd-amber)}
-.pd-root .pd-chip .game-status-dot.pd-off{background:#a8a29e}
-.pd-root .pd-chip .pd-seat-dot{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}
-.pd-root .pd-spacer{flex:1 1 auto}
-.pd-root .pd-btn{appearance:none;border:1px solid var(--pd-line);background:var(--pd-card);color:var(--pd-ink);border-radius:9px;min-height:32px;padding:6px 11px;font:inherit;font-size:11px;font-weight:700;letter-spacing:.02em;cursor:pointer;touch-action:manipulation;user-select:none;transition:background .12s,opacity .12s}
-.pd-root .pd-btn:hover:not(:disabled){background:var(--pd-soft)}
-.pd-root .pd-btn:disabled{opacity:.4;cursor:default}
-.pd-root .pd-btn-primary{background:var(--pd-ink);border-color:var(--pd-ink);color:#fff}
-.pd-root .pd-btn-primary:hover:not(:disabled){background:#44403c}
-.pd-root .pd-btn-sm{padding:5px 10px;font-size:10px}
-.pd-root .pd-btn.on{border-color:var(--pd-acc);color:var(--pd-acc);background:var(--pd-acc-soft)}
-.pd-root .pd-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.pd-root .pd-icon-btn svg{flex:none;display:block}
-
-/* board fills the remaining height; content stays proportional and centered */
-.pd-root.game-fill > .pd-panel[data-board]{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:0;border:1px solid var(--pd-line);border-radius:14px;background:var(--pd-bg);overflow:hidden;display:flex;align-items:center;justify-content:center}
-.pd-root .pd-content{width:min(100%,520px);height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px;overflow:auto;scrollbar-width:none}
-.pd-root .pd-content::-webkit-scrollbar{display:none}
-.pd-root .pd-board{width:100%;max-width:440px;margin:0 auto;display:grid;grid-template-columns:16px repeat(6,minmax(0,1fr));gap:5px}
-.pd-root .pd-lab{font-size:10px;font-weight:600;color:var(--pd-mut);display:flex;align-items:center;justify-content:center;user-select:none}
-.pd-root .pd-cell{position:relative;aspect-ratio:1;background:var(--pd-card);border:1px solid var(--pd-line);border-radius:10px;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;touch-action:manipulation;transition:background .12s,border-color .12s}
-.pd-root .pd-cell:hover{background:var(--pd-soft)}
-.pd-root .pd-cell svg{width:76%;height:76%;display:block}
-.pd-root .pd-cell.pd-cur{outline:2px solid var(--pd-acc);outline-offset:-2px}
-.pd-root .pd-cell.pd-safe{background:var(--pd-acc-soft);border-color:#c7d2fe}
-.pd-root .pd-cell.pd-last{border-color:#a8a29e}
-.pd-root .pd-cell.pd-hint{animation:pd-pulse 1s ease-in-out infinite}
-.pd-root .pd-cell.pd-flash{animation:pd-fl .5s}
-.pd-root .pd-own{position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-radius:50%}
-@keyframes pd-fl{0%,100%{background:rgba(220,38,38,.28)}50%{background:rgba(220,38,38,.08)}}
-@keyframes pd-pulse{0%,100%{box-shadow:inset 0 0 0 2px var(--pd-amber)}50%{box-shadow:inset 0 0 0 3px var(--pd-amber)}}
-.pd-root .pd-msg{min-height:18px;font-size:12px;color:var(--pd-mut);text-align:center}
-.pd-root .pd-msg.pd-err{color:var(--pd-warn);font-weight:600}
-.pd-root .pd-tray{width:100%;max-width:440px;margin:0 auto;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-.pd-root .pd-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px 6px;background:var(--pd-card);border:1px solid var(--pd-line);border-radius:12px;cursor:pointer;color:var(--pd-ink);font:inherit;touch-action:manipulation;transition:background .12s,border-color .12s,opacity .12s}
-.pd-root .pd-tile:hover{background:var(--pd-soft)}
-.pd-root .pd-tile.pd-sel{border-color:var(--pd-acc);background:var(--pd-acc-soft)}
-.pd-root .pd-tile.pd-used{opacity:.3;cursor:default}
-.pd-root .pd-tile svg{width:32px;height:32px}
-.pd-root .pd-name{font-size:11px;font-weight:600}
-.pd-root .pd-kbd{position:absolute;top:3px;left:5px;font-size:9px;color:var(--pd-mut)}
-.pd-root .pd-pad{display:none;width:100%;max-width:440px;margin:0 auto;justify-content:center;gap:16px;align-items:center}
-.pd-root.pd-show-pad .pd-pad{display:flex}
-.pd-root .pd-dpad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);gap:6px}
-.pd-root .pd-dpad .pd-btn{padding:0;font-size:16px}
-.pd-root .pd-pad-acts{display:flex;flex-direction:column;gap:6px}
-.pd-root .pd-pad-acts .pd-btn{height:46px;min-width:96px}
-.pd-root .pd-keys{font-size:11px;color:var(--pd-mut);text-align:center}
-
-/* overlays: card = fixed head/foot + scrollable body */
-.pd-root .pd-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(250,250,249,.92);backdrop-filter:blur(3px);border-radius:14px;padding:12px}
-.pd-root .pd-ov-top{z-index:7}
-.pd-root .pd-card{display:flex;flex-direction:column;max-width:400px;width:100%;max-height:100%;overflow:hidden;padding:18px;border:1px solid var(--pd-line);border-radius:16px;background:var(--pd-card);box-shadow:none;text-align:center}
-.pd-root .pd-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:8px}
-.pd-root .pd-head h3{margin:0;font-size:17px;letter-spacing:-.01em;line-height:1.25}
-.pd-root .pd-body{flex:1 1 auto;min-height:0;overflow:auto}
-.pd-root .pd-body p{margin:0 0 12px;font-size:13px;color:var(--pd-mut);line-height:1.55}
-.pd-root .pd-foot{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;flex:none;margin-top:12px}
-.pd-root .pd-card-help{max-width:460px;text-align:left}
-.pd-root .pd-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.pd-root .pd-help b{display:block;margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--pd-mut)}
-.pd-root .pd-help ul{margin:0;padding-left:16px;font-size:13px;line-height:1.6}
-.pd-root .pd-diagram{display:flex;justify-content:center;margin:6px 0}
-.pd-root .pd-cheats{display:grid;gap:8px}
-.pd-root .pd-cheat{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--pd-soft);text-align:left}
-.pd-root .pd-cheat b{font-size:13px;display:block}
-.pd-root .pd-cheat small{font-size:11px;color:var(--pd-mut);line-height:1.4;display:block}
-.pd-root .pd-note{font-size:11px;color:var(--pd-mut);margin-top:10px;line-height:1.45}
-@media (pointer:coarse){.pd-root .pd-keys-desktop{display:none}.pd-root .pd-kbd{display:none}}
-@media (pointer:fine){.pd-root .pd-keys-touch{display:none}}
-@media (prefers-reduced-motion:reduce){.pd-root *,.pd-root *::before,.pd-root *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- layout overrides (keep last; beat pointer:coarse 44px) --- */
-.pd-root.game-fill > .pd-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.pd-root.game-fill > .pd-panel[data-board]:not(:has(.pd-ov:not([hidden]))){aspect-ratio:auto;flex:0 0 auto;width:100%;min-height:0}
-.pd-root.game-fill > .pd-panel[data-board]:has(.pd-ov:not([hidden])){aspect-ratio:auto;flex:0 0 auto;min-height:min(70dvh,620px)}
-.pd-root .pd-content{height:auto;min-height:0;overflow:visible;justify-content:flex-start;padding:10px}
-.pd-root .pd-hud{gap:5px}
-.pd-root .pd-hud .pd-chip{padding:4px 6px;min-height:0;font-size:9px}
-.pd-root .pd-hud .pd-chip[data-chip="best"]{display:none}
-.pd-root .pd-hud .pd-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.pd-root .pd-hud .pd-btn-label,.pd-root .pd-hud .pd-spacer{display:none}
-.pd-root .pd-ov{padding:8px}
-.pd-root .pd-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.pd-root .pd-body,.pd-root .pd-help,.pd-root .pd-cheats{scrollbar-width:none}
-.pd-root .pd-body::-webkit-scrollbar,.pd-root .pd-help::-webkit-scrollbar,.pd-root .pd-cheats::-webkit-scrollbar{display:none}
-.pd-root .pd-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--pd-line)}
-.pd-root .pd-note{display:none}
-}
-@media (pointer:coarse){
-.pd-root .pd-hud .pd-btn{min-height:32px;padding:5px 9px;font-size:9px}
-}
-</style>
-<div class="game-app pd-root game-fill" data-pd>
-  <div class="pd-hud">
-    <span class="pd-chip"><i class="game-status-dot" data-dot></i><span data-hud="status">Ready</span></span>
-    <span class="pd-chip"><span data-hud="roundlabel">Level</span> <b data-hud="round">1</b></span>
-    <span class="pd-chip">Placed <b data-hud="placed">0/6</b></span>
-    <span class="pd-chip">Time <b data-hud="time">0:00</b></span>
-    <span class="pd-chip" data-chip="turn" hidden><span class="pd-seat-dot" data-hud="turndot"></span><b data-hud="turn">—</b></span>
-    <span class="pd-chip" data-chip="score" hidden>Score <b data-hud="score">0 · 0</b></span>
-    <span class="pd-chip" data-chip="best" hidden>Best <b data-hud="best">—</b></span>
-    <span class="pd-chip" data-chip="assist" hidden>assisted</span>
-    <span class="pd-spacer"></span>
-    <button class="pd-btn pd-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pd-btn-label">Help</span></button>
-    <button class="pd-btn pd-icon-btn" type="button" data-cheats data-el="cheatbtn" hidden aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="pd-btn-label">Cheats</span></button>
-    <button class="pd-btn pd-icon-btn" type="button" data-pad aria-pressed="false" aria-label="On-screen pad" title="Toggle on-screen pad">${iconSVG("gamepad2", { size: 14 })}<span class="pd-btn-label">Pad</span></button>
-    <button class="pd-btn pd-icon-btn" type="button" data-pause data-el="pausebtn" aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="pd-btn-label" data-label="pause">Pause</span></button>
-    <button class="pd-btn pd-icon-btn" type="button" data-restart data-el="restartbtn" aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="pd-btn-label">Restart</span></button>
-    <button class="pd-btn pd-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="pd-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel pd-panel" data-board>
-    <div class="pd-content">
-      <div class="pd-board" data-el="board" role="grid" aria-label="Petdoku 6 by 6 board"></div>
-      <div class="pd-msg" data-el="msg" aria-live="polite"></div>
-      <div class="pd-tray" data-el="tray"></div>
-      <div class="pd-pad">
-        <div class="pd-dpad">
-          <span></span><button class="pd-btn" type="button" data-act="up" aria-label="Move up">↑</button><span></span>
-          <button class="pd-btn" type="button" data-act="left" aria-label="Move left">←</button>
-          <button class="pd-btn" type="button" data-act="down" aria-label="Move down">↓</button>
-          <button class="pd-btn" type="button" data-act="right" aria-label="Move right">→</button>
-        </div>
-        <div class="pd-pad-acts">
-          <button class="pd-btn pd-btn-primary" type="button" data-act="place">Place</button>
-          <button class="pd-btn" type="button" data-act="erase" data-el="erasebtn">Erase</button>
-        </div>
-      </div>
-      <div class="pd-keys">
-        <span class="pd-keys-desktop">1–6 pick a pet · Arrows/WASD move · Enter place · Backspace remove · C cheats · H help · P pause · R restart</span>
-        <span class="pd-keys-touch">Tap a pet below, then tap a cell — or use the on-screen pad.</span>
-      </div>
-    </div>
-
-    <div class="pd-ov" data-ov="menu">
-      <div class="pd-card">
-        <div class="pd-head"><h3>Petdoku</h3><span class="pd-note">6 × 6</span></div>
-        <div class="pd-body"><p>The board starts empty. Place all six pets: one per row, one per column, never touching — not even diagonally. Every level is freshly generated and guaranteed solvable.</p></div>
-        <div class="pd-foot"><button class="pd-btn" type="button" data-help>How to play</button><button class="pd-btn pd-btn-primary" type="button" data-act="solo">Solo puzzle</button><button class="pd-btn" type="button" data-act="bot">VS Bot</button></div>
-        <div class="pd-note" data-el="menubest" hidden></div>
-      </div>
-    </div>
-
-    <div class="pd-ov" data-ov="ready" hidden>
-      <div class="pd-card">
-        <div class="pd-head"><h3>Multiplayer</h3><span class="pd-note">Room</span></div>
-        <div class="pd-body"><p data-el="readyseat">Connecting to room…</p><p data-el="readyfirst"></p></div>
-        <div class="pd-foot"><button class="pd-btn pd-btn-primary" type="button" data-act="begin" data-el="beginbtn" hidden>Start match</button></div>
-        <div class="pd-note">Seats and first move are randomized. Either player can start.</div>
-      </div>
-    </div>
-
-    <div class="pd-ov" data-ov="end" hidden>
-      <div class="pd-card">
-        <div class="pd-head"><h3 data-el="endtitle">Round over</h3><span class="pd-note">Result</span></div>
-        <div class="pd-body"><p data-el="endsub"></p></div>
-        <div class="pd-foot"><button class="pd-btn" type="button" data-act="reset" data-el="resetbtn" hidden>Reset match</button><button class="pd-btn pd-btn-primary" type="button" data-act="next" data-el="nextbtn">Next round</button></div>
-      </div>
-    </div>
-
-    <div class="pd-ov pd-ov-top" data-ov="pause" hidden>
-      <div class="pd-card">
-        <div class="pd-head"><h3>Paused</h3></div>
-        <div class="pd-body"><p>The board, clock and bot are frozen. Resume to continue exactly where you left off.</p></div>
-        <div class="pd-foot"><button class="pd-btn pd-btn-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="pd-ov pd-ov-top" data-ov="help" hidden>
-      <div class="pd-card pd-card-help">
-        <div class="pd-head"><h3>How to play</h3><button class="pd-btn pd-btn-sm" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="pd-body pd-help">
-          <div>
-            <b>Goal</b>
-            <ul><li>Place all <b>six pets</b> on the empty 6×6 grid.</li></ul>
-            <b>Rules</b>
-            <ul>
-              <li>Exactly <b>one pet per row</b> and <b>one per column</b>.</li>
-              <li>Pets may <b>never touch</b> — sides or diagonals.</li>
-              <li>Color budgets: Brown ≤2 · Grey ≤1 · White ≤2 · Orange ≤1.</li>
-              <li>Each pet is used once. Every level is generated solvable.</li>
-            </ul>
-            <div class="pd-diagram">${HELP_DIAGRAM}</div>
-          </div>
-          <div>
-            <b>VS Bot &amp; Multiplayer</b>
-            <ul>
-              <li>Players <b>alternate turns</b>, one pet per turn. Placed pets are locked.</li>
-              <li>Whoever places the <b>6th pet wins</b>. No legal move on your turn = you lose.</li>
-              <li>First move is a <b>coin flip</b> each round; online seats are randomized too.</li>
-            </ul>
-            <b>Desktop controls</b>
-            <ul>
-              <li><b>1–6</b> pick pet · <b>Arrows/WASD</b> move cursor · <b>Enter/Space</b> place.</li>
-              <li><b>Click</b> place · <b>Right-click / Backspace</b> remove (solo) · <b>Esc</b> deselect.</li>
-              <li><b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart round.</li>
-            </ul>
-            <b>Mobile controls</b>
-            <ul><li>Tap a pet, tap a cell. Use the <b>Pad</b> (d-pad + Place/Erase) if you prefer buttons.</li></ul>
-          </div>
-        </div>
-        <div class="pd-foot"><span class="pd-note">Press H to reopen this guide</span><button class="pd-btn pd-btn-primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-
-    <div class="pd-ov pd-ov-top" data-ov="cheat" hidden>
-      <div class="pd-card pd-card-help">
-        <div class="pd-head"><h3>Cheats</h3><button class="pd-btn pd-btn-sm" type="button" data-close aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="pd-body pd-cheats">
-          <div class="pd-cheat"><span><b>Hint</b><small>Reveal a safe cell for a pet.</small></span><button class="pd-btn pd-btn-sm" type="button" data-cheat="hint">Show</button></div>
-          <div class="pd-cheat"><span><b>Safe move</b><small>Auto-place one pet that keeps the puzzle solvable.</small></span><button class="pd-btn pd-btn-sm" type="button" data-cheat="safe">Place</button></div>
-          <div class="pd-cheat"><span><b>X-ray</b><small>Highlight every safe cell for the selected pet.</small></span><button class="pd-btn pd-btn-sm" type="button" data-cheat="xray" data-el="xraybtn">ON</button></div>
-          <div class="pd-cheat"><span><b>Undo</b><small>Take back your last move (and the bot's reply).</small></span><button class="pd-btn pd-btn-sm" type="button" data-cheat="undo" data-el="undobtn">Undo</button></div>
-          <div class="pd-cheat"><span><b>Auto-solve</b><small>Finish the board instantly. Solo only.</small></span><button class="pd-btn pd-btn-sm" type="button" data-cheat="solve" data-el="solvebtn">Solve</button></div>
-        </div>
-        <div class="pd-foot"><span class="pd-note">Offline only · assisted rounds don't count</span><button class="pd-btn" type="button" data-close>Done</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
 
     const $ = (s) => root.querySelector(s);
     const appEl = $(".pd-root");

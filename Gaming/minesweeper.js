@@ -1,5 +1,6 @@
 /* ==== GAME: minesweeper.js ==== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /* =============================================================
 MINESWEEPER - MGP puzzle module (ESM layout redesign)
@@ -18,173 +19,84 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { onExit = () => { } } = context;
+    const { onExit = () => { } , category = META.category} = context;
 
-    /* ---------- scoped styles + shell ---------- */
-    root.innerHTML = `
-<style>
-.msw{--msw-bg:#0b1020;--msw-panel:#111a30;--msw-ink:#e2e8f0;--msw-mut:#94a3b8;--msw-line:#334155;--msw-acc:#6366f1;--msw-ok:#22c55e;--msw-warn:#f59e0b;--msw-danger:#ef4444;
-  display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:0;color:var(--msw-ink);
-  font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-.msw *,.msw *::before,.msw *::after{box-sizing:border-box}
-.msw [hidden]{display:none!important}
-.msw :where(svg,canvas,img){max-width:100%}
-.msw :where(button,[role="button"]){touch-action:manipulation}
-.msw :where(button,[role="button"]):focus-visible{outline:2px solid var(--msw-acc);outline-offset:2px}
-.msw-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;min-width:0}
-.msw-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--msw-line);border-radius:999px;background:var(--msw-panel);color:var(--msw-mut);white-space:nowrap}
-.msw-chip b{color:var(--msw-ink);font-weight:700;font-variant-numeric:tabular-nums}
-.msw-chip[data-hud="status"]{color:var(--msw-ok)}
-.msw-chip[data-hud="status"][data-state="over"]{color:var(--msw-danger)}
-.msw-spacer{flex:1 1 auto}
-.msw-btn{border:1px solid var(--msw-line);background:var(--msw-panel);color:var(--msw-ink);border-radius:9px;padding:7px 11px;min-height:34px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.04em;cursor:pointer}
-.msw-btn:hover{border-color:var(--msw-acc);color:#fff}
-.msw-btn.primary{background:var(--msw-acc);border-color:var(--msw-acc);color:#fff}
-.msw-btn.on{border-color:var(--msw-warn);color:var(--msw-warn);background:#33240c}
-.msw-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.msw-icon-btn svg{flex:none;display:block}
-.msw-board{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:0;padding:10px;border:1px solid var(--msw-line);border-radius:14px;background:var(--msw-bg);overflow:hidden}
-.msw-svg{display:block;width:100%;height:100%;max-width:min(100%,720px);max-height:100%;touch-action:manipulation}
-.msw-cell{cursor:pointer}
-.msw-hid{fill:#2c3a5e;stroke:#3d4f7d;stroke-width:1;transition:fill .12s}
-.msw-hid:hover{fill:#3d5083}
-.msw-open{fill:#151d33;stroke:#253156;stroke-width:1;cursor:default}
-.msw-dead{fill:#b91c1c;stroke:#b91c1c}
-.msw-num{pointer-events:none}
-.msw-cur{fill:none;stroke:#f1f5f9;stroke-width:1.6;stroke-dasharray:5 4;opacity:.9;pointer-events:none}
-.msw-xray{fill:rgba(239,68,68,.32);pointer-events:none}
-.msw-ov{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(11,16,32,.86)}
-.msw-card{width:min(560px,100%);max-height:100%;display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--msw-line);border-radius:14px;background:var(--msw-panel);box-shadow:0 12px 34px rgba(0,0,0,.35)}
-.msw-card.lg{width:min(720px,100%)}
-.msw-head,.msw-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px}
-.msw-head h3{margin:0;font-size:14px;font-weight:700;color:var(--msw-ink)}
-.msw-body,.msw-help,.msw-cheats,.msw-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.msw-body p{margin:0 0 8px;font-size:12px;line-height:1.6;color:var(--msw-mut)}
-.msw-body p:last-child{margin-bottom:0}
-.msw-ov-title{margin:0;font-size:17px;font-weight:700;color:var(--msw-ink)}
-.msw-ov-title.mgp-win{color:var(--msw-ok)}
-.msw-ov-title.mgp-lose{color:var(--msw-danger)}
-.msw-ov-sub{margin:0;font-size:12px;line-height:1.6;color:var(--msw-mut)}
-.msw-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-.msw-help b{display:block;margin-bottom:5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;color:var(--msw-mut);text-transform:uppercase}
-.msw-help ul{margin:0 0 12px;padding-left:16px;font-size:11px;line-height:1.7;color:var(--msw-mut)}
-.msw-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--msw-line);border-bottom-width:2px;border-radius:5px;background:var(--msw-bg);color:var(--msw-ink);font:inherit}
-.msw-cheats{display:flex;flex-direction:column;gap:8px}
-.msw-cheats .msw-btn{width:100%;text-align:left}
-.msw-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
-.msw-stat{border:1px solid var(--msw-line);border-radius:10px;padding:10px}
-.msw-stat u{display:block;font:700 9px/1 ui-monospace,monospace;letter-spacing:.1em;color:var(--msw-mut);text-decoration:none;text-transform:uppercase}
-.msw-stat b{display:block;margin-top:6px;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--msw-ink)}
-.msw-note{font:600 10px/1.4 ui-monospace,monospace;color:var(--msw-mut)}
-@media (pointer:coarse){.msw button:not(:disabled){min-height:44px;min-width:44px}}
-@media (prefers-reduced-motion:reduce){.msw *,.msw *::before,.msw *::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+    /* ---------- scoped styles + shell ---------- */  const kitUI = createGameShell(root, {
+    prefix: "msw",
+    boardClass: "msw-board",
+    category: context.category || META.category,
+    hud: { keys: { time: "time" }, },
+    info: [
+    { raw: "<span class=\"msw-chip gui-chip\">DIFF <b data-hud=\"diff\">Easy 9x9</b></span>" },
+    { raw: "<span class=\"msw-chip gui-chip\">MINES <b data-hud=\"mines\">10</b></span>" },
+    { raw: "<span class=\"msw-chip gui-chip\">CLEARED <b data-hud=\"score\">0</b></span>" },
+    { raw: "<span class=\"msw-chip gui-chip\" data-hud=\"status\" data-state=\"ready\">READY</span>" }
+    ],
+    controls: [
+    { label: "Flag: off", attrs: "type=\"button\" data-act=\"flag\"" },
+    { label: "Difficulty", attrs: "type=\"button\" data-act=\"diff\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<svg class=\"msw-svg\" viewBox=\"0 0 270 270\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Minesweeper board\">\r\n      <g class=\"msw-cells\"></g>\r\n      <rect class=\"msw-cur\" x=\"1\" y=\"1\" width=\"28\" height=\"28\" rx=\"4\" visibility=\"hidden\"></rect>\r\n    </svg>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Desktop", items: ["<span class=\"gui-kbd\">Left click</span> — reveal · <span class=\"gui-kbd\">Right click</span> — flag","<span class=\"gui-kbd\">Arrows</span> — move cursor · <span class=\"gui-kbd\">Space</span> — reveal","<span class=\"gui-kbd\">F</span> — flag · <span class=\"gui-kbd\">R</span> — restart","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause"], paragraphs: [] },
+      { title: "Mobile", items: ["Tap a cell to reveal; tap the Flag button first to place flags.","Use the HUD icon buttons for help, cheats, pause and restart."], paragraphs: [] },
+      { title: "Rules", items: ["A number shows how many of the 8 neighbors are mines.","An empty cell opens its whole safe neighborhood automatically.","Your first reveal is always safe, with a mine-free 3x3 zone.","Flags are guesses; wrong flags are crossed out in red when you lose.","Reveal all safe cells to win the board."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "cheat", value: "xray", label: "Show mines: Off" },
+      { key: "cheat", value: "freeze", label: "Freeze timer: Off" },
+      { key: "cheat", value: "flagall", label: "Flag every mine" },
+      { key: "cheat", value: "reveal", label: "Reveal every safe cell" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    start: {
+      title: "Minesweeper",
+      body: "<div ></div> <div class=\"msw-body\"><p>Reveal every cell that is not a mine. A number shows how many mines touch that cell; an empty cell opens its neighbors. Flag the mines you find. Your first click is always safe. Clear every safe cell to win.</p></div> <div ><span >Press H for the full guide</span><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"start\">Start game</button></div>",
+    },
+    over: {
+      title: "<span data-ov=\"title\">Game over</span>",
+      body: "<div ></div> <div class=\"msw-body\"><p data-ov=\"reason\">...</p></div> <div ><span >R to restart</span><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"restart\">Play again</button></div>",
+    }
+    },
+  });
 
-/* --- fill height + mobile refinements (keep last) --- */
-.msw.game-fill > .msw-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.msw.game-fill > .msw-board:not(:has(.msw-ov:not([hidden]))){aspect-ratio:var(--msw-ratio,1);flex:0 0 auto}
-.msw.game-fill > .msw-board:has(.msw-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.msw .msw-hud{gap:5px}
-.msw .msw-hud .msw-chip{padding:4px 6px;font-size:9px}
-.msw .msw-hud .msw-chip[data-hud="status"]{display:none}
-.msw .msw-hud .msw-btn{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.msw .msw-hud .msw-btn-label,.msw .msw-hud .msw-spacer{display:none}
-.msw .msw-ov{padding:8px}
-.msw .msw-card{width:100%;height:100%;max-height:100%;padding:14px;border-radius:12px}
-.msw .msw-help,.msw .msw-cheats,.msw .msw-stats{scrollbar-width:none}
-.msw .msw-help::-webkit-scrollbar,.msw .msw-cheats::-webkit-scrollbar,.msw .msw-stats::-webkit-scrollbar{display:none}
-.msw .msw-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--msw-line)}
-.msw .msw-note{display:none}
-}
-</style>
-<div class="game-app msw game-fill" data-msw>
-  <div class="msw-hud">
-    <span class="msw-chip">DIFF <b data-hud="diff">Easy 9x9</b></span>
-    <span class="msw-chip">MINES <b data-hud="mines">10</b></span>
-    <span class="msw-chip">TIME <b data-hud="time">0:00</b></span>
-    <span class="msw-chip">CLEARED <b data-hud="score">0</b></span>
-    <span class="msw-chip" data-hud="status" data-state="ready">READY</span>
-    <span class="msw-spacer"></span>
-    <button class="msw-btn msw-icon-btn" type="button" data-act="flag" aria-label="Flag mode" title="Flag mode (F)" aria-pressed="false">${iconSVG("flag", { size: 14 })}<span class="msw-btn-label">Flag: off</span></button>
-    <button class="msw-btn msw-icon-btn" type="button" data-act="diff" aria-label="Change difficulty" title="Change difficulty">${iconSVG("grid", { size: 14 })}<span class="msw-btn-label">Difficulty</span></button>
-    <button class="msw-btn msw-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="msw-btn-label">Help</span></button>
-    <button class="msw-btn msw-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="msw-btn-label">Cheats</span></button>
-    <button class="msw-btn msw-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="msw-btn-label">Pause</span></button>
-    <button class="msw-btn msw-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="msw-btn-label">Restart</span></button>
-    <button class="msw-btn msw-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="msw-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel msw-board" data-board>
-    <svg class="msw-svg" viewBox="0 0 270 270" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Minesweeper board">
-      <g class="msw-cells"></g>
-      <rect class="msw-cur" x="1" y="1" width="28" height="28" rx="4" visibility="hidden"></rect>
-    </svg>
-    <div class="msw-ov" data-ov="start">
-      <div class="msw-card">
-        <div class="msw-head"><h3>Minesweeper</h3></div>
-        <div class="msw-body"><p>Reveal every cell that is not a mine. A number shows how many mines touch that cell; an empty cell opens its neighbors. Flag the mines you find. Your first click is always safe. Clear every safe cell to win.</p></div>
-        <div class="msw-foot"><span class="msw-note">Press H for the full guide</span><button class="msw-btn primary" type="button" data-act="start">Start game</button></div>
-      </div>
-    </div>
-    <div class="msw-ov" data-ov="over" hidden>
-      <div class="msw-card">
-        <div class="msw-head"><h3 class="msw-ov-title" data-ov="title">Game over</h3></div>
-        <div class="msw-body"><p class="msw-ov-sub" data-ov="reason">...</p></div>
-        <div class="msw-foot"><span class="msw-note">R to restart</span><button class="msw-btn primary" type="button" data-act="restart">Play again</button></div>
-      </div>
-    </div>
-    <div class="msw-ov" data-ov="pause" hidden>
-      <div class="msw-card">
-        <div class="msw-head"><h3>Paused</h3></div>
-        <div class="msw-body"><p class="msw-ov-sub">The timer is stopped. Press P or Esc to resume.</p></div>
-        <div class="msw-foot"><span class="msw-note">P / Esc</span><button class="msw-btn primary" type="button" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-    <div class="msw-ov" data-ov="cheat" hidden>
-      <div class="msw-card">
-        <div class="msw-head"><h3>Cheats</h3><button class="msw-btn" type="button" data-cheat-close>Close</button></div>
-        <div class="msw-cheats">
-          <button class="msw-btn" type="button" data-cheat="xray">Show mines: Off</button>
-          <button class="msw-btn" type="button" data-cheat="freeze">Freeze timer: Off</button>
-          <button class="msw-btn" type="button" data-cheat="flagall">Flag every mine</button>
-          <button class="msw-btn" type="button" data-cheat="reveal">Reveal every safe cell</button>
-        </div>
-        <div class="msw-foot"><span class="msw-note">Cheats stay inside this overlay</span></div>
-      </div>
-    </div>
-    <div class="msw-ov" data-ov="help" hidden>
-      <div class="msw-card lg">
-        <div class="msw-head"><h3>How to play</h3><button class="msw-btn" type="button" data-help-close>Close</button></div>
-        <div class="msw-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="msw-kbd">Left click</span> — reveal · <span class="msw-kbd">Right click</span> — flag</li>
-              <li><span class="msw-kbd">Arrows</span> — move cursor · <span class="msw-kbd">Space</span> — reveal</li>
-              <li><span class="msw-kbd">F</span> — flag · <span class="msw-kbd">R</span> — restart</li>
-              <li><span class="msw-kbd">H</span> help · <span class="msw-kbd">C</span> cheats · <span class="msw-kbd">P</span> pause</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a cell to reveal; tap the Flag button first to place flags.</li>
-              <li>Use the HUD icon buttons for help, cheats, pause and restart.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>A number shows how many of the 8 neighbors are mines.</li>
-              <li>An empty cell opens its whole safe neighborhood automatically.</li>
-              <li>Your first reveal is always safe, with a mine-free 3x3 zone.</li>
-              <li>Flags are guesses; wrong flags are crossed out in red when you lose.</li>
-              <li>Reveal all safe cells to win the board.</li>
-            </ul>
-            <div class="msw-foot"><span class="msw-note">Press H to reopen this guide</span><button class="msw-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("msw-btn-label"));
+
 
     /* ---------- helpers ---------- */
     const $ = (s, r) => (r || root).querySelector(s);

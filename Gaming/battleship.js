@@ -1,5 +1,5 @@
-/* ==== battleship.js — ES module (mount/destroy template) ==== */
-import { iconSVG } from "../JS/icons.js";
+﻿/* ==== battleship.js â€” ES module (mount/destroy template) ==== */
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
   id: "battleship",
@@ -161,7 +161,7 @@ export function mount(root, context = {}) {
                                 done = true; break outer;
                             }
             }
-            if (!done) { toast("No room left — clear and retry", "bad"); return; }
+            if (!done) { toast("No room left â€” clear and retry", "bad"); return; }
         }
     }
     function mineOk(side, r, c) {
@@ -456,264 +456,101 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- markup ---------- */
-    root.innerHTML = `
-<style>
-/* Battleship — navy/indigo chart palette, HUD-driven fill-height layout. */
-.bsr{--bs-ink:#e2e8f0;--bs-mut:#8b95a9;--bs-line:#263244;--bs-soft:#111827;--bs-acc:#6366f1;--bs-warn:#fbbf24;
-  width:100%;max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:10px;color:var(--bs-ink);
-  font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.bsr *{box-sizing:border-box}
-.bsr [hidden]{display:none!important}
-.bsr :is(button,select,input,[role="button"]):focus-visible{outline:2px solid var(--bs-acc);outline-offset:2px}
-/* Single HUD bar: status/info left, icon controls right. */
-.bsr .bs-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;row-gap:6px}
-.bsr .bs-chip{font-size:11px;letter-spacing:.5px;color:var(--bs-mut);background:#ffffff07;border:1px solid #ffffff12;border-radius:999px;padding:5px 10px;white-space:nowrap}
-.bsr .bs-chip b{color:var(--bs-ink);font-weight:700;margin-left:3px;font-variant-numeric:tabular-nums}
-.bsr .bs-chip.warn{color:var(--bs-warn);border-color:#fbbf2444}
-.bsr .bs-chip.status[data-tone="you"]{color:#34d399;border-color:#34d39944}
-.bsr .bs-chip.status[data-tone="foe"]{color:#f87171;border-color:#f8717144}
-.bsr .bs-chip.status[data-tone="idle"]{color:#fbbf24;border-color:#fbbf2444}
-.bsr .bs-sp{flex:1 1 8px}
-.bsr .bs-b{background:var(--bs-soft);border:1px solid var(--bs-line);color:#cbd5e1;border-radius:9px;padding:8px 12px;min-height:36px;font-size:12.5px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s}
-.bsr .bs-b:hover:not(:disabled){border-color:var(--bs-acc)}
-.bsr .bs-b:disabled{opacity:.4;cursor:default}
-.bsr .bs-b.pri{background:#4f46e5;border-color:#6366f1;color:#fff}
-.bsr .bs-b.on{border-color:var(--bs-warn);color:#fde68a}
-.bsr .bs-b.danger{color:#f87171;border-color:#f8717144}
-.bsr .bs-b em{font-style:normal;color:var(--bs-warn);margin-left:4px;font-size:11px}
-.bsr .bs-icon-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;min-height:32px;font-size:11px}
-.bsr .bs-icon-btn svg{flex:none;display:block}
-/* Board owns all remaining height; its SVG content keeps its 1:1 viewBox ratio. */
-.bsr .game-panel.bs-stage{position:relative;display:flex;flex-direction:column;gap:8px;padding:8px 0;min-width:0;min-height:0;flex:1 1 auto;overflow:hidden}
-.bsr .bs-bar{display:flex;flex-direction:column;gap:8px;align-items:center;flex:none;min-width:0}
-.bsr .bs-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
-.bsr .bs-shop{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:6px}
-.bsr .bs-ships{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
-.bsr .bs-ship{background:#ffffff08;border:1px solid #ffffff1a;border-radius:9px;padding:8px 12px;min-height:36px;font-size:11.5px;font-weight:600;color:#aab4c8;cursor:pointer}
-.bsr .bs-ship.sel{background:#4f46e5;border-color:#818cf8;color:#fff}
-.bsr .bs-ship.done{opacity:.35;cursor:default}
-.bsr .bs-boards{flex:1 1 auto;min-height:0;display:flex;gap:16px;justify-content:center;align-items:stretch;min-width:0}
-.bsr .bs-col{display:flex;flex-direction:column;gap:6px;align-items:center;min-width:0;min-height:0;flex:1 1 320px;max-width:380px}
-.bsr .bs-head{font-size:10px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:var(--bs-mut);flex:none}
-.bsr .bs-board{flex:1 1 auto;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
-.bsr .bs-board svg{width:100%;height:100%;display:block;border-radius:12px;background:#0a0f1c;border:1px solid #1e293b}
-.bsr .bs-board[data-board-side="foe"] svg{cursor:crosshair}
-.bsr .bs-board[data-board-side="you"] svg{cursor:pointer}
-.bsr .bs-board.aim svg{box-shadow:0 0 0 2px rgba(99,102,241,.5)}
-.bsr .bs-cell{fill:#0d1526;stroke:#1c2740;stroke-width:1}
-.bsr .bs-buffer{fill:rgba(148,163,184,.045);stroke:#33415588;stroke-width:1;stroke-dasharray:4 3}
-.bsr .bs-gb-ok{fill:none;stroke:#34d39988;stroke-width:1;stroke-dasharray:4 3}
-.bsr .bs-gb-bad{fill:none;stroke:#f8717188;stroke-width:1;stroke-dasharray:4 3}
-.bsr .bs-g-ok{fill:rgba(52,211,153,.18);stroke:#34d399;stroke-width:1.4}
-.bsr .bs-g-bad{fill:rgba(248,113,113,.16);stroke:#f87171;stroke-width:1.4}
-.bsr .bs-g-aim{fill:rgba(251,191,36,.12);stroke:#fbbf24;stroke-width:1.2;stroke-dasharray:5 3}
-.bsr .bs-cursor{fill:none;stroke:var(--bs-ink);stroke-width:1.5;stroke-dasharray:5 4}
-.bsr .bs-shipart .hull{fill:#2c4a7c;stroke:#8fb0ff;stroke-width:1.6}
-.bsr .bs-shipart .deck{fill:#3a5c96}
-.bsr .bs-shipart .bridge{fill:#5b7bb4;stroke:#a9c4f5;stroke-width:.8}
-.bsr .bs-shipart .turret{fill:#22355c;stroke:#8fb0ff;stroke-width:1}
-.bsr .bs-shipart .barrel{stroke:#8fb0ff;stroke-width:1.6;stroke-linecap:round}
-.bsr .bs-shipart .mast{fill:#c7d8f7}
-.bsr .bs-shipart.sunk .hull{fill:#471c24;stroke:#f87171}
-.bsr .bs-shipart.sunk .deck{fill:#571f29}
-.bsr .bs-shipart.sunk .bridge{fill:#6b2530;stroke:#f87171}
-.bsr .bs-shipart.sunk .turret{fill:#3a161d;stroke:#f87171}
-.bsr .bs-shipart.sunk .barrel{stroke:#f87171}
-.bsr .bs-shipart.sunk .mast{fill:#fca5a5}
-.bsr .bs-shipart.ghost{opacity:.32}
-.bsr .bs-shipart.ghost .hull{stroke-dasharray:4 3}
-.bsr .bs-missdot{fill:none;stroke:#64748b;stroke-width:1.6}
-.bsr .bs-mine{fill:#1f2937;stroke:#f59e0b;stroke-width:1.4}
-.bsr .bs-spike{stroke:#f59e0b;stroke-width:1.2;stroke-linecap:round}
-.bsr .bs-scan1{fill:none;stroke:#fbbf24;stroke-width:1.4}
-.bsr .bs-scan0{fill:#475569}
-.bsr .bs-scan2{stroke:#f87171;stroke-width:1.6;stroke-linecap:round}
-.bsr .bs-fleet{display:flex;flex-direction:column;gap:4px;width:100%;flex:none}
-.bsr .bs-frow{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:#94a3b8;background:#ffffff06;border-radius:8px;padding:5px 9px}
-.bsr .bs-frow.sunk{color:#f87171}
-.bsr .bs-frow.sunk span:first-child{text-decoration:line-through}
-.bsr .bs-pips{display:flex;gap:3px}
-.bsr .bs-pips i{width:8px;height:8px;border-radius:2px;background:#26324a}
-.bsr .bs-pips i.on{background:#fb923c}
-.bsr .bs-frow.sunk .bs-pips i{background:#ef4444}
-.bsr .bs-toasts{position:absolute;top:4px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;z-index:6;pointer-events:none;max-width:calc(100% - 16px)}
-.bsr .bs-toast{background:#0f172aee;border:1px solid #ffffff22;color:#e5e7eb;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:600;text-align:center;animation:bsToast 2.6s forwards}
-.bsr .bs-toast.good{border-color:#34d39966;color:#a7f3d0}
-.bsr .bs-toast.bad{border-color:#f8717166;color:#fecaca}
-@keyframes bsToast{0%{opacity:0;transform:translateY(-6px)}10%{opacity:1;transform:none}82%{opacity:1}100%{opacity:0}}
-.bsr .bs-fx .ring{fill:none;stroke:#7dd3fc;stroke-width:2;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsRing 1.15s ease-out forwards}
-.bsr .fx-miss .r2{animation-delay:.22s;stroke:#38bdf8}
-.bsr .fx-miss .splash{fill:#bae6fd;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsSplash 1s ease-out forwards}
-.bsr .fx-hit .flash,.bsr .fx-sunk .flash,.bsr .fx-mine .flash{fill:#fbbf24;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsFlash .95s ease-out forwards}
-.bsr .fx-mine .flash{fill:#f59e0b}
-.bsr .fx-hit .ring,.bsr .fx-sunk .ring,.bsr .fx-mine .ring{stroke:#fb923c}
-.bsr .bs-fx .boom{fill:#fb923c;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsBoom 1.3s cubic-bezier(.2,.9,.3,1.15) forwards}
-.bsr .bs-fx .smoke{fill:#94a3b8;opacity:0;animation:bsSmoke 1.45s ease-out forwards}
-.bsr .bs-fx .s2{animation-delay:.16s}
-.bsr .fx-sunk .sink{stroke:#f87171;animation-duration:1.5s}
-.bsr .fx-scan .ring{stroke:#fbbf24;animation-duration:1.3s}
-.bsr .fx-repair .ring{stroke:#34d399}
-@keyframes bsRing{0%{transform:scale(.15);opacity:.9}100%{transform:scale(1.9);opacity:0}}
-@keyframes bsFlash{0%{transform:scale(.2);opacity:.95}55%{transform:scale(1.25);opacity:.5}100%{transform:scale(1.6);opacity:0}}
-@keyframes bsBoom{0%{transform:scale(.1);opacity:0}30%{transform:scale(1.15);opacity:1}70%{transform:scale(.95);opacity:1}100%{transform:scale(.85);opacity:0}}
-@keyframes bsSmoke{0%{opacity:0;transform:translateY(0)}25%{opacity:.7}100%{opacity:0;transform:translateY(-14px)}}
-@keyframes bsSplash{0%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(1.5)}}
-/* Overlays — fixed head/foot, scrollable body, one modal wins at a time. */
-.bsr .bs-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.74);backdrop-filter:blur(3px);z-index:8;border-radius:12px;padding:12px}
-.bsr .bs-card{display:flex;flex-direction:column;overflow:hidden;max-height:100%;width:min(420px,100%);padding:18px 20px;background:#0f172a;border:1px solid #1e293b;border-radius:14px;box-shadow:0 18px 50px rgba(2,6,23,.45)}
-.bsr .bs-card.wide{width:min(640px,100%)}
-.bsr .bs-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;padding-bottom:12px;border-bottom:1px solid #ffffff12}
-.bsr .bs-head h3{margin:0;font-size:15px;font-weight:800;letter-spacing:.5px}
-.bsr .bs-head h3.win{color:#34d399}
-.bsr .bs-head h3.lose{color:#f87171}
-.bsr .bs-body{flex:1 1 auto;min-height:0;overflow:auto;padding:14px 0;font-size:12.5px;color:#94a3b8}
-.bsr .bs-body p{margin:0 0 10px}
-.bsr .bs-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid #ffffff12}
-.bsr .bs-note{font-size:11px;color:var(--bs-mut)}
-.bsr .bs-tag{font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;color:var(--bs-mut);border:1px solid var(--bs-line);border-radius:999px;padding:5px 9px}
-.bsr .bs-cheat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.bsr .bs-help{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.bsr .bs-help b{display:block;margin-bottom:6px;font-size:10px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:var(--bs-warn)}
-.bsr .bs-help ul{margin:0 0 12px;padding-left:16px;line-height:1.7}
-.bsr .bs-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--bs-line);border-bottom-width:2px;border-radius:5px;background:#0a0f1c;color:var(--bs-ink);font:600 10px/1.5 ui-monospace,monospace}
-@media (max-width:560px){
-  .bsr .bs-cheat-grid{grid-template-columns:1fr}
-}
-@media (pointer:coarse){
-  .bsr .bs-b,.bsr .bs-ship{min-height:44px;padding:10px 14px}
-  .bsr .bs-card .bs-b{min-height:44px}
-}
-@media (prefers-reduced-motion:reduce){.bsr *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-
-/* --- fill height + mobile refinements (keep LAST) --- */
-.bsr.game-fill > .bs-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.bsr.game-fill > .bs-stage:not(:has(.bs-ov:not([hidden]))){min-height:0}
-.bsr.game-fill > .bs-stage:has(.bs-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-.bsr .bs-boards{flex-direction:column;gap:10px;align-items:center}
-.bsr .bs-col{flex:0 0 auto;width:100%;max-width:340px}
-.bsr .bs-board{flex:none;width:min(320px,100%);aspect-ratio:1;min-height:0}
-.bsr .bs-hud{gap:5px;margin-bottom:0}
-.bsr .bs-hud .bs-chip{padding:4px 6px;font-size:9px}
-.bsr .bs-hud .bs-chip:has([data-hud="hits"]),.bsr .bs-hud .bs-chip[data-side]{display:none}
-.bsr .bs-hud .bs-b{min-height:32px;padding:5px 9px;font-size:9px}
-.bsr .bs-hud .bs-btn-label,.bsr .bs-hud .bs-sp{display:none}
-.bsr .bs-ov{padding:8px}
-.bsr .bs-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.bsr .bs-body,.bsr .bs-cheat-grid,.bsr .bs-help{scrollbar-width:none}
-.bsr .bs-body::-webkit-scrollbar,.bsr .bs-cheat-grid::-webkit-scrollbar,.bsr .bs-help::-webkit-scrollbar{display:none}
-.bsr .bs-help,.bsr .bs-cheat-grid{grid-template-columns:1fr}
-.bsr .bs-foot{position:static;margin:0;padding:10px 0 0}
-}
-</style>
-<div class="game-app bsr game-fill" data-bsr>
-  <div class="bs-hud">
-    <span class="bs-chip status" data-status data-tone="idle">Ready</span>
-    <span class="bs-chip" data-side hidden>You: P1</span>
-    <span class="bs-chip">Credits<b data-hud="money">$60</b></span>
-    <span class="bs-chip">Shots<b data-hud="shots">0</b></span>
-    <span class="bs-chip">Hits<b data-hud="hits">0</b></span>
-    <span class="bs-chip">Enemy<b data-hud="sunk">0/5</b></span>
-    <span class="bs-chip warn" data-stun hidden>Enemy disabled</span>
-    <span class="bs-sp"></span>
-    <button class="bs-b bs-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bs-btn-label">Help</span></button>
-    <button class="bs-b bs-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bs-btn-label">Cheats</span></button>
-    <button class="bs-b bs-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bs-btn-label">Pause</span></button>
-    <button class="bs-b bs-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bs-btn-label">Restart</span></button>
-    <button class="bs-b bs-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bs-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel bs-stage" data-board>
-    <div class="bs-bar" data-setupbar>
-      <div class="bs-ships" data-ships></div>
-      <div class="bs-row">
-        <button class="bs-b" type="button" data-act="rotate" data-rotate>Rotate · T</button>
-        <button class="bs-b" type="button" data-act="auto">Auto</button>
-        <button class="bs-b" type="button" data-act="clear">Clear</button>
-        <button class="bs-b pri" type="button" data-act="ready" data-ready disabled>Start battle</button>
-      </div>
-    </div>
-    <div class="bs-bar bs-shop" data-shopbar>
-      <button class="bs-b" type="button" data-buy="mine">Mine<em>$20</em></button>
-      <button class="bs-b" type="button" data-buy="radar">Radar<em>$30</em></button>
-      <button class="bs-b" type="button" data-buy="strike">Airstrike<em>$50</em></button>
-      <button class="bs-b" type="button" data-buy="repair">Repair<em>$35</em></button>
-    </div>
-    <div class="bs-boards">
-      <div class="bs-col">
-        <div class="bs-head">Your fleet</div>
-        <div class="bs-board" data-board-side="you"><svg viewBox="0 0 320 320" role="img" aria-label="Your fleet"></svg></div>
-        <div class="bs-fleet" data-fleet="you"></div>
-      </div>
-      <div class="bs-col">
-        <div class="bs-head">Enemy waters</div>
-        <div class="bs-board" data-board-side="foe"><svg viewBox="0 0 320 320" role="img" aria-label="Enemy waters"></svg></div>
-        <div class="bs-fleet" data-fleet="foe"></div>
-      </div>
-    </div>
-    <div class="bs-toasts" data-toasts></div>
-    <div class="bs-ov" data-ov="cheat" hidden>
-      <div class="bs-card wide">
-        <div class="bs-head"><h3>Cheats</h3><button class="bs-b" type="button" data-close aria-label="Close cheats">Close</button></div>
-        <div class="bs-body bs-cheat-grid">
-          <button class="bs-b" type="button" data-cheat="cash">+ $500</button>
-          <button class="bs-b" type="button" data-cheat="reveal">Reveal fleet</button>
-          <button class="bs-b" type="button" data-cheat="mines">Reveal mines</button>
-          <button class="bs-b" type="button" data-cheat="freeze">Freeze AI</button>
-          <button class="bs-b" type="button" data-cheat="snipe">Guaranteed hit</button>
-          <button class="bs-b" type="button" data-cheat="stun">Disable enemy</button>
-          <button class="bs-b danger" type="button" data-cheat="win">Sink all · win</button>
-        </div>
-      </div>
-    </div>
-    <div class="bs-ov" data-ov="pause" hidden>
-      <div class="bs-card">
-        <div class="bs-head"><h3>Paused</h3><span class="bs-tag">Solo</span></div>
-        <div class="bs-body"><p>AI turns, toasts and effects are frozen. Press <span class="bs-kbd">P</span> or <span class="bs-kbd">Esc</span> to resume.</p></div>
-        <div class="bs-foot"><span class="bs-note">Battle held</span><button class="bs-b pri" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="bs-ov" data-ov="over" hidden>
-      <div class="bs-card">
-        <div class="bs-head"><h3 data-over-title>Victory</h3><span class="bs-tag">Battle report</span></div>
-        <div class="bs-body"><p data-over-stats></p></div>
-        <div class="bs-foot"><span class="bs-note">Fleet report</span><button class="bs-b pri" type="button" data-again>Play again</button></div>
-      </div>
-    </div>
-    <div class="bs-ov" data-ov="help" hidden>
-      <div class="bs-card wide">
-        <div class="bs-head"><h3>How to play</h3><button class="bs-b" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="bs-body bs-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Select a ship, then click your grid to deploy it. Ships need a 1-cell gap.</li>
-              <li><span class="bs-kbd">T</span> rotate · <span class="bs-kbd">1–5</span> select ship · <span class="bs-kbd">Auto</span> deploys the fleet.</li>
-              <li>Arrow keys / <span class="bs-kbd">WASD</span> move the cursor · <span class="bs-kbd">Enter</span> or click to fire.</li>
-              <li>Right-click cancels targeting or rotates the selected ship.</li>
-              <li><span class="bs-kbd">H</span> help · <span class="bs-kbd">C</span> cheats · <span class="bs-kbd">P</span> pause · <span class="bs-kbd">R</span> restart.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a ship, then tap your grid to deploy. Tap enemy waters to fire.</li>
-              <li>Fleet and shop buttons sit directly above the two grids.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Hits earn credits; sinking a ship pays a bonus and reveals it.</li>
-              <li>A miss passes the turn; a hit lets you fire again.</li>
-              <li>Mines skip the enemy's next turn, radar scans 3×3 and airstrike hits a plus.</li>
-              <li>Sink all five enemy ships before your own fleet is destroyed.</li>
-              <li>Cheats, pause and restart are unavailable in multiplayer rooms.</li>
-            </ul>
-            <div class="bs-foot"><span class="bs-note">Press H to reopen this guide</span><button class="bs-b pri" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "bsr",
+      boardClass: "bs-stage",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip bs-chip status" data-status data-tone="idle">Ready</span>' },
+        { raw: '<span class="gui-chip bs-chip" data-side hidden>You: P1</span>' },
+        { raw: '<span class="gui-chip bs-chip">Credits<b data-hud="money">$60</b></span>' },
+        { raw: '<span class="gui-chip bs-chip">Shots<b data-hud="shots">0</b></span>' },
+        { raw: '<span class="gui-chip bs-chip">Hits<b data-hud="hits">0</b></span>' },
+        { raw: '<span class="gui-chip bs-chip">Enemy<b data-hud="sunk">0/5</b></span>' },
+        { raw: '<span class="gui-chip bs-chip warn" data-stun hidden>Enemy disabled</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const setup = mk("div", { class: "bs-bar", "data-setupbar": "" }, board);
+          mk("div", { class: "bs-ships", "data-ships": "" }, setup);
+          const row = mk("div", { class: "bs-row" }, setup);
+          for (const [act, label] of [["rotate", "Rotate Â· T"], ["auto", "Auto"], ["clear", "Clear"], ["ready", "Start battle"]]) {
+            const attrs = { class: act === "ready" ? "bs-b pri" : "bs-b", type: "button", "data-act": act };
+            if (act === "rotate") attrs["data-rotate"] = "";
+            if (act === "ready") { attrs["data-ready"] = ""; attrs.disabled = ""; }
+            const b = mk("button", attrs, row);
+            mk("span", { class: "gui-btn-label", text: label }, b);
+          }
+          const shop = mk("div", { class: "bs-bar bs-shop", "data-shopbar": "" }, board);
+          for (const [buy, label, price] of [["mine", "Mine", "$20"], ["radar", "Radar", "$30"], ["strike", "Airstrike", "$50"], ["repair", "Repair", "$35"]]) {
+            const b = mk("button", { class: "bs-b", type: "button", "data-buy": buy }, shop);
+            b.append(document.createTextNode(label));
+            mk("em", { text: price }, b);
+          }
+          const boards = mk("div", { class: "bs-boards" }, board);
+          for (const [side, label] of [["you", "Your fleet"], ["foe", "Enemy waters"]]) {
+            const col = mk("div", { class: "bs-col" }, boards);
+            mk("div", { class: "bs-head", text: label }, col);
+            const wrap = mk("div", { class: "bs-board", "data-board-side": side }, col);
+            mk("svg", { viewBox: "0 0 320 320", role: "img", "aria-label": label }, wrap);
+            mk("div", { class: "bs-fleet", "data-fleet": side }, col);
+          }
+          mk("div", { class: "bs-toasts", "data-toasts": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close",
+          cardActions: [
+            { key: "cheat", value: "cash", label: "+ $500" },
+            { key: "cheat", value: "reveal", label: "Reveal fleet" },
+            { key: "cheat", value: "mines", label: "Reveal mines" },
+            { key: "cheat", value: "freeze", label: "Freeze AI" },
+            { key: "cheat", value: "snipe", label: "Guaranteed hit" },
+            { key: "cheat", value: "stun", label: "Disable enemy" },
+            { key: "cheat", value: "win", label: "Sink all Â· win", variant: "danger" },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span data-el="overTitle">Victory</span>',
+          body: '<p data-el="overStats"></p>',
+          note: "Fleet report",
+          primary: "Play again", primaryAction: "again",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Select a ship, then click your grid to deploy it. Ships need a 1-cell gap.",
+              '<span class="gui-kbd">T</span> rotate Â· <span class="gui-kbd">1â€“5</span> select ship Â· <span class="gui-kbd">Auto</span> deploys the fleet.',
+              "Arrow keys / <span class=\"gui-kbd\">WASD</span> move the cursor Â· <span class=\"gui-kbd\">Enter</span> or click to fire.",
+              "Right-click cancels targeting or rotates the selected ship.",
+              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a ship, then tap your grid to deploy. Tap enemy waters to fire.",
+              "Fleet and shop buttons sit directly above the two grids.",
+            ] },
+            { title: "Rules", items: [
+              "Hits earn credits; sinking a ship pays a bonus and reveals it.",
+              "A miss passes the turn; a hit lets you fire again.",
+              "Mines skip the enemy's next turn, radar scans 3Ã—3 and airstrike hits a plus.",
+              "Sink all five enemy ships before your own fleet is destroyed.",
+              "Cheats, pause and restart are unavailable in multiplayer rooms.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     /* ---------- board scaffolding ---------- */
     const boards = {};
@@ -882,9 +719,9 @@ export function mount(root, context = {}) {
         let text, tone;
         if (state.phase === "setup") { text = p.ready ? "Waiting for opponent" : "Deploy your fleet"; tone = "idle"; }
         else if (state.phase === "over") { text = state.winner === mySide() ? "Victory" : "Defeat"; tone = state.winner === mySide() ? "you" : "foe"; }
-        else if (aim) { text = { mine: "Place mine on your waters", radar: "Pick radar center (3×3)", strike: "Pick airstrike center (+)" }[aim]; tone = "you"; }
-        else if (state.turn === mySide()) { text = "Your turn — fire"; tone = "you"; }
-        else { text = state.players[state.turn].name + " is aiming…"; tone = "foe"; }
+        else if (aim) { text = { mine: "Place mine on your waters", radar: "Pick radar center (3Ã—3)", strike: "Pick airstrike center (+)" }[aim]; tone = "you"; }
+        else if (state.turn === mySide()) { text = "Your turn â€” fire"; tone = "you"; }
+        else { text = state.players[state.turn].name + " is aimingâ€¦"; tone = "foe"; }
         const statusChip = $("[data-status]");
         statusChip.textContent = text;
         statusChip.dataset.tone = tone;
@@ -903,17 +740,18 @@ export function mount(root, context = {}) {
             b.className = "bs-ship" + (i === sel && !s.cells ? " sel" : "") + (s.cells ? " done" : "");
             b.dataset.ship = i;
             b.disabled = Boolean(s.cells) || p.ready;
-            b.textContent = s.name + " · " + s.len;
+            b.textContent = s.name + " Â· " + s.len;
             boxEl.appendChild(b);
         });
-        $("[data-rotate]").textContent = "Rotate · " + orient + " (T)";
+        const rotateLabel = $("[data-rotate] .gui-btn-label");
+        if (rotateLabel) rotateLabel.textContent = "Rotate · " + orient + " (T)";
         ["rotate", "auto", "clear"].forEach((a) => {
             const b = root.querySelector('[data-act="' + a + '"]');
             if (b) b.disabled = p.ready;
         });
         const rd = $("[data-ready]");
         rd.disabled = !allPlaced(p) || p.ready;
-        rd.textContent = p.ready ? "Waiting…" : online ? "Ready" : "Start battle";
+        rd.textContent = p.ready ? "Waitingâ€¦" : online ? "Ready" : "Start battle";
     }
     function renderShop() {
         const bar = $("[data-shopbar]");
@@ -947,27 +785,22 @@ export function mount(root, context = {}) {
         $('[data-ov="cheat"]').hidden = online || !cheatOpen || helpOpen;
         $('[data-ov="pause"]').hidden = online || !paused || helpOpen || cheatOpen;
         $('[data-ov="over"]').hidden = !over || helpOpen || cheatOpen || paused;
-        const pbtn = $("[data-pause]");
-        if (pbtn) {
-            const label = pbtn.querySelector(".bs-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pbtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
+        $("[data-pause]").setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         const cbtn = $("[data-cheats]");
         if (cbtn) cbtn.classList.toggle("on", cheatOpen || Object.keys(cheats).some((k) => cheats[k]));
     }
     function renderOver() {
         if (!state || state.phase !== "over") return;
         const win = state.winner === mySide();
-        const t = $("[data-over-title]");
+        const t = $('[data-el="overTitle"]');
         t.textContent = win ? "Victory" : "Defeat";
         t.className = win ? "win" : "lose";
         const p = me();
         const shots = Object.keys(p.shots).length;
         const hits = Object.keys(p.shots).filter((k) => p.shots[k] !== "miss").length;
-        $("[data-over-stats]").textContent = "Shots " + shots + " · Hits " + hits + " · Accuracy " +
-            (shots ? Math.round(hits / shots * 100) : 0) + "% · Credits $" + p.money;
+        $('[data-el="overStats"]').textContent = "Shots " + shots + " · Hits " + hits + " · Accuracy " +
+            (shots ? Math.round(hits / shots * 100) : 0) + "% Â· Credits $" + p.money;
         $("[data-again]").hidden = online;
     }
     function evText(ev) {
@@ -975,24 +808,24 @@ export function mount(root, context = {}) {
         const an = ev.actor != null ? state.players[ev.actor].name : "";
         let text = "", kind = "info";
         switch (ev.type) {
-            case "hit": text = mine ? "Hit — fire again!" : an + " hit your fleet"; kind = mine ? "good" : "bad"; break;
+            case "hit": text = mine ? "Hit â€” fire again!" : an + " hit your fleet"; kind = mine ? "good" : "bad"; break;
             case "miss": text = mine ? "Miss" : an + " missed"; break;
-            case "mine": text = mine ? "You triggered a mine — next turn lost" : an + " triggered your mine!"; kind = mine ? "bad" : "good"; break;
+            case "mine": text = mine ? "You triggered a mine â€” next turn lost" : an + " triggered your mine!"; kind = mine ? "bad" : "good"; break;
             case "sunk": text = (mine ? "You sank the enemy " : an + " sank your ") + ev.ship + "!"; kind = mine ? "good" : "bad"; break;
-            case "strike": text = (mine ? "Airstrike — " : an + " airstrike — ") + ev.n + " hit" + (ev.n === 1 ? "" : "s"); kind = (ev.n > 0) === mine ? "good" : "bad"; break;
+            case "strike": text = (mine ? "Airstrike â€” " : an + " airstrike â€” ") + ev.n + " hit" + (ev.n === 1 ? "" : "s"); kind = (ev.n > 0) === mine ? "good" : "bad"; break;
             case "radar": text = mine ? "Radar sweep complete" : an + " used radar"; break;
             case "repair": text = (mine ? "You repaired your " : an + " repaired its ") + ev.ship; kind = mine ? "good" : "bad"; break;
             case "mineplace": text = mine ? "Mine deployed" : an + " deployed a mine"; break;
             case "ready": text = ev.name + " is ready"; break;
             case "start": text = ev.name + " fires first"; break;
-            case "over": text = ev.winner === mySide() ? "Victory — enemy fleet destroyed" : "Defeat — your fleet was destroyed"; kind = ev.winner === mySide() ? "good" : "bad"; break;
+            case "over": text = ev.winner === mySide() ? "Victory â€” enemy fleet destroyed" : "Defeat â€” your fleet was destroyed"; kind = ev.winner === mySide() ? "good" : "bad"; break;
             case "cheat": text = ev.text || ""; kind = ev.kind || "good"; break;
         }
-        if (ev.stunned) text += " · " + ev.stunned + " is disabled";
+        if (ev.stunned) text += " Â· " + ev.stunned + " is disabled";
         return { text, kind };
     }
     function render() {
-        if (!state) { $("[data-status]").textContent = "Connecting…"; syncOverlays(); return; }
+        if (!state) { $("[data-status]").textContent = "Connectingâ€¦"; syncOverlays(); return; }
         const p = me();
         if (state.phase === "setup" && p.ships[sel] && p.ships[sel].cells) {
             const n = p.ships.findIndex((s) => !s.cells);
@@ -1114,7 +947,7 @@ export function mount(root, context = {}) {
             if (state.phase === "setup" && !p.ready) {
                 const s = p.ships[sel];
                 if (!s || s.cells) return;
-                if (!canPlace(gridOf(p), r, c, s.len, orient === "H")) { toast("Cannot place there — keep a 1-cell gap", "bad"); return; }
+                if (!canPlace(gridOf(p), r, c, s.len, orient === "H")) { toast("Cannot place there â€” keep a 1-cell gap", "bad"); return; }
                 submitAction({ type: "place", ship: sel, r, c, horiz: orient === "H" });
                 return;
             }
@@ -1223,7 +1056,7 @@ export function mount(root, context = {}) {
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
         const k = e.key, c = e.code || "";
         const hit = (code, letter) => c === code || k === letter || k === letter.toUpperCase();
-        /* HUD shortcut priority: help → cheats → pause → Escape → game actions. */
+        /* HUD shortcut priority: help â†’ cheats â†’ pause â†’ Escape â†’ game actions. */
         if (hit("KeyH", "h")) { toggleHelp(); e.preventDefault(); return; }
         if (hit("KeyC", "c")) { if (!online && !helpOpen) { cheatOpen = !cheatOpen; aim = null; render(); } e.preventDefault(); return; }
         if (hit("KeyP", "p")) { if (!helpOpen) setPaused(); e.preventDefault(); return; }
@@ -1302,6 +1135,7 @@ export function mount(root, context = {}) {
             clearTimers();
             if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
             subs.forEach((u) => { try { u(); } catch (err) { /* ignore */ } });
+            root.replaceChildren();
         }
     };
 }

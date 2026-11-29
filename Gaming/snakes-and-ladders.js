@@ -1,18 +1,18 @@
-/* ==== GAME: snakes-and-ladders.js ==== */
+﻿/* ==== GAME: snakes-and-ladders.js ==== */
 /* =====================================================================
-   SNAKES AND LADDERS — 10x10 race vs AI / online room
+   SNAKES AND LADDERS â€” 10x10 race vs AI / online room
    Template: export META + mount(root, context)
    Setelah edit: node tools/build-games-manifest.mjs
 ===================================================================== */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "snakes-and-ladders", // harus sama dengan nama file (tanpa .js)
     name: "Snakes and Ladders",
     category: "board",
     catLabel: "Board",
-    desc: "Race to 100 on a random, always-solvable board. Ladders lift you, snakes drop you — land exactly on 100. Vs AI or a friend.",
+    desc: "Race to 100 on a random, always-solvable board. Ladders lift you, snakes drop you â€” land exactly on 100. Vs AI or a friend.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7v20M18 7v20M10 13h8M10 19h8"/><path d="M28 42c9 0 5-9 12-11s6-12-2-14"/><circle cx="38" cy="17" r="2.6" fill="currentColor" stroke="none"/></svg>',
     bg: ["#dcfce7", "#bbf7d0"],
     bestKey: "snlBestRolls",
@@ -238,233 +238,86 @@ export function mount(root, context = {}) {
         render();
     }
 
-    /* ---------------- shell / UI minimalis ---------------- */
-    const styleOptions = Object.entries(STYLES)
-        .map(([k, v]) => `<option value="${k}">${v.label}</option>`)
-        .join("");
+    /* ---------------- shell (UI kit) ---------------- */
+    const styleOptions = Object.keys(STYLES).map((key) =>
+        `<option value="${key}">${STYLES[key].label}</option>`).join("");
 
-    root.innerHTML = `
-  <style>
-/* Snakes & Ladders — HUD bar + fill-height board. */
-.snl{--snl-hop:200ms;--snl-slide:950ms;width:100%;max-width:1100px;margin:0 auto;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;color:#0f172a;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.snl *{box-sizing:border-box}
-.snl [hidden]{display:none!important}
-.snl :is(button,select,input):focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-.snl-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:8px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.snl-hudinfo,.snl-hudctl{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
-.snl-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #e2e8f0;border-radius:999px;background:#fff;color:#64748b;white-space:nowrap}
-.snl-chip b{color:#0f172a;font-weight:700;font-variant-numeric:tabular-nums}
-.snl-chip.warn{color:#b45309;border-color:#fde68a;background:#fffbeb}
-.snl-dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none;background:#cbd5e1}
-.snl-dot.on{background:#22c55e;animation:snlPulse 1.6s ease infinite}
-@keyframes snlPulse{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.35)}50%{box-shadow:0 0 0 5px rgba(34,197,94,0)}}
-.snl-die{width:26px;height:26px;flex:none;cursor:pointer;filter:drop-shadow(0 1px 2px rgba(15,23,42,.12))}
-.snl-die.rolling{animation:snlShake .16s linear infinite}
-@keyframes snlShake{0%{transform:rotate(0)}25%{transform:rotate(-8deg)}75%{transform:rotate(8deg)}100%{transform:rotate(0)}}
-.snl-hud select{font:600 10px/1 ui-monospace,monospace;padding:5px 7px;min-height:30px;border:1px solid #d8dfe8;border-radius:8px;background:#fff;color:#334155;max-width:130px}
-.snl input[type=number],.snl input[type=text]{font:inherit;font-size:13px;padding:9px 10px;min-height:40px;border:1px solid #d8dfe8;border-radius:9px;background:#fff;color:#0f172a;width:100%}
-.snl-row{display:flex;gap:8px;flex-wrap:wrap}
-.snl-row>*{flex:1 1 80px}
-.snl-spacer{flex:1 1 auto}
-.snl-btn{appearance:none;border:1px solid #d8dfe8;background:#fff;color:#0f172a;border-radius:9px;padding:8px 12px;min-height:38px;font:inherit;font-size:11px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,border-color .15s;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.snl-btn:hover:not(:disabled){background:#f1f5f9}
-.snl-btn:disabled{opacity:.45;cursor:default}
-.snl-btn.primary{background:#0f172a;border-color:#0f172a;color:#fff}
-.snl-btn.primary:hover:not(:disabled){background:#1e293b}
-.snl-btn.danger{color:#b91c1c;border-color:#fecaca}
-.snl-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.snl-icon-btn svg{flex:none;display:block}
-.snl-hud .snl-btn{min-height:32px;padding:6px 10px;font-size:10px}
-.snl-btn.on{border-color:#2563eb;color:#2563eb;background:#eff6ff}
-.snl-board{position:relative;width:100%;min-width:0;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:10px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
-.snl.game-fill>.snl-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.snl-boardsvg{display:block;width:100%;height:100%;min-height:0;flex:1 1 auto;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.snl-msg{min-height:18px;margin:0;text-align:center;font-size:12px;font-weight:600;color:#334155;flex:none}
-.snl-caption{min-height:16px;text-align:center;font-size:11px;color:#94a3b8;flex:none}
-.snl kbd{font:700 10px/1 ui-monospace,monospace;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:5px;padding:2px 5px;background:#fff;color:#64748b}
-.snl-ov{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(248,250,252,.85);backdrop-filter:blur(5px);border-radius:14px}
-.snl-ovcard{background:#fff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 12px 32px rgba(15,23,42,.10);padding:18px;width:100%;max-width:520px;max-height:100%;display:flex;flex-direction:column;overflow:hidden}
-.snl-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:8px}
-.snl-head h3{margin:0;font-size:17px}
-.snl-ovbody{flex:1 1 auto;min-height:0;overflow:auto}
-.snl-ovcard h4{margin:12px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#64748b}
-.snl-ovcard p,.snl-ovcard li{font-size:13px;color:#475569;line-height:1.55;margin:4px 0}
-.snl-ovcard ul{margin:4px 0;padding-left:18px}
-.snl-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px}
-.snl-ovbtns{display:flex;gap:8px;flex-wrap:wrap}
-.snl-ovbtns .snl-btn{flex:1 1 140px;min-height:44px}
-.snl-win{color:#15803d}
-.snl-lose{color:#b91c1c}
-.snl-cheatgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-.snl-cheatgrid .snl-btn{padding:8px 0;min-height:44px}
-.snl-check{display:flex;align-items:center;gap:8px;font-size:13px;color:#334155;font-weight:600;min-height:44px}
-.snl-check input{width:18px;height:18px;accent-color:#0f172a}
-.snl-note{font-size:11.5px;color:#94a3b8}
-.snl-token{transition:transform var(--snl-hop) cubic-bezier(.33,.66,.4,1)}
-.snl-token.slide{transition:transform var(--snl-slide) cubic-bezier(.45,.05,.35,1)}
-.snl-token.snap{transition:none!important}
-.snl.is-paused *{animation-play-state:paused!important}
-/* Mobile overrides — keep LAST so they beat the design blocks and pointer:coarse. */
-@media (max-width:640px){
-.snl{padding:10px}
-.snl.game-fill>.snl-board:not(:has(.snl-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:auto;min-height:0}
-.snl-boardsvg{height:auto;aspect-ratio:1;flex:none}
-.snl.game-fill>.snl-board:has(.snl-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.snl.game-fill>.snl-board:has(.snl-ov:not([hidden])) .snl-boardsvg{height:100%;aspect-ratio:auto;flex:1 1 auto}
-.snl .snl-hud{gap:5px;margin-bottom:8px}
-.snl .snl-hudinfo,.snl .snl-hudctl{width:100%;gap:5px}
-.snl .snl-hudctl{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
-.snl .snl-hudctl::-webkit-scrollbar{display:none}
-.snl .snl-hudctl>*{flex:none}
-.snl .snl-hud .snl-chip{padding:4px 6px;font-size:9px}
-.snl .snl-hud .snl-chip[data-hud="first"],.snl .snl-hud .snl-chip[data-seed]{display:none}
-.snl .snl-hud .snl-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.snl .snl-hud .snl-btn-label{display:none}
-.snl .snl-hud .snl-spacer{display:none}
-.snl .snl-hud .snl-die{width:22px;height:22px}
-.snl .snl-hud select{max-width:92px;min-height:32px;font-size:9px}
-.snl-ov{padding:8px}
-.snl .snl-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.snl .snl-ovbody{scrollbar-width:none}
-.snl .snl-ovbody::-webkit-scrollbar{display:none}
-.snl .snl-foot{position:static;margin:10px 0 0;padding:10px 0 0;border-top:1px solid #e2e8f0}
-.snl .snl-note{display:none}
-.snl-cheatgrid{grid-template-columns:repeat(3,1fr)}
-}
-@media (pointer:coarse){.snl .snl-hud .snl-btn{min-height:32px;padding:5px 9px;font-size:9px}}
-@media (prefers-reduced-motion:reduce){.snl *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
-</style>
-  <div class="game-app snl game-fill" data-snl>
-    <div class="snl-hud">
-      <div class="snl-hudinfo">
-        <span class="snl-chip"><i class="snl-dot" data-dot></i><b data-status>Ready</b></span>
-        <span class="snl-chip"><i class="snl-dot" style="background:${COLORS[0]}"></i><span data-n0>You</span>&nbsp;<b data-p0>1</b></span>
-        <span class="snl-chip"><i class="snl-dot" style="background:${COLORS[1]}"></i><span data-n1>Bot</span>&nbsp;<b data-p1>1</b></span>
-        <span class="snl-chip">Rolls <b data-rolls>0</b></span>
-        <span class="snl-chip" data-hud="first">First <b data-first>—</b></span>
-        <span class="snl-chip" data-bestchip hidden>Best <b data-best>0</b></span>
-        <span class="snl-chip warn" data-cheatedchip hidden>Assisted</span>
-        <span class="snl-chip" data-seed>—</span>
-      </div>
-      <span class="snl-spacer"></span>
-      <div class="snl-hudctl">
-        <svg class="snl-die" data-die viewBox="0 0 64 64" role="img" aria-label="Die"></svg>
-        <button class="snl-btn snl-icon-btn snl-roll" type="button" data-roll disabled aria-label="Roll die" title="Roll die (Space)">${iconSVG("playCircle", { size: 14 })}<span class="snl-btn-label">Roll</span></button>
-        <select data-style aria-label="Map style">${styleOptions}</select>
-        <button class="snl-btn snl-icon-btn" type="button" data-newmap aria-label="New random map" title="New random map (N)">${iconSVG("spark", { size: 14 })}<span class="snl-btn-label">New map</span></button>
-        <button class="snl-btn snl-icon-btn" type="button" data-speed aria-label="Speed" title="Toggle speed">${iconSVG("forward", { size: 14 })}<span class="snl-btn-label" data-speedlabel>Chill</span></button>
-        <button class="snl-btn snl-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="snl-btn-label">Help</span></button>
-        <button class="snl-btn snl-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="snl-btn-label">Cheats</span></button>
-        <button class="snl-btn snl-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="snl-btn-label">Pause</span></button>
-        <button class="snl-btn snl-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="snl-btn-label">Restart</span></button>
-        <button class="snl-btn snl-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="snl-btn-label">Exit game</span></button>
-      </div>
-    </div>
-
-    <section class="game-panel snl-board" data-board>
-      <svg class="snl-boardsvg" viewBox="0 0 456 456" font-family="inherit" role="img" aria-label="Snakes and ladders board"></svg>
-      <p class="snl-msg" data-msg aria-live="polite">Press Start to begin.</p>
-      <div class="snl-caption" data-caption>Hover a square to see what it hides.</div>
-
-      <div class="snl-ov" data-ov="intro">
-        <div class="snl-ovcard" role="dialog" aria-modal="true" aria-label="Start game">
-          <div class="snl-head"><h3>Snakes and Ladders</h3></div>
-          <div class="snl-ovbody">
-            <p>Race from square 1 to square 100 on a fresh, always-solvable random map.</p>
-            <ul>
-              <li>Roll the die, hop forward — <b>ladders</b> climb up, <b>snakes</b> slide down.</li>
-              <li>Land <b>exactly</b> on 100 to win; an overshoot bounces you back.</li>
-              <li>First move is a coin toss${online ? ", and player colors are randomized too" : ""}.</li>
-            </ul>
-          </div>
-          <div class="snl-foot"><span class="snl-note">Space/Enter to roll</span><div class="snl-ovbtns"><button class="snl-btn primary" type="button" data-start>Start game</button><button class="snl-btn" type="button" data-help>How to play</button></div></div>
-          <p class="snl-note" data-waitstart hidden>Waiting for the host to start…</p>
-        </div>
-      </div>
-
-      <div class="snl-ov" data-ov="help" hidden>
-        <div class="snl-ovcard" role="dialog" aria-modal="true" aria-label="How to play">
-          <div class="snl-head"><h3>How to play</h3><button class="snl-btn" type="button" data-help-close aria-label="Close">${iconSVG("x", { size: 14 })}</button></div>
-          <div class="snl-ovbody">
-            <h4>Goal</h4>
-            <p>Be the first to land <b>exactly</b> on square 100. Overshooting bounces you back (98 + 5 → 97).</p>
-            <h4>Turns</h4>
-            <p>A coin toss picks who starts, then turns alternate. Roll 1–6 and your token hops cell by cell. Landing on a ladder's base climbs it instantly; landing on a snake's head slides you down.</p>
-            <h4>Maps</h4>
-            <p>Every map is generated from a seed and verified solvable from every square. Pick a style (Classic, Ladder Rush, Snake Pit, Chaos, Giant Leaps) and press <b>New map</b> for a fresh layout.</p>
-            <h4>Controls — desktop</h4>
-            <ul>
-              <li><kbd>Space</kbd> / <kbd>Enter</kbd> — roll (or click the board / the die)</li>
-              <li><kbd>R</kbd> — restart · <kbd>N</kbd> — new map · <kbd>H</kbd> — help</li>
-              <li><kbd>C</kbd> — cheats · <kbd>P</kbd> — pause · <kbd>Esc</kbd> — close</li>
-              <li><b>Mouse hover</b> — inspect a square's secret</li>
-            </ul>
-            <h4>Controls — mobile</h4>
-            <p>Tap the <b>Roll</b> button in the HUD, or tap the board itself. The other HUD buttons open help, cheats, pause, restart and exit.</p>
-            <h4>Cheats</h4>
-            <p>Offline practice only (hidden in online rooms). Any cheat tags the run as <i>assisted</i> — assisted wins don't count for your personal best.</p>
-          </div>
-          <div class="snl-foot"><span class="snl-note">Press H to reopen this guide</span><button class="snl-btn primary" type="button" data-help-close>Got it</button></div>
-        </div>
-      </div>
-
-      <div class="snl-ov" data-ov="cheat" hidden>
-        <div class="snl-ovcard" role="dialog" aria-modal="true" aria-label="Cheats">
-          <div class="snl-head"><h3>Cheats <span class="snl-note">· practice mode</span></h3><button class="snl-btn" type="button" data-close aria-label="Close">${iconSVG("x", { size: 14 })}</button></div>
-          <div class="snl-ovbody">
-            <p class="snl-note">Offline only. Using any cheat marks this run as assisted.</p>
-            <h4>Next roll — <span data-nextlabel>random</span></h4>
-            <div class="snl-cheatgrid">
-              <button class="snl-btn" type="button" data-cheat-op="next" data-val="1">1</button>
-              <button class="snl-btn" type="button" data-cheat-op="next" data-val="2">2</button>
-              <button class="snl-btn" type="button" data-cheat-op="next" data-val="3">3</button>
-              <button class="snl-btn" type="button" data-cheat-op="next" data-val="4">4</button>
-              <button class="snl-btn" type="button" data-cheat-op="next" data-val="5">5</button>
-              <button class="snl-btn" type="button" data-cheat-op="next" data-val="6">6</button>
-            </div>
-            <button class="snl-btn" type="button" data-cheat-op="clear">Back to random</button>
-            <h4>Defense</h4>
-            <label class="snl-check"><input type="checkbox" data-shield> Snake shield (you ignore snakes)</label>
-            <h4>Teleport (1–99)</h4>
-            <div class="snl-row">
-              <input type="number" min="1" max="99" value="50" data-tp aria-label="Teleport target">
-              <button class="snl-btn" type="button" data-cheat-op="tp" data-tpgo>Go</button>
-            </div>
-            <h4>Shortcuts</h4>
-            <div class="snl-row">
-              <button class="snl-btn" type="button" data-cheat-op="skip" data-skip>Skip bot turn</button>
-              <button class="snl-btn danger" type="button" data-cheat-op="win" data-cwin>Instant win</button>
-            </div>
-            <h4>Load map seed</h4>
-            <div class="snl-row">
-              <input type="text" placeholder="e.g. 1a2b3c" data-seedinput aria-label="Map seed">
-              <button class="snl-btn" type="button" data-cheat-op="seed">Load</button>
-            </div>
-          </div>
-          <div class="snl-foot"><span class="snl-note"></span><button class="snl-btn primary" type="button" data-close>Close</button></div>
-        </div>
-      </div>
-
-      <div class="snl-ov" data-ov="pause" hidden>
-        <div class="snl-ovcard" role="dialog" aria-modal="true" aria-label="Paused">
-          <div class="snl-head"><h3>Paused</h3></div>
-          <div class="snl-ovbody"><p class="snl-note">The board, animations and bot are frozen. Press P or Esc to resume.</p></div>
-          <div class="snl-foot"><span class="snl-note"></span><button class="snl-btn primary" type="button" data-resume>Resume</button></div>
-        </div>
-      </div>
-
-      <div class="snl-ov" data-ov="win" hidden>
-        <div class="snl-ovcard" role="dialog" aria-modal="true" aria-label="Game over">
-          <div class="snl-head"><h3 data-wintitle>Game over</h3></div>
-          <div class="snl-ovbody">
-            <p data-winsub></p>
-            <p class="snl-note" data-waitrematch hidden>Waiting for the host to start a rematch…</p>
-          </div>
-          <div class="snl-foot"><div class="snl-ovbtns"><button class="snl-btn primary" type="button" data-rematch>Play again</button><button class="snl-btn" type="button" data-viewboard>View board</button></div></div>
-        </div>
-      </div>
-    </section>
-  </div>`;
+    const ui = createGameShell(root, {
+      prefix: "snl",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip snl-chip"><i class="snl-dot" data-dot></i><b data-status>Ready</b></span>' },
+        { raw: '<span class="gui-chip snl-chip"><i class="snl-dot" style="background:' + COLORS[0] + '"></i><span data-n0>You</span>&nbsp;<b data-p0>1</b></span>' },
+        { raw: '<span class="gui-chip snl-chip"><i class="snl-dot" style="background:' + COLORS[1] + '"></i><span data-n1>Bot</span>&nbsp;<b data-p1>1</b></span>' },
+        { raw: '<span class="gui-chip snl-chip">Rolls <b data-rolls>0</b></span>' },
+        { raw: '<span class="gui-chip snl-chip" data-hud="first">First <b data-first>Ready</b></span>' },
+        { raw: '<span class="gui-chip snl-chip warn" data-bestchip hidden>Best <b data-best>0</b></span>' },
+        { raw: '<span class="gui-chip snl-chip warn" data-cheatedchip hidden>Assisted</span>' },
+        { raw: '<span class="gui-chip snl-chip" data-seed>Ready</span>' },
+        { raw: '<span class="gui-chip snl-chip"><select data-style aria-label="Map style">' + styleOptions + '</select></span>' },
+      ],
+      controls: [
+        { label: "Roll", icon: "playCircle", attrs: ' data-roll disabled aria-label="Roll die" title="Roll die (Space)"' },
+        { label: "New map", icon: "spark", attrs: ' data-newmap aria-label="New random map" title="New random map (N)"' },
+        { label: "Chill", icon: "forward", attrs: ' data-speed aria-label="Speed" title="Toggle speed"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("svg", { class: "snl-boardsvg", viewBox: "0 0 456 456", "font-family": "inherit", role: "img", "aria-label": "Snakes and ladders board" }, board);
+          mk("svg", { class: "snl-die", "data-die": "", viewBox: "0 0 64 64", role: "img", "aria-label": "Die" }, board);
+          mk("p", { class: "snl-msg", "data-msg": "", "aria-live": "polite", text: "Press Start to begin." }, board);
+          mk("div", { class: "snl-caption", "data-caption": "", text: "Hover a square to see what it hides." }, board);
+          return {};
+        },
+      },
+      overlays: {
+        intro: {
+          title: "Snakes and Ladders",
+          note: "Space/Enter to roll",
+          body: '<p>Race from square 1 to square 100 on a fresh, always-solvable random map.</p><ul><li>Roll the die, hop forward â€” <b>ladders</b> climb up, <b>snakes</b> slide down.</li><li>Land <b>exactly</b> on 100 to win; an overshoot bounces you back.</li><li>First move is a coin toss' + (online ? ', and player colors are randomized too' : '') + '.</li></ul><p data-waitstart hidden>Waiting for the host to startâ€¦</p>',
+          actions: [
+            { label: "Start game", variant: "primary", attrs: ' data-start' },
+            { label: "How to play", attrs: ' data-help' },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: ["Be the first to land <b>exactly</b> on square 100. Overshooting bounces you back (98 + 5 â†’ 97)."] },
+            { title: "Turns", paragraphs: ["A coin toss picks who starts, then turns alternate. Roll 1â€“6 and your token hops cell by cell. Landing on a ladder's base climbs it instantly; landing on a snake's head slides you down."] },
+            { title: "Maps", paragraphs: ["Every map is generated from a seed and verified solvable from every square. Pick a style (Classic, Ladder Rush, Snake Pit, Chaos, Giant Leaps) and press <b>New map</b> for a fresh layout."] },
+            { title: "Desktop controls", items: [
+              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> â€” roll (or click the board / the die)',
+              '<span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">N</span> new map Â· <span class="gui-kbd">H</span> help',
+              '<span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">Esc</span> close',
+              "<b>Mouse hover</b> â€” inspect a square's secret",
+            ] },
+            { title: "Mobile", paragraphs: ["Tap the <b>Roll</b> button in the HUD, or tap the board itself. The other HUD buttons open help, cheats, pause, restart and exit."] },
+            { title: "Cheats", paragraphs: ["Offline practice only (hidden in online rooms). Any cheat tags the run as <i>assisted</i> â€” assisted wins don't count for your personal best."] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close",
+          note: "Offline only. Using any cheat marks this run as assisted.",
+          body: '<h4>Next roll â€” <span data-nextlabel>random</span></h4><div class="snl-cheatgrid">' + [1, 2, 3, 4, 5, 6].map((v) => '<button class="snl-btn" type="button" data-cheat-op="next" data-val="' + v + '">' + v + '</button>').join("") + '</div><button class="snl-btn" type="button" data-cheat-op="clear">Back to random</button><h4>Defense</h4><label class="snl-check"><input type="checkbox" data-shield> Snake shield (you ignore snakes)</label><h4>Teleport (1â€“99)</h4><div class="snl-row"><input type="number" min="1" max="99" value="50" data-tp aria-label="Teleport target"><button class="snl-btn" type="button" data-cheat-op="tp" data-tpgo>Go</button></div><h4>Shortcuts</h4><div class="snl-row"><button class="snl-btn" type="button" data-cheat-op="skip" data-skip>Skip bot turn</button><button class="snl-btn" type="button" data-cheat-op="win" data-cwin>Instant win</button></div><h4>Load map seed</h4><div class="snl-row"><input type="text" placeholder="e.g. 1a2b3c" data-seedinput aria-label="Map seed"><button class="snl-btn" type="button" data-cheat-op="seed">Load</button></div>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        win: {
+          title: '<span data-el="winTitle">Game over</span>',
+          body: '<p data-el="winSub"></p><p class="snl-note" data-waitrematch hidden>Waiting for the host to start a rematchâ€¦</p>',
+          actions: [
+            { label: "Play again", variant: "primary", attrs: ' data-rematch' },
+            { label: "View board", attrs: ' data-viewboard' },
+          ],
+        },
+      },
+    });
 
     /* ---------------- referensi DOM ---------------- */
     const snlRoot = root.querySelector(".snl");
@@ -480,7 +333,7 @@ export function mount(root, context = {}) {
     const styleSel = root.querySelector("[data-style]");
     const newMapBtn = root.querySelector("[data-newmap]");
     const speedBtn = root.querySelector("[data-speed]");
-    const speedLabel = root.querySelector("[data-speedlabel]");
+    const speedLabel = speedBtn.querySelector(".gui-btn-label");
     const pauseBtn = root.querySelector("[data-pause]");
     const restartBtn = root.querySelector("[data-restart]");
     const seedEl = root.querySelector("[data-seed]");
@@ -497,8 +350,8 @@ export function mount(root, context = {}) {
     const winOv = root.querySelector('[data-ov="win"]');
     const startBtn = root.querySelector("[data-start]");
     const waitStart = root.querySelector("[data-waitstart]");
-    const winTitle = root.querySelector("[data-wintitle]");
-    const winSub = root.querySelector("[data-winsub]");
+    const winTitle = root.querySelector('[data-el="winTitle"]');
+    const winSub = root.querySelector('[data-el="winSub"]');
     const rematchBtn = root.querySelector("[data-rematch]");
     const waitRematch = root.querySelector("[data-waitrematch]");
     const nextLabel = root.querySelector("[data-nextlabel]");
@@ -626,17 +479,17 @@ export function mount(root, context = {}) {
 
     function turnMsg() {
         const t = state.turn;
-        if (!online) return t === 0 ? "Your turn — roll the die." : "Bot is thinking…";
+        if (!online) return t === 0 ? "Your turn â€” roll the die." : "Bot is thinkingâ€¦";
         return roleName(t) + "'s turn.";
     }
     function defaultCaption() {
-        return canRollNow() ? "Your move — click / tap the board, or press Space." : "Hover a square to see what it hides.";
+        return canRollNow() ? "Your move â€” click / tap the board, or press Space." : "Hover a square to see what it hides.";
     }
 
     /* ---------------- render ---------------- */
     function render() {
         if (!state) {
-            statusEl.textContent = "Connecting…";
+            statusEl.textContent = "Connectingâ€¦";
             dotEl.className = "snl-dot";
             rollBtns.forEach((b) => (b.disabled = true));
             introOv.hidden = false;
@@ -661,7 +514,7 @@ export function mount(root, context = {}) {
             snapTokens();
         }
 
-        // Gerakan baru dari state canonical → animasikan secara lokal
+        // Gerakan baru dari state canonical â†’ animasikan secara lokal
         const lm = state.lastMove;
         if (lm && lm.id !== lastAnimId) {
             lastAnimId = lm.id;
@@ -684,12 +537,12 @@ export function mount(root, context = {}) {
         bestChip.hidden = !best; bestEl.textContent = best;
         cheatedChip.hidden = !state.cheated;
         msgEl.textContent = state.msg;
-        seedEl.textContent = "Map #" + seedHex() + " · " + STYLES[state.style].label + " · solvable ✓";
+        seedEl.textContent = "Map #" + seedHex() + " Â· " + STYLES[state.style].label + " Â· solvable âœ“";
 
         let sTxt;
         if (state.phase === "idle") sTxt = "Ready";
         else if (state.phase === "over") sTxt = "Finished";
-        else if (state.phase === "anim" || busy) sTxt = "Moving…";
+        else if (state.phase === "anim" || busy) sTxt = "Movingâ€¦";
         else sTxt = state.turn === mine ? "Your turn" : dispName(state.turn) + "'s turn";
         statusEl.textContent = paused ? "Paused" : sTxt;
         dotEl.className = "snl-dot" + (canRollNow() && !paused ? " on" : "");
@@ -705,17 +558,10 @@ export function mount(root, context = {}) {
         speedBtn.disabled = hostOnly || state.phase === "anim" || paused;
         speedLabel.textContent = state.speed === 1 ? "Chill" : "Fast";
         cheatBtns.forEach((b) => (b.style.display = online ? "none" : ""));
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".snl-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            const icon = pauseBtn.querySelector("svg");
-            if (icon) icon.outerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
-            pauseBtn.disabled = online;
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", disabled: online });
         if (restartBtn) restartBtn.disabled = hostOnly;
 
-        // Overlay — saling menekan: help → cheats → pause → result
+        // Overlay â€” saling menekan: help â†’ cheats â†’ pause â†’ result
         introOv.hidden = state.phase !== "idle" || helpOpen || cheatOpen || paused;
         startBtn.hidden = hostOnly;
         waitStart.hidden = !hostOnly;
@@ -729,9 +575,9 @@ export function mount(root, context = {}) {
             const iWon = w === mine;
             winTitle.textContent = iWon ? "You win!" : dispName(w) + " wins";
             winTitle.className = iWon ? "snl-win" : "snl-lose";
-            let sub = `${state.rolls[w]} rolls · Map ${STYLES[state.style].label} #${seedHex()} · First move: ${dispName(state.first)}`;
-            if (state.cheated) sub += " · assisted run";
-            else if (iWon && best) sub += ` · personal best: ${best} rolls`;
+            let sub = `${state.rolls[w]} rolls Â· Map ${STYLES[state.style].label} #${seedHex()} Â· First move: ${dispName(state.first)}`;
+            if (state.cheated) sub += " Â· assisted run";
+            else if (iWon && best) sub += ` Â· personal best: ${best} rolls`;
             if (iWon) sub = `Nice race, ${playerName}! ` + sub;
             winSub.textContent = sub;
             rematchBtn.hidden = hostOnly;
@@ -849,7 +695,7 @@ export function mount(root, context = {}) {
             shield: false, nextRoll: null, cheated: false,
         };
         state.msg = autostart
-            ? "Coin toss: " + roleName(first) + " goes first" + (online ? " — you play " + COLOR_NAMES[localSeat()] + "." : ".")
+            ? "Coin toss: " + roleName(first) + " goes first" + (online ? " â€” you play " + COLOR_NAMES[localSeat()] + "." : ".")
             : "Press Start to begin.";
         publish();
     }
@@ -882,7 +728,7 @@ export function mount(root, context = {}) {
         state.lastMove = { id: state.seq, pl: seat, die: v, path, jump, bounced };
 
         let m = roleName(seat) + " rolled " + v + ".";
-        if (bounced) m += " Overshot — bounced back to " + landing + ".";
+        if (bounced) m += " Overshot â€” bounced back to " + landing + ".";
         if (jump) m += jump.type === "ladder" ? " Ladder! Up to " + jump.to + "." : " Snake! Down to " + jump.to + ".";
         if (shielded) m += " Snake shield blocked the bite.";
         state.msg = m;
@@ -940,7 +786,7 @@ export function mount(root, context = {}) {
         } else if (op === "skip") {
             if (state.phase !== "roll" || state.turn !== 1) return;
             state.turn = 0; state.cheated = true;
-            state.msg = "Bot turn skipped — roll again.";
+            state.msg = "Bot turn skipped â€” roll again.";
             publish();
         } else if (op === "win") {
             if (state.phase === "anim" || state.phase === "over") return;
@@ -1080,10 +926,10 @@ export function mount(root, context = {}) {
         const lad = state.ladders.find((l) => l[0] === n);
         const sn = state.snakes.find((s) => s[0] === n);
         let info = "Square " + n;
-        if (n === 1) info += " — start";
-        else if (n === 100) info += " — finish (land exactly)";
-        else if (lad) info += " — ladder up to " + lad[1];
-        else if (sn) info += " — snake down to " + sn[1];
+        if (n === 1) info += " â€” start";
+        else if (n === 100) info += " â€” finish (land exactly)";
+        else if (lad) info += " â€” ladder up to " + lad[1];
+        else if (sn) info += " â€” snake down to " + sn[1];
         captionEl.textContent = info;
     }
 
@@ -1097,7 +943,7 @@ export function mount(root, context = {}) {
         const t = e.target;
         if (t && ((t.closest && t.closest("input,select,textarea")) || t.isContentEditable)) return;
         const k = e.code;
-        // Prioritas: help → cheats → pause/Escape → aksi game.
+        // Prioritas: help â†’ cheats â†’ pause/Escape â†’ aksi game.
         if (k === "KeyH") { toggleHelp(); e.preventDefault(); return; }
         if (k === "KeyC") { if (!helpOpen) toggleCheats(); e.preventDefault(); return; }
         if (k === "KeyR") { restartGame(); e.preventDefault(); return; }
@@ -1147,7 +993,7 @@ export function mount(root, context = {}) {
             newGame({ autostart: false }); // host pemilik state canonical
             keep(room.onAction((action) => applyAction(action, 1)));
         } else {
-            render(); // "Connecting…" sampai state pertama tiba
+            render(); // "Connectingâ€¦" sampai state pertama tiba
             keep(room.onState((nextState) => { state = nextState; render(); }));
         }
     } else {
@@ -1167,6 +1013,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerleave", hideHl);
             document.removeEventListener("keydown", handleKey);
             subs.forEach((u) => { try { u(); } catch { } });
+            root.replaceChildren();
         },
     };
 }

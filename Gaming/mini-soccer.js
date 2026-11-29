@@ -1,4 +1,5 @@
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 /*
   mini-soccer.js — Mini Soccer (mengikuti template mount()/META).
@@ -571,252 +572,149 @@ export function mount(root, context = {}) {
     let seqCounter = 0, lastPub = 0, lastPubPhase = "";
     const unsubs = [];
 
-    /* ---------------- DOM ---------------- */
-    root.innerHTML = `
-<div class="game-app ms-game game-fill" data-ms>
-<style>
-.ms-game{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--panel:#f8fafc;--blue:#2563eb;--red:#ef4444;--acc:#16a34a;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:920px;width:100%;margin:0 auto;gap:10px}
-.ms-game [hidden]{display:none!important}
-.ms-game *{box-sizing:border-box}
-.ms-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font:600 10.5px/1.35 ui-sans-serif,system-ui,sans-serif}
-.ms-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--mut);white-space:nowrap}
-.ms-chip b{color:var(--ink);font-weight:800;font-variant-numeric:tabular-nums}
-.ms-chip small{font-size:9px;letter-spacing:.08em}
-.ms-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.ms-status-dot{background:var(--acc)}
-.ms-power{width:54px;height:4px;border-radius:4px;background:var(--line);overflow:hidden;opacity:.35;transition:opacity .16s}
-.ms-power i{display:block;height:100%;width:0;background:var(--acc);border-radius:4px;transition:width .05s linear}
-.ms-spacer{flex:1 1 auto}
-.ms-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:6px 10px;min-height:32px;font-size:11px;font-weight:700;cursor:pointer;transition:border-color .16s,background .16s}
-.ms-btn:hover{border-color:#94a3b8;background:var(--panel)}
-.ms-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.ms-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.ms-btn.primary:hover{background:#1e293b}
-.ms-btn.ghost{border-color:transparent;background:transparent;color:var(--mut)}
-.ms-btn.ghost:hover{color:var(--ink);background:var(--panel)}
-.ms-btn.big{padding:9px 14px;min-height:40px;font-size:12px}
-.ms-btn:disabled{opacity:.45;cursor:default}
-.ms-btn.on{border-color:var(--acc);background:#ecfdf5;color:#15803d}
-.ms-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.ms-icon-btn svg{flex:none;display:block}
-.ms-btn-n{display:inline-block;min-width:15px;padding:0 4px;border-radius:8px;background:var(--acc);color:#fff;font-size:9px;line-height:15px;text-align:center}
-.ms-board{position:relative;width:100%;aspect-ratio:880/520;padding:0;border:1px solid var(--line);border-radius:12px;background:#fbfdfc;overflow:hidden}
-.ms-game.game-fill > .ms-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.ms-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.ms-flash{position:absolute;top:36%;left:50%;transform:translate(-50%,-50%);font-size:clamp(18px,3.6vw,32px);font-weight:800;letter-spacing:.04em;color:var(--ink);text-shadow:0 1px 0 #fff,0 6px 24px rgba(15,23,42,.18);opacity:0;transition:opacity .16s;pointer-events:none;text-align:center;width:92%;z-index:2}
-.ms-ring{animation:msSpin 7s linear infinite;transform-box:fill-box;transform-origin:center}
-@keyframes msSpin{to{transform:rotate(360deg)}}
-.ms-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.88);backdrop-filter:blur(3px);overflow:auto;padding:12px}
-.ms-card{width:100%;max-width:460px;max-height:100%;display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:center;box-shadow:0 10px 30px rgba(15,23,42,.08);overflow:hidden}
-.ms-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ms-head h3{margin:0;font-size:17px;letter-spacing:-.01em}
-.ms-tag{font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 9px;background:var(--panel)}
-.ms-body{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
-.ms-body p{margin:0;font-size:12.5px;color:var(--mut);line-height:1.55}
-.ms-foot{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
-.ms-note{font-size:10.5px;color:var(--mut);line-height:1.45}
-.ms-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;font-weight:600;text-align:left}
-.ms-select{border:1px solid var(--line);border-radius:9px;background:#fff;padding:8px 10px;min-height:40px;font-size:12.5px;font-weight:600;color:var(--ink);min-width:130px;max-width:100%}
-.ms-tabs{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px;gap:3px}
-.ms-tabs button{flex:1;min-width:0;border:0;background:transparent;border-radius:8px;padding:8px;font-size:12.5px;font-weight:700;color:var(--mut);cursor:pointer;transition:background .16s,color .16s}
-.ms-tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(15,23,42,.08)}
-.ms-help{text-align:left;font-size:12.5px;line-height:1.6;color:var(--ink);display:flex;flex-direction:column;gap:8px}
-.ms-help h4{margin:2px 0 0;font-size:11px;letter-spacing:.1em;color:var(--mut)}
-.ms-help ul{margin:0;padding-left:16px}
-.ms-help li{margin:2px 0}
-.ms-help kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--panel);padding:0 5px;font-size:11px;font-family:inherit;font-weight:700}
-.ms-cheats{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;text-align:left}
-.ms-cheats label{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:38px;font-size:12px;font-weight:600;padding:5px 8px;border:1px solid var(--line);border-radius:9px;background:#fff;cursor:pointer}
-.ms-cheats input{accent-color:var(--acc);width:16px;height:16px;flex:none}
-.ms-ops{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-.ms-ops .ms-btn{padding:6px 10px;font-size:11.5px}
-.ms-touch{display:none;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 2px 2px;user-select:none;-webkit-user-select:none}
-.ms-game.touch .ms-touch{display:flex}
-.ms-dpad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px);gap:4px}
-.ms-dpad span{visibility:hidden}
-.ms-tbtn{border:1px solid var(--line);background:#fff;border-radius:10px;color:var(--ink);display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:10px;font-weight:800;letter-spacing:.05em;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent}
-.ms-tbtn svg{width:20px;height:20px;pointer-events:none}
-.ms-tbtn.on,.ms-tbtn:active{background:var(--ink);color:#fff;border-color:var(--ink)}
-.ms-tbtn.cd{opacity:.4}
-.ms-acts{display:flex;align-items:flex-end;gap:8px}
-.ms-acts .ms-tbtn{width:52px;height:52px;border-radius:50%}
-.ms-acts .shoot{width:68px;height:68px;background:var(--acc);border-color:var(--acc);color:#fff;font-size:11px}
-.ms-acts .shoot.on,.ms-acts .shoot:active{background:#15803d}
-.ms-spin{width:26px;height:26px;border:3px solid var(--line);border-top-color:var(--acc);border-radius:50%;margin:0 auto;animation:msRot 1s linear infinite}
-@keyframes msRot{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.ms-game *{animation:none!important;transition-duration:.01ms!important}}
-@media (pointer:coarse){.ms-game button:not(:disabled){min-height:44px}}
+    /* ---------------- DOM / shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "ms-game",
+      dataKey: "ms",
+      boardClass: "ms-board",
+      category: context.category || META.category,
+      hud: {
+        labels: {
+          help: "Bantuan", cheats: "Cheat", pause: "Jeda", restart: "Ulang", exit: "Keluar",
+          helpAria: "Cara main", cheatsAria: "Cheat", pauseAria: "Jeda", restartAria: "Ulang", exitAria: "Keluar game",
+        },
+        values: { round: "1", score: "0", best: String(best), time: String(settings.dur) },
+      },
+      info: [
+        { raw: '<span class="gui-chip ms-status-chip"><i class="ms-dot ms-status-dot"></i><b data-status>Siap</b></span>' },
+        { raw: '<span class="gui-chip"><i class="ms-dot" style="background:var(--ms-blue,#2563eb)"></i><b data-name0>KAMU</b> <b data-s0>0</b></span>' },
+        { raw: '<span class="gui-chip"><b data-s1>0</b> <b data-name1>BOT</b><i class="ms-dot" style="background:var(--ms-red,#ef4444)"></i></span>' },
+        { raw: '<span class="gui-chip">WAKTU <b data-clock>90</b><small data-sub>DETIK</small></span>' },
+        { raw: '<span class="gui-chip low" data-levelchip hidden>LV <b data-leveln>1</b> · <b data-goal>0/2</b></span>' },
+        { raw: '<span class="gui-chip ms-power" data-powerwrap title="Daya tendangan"><i data-power></i></span>' },
+        { raw: '<span class="gui-chip ms-btn-n" data-cheatn hidden>0</span>' },
+      ],
+      controls: [
+        { icon: "arrowLeftRight", attrs: ' data-switch data-act="switch" data-hud-switch aria-label="Ganti pemain" title="Ganti pemain (Q)"' },
+        { icon: "gamepad2", attrs: ' data-touch-toggle data-act="touch" data-touchbtn aria-label="Kontrol sentuh" title="Kontrol sentuh"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("svg", { class: "ms-svg", "data-svg": "", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet", "aria-hidden": "true" }, board);
+          mk("div", { class: "ms-flash", "data-flash": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            ["speed", "Lari cepat"], ["power", "Tendangan super"], ["magnet", "Magnet bola"],
+            ["tame", "Bola jinak"], ["freeze", "Bekukan lawan"], ["biggoal", "Gawang lebar"],
+            ["notime", "Bekukan waktu"], ["noclip", "Tembus rintangan"],
+          ].map(([k, label]) => ({ key: "cheat", value: k, label })),
+          cardActions: [
+            { key: "act", value: "cheat-goal", label: "+1 Gol" },
+            { key: "act", value: "cheat-clear", label: "Selesaikan level", attrs: ' data-cheatclear hidden' },
+            { key: "act", value: "cheat-reset", label: "Reset" },
+          ],
+        },
+        setup: {
+          title: "Mini Soccer",
+          headExtra: '<span class="ms-tag" data-setuplabel>VS BOT</span>',
+          body: '<div class="ms-body">' +
+            '<p data-setupdesc>Cetak gol lebih banyak sebelum waktu habis. Undian menentukan siapa kick off duluan.</p>' +
+            '<div class="ms-tabs" data-tabs>' +
+            '<button type="button" data-act="tab" data-tab="match" class="on">Vs Bot</button>' +
+            '<button type="button" data-act="tab" data-tab="level">Level Acak</button></div>' +
+            '<div class="ms-row" data-setrow><span>Pemain per tim</span><select class="ms-select" data-set="size">' +
+            '<option value="1">1 (solo, tanpa kiper)</option><option value="2">2 (kiper + 1)</option>' +
+            '<option value="3" selected>3 (kiper + 2)</option><option value="4">4 (kiper + 3)</option>' +
+            '<option value="5">5 (kiper + 4)</option></select></div>' +
+            '<div class="ms-row" data-setrow><span>Kesulitan bot</span><select class="ms-select" data-set="diff">' +
+            '<option value="easy">Mudah</option><option value="normal" selected>Sedang</option><option value="hard">Sulit</option></select></div>' +
+            '<div class="ms-row" data-setrow data-durrow><span>Durasi</span><select class="ms-select" data-set="dur">' +
+            '<option value="60">60 detik</option><option value="90" selected>90 detik</option><option value="120">120 detik</option></select></div>' +
+            '<p class="ms-note" data-note></p></div>',
+          footHTML: '<div class="gui-foot"><button class="gui-btn" type="button" data-act="help">Cara main</button>' +
+            '<button class="gui-btn gui-primary" type="button" data-act="start" data-startbtn>Mulai</button></div>',
+        },
+        result: {
+          title: '<span data-rtitle>Selesai</span>',
+          body: '<div class="ms-body"><p data-rsub></p></div>',
+          footHTML: '<div class="gui-foot"><div data-rbtns style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"></div></div>',
+        },
+        help: {
+          title: "Cara Main",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Gerak & bidik", items: [
+              "Desktop: WASD / panah untuk bergerak; arah hadap mengikuti gerakan atau kursor mouse.",
+              "Mobile: D-pad untuk bergerak; tombol Sentuh di HUD menampilkan kontrol sentuh.",
+            ] },
+            { title: "Mekanik", items: [
+              "Dribble — sentuh bola agar lengket di depan kaki saat bergerak.",
+              "Shoot — tahan Space / klik / tombol SHOOT untuk mengisi tenaga, lepas untuk menendang.",
+              "Slide tackle — Shift / klik kanan / tombol SLIDE untuk merebut bola.",
+              "Pass — E / tombol PASS; ganti pemain — Q / tombol GANTI.",
+            ] },
+            { title: "Aturan & tombol", items: [
+              "Undian acak menentukan kick off pertama; setelah gol tim yang kebobolan kick off.",
+              "Level Acak: rintangan dibuat acak tetapi jalur ke gawang dijamin ada.",
+              "Multiplayer: tim dan nomor pemain diacak tiap mulai.",
+              "H bantuan · C cheat · P jeda · Esc tutup panel · R ulang.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        wait: {
+          title: "Menunggu tuan rumah",
+          body: '<div class="ms-body"><p>Host sedang menyiapkan pertandingan.</p></div>',
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          padEl.classList.add("ms-touch");
+          const dpad = mk("div", { class: "ms-dpad" }, padEl);
+          mk("span", {}, dpad);
+          const paths = {
+            up: "M12 19V5M5 12l7-7 7 7",
+            left: "M19 12H5M12 19l-7-7 7-7",
+            down: "M12 5v14M19 12l-7 7-7-7",
+            right: "M5 12h14M12 5l7 7-7 7",
+          };
+          for (const [dir, label, path] of [
+            ["up", "Atas", paths.up], ["left", "Kiri", paths.left],
+            ["down", "Bawah", paths.down], ["right", "Kanan", paths.right],
+          ]) {
+            const btn = mk("button", { class: "ms-tbtn", type: "button", "data-tc": dir, "aria-label": label }, dpad);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d: path }, svg);
+          }
+          const acts = mk("div", { class: "ms-acts" }, padEl);
+          mk("button", { class: "ms-tbtn", type: "button", "data-tc": "switch", "data-switchbtn": "", text: "GANTI" }, acts);
+          mk("button", { class: "ms-tbtn", type: "button", "data-tc": "pass", text: "PASS" }, acts);
+          mk("button", { class: "ms-tbtn", type: "button", "data-tc": "slide", "data-slidebtn": "", text: "SLIDE" }, acts);
+          mk("button", { class: "ms-tbtn shoot", type: "button", "data-tc": "shoot", text: "SHOOT" }, acts);
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (last: beat pointer:coarse) --- */
-@media (max-width:640px){
-.ms-game.game-fill > .ms-board:not(:has(.ms-ov:not([hidden]))){aspect-ratio:880/520;flex:0 0 auto}
-.ms-game.game-fill > .ms-board:has(.ms-ov:not([hidden])){aspect-ratio:auto;flex:0 0 auto;min-height:min(70dvh,620px)}
-.ms-game .ms-hud{gap:5px}
-.ms-game .ms-hud .ms-chip{padding:4px 6px;font-size:9px}
-.ms-game .ms-hud .ms-status-chip{max-width:120px;overflow:hidden;text-overflow:ellipsis}
-.ms-game .ms-hud .ms-status-chip b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ms-game .ms-hud .ms-power{width:32px}
-.ms-game .ms-hud .ms-btn{min-height:32px;padding:5px 8px;font-size:9px}
-.ms-game .ms-hud .ms-btn-label,.ms-game .ms-hud .ms-spacer{display:none}
-.ms-game .ms-ov{padding:8px}
-.ms-game .ms-card{width:100%;height:100%;max-height:100%;padding:10px;border-radius:10px}
-.ms-game .ms-body,.ms-game .ms-help{scrollbar-width:none}
-.ms-game .ms-body::-webkit-scrollbar,.ms-game .ms-help::-webkit-scrollbar{display:none}
-.ms-game .ms-note{display:none}
-.ms-game .ms-btn{min-height:40px}
-.ms-game .ms-touch{gap:4px}
-.ms-game .ms-dpad{grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px)}
-}
-</style>
-<div class="ms-hud">
-  <span class="ms-chip ms-status-chip"><i class="ms-dot ms-status-dot"></i><b data-status>Siap</b></span>
-  <span class="ms-chip"><i class="ms-dot" style="background:var(--blue)"></i><b data-name0>KAMU</b> <b data-s0>0</b></span>
-  <span class="ms-chip"><b data-s1>0</b> <b data-name1>BOT</b><i class="ms-dot" style="background:var(--red)"></i></span>
-  <span class="ms-chip">WAKTU <b data-clock>90</b><small data-sub>DETIK</small></span>
-  <span class="ms-chip" data-levelchip hidden>LV <b data-leveln>1</b> · <b data-goal>0/2</b></span>
-  <span class="ms-chip ms-power" data-powerwrap title="Daya tendangan"><i data-power></i></span>
-  <span class="ms-spacer"></span>
-  <button class="ms-btn ms-icon-btn" type="button" data-help data-act="help" aria-label="Cara main" title="Cara main (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ms-btn-label">Bantuan</span></button>
-  <button class="ms-btn ms-icon-btn" type="button" data-cheats data-act="cheats" aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="ms-btn-label" data-cheat-label>Cheat</span><b class="ms-btn-n" data-cheatn hidden>0</b></button>
-  <button class="ms-btn ms-icon-btn" type="button" data-pause data-act="pause" aria-label="Jeda" title="Jeda (P)"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span data-resume-icon hidden>${iconSVG("play", { size: 14 })}</span><span class="ms-btn-label" data-pause-label>Jeda</span></button>
-  <button class="ms-btn ms-icon-btn" type="button" data-restart data-act="restart" title="Ulang (R)">${iconSVG("refresh", { size: 14 })}<span class="ms-btn-label">Ulang</span></button>
-  <button class="ms-btn ms-icon-btn" type="button" data-switch data-act="switch" data-hud-switch aria-label="Ganti pemain" title="Ganti pemain (Q)">${iconSVG("arrowLeftRight", { size: 14 })}<span class="ms-btn-label">Ganti</span></button>
-  <button class="ms-btn ms-icon-btn" type="button" data-touch-toggle data-act="touch" data-touchbtn aria-label="Kontrol sentuh" title="Kontrol sentuh">${iconSVG("gamepad2", { size: 14 })}<span class="ms-btn-label">Sentuh</span></button>
-  <button class="ms-btn ms-icon-btn" type="button" data-exit data-act="exit" aria-label="Keluar game" title="Keluar game">${iconSVG("logOut", { size: 14 })}<span class="ms-btn-label">Keluar</span></button>
-</div>
-<section class="game-panel ms-board" data-board>
-  <svg class="ms-svg" data-svg viewBox="0 0 880 520" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
-  <div class="ms-flash" data-flash></div>
-
-  <div class="ms-ov" data-ov="cheat" hidden>
-    <div class="ms-card">
-      <div class="ms-head"><h3>Cheat</h3><button class="ms-btn" type="button" data-act="cheat-close" aria-label="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-      <div class="ms-body">
-        <div class="ms-cheats">
-          <label>Lari cepat <input type="checkbox" data-cheat="speed"></label>
-          <label>Tendangan super <input type="checkbox" data-cheat="power"></label>
-          <label>Magnet bola <input type="checkbox" data-cheat="magnet"></label>
-          <label>Bola jinak <input type="checkbox" data-cheat="tame"></label>
-          <label>Bekukan lawan <input type="checkbox" data-cheat="freeze"></label>
-          <label>Gawang lebar <input type="checkbox" data-cheat="biggoal"></label>
-          <label>Bekukan waktu <input type="checkbox" data-cheat="notime"></label>
-          <label>Tembus rintangan <input type="checkbox" data-cheat="noclip"></label>
-        </div>
-        <div class="ms-ops">
-          <button type="button" class="ms-btn" data-act="cheat-goal">+1 Gol</button>
-          <button type="button" class="ms-btn" data-act="cheat-clear" data-cheatclear hidden>Selesaikan level</button>
-          <button type="button" class="ms-btn" data-act="cheat-reset">Reset</button>
-        </div>
-        <p class="ms-note">Cheat hanya berlaku di mode lokal (vs bot / level).</p>
-      </div>
-      <div class="ms-foot"><button type="button" class="ms-btn primary" data-act="cheat-close">Selesai</button></div>
-    </div>
-  </div>
-
-  <div class="ms-ov" data-ov="setup">
-    <div class="ms-card">
-      <div class="ms-head"><h3>Mini Soccer</h3><span class="ms-tag" data-setuplabel>VS BOT</span></div>
-      <div class="ms-body">
-        <p data-setupdesc>Cetak gol lebih banyak sebelum waktu habis. Undian menentukan siapa kick off duluan.</p>
-        <div class="ms-tabs" data-tabs>
-          <button type="button" data-act="tab" data-tab="match" class="on">Vs Bot</button>
-          <button type="button" data-act="tab" data-tab="level">Level Acak</button>
-        </div>
-        <div class="ms-row" data-setrow><span>Pemain per tim</span>
-          <select class="ms-select" data-set="size">
-            <option value="1">1 (solo, tanpa kiper)</option>
-            <option value="2">2 (kiper + 1)</option>
-            <option value="3" selected>3 (kiper + 2)</option>
-            <option value="4">4 (kiper + 3)</option>
-            <option value="5">5 (kiper + 4)</option>
-          </select></div>
-        <div class="ms-row" data-setrow><span>Kesulitan bot</span>
-          <select class="ms-select" data-set="diff">
-            <option value="easy">Mudah</option>
-            <option value="normal" selected>Sedang</option>
-            <option value="hard">Sulit</option>
-          </select></div>
-        <div class="ms-row" data-setrow data-durrow><span>Durasi</span>
-          <select class="ms-select" data-set="dur">
-            <option value="60">60 detik</option>
-            <option value="90" selected>90 detik</option>
-            <option value="120">120 detik</option>
-          </select></div>
-        <p class="ms-note" data-note></p>
-      </div>
-      <div class="ms-foot"><button type="button" class="ms-btn" data-act="help">Cara main</button><button type="button" class="ms-btn primary big" data-act="start" data-startbtn>Mulai</button></div>
-    </div>
-  </div>
-
-  <div class="ms-ov" data-ov="result" hidden>
-    <div class="ms-card">
-      <div class="ms-head"><h3 data-rtitle>Selesai</h3></div>
-      <div class="ms-body"><p data-rsub></p></div>
-      <div class="ms-foot"><div data-rbtns style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"></div></div>
-    </div>
-  </div>
-
-  <div class="ms-ov" data-ov="help" hidden>
-    <div class="ms-card">
-      <div class="ms-head"><h3>Cara Main</h3><button class="ms-btn" type="button" data-act="help-close" aria-label="Tutup">${iconSVG("x", { size: 14 })}</button></div>
-      <div class="ms-body ms-help">
-        <h4>GERAK & BIDIK</h4>
-        <ul>
-          <li>Desktop: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / panah untuk bergerak. Arah hadap mengikuti gerakan, atau <b>kursor mouse</b> untuk membidik bebas.</li>
-          <li>Mobile: D-pad kiri untuk bergerak; arah hadap = arah gerak. Tombol <b>Sentuh</b> di HUD menampilkan kontrol sentuh.</li>
-        </ul>
-        <h4>MEKANIK</h4>
-        <ul>
-          <li><b>Dribble</b> — sentuh bola: bola lengket di depan kaki selama kamu bergerak.</li>
-          <li><b>Shoot</b> — tahan <kbd>Space</kbd> / klik kiri / tombol <b>SHOOT</b> untuk mengisi tenaga, lepas untuk menendang ke arah hadap. Ketuk cepat = tendangan pelan.</li>
-          <li><b>Slide tackle</b> — <kbd>Shift</kbd> / klik kanan / tombol <b>SLIDE</b>: meluncur, merebut bola, dan membuat lawan terpental sesaat. Ada cooldown.</li>
-          <li><b>Pass</b> — <kbd>E</kbd> / tombol <b>PASS</b>: oper ke teman di depan.</li>
-          <li><b>Ganti pemain</b> — <kbd>Q</kbd> / tombol <b>GANTI</b> (mode lokal). Kiper & rekan tim digerakkan AI.</li>
-        </ul>
-        <h4>ATURAN & TOMBOL</h4>
-        <ul>
-          <li>Undian acak menentukan kick off pertama; setelah gol, tim yang kebobolan kick off.</li>
-          <li><b>Level Acak</b>: rintangan dibuat acak tetapi <b>dijamin ada jalur</b> ke gawang. Cetak target gol sebelum waktu habis untuk naik level.</li>
-          <li><b>Multiplayer</b>: tim (biru/merah) dan nomor pemain yang kamu kendalikan <b>diacak</b> tiap mulai. Rekan tim lainnya AI.</li>
-          <li><kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> jeda · <kbd>Esc</kbd> tutup panel · <kbd>R</kbd> ulang. Cheat hanya untuk mode lokal.</li>
-        </ul>
-      </div>
-      <div class="ms-foot"><span class="ms-note">Tekan H untuk membuka lagi</span><button type="button" class="ms-btn primary" data-act="help-close">Mengerti</button></div>
-    </div>
-  </div>
-
-  <div class="ms-ov" data-ov="pause" hidden>
-    <div class="ms-card">
-      <div class="ms-head"><h3>Dijeda</h3></div>
-      <div class="ms-body"><p>Waktu, bola, dan bot dibekukan. Tekan <kbd>P</kbd> atau tombol Lanjut untuk melanjutkan.</p></div>
-      <div class="ms-foot"><button type="button" class="ms-btn primary" data-act="resume">Lanjut</button></div>
-    </div>
-  </div>
-
-  <div class="ms-ov" data-ov="wait" hidden>
-    <div class="ms-card"><div class="ms-body"><div class="ms-spin"></div><h3>Menunggu tuan rumah…</h3><p>Host sedang menyiapkan pertandingan.</p></div></div>
-  </div>
-</section>
-
-<div class="ms-touch">
-  <div class="ms-dpad">
-    <span></span>
-    <button type="button" class="ms-tbtn" data-tc="up" aria-label="Atas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
-    <span></span>
-    <button type="button" class="ms-tbtn" data-tc="left" aria-label="Kiri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-    <button type="button" class="ms-tbtn" data-tc="down" aria-label="Bawah"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button>
-    <button type="button" class="ms-tbtn" data-tc="right" aria-label="Kanan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button>
-  </div>
-  <div class="ms-acts">
-    <button type="button" class="ms-tbtn" data-tc="switch" data-switchbtn>GANTI</button>
-    <button type="button" class="ms-tbtn" data-tc="pass">PASS</button>
-    <button type="button" class="ms-tbtn" data-tc="slide" data-slidebtn>SLIDE</button>
-    <button type="button" class="ms-tbtn shoot" data-tc="shoot">SHOOT</button>
-  </div>
-</div>
-</div>`;
-
+    /* legacy attribute aliases for existing handlers */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    const cheatLabelAlias = root.querySelector("[data-cheats] .gui-btn-label");
+    if (cheatLabelAlias) cheatLabelAlias.dataset.cheatLabel = "";
+    const pauseLabelAlias = root.querySelector("[data-pause] .gui-btn-label");
+    if (pauseLabelAlias) pauseLabelAlias.dataset.pauseLabel = "";
     const $ = (s) => root.querySelector(s);
+    const setHud = (key, val) => {
+        const node = root.querySelector('[data-hud="' + key + '"]');
+        if (node && node.textContent !== String(val)) node.textContent = String(val);
+    };
     const wrap = $(".ms-game");
     const board = $("[data-board]");
     const svg = $("[data-svg]");
@@ -977,8 +875,11 @@ export function mount(root, context = {}) {
         if (el.cheatlabel) el.cheatlabel.textContent = activeCheats ? "Cheat " + activeCheats : "Cheat";
         el.cheatn.hidden = activeCheats === 0;
         el.cheatn.textContent = String(activeCheats);
-        el.pauseicon.hidden = paused;
-        el.resumeicon.hidden = !paused;
+        if (el.pausebtn.dataset.iconState !== String(paused)) {
+            el.pausebtn.dataset.iconState = String(paused);
+            const ico = el.pausebtn.querySelector("svg");
+            if (ico) ico.outerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
+        }
         if (el.pauselabel) el.pauselabel.textContent = paused ? "Lanjut" : "Jeda";
         el.pausebtn.setAttribute("aria-label", paused ? "Lanjut" : "Jeda");
         el.pausebtn.setAttribute("title", paused ? "Lanjut (P)" : "Jeda (P)");
@@ -992,6 +893,10 @@ export function mount(root, context = {}) {
         }
         if (paused) statusTxt += " · DIJEDA";
         el.status.textContent = statusTxt;
+        setHud("round", state.type === "level" ? String(state.level.n) : "1");
+        setHud("score", String(state.score[mt]));
+        setHud("best", String(best));
+        setHud("time", el.clock.textContent);
     }
 
     function fillResult() {
@@ -1042,7 +947,13 @@ export function mount(root, context = {}) {
     }
 
     function syncCheats() {
-        el.cheatboxes.forEach((c) => { c.checked = Boolean(cheats[c.dataset.cheat]); });
+        el.cheatboxes.forEach((c) => {
+            const on = Boolean(cheats[c.dataset.cheat]);
+            c.classList.toggle("on", on);
+            c.setAttribute("aria-pressed", String(on));
+            const em = c.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
         const n = Object.values(cheats).filter(Boolean).length;
         el.cheatn.hidden = n === 0;
         el.cheatn.textContent = String(n);
@@ -1212,6 +1123,8 @@ export function mount(root, context = {}) {
 
     /* ---------------- event handler ---------------- */
     function handleClick(e) {
+        const cb = e.target.closest ? e.target.closest("[data-cheat]") : null;
+        if (cb && !online) { cheats[cb.dataset.cheat] = !cheats[cb.dataset.cheat]; syncCheats(); return; }
         const t = e.target.closest ? e.target.closest("[data-act],[data-exit]") : null;
         if (!t) return;
         if (t.hasAttribute("data-exit")) { onExit(); return; }
@@ -1243,7 +1156,7 @@ export function mount(root, context = {}) {
             return;
         }
         const c = e.target.closest ? e.target.closest("[data-cheat]") : null;
-        if (c && !online) { cheats[c.dataset.cheat] = c.checked; syncCheats(); }
+        if (c && !online) { cheats[c.dataset.cheat] = !cheats[c.dataset.cheat]; syncCheats(); }
     }
 
     function onKeyDown(e) {
@@ -1463,6 +1376,7 @@ export function mount(root, context = {}) {
             if (mqCoarse.removeEventListener) { mqCoarse.removeEventListener("change", onMq); mqNarrow.removeEventListener("change", onMq); }
             else if (mqCoarse.removeListener) { mqCoarse.removeListener(onMq); mqNarrow.removeListener(onMq); }
             for (const u of unsubs) { if (typeof u === "function") { try { u(); } catch (e) { } } }
+            root.replaceChildren();
         },
     };
 }

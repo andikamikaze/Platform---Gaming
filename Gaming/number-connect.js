@@ -5,6 +5,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "number-connect",
@@ -18,7 +19,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const baseIndex = online && !room.isHost ? 1 : 0; // slot mentah dari room (host=0, guest=1)
     let roomData = room?.room || null;
@@ -88,247 +89,93 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("numberConnectHelpSeen", "1"); } catch (e) { /* storage blocked */ }
     }
 
-    /* ================= shell + scoped minimalist styles ================= */
-    root.innerHTML = `
-<style>
-.ncx{--acc:#0d9488;--line:#e2e8f0;--ink:#0f172a;--mut:#64748b;--surface:#fff;--bg:#f8fafc;
-  width:100%;min-width:0;max-width:100%;display:flex;flex-direction:column;gap:10px;
-  color:var(--ink);font:13px/1.45 inherit;font-variant-numeric:tabular-nums;
-  -webkit-tap-highlight-color:transparent}
-.ncx *,.ncx *::before,.ncx *::after{box-sizing:border-box}
-.ncx [hidden]{display:none!important}
-.ncx :is(button,[role="button"]):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-/* one HUD row: all match info left, icon controls right */
-.ncx-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ncx-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--mut);white-space:nowrap;min-height:0}
-.ncx-chip b{color:var(--ink);font-weight:700}
-.ncx-chip small{font-size:9px;color:#94a3b8}
-.ncx-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);flex:none}
-.ncx.wait .ncx-dot{background:#f59e0b;animation:ncx-pulse 1s ease-in-out infinite}
-@keyframes ncx-pulse{50%{opacity:.3}}
-.ncx-pchip.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
-.ncx-spacer{flex:1 1 auto;min-width:6px}
-.ncx-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:6px 10px;min-height:32px;font:inherit;font-size:10px;font-weight:700;letter-spacing:.03em;cursor:pointer;touch-action:manipulation}
-.ncx-btn:hover:not(:disabled){background:var(--bg);border-color:#cbd5e1}
-.ncx-btn:disabled{opacity:.4;cursor:default}
-.ncx-btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-.ncx-btn.primary:hover:not(:disabled){background:#0f766e}
-.ncx-btn.ghost{color:var(--mut)}
-.ncx-btn.on{border-color:var(--acc);color:var(--acc);background:#f0fdfa}
-.ncx-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.ncx-icon-btn svg{flex:none;display:block}
-.ncx-btn-label{white-space:nowrap}
-/* fill-height board; SVG keeps its square drawing via xMidYMid meet */
-.ncx.game-fill>.ncx-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
-.ncx svg.ncx-svg{display:block;width:100%;height:100%;max-width:none;touch-action:none;-webkit-user-select:none;user-select:none}
-.ncx svg.ncx-live{cursor:pointer}
-.ncx .ncx-cell{fill:#f8fafc}
-.ncx .ncx-tile rect{stroke:rgba(15,23,42,.10);stroke-width:1}
-.ncx .ncx-tile text{font-family:inherit;font-weight:600;text-anchor:middle;pointer-events:none}
-.ncx .ncx-pop{transform-box:fill-box;transform-origin:center;animation:ncx-pop .3s ease-out}
-@keyframes ncx-pop{0%{transform:scale(.55)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
-.ncx .ncx-hl{fill:rgba(13,148,136,.10);stroke:#0d9488;stroke-width:1.5;pointer-events:none}
-.ncx .ncx-line{fill:none;stroke:#0d9488;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;opacity:.8;pointer-events:none}
-.ncx .ncx-last{fill:none;stroke:#f59e0b;stroke-width:2.5;pointer-events:none}
-.ncx .ncx-badge{font-size:11px;font-weight:700;fill:#b45309;text-anchor:middle;pointer-events:none}
-.ncx .ncx-cursor{fill:none;stroke:#94a3b8;stroke-width:1.5;stroke-dasharray:4 4;pointer-events:none}
-.ncx .ncx-hint{fill:none;stroke:#f59e0b;stroke-width:2;stroke-dasharray:5 4;pointer-events:none}
-.ncx .ncx-hintline{fill:none;stroke:#f59e0b;stroke-width:2;stroke-dasharray:5 4;opacity:.7;pointer-events:none}
-/* overlays are flex columns: fixed head/foot, scrollable body */
-.ncx-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;background:rgba(248,250,252,.9);backdrop-filter:blur(2px);padding:12px}
-.ncx-card{width:min(420px,100%);max-height:100%;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 12px rgba(15,23,42,.10);padding:16px;display:flex;flex-direction:column;overflow:hidden;gap:10px}
-.ncx-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.ncx-head h3{margin:0;font-size:16px;font-weight:700;line-height:1.25}
-.ncx-x{min-width:34px;min-height:34px;background:none;border:0;color:var(--mut);font-size:20px;line-height:1;cursor:pointer;padding:2px 6px}
-.ncx-x:hover{color:var(--ink)}
-.ncx-body{flex:1 1 auto;min-height:0;overflow:auto}
-.ncx-body h4{margin:12px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#94a3b8}
-.ncx-body h4:first-child{margin-top:0}
-.ncx-body p,.ncx-body li{font-size:13px;color:#475569;line-height:1.5;margin:4px 0}
-.ncx-body ul{margin:4px 0;padding-left:18px}
-.ncx-body kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11px;background:var(--bg);font-family:inherit}
-.ncx-foot{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end;flex:none;padding-top:10px;border-top:1px solid #f1f5f9}
-.ncx-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #f1f5f9}
-.ncx-cheatrow:last-of-type{border-bottom:0}
-.ncx-cheatrow div b{font-size:13px;display:block;color:var(--ink)}
-.ncx-cheatrow div span{font-size:11px;color:#94a3b8}
-.ncx-cheatrow .ncx-btn{flex:none}
-.ncx-note{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);background:#0f172a;color:#f8fafc;font-size:11px;padding:6px 12px;border-radius:999px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:7;max-width:92%;text-align:center}
-.ncx-note.show{opacity:.94}
-/* virtual pad is a sibling AFTER the board, never on top of it */
-.ncx-pad{flex:none;display:none;justify-content:center;gap:26px;align-items:center;margin:0}
-.ncx-pad.show{display:flex}
-.ncx-dpad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,46px);gap:4px}
-.ncx-padbtn{border:1px solid var(--line);background:#fff;border-radius:10px;color:#334155;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-.ncx-padbtn:active{background:#ccfbf1;border-color:var(--acc)}
-.ncx-padacts{display:grid;grid-template-columns:repeat(2,72px);gap:6px}
-.ncx-padacts .ncx-padbtn{height:46px}
-.ncx-padacts .go{background:var(--acc);border-color:var(--acc);color:#fff}
-@media (prefers-reduced-motion:reduce){
-  .ncx .ncx-pop,.ncx.wait .ncx-dot{animation:none}
-  .ncx *,.ncx *::before,.ncx *::after{transition-duration:.01ms!important}
-}
-/* ==== layout overrides last (beat pointer:coarse 44px defaults) ==== */
-@media (max-width:640px){
-  .ncx{gap:6px}
-  .ncx.game-fill>.ncx-board:not(:has(.ncx-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-  .ncx.game-fill>.ncx-board:has(.ncx-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .ncx .ncx-hud{gap:5px}
-  .ncx .ncx-hud .ncx-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .ncx .ncx-hud .ncx-chip[data-hud="first"],.ncx .ncx-hud .ncx-chip[data-hud="bestwrap"]{display:none}
-  .ncx .ncx-hud .ncx-pchip small{display:none}
-  .ncx .ncx-hud .ncx-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .ncx .ncx-hud .ncx-btn-label,.ncx .ncx-hud .ncx-spacer{display:none}
-  .ncx .ncx-ov{padding:8px}
-  .ncx .ncx-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .ncx .ncx-body{scrollbar-width:none}
-  .ncx .ncx-body::-webkit-scrollbar{display:none}
-  .ncx .ncx-foot{position:static;padding-top:8px;justify-content:center}
-  .ncx .ncx-note{display:none}
-  .ncx-dpad{grid-template-columns:repeat(3,42px);grid-template-rows:repeat(3,42px)}
-}
-@media (pointer:coarse){
-  .ncx .ncx-hud .ncx-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .ncx .ncx-card .ncx-x,.ncx .ncx-card .ncx-btn{min-height:40px}
-}
-</style>
-<div class="game-app ncx game-fill" data-ncx>
-  <div class="ncx-hud">
-    <span class="ncx-chip ncx-status" data-hud="status"><i class="ncx-dot"></i><span data-status>Ready</span></span>
-    <span class="ncx-chip ncx-pchip" data-card="0"><b data-pname="0">P1</b> <b data-pscore="0">0</b><small data-psub="0">R0·W0</small></span>
-    <span class="ncx-chip ncx-pchip" data-card="1"><b data-pname="1">P2</b> <b data-pscore="1">0</b><small data-psub="1">R0·W0</small></span>
-    <span class="ncx-chip" data-hud="first">FIRST —</span>
-    <span class="ncx-chip">LV <b data-hud="level">1</b></span>
-    <span class="ncx-chip">TGT <b data-hud="target">64</b></span>
-    <span class="ncx-chip" data-hud="bestwrap">BEST <b data-hud="best">0</b></span>
-    <span class="ncx-spacer"></span>
-    <button class="ncx-btn ncx-icon-btn" type="button" data-act="undo" aria-label="Undo step" title="Undo step">${iconSVG("reply", { size: 14 })}<span class="ncx-btn-label">Undo</span></button>
-    <button class="ncx-btn ncx-icon-btn" type="button" data-act="clear" aria-label="Clear selection" title="Clear selection">${iconSVG("x", { size: 14 })}<span class="ncx-btn-label">Clear</span></button>
-    <button class="ncx-btn ncx-icon-btn primary" type="button" data-act="confirm" aria-label="Merge selection" title="Merge (Enter)">${iconSVG("check", { size: 14 })}<span class="ncx-btn-label">Merge</span></button>
-    <button class="ncx-btn ncx-icon-btn primary" type="button" data-act="next" data-next aria-label="Next round" title="Next round" hidden>${iconSVG("next", { size: 14 })}<span class="ncx-btn-label">Next</span></button>
-    <button class="ncx-btn ncx-icon-btn" type="button" data-act="pad" aria-pressed="false" aria-label="Virtual pad" title="Toggle virtual pad">${iconSVG("grid", { size: 14 })}<span class="ncx-btn-label">Pad</span></button>
-    <button class="ncx-btn ncx-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ncx-btn-label">Help</span></button>
-    <button class="ncx-btn ncx-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ncx-btn-label">Cheats</span></button>
-    <button class="ncx-btn ncx-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="ncx-btn-label">Pause</span></button>
-    <button class="ncx-btn ncx-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ncx-btn-label">Restart</span></button>
-    <button class="ncx-btn ncx-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ncx-btn-label">Exit game</span></button>
-  </div>
+    /* ================= shell + scoped minimalist styles ================= */  const kitUI = createGameShell(root, {
+    prefix: "ncx",
+    boardClass: "ncx-board",
+    category: context.category || META.category,
+    hud: { keys: { level: "level", best: "best" }, },
+    info: [
+    { raw: "<span class=\"ncx-chip ncx-status gui-chip\" data-hud=\"status\"><i class=\"ncx-dot\"></i><span data-status=\"\">Ready</span></span>" },
+    { raw: "<span class=\"ncx-chip ncx-pchip gui-chip\" data-card=\"0\"><b data-pname=\"0\">P1</b> <b data-pscore=\"0\">0</b><small data-psub=\"0\">R0·W0</small></span>" },
+    { raw: "<span class=\"ncx-chip ncx-pchip gui-chip\" data-card=\"1\"><b data-pname=\"1\">P2</b> <b data-pscore=\"1\">0</b><small data-psub=\"1\">R0·W0</small></span>" },
+    { raw: "<span class=\"ncx-chip gui-chip\" data-hud=\"first\">FIRST —</span>" },
+    { raw: "<span class=\"ncx-chip gui-chip\">TGT <b data-hud=\"target\">64</b></span>" }
+    ],
+    controls: [
+    { label: "Undo", icon: "rotateCcw", attrs: "type=\"button\" data-act=\"undo\"" },
+    { label: "Clear", attrs: "type=\"button\" data-act=\"clear\"" },
+    { label: "Merge", attrs: "type=\"button\" data-act=\"confirm\"" },
+    { label: "Next", attrs: "type=\"button\" data-act=\"next\" data-next=\"\" hidden=\"\"" },
+    { label: "Pad", attrs: "type=\"button\" data-act=\"pad\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<svg class=\"ncx-svg\" viewBox=\"0 0 402 402\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Number Connect board\">\r\n      <g data-layer=\"bg\"></g>\r\n      <g data-layer=\"tiles\"></g>\r\n      <g data-layer=\"path\"></g>\r\n    </svg>\r\n\r\n    \r\n\r\n    \r\n\r\n    \r\n\r\n    \r\n\r\n    \r\n\r\n    <div class=\"ncx-note\" data-note=\"\" aria-live=\"polite\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "How to play", items: ["Chain <b>two or more equal</b> tiles. Steps are orthogonal only — <b>no diagonals</b>.","On confirm, <b>only the last tile is multiplied by 2, exactly once</b> — a longer chain never multiplies more.","Connected tiles are <b>not deleted</b> and no new tiles drop in. You score the new value.","One merge per turn. A <b>coin flip</b> picks who starts each round.","Online: your slot (P1 / P2) is <b>drawn at random</b> at match start and re-drawn on restart.","Reach the target to win instantly. If no adjacent equal pair remains, the higher <b>round score</b> takes the round."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "cheat", value: "hint", label: "Show" },
+      { key: "cheat", value: "best", label: "Play" },
+      { key: "cheat", value: "double", label: "×2" },
+      { key: "cheat", value: "score", label: "Add" },
+      { key: "cheat", value: "target", label: "Win" },
+      { key: "cheat", value: "reshuffle", label: "New board" },
+      { key: "cheat", value: "skip", label: "Skip" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    start: {
+      title: "Number Connect",
+      body: "<div ></div> <div class=\"ncx-body\"> <ul> <li>Connect <b>2 or more equal tiles</b>, up / down / left / right only.</li> <li>Only the <b>last tile doubles (×2 once)</b>. The rest stay on the board — nothing is removed or refilled.</li> <li>Create the <b>target tile</b> to win the round. If the board freezes, the higher round score wins.</li> </ul> <p>A coin flip decides who moves first.</p> </div> <div > <button class=\"gui-btn\" type=\"button\" data-act=\"help\">How to play</button> <button class=\"gui-btn\" type=\"button\" data-act=\"start-solo\">Play solo</button> <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"start-bot\">Play vs Bot</button> </div>",
+    },
+    round: {
+      title: "<span data-round=\"title\">Round over</span>",
+      body: "<div ></div> <div class=\"ncx-body\"><p data-round=\"sub\">…</p><p data-round=\"wins\"></p></div> <div > <button class=\"gui-btn\" type=\"button\" data-act=\"ov-close\">View board</button> <button class=\"gui-btn\" type=\"button\" data-act=\"restart\">Restart match</button> <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"next\">Next round</button> </div>",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("data-padwrap", "");
+      padEl.insertAdjacentHTML("beforeend", "<div class=\"ncx-dpad\">\r\n      <span></span>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"up\" aria-label=\"Move up\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n      <span></span>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"left\" aria-label=\"Move left\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 6l-6 6 6 6\"></path></svg></button>\r\n      <span></span>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"right\" aria-label=\"Move right\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 6l6 6-6 6\"></path></svg></button>\r\n      <span></span>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"down\" aria-label=\"Move down\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 10l6 6 6-6\"></path></svg></button>\r\n      <span></span>\r\n    </div>\r\n    <div class=\"ncx-padacts\">\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"pick\">Pick</button>\r\n      <button class=\"ncx-padbtn go\" type=\"button\" data-pad=\"merge\">Merge</button>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"undo\">Undo</button>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"clear\">Clear</button>\r\n    </div>");
+    },
+  },
+  });
 
-  <section class="game-panel ncx-board" data-board>
-    <svg class="ncx-svg" viewBox="0 0 402 402" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Number Connect board">
-      <g data-layer="bg"></g>
-      <g data-layer="tiles"></g>
-      <g data-layer="path"></g>
-    </svg>
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("ncx-btn-label"));
 
-    <div class="ncx-ov" data-ov="start" hidden>
-      <div class="ncx-card" role="dialog" aria-label="Start">
-        <div class="ncx-head"><h3>Number Connect</h3></div>
-        <div class="ncx-body">
-          <ul>
-            <li>Connect <b>2 or more equal tiles</b>, up / down / left / right only.</li>
-            <li>Only the <b>last tile doubles (×2 once)</b>. The rest stay on the board — nothing is removed or refilled.</li>
-            <li>Create the <b>target tile</b> to win the round. If the board freezes, the higher round score wins.</li>
-          </ul>
-          <p>A coin flip decides who moves first.</p>
-        </div>
-        <div class="ncx-foot">
-          <button class="ncx-btn ghost" type="button" data-act="help">How to play</button>
-          <button class="ncx-btn" type="button" data-act="start-solo">Play solo</button>
-          <button class="ncx-btn primary" type="button" data-act="start-bot">Play vs Bot</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="ncx-ov" data-ov="help" hidden>
-      <div class="ncx-card" role="dialog" aria-label="How to play">
-        <div class="ncx-head"><h3>How to play</h3><button class="ncx-x" type="button" data-help-close aria-label="Close">&times;</button></div>
-        <div class="ncx-body">
-          <h4>Goal</h4>
-          <p>Be the first to build a tile worth the target: 64, then 128, 256, then 512 from level 4 on. Every board is generated with a verified solution.</p>
-          <h4>Merging</h4>
-          <ul>
-            <li>Chain <b>two or more equal</b> tiles. Steps are orthogonal only — <b>no diagonals</b>.</li>
-            <li>On confirm, <b>only the last tile is multiplied by 2, exactly once</b> — a longer chain never multiplies more.</li>
-            <li>Connected tiles are <b>not deleted</b> and no new tiles drop in. You score the new value.</li>
-          </ul>
-          <h4>Turns &amp; rounds</h4>
-          <ul>
-            <li>One merge per turn. A <b>coin flip</b> picks who starts each round.</li>
-            <li>Online: your slot (P1 / P2) is <b>drawn at random</b> at match start and re-drawn on restart.</li>
-            <li>Reach the target to win instantly. If no adjacent equal pair remains, the higher <b>round score</b> takes the round.</li>
-          </ul>
-          <h4>Mouse</h4>
-          <p>Drag through tiles and release to merge, or click tile by tile — click the last tile again (or Merge) to merge. Click the previous tile to step back.</p>
-          <h4>Keyboard</h4>
-          <p><kbd>Arrows</kbd>/<kbd>WASD</kbd> move cursor · <kbd>Space</kbd> pick / extend · <kbd>Enter</kbd> merge · <kbd>Backspace</kbd> undo step · <kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> restart · <kbd>Esc</kbd> close / clear</p>
-          <h4>Touch</h4>
-          <p>Tap or drag tiles, or use the virtual pad: arrows move the cursor, <b>Pick</b> selects, <b>Merge</b> confirms, <b>Undo</b> steps back, <b>Clear</b> resets.</p>
-        </div>
-        <div class="ncx-foot"><button class="ncx-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-
-    <div class="ncx-ov" data-ov="cheat" hidden>
-      <div class="ncx-card" role="dialog" aria-label="Cheats">
-        <div class="ncx-head"><h3>Cheats</h3><button class="ncx-x" type="button" data-cheats-close aria-label="Close">&times;</button></div>
-        <div class="ncx-body">
-          <p>Helpers below. In online matches they apply to <b>you</b>. Cheats marked * do not use your turn.</p>
-          <div class="ncx-cheatrow"><div><b>Hint</b><span>Highlight a strong merge *</span></div><button class="ncx-btn" type="button" data-cheat="hint">Show</button></div>
-          <div class="ncx-cheatrow"><div><b>Best move</b><span>Play the strongest merge for you</span></div><button class="ncx-btn" type="button" data-cheat="best">Play</button></div>
-          <div class="ncx-cheatrow"><div><b>Free ×2</b><span>Double the dashed cursor tile, no rules *</span></div><button class="ncx-btn" type="button" data-cheat="double">×2</button></div>
-          <div class="ncx-cheatrow"><div><b>+500 points</b><span>Add 500 to your score *</span></div><button class="ncx-btn" type="button" data-cheat="score">Add</button></div>
-          <div class="ncx-cheatrow"><div><b>Instant target</b><span>Place the target on the cursor tile and win *</span></div><button class="ncx-btn" type="button" data-cheat="target">Win</button></div>
-          <div class="ncx-cheatrow"><div><b>Reshuffle</b><span>Fresh verified-solvable board, same level *</span></div><button class="ncx-btn" type="button" data-cheat="reshuffle">New board</button></div>
-          <div class="ncx-cheatrow"><div><b>Skip level</b><span>Jump to the next level, no win credited *</span></div><button class="ncx-btn" type="button" data-cheat="skip">Skip</button></div>
-        </div>
-        <div class="ncx-foot"><button class="ncx-btn" type="button" data-cheats-close>Close</button></div>
-      </div>
-    </div>
-
-    <div class="ncx-ov" data-ov="round" hidden>
-      <div class="ncx-card" role="dialog" aria-label="Round result">
-        <div class="ncx-head"><h3 data-round="title">Round over</h3></div>
-        <div class="ncx-body"><p data-round="sub">…</p><p data-round="wins"></p></div>
-        <div class="ncx-foot">
-          <button class="ncx-btn ghost" type="button" data-act="ov-close">View board</button>
-          <button class="ncx-btn" type="button" data-act="restart">Restart match</button>
-          <button class="ncx-btn primary" type="button" data-act="next">Next round</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="ncx-ov" data-ov="pause" hidden>
-      <div class="ncx-card" role="dialog" aria-label="Paused">
-        <div class="ncx-head"><h3>Paused</h3></div>
-        <div class="ncx-body"><p>The board and the bot timer are frozen. Your progress is safe.</p></div>
-        <div class="ncx-foot"><button class="ncx-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-
-    <div class="ncx-note" data-note aria-live="polite"></div>
-  </section>
-
-  <div class="ncx-pad" data-padwrap>
-    <div class="ncx-dpad">
-      <span></span>
-      <button class="ncx-padbtn" type="button" data-pad="up" aria-label="Move up"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg></button>
-      <span></span>
-      <button class="ncx-padbtn" type="button" data-pad="left" aria-label="Move left"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg></button>
-      <span></span>
-      <button class="ncx-padbtn" type="button" data-pad="right" aria-label="Move right"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg></button>
-      <span></span>
-      <button class="ncx-padbtn" type="button" data-pad="down" aria-label="Move down"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg></button>
-      <span></span>
-    </div>
-    <div class="ncx-padacts">
-      <button class="ncx-padbtn" type="button" data-pad="pick">Pick</button>
-      <button class="ncx-padbtn go" type="button" data-pad="merge">Merge</button>
-      <button class="ncx-padbtn" type="button" data-pad="undo">Undo</button>
-      <button class="ncx-padbtn" type="button" data-pad="clear">Clear</button>
-    </div>
-  </div>
-</div>`;
 
     /* ================= refs ================= */
     const $ = (s, r) => (r || root).querySelector(s);

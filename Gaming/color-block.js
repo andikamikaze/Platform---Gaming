@@ -5,7 +5,7 @@
  * 3. Jalankan: node tools/build-games-manifest.mjs
  */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "color-block",
@@ -233,178 +233,87 @@ export function mount(root, context = {}) {
     const mySeat = () => (online ? state?.seats[playerIndex] ?? 0 : 0);
     const trayShape = (i) => (state?.tray[i] ? SHAPE_BY_ID[state.tray[i]] : null);
 
-    /* ---------- shell: HUD bar + fill-height board + overlay sheets ---------- */
-    root.innerHTML = `
-<style>
-.cbx{--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--soft:#f6f7f9;--acc:#4f46e5;
-  width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:10px;
-  color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.cbx *{box-sizing:border-box}
-.cbx [hidden]{display:none!important}
-.cbx :is(button,[role="button"],select,input):focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.cbx-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cbx-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;min-height:30px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--muted);white-space:nowrap}
-.cbx-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-.cbx-dot{width:8px;height:8px;border-radius:50%;background:#9ca3af;flex:none}
-.cbx-dot.me{background:#10b981}
-.cbx-dot.wait{background:#f59e0b}
-.cbx-spacer{flex:1 1 auto;min-width:6px}
-.cbx-btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:6px 10px;min-height:32px;
-  font:inherit;font-size:11px;font-weight:700;letter-spacing:.04em;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
-.cbx-btn:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
-.cbx-btn:disabled{opacity:.4;cursor:default}
-.cbx-btn.on{border-color:var(--acc);color:var(--acc);background:#eef0ff}
-.cbx-btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-.cbx-btn.primary:hover:not(:disabled){color:#fff;opacity:.92}
-.cbx-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.cbx-icon-btn svg{flex:none;display:block}
-.cbx-btn-label{white-space:nowrap}
-.cbx.game-fill>.cbx-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;
-  min-width:0;padding:0;border:1px solid var(--line);border-radius:14px;background:#fff;overflow:hidden}
-.cbx-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;touch-action:manipulation}
-.cbx-ov{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;padding:14px;
-  background:rgba(255,255,255,.88);backdrop-filter:blur(3px)}
-.cbx-card{width:min(420px,100%);max-height:100%;overflow:hidden;display:flex;flex-direction:column;gap:12px;
-  padding:16px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 8px 24px rgba(17,24,39,.1)}
-.cbx-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.cbx-head h3{margin:0;font-size:16px;font-weight:700}
-.cbx-body{flex:1 1 auto;min-height:0;overflow:auto;font-size:13px;color:var(--muted)}
-.cbx-body p{margin:0 0 8px}
-.cbx-cheats{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;overflow:auto}
-.cbx-cheats .cbx-btn{width:100%;text-align:left}
-.cbx-help{flex:1 1 auto;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.cbx-help b{display:block;margin-bottom:5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
-.cbx-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6}
-.cbx-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;
-  font:600 10px/1.4 ui-monospace,monospace;background:var(--soft);color:var(--ink)}
-.cbx-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap}
-.cbx-note{font-size:11px;color:var(--muted)}
-.cbx-result{font-size:15px;font-weight:700;color:var(--ink)}
-.cbx-tray{display:flex;gap:10px;justify-content:center;flex:none;padding-top:2px}
-.cbx-slot{position:relative;width:78px;height:78px;border:1px solid var(--line);border-radius:14px;background:#fff;
-  display:grid;place-items:center;cursor:pointer;padding:0;font:inherit;transition:border-color .15s,box-shadow .15s,opacity .2s}
-.cbx-slot:hover:not(:disabled){border-color:#c7cbd4}
-.cbx-slot.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
-.cbx-slot:disabled{cursor:default}
-.cbx-slot.empty{opacity:.35}
-.cbx-slot.dead{opacity:.3;filter:grayscale(.9)}
-.cbx-slot kbd{position:absolute;top:5px;left:7px;font-size:9px;color:#b0b5bf;font-family:inherit}
-.cbx-slot svg{display:block}
-.cbx-fill rect{transform-box:fill-box;transform-origin:center}
-.cbx-pop{animation:cbxPop .28s cubic-bezier(.2,.9,.3,1.4)}
-@keyframes cbxPop{from{transform:scale(.5);opacity:.3}to{transform:scale(1);opacity:1}}
-.cbx-burst{transform-box:fill-box;transform-origin:center;animation:cbxBurst .55s ease-out forwards;pointer-events:none}
-@keyframes cbxBurst{
-  0%{transform:scale(1) rotate(0deg);opacity:.95}
-  100%{transform:scale(1.7) rotate(14deg);opacity:0}}
-@media (prefers-reduced-motion:reduce){.cbx *,.cbx *::before,.cbx *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-
-/* --- fill-height + mobile refinements (last, beat pointer:coarse 44px) --- */
-@media (max-width:640px){
-  .cbx.game-fill>.cbx-board:not(:has(.cbx-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-  .cbx.game-fill>.cbx-board:has(.cbx-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .cbx{gap:6px}
-  .cbx .cbx-hud{gap:4px}
-  .cbx .cbx-hud .cbx-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .cbx .cbx-hud .cbx-chip[data-hud="best"],.cbx .cbx-hud .cbx-chip[data-hud="lines"]{display:none}
-  .cbx .cbx-hud .cbx-btn-label,.cbx .cbx-hud .cbx-spacer{display:none}
-  .cbx .cbx-hud .cbx-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .cbx .cbx-tray{gap:8px}
-  .cbx .cbx-slot{width:64px;height:64px}
-  .cbx .cbx-slot kbd{display:none}
-  .cbx .cbx-ov{padding:8px}
-  .cbx .cbx-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .cbx .cbx-help{grid-template-columns:1fr;gap:8px}
-  .cbx .cbx-body,.cbx .cbx-cheats,.cbx .cbx-help{scrollbar-width:none}
-  .cbx .cbx-body::-webkit-scrollbar,.cbx .cbx-cheats::-webkit-scrollbar,.cbx .cbx-help::-webkit-scrollbar{display:none}
-  .cbx .cbx-foot{padding-top:8px;border-top:1px solid var(--line)}
-  .cbx .cbx-note{display:none}
-}
-@media (pointer:coarse){
-  .cbx .cbx-hud .cbx-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .cbx .cbx-card .cbx-btn{min-height:44px}
-}
-</style>
-<div class="game-app cbx game-fill" data-cbx>
-  <div class="cbx-hud">
-    <span class="cbx-chip"><i class="cbx-dot" data-dot></i><b data-hud="status">Ready</b></span>
-    <span class="cbx-chip">YOU <b data-hud="me">0</b></span>
-    <span class="cbx-chip"><span data-hud="opname">Bot</span> <b data-hud="opp">0</b></span>
-    <span class="cbx-chip">LINES <b data-hud="lines">0</b></span>
-    <span class="cbx-chip">BEST <b data-hud="best">0</b></span>
-    <span class="cbx-spacer"></span>
-    <button class="cbx-btn cbx-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cbx-btn-label">Help</span></button>
-    <button class="cbx-btn cbx-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cbx-btn-label">Cheats</span></button>
-    <button class="cbx-btn cbx-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cbx-btn-label">Pause</span></button>
-    <button class="cbx-btn cbx-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cbx-btn-label">Restart</span></button>
-    <button class="cbx-btn cbx-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cbx-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cbx-board" data-board>
-    <svg class="cbx-svg" data-svg viewBox="0 0 ${BOARD} ${BOARD}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Color Block board">
-      <g data-bg></g><g class="cbx-fill" data-fill></g><g data-fx></g>
-      <g data-ghost></g><g data-cursor></g><g data-hit></g>
-    </svg>
-    <div class="cbx-ov" data-ov="over" hidden>
-      <div class="cbx-card">
-        <div class="cbx-head"><h3 data-res-title>Game over</h3><button class="cbx-btn" type="button" data-act="close" aria-label="Close">Close</button></div>
-        <div class="cbx-body"><p class="cbx-result" data-res-sub></p></div>
-        <div class="cbx-foot"><span class="cbx-note">Press R to restart</span><button class="cbx-btn primary" type="button" data-restart>Play again</button></div>
-      </div>
-    </div>
-    <div class="cbx-ov" data-ov="pause" hidden>
-      <div class="cbx-card">
-        <div class="cbx-head"><h3>Paused</h3></div>
-        <div class="cbx-body"><p>The board, bot and timers are frozen.</p></div>
-        <div class="cbx-foot"><span class="cbx-note">Press P or Esc to resume</span><button class="cbx-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cbx-ov" data-ov="cheat" hidden>
-      <div class="cbx-card">
-        <div class="cbx-head"><h3>Cheats</h3><button class="cbx-btn" type="button" data-cheat-close aria-label="Close">Close</button></div>
-        <div class="cbx-cheats">
-          <button class="cbx-btn" type="button" data-cheat="wipe">Clear board</button>
-          <button class="cbx-btn" type="button" data-cheat="score">+100 points</button>
-          <button class="cbx-btn" type="button" data-cheat="reroll">New pieces</button>
-          <button class="cbx-btn" type="button" data-cheat="easy" data-easy-btn>Easy pieces: Off</button>
-          <button class="cbx-btn" type="button" data-cheat="best" data-best-btn>Best move</button>
-        </div>
-      </div>
-    </div>
-    <div class="cbx-ov" data-ov="help" hidden>
-      <div class="cbx-card">
-        <div class="cbx-head"><h3>How to play</h3><button class="cbx-btn" type="button" data-help-close aria-label="Close">Close</button></div>
-        <div class="cbx-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a piece in the tray, then a cell to place it.</li>
-              <li><span class="cbx-kbd">1</span> <span class="cbx-kbd">2</span> <span class="cbx-kbd">3</span> select piece · arrows move the cursor.</li>
-              <li><span class="cbx-kbd">Enter</span> place · <span class="cbx-kbd">Esc</span> clear selection.</li>
-              <li><span class="cbx-kbd">H</span> help · <span class="cbx-kbd">C</span> cheats · <span class="cbx-kbd">P</span> pause · <span class="cbx-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a piece in the tray, then tap a cell on the board.</li>
-              <li>Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Take turns placing one of your three pieces on the shared 9×9 grid.</li>
-              <li>Fill an entire row or column to clear it and score bonus points.</li>
-              <li>Score = piece size + 10 per cleared line + 5 per extra line.</li>
-              <li>You lose when none of your remaining pieces fit anywhere.</li>
-              <li>Cheats: clear board, add points, reroll pieces, easy set or best move.</li>
-            </ul>
-            <div class="cbx-foot"><span class="cbx-note">Press H to reopen this guide</span><button class="cbx-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="cbx-tray" data-tray></div>
-</div>`;
+    /* ---------- shell (UI kit bersama) ---------- */
+    createGameShell(root, {
+      prefix: "cbx",
+      boardClass: "cbx-board",
+      category: context.category || META.category,
+      hud: {
+        keys: { score: "me" },
+        values: { level: 1, time: "—", moves: 0 },
+      },
+      info: [
+        { raw: '<span class="gui-chip"><i class="cbx-dot" data-dot></i><b data-hud="status">Ready</b></span>' },
+        { raw: '<span class="gui-chip"><span data-hud="opname">Bot</span> <b data-hud="opp">0</b></span>' },
+        { raw: '<span class="gui-chip">LINES <b data-hud="lines">0</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "cbx-svg", "data-svg": "", viewBox: `0 0 ${BOARD} ${BOARD}`,
+            preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Color Block board",
+          }, board);
+          mk("g", { "data-bg": "" }, svg);
+          mk("g", { class: "cbx-fill", "data-fill": "" }, svg);
+          mk("g", { "data-fx": "" }, svg);
+          mk("g", { "data-ghost": "" }, svg);
+          mk("g", { "data-cursor": "" }, svg);
+          mk("g", { "data-hit": "" }, svg);
+          mk("div", { class: "cbx-tray", "data-tray": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a piece in the tray, then a cell to place it.",
+              '<span class="gui-kbd">1</span> <span class="gui-kbd">2</span> <span class="gui-kbd">3</span> select piece · arrows move the cursor.',
+              '<span class="gui-kbd">Enter</span> place · <span class="gui-kbd">Esc</span> clear selection.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a piece in the tray, then tap a cell on the board.",
+              "Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.",
+            ] },
+            { title: "Rules", items: [
+              "Take turns placing one of your three pieces on the shared 9×9 grid.",
+              "Fill an entire row or column to clear it and score bonus points.",
+              "Score = piece size + 10 per cleared line + 5 per extra line.",
+              "You lose when none of your remaining pieces fit anywhere.",
+              "Cheats: clear board, add points, reroll pieces, easy set or best move.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [{ key: "cheat", value: "easy", label: "Easy pieces", hint: "OFF" }],
+          cardActions: [
+            { key: "cheat", value: "wipe", label: "Clear board" },
+            { key: "cheat", value: "score", label: "+100 points" },
+            { key: "cheat", value: "reroll", label: "New pieces" },
+            { key: "cheat", value: "best", label: "Best move" },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        over: {
+          title: '<span data-res-title>Game over</span>',
+          body: '<p class="cbx-result" data-res-sub></p>',
+          closeLabel: "Close", closeAction: "close",
+          note: "Press R to restart",
+          primary: "Play again", primaryAction: "restart",
+        },
+      },
+    });
 
     const $ = (s) => root.querySelector(s);
     const svgEl = $("[data-svg]");
@@ -419,6 +328,8 @@ export function mount(root, context = {}) {
         opname: $("[data-hud='opname']"),
         lines: $("[data-hud='lines']"),
         best: $("[data-hud='best']"),
+        level: $("[data-hud='level']"),
+        moves: $("[data-hud='moves']"),
     };
     const ov = {
         over: $('[data-ov="over"]'),
@@ -427,7 +338,7 @@ export function mount(root, context = {}) {
         help: $('[data-ov="help"]'),
     };
     const resTitle = $("[data-res-title]"), resSub = $("[data-res-sub]");
-    const easyBtn = $("[data-easy-btn]"), bestBtn = $("[data-best-btn]");
+    const easyBtn = $('[data-cheat="easy"]'), bestBtn = $('[data-cheat="best"]');
     const cheatBtns = Array.from(ov.cheat.querySelectorAll("[data-cheat]"));
 
     /* papan statis: background + hit-layer sekali saja */
@@ -533,7 +444,7 @@ export function mount(root, context = {}) {
         if (cbtn) cbtn.classList.toggle("on", cheatsOpen);
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".cbx-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pbtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
@@ -568,6 +479,8 @@ export function mount(root, context = {}) {
         hud.opname.textContent = online ? (state.names[1 - me] || "Opponent") : "Bot";
         hud.lines.textContent = String(state.lines[me]);
         hud.best.textContent = String(best);
+        hud.level.textContent = String(state.gameId);
+        hud.moves.textContent = String(state.moves);
 
         if (!playing) {
             const w = state.winner;
@@ -584,7 +497,8 @@ export function mount(root, context = {}) {
             }
         }
 
-        easyBtn.textContent = `Easy pieces: ${state.easy ? "On" : "Off"}`;
+        const easyEm = easyBtn.querySelector("em");
+        if (easyEm) easyEm.textContent = state.easy ? "ON" : "OFF";
         easyBtn.classList.toggle("on", state.easy);
         cheatBtns.forEach((b) => {
             if (b.dataset.cheat === "best") b.disabled = !playing || !mine || paused || helpOpen;
@@ -770,9 +684,9 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-resume]")) { togglePause(false); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-restart]")) { submitAction({ type: "restart" }); root.focus({ preventScroll: true }); return; }
+        if (t.closest("[data-close]")) { resultDismissed = true; render(); root.focus({ preventScroll: true }); return; }
         const act = t.closest("[data-act]");
         if (act) {
-            if (act.dataset.act === "close") { resultDismissed = true; render(); }
             root.focus({ preventScroll: true });
             return;
         }
@@ -923,6 +837,7 @@ export function mount(root, context = {}) {
             svgEl.removeEventListener("pointerleave", handlePointerLeave);
             root.removeEventListener("keydown", handleKey);
             offs.forEach((off) => { try { off(); } catch (_) { } });
+            root.replaceChildren();
         },
     };
 }

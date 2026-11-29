@@ -1,5 +1,5 @@
 /* ==== GAME: lane-rush.js ==== */
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /* Lane Rush — sprint 4 jalur 2000 m.
    Mode: Solo, Duel vs Bot, Duel vs Pemain (room), traffic searah / 2 arah.
    Generator dijamin solvable (jalur aman random-walk maks 1 lajur/baris).
@@ -180,237 +180,121 @@ export function mount(root, context = {}) {
     }
     const clockNow = () => performance.now() - clockShift;
 
-    /* ---------------- UI (minimalis, tanpa teks tutorial) ---------------- */
-    root.innerHTML = `
-<div class="game-app lr-app game-fill" data-lr>
-<style>
-.lr-app{--ink:#e5e7eb;--mut:#a9b6c8;--line:#243044;--panel:#0f1522;--acc:#6366f1;display:flex;flex-direction:column;gap:10px;height:100%;min-height:0;color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
-.lr-app *{box-sizing:border-box}.lr-app button{font:inherit}
-.lr-app [hidden]{display:none!important}
-.lr-app .game-panel{padding:0}
-.lr-app.game-fill>.lr-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.lr-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.lr-chip{font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--panel);white-space:nowrap}
-.lr-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-.lr-bar{display:inline-block;width:52px;height:5px;border-radius:3px;background:#1e293b;overflow:hidden;vertical-align:middle}
-.lr-bar i{display:block;height:100%;background:#34d399}
-.lr-spacer{flex:1 1 auto}
-.lr-board{position:relative;width:100%;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0b0f1a}
-.lr-board .lr-svg{width:100%;height:100%;display:block;touch-action:none}
-.lr-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,8,15,.72);backdrop-filter:blur(3px);padding:16px;z-index:5}
-.lr-card{background:#0f1522;border:1px solid var(--line);border-radius:12px;padding:20px;max-width:min(520px,100%);max-height:100%;width:100%;display:flex;flex-direction:column;gap:12px;overflow:hidden}
-.lr-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.lr-card h3{margin:0;font-size:18px}
-.lr-card h3.win{color:#34d399}.lr-card h3.lose{color:#f87171}
-.lr-body{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:14px}
-.lr-foot{flex:none;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.lr-sub{font-size:13px;color:var(--mut);margin:0;line-height:1.55}
-.lr-label{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
-.lr-seg{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
-.lr-seg button{flex:1;min-height:44px;padding:0 12px;font-size:13px;background:transparent;color:var(--mut);border:0;cursor:pointer}
-.lr-seg button.on{background:var(--acc);color:#fff}
-.lr-seg button:disabled{opacity:.45;cursor:default}
-.lr-rides{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px}
-.lr-ride{border:1px solid var(--line);border-radius:10px;padding:12px 8px;min-height:96px;background:#0b101c;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--ink)}
-.lr-ride.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
-.lr-ride svg{width:36px;height:56px}
-.lr-ride-name{font-size:12px}
-.lr-stat{width:100%;height:4px;background:#1e293b;border-radius:2px;overflow:hidden}
-.lr-stat i{display:block;height:100%}
-.lr-btn{background:var(--acc);border:1px solid var(--acc);color:#fff;min-height:38px;padding:0 14px;border-radius:9px;font-weight:600;cursor:pointer;font-size:12px}
-.lr-btn.ghost{background:transparent;border-color:var(--line);color:var(--ink);font-weight:500}
-.lr-btn.on{background:var(--acc);color:#fff}
-.lr-btn:disabled{opacity:.45;cursor:default}
-.lr-icon-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 9px;font-size:10px}
-.lr-icon-btn svg{flex:none;display:block}
-.lr-row{display:flex;gap:8px;flex-wrap:wrap}
-.lr-count{font-size:72px;font-weight:800;color:#e5e7eb;text-align:center;line-height:1}
-.lr-first{margin-top:10px;text-align:center}
-.lr-go{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:800;color:#34d399;pointer-events:none;z-index:4}
-.lr-help{font-size:12px;color:var(--mut);line-height:1.6}
-.lr-help b{display:block;color:var(--ink);font-size:11px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px}
-.lr-help ul{margin:0 0 10px;padding-left:18px}
-.lr-help kbd{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 4px}
-.lr-cheat-list{display:flex;flex-direction:column;gap:4px}
-.lr-cheat-list label{display:flex;justify-content:space-between;align-items:center;min-height:36px;font-size:13px;gap:8px}
-.lr-cheat-list input{accent-color:var(--acc);width:18px;height:18px}
-.lr-pad{display:none;gap:8px;justify-content:space-between;flex:none}
-.lr-pad .grp{display:flex;gap:8px}
-.lr-key{width:56px;min-width:56px;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:16px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
-.lr-key:active,.lr-key.held{background:var(--acc);border-color:var(--acc)}
-@media (pointer:coarse),(max-width:720px){.lr-pad{display:flex}}
-@media (max-width:640px){
-.lr-app{gap:8px}
-.lr-chip{padding:4px 6px;font-size:9px}
-.lr-card{padding:14px;gap:10px;width:100%;height:100%;max-height:100%}
-.lr-rides{grid-template-columns:repeat(2,minmax(0,1fr))}
-.lr-key{width:48px;min-width:48px}
-.lr-ov{padding:8px}
-}
-@media (prefers-reduced-motion:reduce){
-.lr-btn,.lr-seg button,.lr-key,.lr-ride{transition:none}
-.lr-go{animation:none}
-}
+    /* ---------------- UI (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "lr",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["lap", "time", "pos", "pen"] },
+      info: [
+        { raw: '<span class="gui-chip">STATUS <b data-status>Siap</b></span>' },
+        { raw: '<span class="gui-chip">WAKTU <b data-time>0.0</b>s</span>' },
+        { raw: '<span class="gui-chip low" data-bestchip hidden>TB <b data-best>–</b>s</span>' },
+        { raw: '<span class="gui-chip" data-mode>Solo</span>' },
+        { raw: '<span class="gui-chip">JARAK <b data-hud-dist>0</b>m</span>' },
+        { raw: '<span class="gui-chip">HP <span class="lr-bar"><i data-hud-hp></i></span></span>' },
+        { raw: '<span class="gui-chip low" data-hud="first">FIRST —</span>' },
+      ],
+      controls: [
+        { icon: "arrowLeft", attrs: ' data-steer="-1" aria-label="Lajur kiri" title="Lajur kiri (A / ←)"' },
+        { icon: "arrowRight", attrs: ' data-steer="1" aria-label="Lajur kanan" title="Lajur kanan (D / →)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "lr-svg", "data-svg": "", viewBox: "0 0 480 640", preserveAspectRatio: "xMidYMid meet", "aria-hidden": "true" }, board);
+          mk("div", { class: "lr-go", "data-go": "", hidden: "" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        setup: {
+          title: "Pilih kendaraan",
+          body: '<div data-moderow>' +
+                '<div class="lr-label">Mode</div>' +
+                '<div class="lr-seg">' +
+                '<button type="button" data-seg data-set="mode" data-val="solo">Solo</button>' +
+                '<button type="button" data-seg data-set="mode" data-val="bot">vs Bot</button></div></div>' +
+                '<div><div class="lr-label">Lalu lintas</div><div class="lr-seg">' +
+                '<button type="button" data-seg data-set="traffic" data-val="1">Searah</button>' +
+                '<button type="button" data-seg data-set="traffic" data-val="2">2 Arah</button></div></div>' +
+                '<div><div class="lr-label">Kendaraan</div><div class="lr-rides">' +
+                RIDES.map((r) => {
+                  const spd = Math.round(((r.top - 0.85) / 0.3) * 100);
+                  const arm = Math.round((r.hp / 150) * 100);
+                  const agl = Math.round(((200 - r.handle) / 100) * 100);
+                  return `<button type="button" class="lr-ride" data-ride="${r.id}">` +
+                    `<svg viewBox="-26 -46 52 92" aria-hidden="true">${playerSvg(r)}</svg>` +
+                    `<span class="lr-ride-name">${r.name}</span>` +
+                    `<span class="lr-stat"><i style="width:${spd}%;background:#6366f1"></i></span>` +
+                    `<span class="lr-stat"><i style="width:${arm}%;background:#34d399"></i></span>` +
+                    `<span class="lr-stat"><i style="width:${agl}%;background:#f59e0b"></i></span>` +
+                    `</button>`;
+                }).join("") +
+                '</div></div>' +
+                '<p class="lr-sub" data-opp hidden></p>' +
+                '<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start" data-startbtn><span class="gui-btn-label">Mulai</span></button></div>',
+        },
+        count: {
+          title: "Countdown",
+          body: '<div class="lr-count" data-count>3</div><div class="lr-label lr-first" data-first></div>',
+        },
+        done: {
+          title: '<span data-title>Selesai</span>',
+          body: '<p class="lr-sub" data-reason></p><p class="lr-sub" data-waitnote hidden>Menunggu host untuk rematch…</p>',
+          footHTML: '<div class="gui-foot"><div class="gui-actions">' +
+                    '<button class="gui-btn gui-primary" type="button" data-act="again" data-againbtn><span class="gui-btn-label">Main lagi</span></button>' +
+                    '<button class="gui-btn ghost" type="button" data-act="tosetup" data-setupbtn><span class="gui-btn-label">Kendaraan</span></button>' +
+                    '</div></div>',
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Tutup", closeAction: "cheat-close",
+          toggles: [["god", "Kebal"], ["ghost", "Tembus mobil"], ["slow", "Traffic lambat"], ["auto", "Auto-pilot"]]
+            .map(([value, label]) => ({ key: "cheat", value, label })),
+          cardActions: [["repair", "Repair"], ["jump", "+250 m"], ["win", "Finis"]]
+            .map(([value, label]) => ({ key: "cheat-act", value, label })),
+        },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Tutup", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">A</span>/<span class="gui-kbd">←</span> dan <span class="gui-kbd">D</span>/<span class="gui-kbd">→</span> — pindah lajur',
+              '<span class="gui-kbd">W</span>/<span class="gui-kbd">↑</span> gas, <span class="gui-kbd">S</span>/<span class="gui-kbd">↓</span> rem; klik papan juga mengarahkan setir',
+              '<span class="gui-kbd">Spasi</span> mulai / main lagi · <span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">R</span> ulang',
+            ] },
+            { title: "Mobile", items: [
+              "Tombol panah di bawah papan untuk pindah lajur, gas dan rem.",
+              "Ketuk papan untuk mengarahkan mobil ke lajur yang disentuh",
+            ] },
+            { title: "Aturan", items: [
+              "Sprint 4 lajur sejauh 2000 m; salip traffic tanpa kehabisan durabilitas.",
+              "Setiap baris dijamin punya minimal satu lajur aman, tetapi lajur aman bisa bergeser.",
+              "Tabrakan memantulkan mobil dan mengurangi HP — bukan langsung kalah.",
+              "Mode vs Bot atau vs Pemain: yang lebih dulu finis menang; leak coin toss menentukan start.",
+              "Terbaik (TB) hanya dicatat di mode Solo dan tampil di layar hasil.",
+            ] },
+          ],
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+      },
+      pad: { dpad: true },
+    });
 
-/* --- fill height + HUD refinements (must stay last) --- */
-.lr-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.lr-icon-btn svg{flex:none;display:block}
-@media (pointer:coarse){.lr-app button:not(:disabled){min-height:44px}}
-@media (max-width:640px){
-.lr-app.game-fill>.lr-board:not(:has(.lr-ov:not([hidden]))){aspect-ratio:3/4;flex:0 0 auto}
-.lr-app.game-fill>.lr-board:has(.lr-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.lr-app .lr-hud{gap:5px}
-.lr-app .lr-hud .lr-chip{padding:4px 6px;font-size:9px}
-.lr-app .lr-hud .lr-chip[data-hud="first"]{display:none}
-.lr-app .lr-hud .lr-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.lr-app .lr-hud .lr-btn-label,.lr-app .lr-hud .lr-spacer{display:none}
-.lr-app .lr-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.lr-app .lr-body{scrollbar-width:none}
-.lr-app .lr-body::-webkit-scrollbar{display:none}
-.lr-app .lr-foot{position:static;margin:0;padding-top:8px;border-top:1px solid var(--line)}
-}
-</style>
-<div class="lr-hud">
-  <span class="lr-chip">STATUS <b data-status>Siap</b></span>
-  <span class="lr-chip">WAKTU <b data-time>0.0</b>s</span>
-  <span class="lr-chip" data-bestchip hidden>TB <b data-best>–</b>s</span>
-  <span class="lr-chip" data-mode>Solo</span>
-  <span class="lr-chip">JARAK <b data-hud-dist>0</b>m</span>
-  <span class="lr-chip">HP <span class="lr-bar"><i data-hud-hp></i></span></span>
-  <span class="lr-chip" data-hud="first">FIRST —</span>
-  <span class="lr-spacer"></span>
-  <button class="lr-btn lr-icon-btn" type="button" data-steer="-1" aria-label="Lajur kiri" title="Lajur kiri (A / ←)">${iconSVG("arrowLeft", { size: 14 })}</button>
-  <button class="lr-btn lr-icon-btn" type="button" data-steer="1" aria-label="Lajur kanan" title="Lajur kanan (D / →)">${iconSVG("arrowRight", { size: 14 })}</button>
-  <button class="lr-btn lr-icon-btn" type="button" data-help aria-label="Cara bermain" title="Cara bermain (H)">${iconSVG("helpCircle", { size: 14 })}<span class="lr-btn-label">Bantuan</span></button>
-  <button class="lr-btn lr-icon-btn" type="button" data-cheats data-cheatbtn aria-label="Cheat" title="Cheat (C)" hidden>${iconSVG("wrench", { size: 14 })}<span class="lr-btn-label">Cheat</span></button>
-  <button class="lr-btn lr-icon-btn" type="button" data-pause data-pausebtn aria-label="Jeda" title="Jeda (P)" hidden>${iconSVG("pause", { size: 14 })}<span class="lr-btn-label">Jeda</span></button>
-  <button class="lr-btn lr-icon-btn" type="button" data-restart data-restartbtn aria-label="Ulangi" title="Ulangi (R)">${iconSVG("refresh", { size: 14 })}<span class="lr-btn-label">Ulang</span></button>
-  <button class="lr-btn lr-icon-btn" type="button" data-exit aria-label="Keluar game" title="Keluar game">${iconSVG("logOut", { size: 14 })}<span class="lr-btn-label">Keluar</span></button>
-</div>
-<section class="game-panel lr-board" data-board>
-  <svg class="lr-svg" data-svg viewBox="0 0 480 640" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
-  <div class="lr-ov" data-ov="setup">
-    <div class="lr-card">
-      <div class="lr-head"><h3>Pilih kendaraan</h3></div>
-      <div class="lr-body">
-        <div data-moderow>
-          <div class="lr-label">Mode</div>
-          <div class="lr-seg" style="margin-top:6px">
-            <button type="button" data-seg data-set="mode" data-val="solo">Solo</button>
-            <button type="button" data-seg data-set="mode" data-val="bot">vs Bot</button>
-          </div>
-        </div>
-        <div>
-          <div class="lr-label">Lalu lintas</div>
-          <div class="lr-seg" style="margin-top:6px">
-            <button type="button" data-seg data-set="traffic" data-val="1">Searah</button>
-            <button type="button" data-seg data-set="traffic" data-val="2">2 Arah</button>
-          </div>
-        </div>
-        <div>
-          <div class="lr-label">Kendaraan</div>
-          <div class="lr-rides" style="margin-top:6px">
-            ${RIDES.map((r) => {
-        const spd = Math.round(((r.top - 0.85) / 0.3) * 100);
-        const arm = Math.round((r.hp / 150) * 100);
-        const agl = Math.round(((200 - r.handle) / 100) * 100);
-        return `<button type="button" class="lr-ride" data-ride="${r.id}">
-              <svg viewBox="-26 -46 52 92" aria-hidden="true">${playerSvg(r)}</svg>
-              <span class="lr-ride-name">${r.name}</span>
-              <span class="lr-stat"><i style="width:${spd}%;background:#6366f1"></i></span>
-              <span class="lr-stat"><i style="width:${arm}%;background:#34d399"></i></span>
-              <span class="lr-stat"><i style="width:${agl}%;background:#f59e0b"></i></span>
-            </button>`;
-    }).join("")}
-          </div>
-        </div>
-        <div class="lr-sub" data-opp hidden></div>
-      </div>
-      <div class="lr-foot"><button class="lr-btn" type="button" data-act="start" data-startbtn>Mulai</button></div>
-    </div>
-  </div>
-  <div class="lr-ov" data-ov="count" hidden>
-    <div><div class="lr-count" data-count>3</div><div class="lr-label lr-first" data-first></div></div>
-  </div>
-  <div class="lr-go" data-go hidden>GO!</div>
-  <div class="lr-ov" data-ov="done" hidden>
-    <div class="lr-card">
-      <div class="lr-head"><h3 data-title>Selesai</h3></div>
-      <div class="lr-body">
-        <p class="lr-sub" data-reason></p>
-        <p class="lr-sub" data-waitnote hidden>Menunggu host untuk rematch…</p>
-      </div>
-      <div class="lr-foot">
-        <button class="lr-btn" type="button" data-act="again" data-againbtn>Main lagi</button>
-        <button class="lr-btn ghost" type="button" data-act="tosetup" data-setupbtn>Kendaraan</button>
-      </div>
-    </div>
-  </div>
-  <div class="lr-ov" data-ov="pause" hidden>
-    <div class="lr-card">
-      <div class="lr-head"><h3>Jeda</h3></div>
-      <div class="lr-foot"><button class="lr-btn" type="button" data-act="resume">Lanjut</button></div>
-    </div>
-  </div>
-  <div class="lr-ov" data-ov="cheat" hidden>
-    <div class="lr-card">
-      <div class="lr-head"><h3>Cheat</h3><button class="lr-btn ghost" type="button" data-cheat-close>Tutup</button></div>
-      <div class="lr-body lr-cheat-list">
-        <label>Kebal <input type="checkbox" data-cheat="god"></label>
-        <label>Tembus mobil <input type="checkbox" data-cheat="ghost"></label>
-        <label>Traffic lambat <input type="checkbox" data-cheat="slow"></label>
-        <label>Auto-pilot <input type="checkbox" data-cheat="auto"></label>
-      </div>
-      <div class="lr-foot">
-        <button class="lr-btn ghost" type="button" data-cheat-act="repair">Repair</button>
-        <button class="lr-btn ghost" type="button" data-cheat-act="jump">+250 m</button>
-        <button class="lr-btn ghost" type="button" data-cheat-act="win">Finis</button>
-      </div>
-    </div>
-  </div>
-  <div class="lr-ov" data-ov="help" hidden>
-    <div class="lr-card">
-      <div class="lr-head"><h3>Cara bermain</h3><button class="lr-btn ghost" type="button" data-help-close>Tutup</button></div>
-      <div class="lr-body lr-help">
-        <div>
-          <b>Desktop</b>
-          <ul>
-            <li><kbd>A</kbd>/<kbd>←</kbd> dan <kbd>D</kbd>/<kbd>→</kbd> — pindah lajur</li>
-            <li><kbd>W</kbd>/<kbd>↑</kbd> gas, <kbd>S</kbd>/<kbd>↓</kbd> rem; klik papan juga mengarahkan setir</li>
-            <li><kbd>Spasi</kbd> mulai / main lagi · <kbd>H</kbd> bantuan · <kbd>C</kbd> cheat · <kbd>P</kbd> jeda · <kbd>R</kbd> ulang</li>
-          </ul>
-          <b>Mobile</b>
-          <ul>
-            <li>Tombol ◀ ▶ di bawah papan untuk pindah lajur, ▲ ▼ untuk gas/rem</li>
-            <li>Ketuk papan untuk mengarahkan mobil ke lajur yang disentuh</li>
-          </ul>
-        </div>
-        <div>
-          <b>Aturan</b>
-          <ul>
-            <li>Sprint 4 lajur sejauh 2000 m; salip traffic tanpa kehabisan durabilitas.</li>
-            <li>Setiap baris dijamin punya minimal satu lajur aman, tetapi lajur aman bisa bergeser.</li>
-            <li>Tabrakan memantulkan mobil dan mengurangi HP — bukan langsung kalah.</li>
-            <li>Mode vs Bot atau vs Pemain: yang lebih dulu finis menang; leak coin toss menentukan start.</li>
-            <li>Terbaik (TB) hanya dicatat di mode Solo dan tampil di layar hasil.</li>
-          </ul>
-        </div>
-      </div>
-      <div class="lr-foot"><button class="lr-btn" type="button" data-help-close>Mengerti</button></div>
-    </div>
-  </div>
-</section>
-<div class="lr-pad">
-  <div class="grp">
-    <button class="lr-key" type="button" data-pad="left" aria-label="Kiri">◀</button>
-    <button class="lr-key" type="button" data-pad="right" aria-label="Kanan">▶</button>
-  </div>
-  <div class="grp">
-    <button class="lr-key" type="button" data-pad="down" aria-label="Rem / mundur">▼</button>
-    <button class="lr-key" type="button" data-pad="up" aria-label="Gas / maju">▲</button>
-  </div>
-</div>
-</div>`;
+    /* UI-kit aliases: aksi HUD & pad memakai atribut lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    const padAlias = { u: "up", d: "down", l: "left", r: "right" };
+    root.querySelectorAll("[data-pad]").forEach((b) => { b.dataset.pad = padAlias[b.dataset.pad] || b.dataset.pad; });
+    const hudElAlias = { cheats: "cheatbtn", pause: "pausebtn", restart: "restartbtn" };
+    root.querySelectorAll("[data-gui-hud] [data-ui-action]").forEach((b) => {
+      const alias = hudElAlias[b.dataset.uiAction];
+      if (alias) b.dataset.el = alias;
+    });
+
 
     const $ = (s) => root.querySelector(s);
     const svgEl = $("[data-svg]");
@@ -422,9 +306,9 @@ export function mount(root, context = {}) {
     const hudDistEl = $("[data-hud-dist]");
     const hudHpEl = $("[data-hud-hp]");
     const hudFirstEl = $('[data-hud="first"]');
-    const cheatBtn = $("[data-cheatbtn]");
-    const pauseBtn = $("[data-pausebtn]");
-    const restartBtn = $("[data-restartbtn]");
+    const cheatBtn = $("[data-cheats]");
+    const pauseBtn = $("[data-pause]");
+    const restartBtn = $("[data-restart]");
     const ovSetup = $('[data-ov="setup"]');
     const ovCount = $('[data-ov="count"]');
     const ovDone = $('[data-ov="done"]');
@@ -861,13 +745,13 @@ ${scenerySvg(state.twoWay)}
         const activeCheats = Object.values(cheats).filter(Boolean).length;
         cheatBtn.hidden = !canCheat;
         cheatBtn.classList.toggle("on", activeCheats > 0);
-        const cheatLabel = cheatBtn.querySelector(".lr-btn-label");
+        const cheatLabel = cheatBtn.querySelector(".gui-btn-label");
         if (cheatLabel) cheatLabel.textContent = activeCheats ? `Cheat ${activeCheats}` : "Cheat";
         pauseBtn.hidden = online;
         pauseBtn.disabled = s.phase === "setup" || s.phase === "done";
         restartBtn.hidden = online && !room.isHost;
         restartBtn.disabled = s.phase === "setup";
-        const pauseLabel = pauseBtn.querySelector(".lr-btn-label");
+        const pauseLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pauseLabel) pauseLabel.textContent = paused ? "Lanjut" : "Jeda";
         pauseBtn.setAttribute("aria-label", paused ? "Lanjut" : "Jeda");
         pauseBtn.title = (paused ? "Lanjut" : "Jeda") + " (P)";
@@ -889,8 +773,8 @@ ${scenerySvg(state.twoWay)}
         if (s.phase === "setup") renderSetup();
         if (s.phase === "done") renderDone();
         for (let i = 0; i < s.players.length; i++) renderTrack(i);
-        padEls.up.classList.toggle("held", held.up);
-        padEls.down.classList.toggle("held", held.down);
+        padEls.up.classList.toggle("on", held.up);
+        padEls.down.classList.toggle("on", held.down);
     }
 
     function renderSetup() {
@@ -906,7 +790,8 @@ ${scenerySvg(state.twoWay)}
             b.classList.toggle("on", b.dataset.ride === me.vehicle));
         const guest = online && !room.isHost;
         startBtn.disabled = guest;
-        startBtn.textContent = guest
+        const startLabel = startBtn.querySelector(".gui-btn-label");
+        if (startLabel) startLabel.textContent = guest
             ? (me.vehicle ? "Siap — menunggu host…" : "Pilih kendaraan")
             : online ? "Mulai balapan" : "Mulai";
         if (online) {
@@ -941,7 +826,8 @@ ${scenerySvg(state.twoWay)}
         againBtn.hidden = guest;
         setupBtn.hidden = guest;
         waitNote.hidden = !guest;
-        againBtn.textContent = online ? "Rematch" : "Main lagi";
+        const againLabel = againBtn.querySelector(".gui-btn-label");
+        if (againLabel) againLabel.textContent = online ? "Rematch" : "Main lagi";
     }
 
     function renderTrack(i) {
@@ -1167,10 +1053,6 @@ ${scenerySvg(state.twoWay)}
         el.addEventListener("pointercancel", end);
     });
 
-    ovCheat.addEventListener("change", (e) => {
-        const k = e.target?.dataset?.cheat;
-        if (k && k in cheats) cheats[k] = Boolean(e.target.checked);
-    });
     function applyCheat(kind) {
         if (!canCheat || !state || state.phase !== "race") return;
         const p = state.players[playerIndex];
@@ -1208,6 +1090,17 @@ ${scenerySvg(state.twoWay)}
             if (seg.disabled) return;
             if (seg.dataset.set === "mode") submitAction({ type: "settings", duel: seg.dataset.val === "bot" });
             else submitAction({ type: "settings", twoWay: seg.dataset.val === "2" });
+            return;
+        }
+        const cheatToggle = t.closest("[data-cheat]");
+        if (cheatToggle && canCheat) {
+            const k = cheatToggle.dataset.cheat, on = !cheats[k];
+            cheats[k] = on;
+            cheatToggle.classList.toggle("on", on);
+            cheatToggle.setAttribute("aria-pressed", String(on));
+            const em = cheatToggle.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            render();
             return;
         }
         const ca = t.closest("[data-cheat-act]");
@@ -1260,6 +1153,7 @@ ${scenerySvg(state.twoWay)}
             root.removeEventListener("click", handleClick);
             Object.values(padTimers).forEach((tm) => tm && clearInterval(tm));
             unsubs.forEach((u) => { try { u(); } catch (e) { } });
+            root.replaceChildren();
         },
     };
 }

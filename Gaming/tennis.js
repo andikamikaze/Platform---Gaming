@@ -5,6 +5,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "tennis", // harus sama dengan nama file (tanpa .js)
@@ -225,205 +226,129 @@ export function mount(root, context = {}) {
     const sig = { signal: ac.signal };
     const unsubs = [];
 
-    /* ---------- shell ---------- */
-    root.innerHTML = `
-<style>
-.tn-app{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--paper:#ffffff;--acc:#2563eb;--good:#16a34a;--bad:#dc2626;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);width:100%}
-.tn-app [hidden]{display:none!important}
-.tn-app *{box-sizing:border-box}
-.tn-app .tn-hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
-.tn-app .tn-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;min-height:32px;font-size:12px;color:var(--mut);letter-spacing:.02em}
-.tn-app .tn-chip b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:700}
-.tn-app .tn-score .tn-num{font-size:16px}
-.tn-app .tn-dot{width:7px;height:7px;border-radius:50%;background:var(--good);display:inline-block;flex:none}
-.tn-app .tn-spacer{flex:1 1 8px}
-.tn-app .tn-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:6px 10px;min-height:34px;font-size:11px;font-weight:600;cursor:pointer;transition:background .16s,border-color .16s}
-.tn-app .tn-btn svg{flex:none;display:block}
-.tn-app .tn-btn:hover{background:#f8fafc;border-color:#94a3b8}
-.tn-app .tn-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.tn-app .tn-btn[aria-pressed="true"],.tn-app .tn-btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-.tn-app .tn-btn:disabled{opacity:.45;cursor:not-allowed}
-.tn-app .tn-btn-label{white-space:nowrap}
-.tn-app.game-fill>.tn-panel[data-board]{display:flex;align-items:center;justify-content:center;position:relative;padding:0;min-height:0;border:1px solid var(--line);border-radius:10px;background:#eef2f6;overflow:hidden}
-.tn-app .tn-court{display:block;height:100%;width:auto;max-width:100%;aspect-ratio:600/800;border-radius:9px;touch-action:none;cursor:crosshair;background:#eef2f6}
-.tn-app .tn-banner{position:absolute;left:50%;top:36%;transform:translate(-50%,-50%);background:rgba(15,23,42,.92);color:#fff;font-weight:700;font-size:16px;padding:8px 12px;border-radius:9px;opacity:0;pointer-events:none;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;z-index:4}
-.tn-app .tn-banner.good{background:rgba(22,163,74,.94)}
-.tn-app .tn-banner.bad{background:rgba(220,38,38,.92)}
-.tn-app .tn-banner.show{animation:tn-pop 1.15s ease forwards}
-@keyframes tn-pop{0%{opacity:0;transform:translate(-50%,-40%)}15%{opacity:1;transform:translate(-50%,-50%)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-62%)}}
-.tn-app .tn-toast{position:absolute;left:50%;top:8px;transform:translateX(-50%);background:#fff;border:1px solid var(--line);color:var(--ink);font-size:12px;font-weight:600;padding:6px 12px;border-radius:9px;opacity:0;pointer-events:none;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;z-index:4}
-.tn-app .tn-toast.show{animation:tn-toast 2.6s ease forwards}
-@keyframes tn-toast{0%{opacity:0;transform:translate(-50%,-6px)}12%{opacity:1;transform:translate(-50%,0)}82%{opacity:1}100%{opacity:0}}
-.tn-app .tn-power{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:80%;max-width:100%;background:rgba(255,255,255,.94);border:1px solid var(--line);border-radius:10px;padding:8px 12px;z-index:3}
-.tn-app .tn-power-top{display:flex;justify-content:space-between;gap:8px;font-size:11px;font-weight:600;color:var(--mut);margin-bottom:4px}
-.tn-app .tn-power-bar{position:relative;height:10px;border-radius:999px;background:linear-gradient(90deg,#e2e8f0 0 45%,#bbf7d0 45% 85%,#fecaca 85% 100%)}
-.tn-app .tn-power-mark{position:absolute;top:-3px;width:3px;height:16px;border-radius:2px;background:var(--ink);transform:translateX(-50%)}
-.tn-app .tn-power-hint{font-size:10.5px;color:var(--mut);margin-top:4px;text-align:center;line-height:1.4}
-.tn-app .tn-ov{position:absolute;inset:0;display:grid;place-items:center;padding:12px;background:rgba(248,250,252,.86);backdrop-filter:blur(4px);border-radius:10px;z-index:5}
-.tn-app .tn-card{display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;width:min(88%,380px);max-height:100%;text-align:center}
-.tn-app .tn-card h3{margin:0 0 8px;font-size:19px}
-.tn-app .tn-card p{margin:0 0 12px;font-size:13px;color:var(--mut);line-height:1.5}
-.tn-app .tn-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;text-align:left}
-.tn-app .tn-head h3{margin:0;font-size:17px}
-.tn-app .tn-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;margin-top:12px;text-align:center}
-.tn-app .tn-card .tn-btn{display:inline-block;border:1px solid var(--ink);background:var(--ink);color:#fff;border-radius:9px;padding:8px 16px;min-height:44px;font-size:13px;font-weight:700;cursor:pointer;transition:opacity .16s}
-.tn-app .tn-card .tn-btn.ghost{background:#fff;color:var(--ink);border-color:var(--line)}
-.tn-app .tn-card .tn-btn:hover{opacity:.9}
-.tn-app .tn-help,.tn-app .tn-cheats{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
-.tn-app .tn-help{padding-right:4px;width:100%}
-.tn-app .tn-help h4{margin:12px 0 4px;font-size:13px}
-.tn-app .tn-help h4:first-child{margin-top:4px}
-.tn-app .tn-help ul{margin:0;padding-left:18px;font-size:12.5px;color:#334155;line-height:1.55}
-.tn-app kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11px;background:#f8fafc;font-family:inherit}
-.tn-app .tn-cheats{padding:0 2px}
-.tn-app .tn-cheats label{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:36px;font-size:12.5px;padding:4px 0;color:#334155;cursor:pointer;border-top:1px solid var(--line)}
-.tn-app .tn-cheats input{accent-color:var(--acc);flex:none}
-.tn-app .tn-cheat-acts{display:flex;flex-wrap:wrap;gap:4px}
-.tn-app .tn-mini{border:1px solid var(--line);background:#f8fafc;border-radius:8px;padding:6px 10px;min-height:36px;font-size:11px;font-weight:600;cursor:pointer;color:var(--ink)}
-.tn-app .tn-vpad{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;width:min(100%,470px);margin:8px auto 0;user-select:none;-webkit-user-select:none}
-.tn-app .tn-dpad{display:grid;grid-template-areas:". u ." "l . r" ". d .";gap:8px}
-.tn-app .tn-db{width:48px;height:48px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:16px;color:var(--ink);touch-action:none;cursor:pointer}
-.tn-app .tn-db:active{background:#f1f5f9}
-.tn-app .tn-swing{width:84px;height:84px;border-radius:50%;border:none;background:var(--ink);color:#fff;font-weight:800;font-size:13px;letter-spacing:.06em;touch-action:none;cursor:pointer}
-.tn-app .tn-swing:active{transform:scale(.96)}
-.tn-app .tn-good{color:var(--good)}
-.tn-app .tn-bad{color:var(--bad)}
-@media (max-width:560px){
-  .tn-app .tn-banner{font-size:14px}
-  .tn-app .tn-card{padding:12px}
-  .tn-app .tn-power{width:80%}
-}
-@media (pointer:coarse){.tn-app button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.tn-app *{animation-duration:.01ms!important;transition-duration:.01ms!important}}
-/* --- layout redesign overrides (keep last) --- */
-@media (max-width:640px){
-  .tn-app .tn-hud{gap:5px 6px;margin-bottom:6px}
-  .tn-app .tn-hud .tn-chip{padding:4px 6px;font-size:9px;min-height:28px}
-  .tn-app .tn-hud .tn-chip[data-low]{display:none}
-  .tn-app .tn-hud .tn-btn{min-height:32px;padding:5px 9px;font-size:9px;border-radius:8px}
-  .tn-app .tn-hud .tn-btn-label,.tn-app .tn-hud .tn-spacer{display:none}
-  .tn-app.game-fill>.tn-panel[data-board]{flex:0 0 auto;min-height:min(70dvh,620px)}
-  .tn-app .tn-ov{padding:8px}
-  .tn-app .tn-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .tn-app .tn-help,.tn-app .tn-cheats{scrollbar-width:none}
-  .tn-app .tn-help::-webkit-scrollbar,.tn-app .tn-cheats::-webkit-scrollbar{display:none}
-  .tn-app .tn-foot{margin-top:8px}
-  .tn-app .tn-mini{min-height:32px;padding:4px 8px}
-}
-</style>
-<div class="game-app tn-app game-fill" data-tn>
-  <div class="tn-hud">
-    <span class="tn-chip tn-status"><i class="tn-dot"></i><b data-status>Siap</b></span>
-    <span class="tn-chip tn-score"><i class="tn-dot" data-srv-you hidden></i><b data-name-you>Kamu</b> <b class="tn-num" data-pts-you>0</b><span>&middot;</span><b class="tn-num" data-pts-opp>0</b> <b data-name-opp>CPU</b><i class="tn-dot" data-srv-opp hidden></i></span>
-    <span class="tn-chip">Game <b data-games>0-0</b></span>
-    <span class="tn-chip" data-state-chip hidden></span>
-    <span class="tn-chip" data-low data-level-chip></span>
-    <span class="tn-chip" data-cheat-chip hidden>CHEAT AKTIF</span>
-    <span class="tn-spacer"></span>
-    <button class="tn-btn" type="button" data-help aria-label="Cara bermain" title="Cara bermain (H)">${iconSVG("helpCircle", { size: 14 })}<span class="tn-btn-label">Bantuan</span></button>
-    <button class="tn-btn" type="button" data-cheats aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="tn-btn-label">Cheat</span></button>
-    <button class="tn-btn" type="button" data-pause aria-label="Jeda" title="Jeda (P)">${iconSVG("pause", { size: 14 })}<span class="tn-btn-label">Jeda</span></button>
-    <button class="tn-btn" type="button" data-restart aria-label="Ulangi pertandingan" title="Ulangi (R)">${iconSVG("refresh", { size: 14 })}<span class="tn-btn-label">Ulang</span></button>
-    <button class="tn-btn" type="button" data-padtoggle aria-pressed="false" aria-label="Tampilkan tombol sentuh" title="Tombol sentuh">${iconSVG("smartphone", { size: 14 })}<span class="tn-btn-label">Pad</span></button>
-    <button class="tn-btn" type="button" data-exit aria-label="Keluar game" title="Keluar game">${iconSVG("logOut", { size: 14 })}<span class="tn-btn-label">Keluar</span></button>
-  </div>
-  <section class="game-panel tn-panel" data-board>
-    <svg class="tn-court" data-court viewBox="0 0 600 800" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Lapangan tenis">
-      <g data-world><g data-static></g><g data-net></g><g data-dyn></g></g>
-    </svg>
-    <div class="tn-banner" data-banner aria-live="polite"></div>
-    <div class="tn-toast" data-toast></div>
-    <div class="tn-power" data-power hidden>
-      <div class="tn-power-top"><span>Power servis</span><span data-power-pct>0%</span></div>
-      <div class="tn-power-bar"><i class="tn-power-mark" data-power-mark style="left:0%"></i></div>
-      <div class="tn-power-hint">Tahan untuk charge &middot; lepas di zona hijau &middot; &larr;/&rarr; untuk arah</div>
-    </div>
-    <div class="tn-ov" data-ov-start>
-      <div class="tn-card">
-        <div class="tn-head"><h3>Tennis</h3></div>
-        <p data-start-info></p>
-        <p data-start-best style="font-size:12px"></p>
-        <div class="tn-foot"><button class="tn-btn" type="button" data-start>Mulai pertandingan</button><button class="tn-btn ghost" type="button" data-help>Cara bermain</button></div>
-      </div>
-    </div>
-    <div class="tn-ov" data-ov-help hidden>
-      <div class="tn-card">
-        <div class="tn-head"><h3>Cara bermain</h3><button class="tn-btn" type="button" data-help-close aria-label="Tutup">Tutup</button></div>
-        <div class="tn-help">
-          <h4>Tujuan</h4>
-          <ul><li>Poin &rarr; game &rarr; set. Skor 0/15/30/40, deuce &amp; advantage.</li>
-          <li>Pertama ke 4 game (selisih 2, sudden death di 4-4) memenangkan set.</li></ul>
-          <h4>Gerak</h4>
-          <ul><li>Desktop: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / panah, atau tahan &amp; geser mouse di lapangan.</li>
-          <li>Mobile: D-pad virtual, atau tahan &amp; geser jari di lapangan.</li></ul>
-          <h4>Memukul</h4>
-          <ul><li><kbd>Space</kbd> / klik-lepas / tombol SWING. Bola harus dalam jangkauan &amp; di sisimu.</li>
-          <li>Tinggi kontak = power: kontak tinggi = smash, kontak rendah = lob otomatis.</li>
-          <li>Tahan &uarr; saat memukul = lob, &darr; = drop shot.</li>
-          <li>Arah dari posisi kontak: bola di kanan badan &rarr; ke kiri, dan sebaliknya.</li></ul>
-          <h4>Servis</h4>
-          <ul><li>Tahan <kbd>Space</kbd>/SWING/sentuhan untuk charge, lepas di zona hijau (45-85%).</li>
-          <li>&larr;/&rarr; atau geser jari untuk menempatkan bola. Power &gt;92% = fault panjang.</li>
-          <li>Dua fault = double fault. Kotak servis bergantian tiap poin.</li></ul>
-          <h4>Level &amp; online</h4>
-          <ul><li>Tiap set menang &rarr; level baru acak (permukaan &amp; gaya bot) yang dijamin bisa diselesaikan.</li>
-          <li>Online: posisi (atas/bawah) &amp; servis pertama diundi acak; tampilan diputar agar kamu selalu di bawah.</li>
-          <li>Cheat hanya tersedia offline.</li>
-          <li>Tombol: <kbd>H</kbd> bantuan, <kbd>C</kbd> cheat, <kbd>P</kbd> jeda, <kbd>R</kbd> ulang, <kbd>Esc</kbd> tutup.</li></ul>
-        </div>
-        <div class="tn-foot"><button class="tn-btn" type="button" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-    <div class="tn-ov" data-ov-over hidden>
-      <div class="tn-card">
-        <div class="tn-head"><h3 data-over-title></h3></div>
-        <p data-over-sub></p>
-        <div class="tn-foot">
-          <button class="tn-btn" type="button" data-next hidden>Level berikutnya</button>
-          <button class="tn-btn ghost" type="button" data-again>Coba lagi</button>
-          <button class="tn-btn ghost" type="button" data-reroll hidden>Lawan baru</button>
-        </div>
-      </div>
-    </div>
-    <div class="tn-ov" data-ov-pause hidden>
-      <div class="tn-card">
-        <div class="tn-head"><h3>Dijeda</h3></div>
-        <p>Waktu, bot, dan animasi dihentikan. Tekan <kbd>P</kbd> atau lanjutkan untuk bermain.</p>
-        <div class="tn-foot"><button class="tn-btn" type="button" data-resume>Lanjutkan</button></div>
-      </div>
-    </div>
-    <div class="tn-ov" data-ov-cheat hidden>
-      <div class="tn-card">
-        <div class="tn-head"><h3>Cheat</h3><button class="tn-btn" type="button" data-cheats-close aria-label="Tutup">Tutup</button></div>
-        <div class="tn-cheats">
-          <label>Auto-pukul <input type="checkbox" data-cheat="auto"></label>
-          <label>Slow motion <input type="checkbox" data-cheat="slow"></label>
-          <label>Jangkauan lebar <input type="checkbox" data-cheat="reach"></label>
-          <label>Servis sempurna <input type="checkbox" data-cheat="perfect"></label>
-          <label>Lari cepat <input type="checkbox" data-cheat="speed"></label>
-          <label>CPU lemah <input type="checkbox" data-cheat="weak"></label>
-        </div>
-        <div class="tn-foot tn-cheat-acts">
-          <button class="tn-mini" type="button" data-cheat-act="point">+Poin</button>
-          <button class="tn-mini" type="button" data-cheat-act="game">+Game</button>
-          <button class="tn-mini" type="button" data-cheat-act="set">Menang set</button>
-          <button class="tn-mini" type="button" data-cheat-act="reroll">Acak lawan</button>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="tn-vpad" data-vpad hidden>
-    <div class="tn-dpad">
-      <button class="tn-db" type="button" data-vk="up" style="grid-area:u" aria-label="Atas">&#9650;</button>
-      <button class="tn-db" type="button" data-vk="left" style="grid-area:l" aria-label="Kiri">&#9664;</button>
-      <button class="tn-db" type="button" data-vk="right" style="grid-area:r" aria-label="Kanan">&#9654;</button>
-      <button class="tn-db" type="button" data-vk="down" style="grid-area:d" aria-label="Bawah">&#9660;</button>
-    </div>
-    <button class="tn-swing" type="button" data-vk="swing" aria-label="Ayun / Servis">SWING</button>
-  </div>
-</div>`;
-
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "tn-app",
+      dataKey: "tn",
+      boardClass: "tn-panel",
+      category: context.category || META.category,
+      hud: {
+        labels: {
+          help: "Bantuan", cheats: "Cheat", pause: "Jeda", restart: "Ulang", exit: "Keluar",
+          helpAria: "Cara bermain", cheatsAria: "Cheat", pauseAria: "Jeda", restartAria: "Ulangi pertandingan", exitAria: "Keluar game",
+        },
+        values: { round: "0-0", score: "0", best: "0", time: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip tn-status"><i class="tn-dot"></i><b data-status>Siap</b></span>' },
+        { raw: '<span class="gui-chip tn-score"><i class="tn-dot" data-srv-you hidden></i><b data-name-you>Kamu</b> <b class="tn-num" data-pts-you>0</b><span>&middot;</span><b class="tn-num" data-pts-opp>0</b> <b data-name-opp>CPU</b><i class="tn-dot" data-srv-opp hidden></i></span>' },
+        { raw: '<span class="gui-chip">Game <b data-games>0-0</b></span>' },
+        { raw: '<span class="gui-chip low" data-state-chip hidden></span>' },
+        { raw: '<span class="gui-chip low" data-level-chip></span>' },
+        { raw: '<span class="gui-chip tn-cheatflag" data-cheat-chip hidden>CHEAT AKTIF</span>' },
+      ],
+      controls: [
+        { icon: "smartphone", attrs: ' data-padtoggle aria-pressed="false" aria-label="Tampilkan tombol sentuh" title="Tombol sentuh"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          board.insertAdjacentHTML("beforeend", '<svg class="tn-court" data-court viewBox="0 0 600 800" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Lapangan tenis"><g data-world><g data-static></g><g data-net></g><g data-dyn></g></g></svg>');
+          mk("div", { class: "tn-banner", "data-banner": "", "aria-live": "polite" }, board);
+          mk("div", { class: "tn-toast", "data-toast": "" }, board);
+          const power = mk("div", { class: "tn-power", "data-power": "", hidden: "" }, board);
+          const top = mk("div", { class: "tn-power-top" }, power);
+          mk("span", { text: "Power servis" }, top);
+          mk("span", { "data-power-pct": "", text: "0%" }, top);
+          const bar = mk("div", { class: "tn-power-bar" }, power);
+          mk("i", { class: "tn-power-mark", "data-power-mark": "", style: "left:0%" }, bar);
+          mk("div", { class: "tn-power-hint", text: "Tahan untuk charge, lepas di zona hijau; kiri/kanan untuk arah" }, power);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Tennis",
+          body: '<p data-start-info></p><p data-start-best style="font-size:12px"></p>',
+          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-start>Mulai pertandingan</button>' +
+            '<button class="gui-btn" type="button" data-help>Cara bermain</button></div>',
+        },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", items: [
+              "Poin &rarr; game &rarr; set. Skor 0/15/30/40, deuce &amp; advantage.",
+              "Pertama ke 4 game (selisih 2, sudden death di 4-4) memenangkan set.",
+            ] },
+            { title: "Gerak", items: [
+              "Desktop: WASD / panah, atau tahan &amp; geser mouse di lapangan.",
+              "Mobile: D-pad virtual, atau tahan &amp; geser jari di lapangan.",
+            ] },
+            { title: "Memukul", items: [
+              "Space / klik-lepas / tombol SWING. Bola harus dalam jangkauan &amp; di sisimu.",
+              "Tinggi kontak = power: kontak tinggi = smash, kontak rendah = lob.",
+              "Tahan &uarr; saat memukul = lob, &darr; = drop shot.",
+            ] },
+            { title: "Servis", items: [
+              "Tahan Space/SWING/sentuhan untuk charge, lepas di zona hijau (45-85%).",
+              "&larr;/&rarr; atau geser jari untuk menempatkan bola. Power &gt;92% = fault.",
+            ] },
+            { title: "Level & online", items: [
+              "Tiap set menang &rarr; level baru acak (permukaan &amp; gaya bot).",
+              "Online: posisi &amp; servis pertama diundi acak.",
+              "Tombol: H bantuan, C cheat, P jeda, R ulang, Esc tutup.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka panduan ini lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+        over: {
+          title: '<span data-over-title></span>',
+          body: '<p data-over-sub></p>',
+          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-next hidden>Level berikutnya</button>' +
+            '<button class="gui-btn" type="button" data-again>Coba lagi</button>' +
+            '<button class="gui-btn" type="button" data-reroll hidden>Lawan baru</button></div>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "cheats-close",
+          toggles: [
+            ["auto", "Auto-pukul"], ["slow", "Slow motion"], ["reach", "Jangkauan lebar"],
+            ["perfect", "Servis sempurna"], ["speed", "Lari cepat"], ["weak", "CPU lemah"],
+          ].map(([k, label]) => ({ key: "cheat", value: k, label })),
+          cardActions: [
+            { key: "cheat-act", value: "point", label: "+Poin" },
+            { key: "cheat-act", value: "game", label: "+Game" },
+            { key: "cheat-act", value: "set", label: "Menang set" },
+            { key: "cheat-act", value: "reroll", label: "Acak lawan" },
+          ],
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          padEl.dataset.vpad = "";
+          const dpad = mk("div", { class: "gui-dpad" }, padEl);
+          const arrows = { up: "M12 19V5M5 12l7-7 7 7", left: "M19 12H5M12 19l-7-7 7-7", right: "M5 12h14M12 5l7 7-7 7", down: "M12 5v14M19 12l-7 7-7-7" };
+          for (const [dir, label, path] of [
+            ["up", "Atas", arrows.up], ["left", "Kiri", arrows.left],
+            ["right", "Kanan", arrows.right], ["down", "Bawah", arrows.down],
+          ]) {
+            const btn = mk("button", { class: "gui-key", type: "button", "data-vk": dir, "aria-label": label }, dpad);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d: path }, svg);
+          }
+          const acts = mk("div", { class: "gui-acts" }, padEl);
+          mk("button", { class: "gui-key tn-swing", type: "button", "data-vk": "swing", text: "SWING", "aria-label": "Ayun / Servis" }, acts);
+        },
+      },
+    });
     const $ = (s) => root.querySelector(s);
+    const setHud = (key, val) => {
+        const node = root.querySelector('[data-hud="' + key + '"]');
+        if (node && node.textContent !== String(val)) node.textContent = String(val);
+    };
     const svgEl = $("[data-court]");
     const worldG = $("[data-world]");
     const staticG = $("[data-static]");
@@ -435,11 +360,11 @@ export function mount(root, context = {}) {
     const powerEl = $("[data-power]");
     const powerPct = $("[data-power-pct]");
     const powerMark = $("[data-power-mark]");
-    const ovStart = $("[data-ov-start]");
-    const ovHelp = $("[data-ov-help]");
-    const ovOver = $("[data-ov-over]");
-    const ovPause = $("[data-ov-pause]");
-    const ovCheat = $("[data-ov-cheat]");
+    const ovStart = $('[data-ov="start"]');
+    const ovHelp = $('[data-ov="help"]');
+    const ovOver = $('[data-ov="over"]');
+    const ovPause = $('[data-ov="pause"]');
+    const ovCheat = $('[data-ov="cheat"]');
     const startInfo = $("[data-start-info]");
     const startBest = $("[data-start-best]");
     const startBtn = $("[data-start]");
@@ -1113,6 +1038,10 @@ export function mount(root, context = {}) {
         levelChip.textContent = online ? ("Online - " + (isHost ? "Host" : "Guest")) : ("Lv " + S.levelNum + " - " + S.level.surf.label + " - " + S.level.style);
         const phaseText = { idle: "Siap", serve: S.server === me ? "Servismu" : "Servis lawan", toss: "Servis!", rally: "Reli", point: "Poin", over: "Set selesai" };
         statusEl.textContent = phaseText[S.phase] || "Siap";
+        setHud("round", hud.games.textContent);
+        setHud("score", lab[me]);
+        setHud("best", String(best));
+        setHud("time", statusEl.textContent);
         const anyCheat = Object.keys(cheats).some((k) => cheats[k]);
         cheatChip.hidden = !anyCheat || online;
         startBest.textContent = (!online && best > 0) ? ("Level terbaik: " + best) : "";
@@ -1188,7 +1117,7 @@ export function mount(root, context = {}) {
         ovOver.hidden = !overVisible || cheatsOpen || helpOpen || paused;
         if (cheatsBtn) cheatsBtn.setAttribute("aria-pressed", cheatsOpen ? "true" : "false");
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".tn-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Lanjut" : "Jeda";
             pauseBtn.setAttribute("aria-label", paused ? "Lanjutkan" : "Jeda");
             pauseBtn.setAttribute("title", paused ? "Lanjutkan (P)" : "Jeda (P)");
@@ -1267,6 +1196,16 @@ export function mount(root, context = {}) {
     function updateCheatChip() { cheatChip.hidden = online || !Object.keys(cheats).some((k) => cheats[k]); }
 
     function handleClick(e) {
+        const cb = e.target.closest("[data-cheat]");
+        if (cb) {
+            const k = cb.getAttribute("data-cheat");
+            cheats[k] = !cheats[k];
+            cb.classList.toggle("on", !!cheats[k]);
+            const em = cb.querySelector("em");
+            if (em) em.textContent = cheats[k] ? "ON" : "OFF";
+            updateCheatChip();
+            return;
+        }
         const b = e.target.closest("[data-exit],[data-start],[data-help],[data-help-close],[data-restart],[data-next],[data-again],[data-reroll],[data-cheats],[data-cheats-close],[data-pause],[data-resume],[data-padtoggle],[data-cheat-act]");
         if (!b) return;
         if (b.hasAttribute("data-exit")) { onExit(); return; }
@@ -1400,6 +1339,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("keyup", onKeyUp);
             for (const u of unsubs) { try { u(); } catch (e) { } }
+            root.replaceChildren();
         },
     };
 }

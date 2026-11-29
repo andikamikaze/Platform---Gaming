@@ -9,6 +9,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "shape-sorter", // harus sama dengan nama file (tanpa .js)
@@ -186,8 +187,8 @@ export function mount(root, context = {}) {
     function binSvg(bin, i, locked, revealed) {
         const x = BIN_X0 + i * (BIN_W + BIN_GAP);
         const cx = BIN_CX[i];
-        let s = '<g class="ss-bin' + (locked ? " ss-locked" : "") + '" data-bin="' + i + '">';
-        s += '<rect class="ss-bin-bg" x="' + x + '" y="' + BIN_Y + '" width="' + BIN_W + '" height="' + BIN_H + '" rx="16"/>';
+        let s = '<g class="shs-bin' + (locked ? " ss-locked" : "") + '" data-bin="' + i + '">';
+        s += '<rect class="shs-bin-bg" x="' + x + '" y="' + BIN_Y + '" width="' + BIN_W + '" height="' + BIN_H + '" rx="16"/>';
         s += '<circle cx="' + (x + 17) + '" cy="' + (BIN_Y + 17) + '" r="9" fill="#f1f5f9" stroke="#e2e8f0"/>';
         s += '<text x="' + (x + 17) + '" y="' + (BIN_Y + 21) + '" font-size="10" font-weight="700" text-anchor="middle" fill="#64748b">' + (i + 1) + "</text>";
         if (bin.type === "shape") {
@@ -207,7 +208,7 @@ export function mount(root, context = {}) {
             s += '<text x="' + cx + '" y="' + (BIN_Y + 94) + '" font-size="11" font-weight="700" text-anchor="middle" letter-spacing="1" fill="#64748b">' + bin.sub + "</text>";
         }
         if (revealed) {
-            s += '<rect class="ss-ring" x="' + (x - 4) + '" y="' + (BIN_Y - 4) + '" width="' + (BIN_W + 8) + '" height="' + (BIN_H + 8) + '" rx="20" fill="none" stroke="#6366f1" stroke-width="2.5" stroke-dasharray="7 6"/>';
+            s += '<rect class="shs-ring" x="' + (x - 4) + '" y="' + (BIN_Y - 4) + '" width="' + (BIN_W + 8) + '" height="' + (BIN_H + 8) + '" rx="20" fill="none" stroke="#6366f1" stroke-width="2.5" stroke-dasharray="7 6"/>';
         }
         s += "</g>";
         return s;
@@ -242,7 +243,7 @@ export function mount(root, context = {}) {
         } else {
             inner = '<g transform="translate(' + ITEM_X + " " + ITEM_Y + ') scale(1.8)">' + shapeNode(it.shape, it.color) + "</g>";
         }
-        return '<g class="ss-item">' + inner + "</g>";
+        return '<g class="shs-item">' + inner + "</g>";
     }
 
     function boardSvg(st) {
@@ -301,245 +302,96 @@ export function mount(root, context = {}) {
     try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (err) { best = 0; }
     function writeBest() { try { localStorage.setItem(META.bestKey, String(best)); } catch (err) { /* abaikan */ } }
 
-    /* ================= shell (HUD + board + overlays) ================= */
-    const legendRows = [
-        ["\u25CF \u25A0", "Shapes", "Tap the bin with the same shape."],
-        ["\u25CF\u25CF\u25CF", "Colors", "Tap the bin with the same color."],
+    /* ================= shell (UI kit) ================= */
+    const legendRowsKit = [
+        ["● ■", "Shapes", "Tap the bin with the same shape."],
+        ["●●●", "Colors", "Tap the bin with the same color."],
         ["Aa", "Words", "Look at the shape, tap its name."],
         ["123", "Counting", "Count the shapes, tap that number."],
         ["A B A ?", "Patterns", "Tap the shape that comes next."],
-        ["\u25CF\u25CF\u25B2\u25CF", "Odd one out", "Three are the same \u2014 tap the different one."],
-    ].map((r) => '<div class="ss-leg"><span class="ss-leg-ic">' + r[0] + '</span><span><b>' + r[1] + "</b> \u2014 " + r[2] + "</span></div>").join("");
+        ["●●▲●", "Odd one out", "Three are the same — tap the different one."],
+    ].map((r) => '<div class="shs-leg"><span class="shs-leg-ic">' + r[0] + '</span><span><b>' + r[1] + "</b> — " + r[2] + "</span></div>").join("");
 
-    /* first-run internal help (sekali per game) */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("shapeSorterHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("shapeSorterHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
+    createGameShell(root, {
+      prefix: "shs",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["round", "score", "best", "turn"] },
+      info: [
+        { raw: '<span class="gui-chip">P1 <b data-hud="p1">0</b></span>' },
+        { raw: '<span class="gui-chip">P2 <b data-hud="p2">0</b></span>' },
+        { raw: '<span class="gui-chip">♥ <span class="shs-hearts" data-hud="hearts"></span></span>' },
+        { raw: '<span class="gui-chip">LV <b data-hud="level">1</b> · #<b data-hud="qi">1</b></span>' },
+        { raw: '<span class="gui-chip shs-live" data-chip="turn">TURN <b data-hud="turn">READY</b></span>' },
+        { raw: '<span class="gui-chip">TYPE <b data-hud="kind">READY</b></span>' },
+        { raw: '<span class="gui-chip">BEST <b data-hud="best">0</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("svg", { class: "shs-svg", viewBox: "0 0 560 360", "data-svg": "", "aria-hidden": "true" }, board);
+          mk("div", { class: "shs-toast", "data-toast": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Shape Sorter",
+          headExtra: '<span class="gui-tag">FIRST TO ' + TARGET + '</span>',
+          body: `<p>A puzzle appears at the top. Send it to the right bin before your rival does!</p>
+            <ul><li>You and your rival <b>take turns</b> solving puzzles.</li>
+              <li>Correct = <b>+1 point</b>. Wrong = <b>&minus;1 heart</b> (${HEARTS} hearts each).</li>
+              <li>First to <b>${TARGET} points</b> wins. Lose all hearts and you're out.</li>
+              <li>New puzzle types unlock as the <b>level</b> goes up.</li></ul>
+            <div class="shs-coin" data-startcoin></div>`,
+          note: "Keys 1–4 pick a bin",
+          primary: "Start game", primaryAction: "start",
+          actions: [{ label: "How to play", variant: "ghost", attrs: ' data-act="help"' }],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", paragraphs: [
+              "Take turns with your rival. A correct bin gives +1 point; a wrong bin costs 1 heart. First to " + TARGET + " points wins — run out of hearts and you lose. Every match re-rolls who starts and who is P1 / P2.",
+            ] },
+            { title: "Puzzle types", paragraphs: [legendRowsKit] },
+            { title: "Controls", paragraphs: [
+              '<b>Mouse:</b> click a bin or a big button. <b>Touch:</b> use the buttons under the board. <b>Keys:</b> 1–4 pick a bin, H help, C cheats, P pause, R restart, Esc close, Enter start / rematch.',
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheat menu",
+          closeLabel: "Close", closeAction: "cheat-close",
+          paragraphs: ['<p class="shs-note">Practice helpers. Using any cheat marks this match as assisted (win streak will not count).</p><div data-cheatnote></div>'],
+          toggles: CHEATS.filter((c) => c.toggle).map((c) => ({ key: "cheat", value: c.key, label: c.label })),
+          cardActions: CHEATS.filter((c) => !c.toggle).map((c) => ({ key: "cheat", value: c.key, label: c.label }))
+            .concat([{ key: "cheatact", value: "cheats-off", label: "Turn all off" }]),
+        },
+        over: {
+          title: '<span data-overtitle>Match complete</span>',
+          headExtra: '<span class="gui-tag">BEST <b data-overbest>0</b></span>',
+          body: '<p data-overreason></p><div class="shs-stats" data-overstats></div><p class="shs-note" data-overstreak></p><p class="shs-note">Seats and first turn are re-rolled every match.</p>',
+          note: "R for a quick rematch",
+          primary: "Play again", primaryAction: "restart",
+          actions: [{ label: "How to play", variant: "ghost", attrs: ' data-act="help"' }],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          mk("p", { class: "shs-hint", "data-hint": "" }, padEl);
+          mk("div", { class: "shs-vbar", "data-vbar": "" }, padEl);
+        },
+      },
+    });
 
-    root.innerHTML = `
-<style>
-.ss{--bg:#f6f7fb;--card:#ffffff;--line:#e2e8f0;--ink:#1e293b;--mut:#64748b;--acc:#6366f1;--good:#10b981;--bad:#ef4444;
-  max-width:980px;width:100%;margin:0 auto;color:var(--ink);font-family:inherit}
-.ss *{box-sizing:border-box}
-.ss [hidden]{display:none!important}
-.ss .ss-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.ss .ss-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--mut);white-space:nowrap}
-.ss .ss-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.ss .ss-chip.ss-live{border-color:var(--acc);color:var(--acc)}
-.ss .ss-chip.ss-live b{color:var(--acc)}
-.ss .ss-hearts{display:inline-flex;gap:1px;align-items:center}
-.ss .ss-spacer{flex:1 1 auto}
-.ss .ss-btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:5px 9px;min-height:32px;
-  font-family:inherit;font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;touch-action:manipulation}
-.ss .ss-btn:hover{border-color:var(--acc);color:var(--acc)}
-.ss .ss-btn.on{border-color:var(--acc);color:var(--acc);background:#eef2ff}
-.ss .ss-btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
-.ss .ss-btn.primary:hover{color:#fff;filter:brightness(1.08)}
-.ss .ss-btn.ghost{background:var(--card);color:var(--ink)}
-.ss .ss-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.ss .ss-icon-btn svg{flex:none;display:block}
-.ss .ss-btn:focus-visible,.ss .ss-vbtn:focus-visible,.ss .ss-cheat:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.ss .ss-board{position:relative;width:100%;aspect-ratio:14/9;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
-.ss.game-fill > .ss-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.ss .ss-svg{display:block;width:100%;height:100%;user-select:none;-webkit-user-select:none;font-family:inherit}
-.ss .ss-bin{cursor:pointer;touch-action:manipulation}
-.ss .ss-bin .ss-bin-bg{fill:#ffffff;stroke:#e2e8f0;stroke-width:1.5;transition:stroke .16s ease,fill .16s ease}
-.ss .ss-bin:hover .ss-bin-bg{stroke:#6366f1;fill:#fafaff}
-.ss .ss-bin.ss-locked{cursor:default}
-.ss .ss-bin.ss-locked:hover .ss-bin-bg{stroke:#e2e8f0;fill:#ffffff}
-.ss .ss-bin.ss-good .ss-bin-bg{fill:#ecfdf5;stroke:#10b981;animation:ssFlash .55s ease}
-.ss .ss-bin.ss-bad .ss-bin-bg{fill:#fef2f2;stroke:#ef4444;animation:ssFlash .55s ease}
-.ss .ss-item{animation:ssIn .35s ease both}
-.ss .ss-ghost{animation:ssGhost .55s cubic-bezier(.45,.05,.7,.4) both;pointer-events:none}
-.ss .ss-ring{animation:ssRing 1.1s linear infinite}
-.ss .ss-toast{position:absolute;left:50%;top:8px;z-index:2;transform:translateX(-50%) translateY(-6px);opacity:0;pointer-events:none;
-  background:var(--ink);color:#fff;font-size:12px;font-weight:700;border-radius:9px;padding:6px 12px;transition:opacity .2s ease,transform .2s ease;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
-.ss .ss-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-.ss .ss-pad{margin-top:8px}
-.ss .ss-hint{margin:0 2px 6px;font-size:12px;color:var(--mut);font-weight:600;text-align:center;min-height:18px;line-height:1.45}
-.ss .ss-hint b{color:var(--acc)}
-.ss .ss-vbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.ss .ss-vbtn,.ss .ss-pad .ss-vbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:56px;
-  background:var(--card);border:1px solid var(--line);border-radius:12px;cursor:pointer;font-family:inherit;
-  touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:border-color .16s ease,transform .05s ease;padding:6px 4px}
-.ss .ss-vbtn:hover{border-color:var(--acc)}
-.ss .ss-vbtn:active{transform:translateY(1px)}
-.ss .ss-vbtn.ss-vlock{opacity:.55}
-.ss-vkey{font-size:9.5px;font-weight:800;color:var(--mut);letter-spacing:.5px}
-.ss-vlabel{font-size:12.5px;font-weight:800;color:var(--ink);letter-spacing:.5px;display:flex;align-items:center;gap:5px;justify-content:center;flex-wrap:wrap}
-.ss-vdot{width:11px;height:11px;border-radius:50%;display:inline-block;flex:none}
-.ss .ss-ov{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:14px;background:rgba(246,247,251,.94);backdrop-filter:blur(3px)}
-.ss .ss-card{display:flex;flex-direction:column;width:min(520px,100%);max-height:100%;overflow:hidden;padding:16px 20px;
-  border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:0 10px 30px rgba(15,23,42,.08)}
-.ss .ss-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:8px}
-.ss .ss-head h3{margin:0;font-size:16px;font-weight:800}
-.ss .ss-tag{flex:none;font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 9px;white-space:nowrap}
-.ss .ss-body{flex:1 1 auto;min-height:0;overflow:auto}
-.ss .ss-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-.ss .ss-card p{margin:6px 0;font-size:12.5px;color:var(--mut);line-height:1.5}
-.ss .ss-card p b{color:var(--ink)}
-.ss .ss-card ul{margin:8px 0;padding-left:18px;font-size:12.5px;color:var(--mut);line-height:1.55}
-.ss .ss-card ul b{color:var(--ink)}
-.ss .ss-coin{background:#eef2ff;border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:700;color:var(--acc);margin:8px 0}
-.ss .ss-btnrow{display:flex;gap:8px;flex-wrap:wrap}
-.ss .ss-leg{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut);padding:4px 0;line-height:1.4}
-.ss .ss-leg b{color:var(--ink)}
-.ss .ss-leg-ic{flex:0 0 74px;text-align:center;font-size:11px;font-weight:800;color:var(--acc);background:#eef2ff;border-radius:8px;padding:5px 2px;letter-spacing:1px}
-.ss .ss-sec{font-size:10.5px;font-weight:800;letter-spacing:1.5px;color:var(--mut);margin:8px 0 4px}
-.ss .ss-cheat{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;
-  background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:4px 0;min-height:44px;cursor:pointer;font-family:inherit;touch-action:manipulation}
-.ss .ss-cheat:disabled{opacity:.45;cursor:not-allowed}
-.ss .ss-cheat .ss-cl{font-size:12.5px;font-weight:700;color:var(--ink)}
-.ss .ss-cheat .ss-cd{font-size:11px;color:var(--mut);margin-top:1px;line-height:1.35}
-.ss-switch{flex:0 0 34px;height:20px;border-radius:99px;background:var(--line);position:relative;transition:background .16s ease}
-.ss-switch:after{content:"";position:absolute;top:2.5px;left:3px;width:15px;height:15px;border-radius:50%;background:#fff;transition:left .16s ease}
-.ss-cheat.on .ss-switch{background:var(--acc)}
-.ss-cheat.on .ss-switch:after{left:16px}
-.ss-go{flex:0 0 auto;font-size:10px;font-weight:800;letter-spacing:.5px;color:var(--acc);background:#eef2ff;border-radius:8px;padding:4px 8px}
-.ss-note{font-size:11px;color:var(--mut);line-height:1.45}
-.ss .ss-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
-.ss .ss-stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--mut)}
-.ss .ss-stat b{display:block;font-size:16px;color:var(--ink)}
-@keyframes ssPulse{50%{opacity:.35}}
-@keyframes ssIn{from{transform:translateY(-14px);opacity:0}to{transform:translateY(0);opacity:1}}
-@keyframes ssGhost{0%{transform:translate(0,0);opacity:1}40%{transform:translate(calc(var(--dx)*.5),-26px);opacity:1}100%{transform:translate(var(--dx),var(--dy));opacity:0}}
-@keyframes ssFlash{0%{stroke-width:1.5}40%{stroke-width:4}100%{stroke-width:1.5}}
-@keyframes ssShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-7px)}55%{transform:translateX(6px)}80%{transform:translateX(-3px)}}
-@keyframes ssRing{to{stroke-dashoffset:-26}}
-@media (max-width:560px){
-  .ss .ss-hud{font-size:10px}
-  .ss .ss-vbar{gap:4px}
-  .ss .ss-card{padding:12px}
-}
-@media (pointer:coarse){.ss button:not(:disabled){min-height:44px}}
-@media (prefers-reduced-motion:reduce){.ss *{animation:none!important;transition-duration:.01ms!important}}
-
-/* --- fill height + mobile refinements (paling akhir) --- */
-@media (max-width:640px){
-  .ss.game-fill > .ss-board:not(:has(.ss-ov:not([hidden]))){aspect-ratio:14/9;flex:0 0 auto}
-  .ss.game-fill > .ss-board:has(.ss-ov:not([hidden])){aspect-ratio:auto;flex:0 0 auto;min-height:min(70dvh,620px)}
-  .ss .ss-hud{gap:5px;margin-bottom:8px}
-  .ss .ss-hud .ss-chip{padding:4px 6px;font-size:9px}
-  .ss .ss-hud .ss-chip[data-hud="kind-wrap"],.ss .ss-hud .ss-chip[data-hud="best-wrap"]{display:none}
-  .ss .ss-hud .ss-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .ss .ss-hud .ss-btn-label,.ss .ss-hud .ss-spacer{display:none}
-  .ss .ss-ov{padding:8px}
-  .ss .ss-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .ss .ss-body{scrollbar-width:none}
-  .ss .ss-body::-webkit-scrollbar{display:none}
-  .ss .ss-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-  .ss .ss-note{display:none}
-  .ss .ss-vbar{gap:4px}
-}
-</style>
-<div class="game-app ss game-fill" data-ss>
-  <div class="ss-hud">
-    <span class="ss-chip">P1 <b data-hud="p1">0</b></span>
-    <span class="ss-chip">P2 <b data-hud="p2">0</b></span>
-    <span class="ss-chip">&#9829; <span class="ss-hearts" data-hud="hearts"></span></span>
-    <span class="ss-chip">LV <b data-hud="level">1</b> &middot; #<b data-hud="qi">1</b></span>
-    <span class="ss-chip" data-chip="turn">TURN <b data-hud="turn">READY</b></span>
-    <span class="ss-chip" data-hud="kind-wrap">TYPE <b data-hud="kind">—</b></span>
-    <span class="ss-chip" data-hud="best-wrap">BEST <b data-hud="best">0</b></span>
-    <span class="ss-spacer"></span>
-    <button class="ss-btn ss-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ss-btn-label">Help</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="ss-btn-label">Cheats</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" aria-pressed="false">${iconSVG("pause", { size: 14 })}<span class="ss-btn-label">Pause</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ss-btn-label">Restart</span></button>
-    <button class="ss-btn ss-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ss-btn-label">Exit game</span></button>
-  </div>
-
-  <section class="game-panel ss-board" data-board>
-    <svg class="ss-svg" viewBox="0 0 560 360" data-svg aria-hidden="true"></svg>
-    <div class="ss-toast" data-toast></div>
-
-    <div class="ss-ov" data-ov="start">
-      <div class="ss-card">
-        <div class="ss-head"><h3>Shape Sorter</h3><span class="ss-tag">FIRST TO ${TARGET}</span></div>
-        <div class="ss-body">
-          <p>A puzzle appears at the top. Send it to the right bin before your rival does!</p>
-          <ul>
-            <li>You and your rival <b>take turns</b> solving puzzles.</li>
-            <li>Correct = <b>+1 point</b>. Wrong = <b>&minus;1 heart</b> (${HEARTS} hearts each).</li>
-            <li>First to <b>${TARGET} points</b> wins. Lose all hearts and you're out.</li>
-            <li>New puzzle types unlock as the <b>level</b> goes up.</li>
-          </ul>
-          <div class="ss-coin" data-startcoin></div>
-        </div>
-        <div class="ss-foot"><span class="ss-note">Keys 1&ndash;4 pick a bin</span>
-          <div class="ss-btnrow">
-            <button class="ss-btn primary" type="button" data-act="start">Start game</button>
-            <button class="ss-btn ghost" type="button" data-act="help">How to play</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="ss-ov" data-ov="help" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><h3>How to play</h3><button class="ss-btn" type="button" data-help-close aria-label="Close">&#10005;</button></div>
-        <div class="ss-body">
-          <div class="ss-sec">GOAL</div>
-          <p>Take turns with your rival. A correct bin gives <b>+1 point</b>; a wrong bin costs <b>1 heart</b>. First to <b>${TARGET} points</b> wins &mdash; run out of hearts and you lose. Every match re-rolls <b>who starts</b> and <b>who is P1 / P2</b>.</p>
-          <div class="ss-sec">PUZZLE TYPES</div>
-          ${legendRows}
-          <div class="ss-sec">CONTROLS</div>
-          <p><b>Mouse:</b> click a bin or a big button. <b>Touch:</b> use the buttons under the board. <b>Keys:</b> <b>1&ndash;4</b> pick a bin, <b>H</b> help, <b>C</b> cheats, <b>P</b> pause, <b>R</b> restart, <b>Esc</b> close, <b>Enter</b> start / rematch.</p>
-        </div>
-        <div class="ss-foot"><span class="ss-note">Press H to reopen this guide</span><button class="ss-btn primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-
-    <div class="ss-ov" data-ov="cheats" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><h3>Cheat menu</h3><button class="ss-btn" type="button" data-close-cheats aria-label="Close">&#10005;</button></div>
-        <div class="ss-body">
-          <p>Practice helpers. Using any cheat marks this match as <b>assisted</b> (win streak won't count).</p>
-          <div data-cheatrows></div>
-          <p class="ss-note" data-cheatnote></p>
-        </div>
-        <div class="ss-foot">
-          <button class="ss-btn ghost" type="button" data-act="cheats-off">Turn all off</button>
-          <button class="ss-btn primary" type="button" data-close-cheats>Done</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="ss-ov" data-ov="over" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><h3 data-overtitle>Match complete</h3><span class="ss-tag">BEST <b data-overbest>0</b></span></div>
-        <div class="ss-body">
-          <p data-overreason></p>
-          <div class="ss-stats" data-overstats></div>
-          <p class="ss-note" data-overstreak></p>
-          <p class="ss-note">&#127922; Seats and first turn are re-rolled every match.</p>
-        </div>
-        <div class="ss-foot"><span class="ss-note">R for a quick rematch</span>
-          <div class="ss-btnrow">
-            <button class="ss-btn primary" type="button" data-act="restart">Play again</button>
-            <button class="ss-btn ghost" type="button" data-act="help">How to play</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="ss-ov" data-ov="pause" hidden>
-      <div class="ss-card">
-        <div class="ss-head"><h3>Paused</h3><span class="ss-tag">SHAPE SORTER</span></div>
-        <div class="ss-body"><p>Bot moves and auto-play timers are stopped. Your match is safe.</p></div>
-        <div class="ss-foot"><span class="ss-note">Press P or Esc to resume</span><button class="ss-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-  </section>
-
-  <div class="ss-pad">
-    <p class="ss-hint" data-hint></p>
-    <div class="ss-vbar" data-vbar></div>
-  </div>
-</div>`;
+    /* UI-kit alias: tombol standar & aksi cheat memakai atribut lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.act = b.dataset.cheatact; });
+    root.querySelectorAll("[data-cheat-close]").forEach((b) => { b.dataset.closeCheats = ""; });
 
     /* ================= refs ================= */
     const $ = (s) => root.querySelector(s);
@@ -569,14 +421,6 @@ export function mount(root, context = {}) {
         pause: $('[data-ov="pause"]'),
     };
 
-    /* baris cheat dibuat sekali */
-    $("[data-cheatrows]").innerHTML = CHEATS.map((c) =>
-        '<button class="ss-cheat" type="button" data-cheat="' + c.key + '">' +
-        '<span><span class="ss-cl">' + c.label + '</span><span class="ss-cd" style="display:block">' + c.desc + "</span></span>" +
-        (c.toggle ? '<span class="ss-switch"></span>' : '<span class="ss-go">USE</span>') +
-        "</button>"
-    ).join("");
-
     /* ================= UI lokal ================= */
     let prevResultN = 0, prevPhase = "";
     let botTimer = null, autoTimer = null, toastTimer = null;
@@ -605,10 +449,10 @@ export function mount(root, context = {}) {
         return bins.map((b, i) => {
             let label = esc(b.label);
             if (b.type === "shape") label = '<span aria-hidden="true">' + GLYPH[b.value] + "</span>" + label;
-            if (b.type === "color") label = '<span class="ss-vdot" style="background:' + b.value + '"></span>' + label;
+            if (b.type === "color") label = '<span class="shs-vdot" style="background:' + b.value + '"></span>' + label;
             if (b.type === "word") label = "Aa " + label;
-            return '<button class="ss-vbtn' + (myTurn ? "" : " ss-vlock") + '" type="button" data-vbin="' + i + '" aria-label="Bin ' + (i + 1) + ": " + esc(b.label) + '">' +
-                '<span class="ss-vkey">KEY ' + (i + 1) + '</span><span class="ss-vlabel">' + label + "</span></button>";
+            return '<button class="shs-vbtn' + (myTurn ? "" : " shs-vlock") + '" type="button" data-vbin="' + i + '" aria-label="Bin ' + (i + 1) + ": " + esc(b.label) + '">' +
+                '<span class="shs-vkey">KEY ' + (i + 1) + '</span><span class="shs-vlabel">' + label + "</span></button>";
         }).join("");
     }
 
@@ -619,6 +463,8 @@ export function mount(root, context = {}) {
             const locked = online && !c.online;
             btn.disabled = locked;
             btn.classList.toggle("on", Boolean(c.toggle && cheats[c.key]));
+            const em = btn.querySelector("em");
+            if (em) em.textContent = c.toggle ? (cheats[c.key] ? "ON" : "OFF") : "RUN";
             btn.setAttribute("aria-pressed", c.toggle ? String(Boolean(cheats[c.key])) : "false");
         });
         $("[data-cheatnote]").textContent = online
@@ -638,9 +484,9 @@ export function mount(root, context = {}) {
     function syncHudButtons() {
         const active = Object.keys(cheats).filter((k) => cheats[k]).length;
         cheatsBtn.classList.toggle("on", active > 0);
-        const cl = cheatsBtn.querySelector(".ss-btn-label");
+        const cl = cheatsBtn.querySelector(".gui-btn-label");
         if (cl) cl.textContent = active ? "Cheats " + active : "Cheats";
-        const pl = pauseBtn.querySelector(".ss-btn-label");
+        const pl = pauseBtn.querySelector(".gui-btn-label");
         if (pl) pl.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
@@ -652,12 +498,12 @@ export function mount(root, context = {}) {
             hud.p1.textContent = "0";
             hud.p2.textContent = "0";
             hud.hearts.innerHTML = "";
-            hud.level.textContent = "—";
-            hud.qi.textContent = "—";
+            hud.level.textContent = "0";
+            hud.qi.textContent = "0";
             hud.turn.textContent = "WAIT";
-            hud.kind.textContent = "—";
+            hud.kind.textContent = "READY";
             hud.best.textContent = String(best);
-            hud.turnChip.classList.remove("ss-live");
+            hud.turnChip.classList.remove("shs-live");
             svgEl.innerHTML = '<text x="280" y="180" font-size="16" font-weight="700" text-anchor="middle" fill="#94a3b8">Waiting for host\u2026</text>';
             vbarEl.innerHTML = "";
             hintEl.textContent = "";
@@ -692,14 +538,14 @@ export function mount(root, context = {}) {
         const myHearts = state.hearts[mySeat];
         for (let i = 0; i < Math.max(HEARTS, myHearts); i++) hh += heartIcon(i < myHearts);
         hud.hearts.innerHTML = hh;
-        hud.level.textContent = p ? p.level : "—";
-        hud.qi.textContent = p ? state.qi + 1 : "—";
-        hud.kind.textContent = p ? p.label : "—";
+        hud.level.textContent = p ? p.level : "0";
+        hud.qi.textContent = p ? state.qi + 1 : "0";
+        hud.kind.textContent = p ? p.label : "READY";
         hud.best.textContent = String(best);
         hud.turn.textContent = playing
             ? (myTurn ? "YOU" : online ? seatName(oppSeat) : "RIVAL")
             : over ? "DONE" : "READY";
-        hud.turnChip.classList.toggle("ss-live", myTurn);
+        hud.turnChip.classList.toggle("shs-live", myTurn);
 
         /* papan + tombol virtual + hint */
         svgEl.innerHTML = boardSvg(state);
@@ -722,7 +568,7 @@ export function mount(root, context = {}) {
                 : seatName(state.winner) + " reached " + state.target + " points first.";
             $("[data-overstats]").innerHTML = [0, 1].map((seat) => {
                 const acc = state.tries[seat] ? Math.round((state.hits[seat] / state.tries[seat]) * 100) + "%" : "\u2014";
-                return '<div class="ss-stat"><b>' + esc(seatName(seat)) + (seat === mySeat ? " (you)" : "") + "</b>" +
+                return '<div class="shs-stat"><b>' + esc(seatName(seat)) + (seat === mySeat ? " (you)" : "") + "</b>" +
                     state.scores[seat] + " pts \u00B7 " + acc + " accuracy \u00B7 " + state.hearts[seat] + " \u2665 left</div>";
             }).join("");
             $("[data-overstreak]").textContent = "Win streak: " + streak + " \u00B7 Best: " + best + (cheatUsed ? " (assisted match \u2014 not counted)" : "");
@@ -743,11 +589,11 @@ export function mount(root, context = {}) {
     function animateResult(res) {
         if (res.bin >= 0) {
             const binEl = svgEl.querySelector('[data-bin="' + res.bin + '"]');
-            if (binEl) binEl.classList.add(res.ok ? "ss-good" : "ss-bad");
+            if (binEl) binEl.classList.add(res.ok ? "shs-good" : "shs-bad");
         }
         if (res.skip) { toast("Puzzle skipped"); return; }
         if (!res.ok) {
-            replay(board, "ss-shake");
+            replay(board, "shs-shake");
             toast(res.shielded ? "Shield saved a heart!" : "Miss! \u22121 \u2665");
             return;
         }
@@ -755,7 +601,7 @@ export function mount(root, context = {}) {
         const g = puzzleAt(state.seed, res.qi).ghost;
         const dx = BIN_CX[res.bin] - ITEM_X, dy = BIN_Y + 46 - ITEM_Y;
         const ghost = document.createElementNS("http://www.w3.org/2000/svg", "g");
-        ghost.setAttribute("class", "ss-ghost");
+        ghost.setAttribute("class", "shs-ghost");
         ghost.setAttribute("style", "--dx:" + dx + "px;--dy:" + dy + "px");
         ghost.innerHTML = '<g transform="translate(' + ITEM_X + " " + ITEM_Y + ') scale(1.5)">' + shapeNode(g.shape, g.color) + "</g>";
         svgEl.appendChild(ghost);
@@ -984,11 +830,11 @@ export function mount(root, context = {}) {
     function handleAnimEnd(event) {
         const t = event.target;
         if (!t || !t.classList) return;
-        if (t.classList.contains("ss-ghost")) { if (t.parentNode) t.parentNode.removeChild(t); return; }
-        if (event.animationName === "ssFlash") {
-            const binG = t.closest ? t.closest(".ss-bin") : null;
-            if (binG) binG.classList.remove("ss-good", "ss-bad");
-        } else if (event.animationName === "ssShake") t.classList.remove("ss-shake");
+        if (t.classList.contains("shs-ghost")) { if (t.parentNode) t.parentNode.removeChild(t); return; }
+        if (event.animationName === "shsFlash") {
+            const binG = t.closest ? t.closest(".shs-bin") : null;
+            if (binG) binG.classList.remove("shs-good", "shs-bad");
+        } else if (event.animationName === "shsShake") t.classList.remove("shs-shake");
     }
 
     root.addEventListener("click", handleClick);
@@ -1026,6 +872,7 @@ export function mount(root, context = {}) {
             clearTimeout(toastTimer);
             ghostTimers.forEach(clearTimeout);
             offs.forEach((off) => { try { off(); } catch (err) { /* abaikan */ } });
+            root.replaceChildren();
         },
     };
 }

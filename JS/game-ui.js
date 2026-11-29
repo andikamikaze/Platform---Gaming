@@ -171,6 +171,7 @@ export function gameHUDHTML({
   values = {},
   labels = {},
   keys = {},
+  keyAttrs = {},
   hiddenChips = [],
   disabledActions = [],
   hiddenActions = [],
@@ -189,7 +190,11 @@ export function gameHUDHTML({
         `${iconSVG(button.icon, { size: 14 })}<span class="gui-btn-label">${escapeHTML(label)}</span></button>`;
     })
     .join("");
-  return `<div class="gui-hud" data-gui-hud>${list.map((chip) => chipHTML({ ...chip, key: keys[chip.key] || chip.key }, values)).join("")}` +
+  return `<div class="gui-hud" data-gui-hud>${list.map((chip) => chipHTML({
+    ...chip,
+    key: keys[chip.key] || chip.key,
+    attrs: chip.attrs || keyAttrs[chip.key] || "",
+  }, values)).join("")}` +
     `<span class="gui-spacer"></span>${buttons}</div>`;
 }
 
@@ -247,13 +252,19 @@ export function gameOverlayHTML({
     `<div class="gui-body${bodyClass ? ` ${bodyClass}` : ""}"${bodyAttrs}>${body}</div>${foot}</div></div>`;
 }
 
+/** Escape selector yang tetap bekerja di sandbox tanpa global CSS. */
+const escapeSelector = (value) => {
+  if (globalThis.CSS && typeof CSS.escape === "function") return CSS.escape(value);
+  return String(value).replace(/[^a-zA-Z0-9_-]/g, "\\$&");
+};
+
 /** Akses idiomatik ke elemen HUD/overlay setelah markup dipasang. */
 export function createGameUI(root, { actions = {} } = {}) {
   const app = root?.querySelector?.(".game-app");
   app?.classList.add("gui");
   const hud = root?.querySelector?.("[data-gui-hud]");
-  const chip = (key) => root?.querySelector?.(`[data-chip="${CSS.escape(key)}"]`);
-  const value = (key) => root?.querySelector?.(`[data-hud="${CSS.escape(key)}"]`);
+  const chip = (key) => root?.querySelector?.(`[data-chip="${escapeSelector(key)}"]`);
+  const value = (key) => root?.querySelector?.(`[data-hud="${escapeSelector(key)}"]`);
 
   function setChip(key, next, options = {}) {
     const node = value(key);
@@ -267,7 +278,7 @@ export function createGameUI(root, { actions = {} } = {}) {
   }
 
   function setButton(action, { label, icon, disabled, active } = {}) {
-    const button = root?.querySelector?.(`[data-ui-action="${CSS.escape(action)}"]`);
+    const button = root?.querySelector?.(`[data-ui-action="${escapeSelector(action)}"]`);
     if (!button) return;
     if (label !== undefined) {
       const span = button.querySelector(".gui-btn-label");
@@ -280,7 +291,7 @@ export function createGameUI(root, { actions = {} } = {}) {
   }
 
   function overlay(name) {
-    return root?.querySelector?.(`[data-ov="${CSS.escape(name)}"]`);
+    return root?.querySelector?.(`[data-ov="${escapeSelector(name)}"]`);
   }
 
   function show(name) {

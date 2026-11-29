@@ -5,6 +5,7 @@
    Internal How-to-play, HUD bar, pause/resume, cheats overlay (offline only). */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "bowling",
@@ -201,198 +202,99 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("bowlingHelpSeen", "1"); } catch (err) { /* storage blocked */ }
     }
 
-    /* ---------- DOM ---------- */
-    root.innerHTML = `
-<div class="game-app bw game-fill" data-bw>
-<style>
-.bw{--bw-bg:#0b1020;--bw-panel:#ffffff05;--bw-line:#ffffff1c;--bw-ink:#e5e7eb;--bw-mut:#9ca3af;--bw-weak:#6b7280;--bw-acc:#818cf8;
-  max-width:520px;width:100%;height:100%;margin:0 auto;display:flex;flex-direction:column;gap:8px;color:var(--bw-ink);font-variant-numeric:tabular-nums}
-.bw *{box-sizing:border-box}
-.bw [hidden]{display:none!important}
-.bw-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.bw-hud-info,.bw-hud-ctrl,.bw-hud-btns{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-.bw-hud-btns{margin-left:auto}
-.bw-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid var(--bw-line);border-radius:999px;background:var(--bw-panel);color:var(--bw-mut);white-space:nowrap}
-.bw-chip b{color:var(--bw-ink);font-weight:700}
-.bw-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 9px;font:inherit;font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--bw-ink);background:transparent;border:1px solid var(--bw-line);border-radius:9px;cursor:pointer;touch-action:manipulation;transition:border-color .16s,background .16s}
-.bw-btn:hover{border-color:var(--bw-mut);background:var(--bw-panel)}
-.bw-btn.on{border-color:var(--bw-acc);color:#a5b4fc}
-.bw-icon svg{flex:none;display:block}
-.bw-btn-label{white-space:nowrap}
-.bw-meter{width:58px;height:4px;border-radius:99px;background:var(--bw-line);overflow:hidden;flex:none}
-.bw-meter i{display:block;height:100%;width:0;background:var(--bw-acc);transition:none}
-.bw-panel{position:relative;display:flex;flex-direction:column;gap:8px;min-height:0;padding:8px;border:1px solid var(--bw-line);border-radius:12px;background:var(--bw-panel)}
-.bw.game-fill > .bw-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.bw-score{flex:none;display:grid;grid-template-columns:58px repeat(10,minmax(0,1fr)) 34px;gap:2px;font-size:9.5px;user-select:none;min-width:0;overflow:hidden}
-.bw-score .n{display:flex;align-items:center;font-weight:700;font-size:10px;color:var(--bw-mut);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-right:4px;min-width:0}
-.bw-score .n.me{color:#a5b4fc}
-.bw-score .c{border:1px solid var(--bw-line);border-radius:4px;min-height:30px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;min-width:0}
-.bw-score .c.cur{border-color:var(--bw-acc)}
-.bw-score .m{text-align:center;color:var(--bw-ink);padding:1px 0;letter-spacing:.05em}
-.bw-score .t{text-align:center;font-weight:700;color:var(--bw-ink);border-top:1px solid var(--bw-line);padding:1px 0}
-.bw-score .tot{display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:#a5b4fc}
-.bw-lanearea{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
-.bw-lane{position:relative;height:100%;max-height:100%;width:auto;max-width:100%;aspect-ratio:360/620;margin:auto;touch-action:none;user-select:none;-webkit-user-select:none}
-.bw-lane svg{width:100%;height:100%;display:block;border-radius:10px}
-.bw-banner{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;font-size:24px;font-weight:800;letter-spacing:.3em;color:var(--bw-ink);text-shadow:0 2px 18px #000a;animation:bwpop .9s ease forwards}
-@keyframes bwpop{0%{opacity:0;transform:scale(.85)}18%{opacity:1;transform:scale(1)}75%{opacity:1}100%{opacity:0}}
-.bw-actions{flex:none;display:flex;justify-content:center}
-.bw-bowl{width:min(100%,380px);min-height:46px;padding:10px 16px;border:1px solid var(--bw-acc);border-radius:10px;background:var(--bw-acc);color:var(--bw-bg);font:inherit;font-weight:800;font-size:14px;letter-spacing:.3em;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;transition:filter .16s}
-.bw-bowl:hover{filter:brightness(1.06)}
-.bw-bowl:active{background:#6d78f0}
-.bw button:disabled{opacity:.3;cursor:default;pointer-events:none}
-.bw-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:12px;background:#0b1020d9;backdrop-filter:blur(4px);border-radius:12px}
-.bw-card{display:flex;flex-direction:column;gap:10px;align-items:stretch;width:min(340px,100%);max-height:100%;overflow:hidden;padding:16px 18px;text-align:left;border:1px solid var(--bw-line);border-radius:12px;background:var(--bw-bg)}
-.bw-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
-.bw-head h3{margin:0;font-size:18px;font-weight:800;letter-spacing:.04em}
-.bw-body{flex:1 1 auto;min-height:0;overflow:auto}
-.bw-body p{margin:0;font-size:13px;color:var(--bw-mut);line-height:1.5}
-.bw-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-top:2px}
-.bw-foot .bw-note{font-size:10px;color:var(--bw-weak)}
-.bw-card button{min-height:44px;padding:10px 20px;font:inherit;font-weight:700;color:var(--bw-ink);background:transparent;border:1px solid var(--bw-line);border-radius:9px;cursor:pointer;touch-action:manipulation}
-.bw-card button:hover{background:var(--bw-panel)}
-.bw-card button.primary{background:var(--bw-acc);border-color:var(--bw-acc);color:var(--bw-bg)}
-.bw-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-.bw-help b{display:block;margin-bottom:4px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--bw-mut)}
-.bw-help ul{margin:0 0 10px;padding-left:16px;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bw-mut)}
-.bw-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--bw-line);border-bottom-width:2px;border-radius:5px;background:var(--bw-panel);color:var(--bw-ink);font:inherit}
-.bw-cheats{display:flex;flex-direction:column;gap:6px}
-.bw-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:8px 12px;font-size:12px}
-.bw-row .sw{width:36px;height:20px;border-radius:99px;border:1px solid var(--bw-line);position:relative;flex:none}
-.bw-row .sw::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:99px;background:var(--bw-weak);transition:left .16s,background .16s}
-.bw-row.on .sw{border-color:var(--bw-acc)}
-.bw-row.on .sw::after{left:19px;background:var(--bw-acc)}
-@media (max-width:420px){
-  .bw-score{grid-template-columns:44px repeat(10,minmax(0,1fr)) 28px;font-size:8.5px}
-  .bw-score .n{font-size:9px}
-}
-@media (prefers-reduced-motion:reduce){.bw *{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+    /* ---------- DOM (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "bw",
+      category: context.category || META.category,
+      hud: {
+        keys: { best: "bestChip" },
+        labels: {
+          help: "Help", cheats: "Cheats", pause: "Pause", restart: "Restart", exit: "Exit game",
+        },
+        values: { round: "1/10", score: "0", bestChip: "—", time: "10F" },
+      },
+      info: [
+        { raw: '<span class="gui-chip">FRAME <b data-hud="frame">1/10</b></span>' },
+        { raw: '<span class="gui-chip">TURN <b data-hud="turn">Ready</b></span>' },
+        { raw: '<span class="gui-chip">YOU <b data-hud="p0">0</b></span>' },
+        { raw: '<span class="gui-chip"><span data-hud="rivalLabel">BOT</span> <b data-hud="p1">0</b></span>' },
+        { raw: '<span class="gui-chip bw-meter" title="Power"><i data-mfill></i></span>' },
+      ],
+      controls: [
+        { icon: "arrowLeft", attrs: ' data-act="left" aria-label="Aim left"' },
+        { icon: "rotateCcw", attrs: ' data-hook="-1" aria-label="Hook left"' },
+        { icon: "arrowUp", attrs: ' data-hook="0" aria-label="Straight"' },
+        { icon: "rotateCw", attrs: ' data-hook="1" aria-label="Hook right"' },
+        { icon: "arrowRight", attrs: ' data-act="right" aria-label="Aim right"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          mk("div", { class: "bw-score", "data-score": "" }, board);
+          const area = mk("div", { class: "bw-lanearea" }, board);
+          const lane = mk("div", { class: "bw-lane", "data-lane": "" }, area);
+          mk("svg", { viewBox: "0 0 360 620", "data-svg": "", "aria-hidden": "true" }, lane);
+          mk("div", { class: "bw-banner", "data-banner": "", hidden: "" }, lane);
+          return {};
+        },
+      },
+      overlays: {
+        over: {
+          title: '<span data-ov-title></span>',
+          body: '<p data-ov-score></p>',
+          footHTML: '<div class="gui-foot"><span class="gui-note">10 frames completed</span><button class="gui-btn gui-primary" type="button" data-act="rematch">Play again</button></div>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "ov-close",
+          toggles: CHEAT_ROWS.map(([k, label]) => ({ key: "cheat", value: k, label })),
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Move the mouse over the lane to aim, hold and release to set power.",
+              '<span class="gui-kbd">←</span> <span class="gui-kbd">→</span> aim · <span class="gui-kbd">A</span> <span class="gui-kbd">S</span> <span class="gui-kbd">D</span> hook left / straight / right.',
+              '<span class="gui-kbd">Space</span> hold &amp; release to bowl · <span class="gui-kbd">Enter</span> play again.',
+            ] },
+            { title: "Mobile", items: [
+              "Drag on the lane to aim, then hold &amp; release BOWL to charge.",
+              "The aim and hook buttons above the lane also aim the ball.",
+            ] },
+            { title: "Rules", items: [
+              "Ten frames; two rolls per frame (three in the tenth with a strike or spare).",
+              "Strike = 10 + the next two rolls; spare = 10 + the next roll.",
+              "A coin flip decides who bowls first; you alternate with the bot each frame.",
+              "Your best game is saved locally. Cheats are available offline only.",
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
-/* --- design polish --- */
-.bw :focus-visible,.bw button:focus-visible{outline:2px solid var(--bw-acc);outline-offset:2px}
-.bw-chip{padding:6px 10px}
-@media (pointer:coarse){.bw button:not(:disabled){min-height:44px}}
-
-/* --- fill height + mobile refinements (keep LAST) --- */
-.bw .bw-hud{gap:6px}
-.bw .bw-hud .bw-btn-label{display:none}
-.bw .bw-hud .bw-icon{min-width:32px}
-@media (max-width:640px){
-  .bw .bw-panel[data-board]:not(:has(.bw-ov:not([hidden]))){aspect-ratio:auto}
-  .bw .bw-panel[data-board]:has(.bw-ov:not([hidden])){min-height:min(70dvh,620px);aspect-ratio:auto}
-  .bw .bw-hud{gap:5px;margin-bottom:0}
-  .bw .bw-hud .bw-chip{padding:4px 6px;font-size:9px}
-  .bw .bw-hud .bw-chip[data-hud="bestChip"]{display:none}
-  .bw .bw-hud .bw-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .bw .bw-hud .bw-btn-label{display:none}
-  .bw .bw-hud .bw-meter{width:38px}
-  .bw .bw-ov{padding:8px}
-  .bw .bw-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-  .bw .bw-body{scrollbar-width:none}
-  .bw .bw-body::-webkit-scrollbar{display:none}
-  .bw .bw-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--bw-line)}
-  .bw .bw-note{display:none}
-}
-@media (max-width:420px){
-  .bw .bw-hud{gap:4px}
-  .bw .bw-hud-ctrl,.bw .bw-hud-btns{gap:3px}
-  .bw .bw-hud .bw-btn{min-width:0;min-height:30px;padding:4px 6px}
-  .bw .bw-hud .bw-meter{width:26px}
-}
-</style>
-  <div class="bw-hud">
-    <div class="bw-hud-info">
-      <span class="bw-chip">FRAME <b data-hud="frame">1/10</b></span>
-      <span class="bw-chip">TURN <b data-hud="turn">Ready</b></span>
-      <span class="bw-chip">YOU <b data-hud="p0">0</b></span>
-      <span class="bw-chip"><span data-hud="rivalLabel">BOT</span> <b data-hud="p1">0</b></span>
-      <span class="bw-chip" data-hud="bestChip">BEST <b data-hud="best">—</b></span>
-    </div>
-    <div class="bw-hud-ctrl">
-      <button class="bw-btn" type="button" data-act="left" aria-label="Aim left" title="Aim left (←)">◀</button>
-      <button class="bw-btn" type="button" data-hook="-1" aria-label="Hook left" title="Hook left (A)">↰</button>
-      <button class="bw-btn" type="button" data-hook="0" aria-label="Straight" title="Straight (S)">↑</button>
-      <button class="bw-btn" type="button" data-hook="1" aria-label="Hook right" title="Hook right (D)">↱</button>
-      <button class="bw-btn" type="button" data-act="right" aria-label="Aim right" title="Aim right (→)">▶</button>
-      <span class="bw-meter" title="Power"><i data-mfill></i></span>
-    </div>
-    <div class="bw-hud-btns">
-      <button class="bw-btn bw-icon" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bw-btn-label">Help</span></button>
-      <button class="bw-btn bw-icon" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bw-btn-label">Cheats</span></button>
-      <button class="bw-btn bw-icon" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bw-btn-label">Pause</span></button>
-      <button class="bw-btn bw-icon" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bw-btn-label">Restart</span></button>
-      <button class="bw-btn bw-icon" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bw-btn-label">Exit game</span></button>
-    </div>
-  </div>
-  <section class="game-panel bw-panel" data-board>
-    <div class="bw-score" data-score></div>
-    <div class="bw-lanearea">
-      <div class="bw-lane" data-lane>
-        <svg viewBox="0 0 360 620" data-svg aria-hidden="true"></svg>
-        <div class="bw-banner" data-banner hidden></div>
-      </div>
-    </div>
-    <div class="bw-ov" data-ov="over" hidden>
-      <div class="bw-card">
-        <div class="bw-head"><h3 data-ov-title></h3></div>
-        <div class="bw-body"><p data-ov-score></p></div>
-        <div class="bw-foot"><span class="bw-note">10 frames completed</span><button class="primary" type="button" data-act="rematch">Play again</button></div>
-      </div>
-    </div>
-    <div class="bw-ov" data-ov="pause" hidden>
-      <div class="bw-card">
-        <div class="bw-head"><h3>Paused</h3></div>
-        <div class="bw-body"><p>Timers, the bot and the roll animation are frozen.</p></div>
-        <div class="bw-foot"><span class="bw-note">Press P or Esc to resume</span><button class="primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="bw-ov" data-ov="cheat" hidden>
-      <div class="bw-card">
-        <div class="bw-head"><h3>Cheats</h3><button type="button" data-ov-close aria-label="Close cheats">✕</button></div>
-        <div class="bw-body bw-cheats" data-cheatgrid>
-          ${CHEAT_ROWS.map(([k, label]) =>
-        `<button type="button" class="bw-row" data-cheat="${k}"><span>${label}</span><span class="sw"></span></button>`
-    ).join("")}
-        </div>
-        <div class="bw-foot"><span class="bw-note">Offline only</span><button type="button" data-ov-close>Close</button></div>
-      </div>
-    </div>
-    <div class="bw-ov" data-ov="help" hidden>
-      <div class="bw-card">
-        <div class="bw-head"><h3>How to play</h3><button type="button" data-help-close aria-label="Close help">✕</button></div>
-        <div class="bw-body bw-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Move the mouse over the lane to aim, hold and release to set power.</li>
-              <li><span class="bw-kbd">←</span> <span class="bw-kbd">→</span> aim · <span class="bw-kbd">A</span> <span class="bw-kbd">S</span> <span class="bw-kbd">D</span> hook left / straight / right.</li>
-              <li><span class="bw-kbd">Space</span> hold &amp; release to bowl · <span class="bw-kbd">Enter</span> play again.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Drag on the lane to aim, then hold &amp; release BOWL to charge.</li>
-              <li>The ◀ ▶ and hook buttons above the lane also aim the ball.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Ten frames; two rolls per frame (three in the tenth with a strike or spare).</li>
-              <li>Strike = 10 + the next two rolls; spare = 10 + the next roll.</li>
-              <li>A coin flip decides who bowls first; you alternate with the bot each frame.</li>
-              <li>Your best game is saved locally. Cheats are available offline only.</li>
-              <li><span class="bw-kbd">H</span> help · <span class="bw-kbd">C</span> cheats · <span class="bw-kbd">P</span> pause · <span class="bw-kbd">R</span> restart.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="bw-foot"><span class="bw-note">Press H to reopen this guide</span><button class="primary" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="bw-actions"><button type="button" class="bw-bowl" data-act="bowl">BOWL</button></div>
-</div>`;
-
+    /* BOWL action sits below the board */
+    const bowlWrap = document.createElement("div");
+    bowlWrap.className = "gui-actions bw-actions";
+    const bowlBtn = document.createElement("button");
+    bowlBtn.type = "button";
+    bowlBtn.className = "gui-btn gui-primary bw-bowl";
+    bowlBtn.dataset.act = "bowl";
+    const bowlLabel = document.createElement("span");
+    bowlLabel.className = "gui-btn-label";
+    bowlLabel.textContent = "BOWL";
+    bowlBtn.append(bowlLabel);
+    bowlWrap.append(bowlBtn);
+    root.querySelector(".game-app").append(bowlWrap);
     const $ = (s) => root.querySelector(s);
+    const setHud = (key, val) => {
+        const node = root.querySelector('[data-hud="' + key + '"]');
+        if (node && node.textContent !== String(val)) node.textContent = String(val);
+    };
     const svgEl = $('[data-svg]'), laneEl = $('[data-lane]'), scoreEl = $('[data-score]');
     const bannerEl = $('[data-banner]'), mfill = $('[data-mfill]');
     const ov = {
@@ -403,13 +305,12 @@ export function mount(root, context = {}) {
     const hud = {
         frame: $('[data-hud="frame"]'), turn: $('[data-hud="turn"]'),
         p0: $('[data-hud="p0"]'), p1: $('[data-hud="p1"]'),
-        best: $('[data-hud="best"]'), bestChip: $('[data-hud="bestChip"]'),
+        best: $('[data-hud="bestChip"]'), bestChip: $('[data-chip="bestChip"]'),
         rival: $('[data-hud="rivalLabel"]'),
     };
-    const bowlBtn = $('[data-act="bowl"]');
     const cheatBtns = [...root.querySelectorAll('[data-cheat]')];
     const hookBtns = [...root.querySelectorAll('[data-hook]')];
-    const navBtns = [...root.querySelectorAll('.bw-hud-ctrl [data-act]')];
+    const navBtns = [...root.querySelectorAll('.gui-controls [data-act]')];
 
     /* ---------- freeze-aware timers & animation ---------- */
     const timerIds = { ai: null, advance: null, banner: null };
@@ -576,7 +477,7 @@ export function mount(root, context = {}) {
         if (cbtn) cbtn.classList.toggle("on", Object.values(cheats).some(Boolean));
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".bw-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pbtn.disabled = (online && !room.isHost) || state.phase === "over";
@@ -585,7 +486,12 @@ export function mount(root, context = {}) {
         if (rbtn) rbtn.disabled = online && !room.isHost;
         const cbtnOnline = root.querySelector("[data-cheats]");
         if (cbtnOnline) cbtnOnline.hidden = online;
-        cheatBtns.forEach((b) => b.classList.toggle("on", !!cheats[b.dataset.cheat]));
+        cheatBtns.forEach((b) => {
+            const on = !!cheats[b.dataset.cheat];
+            b.classList.toggle("on", on);
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
     }
 
     function renderStatus() {
@@ -599,6 +505,9 @@ export function mount(root, context = {}) {
         hud.p0.textContent = scoreGame(state.rolls[0]).total;
         hud.p1.textContent = scoreGame(state.rolls[1]).total;
         hud.rival.textContent = online ? "P2" : "BOT";
+        setHud("round", hud.frame.textContent);
+        setHud("score", String(hud.p0.textContent));
+        setHud("time", Math.max(0, 10 - state.frame) + "F");
         const dis = !canAct();
         bowlBtn.disabled = dis;
         navBtns.forEach((b) => (b.disabled = dis));
@@ -1008,6 +917,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("keyup", onKeyUp);
             offs.forEach((off) => { try { off(); } catch (e) { } });
+            root.replaceChildren();
         },
     };
 }

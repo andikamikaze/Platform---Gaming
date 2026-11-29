@@ -1,5 +1,5 @@
 /* ==== GAME: crossword-mini.js ==== */
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 /*
 - Mengikuti template game: export META + export mount(root, context).
 - id META harus sama dengan nama file tanpa .js  ->  crossword-mini.js
@@ -373,197 +373,95 @@ export function mount(root, context = {}) {
         }
     }
 
-    root.innerHTML = `
-<style>
-.cw-app{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--p0:#4f46e5;--p1:#e11d48;--sel:#c7d2fe;--word:#eef2ff;color:var(--ink);gap:10px}
-.cw-app *{box-sizing:border-box}
-.cw-app [hidden]{display:none!important}
-.cw-app button:focus-visible,.cw-app .cw-cell:focus-visible,.cw-app .cw-clue:focus-visible{outline:2px solid var(--p0);outline-offset:2px}
-.cw-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cw-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--mut);white-space:nowrap;transition:border-color .15s,box-shadow .15s}
-.cw-chip b{color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums}
-.cw-chip.turn0{border-color:var(--p0);box-shadow:0 0 0 1px var(--p0)}
-.cw-chip.turn1{border-color:var(--p1);box-shadow:0 0 0 1px var(--p1)}
-.cw-dot{width:8px;height:8px;border-radius:50%;flex:none}
-.cw-dot.d0{background:var(--p0)}
-.cw-dot.d1{background:var(--p1)}
-.cw-vs{font-size:10px;color:var(--mut)}
-.cw-spacer{flex:1 1 auto}
-.cw-btn{font:inherit;font-size:12px;font-weight:600;padding:7px 11px;min-height:36px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;transition:border-color .12s,background .12s}
-.cw-btn:hover:not(:disabled){border-color:#94a3b8}
-.cw-btn:disabled{opacity:.4;cursor:default}
-.cw-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.cw-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.cw-icon-btn svg{flex:none;display:block}
-.cw-btn-label{white-space:nowrap}
-.cw-btn.on{border-color:var(--p0);color:var(--p0);background:#eef2ff}
-.cw-app.game-fill>.cw-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.cw-board{position:relative;container-type:size;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
-.cw-main{display:flex;gap:16px;align-items:stretch;justify-content:center;width:100%;height:100%;min-height:0}
-.cw-gridwrap{position:relative;flex:none;width:min(100%,100cqh);aspect-ratio:1;max-height:100%;display:flex;align-items:center;justify-content:center}
-.cw-grid{display:grid;grid-template-columns:repeat(5,1fr);grid-auto-rows:1fr;gap:1px;width:100%;height:100%;background:var(--ink);border:1px solid var(--ink);user-select:none}
-.cw-cell{position:relative;background:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:clamp(16px,4cqh,34px);cursor:pointer;color:var(--ink);transition:background .1s}
-.cw-cell.black{background:var(--ink);cursor:default}
-.cw-cell.word{background:var(--word)}
-.cw-cell.sel{background:var(--sel)}
-.cw-cell .cw-num{position:absolute;top:2px;left:3px;font-size:9px;font-weight:600;line-height:1;color:var(--mut)}
-.cw-cell.own0{color:var(--p0)}
-.cw-cell.own1{color:var(--p1)}
-.cw-cell.bad{background:#fee2e2;color:#b91c1c}
-.cw-cell.ghost{color:#94a3b8}
-.cw-clues{display:flex;gap:16px;flex:1 1 auto;min-width:0;max-width:440px;height:100%;min-height:0;overflow:auto}
-.cw-clues>div{flex:1;min-width:0}
-.cw-clues h3{margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
-.cw-clues ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.cw-clue{display:flex;gap:8px;align-items:baseline;font-size:12.5px;line-height:1.45;padding:4px 8px;border-radius:8px;cursor:pointer;color:#334155}
-.cw-clue b{min-width:14px;text-align:right;font-weight:700;color:var(--ink)}
-.cw-clue em{font-style:normal;font-size:10.5px;color:#94a3b8;margin-left:auto}
-.cw-clue:hover{background:#f8fafc}
-.cw-clue.active{background:var(--word)}
-.cw-clue.done{color:#94a3b8}
-.cw-clue.done b{color:#94a3b8}
-.cw-keys{flex:none;display:flex;flex-direction:column;gap:6px;align-items:center;padding:0}
-.cw-krow{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
-.cw-key{min-width:clamp(28px,8vw,36px);height:40px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:#f8fafc;font:inherit;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}
-.cw-key:active{background:var(--sel)}
-.cw-key.wide{font-size:11px}
-.cw-key:disabled{opacity:.35;cursor:default}
-.cw-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(248,250,252,.9);backdrop-filter:blur(2px)}
-.cw-card{display:flex;flex-direction:column;width:min(440px,100%);max-height:100%;padding:16px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.1)}
-.cw-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-.cw-head h3{margin:0;font-size:15px;font-weight:700}
-.cw-body{flex:1 1 auto;min-height:0;overflow:auto;font-size:13px;line-height:1.6;color:var(--mut)}
-.cw-cheats{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px}
-.cw-cheats .cw-btn{width:100%;text-align:left}
-.cw-help{flex:1 1 auto;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.cw-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--mut);text-transform:uppercase}
-.cw-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6}
-.cw-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#f8fafc;color:var(--ink);font:600 10px/1.4 ui-monospace,monospace}
-.cw-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px}
-.cw-note{font-size:10px;color:var(--mut)}
-.cw-result-sub{font-size:14px;font-weight:600;color:var(--mut);margin:0}
-.cw-toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:7;background:var(--ink);color:#fff;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .2s;pointer-events:none}
-.cw-toast.on{opacity:1}
-@media (max-width:640px){
- .cw-hud{font-size:9px;gap:5px}
- .cw-btn{padding:6px 9px;font-size:11px}
- .cw-main{flex-direction:column;align-items:center;gap:10px;height:auto}
- .cw-clues{width:100%;max-width:none;height:auto;max-height:32dvh}
- .cw-gridwrap{width:min(100%,min(52dvh,380px))}
-}
-@media (prefers-reduced-motion:reduce){.cw-app *{animation:none!important;transition:none!important}}
+    /* ---------- shell (UI kit bersama) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "cw",
+      category: context.category || META.category,
+      hud: { keys: { level: "round" }, hiddenChips: ["score", "best", "time"] },
+      info: [
+        { raw: '<span class="gui-chip cw-chip" data-chip="0"><i class="cw-dot d0"></i><span data-hud="p0name">You</span> <b data-hud="p0">0</b></span>' },
+        { raw: '<span class="gui-chip cw-vs">vs</span>' },
+        { raw: '<span class="gui-chip cw-chip" data-chip="1"><i class="cw-dot d1"></i><span data-hud="p1name">Bot</span> <b data-hud="p1">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="status">Ready</span>' },
+        { raw: '<span class="gui-chip" data-hud="left">LEFT 0</span>' },
+      ],
+      controls: [
+        { label: "Across", attrs: ' data-act="dir" data-dirbtn aria-label="Toggle word direction" title="Toggle word direction (Enter)"' },
+        { label: "Keys", icon: "keyboard", attrs: ' data-act="keys" data-keysbtn aria-label="Toggle on-screen keyboard" title="Toggle on-screen keyboard" aria-pressed="false"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "cw-wrap" }, board);
+          const main = mk("div", { class: "cw-main" }, wrap);
+          const gridWrap = mk("div", { class: "cw-gridwrap" }, main);
+          mk("div", { class: "cw-grid", "data-grid": "" }, gridWrap);
+          const clues = mk("div", { class: "cw-clues" }, main);
+          for (const d of ["across", "down"]) {
+            const col = mk("div", {}, clues);
+            mk("h3", { text: d === "across" ? "Across" : "Down" }, col);
+            mk("ol", { "data-clues": d }, col);
+          }
+          mk("div", { class: "cw-keys", "data-keys": "", hidden: "" }, wrap);
+          mk("div", { class: "cw-toast", "data-toast": "" }, board);
+          return {};
+        },
+      },
+      overlays: {
+        result: {
+          title: '<span data-result-title>You win</span>',
+          body: '<p class="cw-result-sub" data-result-sub>0 - 0</p>',
+          note: "Press Enter to play again",
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close-cheats",
+          cardActions: [
+            { key: "cheat", value: "letter", label: "Reveal letter" },
+            { key: "cheat", value: "word", label: "Reveal word" },
+            { key: "cheat", value: "peek", label: "Peek (2s)" },
+            { key: "cheat", value: "solve", label: "Solve grid" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Arrow keys / click — move around the grid",
+              'Type A–Z — place a letter; <span class="gui-kbd">Enter</span> — switch across/down',
+              '<span class="gui-kbd">Tab</span> — next word · <span class="gui-kbd">Backspace</span> — step back',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">Esc</span> close',
+              '<span class="gui-kbd">Shift+H/C/P/R</span> — shortcuts while typing letters',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a cell, then tap letters on the on-screen keyboard",
+              "Use the Across / Down button to switch direction",
+            ] },
+            { title: "Rules", items: [
+              "Fill every white cell; a correct letter scores one point and locks in.",
+              "A wrong letter passes the turn to the other player.",
+              "In AI mode you are P1 and the bot is P2; turns are random.",
+              "In rooms the seats and first turn are shuffled by the host.",
+              "Most filled letters wins when the grid is complete.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (last, beat pointer:coarse 44px) --- */
-@media (max-width:640px){
- .cw-app.game-fill>.cw-board[data-board]:not(:has(.cw-ov:not([hidden]))){flex:0 0 auto;min-height:min(58dvh,460px);aspect-ratio:auto}
- .cw-app.game-fill>.cw-board[data-board]:has(.cw-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
- .cw-app .cw-hud{gap:5px;margin-bottom:0}
- .cw-app .cw-hud .cw-chip{padding:4px 6px;font-size:9px}
- .cw-app .cw-hud .cw-chip[data-hud="round"],.cw-app .cw-hud .cw-chip[data-hud="left"]{display:none}
- .cw-app .cw-hud .cw-btn-label,.cw-app .cw-hud .cw-spacer{display:none}
- .cw-app .cw-hud .cw-btn{min-height:32px;padding:5px 9px;font-size:9px}
- .cw-app .cw-ov{padding:8px}
- .cw-app .cw-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
- .cw-app .cw-help{grid-template-columns:1fr;gap:8px}
- .cw-app .cw-body,.cw-app .cw-cheats,.cw-app .cw-help,.cw-app .cw-clues{scrollbar-width:none}
- .cw-app .cw-body::-webkit-scrollbar,.cw-app .cw-cheats::-webkit-scrollbar,.cw-app .cw-help::-webkit-scrollbar,.cw-app .cw-clues::-webkit-scrollbar{display:none}
- .cw-app .cw-foot{padding-top:8px;border-top:1px solid var(--line)}
- .cw-app .cw-note{display:none}
-}
-@media (pointer:coarse){
- .cw-app .cw-hud .cw-btn{min-height:32px;padding:5px 9px;font-size:9px}
- .cw-app .cw-key{min-height:44px}
- .cw-app .cw-card .cw-btn{min-height:44px}
-}
-</style>
-<div class="game-app cw-app game-fill" data-cw>
-  <div class="cw-hud">
-    <span class="cw-chip" data-chip="0"><i class="cw-dot d0"></i><span data-hud="p0name">You</span> <b data-hud="p0">0</b></span>
-    <span class="cw-vs">vs</span>
-    <span class="cw-chip" data-chip="1"><i class="cw-dot d1"></i><span data-hud="p1name">Bot</span> <b data-hud="p1">0</b></span>
-    <span class="cw-chip" data-hud="status">Ready</span>
-    <span class="cw-chip" data-hud="round">R1</span>
-    <span class="cw-chip" data-hud="left">LEFT 0</span>
-    <span class="cw-spacer"></span>
-    <button class="cw-btn" type="button" data-act="dir" data-dirbtn aria-label="Toggle word direction" title="Toggle word direction (Enter)">Across</button>
-    <button class="cw-btn" type="button" data-act="keys" data-keysbtn aria-label="Toggle on-screen keyboard" title="Toggle on-screen keyboard">Keys</button>
-    <button class="cw-btn cw-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cw-btn-label">Help</span></button>
-    <button class="cw-btn cw-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cw-btn-label">Cheats</span></button>
-    <button class="cw-btn cw-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cw-btn-label">Pause</span></button>
-    <button class="cw-btn cw-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cw-btn-label">Restart</span></button>
-    <button class="cw-btn cw-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cw-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cw-board" data-board>
-    <div class="cw-main">
-      <div class="cw-gridwrap"><div class="cw-grid" data-grid></div></div>
-      <div class="cw-clues">
-        <div><h3>Across</h3><ol data-clues="across"></ol></div>
-        <div><h3>Down</h3><ol data-clues="down"></ol></div>
-      </div>
-    </div>
-    <div class="cw-ov" data-ov="result" hidden>
-      <div class="cw-card">
-        <div class="cw-head"><h3 data-result-title>You win</h3></div>
-        <div class="cw-body"><p class="cw-result-sub" data-result-sub>0 - 0</p></div>
-        <div class="cw-foot"><span class="cw-note">Press Enter to play again</span><button class="cw-btn primary" type="button" data-act="restart">Play again</button></div>
-      </div>
-    </div>
-    <div class="cw-ov" data-ov="pause" hidden>
-      <div class="cw-card">
-        <div class="cw-head"><h3>Paused</h3></div>
-        <div class="cw-body"><p>The grid, bot and timers are frozen. Press P or Esc to resume.</p></div>
-        <div class="cw-foot"><span class="cw-note">P or Esc resumes</span><button class="cw-btn primary" type="button" data-act="resume">Resume</button></div>
-      </div>
-    </div>
-    <div class="cw-ov" data-ov="cheat" hidden>
-      <div class="cw-card">
-        <div class="cw-head"><h3>Cheats</h3><button class="cw-btn" type="button" data-act="close-cheats" aria-label="Close cheats">Close</button></div>
-        <div class="cw-cheats">
-          <button class="cw-btn" type="button" data-cheat="letter">Reveal letter</button>
-          <button class="cw-btn" type="button" data-cheat="word">Reveal word</button>
-          <button class="cw-btn" type="button" data-cheat="peek">Peek (2s)</button>
-          <button class="cw-btn" type="button" data-cheat="solve">Solve grid</button>
-        </div>
-        <div class="cw-foot"><span class="cw-note">Cheats fill cells for the current player</span></div>
-      </div>
-    </div>
-    <div class="cw-ov" data-ov="help" hidden>
-      <div class="cw-card">
-        <div class="cw-head"><h3>How to play</h3><button class="cw-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="cw-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Arrow keys / click — move around the grid</li>
-              <li>Type A–Z — place a letter; <span class="cw-kbd">Enter</span> — switch across/down</li>
-              <li><span class="cw-kbd">Tab</span> — next word · <span class="cw-kbd">Backspace</span> — step back</li>
-              <li><span class="cw-kbd">H</span> help · <span class="cw-kbd">C</span> cheats · <span class="cw-kbd">P</span> pause · <span class="cw-kbd">Esc</span> close</li>
-              <li><span class="cw-kbd">Shift+H/C/P/R</span> — shortcuts while typing letters</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a cell, then tap letters on the on-screen keyboard</li>
-              <li>Use the Across / Down button to switch direction</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Fill every white cell; a correct letter scores one point and locks in.</li>
-              <li>A wrong letter passes the turn to the other player.</li>
-              <li>In AI mode you are P1 and the bot is P2; turns are random.</li>
-              <li>In rooms the seats and first turn are shuffled by the host.</li>
-              <li>Most filled letters wins when the grid is complete.</li>
-            </ul>
-            <div class="cw-foot"><span class="cw-note">Press H to reopen this guide</span><button class="cw-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="cw-toast" data-toast></div>
-  </section>
-  <div class="cw-keys" data-keys hidden></div>
-</div>`;
+    /* UI-kit alias: tombol overlay memakai data-act lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      const a = b.dataset.uiAction;
+      if (a === "close-cheats" || a === "resume") b.dataset.act = a;
+    });
 
     const $ = (s) => root.querySelector(s);
     const gridEl = $("[data-grid]");
@@ -682,9 +580,7 @@ export function mount(root, context = {}) {
         if (cbtn) cbtn.classList.toggle("on", cheatOpen || (ready && clockNow() < peekUntil));
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".cw-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+            ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
             pbtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         }
     }
@@ -723,9 +619,11 @@ export function mount(root, context = {}) {
                 li.classList.toggle("done", s.cells.every((i) => state.filled[i]));
             });
         }
-        dirBtn.textContent = dir === "across" ? "Across" : "Down";
+        const dirLabel = dirBtn.querySelector(".gui-btn-label");
+        if (dirLabel) dirLabel.textContent = dir === "across" ? "Across" : "Down";
         keysEl.hidden = !showKeys;
-        keysBtn.textContent = showKeys ? "Hide keys" : "Keys";
+        const keysLabel = keysBtn.querySelector(".gui-btn-label");
+        if (keysLabel) keysLabel.textContent = showKeys ? "Hide keys" : "Keys";
         keysEl.querySelectorAll("button").forEach((b) => { b.disabled = !myTurn || blocked(); });
         if (state.over) {
             resultTitle.textContent = outcome();
@@ -1102,6 +1000,7 @@ export function mount(root, context = {}) {
             for (const rec of timers.values()) { if (rec.t) clearTimeout(rec.t); }
             timers.clear();
             offs.forEach((f) => { try { f(); } catch (err) { /* noop */ } });
+            root.replaceChildren();
         },
     };
 }

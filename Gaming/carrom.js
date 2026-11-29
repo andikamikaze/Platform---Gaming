@@ -1,17 +1,18 @@
-/* ==== GAME: carrom.js ==== */
-/* Minimal Carrom — new template (META + mount).
+﻿/* ==== GAME: carrom.js ==== */
+/* Minimal Carrom â€” new template (META + mount).
    Fixed coin layout, no tutorial, cheat overlay (AI mode only),
    virtual buttons + keyboard + slingshot drag, random first turn,
    random side assignment in room mode. */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "carrom", // harus sama dengan nama file (tanpa .js)
     name: "Carrom",
     category: "board",
     catLabel: "Board",
-    desc: "Minimalist carrom duel — versus AI or a friend online.",
+    desc: "Minimalist carrom duel â€” versus AI or a friend online.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="36" height="36" rx="8"/><circle cx="24" cy="24" r="4.5" fill="currentColor" stroke="none"/><circle cx="14" cy="14" r="2.6" fill="currentColor" stroke="none"/><circle cx="34" cy="14" r="2.6" fill="currentColor" stroke="none"/><circle cx="14" cy="34" r="2.6" fill="currentColor" stroke="none"/><circle cx="34" cy="34" r="2.6" fill="currentColor" stroke="none"/></svg>',
     bg: ["#f1ece1", "#d8cfba"],
     bestKey: "carromBest",
@@ -279,206 +280,112 @@ export function mount(root, context = {}) {
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { }
 
     /* ---------- DOM ---------- */
-    root.innerHTML = `
-<style>
-/* Carrom — single HUD bar, fill-height square board, overlay sheets. */
-.carrom-game{--ca-ink:#3a3f47;--ca-mut:#9aa1ab;--ca-line:#e4e1d8;--ca-acc:#4c7dff;--ca-soft:#f1efe8;
-  width:100%;height:100%;min-height:0;margin:0;display:flex;flex-direction:column;gap:8px;color:var(--ca-ink);font-family:inherit;font-size:13px;line-height:1.45}
-.carrom-game *{box-sizing:border-box}
-.carrom-game [hidden]{display:none!important}
-.carrom-game :is(button,input,select,[tabindex]):focus-visible{outline:2px solid var(--ca-acc);outline-offset:2px}
-.ca-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
-.ca-hud .ca-chip{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:5px 8px;border:1px solid var(--ca-line);border-radius:999px;background:#fff;white-space:nowrap;color:var(--ca-mut)}
-.ca-hud .ca-chip b{color:var(--ca-ink);font-weight:700;font-variant-numeric:tabular-nums}
-.ca-hud .ca-chip em{font-style:normal;color:var(--ca-mut)}
-.ca-hud .ca-chip.on{border-color:var(--ca-acc);box-shadow:0 0 0 1px #4c7dff22}
-.ca-dot{width:9px;height:9px;border-radius:50%;flex:none}
-.ca-dot-w{background:#fff;border:1.5px solid #c9c4b8}
-.ca-dot-b{background:#2b2f36}
-.ca-hud .ca-note{max-width:190px;overflow:hidden;text-overflow:ellipsis}
-.ca-spacer{flex:1 1 auto;min-width:6px}
-.ca-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;padding:6px 10px;border:1px solid var(--ca-line);border-radius:9px;background:#fff;color:var(--ca-ink);font:700 10px/1 inherit;letter-spacing:.04em;cursor:pointer}
-.ca-btn svg{flex:none;display:block}
-.ca-btn:hover:not(:disabled){border-color:var(--ca-acc);color:var(--ca-acc)}
-.ca-btn:active:not(:disabled){background:var(--ca-soft)}
-.ca-btn:disabled{opacity:.45;cursor:default}
-.ca-btn.on{border-color:var(--ca-acc);background:#f0f4ff;color:var(--ca-acc)}
-.ca-btn-label{white-space:nowrap}
-.ca-icon-btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.carrom-game.game-fill>.ca-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:1px solid var(--ca-line);border-radius:12px;background:#f4f1e8;overflow:hidden}
-.ca-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.ca-controls{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:center}
-.ca-controls.off{opacity:.45;pointer-events:none}
-.ca-group{display:flex;align-items:center;gap:5px}
-.ca-lab{font-size:9px;text-transform:uppercase;letter-spacing:.7px;color:var(--ca-mut)}
-.ca-btns{display:flex;gap:4px;align-items:center}
-.ca-controls .ca-btn{width:36px;height:36px;min-height:36px;padding:0;font-size:14px;touch-action:none}
-.ca-controls .ca-btn svg{width:15px;height:15px}
-.ca-meter{width:48px;height:6px;border-radius:3px;background:#e8e5dd;overflow:hidden}
-.ca-meter i{display:block;height:100%;width:55%;background:var(--ca-acc);border-radius:3px;transition:width .08s}
-.ca-shoot{min-height:36px;padding:0 16px;border:1px solid var(--ca-acc);border-radius:9px;background:var(--ca-acc);color:#fff;font-size:11px;font-weight:700;letter-spacing:.04em;cursor:pointer}
-.ca-shoot:active{background:#3d68e0}
-.ca-shoot:disabled{opacity:.45;cursor:default}
-.ca-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(250,249,245,.88);backdrop-filter:blur(2px)}
-.ca-card{width:min(380px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;padding:16px;border:1px solid var(--ca-line);border-radius:14px;background:#fff;box-shadow:0 8px 24px rgba(30,30,40,.1)}
-.ca-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.ca-head h3{margin:0;font-size:15px;font-weight:800}
-.ca-x{width:36px;height:36px;min-height:36px;border:1px solid var(--ca-line);border-radius:9px;background:#fff;color:var(--ca-mut);font-size:18px;line-height:1;cursor:pointer}
-.ca-cheats,.ca-help,.ca-stats{flex:1 1 auto;min-height:0;overflow:auto}
-.ca-cheats{display:flex;flex-direction:column;gap:2px;margin-top:10px}
-.ca-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:4px 0;font-size:12.5px;cursor:pointer}
-.ca-row input{position:absolute;opacity:0;pointer-events:none}
-.ca-sw{width:36px;height:20px;border-radius:10px;background:#e2dfd6;position:relative;flex:none;transition:background .15s}
-.ca-sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.15)}
-.ca-row input:checked+.ca-sw{background:var(--ca-acc)}
-.ca-row input:checked+.ca-sw::after{left:18px}
-.ca-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-top:10px}
-.ca-foot .ca-note{font-size:11px;color:var(--ca-mut)}
-.ca-acts{display:flex;gap:8px;flex-wrap:wrap}
-.ca-acts button,.ca-again{min-height:38px;padding:0 14px;border:1px solid var(--ca-line);border-radius:9px;background:#faf9f5;color:var(--ca-ink);font-size:11.5px;font-weight:700;cursor:pointer}
-.ca-acts button:active,.ca-again:active{background:var(--ca-soft)}
-.ca-again{border-color:var(--ca-acc);background:var(--ca-acc);color:#fff}
-.ca-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:10px}
-.ca-help b{display:block;margin-bottom:5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.09em;color:var(--ca-mut);text-transform:uppercase}
-.ca-help ul{margin:0 0 10px;padding-left:16px;font-size:11.5px;line-height:1.6;color:var(--ca-ink)}
-.ca-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--ca-line);border-bottom-width:2px;border-radius:5px;background:var(--ca-soft);font:600 10px/1.4 ui-monospace,monospace}
-.ca-stats{text-align:center;padding:10px 0}
-.ca-over-title{margin:0;font-size:20px;font-weight:800}
-.ca-over-title.win{color:#2f9e6e}
-.ca-over-title.lose{color:#d9534f}
-.ca-over-sub{margin:6px 0 0;color:var(--ca-mut);font-size:13px}
-@keyframes carrom-pop{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-28px)}}
-.ca-pop{font:800 15px inherit;fill:var(--ca-ink);paint-order:stroke;stroke:#faf9f5;stroke-width:4px;animation:carrom-pop .8s ease-out forwards;pointer-events:none}
-@media (prefers-reduced-motion:reduce){.carrom-game *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-/* --- layout overrides (last, higher specificity than touch defaults) --- */
-@media (max-width:640px){
-  .carrom-game{gap:6px}
-  .carrom-game .ca-hud{gap:4px}
-  .carrom-game .ca-hud .ca-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .carrom-game .ca-hud .ca-note{display:none}
-  .carrom-game .ca-hud .ca-btn-label,.carrom-game .ca-hud .ca-spacer{display:none}
-  .carrom-game .ca-hud .ca-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .carrom-game .ca-board:has(.ca-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-  .carrom-game .ca-ov{padding:8px}
-  .carrom-game .ca-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .carrom-game .ca-help{grid-template-columns:1fr;gap:8px}
-  .carrom-game .ca-cheats,.carrom-game .ca-help,.carrom-game .ca-stats{scrollbar-width:none}
-  .carrom-game .ca-cheats::-webkit-scrollbar,.carrom-game .ca-help::-webkit-scrollbar,.carrom-game .ca-stats::-webkit-scrollbar{display:none}
-  .carrom-game .ca-foot{margin-top:8px}
-}
-@media (pointer:coarse){
-  .carrom-game .ca-hud .ca-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .carrom-game .ca-controls .ca-btn{min-height:40px;padding:0}
-  .carrom-game .ca-x{min-height:40px}
-}
-</style>
-<div class="game-app carrom-game game-fill" data-carrom>
-  <div class="ca-hud">
-    <span class="ca-chip ca-chip-w"><i class="ca-dot ca-dot-w"></i>W <b data-hud="wleft">9</b><em data-hud="wscore">0</em></span>
-    <span class="ca-chip ca-chip-b"><i class="ca-dot ca-dot-b"></i>B <b data-hud="bleft">9</b><em data-hud="bscore">0</em></span>
-    <span class="ca-chip" data-hud="turn">TURN —</span>
-    <span class="ca-chip" data-hud="power-chip">PWR <b data-hud="power">55</b>%</span>
-    <span class="ca-chip ca-note" data-hud="note"></span>
-    <span class="ca-spacer"></span>
-    <button class="ca-btn ca-icon-btn" type="button" data-shoot aria-label="Shoot" title="Shoot (Space)">${iconSVG("target", { size: 14 })}<span class="ca-btn-label">Shoot</span></button>
-    <button class="ca-btn ca-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="ca-btn-label">Help</span></button>
-    <button class="ca-btn ca-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)" ${online ? "disabled" : ""}>${iconSVG("wrench", { size: 14 })}<span class="ca-btn-label">Cheats</span></button>
-    <button class="ca-btn ca-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)" ${online ? "disabled" : ""}>${iconSVG("pause", { size: 14 })}<span class="ca-btn-label">Pause</span></button>
-    <button class="ca-btn ca-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="ca-btn-label">Restart</span></button>
-    <button class="ca-btn ca-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="ca-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel ca-board" data-board>
-    <svg class="ca-svg" viewBox="0 0 440 440" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Carrom board">
-      <g data-g="world">
-        <g data-g="board"></g>
-        <g data-g="guide"></g>
-      </g>
-      <g data-g="fx"></g>
-      <rect data-hit x="0" y="0" width="440" height="440" fill="transparent"/>
-    </svg>
-    <div class="ca-ov" data-ov="cheat" hidden>
-      <div class="ca-card">
-        <div class="ca-head"><h3>Cheats</h3><button class="ca-x" type="button" data-close aria-label="Close">×</button></div>
-        <div class="ca-cheats">
-          <label class="ca-row"><span>Aim assist</span><input type="checkbox" data-cheat="assist"><i class="ca-sw"></i></label>
-          <label class="ca-row"><span>Magnet pockets</span><input type="checkbox" data-cheat="magnet"><i class="ca-sw"></i></label>
-          <label class="ca-row"><span>Ignore fouls</span><input type="checkbox" data-cheat="noFoul"><i class="ca-sw"></i></label>
-          <label class="ca-row"><span>Slow motion</span><input type="checkbox" data-cheat="slow"><i class="ca-sw"></i></label>
-          <label class="ca-row"><span>Weak AI</span><input type="checkbox" data-cheat="weakAI"><i class="ca-sw"></i></label>
-        </div>
-        <div class="ca-foot"><span class="ca-note">AI mode only</span><span class="ca-acts">
-          <button type="button" data-cheat-act="skip">Skip AI turn</button>
-          <button type="button" data-cheat-act="pocket">Pocket a white</button>
-        </span></div>
-      </div>
-    </div>
-    <div class="ca-ov" data-ov="pause" hidden>
-      <div class="ca-card">
-        <div class="ca-head"><h3>Paused</h3></div>
-        <div class="ca-stats"><p class="ca-over-sub">The board, AI and timers are frozen.</p></div>
-        <div class="ca-foot"><span class="ca-note">Press P or Esc to resume</span><button class="ca-again" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="ca-ov" data-ov="over" hidden>
-      <div class="ca-card">
-        <div class="ca-head"><h3>Game over</h3></div>
-        <div class="ca-stats">
-          <h3 class="ca-over-title" data-over-title></h3>
-          <p class="ca-over-sub" data-over-sub></p>
-        </div>
-        <div class="ca-foot"><span class="ca-note">Press R to restart</span><button class="ca-again" type="button" data-restart>Play again</button></div>
-      </div>
-    </div>
-    <div class="ca-ov" data-ov="help" hidden>
-      <div class="ca-card">
-        <div class="ca-head"><h3>How to play</h3><button class="ca-x" type="button" data-help-close aria-label="Close">×</button></div>
-        <div class="ca-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="ca-kbd">← →</span> slide the striker, <span class="ca-kbd">A D</span> rotate aim</li>
-              <li><span class="ca-kbd">↑ ↓</span> raise / lower power, <span class="ca-kbd">Space</span> shoot</li>
-              <li>Drag the striker backwards on the board to slingshot.</li>
-              <li><span class="ca-kbd">H</span> help · <span class="ca-kbd">C</span> cheats · <span class="ca-kbd">P</span> pause · <span class="ca-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Use the Move / Aim / Power buttons below the board, then Shoot.</li>
-              <li>Or drag on the board to aim and release to shoot.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Pocket all 9 of your colour before your opponent does.</li>
-              <li>The red queen is worth +200; every normal coin is +100.</li>
-              <li>Pocketing a coin earns an extra turn; a foul costs 50 points.</li>
-              <li>A coin toss decides who starts; in rooms sides are random.</li>
-              <li>Cheats are available in AI mode only.</li>
-            </ul>
-            <div class="ca-foot"><span class="ca-note">Press H to reopen this guide</span><button class="ca-again" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="ca-controls" data-controls>
-    <div class="ca-group"><span class="ca-lab">Move</span><span class="ca-btns">
-      <button class="ca-btn" type="button" data-ctl="left" aria-label="Move striker left" title="Move left">${iconSVG("arrowLeft", { size: 15 })}</button>
-      <button class="ca-btn" type="button" data-ctl="right" aria-label="Move striker right" title="Move right">${iconSVG("arrowRight", { size: 15 })}</button>
-    </span></div>
-    <div class="ca-group"><span class="ca-lab">Aim</span><span class="ca-btns">
-      <button class="ca-btn" type="button" data-ctl="rotl" aria-label="Rotate aim left" title="Aim left">${iconSVG("rotateCcw", { size: 15 })}</button>
-      <button class="ca-btn" type="button" data-ctl="rotr" aria-label="Rotate aim right" title="Aim right">${iconSVG("rotateCw", { size: 15 })}</button>
-    </span></div>
-    <div class="ca-group"><span class="ca-lab">Power</span><span class="ca-btns">
-      <button class="ca-btn" type="button" data-ctl="powd" aria-label="Less power" title="Less power">${iconSVG("minus", { size: 15 })}</button>
-      <span class="ca-meter"><i data-power></i></span>
-      <button class="ca-btn" type="button" data-ctl="powu" aria-label="More power" title="More power">${iconSVG("plus", { size: 15 })}</button>
-    </span></div>
-    <button class="ca-shoot" type="button" data-ctl="shoot">Shoot</button>
-  </div>
-</div>`;
+    /* ---------- shell (UI kit) ---------- */
+    const ui = createGameShell(root, {
+      prefix: "carrom-game",
+      dataKey: "carrom",
+      boardClass: "ca-board",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["turn", "round", "score", "best"] },
+      info: [
+        { raw: '<span class="gui-chip ca-chip ca-chip-w"><i class="ca-dot ca-dot-w"></i>W <b data-hud="wleft">9</b><em data-hud="wscore">0</em></span>' },
+        { raw: '<span class="gui-chip ca-chip ca-chip-b"><i class="ca-dot ca-dot-b"></i>B <b data-hud="bleft">9</b><em data-hud="bscore">0</em></span>' },
+        { raw: '<span class="gui-chip" data-hud="turn">Turn</span>' },
+        { raw: '<span class="gui-chip" data-hud="power-chip">PWR <b data-hud="power">55</b>%</span>' },
+        { raw: '<span class="gui-chip ca-note" data-hud="note"></span>' },
+      ],
+      controls: [
+        { label: "Shoot", icon: "target", attrs: ' data-shoot aria-label="Shoot" title="Shoot (Space)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "ca-svg", viewBox: "0 0 440 440", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Carrom board" }, board);
+          const world = mk("g", { "data-g": "world" }, svg);
+          mk("g", { "data-g": "board" }, world);
+          mk("g", { "data-g": "guide" }, world);
+          mk("g", { "data-g": "fx" }, svg);
+          mk("rect", { "data-hit": "", x: 0, y: 0, width: 440, height: 440, fill: "transparent" }, svg);
+          return { svg };
+        },
+      },
+      overlays: {
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close",
+          toggles: [
+            { key: "cheat", value: "assist", label: "Aim assist" },
+            { key: "cheat", value: "magnet", label: "Magnet pockets" },
+            { key: "cheat", value: "noFoul", label: "Ignore fouls" },
+            { key: "cheat", value: "slow", label: "Slow motion" },
+            { key: "cheat", value: "weakAI", label: "Weak AI" },
+          ],
+          cardActions: [
+            { key: "cheat-act", value: "skip", label: "Skip AI turn" },
+            { key: "cheat-act", value: "pocket", label: "Pocket a white" },
+          ],
+          note: "AI mode only",
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span class="ca-over-title" data-el="overTitle">Game over</span>',
+          body: '<p class="ca-over-sub" data-el="overSub"></p>',
+          note: "Press R to restart",
+          primary: "Play again", primaryAction: "restart",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">â† â†’</span> slide the striker, <span class="gui-kbd">A D</span> rotate aim',
+              '<span class="gui-kbd">â†‘ â†“</span> raise / lower power, <span class="gui-kbd">Space</span> shoot',
+              "Drag the striker backwards on the board to slingshot.",
+              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Use the Move / Aim / Power buttons below the board, then Shoot.",
+              "Or drag on the board to aim and release to shoot.",
+            ] },
+            { title: "Rules", items: [
+              "Pocket all 9 of your colour before your opponent does.",
+              "The red queen is worth +200; every normal coin is +100.",
+              "Pocketing a coin earns an extra turn; a foul costs 50 points.",
+              "A coin toss decides who starts; in rooms sides are random.",
+              "Cheats are available in AI mode only.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const bar = mk("div", { class: "ca-controls", "data-controls": "" }, padEl);
+          const groups = [
+            ["Move", [["left", "arrowLeft", "Move striker left", "Move left"], ["right", "arrowRight", "Move striker right", "Move right"]]],
+            ["Aim", [["rotl", "rotateCcw", "Rotate aim left", "Aim left"], ["rotr", "rotateCw", "Rotate aim right", "Aim right"]]],
+            ["Power", [["powd", "minus", "Less power", "Less power"]]],
+          ];
+          for (const [lab, buttons] of groups) {
+            const group = mk("div", { class: "ca-group" }, bar);
+            mk("span", { class: "ca-lab", text: lab }, group);
+            const row = mk("span", { class: "ca-btns" }, group);
+            for (const [act, icon, aria, title] of buttons) {
+              const b = mk("button", { class: "ca-btn", type: "button", "data-ctl": act, "aria-label": aria, title }, row);
+              b.insertAdjacentHTML("beforeend", iconSVG(icon, { size: 15 }));
+            }
+            if (lab === "Power") {
+              const meter = mk("span", { class: "ca-meter" }, row);
+              mk("i", { "data-power": "" }, meter);
+              const b = mk("button", { class: "ca-btn", type: "button", "data-ctl": "powu", "aria-label": "More power", title: "More power" }, row);
+              b.insertAdjacentHTML("beforeend", iconSVG("plus", { size: 15 }));
+            }
+          }
+          mk("button", { class: "ca-shoot", type: "button", "data-ctl": "shoot", text: "Shoot" }, bar);
+        },
+      },
+    });
 
     const $ = (s, r) => (r || root).querySelector(s);
     const app = $("[data-carrom]");
@@ -498,8 +405,8 @@ export function mount(root, context = {}) {
         over: $('[data-ov="over"]'),
         help: $('[data-ov="help"]'),
     };
-    const overTitle = $("[data-over-title]");
-    const overSub = $("[data-over-sub]");
+    const overTitle = $('[data-el="overTitle"]');
+    const overSub = $('[data-el="overSub"]');
     const hud = {
         wleft: $('[data-hud="wleft"]'),
         bleft: $('[data-hud="bleft"]'),
@@ -533,7 +440,7 @@ export function mount(root, context = {}) {
             scores: { w: 0, b: 0 },
             winner: null,
             sides,
-            note: "Coin toss · " + (turn === "w" ? "White" : "Black") + " starts",
+            note: "Coin toss Â· " + (turn === "w" ? "White" : "Black") + " starts",
             seq: 0,
         };
     }
@@ -623,7 +530,7 @@ export function mount(root, context = {}) {
     function render() {
         if (!state) {
             boardG.innerHTML = STATIC;
-            hud.note.textContent = "Waiting for host…";
+            hud.note.textContent = "Waiting for hostâ€¦";
             hud.note.hidden = false;
             hud.turn.textContent = "WAIT HOST";
             controlsEl.classList.add("off");
@@ -670,8 +577,8 @@ export function mount(root, context = {}) {
                 overTitle.textContent = online ? (iWin ? "You win" : "Opponent wins") : (iWin ? "You win" : "AI wins");
                 overTitle.className = "ca-over-title " + (iWin ? "win" : "lose");
                 overSub.textContent =
-                    "White " + state.scores.w + " · Black " + state.scores.b +
-                    (!online ? " · Best " + best : "");
+                    "White " + state.scores.w + " Â· Black " + state.scores.b +
+                    (!online ? " Â· Best " + best : "");
             }
         }
         syncUI();
@@ -685,12 +592,13 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
         const cbtn = root.querySelector("[data-cheats]");
         if (cbtn) cbtn.classList.toggle("on", Object.values(cheats).some(Boolean));
-        const pbtn = root.querySelector("[data-pause]");
-        if (pbtn) {
-            const label = pbtn.querySelector(".ca-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        }
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
+        root.querySelectorAll("[data-cheat]").forEach((b) => {
+            const on = Boolean(cheats[b.dataset.cheat]);
+            b.classList.toggle("on", on);
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
     }
 
     function pop(wx, wy, text) {
@@ -788,14 +696,14 @@ export function mount(root, context = {}) {
         if (dQ > 0) { state.scores[side] += 200; pop(220, side === "w" ? 278 : 162, "Queen +200"); }
         if (foul && !ignoreFoul) {
             state.scores[side] = Math.max(0, state.scores[side] - 50);
-            state.note = name + " foul −50";
+            state.note = name + " foul âˆ’50";
         } else if (dO + dQ > 0) {
             extra = true;
-            state.note = name + (dQ > 0 ? " · queen +200" : " +" + 100 * dO) + " · extra turn";
+            state.note = name + (dQ > 0 ? " Â· queen +200" : " +" + 100 * dO) + " Â· extra turn";
         } else {
-            state.note = name + " · no pocket";
+            state.note = name + " Â· no pocket";
         }
-        if (foul && ignoreFoul) state.note += " · foul ignored";
+        if (foul && ignoreFoul) state.note += " Â· foul ignored";
 
         const wDone = clearedCount(state, "white") >= N_COINS;
         const bDone = clearedCount(state, "black") >= N_COINS;
@@ -1063,7 +971,7 @@ export function mount(root, context = {}) {
                 state.turn = "w";
                 state.turnId++;
                 respawn("w");
-                state.note = "Cheat · AI turn skipped";
+                state.note = "Cheat Â· AI turn skipped";
                 render();
             }
         } else if (kind === "pocket") {
@@ -1080,7 +988,7 @@ export function mount(root, context = {}) {
             c.y = np[1];
             state.scores.w += 100;
             pop(220, 300, "+100");
-            state.note = "Cheat · white pocketed";
+            state.note = "Cheat Â· white pocketed";
             if (clearedCount(state, "white") >= N_COINS) {
                 state.winner = "w";
                 state.phase = "over";
@@ -1102,6 +1010,12 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) { submitAction({ t: "restart" }); return; }
+        const ct = t.closest("[data-cheat]");
+        if (ct && !online) {
+            const k = ct.dataset.cheat;
+            if (k in cheats) { cheats[k] = !cheats[k]; render(); }
+            return;
+        }
         const ca = t.closest("[data-cheat-act]");
         if (ca) { cheatAction(ca.dataset.cheatAct); return; }
         if (t.closest("[data-shoot]") || t.closest('[data-ctl="shoot"]')) { fireShot(); return; }
@@ -1151,6 +1065,7 @@ export function mount(root, context = {}) {
             holdStops.forEach((stop) => stop());
             unsubs.forEach((u) => { try { u(); } catch (_) { } });
             if (raf) { cancelAnimationFrame(raf); raf = null; }
+            root.replaceChildren();
         },
     };
 }

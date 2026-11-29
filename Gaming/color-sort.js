@@ -5,6 +5,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "color-sort", // harus sama dengan nama file (tanpa .js)
@@ -113,7 +114,7 @@ function generate() {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0; // 0 = host/lokal, 1 = guest/bot
     let roomData = room?.room || null;
@@ -138,201 +139,82 @@ export function mount(root, context = {}) {
     if (!seenHelp) {
         helpOpen = true;
         try { localStorage.setItem("color-sort-help-seen", "1"); } catch (err) { /* storage blocked */ }
+    }  const kitUI = createGameShell(root, {
+    prefix: "cs",
+    boardClass: "cs-panel",
+    category: context.category || META.category,
+    hud: { keys: { moves: "moves" }, },
+    info: [
+    { raw: "<span class=\"cs-chip gui-chip\"><i class=\"cs-dot\" style=\"background:var(--cs-accent)\"></i><b data-hud=\"status\">Ready</b></span>" },
+    { raw: "<span class=\"cs-chip gui-chip\">SORTED <b data-hud=\"sorted\">0</b>/${COLORS_N}</span>" },
+    { raw: "<span class=\"cs-chip gui-chip\" data-hud=\"deal\">DEAL #1</span>" },
+    { raw: "<span class=\"cs-chip gui-chip\" data-hud=\"p0\" hidden=\"\"><i class=\"cs-dot\" style=\"background:var(--cs-p0)\"></i><span data-hud=\"p0name\">P1</span> <b data-hud=\"p0score\">0</b></span>" },
+    { raw: "<span class=\"cs-chip gui-chip\" data-hud=\"p1\" hidden=\"\"><i class=\"cs-dot\" style=\"background:var(--cs-p1)\"></i><span data-hud=\"p1name\">Bot</span> <b data-hud=\"p1score\">0</b></span>" }
+    ],
+    controls: [
+    { label: "Solo", attrs: "type=\"button\" data-mode=\"solo\"" },
+    { label: "Bot", attrs: "type=\"button\" data-mode=\"bot\"" },
+    { label: "Undo", icon: "rotateCcw", attrs: "type=\"button\" data-undo=\"\"" },
+    { label: "New deal", attrs: "type=\"button\" data-new=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"cs-board\"><svg class=\"cs-svg\" data-svg=\"\" aria-label=\"Color Sort board\"></svg></div>\n<div class=\"cs-touch\">\r\n    <button type=\"button\" data-touch=\"left\" aria-label=\"Previous tube\">◀</button>\r\n    <button type=\"button\" data-touch=\"act\" aria-label=\"Pick or drop ball\">●</button>\r\n    <button type=\"button\" data-touch=\"right\" aria-label=\"Next tube\">▶</button>\r\n    <button type=\"button\" data-touch=\"undo\" aria-label=\"Undo\" data-vundo=\"\">↩</button>\r\n  </div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Desktop", items: ["<span class=\"gui-kbd\">1</span>–<span class=\"gui-kbd\">9</span> atau klik tabung untuk memilih &amp; menjatuhkan bola.","<span class=\"gui-kbd\">←</span> <span class=\"gui-kbd\">→</span> pilih tabung, <span class=\"gui-kbd\">Enter</span> / <span class=\"gui-kbd\">Space</span> aksi.","<span class=\"gui-kbd\">U</span> undo · <span class=\"gui-kbd\">N</span> deal baru · <span class=\"gui-kbd\">R</span> restart deal.","<span class=\"gui-kbd\">H</span> bantuan · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause."], paragraphs: [] },
+      { title: "Mobile", items: ["Tap tabung untuk mengambil bola, tap tabung tujuan untuk menjatuhkannya.","Gunakan tombol ◀ ● ▶ untuk navigasi &amp; aksi, ↩ untuk undo (solo)."], paragraphs: [] },
+      { title: "Rules", items: ["Pindahkan satu bola ke tabung yang kosong atau bertumpuk dengan warna sama.","Tabung penuh dengan empat bola warna sama terkunci dan dihitung selesai.","Selesaikan kelima warna untuk menang; tumpukan sama berarti draw (vs bot/rival).","Setiap deal dijamin bisa diselesaikan. Mode Solo mengizinkan undo &amp; cheats."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        cardActions: [
+      { key: "cheat", value: "hint", label: "Hint — highlight best move" },
+      { key: "cheat", value: "step", label: "Auto-step — play best move" },
+      { key: "cheat", value: "solve", label: "Auto-solve ▶", attrs: "data-solvelabel" },
+      { key: "cheat", value: "tube", label: "+1 empty tube (max ${MAX_TUBES})" }
+        ],
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    result: {
+      title: "<span data-endtitle></span>",
+      body: "<div ></div> <div class=\"cs-body\"><p data-endsub=\"\"></p></div> <div data-endbtns=\"\"></div>",
     }
+    },
+  });
 
-    root.innerHTML = `
-<style>
-.cs-app{--cs-accent:#6366f1;--cs-p0:#0ea5e9;--cs-p1:#f472b6;--cs-line:rgba(148,163,184,.4);min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent}
-.cs-app [hidden]{display:none!important}
-.cs-app *,.cs-app *::before,.cs-app *::after{box-sizing:border-box}
-.cs-app :where(svg,canvas,img){max-width:100%;height:auto}
-.cs-app :where(button,[role="button"],select,input){touch-action:manipulation}
-.cs-app :where(button,[role="button"],select,input):focus-visible{outline:2px solid var(--cs-accent);outline-offset:2px}
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelector(".gui-controls")?.setAttribute("data-hud", "modes");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("cs-btn-label"));
 
-/* HUD bar: semua info + kontrol, satu baris di atas board */
-.cs-app .cs-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;color:#e2e8f0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cs-app .cs-chip{font-size:11px;padding:5px 9px;border:1px solid var(--cs-line);border-radius:999px;display:inline-flex;gap:6px;align-items:center;opacity:.85;white-space:nowrap}
-.cs-app .cs-chip b{font-weight:700;font-variant-numeric:tabular-nums}
-.cs-app .cs-chip.on{opacity:1;border-color:var(--cs-accent)}
-.cs-app .cs-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
-.cs-app .cs-spacer{flex:1 1 auto}
-.cs-app .cs-seg{display:inline-flex;border:1px solid var(--cs-line);border-radius:999px;overflow:hidden}
-.cs-app .cs-seg button{font:inherit;font-size:11px;padding:5px 12px;background:none;border:0;color:inherit;cursor:pointer;opacity:.55}
-.cs-app .cs-seg button.on{background:rgba(99,102,241,.16);opacity:1}
-.cs-app .cs-btn{font:inherit;font-size:11px;padding:7px 10px;border-radius:9px;border:1px solid var(--cs-line);background:none;color:inherit;cursor:pointer}
-.cs-app .cs-btn.primary{background:var(--cs-accent);border-color:transparent;color:#fff}
-.cs-app .cs-btn.on{border-color:var(--cs-accent);color:var(--cs-accent)}
-.cs-app .cs-btn:disabled{opacity:.45;cursor:not-allowed}
-.cs-app .cs-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.cs-app .cs-icon-btn svg{flex:none;display:block}
-
-/* board: mengisi tinggi, SVG tetap proporsional */
-.cs-app .cs-panel{position:relative;display:flex;flex-direction:column;padding:0;border:0;background:transparent;min-height:0}
-.cs-app .cs-board{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
-.cs-app .cs-svg{display:block;width:100%;max-width:560px;height:auto;max-height:100%}
-.cs-app .cs-tube{fill:rgba(148,163,184,.08);stroke:rgba(148,163,184,.55);stroke-width:2;cursor:pointer;transition:stroke .15s}
-.cs-app .cs-tube:hover{stroke:rgba(148,163,184,.95)}
-.cs-app .cs-tube.last{stroke:rgba(99,102,241,.5)}
-.cs-app .cs-tube.done{stroke:#34d399}
-.cs-app .cs-tube.cur{stroke:var(--cs-accent);stroke-dasharray:4 3}
-.cs-app .cs-tube.sel{stroke:var(--cs-accent);stroke-width:2.5;stroke-dasharray:none}
-.cs-app .cs-tube.hint{stroke:#f59e0b;animation:csPulse 1s ease infinite}
-.cs-app .cs-tube.bad{stroke:#f87171;animation:csShake .3s}
-.cs-app .cs-ball{stroke:rgba(2,6,23,.25);stroke-width:1;pointer-events:none}
-.cs-app .cs-check{fill:#34d399;font-size:11px;text-anchor:middle}
-
-/* touch pad: sibling setelah board, bukan penutup bidang */
-.cs-app .cs-touch{display:none;gap:8px;justify-content:center;margin-top:8px}
-@media (hover:none) and (pointer:coarse){.cs-app .cs-touch{display:flex}}
-.cs-app .cs-touch button{min-width:54px;min-height:44px;padding:10px 14px;font-size:16px;border-radius:12px;border:1px solid var(--cs-line);background:rgba(148,163,184,.08);color:inherit;cursor:pointer}
-.cs-app .cs-touch button:active{background:rgba(99,102,241,.2)}
-
-/* overlay modal: header/footer tetap, isi bisa scroll */
-.cs-app .cs-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(2,6,23,.35);backdrop-filter:blur(3px);border-radius:inherit}
-.cs-app .cs-card{background:Canvas;color:Text;border:1px solid var(--cs-line);border-radius:16px;padding:18px 20px;max-width:420px;width:calc(100% - 24px);max-height:100%;display:flex;flex-direction:column;gap:10px;text-align:center}
-.cs-app .cs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-.cs-app .cs-head h3{margin:0;font-size:17px}
-.cs-app .cs-body{display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto;text-align:left}
-.cs-app .cs-foot{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;flex:none}
-.cs-app .cs-card p{margin:0;font-size:12px;opacity:.65;line-height:1.45}
-.cs-app .cs-cheatlist{display:flex;flex-direction:column;gap:6px}
-.cs-app .cs-help b{display:block;margin-bottom:6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.7}
-.cs-app .cs-help ul{margin:0 0 12px;padding-left:18px;font-size:12px;line-height:1.65}
-.cs-app .cs-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--cs-line);border-bottom-width:2px;border-radius:5px;font:inherit}
-@keyframes csShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
-@keyframes csPulse{0%,100%{stroke-opacity:1}50%{stroke-opacity:.35}}
-
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.cs-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){flex-wrap:wrap;min-width:0;gap:8px}
-.cs-app :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.cs-app :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.cs-app :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .cs-app :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){gap:8px}
-}
-@media (max-width:480px){
-  .cs-app :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .cs-app :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .cs-app *,.cs-app *::before,.cs-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-
-/* ==== layout shell: override terakhir (spesifisitas > pointer:coarse) ==== */
-.cs-app.game-fill>.cs-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.cs-app .cs-hud .cs-btn{min-height:32px;min-width:0;padding:6px 9px;font-size:10px}
-.cs-app .cs-card{display:flex;flex-direction:column;overflow:hidden}
-.cs-app .cs-head,.cs-app .cs-foot{flex:none}
-.cs-app .cs-body,.cs-app .cs-cheatlist,.cs-app .cs-help{flex:1 1 auto;min-height:0;overflow:auto}
-@media (max-width:640px){
-  .cs-app.game-fill>.cs-panel[data-board]:not(:has(.cs-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-  .cs-app.game-fill>.cs-panel[data-board]:has(.cs-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .cs-app .cs-hud{gap:5px;margin-bottom:8px}
-  .cs-app .cs-hud .cs-chip{padding:4px 6px;font-size:9px}
-  .cs-app .cs-hud .cs-chip[data-hud="deal"]{display:none}
-  .cs-app .cs-hud .cs-btn{min-height:30px;min-width:28px;padding:5px 8px;font-size:9px}
-  .cs-app .cs-hud .cs-btn-label,.cs-app .cs-hud .cs-spacer{display:none}
-  .cs-app .cs-hud .cs-seg button{font-size:9px;padding:4px 8px}
-  .cs-app .cs-ov{padding:8px}
-  .cs-app .cs-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .cs-app .cs-body,.cs-app .cs-cheatlist,.cs-app .cs-help{scrollbar-width:none}
-  .cs-app .cs-body::-webkit-scrollbar,.cs-app .cs-cheatlist::-webkit-scrollbar,.cs-app .cs-help::-webkit-scrollbar{display:none}
-  .cs-app .cs-touch button{min-width:44px;min-height:44px;padding:8px 10px;font-size:14px}
-}
-</style>
-<div class="game-app cs-app game-fill" data-cs>
-  <div class="cs-hud">
-    <span class="cs-chip"><i class="cs-dot" style="background:var(--cs-accent)"></i><b data-hud="status">Ready</b></span>
-    <span class="cs-chip">SORTED <b data-hud="sorted">0</b>/${COLORS_N}</span>
-    <span class="cs-chip">MOVES <b data-hud="moves">0</b></span>
-    <span class="cs-chip" data-hud="deal">DEAL #1</span>
-    <span class="cs-chip" data-hud="p0" hidden><i class="cs-dot" style="background:var(--cs-p0)"></i><span data-hud="p0name">P1</span> <b data-hud="p0score">0</b></span>
-    <span class="cs-chip" data-hud="p1" hidden><i class="cs-dot" style="background:var(--cs-p1)"></i><span data-hud="p1name">Bot</span> <b data-hud="p1score">0</b></span>
-    <span class="cs-spacer"></span>
-    <span class="cs-seg" data-hud="modes">
-      <button type="button" data-mode="solo" aria-label="Solo mode">Solo</button>
-      <button type="button" data-mode="bot" aria-label="Vs bot mode">Bot</button>
-    </span>
-    <button class="cs-btn cs-icon-btn" type="button" data-undo title="Undo (U)" aria-label="Undo">${iconSVG("rotateCcw", { size: 14 })}<span class="cs-btn-label">Undo</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-new title="New deal (N)" aria-label="New deal">${iconSVG("sparkles", { size: 14 })}<span class="cs-btn-label">New deal</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-help title="How to play (H)" aria-label="How to play">${iconSVG("helpCircle", { size: 14 })}<span class="cs-btn-label">Help</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-cheats title="Cheats (C)" aria-label="Cheats">${iconSVG("wrench", { size: 14 })}<span class="cs-btn-label">Cheats</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-pause title="Pause (P)" aria-label="Pause"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="cs-btn-label">Pause</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-restart title="Restart deal (R)" aria-label="Restart">${iconSVG("refresh", { size: 14 })}<span class="cs-btn-label">Restart</span></button>
-    <button class="cs-btn cs-icon-btn" type="button" data-exit title="Exit game" aria-label="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cs-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cs-panel" data-board>
-    <div class="cs-board"><svg class="cs-svg" data-svg aria-label="Color Sort board"></svg></div>
-    <div class="cs-ov" data-ov="cheat" hidden>
-      <div class="cs-card">
-        <div class="cs-head"><h3>Cheats</h3><button class="cs-btn" type="button" data-cheat="close" aria-label="Close cheats">Close</button></div>
-        <div class="cs-body">
-          <p>Solo only. Using cheats marks the result as assisted.</p>
-          <div class="cs-cheatlist">
-            <button type="button" class="cs-btn" data-cheat="hint">Hint — highlight best move</button>
-            <button type="button" class="cs-btn" data-cheat="step">Auto-step — play best move</button>
-            <button type="button" class="cs-btn" data-cheat="solve" data-solvelabel>Auto-solve &#9654;</button>
-            <button type="button" class="cs-btn" data-cheat="tube">+1 empty tube (max ${MAX_TUBES})</button>
-          </div>
-        </div>
-        <div class="cs-foot"><button type="button" class="cs-btn primary" data-cheat="close">Done</button></div>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="pause" hidden>
-      <div class="cs-card">
-        <div class="cs-head"><h3>Paused</h3></div>
-        <div class="cs-body"><p>Timer dan bot dihentikan. Lanjutkan untuk melanjutkan deal.</p></div>
-        <div class="cs-foot"><button type="button" class="cs-btn primary" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="result" hidden>
-      <div class="cs-card">
-        <div class="cs-head"><h3 data-endtitle></h3></div>
-        <div class="cs-body"><p data-endsub></p></div>
-        <div class="cs-foot" data-endbtns></div>
-      </div>
-    </div>
-    <div class="cs-ov" data-ov="help" hidden>
-      <div class="cs-card">
-        <div class="cs-head"><h3>How to play</h3><button class="cs-btn" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="cs-body cs-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="cs-kbd">1</span>–<span class="cs-kbd">9</span> atau klik tabung untuk memilih &amp; menjatuhkan bola.</li>
-              <li><span class="cs-kbd">←</span> <span class="cs-kbd">→</span> pilih tabung, <span class="cs-kbd">Enter</span> / <span class="cs-kbd">Space</span> aksi.</li>
-              <li><span class="cs-kbd">U</span> undo · <span class="cs-kbd">N</span> deal baru · <span class="cs-kbd">R</span> restart deal.</li>
-              <li><span class="cs-kbd">H</span> bantuan · <span class="cs-kbd">C</span> cheats · <span class="cs-kbd">P</span> pause.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap tabung untuk mengambil bola, tap tabung tujuan untuk menjatuhkannya.</li>
-              <li>Gunakan tombol ◀ ● ▶ untuk navigasi &amp; aksi, ↩ untuk undo (solo).</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Pindahkan satu bola ke tabung yang kosong atau bertumpuk dengan warna sama.</li>
-              <li>Tabung penuh dengan empat bola warna sama terkunci dan dihitung selesai.</li>
-              <li>Selesaikan kelima warna untuk menang; tumpukan sama berarti draw (vs bot/rival).</li>
-              <li>Setiap deal dijamin bisa diselesaikan. Mode Solo mengizinkan undo &amp; cheats.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="cs-foot"><span class="cs-note">Press H to reopen this guide</span><button type="button" class="cs-btn primary" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-  <div class="cs-touch">
-    <button type="button" data-touch="left" aria-label="Previous tube">&#9664;</button>
-    <button type="button" data-touch="act" aria-label="Pick or drop ball">&#9679;</button>
-    <button type="button" data-touch="right" aria-label="Next tube">&#9654;</button>
-    <button type="button" data-touch="undo" aria-label="Undo" data-vundo>&#8617;</button>
-  </div>
-</div>`;
 
     const $ = (s) => root.querySelector(s);
     const svgEl = $('[data-svg]');

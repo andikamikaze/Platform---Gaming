@@ -5,6 +5,7 @@
    Host-authoritative multiplayer, local AI otherwise. */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "badminton",
@@ -120,172 +121,90 @@ export function mount(root, context = {}) {
     const oppName = online ? "Rival" : "Bot";
     const COL_ME = "#60a5fa", COL_OP = "#fb7185";
 
-    /* ---------------- markup (minimal, scoped) ---------------- */
-    root.innerHTML = `
-<style>
-.bdm{--bdm-fg:#e7ecf2;--bdm-mut:#8b95a3;--bdm-line:#ffffff1f;--bdm-bg:#0f1216;--bdm-panel:#141920;--bdm-acc:#0ea5e9;--bdm-warn:#f59e0b;
-  color:var(--bdm-fg);font-family:system-ui,-apple-system,sans-serif;width:100%;min-width:0}
-.bdm *{box-sizing:border-box}
-.bdm [hidden]{display:none!important}
-.bdm-hud{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
-.bdm-spacer{flex:1 1 auto}
-.bdm-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--bdm-line);border-radius:999px;padding:5px 11px;
-  font-size:12px;color:var(--bdm-mut);white-space:nowrap;background:#0f1216aa}
-.bdm-chip b{color:var(--bdm-fg)}
-.bdm-chip .n{display:inline-flex;align-items:center;gap:6px}
-.bdm-shotseg{display:flex;gap:4px;flex-wrap:wrap}
-.bdm-shotseg .bdm-btn{padding:5px 9px;min-height:30px;font-size:10px}
-.bdm-shotseg .bdm-btn.on{border-color:#ffffff66;background:#ffffff14}
-.bdm .bdm-hbtn{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;min-height:30px;border:1px solid var(--bdm-line);
-  border-radius:9px;background:transparent;color:var(--bdm-fg);font-size:11px;font-weight:600;cursor:pointer}
-.bdm .bdm-hbtn svg{flex:none;display:block}
-.bdm .bdm-hbtn.on{border-color:var(--bdm-acc);color:var(--bdm-acc)}
-.bdm .game-status{display:inline-flex;align-items:center;gap:7px;min-height:32px;font-size:12px;color:var(--bdm-mut);
-  border:1px solid var(--bdm-line);border-radius:999px;padding:5px 12px;white-space:nowrap}
-.bdm .game-status-dot{width:7px;height:7px;border-radius:50%;background:#34d399;display:inline-block;flex:none}
-.bdm-btn{appearance:none;background:transparent;border:1px solid var(--bdm-line);color:var(--bdm-fg);
-  border-radius:9px;padding:8px 12px;min-height:36px;font-size:12px;font-weight:600;cursor:pointer;transition:border-color .16s,background .16s}
-.bdm-btn:hover{border-color:#ffffff40;background:#ffffff0a}
-.bdm-btn:focus-visible{outline:2px solid var(--bdm-acc);outline-offset:2px}
-.bdm-btn.solid{background:var(--bdm-fg);color:var(--bdm-bg);border-color:transparent}
-.bdm-btn .bdm-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--bdm-warn);margin-left:6px;vertical-align:1px}
-.bdm .game-panel{position:relative;border:1px solid var(--bdm-line);border-radius:12px;overflow:hidden;background:var(--bdm-bg);
-  display:flex;align-items:center;justify-content:center;min-height:0}
-.bdm canvas{display:block;height:100%;width:auto;max-width:100%;aspect-ratio:480/840;margin:0 auto;touch-action:none;cursor:crosshair}
-.bdm-hud .me{color:${COL_ME}} .bdm-hud .op{color:${COL_OP}}
-.bdm-hud .num{font-size:15px;font-variant-numeric:tabular-nums;color:var(--bdm-fg)}
-.bdm-hud .sep{color:var(--bdm-mut)}
-.bdm-hud .sv{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:0;flex:none}
-.bdm-hud .sv.on{opacity:1}
-.bdm-mp{font-size:10px;color:var(--bdm-warn);border:1px solid #f59e0b55;border-radius:999px;padding:2px 7px;font-weight:700;flex:none}
-.bdm-shot i{width:7px;height:7px;border-radius:50%;background:var(--bdm-mut);flex:none}
-.bdm-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;text-align:left}
-.bdm-help b{display:block;margin-bottom:4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--bdm-mut)}
-.bdm-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;color:var(--bdm-mut)}
-.bdm-card{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0f1216b8;backdrop-filter:blur(3px);padding:16px}
-.bdm-card>div{background:var(--bdm-panel);border:1px solid var(--bdm-line);border-radius:12px;padding:20px 24px;text-align:center;width:min(280px,100%)}
-.bdm-card h3{margin:0 0 8px;font-size:18px}
-.bdm-card p{margin:0 0 16px;font-size:13px;color:var(--bdm-mut);line-height:1.5}
-.bdm-card .bdm-btn{min-height:44px}
-.bdm-cheats{width:min(300px,100%);max-height:100%;overflow:auto;background:var(--bdm-panel);border:1px solid var(--bdm-line);
-  border-radius:10px;padding:12px;font-size:12.5px}
-.bdm-cheats header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-weight:700;font-size:12px;letter-spacing:.6px;color:var(--bdm-mut)}
-.bdm-cheats header button{background:none;border:none;color:var(--bdm-mut);cursor:pointer;font-size:15px;min-width:32px;min-height:32px}
-.bdm-cheats header button:focus-visible{outline:2px solid var(--bdm-acc);outline-offset:2px}
-.bdm-cheats label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:4px 0;cursor:pointer;border-top:1px solid var(--bdm-line)}
-.bdm-cheats input{appearance:none;width:30px;height:17px;border-radius:999px;background:#2a323d;position:relative;cursor:pointer;transition:background .16s;flex:none}
-.bdm-cheats input::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--bdm-mut);transition:left .16s,background .16s}
-.bdm-cheats input:checked{background:var(--bdm-acc)}
-.bdm-cheats input:checked::after{left:15px;background:var(--bdm-fg)}
-.bdm-cheats .row{display:flex;gap:8px;margin-top:8px}
-.bdm-cheats .row .bdm-btn{flex:1;min-width:0;padding:8px 4px;font-size:11.5px}
-.bdm .game-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;padding-top:4px}
-.bdm .game-action-button{appearance:none;background:transparent;border:1px solid var(--bdm-line);color:var(--bdm-mut);
-  border-radius:9px;padding:8px 16px;min-height:36px;font-size:12px;cursor:pointer;transition:color .16s,border-color .16s}
-.bdm .game-action-button:hover{color:var(--bdm-fg);border-color:#ffffff40}
-@media (pointer:coarse){
-  .bdm-btn,.bdm .game-action-button,.bdm-cheats header button,.bdm-cheats label{min-height:44px}
-  .bdm-cheats input{width:44px;height:26px}
-  .bdm-cheats input::after{top:3px;left:3px;width:20px;height:20px}
-  .bdm-cheats input:checked::after{left:21px}
-}
-@media (max-width:420px){
-  .bdm .game-intro h2{font-size:16px}
-  .bdm-score{gap:6px;padding:6px 10px}
-  .bdm-score .n>span{max-width:64px}
-}
-@media (prefers-reduced-motion:reduce){.bdm *{animation-duration:.01ms!important;transition-duration:.01ms!important}}
-/* --- layout redesign overrides (keep last) --- */
-@media (max-width:640px){
-.bdm .bdm-hud{gap:5px 8px;margin-bottom:6px}
-.bdm .bdm-hbtn{min-width:28px;min-height:28px;padding:4px 6px;font-size:10px}
-.bdm .bdm-hbtn .bdm-hlbl,.bdm .bdm-spacer{display:none}
-.bdm-shotseg .bdm-btn{min-width:32px;min-height:28px;padding:4px 6px}
-.bdm .game-panel{flex:0 0 auto;min-height:min(70dvh,620px)}
-.bdm-card>div{padding:14px}
-}
-</style>
-<div class="game-app bdm">
-  <div class="bdm-hud">
-    <span class="game-status"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <span class="bdm-chip">
-      <span class="n me"><i class="sv" data-sv-me></i><span>${myName}</span><b class="num" data-sc-me>0</b></span>
-      <span class="sep">:</span>
-      <span class="n op"><b class="num" data-sc-op>0</b><span>${oppName}</span><i class="sv" data-sv-op></i></span>
-      <span class="bdm-mp" data-mp hidden>MP</span>
-    </span>
-    <span class="bdm-chip bdm-shot"><i data-shot-dot></i><span data-shot-label>AUTO</span></span>
-    <div class="bdm-shotseg">
-      <button class="bdm-btn on" type="button" data-shot="auto">Auto</button>
-      <button class="bdm-btn" type="button" data-shot="clear">Clear</button>
-      <button class="bdm-btn" type="button" data-shot="drop">Drop</button>
-      <button class="bdm-btn" type="button" data-shot="smash">Smash</button>
-    </div>
-    <span class="bdm-spacer"></span>
-    <button class="bdm-btn bdm-hbtn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bdm-hlbl">Help</span></button>
-    <button class="bdm-btn bdm-hbtn" type="button" data-cheats ${online ? "hidden" : ""} aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bdm-hlbl">Cheats</span><span class="bdm-dot" data-cheat-dot hidden></span></button>
-    <button class="bdm-btn bdm-hbtn" type="button" data-pause-btn aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bdm-hlbl">Pause</span></button>
-    <button class="bdm-btn bdm-hbtn" type="button" data-act="rematch" data-rematch aria-label="Restart" title="Restart">${iconSVG("refresh", { size: 14 })}<span class="bdm-hlbl">Restart</span></button>
-    <button class="bdm-btn bdm-hbtn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bdm-hlbl">Exit</span></button>
-  </div>
-  <section class="game-panel" data-board>
-    <canvas data-canvas></canvas>
-    <div class="bdm-card" data-cheat-panel hidden>
-      <div class="bdm-cheats">
-        <header><span>CHEATS</span><button type="button" data-cheat-close aria-label="Close">×</button></header>
-        <label>Auto swing<input type="checkbox" data-cheat="auto"></label>
-        <label>Big reach<input type="checkbox" data-cheat="reach"></label>
-        <label>Slow shuttle<input type="checkbox" data-cheat="slow"></label>
-        <label>Freeze bot<input type="checkbox" data-cheat="freeze"></label>
-        <div class="row">
-          <button class="bdm-btn" type="button" data-cheat-act="point">+1 point</button>
-          <button class="bdm-btn" type="button" data-cheat-act="win">Win match</button>
-        </div>
-      </div>
-    </div>
-    <div class="bdm-card" data-over hidden>
-      <div>
-        <h3 data-over-title>Match over</h3>
-        <p data-over-score></p>
-        <button class="bdm-btn solid" type="button" data-rematch>Rematch</button>
-      </div>
-    </div>
-    <div class="bdm-card" data-ov="help" hidden>
-      <div>
-        <h3>How to play</h3>
-        <div class="bdm-help">
-          <div>
-            <b>Goal</b>
-            <ul>
-              <li>Rally scoring to 11, win by 2, cap at 15.</li>
-              <li>The server wins points only; a coin toss decides who serves first.</li>
-              <li>Clear, drop or smash past your opponent and keep the shuttle in court.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Controls</b>
-            <ul>
-              <li>Mouse: move to aim, click to swing · wheel changes shot.</li>
-              <li>Touch: drag to move, tap to swing, two-finger tap changes shot.</li>
-              <li>Arrows/WASD move · Space/Enter/J swing · 0–3 choose shot.</li>
-              <li>C cheats · P pause · R rematch · H help.</li>
-            </ul>
-            <button class="bdm-btn" type="button" data-help-close>Got it</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="bdm-card" data-ov="pause" hidden>
-      <div>
-        <h3>Paused</h3>
-        <p>The match clock and bot are stopped.</p>
-        <button class="bdm-btn" type="button" data-resume>Resume <kbd>P</kbd></button>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------------- shell (UI kit) ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "bdm",
+      category: context.category || META.category,
+      hud: {
+        labels: {
+          help: "Bantuan", cheats: "Cheat", pause: "Jeda", restart: "Ulangi", exit: "Keluar",
+          helpAria: "Cara main", cheatsAria: "Cheat", pauseAria: "Jeda", restartAria: "Ulangi", exitAria: "Keluar game",
+        },
+        values: { round: "0", score: "0", best: "0", time: "Serve" },
+      },
+      info: [
+        { raw: '<span class="gui-chip bdm-status"><i class="bdm-dot"></i><span data-status>Ready</span></span>' },
+        { raw: `<span class="gui-chip bdm-score"><span class="bdm-me"><i class="bdm-sv" data-sv-me></i><span>${myName}</span><b data-sc-me>0</b></span><span class="bdm-sep">:</span><span class="bdm-op"><b data-sc-op>0</b><span>${oppName}</span><i class="bdm-sv" data-sv-op></i></span><span class="bdm-mp" data-mp hidden>MP</span></span>` },
+        { raw: '<span class="gui-chip bdm-shot"><i data-shot-dot></i><span data-shot-label>AUTO</span></span>' },
+        { raw: '<span class="gui-chip bdm-cheatflag" data-cheat-dot hidden>Cheat</span>' },
+      ],
+      controls: [
+        { label: "Auto", attrs: ' data-shot="auto"' },
+        { label: "Clear", attrs: ' data-shot="clear"' },
+        { label: "Drop", attrs: ' data-shot="drop"' },
+        { label: "Smash", attrs: ' data-shot="smash"' },
+      ],
+      board: { type: "canvas", className: "bdm-canvas", width: 480, height: 840 },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Goal", items: [
+              "Rally scoring to 11, win by 2, cap at 15.",
+              "The server wins points only; a coin toss decides who serves first.",
+              "Clear, drop or smash past your opponent and keep the shuttle in court.",
+            ] },
+            { title: "Controls", items: [
+              "Mouse: move to aim, click to swing, wheel changes shot.",
+              "Touch: drag to move, tap to swing, two-finger tap changes shot.",
+            ] },
+            { title: "Keys", items: [
+              "Arrows/WASD move; Space/Enter/J swing; 0-3 choose shot.",
+              "H help · C cheats · P pause · R rematch.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "auto", label: "Auto swing" },
+            { key: "cheat", value: "reach", label: "Big reach" },
+            { key: "cheat", value: "slow", label: "Slow shuttle" },
+            { key: "cheat", value: "freeze", label: "Freeze bot" },
+          ],
+          cardActions: [
+            { key: "cheatact", value: "point", label: "+1 point" },
+            { key: "cheatact", value: "win", label: "Win match" },
+          ],
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        over: {
+          title: '<span data-over-title>Match over</span>',
+          body: '<p data-over-score></p>',
+          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-ui-action="rematch" data-rematch>Rematch</button></div>',
+        },
+      },
+    });
 
-    const $ = (s) => root.querySelector(s);
+    /* legacy attribute aliases so existing handlers keep working */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+      if (b.dataset.uiAction === "restart") { b.dataset.rematch = ""; b.dataset.act = "rematch"; }
+    });
+    const pauseAlias = root.querySelector("[data-pause]");
+    if (pauseAlias) pauseAlias.dataset.pauseBtn = "";
+    root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.cheatAct = b.dataset.cheatact; });
+    const cheatPanelAlias = root.querySelector('[data-ov="cheats"]');
+    if (cheatPanelAlias) cheatPanelAlias.dataset.cheatPanel = "";
+    const overAlias = root.querySelector('[data-ov="over"]');
+    if (overAlias) overAlias.dataset.over = "";    const $ = (s) => root.querySelector(s);
+    const setHud = (key, val) => {
+        const node = root.querySelector('[data-hud="' + key + '"]');
+        if (node && node.textContent !== String(val)) node.textContent = String(val);
+    };
     const canvas = $("[data-canvas]"), ctx = canvas.getContext("2d");
     const elStatus = $("[data-status]"), elScMe = $("[data-sc-me]"), elScOp = $("[data-sc-op]");
     const elSvMe = $("[data-sv-me]"), elSvOp = $("[data-sv-op]"), elMp = $("[data-mp]");
@@ -825,6 +744,10 @@ export function mount(root, context = {}) {
         const st = rs.phase === "serve" ? (rs.server === playerIndex ? "Your serve" : `${oppName} serves`)
             : rs.phase === "rally" ? "Rally" : rs.phase === "point" ? "Point" : "Match over";
         setText(elStatus, "st", st);
+        setHud("round", String(rs.rally || 0));
+        setHud("score", String(a));
+        setHud("best", String(Math.max(a, b)));
+        setHud("time", rs.phase === "serve" ? "Serve" : rs.phase === "rally" ? "Rally" : rs.phase === "point" ? "Point" : "Over");
         setText(elShotL, "sh", shotSel.toUpperCase());
         elShotD.style.background = shotSel === "auto" ? "#8b95a3" : SHOTS[shotSel].col;
 
@@ -838,7 +761,7 @@ export function mount(root, context = {}) {
                 pauseBtn.dataset.iconState = want;
                 const ico = pauseBtn.querySelector("svg");
                 if (ico) ico.outerHTML = iconSVG(want, { size: 14 });
-                const label = pauseBtn.querySelector(".bdm-hlbl");
+                const label = pauseBtn.querySelector(".gui-btn-label");
                 if (label) label.textContent = paused ? "Resume" : "Pause";
             }
         }
@@ -992,7 +915,11 @@ export function mount(root, context = {}) {
             if (t.closest("[data-cheat-close]")) { elCheatPanel.hidden = true; return; }
             const cb = t.closest("[data-cheat]");
             if (cb) {
-                cheats[cb.dataset.cheat] = cb.checked;
+                const k = cb.dataset.cheat;
+                cheats[k] = !cheats[k];
+                cb.classList.toggle("on", cheats[k]);
+                const em = cb.querySelector("em");
+                if (em) em.textContent = cheats[k] ? "ON" : "OFF";
                 elCheatDot.hidden = !Object.values(cheats).some(Boolean);
                 return;
             }
@@ -1053,6 +980,7 @@ export function mount(root, context = {}) {
             canvas.removeEventListener("wheel", onWheel);
             canvas.removeEventListener("contextmenu", onCtx);
             unsubs.forEach((u) => { try { u(); } catch (_) { } });
+            root.replaceChildren();
         },
     };
 }

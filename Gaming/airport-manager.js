@@ -9,6 +9,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "airport-manager",
@@ -382,178 +383,95 @@ export function mount(root, context = {}) {
     const offs = [];
     const NS = "http://www.w3.org/2000/svg";
 
-    root.innerHTML = `
-<style>
-.am-app{--acc:#6366f1;--ink:#334155;--mut:#64748b;--line:#e2e8f0;--bg:#f8fafc;color:var(--ink)}
-.am-app *{box-sizing:border-box}
-.am-app [hidden]{display:none!important}
-.am-app .am-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
-.am-app .am-chip{font-size:12px;font-weight:600;line-height:1.4;color:var(--mut);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:6px 10px;white-space:nowrap}
-.am-app .am-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-.am-app .am-turn{flex:1 1 160px;min-width:0;display:flex;align-items:center;gap:8px}
-.am-app .am-turnlbl{font-size:12px;font-weight:700;color:var(--ink);white-space:nowrap}
-.am-app .am-turnbar{flex:1;min-width:32px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
-.am-app .am-turnbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s linear}
-.am-board{position:relative;width:100%;aspect-ratio:880/520;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg);touch-action:manipulation}
-.am-svg{width:100%;height:100%;display:block}
-.am-app .am-spacer{flex:1 1 auto}
-.am-app .am-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.am-app .am-icon-btn svg{flex:none;display:block}
-.am-app .am-card{display:flex;flex-direction:column;text-align:left;overflow:hidden;max-height:100%}
-.am-app .am-card .am-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.am-app .am-card .am-head h3{margin:0}
-.am-app .am-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
-.am-app .am-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;min-height:0;overflow:auto}
-.am-app .am-help b{display:block;margin-bottom:6px;font-size:10px;letter-spacing:.08em;color:var(--mut);text-transform:uppercase}
-.am-app .am-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;color:var(--mut)}
-.am-app .am-cheats{display:flex;flex-direction:column;gap:6px;width:100%;min-height:0;overflow:auto}
-.am-app .am-plane{transition:transform .3s linear;cursor:pointer}
-.am-app .am-pbody{transition:transform .3s linear}
-.am-app .am-divert{opacity:.45}
-.am-app .am-callsign{font-size:10px;font-weight:700;fill:#475569}
-.am-app .am-lbl{font-size:11px;font-weight:700;fill:#64748b}
-.am-app .am-gate,.am-app .am-runway{cursor:pointer}
-.am-app .am-free rect{stroke:var(--acc);stroke-width:2;animation:am-pulse 1.2s ease-in-out infinite}
-.am-app .am-picked rect{stroke:var(--acc);stroke-width:2.5}
-@keyframes am-pulse{50%{opacity:.5}}
-.am-app .am-pad{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px;user-select:none}
-.am-app .am-group{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px}
-.am-app .am-btn{appearance:none;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:12.5px;font-weight:700;border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:border-color .15s,color .15s,background .15s;touch-action:manipulation}
-.am-app .am-btn:not(:disabled):hover{border-color:var(--acc);color:var(--acc)}
-.am-app .am-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.am-app .am-btn:disabled{opacity:.35;cursor:default}
-.am-app .am-btn.am-primary{background:var(--acc);border-color:var(--acc);color:#fff}
-.am-app .am-btn.am-primary:not(:disabled):hover{color:#fff;opacity:.9}
-.am-app .am-btn.am-on{background:var(--acc);border-color:var(--acc);color:#fff}
-.am-app kbd{font-size:10px;font-weight:600;background:var(--line);border:1px solid var(--line);border-radius:4px;padding:1px 4px;color:var(--mut)}
-.am-app .am-selinfo{font-size:12px;font-weight:700;color:var(--ink);min-width:112px;text-align:center}
-.am-app .am-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(248,250,252,.88);backdrop-filter:blur(3px);padding:12px}
-.am-app .am-card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:16px 20px;width:min(560px,100%);box-shadow:0 4px 16px rgba(15,23,42,.06)}
-.am-app .am-card h3{margin:0 0 8px;font-size:20px;color:var(--ink)}
-.am-app .am-card p{margin:0 0 12px;font-size:13px;line-height:1.5;color:var(--mut)}
-.am-app .am-win{color:#059669!important}
-.am-app .am-lose{color:#dc2626!important}
-.am-app .am-cheats .am-btn{justify-content:flex-start;text-align:left}
-@media (pointer:coarse){.am-app .am-btn{min-height:44px;min-width:44px}.am-app kbd{display:none}}
-@media (max-width:640px){.am-app kbd{display:none}.am-app .am-selinfo{min-width:96px}.am-app .am-pad{gap:6px}.am-app .am-group{gap:4px}}
-@media (prefers-reduced-motion:reduce){.am-app *{animation:none!important;transition:none!important}}
+    const ui = createGameShell(root, {
+      prefix: "am",
+      category: context.category || META.category,
+      hud: { hiddenChips: ["day", "score", "best", "target"] },
+      info: [
+        { raw: '<span class="gui-chip">Handled <b data-hud="handled">0</b>/<b data-hud="total">0</b></span>' },
+        { raw: `<span class="gui-chip">Delays <b data-hud="delays">0</b>/${MAX_DELAYS}</span>` },
+        { raw: '<span class="gui-chip" data-hud="score"></span>' },
+        { raw: '<span class="gui-chip" data-hud="shift">Shift —</span>' },
+        { raw: '<span class="am-turn"><span class="am-turnlbl" data-turnlbl>—</span><span class="am-turnbar"><i data-turnbar></i></span></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", { class: "am-svg", viewBox: "0 0 880 520", "data-svg": "", "aria-hidden": "true" }, board);
+          return { svg };
+        },
+      },
+      overlays: {
+        wait: {
+          title: "Waiting for host…",
+          paragraphs: ["The host is setting up the airport. The board appears as soon as the game starts."],
+        },
+        result: {
+          title: '<span data-ov-title>—</span>',
+          body: '<p data-ov-sub></p>',
+          primary: "Play again", primaryAction: "restart",
+        },
+        cheats: {
+          title: "Cheats", closeLabel: "Close", closeAction: "cheat-close",
+          cardActions: [
+            ["freeze", "Frozen patience"], ["fast", "Fast unload"], ["slow", "Slow motion"],
+            ["reset", "Reset delays"], ["auto", "Auto-clear best"], ["win", "Instant win"],
+          ].map(([key, label]) => ({ key: "act", value: "cheat-key", label, attrs: ` data-key="${key}"` })),
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        help: {
+          title: "How to play", closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">Tab</span> / <span class="gui-kbd">←</span><span class="gui-kbd">→</span> — select a plane',
+              '<span class="gui-kbd">1</span> / <span class="gui-kbd">2</span> — runway R1 / R2',
+              '<span class="gui-kbd">Q</span> / <span class="gui-kbd">W</span> / <span class="gui-kbd">E</span> — gates G1–G3',
+              '<span class="gui-kbd">Enter</span> — depart · <span class="gui-kbd">Space</span> / <span class="gui-kbd">S</span> — skip turn',
+              '<span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">H</span> help · <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a plane, then choose a free runway and gate",
+              "Use the buttons below the board to depart or skip the turn",
+            ] },
+            { title: "Rules", items: [
+              `Clear all flights without exceeding ${MAX_DELAYS} delays.`,
+              "Each turn lasts 12 seconds and auto-skips when time runs out.",
+              "A runway and a gate must both be free before a landing is cleared.",
+              "Turns alternate with the bot; the first player is random.",
+              "Cheats are available in solo mode only.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const group = () => mk("div", { class: "am-group" }, padEl);
+          const padBtn = (parent, attrs, label) => {
+            const b = mk("button", { class: "gui-btn gui-btn-small", type: "button", ...attrs }, parent);
+            if (label) mk("span", { class: "gui-btn-label", text: label }, b);
+            return b;
+          };
+          let g = group();
+          padBtn(g, { "data-act": "prev", "aria-label": "Previous plane" }, "◀");
+          mk("span", { class: "am-selinfo", "data-selinfo": "—" }, g);
+          padBtn(g, { "data-act": "next", "aria-label": "Next plane" }, "▶");
+          g = group();
+          for (const id of [0, 1]) padBtn(g, { "data-act": "runway", "data-id": String(id), "aria-label": "Runway " + (id + 1) }, "R" + (id + 1));
+          g = group();
+          for (const id of [0, 1, 2]) padBtn(g, { "data-act": "gate", "data-id": String(id), "aria-label": "Gate " + (id + 1) }, "G" + (id + 1));
+          g = group();
+          padBtn(g, { "data-act": "depart" }, "Depart");
+          padBtn(g, { "data-act": "skip" }, "Skip");
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (keep last) --- */
-@media (max-width:640px){
-.am-app .am-board:not(:has(.am-overlay:not([hidden]))){aspect-ratio:880/520;flex:0 0 auto}
-.am-app .am-board:has(.am-overlay:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.am-app .am-hud{gap:5px;margin-bottom:8px}
-.am-app .am-chip{padding:4px 6px;font-size:9px}
-.am-app .am-turn{flex:0 0 auto;min-width:0;gap:4px}
-.am-app .am-turnlbl{font-size:9px}
-.am-app .am-turnbar{flex:0 0 36px;width:36px}
-.am-app .am-hud .am-btn{min-width:28px;min-height:32px;padding:5px 7px;font-size:9px}
-.am-app .am-hud .am-btn-label,.am-app .am-spacer{display:none}
-.am-app .am-overlay{padding:8px}
-.am-app .am-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.am-app .am-help,.am-app .am-cheats{scrollbar-width:none}
-.am-app .am-help::-webkit-scrollbar,.am-app .am-cheats::-webkit-scrollbar{display:none}
-}
-</style>
-<div class="game-app am-app game-fill" data-am>
-  <div class="am-hud">
-    <span class="am-chip">Handled <b data-hud="handled">0</b>/<b data-hud="total">0</b></span>
-    <span class="am-chip">Delays <b data-hud="delays">0</b>/${MAX_DELAYS}</span>
-    <span class="am-chip" data-hud="score">—</span>
-    <span class="am-chip" data-hud="shift">Shift —</span>
-    <span class="am-turn"><span class="am-turnlbl" data-turnlbl>—</span><span class="am-turnbar"><i data-turnbar></i></span></span>
-    <span class="am-spacer"></span>
-    <button class="am-btn am-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="am-btn-label">Help</span></button>
-    <button class="am-btn am-icon-btn" type="button" data-cheatbtn aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="am-btn-label">Cheats</span></button>
-    <button class="am-btn am-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="am-btn-label">Pause</span></button>
-    <button class="am-btn am-icon-btn" type="button" data-restart aria-label="Restart" title="Restart">${iconSVG("refresh", { size: 14 })}<span class="am-btn-label">Restart</span></button>
-    <button class="am-btn am-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="am-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel am-board" data-board>
-    <svg class="am-svg" viewBox="0 0 880 520" data-svg aria-hidden="true"></svg>
-    <div class="am-overlay" data-wait hidden><div class="am-card"><div class="am-head"><h3>Waiting for host…</h3></div></div></div>
-    <div class="am-overlay" data-overlay hidden>
-      <div class="am-card">
-        <div class="am-head"><h3 data-ov-title>—</h3></div>
-        <p data-ov-sub>—</p>
-        <div class="am-actions"><button class="am-btn am-primary" type="button" data-act="restart">Play again <kbd>R</kbd></button></div>
-      </div>
-    </div>
-    <div class="am-overlay" data-cheats hidden>
-      <div class="am-card">
-        <div class="am-head"><h3>Cheats</h3><button class="am-btn" type="button" data-cheat-close>Close</button></div>
-        <div class="am-cheats">
-          <button class="am-btn" type="button" data-act="cheat-key" data-key="freeze">Frozen patience</button>
-          <button class="am-btn" type="button" data-act="cheat-key" data-key="fast">Fast unload</button>
-          <button class="am-btn" type="button" data-act="cheat-key" data-key="slow">Slow motion</button>
-          <button class="am-btn" type="button" data-act="cheat-key" data-key="reset">Reset delays</button>
-          <button class="am-btn" type="button" data-act="cheat-key" data-key="auto">Auto-clear best</button>
-          <button class="am-btn" type="button" data-act="cheat-key" data-key="win">Instant win</button>
-        </div>
-      </div>
-    </div>
-    <div class="am-overlay" data-ov="pause" hidden>
-      <div class="am-card">
-        <div class="am-head"><h3>Paused</h3></div>
-        <p>The turn timer is stopped.</p>
-        <div class="am-actions"><button class="am-btn am-primary" type="button" data-resume>Resume <kbd>P</kbd></button></div>
-      </div>
-    </div>
-    <div class="am-overlay" data-ov="help" hidden>
-      <div class="am-card">
-        <div class="am-head"><h3>How to play</h3><button class="am-btn" type="button" data-help-close>Close</button></div>
-        <div class="am-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><kbd>Tab</kbd> / <kbd>←</kbd><kbd>→</kbd> — select a plane</li>
-              <li><kbd>1</kbd> / <kbd>2</kbd> — runway R1 / R2</li>
-              <li><kbd>Q</kbd> / <kbd>W</kbd> / <kbd>E</kbd> — gates G1–G3</li>
-              <li><kbd>Enter</kbd> — depart · <kbd>Space</kbd> / <kbd>S</kbd> — skip turn</li>
-              <li><kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>H</kbd> help · <kbd>R</kbd> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a plane, then choose a free runway and gate</li>
-              <li>Use the buttons below to depart or skip the turn</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Clear all flights without exceeding ${MAX_DELAYS} delays.</li>
-              <li>Each turn lasts 12 seconds and auto-skips when time runs out.</li>
-              <li>A runway and a gate must both be free before a landing is cleared.</li>
-              <li>Turns alternate with the bot; the first player is random.</li>
-              <li>Cheats are available in solo mode only.</li>
-            </ul>
-            <div class="am-actions"><button class="am-btn am-primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="am-pad">
-    <div class="am-group">
-      <button class="am-btn" type="button" data-act="prev" aria-label="Previous plane">◀</button>
-      <span class="am-selinfo" data-selinfo>—</span>
-      <button class="am-btn" type="button" data-act="next" aria-label="Next plane">▶</button>
-    </div>
-    <div class="am-group">
-      <button class="am-btn" type="button" data-act="runway" data-id="0">R1 <kbd>1</kbd></button>
-      <button class="am-btn" type="button" data-act="runway" data-id="1">R2 <kbd>2</kbd></button>
-    </div>
-    <div class="am-group">
-      <button class="am-btn" type="button" data-act="gate" data-id="0">G1 <kbd>Q</kbd></button>
-      <button class="am-btn" type="button" data-act="gate" data-id="1">G2 <kbd>W</kbd></button>
-      <button class="am-btn" type="button" data-act="gate" data-id="2">G3 <kbd>E</kbd></button>
-    </div>
-    <div class="am-group">
-      <button class="am-btn" type="button" data-act="depart">Depart <kbd>⏎</kbd></button>
-      <button class="am-btn" type="button" data-act="skip">Skip <kbd>␣</kbd></button>
-    </div>
-  </div>
-</div>`;
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    const hudCheatBtn = root.querySelector("[data-cheats]");
+    if (hudCheatBtn) hudCheatBtn.dataset.cheatbtn = "";
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ui.app.classList.add("touch");
 
     const $ = (s) => root.querySelector(s);
     const svgEl = $('[data-svg]');
@@ -562,11 +480,11 @@ export function mount(root, context = {}) {
     const elShift = $('[data-hud="shift"]');
     const elTurnLbl = $('[data-turnlbl]'), elTurnBar = $('[data-turnbar]');
     const elOvTitle = $('[data-ov-title]'), elOvSub = $('[data-ov-sub]');
-    const elCheats = $('[data-cheats]'), elCheatBtn = $('[data-cheatbtn]');
+    const elCheats = $('[data-ov="cheats"]'), elCheatBtn = $('[data-cheatbtn]');
     const elSelInfo = $('[data-selinfo]');
     const ov = {
-        wait: $('[data-wait]'),
-        result: $('[data-overlay]'),
+        wait: $('[data-ov="wait"]'),
+        result: $('[data-ov="result"]'),
         cheats: elCheats,
         pause: $('[data-ov="pause"]'),
         help: $('[data-ov="help"]'),
@@ -709,7 +627,7 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused;
         const pauseBtn = $('[data-pause]');
         if (pauseBtn) {
-            const label = pauseBtn.querySelector('.am-btn-label');
+            const label = pauseBtn.querySelector('.gui-btn-label');
             if (label) label.textContent = paused ? 'Resume' : 'Pause';
             pauseBtn.setAttribute('aria-label', paused ? 'Resume' : 'Pause');
             pauseBtn.disabled = online && !room.isHost;
@@ -717,7 +635,7 @@ export function mount(root, context = {}) {
         if (!state) {
             ov.wait.hidden = !online || panelOpen;
             ov.result.hidden = true;
-            root.querySelectorAll('.am-btn').forEach((b) => { b.disabled = true; });
+            root.querySelectorAll('.gui-btn').forEach((b) => { b.disabled = true; });
             return;
         }
         ov.wait.hidden = true;
@@ -751,12 +669,12 @@ export function mount(root, context = {}) {
         root.querySelectorAll('[data-act="runway"]').forEach((b) => {
             const id = Number(b.dataset.id);
             b.disabled = locked || !holdingSel || !canClearLanding(state, s2.id, id);
-            b.classList.toggle('am-on', holdingSel && sel.runway === id);
+            b.classList.toggle('on', holdingSel && sel.runway === id);
         });
         root.querySelectorAll('[data-act="gate"]').forEach((b) => {
             const id = Number(b.dataset.id);
             b.disabled = locked || !holdingSel || !canAssignGate(state, s2.id, id);
-            b.classList.toggle('am-on', holdingSel && sel.gate === id);
+            b.classList.toggle('on', holdingSel && sel.gate === id);
         });
         root.querySelector('[data-act="depart"]').disabled = locked || !parkedSel;
         root.querySelector('[data-act="skip"]').disabled = locked || !mine;
@@ -770,7 +688,7 @@ export function mount(root, context = {}) {
         /* cheats (hanya mode AI) */
         elCheats.querySelectorAll('[data-key]').forEach((b) => {
             const k = b.dataset.key;
-            b.classList.toggle('am-on', !!state.cheats[k]);
+            b.classList.toggle('on', !!state.cheats[k]);
         });
 
         /* hasil akhir */
@@ -1063,6 +981,7 @@ export function mount(root, context = {}) {
             document.removeEventListener('keydown', onKey);
             offs.forEach((f) => { if (typeof f === 'function') f(); });
             planeEls.clear();
+            root.replaceChildren();
         },
     };
 }

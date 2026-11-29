@@ -8,6 +8,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "slot-machine", // harus sama dengan nama file (tanpa .js)
@@ -309,251 +310,172 @@ export function mount(root, context = {}) {
     let bestLevel = 0;
     try { bestLevel = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) { }
 
-    root.innerHTML = `
-<div class="game-app sm-wrap game-fill" data-sm>
-  <style>
-.sm-wrap{--sm-bg:#f7f7f8;--sm-panel:#fff;--sm-ink:#1f2937;--sm-muted:#6b7280;--sm-line:#e5e7eb;--sm-accent:#4f46e5;--sm-soft:#eef2ff;--sm-reel:#f3f4f6;--sm-gold:#b45309;--sm-cell:clamp(64px,20vw,92px);color:var(--sm-ink);min-width:0}
-.sm-wrap [hidden]{display:none!important}
-.sm-wrap button{font-family:inherit;touch-action:manipulation}
-.sm-wrap button:focus-visible{outline:2px solid var(--sm-accent);outline-offset:2px}
-.sm-wrap button:disabled{opacity:.4;cursor:default}
-.sm-hud{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;margin-bottom:2px;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.sm-chip{font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:5px 9px;border-radius:999px;background:var(--sm-soft);color:var(--sm-accent);border:1px solid var(--sm-line);white-space:nowrap}
-.sm-chip.sm-dim{background:var(--sm-panel);color:var(--sm-muted);font-weight:600}
-.sm-chip b{color:var(--sm-ink);font-variant-numeric:tabular-nums}
-.sm-spacer{flex:1 1 auto}
-.sm-btn{border:1px solid var(--sm-line);background:var(--sm-panel);color:var(--sm-ink);border-radius:9px;padding:0 16px;font-weight:700;font-size:13px;cursor:pointer;min-height:44px}
-.sm-btn.on{background:var(--sm-soft);border-color:var(--sm-accent);color:var(--sm-accent)}
-.sm-icon-btn{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:5px 8px;font-size:10px}
-.sm-icon-btn svg{flex:none;display:block}
-.sm-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;background:var(--sm-bg);border:1px solid var(--sm-line);border-radius:12px;padding:16px;display:flex;flex-direction:column;justify-content:center;gap:12px;overflow:hidden;min-width:0}
-.sm-seats{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0}
-.sm-seat{background:var(--sm-panel);border:1px solid var(--sm-line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0;transition:border-color .16s ease,box-shadow .16s ease}
-.sm-seat.active{border-color:var(--sm-accent);box-shadow:0 0 0 2px var(--sm-soft)}
-.sm-seat-top{display:flex;align-items:center;gap:8px;font-size:12.5px;min-width:0;flex-wrap:wrap}
-.sm-tag{font-size:9.5px;font-weight:800;letter-spacing:.06em;color:var(--sm-accent);background:var(--sm-soft);padding:2px 8px;border-radius:999px}
-.sm-tag:empty{display:none}
-.sm-credits{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
-.sm-bar{height:4px;border-radius:999px;background:var(--sm-reel);overflow:hidden}
-.sm-bar i{display:block;height:100%;width:0;background:var(--sm-accent);border-radius:999px;transition:width .2s ease}
-.sm-seat-sub{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--sm-muted)}
-.sm-machine{display:flex;flex-direction:column;gap:12px;align-items:center;background:var(--sm-panel);border:1px solid var(--sm-line);border-radius:12px;padding:16px;min-width:0;max-width:100%}
-.sm-marquee{font-size:11px;font-weight:800;letter-spacing:.24em;text-transform:uppercase;color:var(--sm-gold);text-align:center}
-.sm-reels{display:flex;gap:10px;cursor:pointer;user-select:none;touch-action:manipulation;max-width:100%}
-.sm-window{position:relative;width:calc(var(--sm-cell) + 10px);height:var(--sm-cell);overflow:hidden;border-radius:8px;background:var(--sm-reel);border:1px solid var(--sm-line)}
-.sm-strip{display:flex;flex-direction:column;will-change:transform}
-.sm-cell{width:100%;height:var(--sm-cell);display:grid;place-items:center}
-.sm-window.blur .sm-strip{filter:blur(2.4px)}
-.sm-reels.win .sm-window{border-color:var(--sm-gold);animation:sm-flash .45s ease-in-out 4}
-.sm-win{min-height:24px;font-size:16px;font-weight:800;color:var(--sm-accent);font-variant-numeric:tabular-nums;text-align:center}
-.sm-win.pop{animation:sm-pop .5s ease-out}
-.sm-controls{display:flex;align-items:stretch;justify-content:center;gap:8px;flex-wrap:wrap;width:100%}
-.sm-betbox{display:flex;align-items:center;gap:8px;background:var(--sm-panel);border:1px solid var(--sm-line);border-radius:10px;padding:4px 8px}
-.sm-step{width:44px;height:44px;border-radius:9px;border:1px solid var(--sm-line);background:var(--sm-bg);font-size:18px;font-weight:800;color:var(--sm-ink);cursor:pointer}
-.sm-betval{display:flex;flex-direction:column;align-items:center;min-width:52px}
-.sm-betval span{font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--sm-muted)}
-.sm-betval b{font-size:17px;font-variant-numeric:tabular-nums}
-.sm-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.sm-chipbtn{border:1px solid var(--sm-line);background:var(--sm-panel);border-radius:999px;padding:8px 16px;min-height:44px;font-weight:700;font-size:12.5px;color:var(--sm-ink);cursor:pointer}
-.sm-chipbtn.sel{background:var(--sm-accent);border-color:var(--sm-accent);color:#fff}
-.sm-btn{border:1px solid var(--sm-line);background:var(--sm-panel);color:var(--sm-ink);border-radius:9px;padding:0 16px;font-weight:700;font-size:13px;cursor:pointer;min-height:44px}
-.sm-btn.on{background:var(--sm-soft);border-color:var(--sm-accent);color:var(--sm-accent)}
-.sm-spin{background:var(--sm-accent);border-color:var(--sm-accent);color:#fff;font-size:15px;font-weight:800;letter-spacing:.08em;padding:0 28px}
-.sm-pay{background:var(--sm-panel);border:1px solid var(--sm-line);border-radius:10px;padding:12px 16px;font-size:12px;min-width:0}
-.sm-pay summary{cursor:pointer;font-weight:700;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--sm-muted)}
-.sm-row{display:flex;align-items:center;gap:4px;min-height:24px;color:var(--sm-ink);flex-wrap:wrap}
-.sm-row b{margin-left:auto;color:var(--sm-gold)}
-.sm-any{font-size:9.5px;color:var(--sm-muted);margin:0 2px}
-.sm-note{font-size:10.5px;color:var(--sm-muted);margin:8px 0 0;line-height:1.5}
-.sm-hint{font-size:11px;color:var(--sm-muted);text-align:center;margin:0;line-height:1.5}
-.sm-toss{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:5;display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--sm-panel);border:1px solid var(--sm-line);border-radius:12px;padding:10px 18px;box-shadow:0 8px 20px rgba(0,0,0,.12);text-align:center;max-width:calc(100% - 32px)}
-.sm-coin{animation:sm-coin 1s linear infinite}
-.sm-toss b{font-size:13px}
-.sm-toss span{font-size:10.5px;color:var(--sm-muted)}
-.sm-toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;background:var(--sm-ink);color:var(--sm-bg);font-size:12px;font-weight:600;padding:8px 14px;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.18);white-space:normal;max-width:calc(100% - 32px);text-align:center}
-.sm-ov{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:rgba(15,18,25,.45);backdrop-filter:blur(3px);padding:16px;box-sizing:border-box}
-.sm-card{background:var(--sm-panel);border:1px solid var(--sm-line);border-radius:12px;padding:16px;max-width:430px;width:100%;max-height:100%;overflow:hidden;display:flex;flex-direction:column;gap:12px;box-shadow:0 8px 24px rgba(0,0,0,.16);box-sizing:border-box}
-.sm-head,.sm-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.sm-foot{padding-top:10px;border-top:1px solid var(--sm-line)}
-.sm-help,.sm-cheats,.sm-stats{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
-.sm-ov-title{margin:0;font-size:19px}
-.sm-ov-title.good{color:var(--sm-accent)}
-.sm-ov-title.bad{color:#dc2626}
-.sm-card h3{margin:4px 0 0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--sm-muted)}
-.sm-card p,.sm-card li{font-size:12.5px;line-height:1.55;margin:0;color:var(--sm-ink)}
-.sm-card ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
-.sm-keys{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:11.5px;color:var(--sm-muted);align-items:center}
-.sm-keys b{color:var(--sm-ink);font-family:ui-monospace,monospace;font-size:11px;background:var(--sm-reel);border:1px solid var(--sm-line);border-radius:5px;padding:1px 6px;justify-self:start}
-.sm-cheat-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px;flex-wrap:wrap}
-.sm-toggle{min-width:64px;min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid var(--sm-line);background:var(--sm-bg);font-weight:800;font-size:11px;cursor:pointer;color:var(--sm-muted)}
-.sm-toggle.on{background:var(--sm-soft);border-color:var(--sm-accent);color:var(--sm-accent)}
-.sm-force{display:flex;gap:8px;flex-wrap:wrap}
-.sm-forcebtn{width:44px;height:44px;display:grid;place-items:center;border-radius:9px;border:1px solid var(--sm-line);background:var(--sm-bg);cursor:pointer}
-.sm-forcebtn.sel{border-color:var(--sm-accent);box-shadow:0 0 0 2px var(--sm-soft)}
-.sm-cheat-actions{display:flex;gap:8px;flex-wrap:wrap}
-.sm-cheat-actions .sm-btn{min-height:44px;font-size:12px;padding:0 12px}
-.sm-stats{font-size:12px;color:var(--sm-muted)}
-@keyframes sm-flash{from{box-shadow:0 0 3px var(--sm-soft)}to{box-shadow:0 0 14px var(--sm-gold)}}
-@keyframes sm-pop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.15)}100%{transform:scale(1);opacity:1}}
-@keyframes sm-coin{from{transform:rotateY(0)}to{transform:rotateY(360deg)}}
-@media (max-width:620px){.sm-wrap{--sm-cell:clamp(60px,18vw,80px)}.sm-credits{font-size:24px}.sm-spin{flex:1 1 100%;order:9}.sm-controls{gap:8px}.sm-panel{padding:12px;gap:10px}.sm-seats{gap:8px}}
-@media (pointer:coarse){.sm-step{width:44px;height:44px}.sm-btn{min-height:48px}.sm-chipbtn{min-height:48px}.sm-icon-btn{width:44px;height:44px;justify-content:center;padding:0}.sm-forcebtn{width:44px;height:44px}.sm-toggle{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.sm-coin,.sm-win.pop,.sm-reels.win .sm-window{animation:none}.sm-bar i,.sm-seat{transition:none}}
+    /* ---------------- shell: shared HUD, board and overlays ---------------- */
+    const ui = createGameShell(root, {
+      prefix: "sm-wrap",
+      dataKey: "sm",
+      category: context.category || META.category,
+      boardClass: "sm-panel",
+      hud: {
+        keys: { score: "target", best: "best", turn: "spins" },
+        hiddenChips: ["bet"],
+        values: { target: "–", best: "–", spins: "–" },
+      },
+      info: [
+        { raw: '<span class="gui-chip">LV <b data-hud="level">1</b></span>' },
+        { raw: '<span class="gui-chip sm-low">PASS <b data-hud="rate">–</b></span>' },
+        { raw: '<span class="gui-chip sm-low" data-hud="status">Siap</span>' },
+      ],
+      controls: [
+        { label: "Theme", icon: "settings", attrs: ' data-act="theme" data-el="themeBtn" title="Ganti tema (V)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const seats = mk("div", { class: "sm-seats" }, board);
+          for (const i of [0, 1]) {
+            const seat = mk("div", { class: "sm-seat", "data-seat": String(i) }, seats);
+            const top = mk("div", { class: "sm-seat-top" }, seat);
+            mk("b", { "data-el": "name" }, top);
+            mk("span", { class: "sm-tag", "data-el": "tag" }, top);
+            mk("div", { class: "sm-credits", "data-el": "cred", text: "–" }, seat);
+            mk("div", { class: "sm-bar" }, seat).appendChild(mk("i", { "data-el": "bar" }));
+            const sub = mk("div", { class: "sm-seat-sub" }, seat);
+            mk("span", { "data-el": "spins" }, sub);
+            mk("span", { "data-el": "bet" }, sub);
+          }
+          const machine = mk("div", { class: "sm-machine" }, board);
+          mk("div", { class: "sm-marquee", "data-el": "marquee", text: "Lucky Sevens" }, machine);
+          const reels = mk("div", { class: "sm-reels", "data-el": "reels", title: "Klik untuk putar (Spasi)" }, machine);
+          for (let i = 0; i < 3; i++) {
+            const win = mk("div", { class: "sm-window", "data-reel": String(i) }, reels);
+            mk("div", { class: "sm-strip", "data-el": "strip" + i }, win);
+          }
+          const winMsg = mk("div", { class: "sm-win", "data-el": "win" }, machine);
+          winMsg.appendChild(mk("span", { class: "gui-btn-label" }));
+          const ctl = mk("div", { class: "sm-controls" }, board);
+          const betBox = mk("div", { class: "sm-betbox" }, ctl);
+          mk("button", { class: "sm-step", type: "button", "data-act": "bet-minus", "aria-label": "Kurangi taruhan", text: "−" }, betBox);
+          const betVal = mk("div", { class: "sm-betval" }, betBox);
+          mk("span", { text: "Taruhan" }, betVal);
+          mk("b", { "data-el": "betval", text: "10" }, betVal);
+          mk("button", { class: "sm-step", type: "button", "data-act": "bet-plus", "aria-label": "Tambah taruhan", text: "+" }, betBox);
+          const chips = mk("div", { class: "sm-chips", "data-el": "chips" }, ctl);
+          mk("span", { class: "sm-chiplabel" }, chips);
+          mk("button", { class: "sm-btn", type: "button", "data-act": "bet-max", title: "Taruhan maksimum (M)", text: "MAX" }, ctl);
+          const turbo = mk("button", { class: "sm-btn", type: "button", "data-act": "turbo", "data-el": "turbo", "aria-pressed": "false", title: "Putaran cepat (T)" }, ctl);
+          turbo.appendChild(mk("span", { class: "gui-btn-label", text: "Turbo" }));
+          const spin = mk("button", { class: "sm-btn sm-spin", type: "button", "data-act": "spin", "data-el": "spin", disabled: "" }, ctl);
+          spin.appendChild(mk("span", { class: "gui-btn-label", text: "PUTAR" }));
+          const pay = mk("details", { class: "sm-pay" }, board);
+          mk("summary", { text: "Tabel pembayaran (× taruhan)" }, pay);
+          mk("div", { "data-el": "payrows" }, pay);
+          mk("p", { class: "sm-note", "data-el": "rtp" }, pay);
+          mk("p", { class: "sm-hint", "data-el": "hint" }, board);
+          const toss = mk("div", { class: "sm-toss", "data-el": "toss", hidden: "" }, board);
+          const coin = mk("svg", { class: "sm-coin", viewBox: "0 0 24 24", width: "26", height: "26", "aria-hidden": "true" }, toss);
+          mk("circle", { cx: "12", cy: "12", r: "10", fill: "var(--sm-gold)" }, coin);
+          mk("circle", { cx: "12", cy: "12", r: "6.5", fill: "none", stroke: "#fff", "stroke-opacity": ".55", "stroke-width": "1.6" }, coin);
+          mk("b", { "data-el": "tossText" }, toss);
+          mk("span", { "data-el": "tossSub" }, toss);
+          mk("div", { class: "sm-toast", "data-el": "toast", hidden: "" }, board);
+        },
+      },
+      overlays: {
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", paragraphs: [
+              "Kamu berduel melawan " + (online ? "pemain lain" : "Bot") + ". Capai <b>target kredit</b> level lebih dulu untuk menang. Setiap putaran memotong taruhan dari kreditmu; simbol yang cocok membayar sesuai tabel (× taruhan).",
+            ] },
+            { title: "Aturan duel", items: [
+              "<b>Koin dilempar tiap ronde</b> — giliran pertama diacak, lalu bergantian.",
+              "<b>Kursi (Seat 1/2) juga diacak</b> setiap ronde.",
+              "Kredit ≥ target → menang instan. Kredit &lt; " + MIN_BET + " → bangkrut, lawan menang.",
+              "Spin habis di kedua sisi → kredit akhir dibandingkan (bisa seri).",
+            ] },
+            { title: "Level acak yang adil", paragraphs: [
+              "Target, modal, dan jumlah spin dibuat acak lalu <b>diverifikasi lewat ratusan simulasi</b> — hanya level dengan peluang lolos 18–80% yang dipakai. Persentasenya tampil di HUD.",
+            ] },
+            { title: "Kontrol desktop", items: [
+              '<span class="gui-kbd">Spasi</span> / <span class="gui-kbd">Enter</span> putar · <span class="gui-kbd">↑</span>/<span class="gui-kbd">↓</span> taruhan · <span class="gui-kbd">1</span>–<span class="gui-kbd">3</span> preset · <span class="gui-kbd">M</span> max · <span class="gui-kbd">T</span> turbo · <span class="gui-kbd">V</span> tema · <span class="gui-kbd">H</span>/<span class="gui-kbd">C</span>/<span class="gui-kbd">P</span>/<span class="gui-kbd">R</span> bantuan/cheat/pause/restart · <span class="gui-kbd">Esc</span> tutup.',
+              "Klik gulungan = putar; scroll di gulungan = ubah taruhan.",
+            ] },
+            { title: "Mobile", paragraphs: [
+              "Semua kontrol tersedia sebagai tombol besar: stepper − / +, chip taruhan, MAX, Turbo, dan PUTAR. Ketuk gulungan juga bisa untuk memutar.",
+            ] },
+          ],
+          note: "Tekan H untuk membuka lagi",
+          primary: "Mengerti, mulai!", primaryAction: "help-close",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          note: "Hanya vs Bot · run ditandai cheat",
+          toggles: [
+            { key: "op", value: "free", label: "Putaran gratis", attrs: ' data-el="tgFree"' },
+            { key: "op", value: "lucky", label: "Gulungan beruntung", attrs: ' data-el="tgLucky"' },
+          ],
+          cardActions: [
+            { key: "op", value: "credits", label: "+100 kredit" },
+            { key: "op", value: "win", label: "Selesaikan level" },
+            { key: "op", value: "reroll", label: "Acak ulang level" },
+          ],
+          footHTML: '<div class="gui-foot"><span class="gui-note">Paksa 3 simbol</span><span class="gui-note" data-el="forceLabel">Tidak aktif</span><div class="sm-force" data-el="forceRow"></div></div>',
+        },
+        over: {
+          title: '<span data-el="ovTitle"></span>',
+          body: '<p><span data-el="ovSub"></span></p><p><span data-el="ovStats"></span></p>',
+          actions: [
+            { label: "Level berikutnya", variant: "gui-primary", attrs: ' data-act="next" data-el="nextBtn"' },
+            { label: "Mulai ulang dari LV 1", attrs: ' data-act="restart"' },
+          ],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+      },
+    });
 
-/* --- fill height + mobile refinements (last, higher specificity) --- */
-.sm-wrap.game-fill > .sm-panel{min-height:0;aspect-ratio:auto}
-.sm-card{overflow:hidden}
-@media (max-width:640px){
-.sm-wrap.game-fill > .sm-panel:not(:has(.sm-ov:not([hidden]))){flex:0 0 auto;min-height:0;aspect-ratio:auto}
-.sm-wrap.game-fill > .sm-panel:has(.sm-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.sm-wrap .sm-hud{gap:5px;margin-bottom:6px}
-.sm-wrap .sm-hud .sm-chip{padding:4px 6px;font-size:9px}
-.sm-wrap .sm-hud .sm-chip.sm-low{display:none}
-.sm-wrap .sm-hud .sm-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.sm-wrap .sm-hud .sm-btn-label,.sm-wrap .sm-spacer{display:none}
-.sm-wrap .sm-ov{padding:8px}
-.sm-wrap .sm-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.sm-wrap .sm-help,.sm-wrap .sm-cheats,.sm-wrap .sm-stats{scrollbar-width:none}
-.sm-wrap .sm-help::-webkit-scrollbar,.sm-wrap .sm-cheats::-webkit-scrollbar,.sm-wrap .sm-stats::-webkit-scrollbar{display:none}
-.sm-wrap .sm-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--sm-line)}
-.sm-wrap .sm-note{display:none}
-}
-</style>
-  <div class="sm-hud">
-    <span class="sm-chip">LV <b data-hud="level">1</b></span>
-    <span class="sm-chip">TGT <b data-hud="target">–</b></span>
-    <span class="sm-chip">SPIN <b data-hud="spins">–</b></span>
-    <span class="sm-chip sm-dim sm-low">PASS <b data-hud="rate">–</b></span>
-    <span class="sm-chip sm-dim sm-low">BEST <b data-hud="best">–</b></span>
-    <span class="sm-chip sm-dim sm-low" data-hud="status">Siap</span>
-    <span class="sm-spacer"></span>
-    <button class="sm-btn sm-icon-btn" type="button" data-act="theme" data-el="themeBtn" aria-label="Ganti tema" title="Ganti tema (V)">${iconSVG("settings", { size: 14 })}<span class="sm-btn-label">Theme</span></button>
-    <button class="sm-btn sm-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="sm-btn-label">Help</span></button>
-    <button class="sm-btn sm-icon-btn" type="button" data-cheats data-el="cheatBtn" aria-label="Cheats" title="Cheats (C) — vs Bot only">${iconSVG("wrench", { size: 14 })}<span class="sm-btn-label">Cheats</span></button>
-    <button class="sm-btn sm-icon-btn" type="button" data-pause data-el="pauseBtn" aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="sm-btn-label">Pause</span></button>
-    <button class="sm-btn sm-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="sm-btn-label">Restart</span></button>
-    <button class="sm-btn sm-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="sm-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel sm-panel" data-board>
-    <div class="sm-seats">
-      <div class="sm-seat" data-seat="0">
-        <div class="sm-seat-top"><b data-el="name"></b><span class="sm-tag" data-el="tag"></span></div>
-        <div class="sm-credits" data-el="cred">–</div>
-        <div class="sm-bar"><i data-el="bar"></i></div>
-        <div class="sm-seat-sub"><span data-el="spins"></span><span data-el="bet"></span></div>
-      </div>
-      <div class="sm-seat" data-seat="1">
-        <div class="sm-seat-top"><b data-el="name"></b><span class="sm-tag" data-el="tag"></span></div>
-        <div class="sm-credits" data-el="cred">–</div>
-        <div class="sm-bar"><i data-el="bar"></i></div>
-        <div class="sm-seat-sub"><span data-el="spins"></span><span data-el="bet"></span></div>
-      </div>
-    </div>
-    <div class="sm-machine">
-      <div class="sm-marquee" data-el="marquee">Lucky Sevens</div>
-      <div class="sm-reels" data-el="reels" title="Klik untuk putar (Spasi)">
-        <div class="sm-window" data-reel="0"><div class="sm-strip" data-el="strip0"></div></div>
-        <div class="sm-window" data-reel="1"><div class="sm-strip" data-el="strip1"></div></div>
-        <div class="sm-window" data-reel="2"><div class="sm-strip" data-el="strip2"></div></div>
-      </div>
-      <div class="sm-win" data-el="win"></div>
-    </div>
-    <div class="sm-controls">
-      <div class="sm-betbox">
-        <button class="sm-step" type="button" data-act="bet-minus" aria-label="Kurangi taruhan">−</button>
-        <div class="sm-betval"><span>Taruhan</span><b data-el="betval">10</b></div>
-        <button class="sm-step" type="button" data-act="bet-plus" aria-label="Tambah taruhan">+</button>
-      </div>
-      <div class="sm-chips" data-el="chips"></div>
-      <button class="sm-btn" type="button" data-act="bet-max" title="Taruhan maksimum (M)">MAX</button>
-      <button class="sm-btn" type="button" data-act="turbo" data-el="turbo" aria-pressed="false" title="Putaran cepat (T)">Turbo</button>
-      <button class="sm-btn sm-spin" type="button" data-act="spin" data-el="spin" disabled>PUTAR</button>
-    </div>
-    <details class="sm-pay">
-      <summary>Tabel pembayaran (× taruhan)</summary>
-      <div data-el="payrows"></div>
-      <p class="sm-note" data-el="rtp"></p>
-    </details>
-    <p class="sm-hint" data-el="hint"></p>
-
-    <div class="sm-toss" data-el="toss" hidden>
-      <svg class="sm-coin" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="var(--sm-gold)"/><circle cx="12" cy="12" r="6.5" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6"/></svg>
-      <b data-el="tossText"></b><span data-el="tossSub"></span>
-    </div>
-    <div class="sm-toast" data-el="toast" hidden></div>
-
-    <div class="sm-ov" data-ov="help" hidden>
-      <div class="sm-card">
-        <div class="sm-head"><h2 class="sm-ov-title">Cara bermain</h2><button class="sm-btn" type="button" data-help-close aria-label="Close help" title="Close">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="sm-help">
-          <h3>Tujuan</h3>
-          <p>Kamu berduel melawan ${online ? "pemain lain" : "Bot"}. Capai <b>target kredit</b> level lebih dulu untuk menang. Setiap putaran memotong taruhan dari kreditmu; simbol yang cocok membayar sesuai tabel (× taruhan).</p>
-          <h3>Aturan duel</h3>
-          <ul>
-            <li><b>Koin dilempar tiap ronde</b> — giliran pertama diacak, lalu bergantian.</li>
-            <li><b>Kursi (Seat 1/2) juga diacak</b> setiap ronde.</li>
-            <li>Kredit ≥ target → menang instan. Kredit &lt; ${MIN_BET} → bangkrut, lawan menang.</li>
-            <li>Spin habis di kedua sisi → kredit akhir dibandingkan (bisa seri).</li>
-          </ul>
-          <h3>Level acak yang adil</h3>
-          <p>Target, modal, dan jumlah spin dibuat acak lalu <b>diverifikasi lewat ratusan simulasi</b> — hanya level dengan peluang lolos 18–80% yang dipakai. Persentasenya tampil di HUD.</p>
-          <h3>Kontrol desktop</h3>
-          <div class="sm-keys">
-            <b>Spasi / Enter</b><span>Putar</span>
-            <b>↑ / ↓</b><span>Naik / turun taruhan</span>
-            <b>1 · 2 · 3</b><span>Preset taruhan 5 / 10 / 25</span>
-            <b>M</b><span>Taruhan maksimum</span>
-            <b>T</b><span>Turbo on/off</span>
-            <b>V</b><span>Ganti tema slot</span>
-            <b>H / C / P / R</b><span>Bantuan / Cheat / Pause / Restart</span>
-            <b>Esc</b><span>Tutup overlay</span>
-            <b>Klik / scroll</b><span>Klik gulungan = putar, scroll di gulungan = ubah taruhan</span>
-          </div>
-          <h3>Mobile</h3>
-          <p>Semua kontrol tersedia sebagai tombol besar: stepper − / +, chip taruhan, MAX, Turbo, dan PUTAR. Ketuk gulungan juga bisa untuk memutar.</p>
-          ${online ? "" : '<h3>Cheat</h3><p>Tombol kunci pas (C) membuka overlay cheat: kredit ekstra, putaran gratis, gulungan beruntung, paksa jackpot, selesaikan level, dan acak ulang level. Run akan ditandai "cheat".</p>'}
-        </div>
-        <div class="sm-foot"><span class="sm-note">Tekan H untuk membuka lagi</span><button class="sm-btn sm-spin" type="button" data-help-close>Mengerti, mulai!</button></div>
-      </div>
-    </div>
-
-    <div class="sm-ov" data-ov="cheats" hidden>
-      <div class="sm-card">
-        <div class="sm-head"><h2 class="sm-ov-title">Cheat</h2><button class="sm-btn" type="button" data-cheats-close aria-label="Close cheats" title="Close">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="sm-cheats">
-          <div class="sm-cheat-row"><span>Putaran gratis (tanpa potong taruhan)</span><button class="sm-toggle" type="button" data-op="free" data-el="tgFree">OFF</button></div>
-          <div class="sm-cheat-row"><span>Gulungan beruntung (bobot simbol bagus ↑)</span><button class="sm-toggle" type="button" data-op="lucky" data-el="tgLucky">OFF</button></div>
-          <div class="sm-cheat-row"><span>Paksa 3 simbol di putaran berikutnya</span><span class="sm-note" data-el="forceLabel"></span></div>
-          <div class="sm-force" data-el="forceRow"></div>
-          <div class="sm-cheat-actions">
-            <button class="sm-btn" type="button" data-op="credits">+100 kredit</button>
-            <button class="sm-btn" type="button" data-op="win">Selesaikan level</button>
-            <button class="sm-btn" type="button" data-op="reroll">Acak ulang level</button>
-          </div>
-        </div>
-        <div class="sm-foot"><span class="sm-note">Hanya vs Bot • run ditandai "cheat"</span><button class="sm-btn" type="button" data-cheats-close>Tutup</button></div>
-      </div>
-    </div>
-
-    <div class="sm-ov" data-ov="over" hidden>
-      <div class="sm-card">
-        <div class="sm-head"><h2 class="sm-ov-title" data-el="ovTitle"></h2></div>
-        <div class="sm-stats"><p data-el="ovSub"></p><p data-el="ovStats"></p></div>
-        <div class="sm-foot"><button class="sm-btn sm-spin" type="button" data-act="next" data-el="nextBtn">Level berikutnya</button><button class="sm-btn" type="button" data-act="restart">Mulai ulang dari LV 1</button></div>
-      </div>
-    </div>
-
-    <div class="sm-ov" data-ov="pause" hidden>
-      <div class="sm-card">
-        <div class="sm-head"><h2 class="sm-ov-title">Dijeda</h2></div>
-        <div class="sm-foot"><span class="sm-note">Tekan P atau Esc untuk melanjutkan</span><button class="sm-btn sm-spin" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
-
+    /* alias legacy selectors onto kit-generated nodes */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll('.gui-controls [data-act="spin"]').forEach((b) => { b.classList.add("sm-spin"); });
+    root.querySelectorAll('[data-ov="cheats"] .gui-toggle').forEach((b) => {
+      if (b.firstChild && b.firstChild.nodeType === 3) {
+        const label = document.createElement("span");
+        label.className = "gui-btn-label";
+        label.textContent = b.firstChild.textContent;
+        b.firstChild.replaceWith(label);
+      }
+    });
+    const nextBtnEl = root.querySelector('[data-el="nextBtn"]');
+    if (nextBtnEl && nextBtnEl.firstChild && nextBtnEl.firstChild.nodeType === 3) {
+      const label = document.createElement("span");
+      label.className = "gui-btn-label";
+      label.textContent = nextBtnEl.firstChild.textContent;
+      nextBtnEl.firstChild.replaceWith(label);
+    }
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
+    /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
+    const setHudButton = (action, { label, icon, active, disabled } = {}) => {
+        const b = root.querySelector('[data-ui-action="' + action + '"]');
+        if (!b) return;
+        if (label !== undefined) {
+            const span = b.querySelector(".gui-btn-label");
+            if (span) span.textContent = label;
+            b.setAttribute("aria-label", label);
+        }
+        if (icon) {
+            const svg = b.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+        }
+        if (active !== undefined) b.classList.toggle("on", active);
+        if (disabled !== undefined) b.disabled = disabled;
+    };
+
     const wrap = $(".sm-wrap");
     const hud = {
         level: $('[data-hud="level"]'),
@@ -572,7 +494,7 @@ export function mount(root, context = {}) {
     const spinBtn = $('[data-el="spin"]');
     const turboBtn = $('[data-el="turbo"]');
     const themeBtn = $('[data-el="themeBtn"]');
-    const cheatBtn = $('[data-el="cheatBtn"]');
+    const cheatBtn = $("[data-cheats]");
     const minusBtn = $('[data-act="bet-minus"]');
     const plusBtn = $('[data-act="bet-plus"]');
     const maxBtn = $('[data-act="bet-max"]');
@@ -585,7 +507,7 @@ export function mount(root, context = {}) {
     const ovCheats = $('[data-ov="cheats"]');
     const ovOver = $('[data-ov="over"]');
     const ovPause = $('[data-ov="pause"]');
-    const pauseBtn = $('[data-el="pauseBtn"]');
+    const pauseBtn = $("[data-pause]");
     const ovTitle = $('[data-el="ovTitle"]');
     const ovSub = $('[data-el="ovSub"]');
     const ovStats = $('[data-el="ovStats"]');
@@ -865,7 +787,8 @@ export function mount(root, context = {}) {
         ovStats.textContent =
             "Level " + L.num + " • Kredit " + shortName(0) + " " + c0 + " / " + shortName(1) + " " + c1 +
             " • Menang terbesarmu " + state.seats[me].best + (state.cheated ? " • run cheat" : "");
-        nextBtn.textContent = draw ? "Ulangi level" : !online && !iWon ? "Coba level baru" : "Level berikutnya";
+        const nextLabel = nextBtn.querySelector(".gui-btn-label");
+        if (nextLabel) nextLabel.textContent = draw ? "Ulangi level" : !online && !iWon ? "Coba level baru" : "Level berikutnya";
         if (iWon && L.num > bestLevel) {
             bestLevel = L.num;
             try { localStorage.setItem(BEST_KEY, String(bestLevel)); } catch (e) { }
@@ -901,7 +824,7 @@ export function mount(root, context = {}) {
         hud.target.textContent = L.target;
         hud.spins.textContent = L.spins;
         hud.rate.textContent = L.rate + "%";
-        hud.best.textContent = bestLevel || "–";
+        hud.best.textContent = bestLevel ? String(bestLevel) : "";
         marqueeEl.textContent = L.marquee;
 
         for (let s = 0; s < 2; s++) {
@@ -937,27 +860,28 @@ export function mount(root, context = {}) {
         });
         minusBtn.disabled = plusBtn.disabled = maxBtn.disabled = !playing || lock;
         spinBtn.disabled = !myTurn || lock || credits < MIN_BET;
-        spinBtn.textContent = anim.spinning ? "MEMUTAR…" : "PUTAR";
+        const spinLabel = spinBtn.querySelector(".gui-btn-label");
+        if (spinLabel) spinLabel.textContent = anim.spinning ? "MEMUTAR…" : "PUTAR";
         turboBtn.classList.toggle("on", turbo);
         turboBtn.setAttribute("aria-pressed", String(turbo));
 
         cheatBtn.hidden = online;
         cheatBtn.classList.toggle("on", state.cheats.free || state.cheats.lucky || Boolean(state.cheats.force));
         if (!online) {
-            tgFree.textContent = state.cheats.free ? "ON" : "OFF";
-            tgFree.classList.toggle("on", state.cheats.free);
-            tgLucky.textContent = state.cheats.lucky ? "ON" : "OFF";
-            tgLucky.classList.toggle("on", state.cheats.lucky);
+            const setCheatToggle = (b, on) => {
+                if (!b) return;
+                b.classList.toggle("on", on);
+                const em = b.querySelector("em");
+                if (em) em.textContent = on ? "ON" : "OFF";
+            };
+            setCheatToggle(tgFree, state.cheats.free);
+            setCheatToggle(tgLucky, state.cheats.lucky);
             forceLabel.textContent = state.cheats.force ? "Aktif: 3× " + state.cheats.force : "Tidak aktif";
             ovCheats.querySelectorAll("[data-force]").forEach((b) =>
                 b.classList.toggle("sel", b.dataset.force === state.cheats.force));
             ovCheats.querySelectorAll("[data-op],[data-force]").forEach((b) => { b.disabled = !playing; });
         }
-        pauseBtn.disabled = online;
-        pauseBtn.classList.toggle("on", paused);
-        const pauseLabel = pauseBtn.querySelector(".sm-btn-label");
-        if (pauseLabel) pauseLabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+        setHudButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", active: paused, disabled: online });
         pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
 
         ovHelp.hidden = !helpOpen;

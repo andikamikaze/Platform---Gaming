@@ -3,7 +3,7 @@
 /* Template: export META + mount(root, context).                    */
 /* =============================================================== */
 
-import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "clash-village",
@@ -408,231 +408,121 @@ export function mount(root, context = {}) {
         publish(); renderCheats();
     }
 
-    /* ---------------- DOM skeleton ---------------- */
-    root.innerHTML = `
-<div class="game-app cv game-fill" data-cv>
-<style>
-.cv{--panel:#151b29;--line:#242d40;--tx:#e8ebf2;--mut:#8a93a8;--acc:#f2b23e;--acc2:#8b7cf6;--ok:#41d98d;--bad:#f26d6d;width:100%;height:100%;min-height:0;margin:0;padding:2px 4px 4px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;color:var(--tx);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-.cv *{box-sizing:border-box}
-.cv [hidden]{display:none!important}
-.cv button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.cv-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
-.cv-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;min-height:30px;border:1px solid var(--line);border-radius:999px;background:#111726;color:var(--mut);white-space:nowrap}
-.cv-chip b{color:var(--tx);font-weight:700;font-variant-numeric:tabular-nums}
-.cv-chip.g b{color:var(--acc)}.cv-chip.e b{color:#c084fc}
-.cv-chip i.game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block;flex:none}
-.cv-spacer{flex:1 1 auto;min-width:6px}
-.cv-btn,.cv-b{appearance:none;border:1px solid var(--line);background:#1a2233;color:var(--tx);border-radius:8px;font:inherit;font-size:11px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s}
-.cv-btn{padding:6px 10px;min-height:32px}
-.cv-btn:hover:not(:disabled),.cv-b:hover:not(:disabled){border-color:var(--acc)}
-.cv-btn:disabled,.cv-b:disabled{opacity:.38;cursor:default}
-.cv-btn.on{border-color:var(--acc);color:var(--acc)}
-.cv-btn.primary{background:var(--acc);border-color:var(--acc);color:#1a1408}
-.cv-btn-label{white-space:nowrap}
-.cv-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.cv-icon-btn svg{flex:none;display:block}
-.cv.game-fill>.cv-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0;border:1px solid var(--line);border-radius:12px;background:#0e1420;overflow:hidden}
-.cv .cv-bsvg{width:100%;height:100%;display:block;touch-action:manipulation}
-.cv:has(.cv-board .cv-ov:not([hidden]))>.cv-side{display:none}
-.cv .cv-side{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;min-height:0;max-height:min(32vh,230px)}
-.cv .cv-side .cv-card{flex:1 1 auto;min-height:0;overflow:auto}
-.cv .cv-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
-.cv .cv-lab{font-size:10.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--mut);margin:0 0 8px}
-.cv .cv-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.cv .cv-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.cv .cv-b{padding:8px 12px;text-align:left;min-height:44px}
-.cv .cv-b small{display:block;color:var(--mut);font-weight:500;font-size:10.5px}
-.cv .cv-b.on{border-color:var(--acc);background:#26293a}
-.cv .cv-b.pri{background:var(--acc);border-color:var(--acc);color:#1a1408;text-align:center}
-.cv .cv-b.vio{background:#2a2547;border-color:var(--acc2);text-align:center}
-.cv .cv-b.ghost{background:transparent;text-align:center}
-.cv .cv-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-.cv .cv-row .cv-b{flex:1 1 auto}
-.cv .cv-info{font-size:12.5px;color:var(--mut)}.cv .cv-info b{color:var(--tx)}
-.cv .cv-bar{height:6px;background:#0d1220;border-radius:3px;overflow:hidden;margin-top:8px}
-.cv .cv-bar i{display:block;height:100%;background:var(--ok);border-radius:3px;transition:width .18s}
-.cv .cv-note{flex:none;min-height:18px;font-size:12px;color:var(--mut)}
-.cv .cv-cell{cursor:pointer}
-.cv .cv-cell.ok{fill:#41d98d22}.cv .cv-cell.no{fill:#f26d6d14}
-.cv .cv-cell.dep{stroke:#8b7cf655;stroke-dasharray:4 3}
-.cv .cv-cell.dep.on{stroke:#8b7cf6;fill:#8b7cf61e}
-.cv [data-g]{pointer-events:none}
-.cv .cv-troop{transition:transform ${online ? ".24" : ".13"}s linear}
-.cv .cv-lunge{animation:cvPop .2s ease}
-.cv .cv-aura{fill:#8b7cf61c;stroke:#8b7cf6;stroke-width:1.5;animation:cvPulse 1s ease-in-out infinite}
-.cv .cv-boom{fill:none;stroke:#f2b23e;stroke-width:3;animation:cvBoom .45s ease-out forwards}
-.cv .cv-splash{fill:none;stroke:#f26d6d;stroke-width:2;animation:cvBoom .4s ease-out forwards}
-.cv .cv-ring{fill:none;stroke:#8b7cf6;stroke-width:1.5;animation:cvRing .5s ease-out forwards}
-.cv .cv-dep{fill:none;stroke:#41d98d;stroke-width:2;stroke-dasharray:4 3;animation:cvRing .5s ease-out forwards}
-.cv .cv-ragecast{fill:none;stroke:#8b7cf6;stroke-width:3;animation:cvBoom .8s ease-out forwards}
-.cv .cv-slash{fill:none;stroke:#ffe9b0;stroke-width:3;stroke-linecap:round;animation:cvSlash .3s ease-out forwards}
-.cv .cv-ball{animation:cvArc var(--d,.4s) ease-in-out}
-.cv .cv-prev{fill:none;stroke:#f2b23e88;stroke-width:1.5;stroke-dasharray:5 4}
-.cv .cv-ghost{fill:#f2b23e33;stroke:#f2b23e;stroke-width:1.5}
-.cv .cv-cursor{fill:none;stroke:var(--acc);stroke-width:2;animation:cvPulse 1.4s ease-in-out infinite}
-.cv .cv-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:#0d1220d9;border-radius:12px;padding:12px}
-.cv .cv-ovcard{display:flex;flex-direction:column;overflow:hidden;width:min(360px,100%);max-height:100%;padding:16px 18px;background:var(--panel);border:1px solid var(--line);border-radius:12px;text-align:center}
-.cv .cv-head,.cv .cv-foot{flex:none}
-.cv .cv-head{display:flex;align-items:center;justify-content:center;gap:10px}
-.cv .cv-head h3{margin:0;font-size:17px}
-.cv .cv-body{flex:1 1 auto;min-height:0;overflow:auto}
-.cv .cv-body p{margin:0 0 12px;font-size:12.5px;color:var(--mut)}
-.cv .cv-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-.cv .cv-cheats,.cv .cv-help{flex:1 1 auto;min-height:0;overflow:auto}
-.cv .cv-cheats{display:flex;flex-direction:column;gap:6px;text-align:left}
-.cv .cv-cheats .cv-b{width:100%;margin:0}
-.cv .cv-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;text-align:left}
-.cv .cv-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--mut);text-transform:uppercase}
-.cv .cv-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6}
-.cv .cv-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:#0d1220;font:600 10px/1.4 ui-monospace,monospace}
-.cv .cv-coin{width:44px;height:44px;margin:0 auto 12px;border-radius:50%;background:var(--acc);color:#1a1408;font-weight:800;display:flex;align-items:center;justify-content:center;animation:cvCoin .5s linear infinite}
-.cv .cv-pad{display:none;gap:8px;align-items:center;margin-top:2px;flex:none}
-.cv.pad-on .cv-pad{display:flex}
-.cv .cv-dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px);gap:4px}
-.cv .cv-dpad button,.cv .cv-ab button{appearance:none;border:1px solid var(--line);background:#1a2233;color:var(--tx);border-radius:8px;font-size:16px;cursor:pointer;min-height:44px}
-.cv .cv-ab{display:flex;gap:8px;margin-left:12px}
-.cv .cv-ab button{width:52px;height:52px;border-radius:50%;font-weight:700}
-.cv .cv-star{fill:#2a3247;stroke:var(--acc);stroke-width:1.2}.cv .cv-star.lit{fill:var(--acc)}
-@keyframes cvBoom{from{transform:scale(.4);opacity:.9}to{transform:scale(1.7);opacity:0}}
-@keyframes cvRing{from{opacity:.7;transform:scale(.92)}to{opacity:0;transform:scale(1.06)}}
-@keyframes cvSlash{from{opacity:1;transform:scale(.6)}to{opacity:0;transform:scale(1.3)}}
-@keyframes cvArc{0%{transform:translateY(0)}50%{transform:translateY(-14px)}100%{transform:translateY(0)}}
-@keyframes cvPulse{0%,100%{opacity:.55}50%{opacity:1}}
-@keyframes cvPop{50%{transform:scale(1.18)}}
-@keyframes cvCoin{from{transform:rotateY(0)}to{transform:rotateY(360deg)}}
-@media (prefers-reduced-motion:reduce){.cv .cv-troop,.cv .cv-bar i{transition:none}.cv .cv-lunge,.cv .cv-aura,.cv .cv-boom,.cv .cv-splash,.cv .cv-ring,.cv .cv-dep,.cv .cv-ragecast,.cv .cv-slash,.cv .cv-ball,.cv .cv-cursor,.cv .cv-coin{animation:none}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media (max-width:640px){
-.cv.game-fill>.cv-board:not(:has(.cv-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-.cv.game-fill>.cv-board:has(.cv-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.cv{gap:6px}
-.cv .cv-hud{gap:4px}
-.cv .cv-hud .cv-chip{padding:4px 6px;min-height:0;font-size:9px}
-.cv .cv-hud .cv-chip[data-hud="meta"],.cv .cv-hud .cv-chip[data-hud="pct"]{display:none}
-.cv .cv-hud .cv-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.cv .cv-hud .cv-btn-label,.cv .cv-hud .cv-spacer{display:none}
-.cv .cv-side{max-height:30vh}
-.cv .cv-side .cv-b{min-height:38px;padding:6px 8px;font-size:11px}
-.cv .cv-ov{padding:8px}
-.cv .cv-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.cv .cv-body,.cv .cv-cheats,.cv .cv-help{scrollbar-width:none}
-.cv .cv-body::-webkit-scrollbar,.cv .cv-cheats::-webkit-scrollbar,.cv .cv-help::-webkit-scrollbar{display:none}
-.cv .cv-help{grid-template-columns:1fr;gap:8px}
-.cv .cv-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.cv .cv-note{display:none}
-}
-@media (pointer:coarse){
-.cv .cv-hud .cv-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.cv .cv-card .cv-b{min-height:44px}
-}
-</style>
-  <div class="cv-hud">
-    <span class="cv-chip g">GOLD <b data-hud="gold">0</b></span>
-    <span class="cv-chip e">ELIXIR <b data-hud="elixir">0</b></span>
-    <span class="cv-chip">ARMY <b data-hud="army">0</b>/<b data-hud="cap">0</b></span>
-    <span class="cv-chip" data-hud="meta">TIER <b data-hud="tier">1</b> · BEST <b data-hud="best">0</b></span>
-    <span class="cv-chip" data-hud="time" hidden>TIME <b data-hud="timeval">—</b></span>
-    <span class="cv-chip" data-hud="pct" hidden>DEST <b data-hud="pctval">0%</b></span>
-    <span class="cv-chip"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <span class="cv-spacer"></span>
-    <button class="cv-btn primary" type="button" data-act="primary" data-el="primary" aria-label="Primary action" title="Primary action (A)"><span class="cv-btn-label">Attack (A)</span></button>
-    <button class="cv-btn" type="button" data-act="pad" data-el="padbtn" aria-label="Virtual pad" title="Virtual pad (V)">${iconSVG("gamepad2", { size: 14 })}<span class="cv-btn-label">Pad</span></button>
-    <button class="cv-btn cv-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="cv-btn-label">Help</span></button>
-    <button class="cv-btn cv-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="cv-btn-label">Cheats</span></button>
-    <button class="cv-btn cv-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="cv-btn-label">Pause</span></button>
-    <button class="cv-btn cv-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="cv-btn-label">Restart</span></button>
-    <button class="cv-btn cv-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="cv-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel cv-board" data-board>
-    <svg class="cv-bsvg" viewBox="0 0 360 360" preserveAspectRatio="xMidYMid meet" data-el="board" role="img" aria-label="Village battlefield">
-      <g data-g="cells"></g><g data-g="marks"></g><g data-g="builds"></g><g data-g="troops"></g><g data-g="prev"></g><g data-g="fx"></g>
-    </svg>
-    <div class="cv-ov" data-el="ov" hidden>
-      <div class="cv-ovcard">
-        <div class="cv-head" data-el="ovhead"></div>
-        <div class="cv-body" data-el="ovcard"></div>
-        <div class="cv-foot" data-el="ovfoot"></div>
-      </div>
-    </div>
-    <div class="cv-ov" data-ov="pause" hidden>
-      <div class="cv-ovcard">
-        <div class="cv-head"><h3>Paused</h3></div>
-        <div class="cv-body"><p>The battle, bot and timers are frozen.</p></div>
-        <div class="cv-foot"><span class="cv-note">Press P or Esc to resume</span><button class="cv-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="cv-ov" data-ov="cheat" hidden>
-      <div class="cv-ovcard">
-        <div class="cv-head"><h3>Cheats</h3><button class="cv-btn" type="button" data-cheat="close" aria-label="Close cheats">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="cv-cheats">
-          <button class="cv-b" data-cheat="res">Max resources</button>
-          <button class="cv-b" data-cheat="maxv">Max village</button>
-          <button class="cv-b" data-cheat="army">Full army</button>
-          <button class="cv-b" data-cheat="god">God mode</button>
-          <button class="cv-b" data-cheat="onehit">One-hit buildings</button>
-          <button class="cv-b" data-cheat="freeze">Freeze battle time</button>
-          <button class="cv-b" data-cheat="win">Win current battle</button>
-          <button class="cv-b" data-cheat="tier">+1 tier</button>
-        </div>
-        <div class="cv-foot"><span class="cv-note">Offline games only</span></div>
-      </div>
-    </div>
-    <div class="cv-ov" data-ov="help" hidden>
-      <div class="cv-ovcard">
-        <div class="cv-head"><h3>How to play</h3><button class="cv-btn" type="button" data-help-close aria-label="Close help">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="cv-help">
-          <div>
-            <b>Build phase</b>
-            <ul>
-              <li>Pick a building from the panel, then click/tap an empty cell to place it.</li>
-              <li>Click a building to select it: upgrade (U) or move (M) it.</li>
-              <li>Train barbarians, archers and giants with elixir, or use Quick army (F).</li>
-              <li>Press A / Attack when ready. A coin toss decides who raids first.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap the panel to build/train and tap the grid to place troops.</li>
-              <li>Toggle the D-pad with the Pad button; A confirms, B cancels.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Raid phase</b>
-            <ul>
-              <li>Your hero and trained troops deploy on the outer ring of the enemy base.</li>
-              <li>Use 1–4 to pick a troop, click a ring cell to deploy it.</li>
-              <li>G = Rage, D = Auto deploy, X = End raid. Destroy the Town Hall for a star.</li>
-              <li><span class="cv-kbd">H</span> help · <span class="cv-kbd">C</span> cheats · <span class="cv-kbd">P</span> pause · <span class="cv-kbd">R</span> restart</li>
-            </ul>
-            <b>Rules</b>
-            <ul>
-              <li>Two raids decide the match; higher destruction percent wins.</li>
-              <li>Winning unlocks the next tier and a bonus. Gold/elixir cap at 3000.</li>
-              <li>Cheats are available in offline games only.</li>
-            </ul>
-            <div class="cv-foot"><span class="cv-note">Press H to reopen this guide</span><button class="cv-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-  <div class="cv-side" data-el="side">
-    <div class="cv-card" data-el="panel"></div>
-    <div class="cv-note" data-el="note"></div>
-  </div>
-  <div class="cv-pad">
-    <div class="cv-dpad">
-      <span></span><button type="button" data-vk="up">▲</button><span></span>
-      <button type="button" data-vk="left">◀</button><button type="button" data-vk="down">▼</button><button type="button" data-vk="right">▶</button>
-    </div>
-    <div class="cv-ab"><button type="button" data-vk="ok">A</button><button type="button" data-vk="cancel">B</button></div>
-  </div>
-</div>`;
+    /* ---------------- shell (UI kit): HUD + board + side panel + overlays ---------------- */
+    createGameShell(root, {
+      prefix: "cv",
+      dataKey: "cv",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["turn", "score", "best"],
+        values: { gold: "0" },
+      },
+      info: [
+        { raw: '<span class="gui-chip e">ELIXIR <b data-hud="elixir">0</b></span>' },
+        { raw: '<span class="gui-chip">ARMY <b data-hud="army">0</b>/<b data-hud="cap">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="meta">TIER <b data-hud="tier">1</b> \u00b7 BEST <b data-hud="best">0</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="time" hidden>TIME <b data-hud="timeval">0s</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="pct" hidden>DEST <b data-hud="pctval">0%</b></span>' },
+        { raw: '<span class="gui-chip"><i class="game-status-dot"></i><span data-status>Ready</span></span>' },
+      ],
+      controls: [
+        { label: "Attack (A)", attrs: ' data-act="primary" data-el="primary" title="Primary action (A)"', variant: "primary" },
+        { label: "Pad", icon: "gamepad2", attrs: ' data-act="pad" data-el="padbtn" title="Virtual pad (V)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const svg = mk("svg", {
+            class: "cv-bsvg", viewBox: "0 0 360 360", preserveAspectRatio: "xMidYMid meet",
+            "data-el": "board", role: "img", "aria-label": "Village battlefield",
+          }, board);
+          for (const name of ["cells", "marks", "builds", "troops", "prev", "fx"]) mk("g", { "data-g": name }, svg);
+          return { svg };
+        },
+      },
+      overlays: {
+        status: {
+          title: "Match",
+          body: '<div data-el="ovcard"></div>',
+          footHTML: '<div class="gui-foot" data-el="ovfoot"></div>',
+        },
+        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          note: "Offline games only",
+          toggles: [
+            { key: "cheat", value: "god", label: "God mode" },
+            { key: "cheat", value: "onehit", label: "One-hit buildings" },
+            { key: "cheat", value: "freeze", label: "Freeze battle time" },
+          ],
+          cardActions: [
+            { key: "cheat", value: "res", label: "Max resources" },
+            { key: "cheat", value: "maxv", label: "Max village" },
+            { key: "cheat", value: "army", label: "Full army" },
+            { key: "cheat", value: "win", label: "Win current battle" },
+            { key: "cheat", value: "tier", label: "+1 tier" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Build phase", items: [
+              "Pick a building from the panel, then click/tap an empty cell to place it.",
+              "Click a building to select it: upgrade (U) or move (M) it.",
+              "Train barbarians, archers and giants with elixir, or use Quick army (F).",
+              "Press A / Attack when ready. A coin toss decides who raids first.",
+            ] },
+            { title: "Mobile", items: [
+              "Tap the panel to build/train and tap the grid to place troops.",
+              "Toggle the D-pad with the Pad button; A confirms, B cancels.",
+            ] },
+            { title: "Raid phase", items: [
+              "Your hero and trained troops deploy on the outer ring of the enemy base.",
+              "Use 1\u20134 to pick a troop, click a ring cell to deploy it.",
+              "G = Rage, D = Auto deploy, X = End raid. Destroy the Town Hall for a star.",
+              '<span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause \u00b7 <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Rules", items: [
+              "Two raids decide the match; higher destruction percent wins.",
+              "Winning unlocks the next tier and a bonus. Gold/elixir cap at 3000.",
+              "Cheats are available in offline games only.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const arrow = (dir, d) => {
+            const btn = mk("button", { class: "gui-key", type: "button", "data-vk": dir, "aria-label": dir }, padEl);
+            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
+            mk("path", { d }, svg);
+          };
+          arrow("up", "M12 19V5M6 11l6-6 6 6");
+          arrow("left", "M19 12H5M11 6l-6 6 6 6");
+          arrow("down", "M12 5v14M6 13l6 6 6-6");
+          arrow("right", "M5 12h14M13 6l6 6-6 6");
+          mk("button", { class: "gui-key", type: "button", "data-vk": "ok", "aria-label": "Confirm", text: "A" }, padEl);
+          mk("button", { class: "gui-key", type: "button", "data-vk": "cancel", "aria-label": "Cancel", text: "B" }, padEl);
+        },
+      },
+      onBuild(ui) {
+        const side = ui.mk("div", { class: "cv-side", "data-el": "side" }, ui.app);
+        ui.mk("div", { class: "cv-card", "data-el": "panel" }, side);
+        ui.mk("div", { class: "cv-note", "data-el": "note" }, side);
+      },
+    });
+    /* ekspedisi lama: tombol Close cheat memakai data-cheat="close" */
+    root.querySelectorAll("[data-cheat-close]").forEach((b) => { b.dataset.cheat = "close"; });
 
     const $ = (s) => root.querySelector(s);
     const wrap = $(".cv"), board = $('[data-el="board"]');
     const gCells = $('[data-g="cells"]'), gMarks = $('[data-g="marks"]'), gBuilds = $('[data-g="builds"]'), gTroops = $('[data-g="troops"]'), gPrev = $('[data-g="prev"]'), gFx = $('[data-g="fx"]');
     const panelEl = $('[data-el="panel"]'), noteEl = $('[data-el="note"]'), statusEl = $("[data-status]");
-    const ovEl = $('[data-el="ov"]'), ovHead = $('[data-el="ovhead"]'), ovCard = $('[data-el="ovcard"]'), ovFoot = $('[data-el="ovfoot"]');
+    const ovEl = $('[data-ov="status"]'), ovHead = $('[data-ov="status"] .gui-head h3'), ovCard = $('[data-el="ovcard"]'), ovFoot = $('[data-el="ovfoot"]');
     const cheatsEl = $('[data-ov="cheat"]'), pauseEl = $('[data-ov="pause"]'), helpEl = $('[data-ov="help"]');
     const primaryBtn = $('[data-el="primary"]'), padBtn = $('[data-el="padbtn"]');
     const hud = {
@@ -804,7 +694,7 @@ export function mount(root, context = {}) {
             h += `</div>`;
             if (mine) {
                 const hOn = !!heroOf(b);
-                h += `<div class="cv-row">${btn("rage", b.rageUsed ? "Rage used" : "⚡ Rage (G)", b.rageUsed || !hOn, "vio")}${btn("all", "Auto deploy (D)", false, "")}${btn("end", "End (X)", false, "ghost")}</div>`;
+                h += `<div class="cv-row">${btn("rage", b.rageUsed ? "Rage used" : "Rage (G)", b.rageUsed || !hOn, "vio")}${btn("all", "Auto deploy (D)", false, "")}${btn("end", "End (X)", false, "ghost")}</div>`;
             }
             return h;
         }
@@ -819,7 +709,7 @@ export function mount(root, context = {}) {
         if (sel && v.grid[sel.y]?.[sel.x]) {
             const bd = v.grid[sel.y][sel.x], s = BLD[bd.t], c = upCost(bd.t, bd.l);
             h += `<div class="cv-info" style="margin-top:8px"><b>${s.label}</b> · Lv ${bd.l}/3</div>`;
-            h += `<div class="cv-row">${btn("upgrade", bd.l >= 3 ? "Max level" : `Upgrade ${c} ${s.cur} (U)`, bd.l >= 3 || state.phase !== "build", "")}${btn("move", moveFrom ? "Pick cell (M)" : "Move (M)", state.phase !== "build", "ghost")}${btn("deselect", "✕", false, "ghost")}</div>`;
+            h += `<div class="cv-row">${btn("upgrade", bd.l >= 3 ? "Max level" : `Upgrade ${c} ${s.cur} (U)`, bd.l >= 3 || state.phase !== "build", "")}${btn("move", moveFrom ? "Pick cell (M)" : "Move (M)", state.phase !== "build", "ghost")}${btn("deselect", "Clear", false, "ghost")}</div>`;
         }
         h += `<div class="cv-grid3">`;
         for (const k of KINDS) h += btn("train", `${TROOPS[k].label} ×${v.army[k]}<small>${TROOPS[k].cost} elixir</small>`, state.phase !== "build" || tot >= cap || v.elixir < TROOPS[k].cost, "", `data-k="${k}"`);
@@ -839,14 +729,14 @@ export function mount(root, context = {}) {
         if (p === "coin") {
             show = true;
             const youFirst = state.first === me;
-            ovHead.innerHTML = `<h3>${youFirst ? "You attack first" : (online ? "Opponent attacks first" : "Enemy attacks first")}</h3>`;
-            ovCard.innerHTML = `<div class="cv-coin">⚔</div><p>Coin toss · raid ${state.raidNo + 1} of 2</p>`;
+            ovHead.textContent = youFirst ? "You attack first" : (online ? "Opponent attacks first" : "Enemy attacks first");
+            ovCard.innerHTML = `<div class="cv-coin">VS</div><p>Coin toss \u00b7 raid ${state.raidNo + 1} of 2</p>`;
             ovFoot.innerHTML = "";
         } else if (p === "between") {
             show = true;
             const r = state.results[state.battle.attacker];
             const who = state.battle.attacker === me ? "You" : (online ? "Opponent" : "Enemy");
-            ovHead.innerHTML = `<h3>${who} scored ${r.pct}%</h3>`;
+            ovHead.textContent = `${who} scored ${r.pct}%`;
             ovCard.innerHTML = `${starsSvg(r.stars)}<p>${state.battle.attacker === me ? "Now defend your village." : "Your turn to raid."}</p>`;
             ovFoot.innerHTML = `<span class="cv-note">Press A to continue</span><button class="cv-btn primary" type="button" data-act="continue">Continue (A)</button>`;
         } else if (p === "final") {
@@ -854,7 +744,7 @@ export function mount(root, context = {}) {
             const win = state.winner === me, draw = state.winner === 2;
             const title = draw ? "Draw" : win ? "Victory" : "Defeat";
             const mineR = state.results[me], oppR = state.results[1 - me];
-            ovHead.innerHTML = `<h3>${title}</h3>`;
+            ovHead.textContent = title;
             ovCard.innerHTML = `${starsSvg(mineR.stars)}<p>You ${mineR.pct}% · ${online ? "Opponent" : "Enemy"} ${oppR.pct}%${!online && win ? ` · Tier ${state.tier}` : ""}</p>`;
             ovFoot.innerHTML = `<span class="cv-note">Press A to continue</span><button class="cv-btn primary" type="button" data-act="continue">${online ? "Rematch (A)" : "Back to village (A)"}</button>`;
         }
@@ -877,7 +767,7 @@ export function mount(root, context = {}) {
         if (cb) { cb.disabled = online; cb.classList.toggle("on", cheatOpen); }
         const pb = root.querySelector("[data-pause]");
         if (pb) {
-            const label = pb.querySelector(".cv-btn-label");
+            const label = pb.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pb.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pb.disabled = online;
@@ -920,14 +810,14 @@ export function mount(root, context = {}) {
         if (online) hud.meta.innerHTML = `You <b>P${me + 1}</b>${cheated ? "" : ""}`;
         else { hud.tier.textContent = state.tier; hud.best.textContent = best; }
         hud.time.hidden = !b;
-        hud.timeval.textContent = b ? `${Math.max(0, Math.ceil(b.time))}s` : "—";
+        hud.timeval.textContent = b ? `${Math.max(0, Math.ceil(b.time))}s` : "0s";
         hud.pct.hidden = !b;
         hud.pctval.textContent = `${b && b.totalW ? Math.round(100 * b.deadW / b.totalW) : 0}%`;
         const phaseTxt = { build: online ? (state.ready[me] ? "Waiting opponent" : "Build · Ready up") : "Build", coin: "Coin toss", raid: b && b.attacker === me ? "Raiding" : "Defending", between: "Intermission", final: "Match over" };
         statusEl.textContent = phaseTxt[state.phase] || "…";
         primaryBtn.hidden = state.phase === "raid" || state.phase === "coin";
         const primaryText = state.phase === "build" ? (online ? (state.ready[me] ? "Ready ✓" : "Ready (A)") : "Attack (A)") : state.phase === "between" ? "Continue (A)" : online ? "Rematch (A)" : "Back to village (A)";
-        const primaryLabel = primaryBtn.querySelector(".cv-btn-label");
+        const primaryLabel = primaryBtn.querySelector(".gui-btn-label");
         if (primaryLabel) primaryLabel.textContent = primaryText;
         primaryBtn.setAttribute("aria-label", primaryText);
         primaryBtn.disabled = online && state.phase === "build" && state.ready[me];
@@ -1143,6 +1033,7 @@ export function mount(root, context = {}) {
             board.removeEventListener("pointermove", handleMove);
             window.removeEventListener("keydown", handleKey);
             for (const off of offs) { try { off(); } catch (_) { } }
+            root.replaceChildren();
         },
     };
 }

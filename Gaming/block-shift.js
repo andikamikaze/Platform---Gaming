@@ -5,6 +5,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
   id: "block-shift",
@@ -100,7 +101,7 @@ function trackPath(path, from, to) {
 /* ---------- Game ---------- */
 
 export function mount(root, context = {}) {
-  const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+  const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
   const online = mode === "room" && Boolean(room);
   const playerIndex = online && !room.isHost ? 1 : 0;
   let roomData = room?.room || null;
@@ -125,206 +126,78 @@ export function mount(root, context = {}) {
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* abaikan */ } },
   };
   const best = store.get(META.bestKey, {});
+  const kitUI = createGameShell(root, {
+    prefix: "bs",
+    boardClass: "bs-board",
+    category: context.category || META.category,
+    hud: { keys: { level: "level", score: "you", best: "best", time: "time" }, },
+    info: [
+    { raw: "<span class=\"bs-chip gui-chip\"><i class=\"bs-dot foe\"></i><span data-hud=\"foe-name\">Bot</span> <b data-hud=\"foe\">0/0</b></span>" },
+    { raw: "<span class=\"bs-chip gui-chip\">WRONG <b data-hud=\"wrong\">0</b></span>" },
+    { raw: "<span class=\"bs-chip gui-chip\">MOVABLE <b data-hud=\"movable\">0</b></span>" },
+    { raw: "<span class=\"bs-chip bs-chip-note gui-chip\" data-hud=\"note\"></span>" }
+    ],
+    controls: [
+    { label: "${Object.entries(LEVELS).map(([k, v]) => `<option value=\"${k}\"${k ===", attrs: "data-diff=\"\" data-host-only=\"\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"bs-stage\" data-stage=\"\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
+      { title: "Controls", items: ["<span class=\"gui-kbd\">Klik</span> blok untuk menggesernya; klik kotak tujuan bila ada beberapa pilihan.","<span class=\"gui-kbd\">Panah</span> / <span class=\"gui-kbd\">WASD</span> menggeser blok terpilih atau memindahkan pilihan.","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart","Di mobile, pakai tombol panah virtual di bawah papan."], paragraphs: [] },
+      { title: "Hindari buntu", items: ["Jangan biarkan ruang kosong terkurung dinding atau sudut.","Blok berbingkai putih masih bisa digeser; bila tersisa 1, langkahmu hampir habis."], paragraphs: [] },
+      { title: "Rules", items: ["Susun blok persis seperti <b>Target pola</b> lebih dulu dari lawan.","Satu langkah = geser satu blok ke kotak kosong bersebelahan. Dinding tidak bisa digeser.","Ada batas langkah; jika habis, pemenangnya yang blok salahnya paling sedikit.","Lawan Bot: siapa duluan diundi. Multiplayer: posisi P1/P2 diundi, P1 jalan lebih dulu."], paragraphs: [] }
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        body: "<div ><button class=\"gui-btn\" type=\"button\" data-cheats-close=\"\" aria-label=\"Close\">${iconSVG(\"x\", { size: 14 })}</button></div> <div data-cheat-grid=\"\"></div> <div ><span >Hanya mode vs Bot · rekor tidak dicatat setelah memakai cheat</span><button class=\"gui-btn\" type=\"button\" data-cheats-close=\"\">Done</button></div>",
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    over: {
+      title: "<span data-out=\"title\">—</span>",
+      body: "<div ></div> <div class=\"bs-stats\"> <div class=\"bs-stat\"><u>Langkah</u><b data-out=\"moves\">0/0</b></div> <div class=\"bs-stat\"><u>Salah</u><b data-out=\"wrong\">0</b></div> <div class=\"bs-stat\"><u>Terbaik</u><b data-out=\"best\">—</b></div> <div class=\"bs-stat\"><u>Waktu</u><b data-out=\"time\">0:00</b></div> </div> <div > <span data-out=\"wait\" hidden=\"\">Menunggu host…</span> <button class=\"gui-btn\" type=\"button\" data-new=\"\" data-host-only=\"\">Level baru</button> </div>",
+    }
+    },
+  pad: {
+    build(padEl, { mk }) {
+      padEl.setAttribute("data-pad", ""); padEl.setAttribute("aria-label", "Kontrol virtual");
+      padEl.insertAdjacentHTML("beforeend", "<button class=\"bs-btn bs-key\" type=\"button\" data-dir=\"-1,0\" style=\"grid-column:2\" aria-label=\"Atas\">▲</button>\n        <button class=\"bs-btn bs-key\" type=\"button\" data-dir=\"0,-1\" style=\"grid-column:1;grid-row:2\" aria-label=\"Kiri\">◀</button>\n        <button class=\"bs-btn bs-key\" type=\"button\" data-dir=\"1,0\" style=\"grid-column:2;grid-row:2\" aria-label=\"Bawah\">▼</button>\n        <button class=\"bs-btn bs-key\" type=\"button\" data-dir=\"0,1\" style=\"grid-column:3;grid-row:2\" aria-label=\"Kanan\">▶</button>");
+    },
+  },
+  });
 
-  root.innerHTML = `
-    <div class="game-app bs game-fill" data-bs>
-      <style>
-        .bs{--line:rgba(148,163,184,.28);--soft:rgba(255,255,255,.04);--surface:#0b1220;--ink:#e5e7eb;--mut:#94a3b8;--acc:#2dd4bf;min-width:0;max-width:100%;overflow-x:clip;-webkit-tap-highlight-color:transparent;color:var(--ink)}
-        .bs [hidden]{display:none!important}
-        .bs *,.bs *::before,.bs *::after{box-sizing:border-box}
-        .bs :where(svg,canvas,img){max-width:100%;height:auto}
-        .bs :where(button,[role="button"],select,input){touch-action:manipulation}
-        .bs :where(button,[role="button"],select,input):focus-visible{outline:2px solid currentColor;outline-offset:2px}
-        /* HUD: semua info + kontrol, satu baris di atas papan */
-        .bs-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-        .bs-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--soft);color:var(--mut);white-space:nowrap}
-        .bs-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-        .bs-chip-note{max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;opacity:.8}
-        .bs-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--line)}
-        .bs-dot.you{background:var(--acc)}
-        .bs-dot.foe{background:#e07a4f}
-        .bs-spacer{flex:1 1 auto}
-        .bs-btn,.bs-select{border:1px solid var(--line);border-radius:9px;background:var(--soft);color:var(--ink);font:inherit;padding:8px 12px;min-height:32px;cursor:pointer;font-family:inherit}
-        .bs-btn:hover,.bs-select:hover{border-color:var(--acc);color:#fff}
-        .bs-btn.on{border-color:var(--acc);color:var(--acc);background:rgba(45,212,191,.12)}
-        .bs-btn:disabled{opacity:.45;cursor:not-allowed}
-        .bs-select{padding:6px 8px}
-        .bs-icon-btn{display:inline-flex;align-items:center;gap:6px}
-        .bs-icon-btn svg{flex:none;display:block}
-        /* Papan + arena */
-        .bs-board{position:relative;display:flex;flex-direction:column;width:100%;min-height:0;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--soft);overflow:hidden}
-        .bs.game-fill > .bs-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-        .bs-stage{display:flex;align-items:center;justify-content:center;gap:20px;flex:1 1 auto;min-height:0}
-        .bs-main{display:flex;flex-direction:column;align-items:center;gap:10px;min-width:0}
-        .bs-side{display:flex;flex-direction:column;gap:16px;flex:0 0 150px}
-        .bs-mini small{display:block;margin-bottom:6px;font-size:12px;opacity:.7}
-        .bs-mini-grid{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:3px;padding:5px;border:1px solid var(--line);border-radius:8px;background:var(--soft);aspect-ratio:1}
-        .bs-mini-grid i{border-radius:3px;border:1px dashed var(--line)}
-        .bs-mini-grid i.b{border:0}
-        .bs-mini-grid i.w{border:0;background:rgba(127,127,127,.45)}
-        .bs-grid{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:6px;width:min(100%,420px);aspect-ratio:1;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
-        .bs-cell{position:relative;display:grid;place-items:center;min-width:0;padding:0;border:0;border-radius:10px;font:inherit;font-size:clamp(14px,4vw,22px);color:#fff;touch-action:manipulation;cursor:pointer}
-        .bs-block{background:var(--c);transition:transform .12s}
-        .bs-block:active{transform:scale(.94)}
-        .bs-block.is-movable{box-shadow:inset 0 0 0 2px rgba(255,255,255,.55)}
-        .bs-block.is-wrong{box-shadow:inset 0 0 0 3px #e11d48}
-        .bs-empty{background:transparent;border:1.5px dashed var(--line)}
-        .bs-empty.is-target{border-color:currentColor;background:var(--soft)}
-        .bs-wall{background:repeating-linear-gradient(45deg,rgba(127,127,127,.5) 0 4px,rgba(127,127,127,.28) 4px 8px);cursor:default}
-        .bs-cell.is-sel{outline:2px solid currentColor;outline-offset:2px;z-index:1}
-        .bs-cell.is-last{animation:bs-pop .18s ease-out}
-        .bs-cell.is-hint-from,.bs-cell.is-hint-to{outline:3px solid #22c55e;outline-offset:2px}
-        .bs-cell.has-ghost::after{content:"";position:absolute;right:5px;bottom:5px;width:9px;height:9px;border-radius:50%;background:var(--g);border:1.5px solid #fff}
-        .bs-wait{padding:40px 0;text-align:center;opacity:.7}
-        .bs-pad{display:none;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(2,52px);gap:6px;justify-content:center;margin:12px auto 0}
-        .bs-key{display:grid;place-items:center;padding:0;font-size:18px;touch-action:manipulation}
-        @media (pointer:coarse),(max-width:640px){.bs-pad{display:grid}}
-        /* Overlay modal (result / pause / cheat / help) */
-        .bs-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(127,127,127,.2);backdrop-filter:blur(2px)}
-        .bs-sheet{width:min(460px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink)}
-        .bs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:12px}
-        .bs-head h3{margin:0;font-size:16px}
-        .bs-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:14px}
-        .bs-help,.bs-cheats,.bs-stats{flex:1 1 auto;min-height:0;overflow:auto}
-        .bs-sheet ul{margin:0 0 12px;padding-left:18px;font-size:13px;line-height:1.55}
-        .bs-sheet h4{margin:14px 0 4px;font-size:13px}
-        .bs-sheet kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--ink);font:inherit}
-        .bs-cheats{display:grid;gap:8px;margin:0}
-        .bs-cheats button{display:flex;justify-content:space-between;gap:10px;text-align:left}
-        .bs-note-sm{margin:0;font-size:12px;opacity:.7}
-        .bs-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
-        .bs-stat{border:1px solid var(--line);border-radius:10px;padding:8px}
-        .bs-stat u{display:block;font-size:10px;text-decoration:none;text-transform:uppercase;opacity:.6}
-        .bs-stat b{display:block;margin-top:4px;font-size:17px;font-variant-numeric:tabular-nums}
-        @keyframes bs-pop{from{transform:scale(.82)}to{transform:scale(1)}}
-        @media (prefers-reduced-motion:reduce){.bs-cell,.bs-cell.is-last{animation:none;transition:none}}
-/* ==== FRONTEND REDESIGN · design.md — minimalist game utility ==== */
-.bs :where([class*="hud"],[class*="bar"],[class*="chips"],[class*="actions"],[class*="controls"],[class*="tools"],[class*="seg"],[class*="row"]){flex-wrap:wrap;min-width:0;gap:8px}
-.bs :is([class*="card"],[class*="panel"],[class*="sheet"],[class*="boardwrap"],[class*="board-wrap"],[class*="wrap"]){border-radius:12px;box-shadow:none}
-.bs :where(h2,h3,h4){line-height:1.25;letter-spacing:-.01em}
-.bs :where([class*="chip"],[class*="label"],[class*="meta"],[class*="hint"],[class*="note"],[class*="sub"]){font-size:12px;line-height:1.45}
-@media (max-width:768px){
-  .bs :where([class*="stage"],[class*="boardwrap"],[class*="board-wrap"],[class*="sheet"]){padding:12px}
-}
-@media (max-width:480px){
-  .bs :where(kbd,[class*="kbd"]){display:none}
-}
-@media (pointer:coarse){
-  .bs :where(button:not([aria-checked]):not([class*="switch"]),[role="button"],select){min-height:44px;min-width:44px}
-}
-@media (prefers-reduced-motion:reduce){
-  .bs *,.bs *::before,.bs *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-}
-/* --- fill height + mobile refinements (LAST: beat pointer:coarse 44px) --- */
-@media (max-width:640px){
-.bs.game-fill > .bs-board:not(:has(.bs-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.bs.game-fill > .bs-board:has(.bs-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.bs .bs-hud{gap:5px;margin-bottom:8px}
-.bs .bs-hud .bs-chip{padding:4px 6px;font-size:9px}
-.bs .bs-hud .bs-chip-note,.bs .bs-hud .bs-chip:has([data-hud="wrong"]),.bs .bs-hud .bs-chip:has([data-hud="movable"]),.bs .bs-hud .bs-chip:has([data-hud="best"]),.bs .bs-hud .bs-chip:has([data-hud="time"]){display:none}
-.bs .bs-hud .bs-btn,.bs .bs-hud .bs-select{min-height:32px;min-width:0;padding:5px 9px;font-size:9px}
-.bs .bs-hud .bs-btn-label,.bs .bs-hud .bs-spacer{display:none}
-.bs-stage{flex-direction:column;gap:10px}
-.bs-side{flex:none;width:100%;flex-direction:row;justify-content:center;gap:10px}
-.bs-side .bs-mini{flex:1;max-width:140px}
-.bs-grid{width:min(100%,360px);gap:4px;padding:6px}
-.bs-ov{padding:8px}
-.bs .bs-sheet{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.bs .bs-help,.bs .bs-cheats,.bs .bs-stats{scrollbar-width:none}
-.bs .bs-help::-webkit-scrollbar,.bs .bs-cheats::-webkit-scrollbar,.bs .bs-stats::-webkit-scrollbar{display:none}
-.bs .bs-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.bs .bs-note-sm{display:none}
-}
-      </style>
-      <div class="bs-hud">
-        <span class="bs-chip">LV <b data-hud="level">1</b></span>
-        <span class="bs-chip"><i class="bs-dot you"></i>YOU <b data-hud="you">0/0</b></span>
-        <span class="bs-chip"><i class="bs-dot foe"></i><span data-hud="foe-name">Bot</span> <b data-hud="foe">0/0</b></span>
-        <span class="bs-chip">WRONG <b data-hud="wrong">0</b></span>
-        <span class="bs-chip">MOVABLE <b data-hud="movable">0</b></span>
-        <span class="bs-chip">BEST <b data-hud="best">—</b></span>
-        <span class="bs-chip">TIME <b data-hud="time">0:00</b></span>
-        <span class="bs-chip bs-chip-note" data-hud="note"></span>
-        <span class="bs-spacer"></span>
-        <select class="bs-select" data-diff data-host-only aria-label="Tingkat kesulitan">
-          ${Object.entries(LEVELS).map(([k, v]) => `<option value="${k}"${k === ui.diff ? " selected" : ""}>${v.label}</option>`).join("")}
-        </select>
-        <button class="bs-btn bs-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bs-btn-label">Help</span></button>
-        <button class="bs-btn bs-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="bs-btn-label">Cheats</span></button>
-        <button class="bs-btn bs-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bs-btn-label">Pause</span></button>
-        <button class="bs-btn bs-icon-btn" type="button" data-restart data-host-only aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bs-btn-label">Restart</span></button>
-        <button class="bs-btn bs-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bs-btn-label">Exit game</span></button>
-      </div>
-      <section class="game-panel bs-board" data-board>
-        <div class="bs-stage" data-stage></div>
-        <div class="bs-ov" data-ov="over" hidden>
-          <div class="bs-sheet" role="dialog" aria-label="Hasil">
-            <div class="bs-head"><h3 data-out="title">—</h3></div>
-            <div class="bs-stats">
-              <div class="bs-stat"><u>Langkah</u><b data-out="moves">0/0</b></div>
-              <div class="bs-stat"><u>Salah</u><b data-out="wrong">0</b></div>
-              <div class="bs-stat"><u>Terbaik</u><b data-out="best">—</b></div>
-              <div class="bs-stat"><u>Waktu</u><b data-out="time">0:00</b></div>
-            </div>
-            <div class="bs-foot">
-              <span class="bs-note-sm" data-out="wait" hidden>Menunggu host…</span>
-              <button class="bs-btn" type="button" data-new data-host-only>Level baru</button>
-            </div>
-          </div>
-        </div>
-        <div class="bs-ov" data-ov="pause" hidden>
-          <div class="bs-sheet" role="dialog" aria-label="Paused">
-            <div class="bs-head"><h3>Paused</h3></div>
-            <p class="bs-note-sm">Timer dan Bot dijeda selama permainan dijeda.</p>
-            <div class="bs-foot"><span class="bs-note-sm"></span><button class="bs-btn" type="button" data-resume>Resume</button></div>
-          </div>
-        </div>
-        <div class="bs-ov" data-ov="cheat" hidden>
-          <div class="bs-sheet" role="dialog" aria-label="Cheats">
-            <div class="bs-head"><h3>Cheats</h3><button class="bs-btn" type="button" data-cheats-close aria-label="Close">${iconSVG("x", { size: 14 })}</button></div>
-            <div class="bs-cheats" data-cheat-grid></div>
-            <div class="bs-foot"><span class="bs-note-sm">Hanya mode vs Bot · rekor tidak dicatat setelah memakai cheat</span><button class="bs-btn" type="button" data-cheats-close>Done</button></div>
-          </div>
-        </div>
-        <div class="bs-ov" data-ov="help" hidden>
-          <div class="bs-sheet" role="dialog" aria-label="How to play">
-            <div class="bs-head"><h3>How to play</h3><button class="bs-btn" type="button" data-help-close aria-label="Close">${iconSVG("x", { size: 14 })}</button></div>
-            <div class="bs-help">
-              <div>
-                <b>Controls</b>
-                <ul>
-                  <li><kbd>Klik</kbd> blok untuk menggesernya; klik kotak tujuan bila ada beberapa pilihan.</li>
-                  <li><kbd>Panah</kbd> / <kbd>WASD</kbd> menggeser blok terpilih atau memindahkan pilihan.</li>
-                  <li><kbd>H</kbd> help · <kbd>C</kbd> cheats · <kbd>P</kbd> pause · <kbd>R</kbd> restart</li>
-                  <li>Di mobile, pakai tombol panah virtual di bawah papan.</li>
-                </ul>
-                <b>Hindari buntu</b>
-                <ul>
-                  <li>Jangan biarkan ruang kosong terkurung dinding atau sudut.</li>
-                  <li>Blok berbingkai putih masih bisa digeser; bila tersisa 1, langkahmu hampir habis.</li>
-                </ul>
-              </div>
-              <div>
-                <b>Rules</b>
-                <ul>
-                  <li>Susun blok persis seperti <b>Target pola</b> lebih dulu dari lawan.</li>
-                  <li>Satu langkah = geser satu blok ke kotak kosong bersebelahan. Dinding tidak bisa digeser.</li>
-                  <li>Ada batas langkah; jika habis, pemenangnya yang blok salahnya paling sedikit.</li>
-                  <li>Lawan Bot: siapa duluan diundi. Multiplayer: posisi P1/P2 diundi, P1 jalan lebih dulu.</li>
-                </ul>
-                <div class="bs-foot"><span class="bs-note-sm">Press H to reopen this guide</span><button class="bs-btn" type="button" data-help-close>Got it</button></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-      <div class="bs-pad" data-pad aria-label="Kontrol virtual">
-        <button class="bs-btn bs-key" type="button" data-dir="-1,0" style="grid-column:2" aria-label="Atas">▲</button>
-        <button class="bs-btn bs-key" type="button" data-dir="0,-1" style="grid-column:1;grid-row:2" aria-label="Kiri">◀</button>
-        <button class="bs-btn bs-key" type="button" data-dir="1,0" style="grid-column:2;grid-row:2" aria-label="Bawah">▼</button>
-        <button class="bs-btn bs-key" type="button" data-dir="0,1" style="grid-column:3;grid-row:2" aria-label="Kanan">▶</button>
-      </div>
-    </div>`;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("bs-btn-label"));
+
 
   root.querySelectorAll("[data-host-only]").forEach((el) => { el.hidden = online && !room.isHost; });
   root.querySelectorAll("[data-ai-only]").forEach((el) => { el.hidden = online; });

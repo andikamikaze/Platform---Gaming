@@ -8,6 +8,7 @@
 /* Layout: single HUD bar + fill-height board + overlays/help.      */
 /* =============================================================== */
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 const ROUNDS = 5,
     PASS = 3,
@@ -115,209 +116,104 @@ export const META = {
 export function mount(root, context = {}) {
     const { onExit = () => {} } = context;
 
-    root.innerHTML = `
-<style>
-.t24-app{--t24-line:#ffffff24;--t24-ink:#e5e7eb;--t24-mut:#cbd5e1;--t24-acc:#14b8a6;--t24-panel:#182148;--t24-ok:#34d399;--t24-warn:#fbbf24;--t24-bad:#f87171;font:600 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
-.t24-app [hidden]{display:none!important}
-.t24-app button:focus-visible{outline:2px solid #2dd4bf;outline-offset:2px}
-.t24-app .t24-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.t24-app .t24-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--t24-line);border-radius:999px;background:var(--t24-panel);color:var(--t24-mut);white-space:nowrap}
-.t24-app .t24-chip b{color:#fff;font-weight:700;font-variant-numeric:tabular-nums}
-.t24-app .t24-timebar{display:inline-block;width:54px;height:4px;border-radius:2px;background:var(--t24-line);overflow:hidden}
-.t24-app .t24-timebar i{display:block;height:100%;width:100%;background:var(--t24-ok);transition:width .2s linear,background .2s}
-.t24-app .t24-timebar i.warn{background:var(--t24-warn)}
-.t24-app .t24-timebar i.danger{background:var(--t24-bad)}
-.t24-app .t24-spacer{flex:1 1 auto}
-.t24-app .t24-btn{border:1px solid var(--t24-line);border-radius:9px;background:var(--t24-panel);color:var(--t24-ink);padding:9px 14px;min-height:38px;font:700 11px/1 ui-monospace,monospace;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
-.t24-app .t24-btn:hover{border-color:var(--t24-acc);color:#fff}
-.t24-app .t24-btn.primary{background:#0f766e;border-color:#14b8a6;color:#fff}
-.t24-app .t24-btn.primary:hover{opacity:.92}
-.t24-app .t24-btn.on{border-color:var(--t24-acc);color:#fff}
-.t24-app .t24-btn:disabled{opacity:.45;cursor:not-allowed}
-.t24-app .t24-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.t24-app .t24-icon-btn svg{flex:none;display:block}
-.t24-app .t24-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:14px;border:1px solid var(--t24-line);border-radius:12px;background:linear-gradient(160deg,#0f172a,#1e293b);overflow:hidden}
-.t24-app .t24-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;max-width:560px;min-width:0;max-height:100%}
-.t24-app .t24-goal{display:flex;align-items:baseline;justify-content:center;gap:8px;flex-wrap:wrap;text-align:center}
-.t24-app .t24-big{font-size:clamp(36px,10vw,44px);font-weight:800;color:#34d399;line-height:1}
-.t24-app .t24-sub{color:#8b93a7;font-size:13px;font-weight:700;line-height:1.4}
-.t24-app .t24-tiles{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;min-height:80px;width:100%}
-.t24-app .t24-tile{flex:0 1 88px;min-width:72px;height:88px;border-radius:12px;border:1px solid #ffffff24;background:#182148;color:#fff;font-size:clamp(24px,7vw,29px);font-weight:800;padding:8px 12px;transition:transform .12s,border-color .15s,background .15s;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.t24-app .t24-tile small{font-size:9.5px;font-weight:700;color:#8b93a7;letter-spacing:.3px;max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.t24-app .t24-tile:hover{transform:translateY(-2px)}
-.t24-app .t24-tile.sel{border-color:#14b8a6;background:#134e4a}
-.t24-app .t24-tile.merged{border-color:#14b8a666}
-.t24-app .t24-ops{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.t24-app .t24-op{width:56px;height:48px;border-radius:10px;border:1px solid #ffffff24;background:#182148;color:#e5e7eb;font-size:22px;font-weight:800;padding:0;transition:transform .1s,border-color .15s;cursor:pointer}
-.t24-app .t24-op:hover{border-color:#14b8a6;transform:translateY(-2px)}
-.t24-app .t24-op.sel{border-color:#14b8a6;background:#134e4a}
-.t24-app .t24-expr{min-height:20px;font-size:14px;line-height:1.4;color:#94a3b8;font-weight:700;text-align:center;max-width:520px;overflow-wrap:anywhere}
-.t24-app .t24-feedback{min-height:22px;font-weight:800;font-size:15px;line-height:1.4;text-align:center}
-.t24-app .t24-feedback.good{color:#34d399}
-.t24-app .t24-feedback.bad{color:#f87171}
-.t24-app .t24-ov{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:14px;background:rgba(15,23,42,.92)}
-.t24-app .t24-card{display:flex;flex-direction:column;width:min(560px,100%);max-height:100%;overflow:hidden;padding:16px;border:1px solid var(--t24-line);border-radius:14px;background:var(--t24-panel);box-shadow:0 10px 30px rgba(0,0,0,.3)}
-.t24-app .t24-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:12px}
-.t24-app .t24-head h3{margin:0;font-size:14px;font-weight:800;color:#fff}
-.t24-app .t24-head h3.mgp-win{color:var(--t24-ok)}
-.t24-app .t24-head h3.mgp-lose{color:var(--t24-bad)}
-.t24-app .t24-body,.t24-app .t24-cheats,.t24-app .t24-help{flex:1 1 auto;min-height:0;overflow:auto;font-size:12px;color:var(--t24-mut)}
-.t24-app .t24-body p{margin:0 0 10px}
-.t24-app .t24-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
-.t24-app .t24-stat{border:1px solid var(--t24-line);border-radius:10px;padding:10px;text-align:center}
-.t24-app .t24-stat u{display:block;font-size:9px;letter-spacing:.1em;text-transform:uppercase;text-decoration:none;color:var(--t24-mut)}
-.t24-app .t24-stat b{display:block;margin-top:5px;font-size:18px;color:#fff;font-variant-numeric:tabular-nums}
-.t24-app .t24-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:14px}
-.t24-app .t24-note{font-size:10px;color:var(--t24-mut)}
-.t24-app .t24-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-.t24-app .t24-help b{display:block;margin-bottom:6px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--t24-mut)}
-.t24-app .t24-help ul{margin:0 0 12px;padding-left:16px;font-size:11px;line-height:1.7;color:var(--t24-mut)}
-.t24-app .t24-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--t24-line);border-bottom-width:2px;border-radius:5px;background:#0f172a;color:#e5e7eb;font:inherit}
-.t24-app .t24-cheats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;align-content:start}
-.t24-app .t24-cheats .t24-btn{width:100%;font-size:10px}
-@media (prefers-reduced-motion:reduce){.t24-app *{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
-
-/* --- layout redesign overrides (keep last) --- */
-.t24-app.game-fill > .t24-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (pointer:coarse){.t24-app button:not(:disabled){min-height:44px}}
-@media (max-width:640px){
-.t24-app.game-fill > .t24-board:not(:has(.t24-ov:not([hidden]))){aspect-ratio:4/3;flex:0 0 auto}
-.t24-app.game-fill > .t24-board:has(.t24-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.t24-app .t24-hud{gap:5px}
-.t24-app .t24-hud .t24-chip{padding:4px 6px;font-size:9px}
-.t24-app .t24-hud .t24-chip[data-hud="status"]{display:none}
-.t24-app .t24-hud .t24-timebar{width:40px}
-.t24-app .t24-hud .t24-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.t24-app .t24-hud .t24-btn-label,
-.t24-app .t24-spacer{display:none}
-.t24-app .t24-ov{padding:8px}
-.t24-app .t24-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.t24-app .t24-body,.t24-app .t24-cheats,.t24-app .t24-help{scrollbar-width:none}
-.t24-app .t24-body::-webkit-scrollbar,
-.t24-app .t24-cheats::-webkit-scrollbar,
-.t24-app .t24-help::-webkit-scrollbar{display:none}
-.t24-app .t24-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--t24-line)}
-.t24-app .t24-note{display:none}
-.t24-app .t24-wrap{gap:8px}
-.t24-app .t24-goal{gap:6px}
-.t24-app .t24-big{font-size:34px}
-.t24-app .t24-sub{font-size:11px}
-.t24-app .t24-tiles{gap:6px;min-height:76px}
-.t24-app .t24-tile{min-width:68px;height:76px}
-.t24-app .t24-ops{gap:6px}
-.t24-app .t24-expr{font-size:12px}
-.t24-app .t24-feedback{font-size:13.5px}
-}
-</style>
-<div class="game-app t24-app game-fill" data-t24>
-  <div class="t24-hud">
-    <span class="t24-chip t24-status"><i class="game-status-dot"></i><span data-hud="status">Ready</span></span>
-    <span class="t24-chip">PUZZLE <b data-hud="round">1</b>/${ROUNDS}</span>
-    <span class="t24-chip">SOLVED <b data-hud="score">0</b></span>
-    <span class="t24-chip">TIME <span class="t24-timebar"><i data-hud="time"></i></span><b data-hud="secs">${TIME_LIMIT}</b>s</span>
-    <span class="t24-spacer"></span>
-    <button class="t24-btn" type="button" data-act="undo" title="Undo (U)">Undo</button>
-    <button class="t24-btn" type="button" data-act="skip" title="Skip puzzle">Skip</button>
-    <button class="t24-btn" type="button" data-act="reset" title="Reset puzzle">Reset</button>
-    <button class="t24-btn t24-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="t24-btn-label">Help</span></button>
-    <button class="t24-btn t24-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="t24-btn-label">Cheats</span></button>
-    <button class="t24-btn t24-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="t24-btn-label">Pause</span></button>
-    <button class="t24-btn t24-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="t24-btn-label">Restart</span></button>
-    <button class="t24-btn t24-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="t24-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel t24-board" data-board>
-    <div class="t24-wrap">
-      <div class="t24-goal"><span class="t24-big">24</span><span class="t24-sub">combine all four numbers</span></div>
-      <div class="t24-tiles" data-el="tiles"></div>
-      <div class="t24-ops" data-el="ops">
-        <button class="t24-op" data-op="+">+</button>
-        <button class="t24-op" data-op="-">-</button>
-        <button class="t24-op" data-op="x">x</button>
-        <button class="t24-op" data-op="/">/</button>
-      </div>
-      <div class="t24-expr" data-el="expr"></div>
-      <div class="t24-feedback" data-el="fb"></div>
-    </div>
-    <div class="t24-ov" data-ov="ready">
-      <div class="t24-card">
-        <div class="t24-head"><h3>Target 24</h3><span class="t24-note">Number puzzle</span></div>
-        <div class="t24-body">
-          <p>Tap a number, tap an operation, tap a second number - they merge into the result. Keep merging until one value remains: exactly 24. Every puzzle is solvable, undo is free, and you get ${TIME_LIMIT} seconds each. Solve ${PASS} of ${ROUNDS} to win.</p>
-          <div class="t24-stats">
-            <div class="t24-stat"><u>Puzzles</u><b>${ROUNDS}</b></div>
-            <div class="t24-stat"><u>Pass mark</u><b>${PASS}</b></div>
-            <div class="t24-stat"><u>Per puzzle</u><b>${TIME_LIMIT}s</b></div>
-          </div>
-        </div>
-        <div class="t24-foot"><span class="t24-note">Enter / Space to start</span><button class="t24-btn primary" type="button" data-launch>Start game</button></div>
-      </div>
-    </div>
-    <div class="t24-ov" data-ov="over" hidden>
-      <div class="t24-card">
-        <div class="t24-head"><h3 class="mgp-win" data-ov="title">Game over</h3></div>
-        <div class="t24-body">
-          <div class="t24-stats">
-            <div class="t24-stat"><u>Solved</u><b data-ov="score">0</b></div>
-            <div class="t24-stat"><u>Pass mark</u><b>${PASS}</b></div>
-            <div class="t24-stat"><u>Puzzles</u><b>${ROUNDS}</b></div>
-          </div>
-          <p data-ov="reason"></p>
-        </div>
-        <div class="t24-foot"><span class="t24-note">R to restart</span><button class="t24-btn primary" type="button" data-retry>Play again</button></div>
-      </div>
-    </div>
-    <div class="t24-ov" data-ov="pause" hidden>
-      <div class="t24-card">
-        <div class="t24-head"><h3>Paused</h3></div>
-        <div class="t24-body"><p>The puzzle timer is frozen. It resumes exactly where it stopped.</p></div>
-        <div class="t24-foot"><span class="t24-note">P / Esc to resume</span><button class="t24-btn primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="t24-ov" data-ov="cheats" hidden>
-      <div class="t24-card">
-        <div class="t24-head"><h3>Cheats</h3><button class="t24-btn" type="button" data-cheats-close aria-label="Close cheats">×</button></div>
-        <div class="t24-cheats">
-          <button class="t24-btn" type="button" data-cheat="solve">Solve puzzle</button>
-          <button class="t24-btn" type="button" data-cheat="timer">Reset timer</button>
-          <button class="t24-btn" type="button" data-cheat="solved">+1 solved</button>
-          <button class="t24-btn" type="button" data-cheat="reveal">Reveal solution</button>
-          <button class="t24-btn" type="button" data-cheat="pass">Instant pass</button>
-        </div>
-        <div class="t24-foot"><span class="t24-note">Press C to toggle this panel</span><button class="t24-btn" type="button" data-cheats-close>Done</button></div>
-      </div>
-    </div>
-    <div class="t24-ov" data-ov="help" hidden>
-      <div class="t24-card">
-        <div class="t24-head"><h3>How to play</h3><button class="t24-btn" type="button" data-help-close aria-label="Close help">×</button></div>
-        <div class="t24-body t24-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a tile, an operator, then a second tile to merge them.</li>
-              <li>Keys <span class="t24-kbd">1</span>-<span class="t24-kbd">4</span> pick tiles; <span class="t24-kbd">+</span> <span class="t24-kbd">-</span> <span class="t24-kbd">x</span> <span class="t24-kbd">/</span> pick operators; <span class="t24-kbd">U</span> undoes.</li>
-              <li><span class="t24-kbd">H</span> help · <span class="t24-kbd">C</span> cheats · <span class="t24-kbd">P</span>/<span class="t24-kbd">Esc</span> pause · <span class="t24-kbd">R</span> restart. <span class="t24-kbd">Enter</span> starts.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap tiles and operators; the HUD holds Undo, Skip, Reset and all system controls.</li>
-              <li>Pause freezes the timer; it resumes from the same second.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>${ROUNDS} puzzles, ${TIME_LIMIT} seconds each. Solve ${PASS} to win.</li>
-              <li>Combine all four numbers into one value of exactly 24.</li>
-              <li>Fractions are allowed; division by zero is blocked.</li>
-              <li>Every puzzle has a solution - Undo is always free.</li>
-            </ul>
-            <div class="t24-foot"><span class="t24-note">Press H to reopen this guide</span><button class="t24-btn primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------------- shell dari UI kit bersama ---------------- */
+    createGameShell(root, {
+      prefix: "t24",
+      category: context.category || META.category,
+      hud: {
+        values: { round: "1/" + ROUNDS, score: 0 },
+        hiddenChips: ["tries", "best"],
+      },
+      info: [
+        { raw: '<span class="gui-chip t24-status"><i class="game-status-dot"></i><span data-hud="status">Ready</span></span>' },
+        { raw: '<span class="gui-chip">TIME <span class="t24-timebar"><i data-hud="time"></i></span> <b data-hud="secs">' + TIME_LIMIT + '</b>s</span>' },
+      ],
+      controls: [
+        { label: "Undo", icon: "rotateCcw", attrs: ' data-act="undo" title="Undo (U)"' },
+        { label: "Skip", icon: "skipForward", attrs: ' data-act="skip" title="Skip puzzle"' },
+        { label: "Reset", icon: "refresh", attrs: ' data-act="reset" title="Reset puzzle"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const wrap = mk("div", { class: "t24-wrap" }, board);
+          const goal = mk("div", { class: "t24-goal" }, wrap);
+          mk("span", { class: "t24-big", text: "24" }, goal);
+          mk("span", { class: "t24-sub", text: "combine all four numbers" }, goal);
+          mk("div", { class: "t24-tiles", "data-el": "tiles" }, wrap);
+          const ops = mk("div", { class: "t24-ops", "data-el": "ops" }, wrap);
+          for (const op of ["+", "-", "x", "/"]) {
+            mk("button", { class: "t24-op", type: "button", "data-op": op, text: op }, ops);
+          }
+          mk("div", { class: "t24-expr", "data-el": "expr" }, wrap);
+          mk("div", { class: "t24-feedback", "data-el": "fb" }, wrap);
+          return {};
+        },
+      },
+      overlays: {
+        ready: {
+          title: "Target 24",
+          paragraphs: [
+            "Tap a number, tap an operation, tap a second number - they merge into the result. Keep merging until one value remains: exactly 24. Every puzzle is solvable, undo is free, and you get " + TIME_LIMIT + " seconds each. Solve " + PASS + " of " + ROUNDS + " to win.",
+          ],
+          stats: [
+            { label: "Puzzles", value: ROUNDS },
+            { label: "Pass mark", value: PASS },
+            { label: "Per puzzle", value: TIME_LIMIT + "s" },
+          ],
+          note: "Enter / Space to start",
+          primary: "Start game", primaryAction: "launch",
+        },
+        over: {
+          title: '<span data-el="overTitle">Game over</span>',
+          paragraphs: ['<span data-el="overReason"></span>'],
+          stats: [
+            { label: "Solved", key: "score" },
+            { label: "Pass mark", value: PASS },
+            { label: "Puzzles", value: ROUNDS },
+          ],
+          primary: "Play again", primaryAction: "retry",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheats-close",
+          cardActions: [
+            { key: "cheat", value: "solve", label: "Solve puzzle" },
+            { key: "cheat", value: "timer", label: "Reset timer" },
+            { key: "cheat", value: "solved", label: "+1 solved" },
+            { key: "cheat", value: "reveal", label: "Reveal solution" },
+            { key: "cheat", value: "pass", label: "Instant pass" },
+          ],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              "Click a tile, an operator, then a second tile to merge them.",
+              'Keys <span class="gui-kbd">1</span>-<span class="gui-kbd">4</span> pick tiles; <span class="gui-kbd">+</span> <span class="gui-kbd">-</span> <span class="gui-kbd">x</span> <span class="gui-kbd">/</span> pick operators; <span class="gui-kbd">U</span> undoes.',
+              '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause &middot; <span class="gui-kbd">R</span> restart. <span class="gui-kbd">Enter</span> starts.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap tiles and operators; the controls above the board hold Undo, Skip and Reset.",
+              "Pause freezes the timer; it resumes from the same second.",
+            ] },
+            { title: "Rules", items: [
+              ROUNDS + " puzzles, " + TIME_LIMIT + " seconds each. Solve " + PASS + " to win.",
+              "Combine all four numbers into one value of exactly 24.",
+              "Fractions are allowed; division by zero is blocked.",
+              "Every puzzle has a solution - Undo is always free.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
@@ -341,13 +237,11 @@ export function mount(root, context = {}) {
         help: $('[data-ov="help"]'),
     };
     const out = {
-        title: $('[data-ov="title"]'),
-        reason: $('[data-ov="reason"]'),
-        score: $('[data-ov="score"]'),
+        title: $('[data-el="overTitle"]'),
+        reason: $('[data-el="overReason"]'),
+        score: $('[data-out="score"]'),
     };
     const pauseBtn = $("[data-pause]");
-    const pauseIcon = $("[data-pause-icon]");
-    const pauseLabel = pauseBtn.querySelector(".t24-btn-label");
     const cheatsBtn = $("[data-cheats]");
 
     /* ---------------- state ---------------- */
@@ -465,9 +359,15 @@ export function mount(root, context = {}) {
         ov.cheat.hidden = !cheatsOpen || helpOpen;
         ov.help.hidden = !helpOpen;
         cheatsBtn.classList.toggle("on", cheatsOpen);
-        pauseLabel.textContent = paused ? "Resume" : "Pause";
+        const label = pauseBtn.querySelector(".gui-btn-label");
+        if (label) label.textContent = paused ? "Resume" : "Pause";
+        const iconName = paused ? "play" : "pause";
+        if (pauseBtn.dataset.iconState !== iconName) {
+            pauseBtn.dataset.iconState = iconName;
+            const svg = pauseBtn.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(iconName, { size: 14 }));
+        }
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        pauseIcon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
     }
 
     /* ---------------- puzzle flow ---------------- */
@@ -837,6 +737,7 @@ export function mount(root, context = {}) {
         clearTimers();
         freezeAt = 0;
         document.removeEventListener("keydown", onKey);
+        root.replaceChildren();
     }
     return { destroy };
 }

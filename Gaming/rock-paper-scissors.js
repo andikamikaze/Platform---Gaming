@@ -10,7 +10,9 @@ Layout: single HUD bar + fill-height board + internal help,
 cheat, pause, start and result overlays. Engine rules unchanged.
 ============================================================= */
 
+
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 const TARGET = 5;
 const MOVES = ["rock", "paper", "scissors"];
@@ -78,7 +80,6 @@ export const META = {
 export function mount(root, context = {}) {
     const { onExit = () => { } } = context;
     const $ = (s, r) => (r || root).querySelector(s);
-    const icon = (name) => iconSVG(name, { size: 14 });
 
     /* ---------- first-run internal help ---------- */
     const HELP_KEY = "rockPaperScissorsHelpSeen";
@@ -89,191 +90,92 @@ export function mount(root, context = {}) {
         try { localStorage.setItem(HELP_KEY, "1"); } catch (_) { /* storage blocked */ }
     }
 
-    /* ---------- markup ---------- */
-    root.innerHTML = `
-<style>
-.rps{--rps-acc:#a855f7;width:100%;height:100%;min-height:0;margin:0 auto;padding:2px;display:flex;flex-direction:column;gap:10px;outline:none;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e5e7eb}
-.rps *{box-sizing:border-box}
-.rps [hidden]{display:none!important}
-.rps :is(button,input):focus-visible{outline:2px solid var(--rps-acc);outline-offset:2px}
-.rps-hud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
-.rps-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;min-height:30px;border:1px solid rgba(255,255,255,.16);border-radius:999px;white-space:nowrap;background:rgba(255,255,255,.04)}
-.rps-chip b{font-variant-numeric:tabular-nums;color:#f4f6fb}
-.rps .rps-hud .rps-chip[data-hud="tell"]{border-color:rgba(251,191,36,.5);color:#fbbf24}
-.rps-spacer{flex:1 1 auto;min-width:6px}
-.rps-btn,.rps-pick{font:inherit;font-size:11px;padding:6px 10px;min-height:32px;border-radius:9px;border:1px solid rgba(255,255,255,.18);background:transparent;color:inherit;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
-.rps-btn:hover:not(:disabled),.rps-pick:hover:not(:disabled){border-color:var(--rps-acc);background:rgba(168,85,247,.12)}
-.rps-btn:disabled,.rps-pick:disabled{opacity:.4;cursor:default}
-.rps-icon-btn{display:inline-flex;align-items:center;gap:5px}
-.rps-icon-btn svg{flex:none;display:block}
-.rps-btn-label{white-space:nowrap}
-.rps.game-fill>.rps-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:stretch;justify-content:center;min-width:0;padding:0;border:0;border-radius:12px;overflow:hidden;background:radial-gradient(circle at 50% 35%,rgba(168,85,247,.12),rgba(8,16,30,.36))}
-.rps-arena{width:100%;height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:8px;padding:10px}
-.rps-call{font-size:clamp(16px,4vw,20px);font-weight:800;color:#fde047;min-height:26px;line-height:1.3;text-align:center}
-.rps-hands{display:flex;align-items:center;justify-content:center;gap:clamp(14px,6vw,34px);width:100%}
-.rps-hand-col{display:flex;flex-direction:column;align-items:center;gap:8px}
-.rps-hand{width:clamp(84px,22vw,130px);max-height:26vh;aspect-ratio:1;border-radius:14px;background:#182148;border:1px solid rgba(255,255,255,.14);display:grid;place-items:center;color:#c7d2fe;transition:transform .15s,border-color .2s,box-shadow .2s;position:relative}
-.rps-hand svg{width:56%;height:56%}
-.rps-hand.foe{color:#fca5a5}
-.rps-hand.win{border-color:#34d399;box-shadow:0 0 0 3px #34d39944;transform:scale(1.06)}
-.rps-hand.lose{border-color:#f87171;opacity:.75;transform:scale(.94)}
-.rps-hand.bump{animation:rps-bump .35s}
-@keyframes rps-bump{0%,100%{transform:translateY(0)}30%{transform:translateY(-12px)}60%{transform:translateY(3px)}}
-.rps-name{font-size:11px;font-weight:800;letter-spacing:.08em;color:#8b93a7;text-transform:uppercase;text-align:center}
-.rps-vs{font-size:14px;font-weight:800;color:#64748b;align-self:center}
-.rps-result{font-size:clamp(18px,5vw,21px);font-weight:800;min-height:28px;line-height:1.3;text-align:center}
-.rps-result.win{color:#34d399}
-.rps-result.lose{color:#f87171}
-.rps-result.tie{color:#fbbf24}
-.rps-picks{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-.rps-pick{width:clamp(68px,18vw,88px);height:clamp(68px,18vw,88px);aspect-ratio:1;padding:0;display:grid;place-items:center;border-radius:14px;background:#182148;color:#e5e7eb}
-.rps-pick svg{width:64%;height:64%;color:#c7d2fe}
-.rps-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(12,20,34,.5);backdrop-filter:blur(3px);border-radius:12px;z-index:5;padding:12px}
-.rps-card{background:#111a2c;color:#e5e7eb;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:16px 20px;min-width:0;width:min(460px,100%);max-height:100%;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:12px}
-.rps-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.rps-head h3{margin:0;font-size:18px;font-weight:600;color:#f4f6fb}
-.rps-card p{margin:0;font-size:13px;color:#b6c2d4}
-.rps-win{color:#34d399}
-.rps-lose{color:#f87171}
-.rps-stats,.rps-cheats,.rps-help{flex:1 1 auto;min-height:0;overflow:auto}
-.rps-cheats{display:flex;flex-direction:column;gap:2px}
-.rps-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.rps-help b{display:block;margin:0 0 5px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:#94a3b8;text-transform:uppercase}
-.rps-help ul{margin:0 0 10px;padding-left:16px;font-size:12px;line-height:1.6;color:#cbd5e1}
-.rps-kbd{display:inline-block;padding:1px 5px;border:1px solid rgba(255,255,255,.2);border-bottom-width:2px;border-radius:5px;font:600 10px/1.4 ui-monospace,monospace}
-.rps-row{display:flex;justify-content:space-between;align-items:center;gap:14px;font-size:13px;min-height:40px;padding:3px 0;color:#cbd5e1}
-.rps-row input{accent-color:var(--rps-acc);width:18px;height:18px;cursor:pointer}
-.rps-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;flex-wrap:wrap}
-.rps-note{font-size:11px;color:#94a3b8}
-.rps-primary{background:#7c3aed;color:#fff;border:1px solid #7c3aed;border-radius:9px;padding:9px 14px;min-height:40px;font:inherit;font-size:13px;cursor:pointer}
-.rps-primary:hover{background:#6d28d9}
-@media (prefers-reduced-motion:reduce){.rps *{animation:none!important;transition:none!important}}
-/* --- layout overrides last (beat pointer:coarse 44px defaults) --- */
-@media (max-width:640px){
-  .rps.game-fill>.rps-board:not(:has(.rps-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
-  .rps.game-fill>.rps-board:has(.rps-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-  .rps{gap:6px}
-  .rps .rps-hud{gap:4px}
-  .rps .rps-hud .rps-chip{padding:4px 6px;font-size:9px;min-height:0}
-  .rps .rps-hud .rps-chip[data-hud="first"]{display:none}
-  .rps .rps-hud .rps-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .rps .rps-hud .rps-btn-label,.rps .rps-hud .rps-spacer{display:none}
-  .rps-hands{gap:14px}
-  .rps-picks{gap:8px}
-  .rps-arena{padding:8px;gap:6px}
-  .rps-ov{padding:8px}
-  .rps-card{width:100%;height:100%;max-height:100%;padding:12px}
-  .rps-help{grid-template-columns:1fr;gap:8px}
-  .rps-stats,.rps-cheats,.rps-help{scrollbar-width:none}
-  .rps-stats::-webkit-scrollbar,.rps-cheats::-webkit-scrollbar,.rps-help::-webkit-scrollbar{display:none}
-  .rps-foot{padding-top:8px;border-top:1px solid rgba(255,255,255,.14)}
-  .rps-note{display:none}
-}
-@media (pointer:coarse){
-  .rps .rps-hud .rps-btn{min-height:32px;padding:5px 9px;font-size:9px}
-  .rps .rps-card .rps-primary{min-height:44px}
-}
-</style>
-<div class="game-app rps game-fill" data-rps>
-  <div class="rps-hud">
-    <span class="rps-chip">YOU <b data-hud="you">0</b></span>
-    <span class="rps-chip">MACHINE <b data-hud="foe">0</b></span>
-    <span class="rps-chip">ROUND <b data-hud="round">1</b></span>
-    <span class="rps-chip" data-hud="first">FIRST <b>${TARGET}</b></span>
-    <span class="rps-chip" data-hud="tell" hidden>TELL —</span>
-    <span class="rps-spacer"></span>
-    <button class="rps-btn rps-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${icon("helpCircle")}<span class="rps-btn-label">Help</span></button>
-    <button class="rps-btn rps-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${icon("wrench")}<span class="rps-btn-label">Cheats</span></button>
-    <button class="rps-btn rps-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)"><span data-icon-slot>${icon("pause")}</span><span class="rps-btn-label">Pause</span></button>
-    <button class="rps-btn rps-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${icon("refresh")}<span class="rps-btn-label">Restart</span></button>
-    <button class="rps-btn rps-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${icon("logOut")}<span class="rps-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel rps-board" data-board>
-    <div class="rps-arena">
-      <div class="rps-call" data-el="call">Pick your throw</div>
-      <div class="rps-hands">
-        <div class="rps-hand-col">
-          <div class="rps-hand" data-el="you">${Q_SVG}</div>
-          <div class="rps-name">You</div>
-        </div>
-        <div class="rps-vs">VS</div>
-        <div class="rps-hand-col">
-          <div class="rps-hand foe" data-el="foe">${Q_SVG}</div>
-          <div class="rps-name">Machine</div>
-        </div>
-      </div>
-      <div class="rps-result" data-el="result"></div>
-      <div class="rps-picks" data-el="picks">
-        <button class="rps-pick" type="button" data-move="rock" aria-label="Rock">${moveSvg("rock", 52)}</button>
-        <button class="rps-pick" type="button" data-move="paper" aria-label="Paper">${moveSvg("paper", 52)}</button>
-        <button class="rps-pick" type="button" data-move="scissors" aria-label="Scissors">${moveSvg("scissors", 52)}</button>
-      </div>
-    </div>
-    <div class="rps-ov" data-ov="start">
-      <div class="rps-card">
-        <div class="rps-head"><h3>Ready to duel?</h3></div>
-        <div class="rps-stats"><p>Pick a throw after the count. Rock beats scissors, scissors beat paper, paper beats rock. First to ${TARGET} round wins takes the match.</p></div>
-        <div class="rps-foot"><span class="rps-note">Press Space to start</span><button class="rps-btn rps-primary" type="button" data-act="start">Start match</button></div>
-      </div>
-    </div>
-    <div class="rps-ov" data-ov="over" hidden>
-      <div class="rps-card">
-        <div class="rps-head"><h3 data-ov="title">Match over</h3></div>
-        <div class="rps-stats"><p data-ov="reason"></p></div>
-        <div class="rps-foot"><span class="rps-note">Press R to play again</span><button class="rps-btn rps-primary" type="button" data-restart>Play again</button></div>
-      </div>
-    </div>
-    <div class="rps-ov" data-ov="pause" hidden>
-      <div class="rps-card">
-        <div class="rps-head"><h3>Paused</h3></div>
-        <div class="rps-stats"><p>The countdown, the reveal and every timer are frozen. Resume picks up exactly where you left off.</p></div>
-        <div class="rps-foot"><span class="rps-note">Press P or Esc to resume</span><button class="rps-btn rps-primary" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="rps-ov" data-ov="cheat" hidden>
-      <div class="rps-card">
-        <div class="rps-head"><h3>Cheats</h3><button class="rps-btn" type="button" data-cheat-close aria-label="Close">Close</button></div>
-        <div class="rps-cheats">
-          <label class="rps-row"><span>Rig the machine to lose</span><input type="checkbox" data-cheat="rig"></label>
-          <label class="rps-row"><span>Reveal the machine's throw</span><input type="checkbox" data-cheat="reveal"></label>
-          <label class="rps-row"><span>Skip the countdown</span><input type="checkbox" data-cheat="fast"></label>
-          <div class="rps-row"><span>Win the match instantly</span><button class="rps-btn" type="button" data-act="cheat-win">Apply</button></div>
-        </div>
-        <div class="rps-foot"><span class="rps-note">Press C or Esc to close</span></div>
-      </div>
-    </div>
-    <div class="rps-ov" data-ov="help" hidden>
-      <div class="rps-card">
-        <div class="rps-head"><h3>How to play</h3><button class="rps-btn" type="button" data-help-close aria-label="Close">Close</button></div>
-        <div class="rps-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li>Click a throw, or press <span class="rps-kbd">1</span> Rock, <span class="rps-kbd">2</span> Paper, <span class="rps-kbd">3</span> Scissors.</li>
-              <li><span class="rps-kbd">Space</span> starts a match from the ready screen.</li>
-              <li><span class="rps-kbd">H</span> help · <span class="rps-kbd">C</span> cheats · <span class="rps-kbd">P</span> pause · <span class="rps-kbd">R</span> restart</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a throw in the arena; both hands stay hidden until the three-count ends.</li>
-              <li>Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Rock smashes scissors, scissors cut paper, paper covers rock. Same throw is a tie and the round is replayed.</li>
-              <li>Both throws are chosen before the count and revealed together at "Shoot!".</li>
-              <li>First to ${TARGET} round wins takes the match.</li>
-              <li>Cheats: rig the machine to lose, reveal its throw, skip the countdown or win instantly.</li>
-            </ul>
-            <div class="rps-foot"><span class="rps-note">Press H to reopen this guide</span><button class="rps-btn rps-primary" type="button" data-help-close>Got it</button></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell dari UI kit bersama ---------- */
+    createGameShell(root, {
+      prefix: "rps",
+      category: context.category || META.category,
+      hud: {
+        keys: { score: "you" },
+        values: { round: 1, you: 0 },
+        hiddenChips: ["tries", "best"],
+      },
+      info: [
+        { key: "foe", label: "MACHINE", value: 0 },
+        { key: "first", label: "FIRST", value: TARGET },
+        { raw: '<span class="gui-chip" data-hud="tell" hidden>TELL —</span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const arena = mk("div", { class: "rps-arena" }, board);
+          mk("div", { class: "rps-call", "data-el": "call", text: "Pick your throw" }, arena);
+          const hands = mk("div", { class: "rps-hands" }, arena);
+          const mine = mk("div", { class: "rps-hand-col" }, hands);
+          mk("div", { class: "rps-hand", "data-el": "you" }, mine);
+          mk("div", { class: "rps-name", text: "You" }, mine);
+          mk("div", { class: "rps-vs", text: "VS" }, hands);
+          const foe = mk("div", { class: "rps-hand-col" }, hands);
+          mk("div", { class: "rps-hand foe", "data-el": "foe" }, foe);
+          mk("div", { class: "rps-name", text: "Machine" }, foe);
+          mk("div", { class: "rps-result", "data-el": "result" }, arena);
+          mk("div", { class: "rps-picks", "data-el": "picks" }, arena);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Ready to duel?",
+          paragraphs: [
+            "Pick a throw after the count. Rock beats scissors, scissors beat paper, paper beats rock. First to " + TARGET + " round wins takes the match.",
+          ],
+          note: "Press Space to start",
+          primary: "Start match", primaryAction: "start",
+        },
+        over: {
+          title: '<span data-el="overTitle">Match over</span>',
+          body: '<p data-el="overReason"></p>',
+          note: "Press R to play again",
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "rig", label: "Rig the machine to lose" },
+            { key: "cheat", value: "reveal", label: "Reveal the machine's throw" },
+            { key: "cheat", value: "fast", label: "Skip the countdown" },
+          ],
+          cardActions: [{ key: "cheatact", value: "win", label: "Win the match instantly" }],
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              'Click a throw, or press <span class="gui-kbd">1</span> Rock, <span class="gui-kbd">2</span> Paper, <span class="gui-kbd">3</span> Scissors.',
+              '<span class="gui-kbd">Space</span> starts a match from the ready screen.',
+              '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span> pause &middot; <span class="gui-kbd">R</span> restart',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a throw in the arena; both hands stay hidden until the three-count ends.",
+              "Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.",
+            ] },
+            { title: "Rules", items: [
+              "Rock smashes scissors, scissors cut paper, paper covers rock. Same throw is a tie and the round is replayed.",
+              'Both throws are chosen before the count and revealed together at "Shoot!".',
+              "First to " + TARGET + " round wins takes the match.",
+              "Cheats: rig the machine to lose, reveal its throw, skip the countdown or win instantly.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
     /* ---------- element refs ---------- */
     const youEl = $('[data-el="you"]'),
@@ -294,9 +196,16 @@ export function mount(root, context = {}) {
         cheat: $('[data-ov="cheat"]'),
         help: $('[data-ov="help"]'),
     };
-    const ovTitle = $('[data-ov="title"]', ov.over);
-    const ovReason = $('[data-ov="reason"]', ov.over);
+    const ovTitle = $('[data-el="overTitle"]', ov.over);
+    const ovReason = $('[data-el="overReason"]', ov.over);
     const pauseBtn = $("[data-pause]");
+
+    /* UI-kit alias: tombol overlay memakai data-act/data-cheat seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
+    root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.act = "cheat-" + b.dataset.cheatact; });
+    Array.from(picksEl.children).forEach((b, i) => { b.innerHTML = moveSvg(MOVES[i], 52); });
+    youEl.innerHTML = Q_SVG;
+    foeEl.innerHTML = Q_SVG;
 
     /* ---------- state ---------- */
     let alive = true;
@@ -495,8 +404,12 @@ export function mount(root, context = {}) {
 
     /* ---------- overlay / control wiring ---------- */
     function cheatsUiSync() {
-        root.querySelectorAll("[data-cheat]").forEach((input) => {
-            input.checked = Boolean(cheats[input.dataset.cheat]);
+        root.querySelectorAll("[data-cheat]").forEach((b) => {
+            const on = Boolean(cheats[b.dataset.cheat]);
+            b.classList.toggle("on", on);
+            b.setAttribute("aria-pressed", String(on));
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
         });
     }
     function toggleHelp(on) {
@@ -534,16 +447,16 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
         setPicksEnabled(started && !over && !busy && !freeze);
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".rps-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
+            const iconName = paused ? "play" : "pause";
+            if (pauseBtn.dataset.iconState !== iconName) {
+                pauseBtn.dataset.iconState = iconName;
+                const svg = pauseBtn.querySelector("svg");
+                if (svg) svg.replaceWith(iconSVG(iconName, { size: 14 }));
+            }
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-            const slot = pauseBtn.querySelector("[data-icon-slot]");
-            const iconName = paused ? "play" : "pause";
-            if (slot && slot.dataset.icon !== iconName) {
-                slot.dataset.icon = iconName;
-                slot.innerHTML = icon(iconName);
-            }
         }
         if (cheatsOpen) cheatsUiSync();
         updateHud();
@@ -565,19 +478,22 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-resume]")) { togglePause(false); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-restart]")) { startGame(); root.focus({ preventScroll: true }); return; }
+        const sw = t.closest("[data-cheat]");
+        if (sw) {
+            const k = sw.dataset.cheat;
+            if (k in cheats) {
+                cheats[k] = !cheats[k];
+                cheatsUiSync();
+                updateHud();
+            }
+            return;
+        }
         const act = t.closest("[data-act]");
         if (act) {
             const a = act.dataset.act;
             if (a === "start") startGame();
             else if (a === "cheat-win") cheatWin();
             root.focus({ preventScroll: true });
-        }
-    }
-    function handleChange(e) {
-        const t = e.target;
-        if (t && t.dataset && t.dataset.cheat) {
-            cheats[t.dataset.cheat] = Boolean(t.checked);
-            updateHud();
         }
     }
     function handleKey(e) {
@@ -622,7 +538,6 @@ export function mount(root, context = {}) {
 
     root.tabIndex = 0;
     root.addEventListener("click", handleClick);
-    root.addEventListener("change", handleChange);
     picksEl.addEventListener("pointerdown", onPick);
     root.addEventListener("keydown", handleKey);
 
@@ -637,9 +552,9 @@ export function mount(root, context = {}) {
             alive = false;
             clearTimers();
             root.removeEventListener("click", handleClick);
-            root.removeEventListener("change", handleChange);
             picksEl.removeEventListener("pointerdown", onPick);
             root.removeEventListener("keydown", handleKey);
+            root.replaceChildren();
         },
     };
 }

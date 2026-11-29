@@ -6,6 +6,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "piano-tiles",
@@ -166,248 +167,111 @@ export function mount(root, context = {}) {
         } catch (e) { }
     }
 
-    /* ---- UI shell: HUD + board + overlays, semua CSS di-scope ke .pt-root ---- */
-    root.classList.add("pt-root");
-    root.innerHTML = `
-<style>
-.pt-root{--me:#111827;--op:#0f766e;--accent:#8b5cf6;--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--bg:#fbfbfd;
-  color:var(--ink);font-family:inherit;-webkit-tap-highlight-color:transparent}
-.pt-root [hidden]{display:none!important}
-.pt-root .pt-app{width:100%;max-width:600px;height:100%;min-height:0;margin:0 auto;padding:16px;
-  display:flex;flex-direction:column;gap:12px}
-.pt-root .pt-hud{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;
-  font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut)}
-.pt-root .pt-hud .pt-btn{min-height:32px;padding:6px 10px;font-size:10px}
-.pt-root .pt-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;
-  padding:6px 10px;background:#fff;white-space:nowrap}
-.pt-root .pt-chip b,.pt-root .pt-chip span[data-hud]{color:var(--ink);font-variant-numeric:tabular-nums}
-.pt-root .pt-chip.soft{background:var(--bg)}
-.pt-root .game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
-.pt-root .pt-spacer{flex:1 1 auto}
-.pt-root .pt-board{position:relative;width:min(100%,360px);margin:0 auto;padding:0;overflow:hidden;
-  border:1px solid var(--line);border-radius:12px;background:var(--bg);user-select:none}
-.pt-root .pt-prog{position:absolute;top:0;left:0;right:0;height:4px;z-index:2;background:var(--line);overflow:hidden}
-.pt-root .pt-prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .18s}
-.pt-root .pt-svg{width:100%;height:100%;display:block;touch-action:manipulation}
-.pt-root .pt-lane{fill:#ffffff;stroke:#eef0f3;stroke-width:1;cursor:pointer}
-.pt-root .pt-lane:active{fill:#f5f3ff}
-.pt-root .pt-zone{fill:#8b5cf60d;stroke:#8b5cf633;stroke-dasharray:5 5}
-.pt-root .pt-line{stroke:var(--accent);stroke-width:2}
-.pt-root .pt-tile{stroke:none}
-.pt-root .pt-tile.mine{stroke:var(--accent);stroke-width:2}
-.pt-root .pt-tile.hit{fill:#86efac;opacity:.5;stroke:none}
-.pt-root .pt-judge,.pt-root .pt-toast{font-family:inherit;font-weight:800;text-anchor:middle;opacity:0}
-.pt-root .pt-judge{font-size:26px}
-.pt-root .pt-toast{font-size:17px;fill:var(--ink)}
-.pt-root .pt-judge.show{animation:ptJudge .55s ease-out}
-.pt-root .pt-toast.show{animation:ptToast 1.6s ease-out}
-@keyframes ptJudge{0%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-24px)}}
-@keyframes ptToast{0%{opacity:0}12%{opacity:1}75%{opacity:1}100%{opacity:0}}
-.pt-root .pt-pad{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:min(100%,360px);margin:0 auto}
-.pt-root .pt-key{min-height:56px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
-  font:inherit;font-weight:700;font-size:15px;color:var(--ink);touch-action:manipulation;transition:transform .15s,background .15s,border-color .15s}
-.pt-root .pt-key i{width:22px;height:4px;border-radius:2px;background:var(--me)}
-.pt-root .pt-key:active{transform:scale(.97);background:#f5f3ff;border-color:var(--accent)}
-@media (hover:hover) and (pointer:fine){.pt-root .pt-key{min-height:44px}}
-.pt-root .pt-legend{flex:none;display:flex;flex-wrap:wrap;gap:16px;justify-content:center;font-size:12px;color:var(--mut)}
-.pt-root .pt-legend i{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:5px;vertical-align:-1px}
-.pt-root .pt-legend [data-el="swMe"]{background:var(--me)}
-.pt-root .pt-legend [data-el="swOp"]{background:var(--op)}
-.pt-root .pt-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  background:#ffffffd9;backdrop-filter:blur(3px);border-radius:12px;padding:16px;z-index:5}
-.pt-root .pt-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;
-  width:100%;max-width:min(340px,100%);max-height:100%;overflow:hidden;display:flex;flex-direction:column;gap:12px;
-  box-shadow:0 8px 30px #11182714;text-align:center}
-.pt-root .pt-card h3{margin:0;font-size:18px;letter-spacing:-.02em}
-.pt-root .pt-head,.pt-root .pt-foot{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
-.pt-root .pt-head{justify-content:space-between}
-.pt-root .pt-head h3{flex:1 1 auto;text-align:left}
-.pt-root .pt-rows,.pt-root .pt-cheats,.pt-root .pt-stats,.pt-root .pt-help{flex:1 1 auto;min-height:0;overflow:auto;
-  display:flex;flex-direction:column;gap:8px}
-.pt-root .pt-sub{margin:0;font-size:13px;color:var(--mut);line-height:1.55}
-.pt-root .pt-hint{margin:0;font-size:11px;color:var(--mut)}
-.pt-root .pt-note{font-size:10px;color:var(--mut)}
-.pt-root .pt-row{display:flex;align-items:center;justify-content:space-between;font-size:13px;gap:8px}
-.pt-root select{font:inherit;font-size:13px;min-height:44px;border:1px solid var(--line);border-radius:9px;padding:0 12px;background:#fff;color:var(--ink)}
-.pt-root .pt-btn{font:inherit;font-size:13px;font-weight:600;border:1px solid var(--line);border-radius:9px;
-  background:#fff;color:var(--ink);min-height:44px;padding:0 16px;cursor:pointer;transition:background .15s,border-color .15s}
-.pt-root .pt-btn:hover{background:#f3f4f6;border-color:#d1d5db}
-.pt-root .pt-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.pt-root .pt-btn.primary:hover{background:#7c3aed}
-.pt-root .pt-btn:disabled{opacity:.45;cursor:not-allowed}
-.pt-root .pt-help{text-align:left;font-size:13px;line-height:1.6;gap:10px}
-.pt-root .pt-help b{display:block;font-size:13px}
-.pt-root .pt-cheats{text-align:left}
-.pt-root .pt-cheatrow{display:flex;align-items:center;gap:8px;font-size:13px;text-align:left}
-.pt-root .pt-cheatrow input{width:16px;height:16px;accent-color:var(--accent)}
-.pt-root .pt-stats{display:block;width:100%;font-size:12px}
-.pt-root .pt-stats-table{width:100%;border-collapse:collapse}
-.pt-root .pt-stats-table td,.pt-root .pt-stats-table th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
-.pt-root .pt-stats-table td:first-child,.pt-root .pt-stats-table th:first-child{text-align:left;color:var(--mut);font-weight:400}
-.pt-root .pt-badge{margin:0;font-size:11px;color:#b45309;background:#fef3c7;border-radius:8px;padding:6px 12px}
-@media (max-width:640px){
-.pt-root .pt-app{padding:12px;gap:10px}
-.pt-root .pt-card{padding:16px}
-.pt-root .pt-hud{gap:6px}
-.pt-root .pt-key{min-height:60px}
-.pt-root .pt-legend{gap:12px;font-size:11px}
-}
-@media (prefers-reduced-motion:reduce){
-.pt-root .pt-prog i,.pt-root .pt-key,.pt-root .pt-btn{transition:none}
-.pt-root .pt-judge.show,.pt-root .pt-toast.show{animation:none;opacity:0}
-}
-/* --- fill height + mobile refinements (LAST: beat pointer:coarse 44px) --- */
-.pt-root .pt-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.pt-root .pt-icon-btn svg,.pt-root .pt-btn-icon svg{flex:none;display:block}
-.pt-root .pt-btn-icon{display:inline-flex;align-items:center}
-.pt-root.game-fill > .pt-board{flex:1 1 auto;min-height:0}
-@media (max-width:640px){
-.pt-root.game-fill > .pt-board:not(:has(.pt-ov:not([hidden]))){aspect-ratio:320/480;flex:0 0 auto}
-.pt-root.game-fill > .pt-board:has(.pt-ov:not([hidden])){aspect-ratio:auto;min-height:min(70dvh,620px);flex:0 0 auto}
-.pt-root .pt-hud{gap:5px;margin-bottom:8px}
-.pt-root .pt-hud .pt-chip{padding:4px 6px;font-size:9px}
-.pt-root .pt-hud .pt-chip[data-hud="combo"],.pt-root .pt-hud .pt-chip[data-el="modeChip"]{display:none}
-.pt-root .pt-hud .pt-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.pt-root .pt-hud .pt-btn-label,.pt-root .pt-hud .pt-spacer{display:none}
-.pt-root .pt-ov{padding:8px}
-.pt-root .pt-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-.pt-root .pt-rows,.pt-root .pt-cheats,.pt-root .pt-stats,.pt-root .pt-help{scrollbar-width:none}
-.pt-root .pt-rows::-webkit-scrollbar,.pt-root .pt-cheats::-webkit-scrollbar,
-.pt-root .pt-stats::-webkit-scrollbar,.pt-root .pt-help::-webkit-scrollbar{display:none}
-.pt-root .pt-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-.pt-root .pt-note{display:none}
-}
-@media (pointer:coarse){
-.pt-root .pt-hud .pt-btn{min-height:32px;padding:5px 9px;font-size:9px}
-}
-</style>
-<div class="game-app pt-app game-fill" data-pt>
-  <div class="pt-hud">
-    <span class="pt-chip"><i class="game-status-dot"></i><span data-hud="status">Siap</span></span>
-    <span class="pt-chip">SKOR <b data-hud="score">0</b></span>
-    <span class="pt-chip" data-hud="combo">COMBO <b data-hud="comboVal">0</b></span>
-    <span class="pt-chip">BALOK <b data-hud="tiles">0</b>/<b data-hud="song">0</b></span>
-    <span class="pt-chip" data-el="oppChip" hidden><span data-el="oppName">Bot</span> <b data-hud="oscore">0</b> · <b data-hud="ostrikes">0</b>✗</span>
-    <span class="pt-chip soft" data-el="modeChip">VS Bot</span>
-    <span class="pt-chip soft">REKOR <b data-hud="best">0</b></span>
-    <span class="pt-spacer"></span>
-    <button class="pt-btn pt-icon-btn" type="button" data-mute aria-label="Suara" title="Suara (M)"><span class="pt-btn-icon" data-mute-icon>${iconSVG("volume1", { size: 14 })}</span><span class="pt-btn-label">Suara</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-help aria-label="Cara bermain" title="Cara bermain (H)">${iconSVG("helpCircle", { size: 14 })}<span class="pt-btn-label">Bantuan</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-cheats aria-label="Cheat" title="Cheat (C)">${iconSVG("wrench", { size: 14 })}<span class="pt-btn-label">Cheat</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-pause aria-label="Jeda" title="Jeda (P)"><span class="pt-btn-icon" data-pause-icon>${iconSVG("pause", { size: 14 })}</span><span class="pt-btn-label">Jeda</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-restart aria-label="Ulangi" title="Ulangi (R)">${iconSVG("refresh", { size: 14 })}<span class="pt-btn-label">Ulangi</span></button>
-    <button class="pt-btn pt-icon-btn" type="button" data-exit aria-label="Keluar game" title="Keluar game">${iconSVG("logOut", { size: 14 })}<span class="pt-btn-label">Keluar</span></button>
-  </div>
-  <section class="game-panel pt-board" data-board>
-    <div class="pt-prog"><i data-el="prog"></i></div>
-    <svg class="pt-svg" viewBox="0 0 320 480" preserveAspectRatio="xMidYMid meet" data-el="svg" aria-label="Lajur Piano Tiles">
-      <g data-el="lanes"></g>
-      <rect class="pt-zone" x="0" y="360" width="320" height="118" pointer-events="none"/>
-      <line class="pt-line" x1="0" y1="415" x2="320" y2="415" pointer-events="none"/>
-      <g data-el="tiles" pointer-events="none"></g>
-      <g data-el="strikes" transform="translate(16,18)" pointer-events="none"></g>
-      <text class="pt-judge" data-el="judge" x="160" y="252" pointer-events="none"></text>
-      <text class="pt-toast" data-el="toast" x="160" y="150" pointer-events="none"></text>
-    </svg>
+    /* ---- shell (UI kit) ---- */
+    createGameShell(root, {
+      prefix: "pt-app",
+      dataKey: "pt",
+      boardClass: "pt-board",
+      category: context.category || META.category,
+      hud: {
+        hiddenChips: ["step"],
+        values: { mode: "VS Bot", score: 0, best: 0 },
+        labels: { help: "Bantuan", cheats: "Cheat", pause: "Jeda", restart: "Ulangi", exit: "Keluar" },
+      },
+      info: [
+        { raw: '<span class="gui-chip"><i class="game-status-dot"></i><span data-hud="status">Siap</span></span>' },
+        { raw: '<span class="gui-chip" data-hud="combo">COMBO <b data-hud="comboVal">0</b></span>' },
+        { raw: '<span class="gui-chip">BALOK <b data-hud="tiles">0</b>/<b data-hud="song">0</b></span>' },
+        { raw: '<span class="gui-chip" data-el="oppChip" hidden><span data-el="oppName">Bot</span> <b data-hud="oscore">0</b> &middot; <b data-hud="ostrikes">0</b> miss</span>' },
+        { raw: '<span class="gui-chip pt-legend" data-el="legend" hidden><span><i data-el="swMe"></i>Kamu</span><span><i data-el="swOp"></i><span data-el="opName">Bot</span></span></span>' },
+      ],
+      controls: [
+        { label: "Suara", icon: "volume1", attrs: ' data-mute aria-label="Suara" title="Suara (M)"' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const prog = mk("div", { class: "pt-prog" }, board);
+          mk("i", { "data-el": "prog" }, prog);
+          const svg = mk("svg", { class: "pt-svg", viewBox: "0 0 320 480", preserveAspectRatio: "xMidYMid meet", "data-el": "svg", "aria-label": "Lajur Piano Tiles" }, board);
+          mk("g", { "data-el": "lanes" }, svg);
+          mk("rect", { class: "pt-zone", x: 0, y: 360, width: 320, height: 118, "pointer-events": "none" }, svg);
+          mk("line", { class: "pt-line", x1: 0, y1: 415, x2: 320, y2: 415, "pointer-events": "none" }, svg);
+          mk("g", { "data-el": "tiles", "pointer-events": "none" }, svg);
+          mk("g", { "data-el": "strikes", transform: "translate(16,18)", "pointer-events": "none" }, svg);
+          mk("text", { class: "pt-judge", "data-el": "judge", x: 160, y: 252, "pointer-events": "none" }, svg);
+          mk("text", { class: "pt-toast", "data-el": "toast", x: 160, y: 150, "pointer-events": "none" }, svg);
+          return {};
+        },
+      },
+      overlays: {
+        start: {
+          title: "Piano Tiles",
+          body: '<div data-el="startLocal"><p>Mengetuk balok tepat di garis nada. PERFECT memberi poin besar; 3 miss mengakhiri lagu.</p>'
+            + '<label data-el="rowMode">Mode<select data-el="selMode"><option value="bot" selected>VS Bot</option><option value="solo">Solo</option></select></label>'
+            + '<label>Tingkat<select data-el="selDiff"><option value="easy">Mudah</option><option value="normal" selected>Normal</option><option value="hard">Sulit</option></select></label></div>'
+            + '<p data-el="startWait" hidden>Menunggu host memulai permainan…</p>',
+          primary: "Mulai", primaryAction: "start",
+          actions: [{ label: "Bantuan", attrs: ' data-act="help"' }],
+        },
+        over: {
+          title: '<span data-el="ovTitle"></span>',
+          body: '<p data-el="ovReason"></p><div data-el="ovStats"></div><p data-el="ovBadge" hidden>Cheat aktif — rekor tidak disimpan.</p><p data-el="ovBest"></p><p data-el="ovWait" hidden>Host dapat memulai ulang.</p>',
+          primary: "Main lagi", primaryAction: "restart", primaryAttrs: ' data-el="btnAgain"',
+          actions: [{ label: "Menu", attrs: ' data-act="menu" data-el="btnMenu"' }],
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        cheat: {
+          title: "Cheat",
+          closeLabel: "Close", closeAction: "cheat-close",
+          toggles: [
+            { key: "cheat", value: "auto", label: "Auto-play (balokmu diketuk sempurna)" },
+            { key: "cheat", value: "slow", label: "Slow-motion (0,6x)" },
+            { key: "cheat", value: "wide", label: "Zona penilaian lebar (1,8x)" },
+            { key: "cheat", value: "shield", label: "Anti-miss (miss tidak menambah strike)" },
+            { key: "cheat", value: "nerf", label: "Bot kacau (50% gagal)", attrs: ' data-el="nerfRow"' },
+          ],
+          cardActions: [
+            { key: "act", value: "forcewin", label: "Menang instan", attrs: ' data-el="btnWin"' },
+          ],
+        },
+        help: {
+          title: "Cara bermain",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Tujuan", paragraphs: ["Ketuk balok milikmu saat pusatnya melewati garis ungu. Solo: selesaikan lagu dengan akurasi minimal 70%. Tiga miss mengakhiri lagu."] },
+            { title: "Kontrol", paragraphs: ["Keyboard D F J K, klik lajur, atau tombol di bawah papan. Spasi mulai/jeda, P jeda, R ulang, M suara, C cheat, H bantuan."] },
+            { title: "Penilaian", paragraphs: ["PERFECT (maksimal 24px dari garis): 100 + bonus combo. GOOD (maksimal 60px): 60 + bonus combo. Di luar itu atau lajur kosong: MISS."] },
+            { title: "Mode", paragraphs: ["Solo: semua balok milikmu. VS Bot dan Online: balok bergantian milik dua pemain; koin menentukan siapa mendapat balok pertama dan posisi P1/P2 diacak tiap ronde. Hanya ketuk balok bergaris ungu."] },
+            { title: "Cheat", paragraphs: ["Hanya mode lokal. Saat cheat aktif, rekor tidak disimpan."] },
+          ],
+          note: "Tekan H untuk membuka panduan ini lagi",
+          primary: "Mengerti", primaryAction: "help-close",
+        },
+      },
+      pad: {
+        build(padEl, { mk }) {
+          const pad = mk("div", { class: "pt-pad" }, padEl);
+          ["D", "F", "J", "K"].forEach((key, i) => {
+            const btn = mk("button", { type: "button", class: "pt-key", "data-lane": i, "aria-label": "Lajur " + (i + 1) + " (" + key + ")" }, pad);
+            mk("b", { text: key }, btn);
+            mk("i", {}, btn);
+          });
+        },
+      },
+    });
 
-    <div class="pt-ov" data-ov="start">
-      <div class="pt-card">
-        <div class="pt-head"><h3>Piano Tiles 🎹</h3><span class="pt-note">D F J K</span></div>
-        <div class="pt-rows" data-el="startLocal">
-          <p class="pt-sub">Balok jatuh dari atas — ketuk <b>balok milikmu</b> saat menyentuh garis ungu. Jangan ketuk lajur kosong!</p>
-          <label class="pt-row" data-el="rowMode">Mode
-            <select data-el="selMode"><option value="bot" selected>VS Bot</option><option value="solo">Solo</option></select>
-          </label>
-          <label class="pt-row">Tingkat
-            <select data-el="selDiff"><option value="easy">Mudah</option><option value="normal" selected>Normal</option><option value="hard">Sulit</option></select>
-          </label>
-        </div>
-        <p class="pt-sub" data-el="startWait" hidden>Menunggu host memulai permainan…</p>
-        <div class="pt-foot">
-          <button class="pt-btn" type="button" data-act="help">📖 Cara bermain</button>
-          <button class="pt-btn primary" type="button" data-act="start">▶ Mulai</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="pt-ov" data-ov="over" hidden>
-      <div class="pt-card">
-        <div class="pt-head"><h3 data-el="ovTitle">Lagu berakhir</h3></div>
-        <div class="pt-stats">
-          <p class="pt-sub" data-el="ovReason"></p>
-          <div data-el="ovStats"></div>
-          <p class="pt-badge" data-el="ovBadge" hidden>🧪 Cheat aktif — rekor tidak disimpan.</p>
-          <p class="pt-hint" data-el="ovBest"></p>
-        </div>
-        <div class="pt-foot">
-          <button class="pt-btn primary" type="button" data-act="restart" data-el="btnAgain">↻ Main lagi</button>
-          <button class="pt-btn" type="button" data-act="menu" data-el="btnMenu">☰ Menu</button>
-        </div>
-        <p class="pt-hint" data-el="ovWait" hidden>Host dapat memulai ulang.</p>
-      </div>
-    </div>
-
-    <div class="pt-ov" data-ov="pause" hidden>
-      <div class="pt-card">
-        <div class="pt-head"><h3>⏸ Jeda</h3></div>
-        <div class="pt-foot">
-          <button class="pt-btn" type="button" data-act="restart">↻ Ulang dari awal</button>
-          <button class="pt-btn primary" type="button" data-act="resume">▶ Lanjutkan</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="pt-ov" data-ov="cheat" hidden>
-      <div class="pt-card">
-        <div class="pt-head"><h3>🧪 Cheat</h3><button class="pt-btn" type="button" data-cheat-close aria-label="Tutup cheat" title="Tutup cheat">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="pt-cheats">
-          <p class="pt-hint">Mode lokal saja · rekor tidak disimpan saat cheat aktif.</p>
-          <label class="pt-cheatrow"><input type="checkbox" data-cheat="auto"> Auto-play (balokmu diketuk sempurna)</label>
-          <label class="pt-cheatrow"><input type="checkbox" data-cheat="slow"> Slow-motion (0,6×)</label>
-          <label class="pt-cheatrow"><input type="checkbox" data-cheat="wide"> Zona penilaian lebar (1,8×)</label>
-          <label class="pt-cheatrow"><input type="checkbox" data-cheat="shield"> Anti-miss (miss tidak menambah ✗)</label>
-          <label class="pt-cheatrow" data-el="nerfRow"><input type="checkbox" data-cheat="nerf"> Bot kacau (50% gagal)</label>
-        </div>
-        <div class="pt-foot">
-          <button class="pt-btn" type="button" data-act="forcewin" data-el="btnWin">🏆 Menang instan</button>
-          <button class="pt-btn primary" type="button" data-cheat-close>Tutup</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="pt-ov" data-ov="help" hidden>
-      <div class="pt-card">
-        <div class="pt-head"><h3>📖 Cara bermain</h3><button class="pt-btn" type="button" data-help-close aria-label="Tutup bantuan" title="Tutup bantuan">${iconSVG("x", { size: 14 })}</button></div>
-        <div class="pt-help">
-          <div><b>🎯 Tujuan</b>Ketuk balok milikmu saat pusatnya melewati garis ungu. Solo: selesaikan lagu dengan akurasi ≥ 70%. 3 miss = lagu berakhir.</div>
-          <div><b>🎮 Kontrol</b>Keyboard <b>D F J K</b>, klik lajur, atau tombol virtual di bawah papan. Spasi mulai/jeda, P jeda, R ulang, M suara, C cheat, H bantuan.</div>
-          <div><b>⭐ Penilaian</b>PERFECT (≤ 24px dari garis): 100 + bonus combo. GOOD (≤ 60px): 60 + bonus combo. Di luar itu / lajur kosong: MISS.</div>
-          <div><b>👥 Mode</b>Solo: semua balok milikmu. VS Bot &amp; Online: balok bergantian milik dua pemain — koin menentukan siapa dapat balok pertama, dan posisi P1/P2 diacak tiap ronde. Hanya ketuk balok bergaris ungu (milikmu)!</div>
-          <div><b>🧪 Cheat</b>Hanya mode lokal. Saat cheat aktif, rekor tidak disimpan.</div>
-        </div>
-        <div class="pt-foot"><span class="pt-note">Tekan H untuk membuka lagi</span><button class="pt-btn primary" type="button" data-help-close>Mengerti</button></div>
-      </div>
-    </div>
-  </section>
-
-  <div class="pt-pad">
-    <button type="button" class="pt-key" data-lane="0" aria-label="Lajur 1 (D)"><b>D</b><i></i></button>
-    <button type="button" class="pt-key" data-lane="1" aria-label="Lajur 2 (F)"><b>F</b><i></i></button>
-    <button type="button" class="pt-key" data-lane="2" aria-label="Lajur 3 (J)"><b>J</b><i></i></button>
-    <button type="button" class="pt-key" data-lane="3" aria-label="Lajur 4 (K)"><b>K</b><i></i></button>
-  </div>
-  <div class="pt-legend" data-el="legend" hidden>
-    <span><i data-el="swMe"></i>Kamu</span>
-    <span><i data-el="swOp"></i><span data-el="opName">Bot</span></span>
-  </div>
-</div>`;
+    /* Alias kit: tombol standar memakai data-act seperti game lama. */
+    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
 
     /* ---- refs ---- */
     const $ = (s) => root.querySelector(s);
     const lanesG = $('[data-el="lanes"]'), tilesG = $('[data-el="tiles"]'), strikesG = $('[data-el="strikes"]');
     const judgeEl = $('[data-el="judge"]'), toastEl = $('[data-el="toast"]'), progEl = $('[data-el="prog"]');
-    const statusEl = $('[data-hud="status"]'), modeChip = $('[data-el="modeChip"]');
+    const statusEl = $('[data-hud="status"]'), modeChip = $('[data-hud="mode"]');
     const hud = {
         score: $('[data-hud="score"]'), combo: $('[data-hud="comboVal"]'), tiles: $('[data-hud="tiles"]'),
         song: $('[data-hud="song"]'), best: $('[data-hud="best"]'),
@@ -419,8 +283,8 @@ export function mount(root, context = {}) {
     };
     const selMode = $('[data-el="selMode"]'), selDiff = $('[data-el="selDiff"]');
     const btnRestart = $('[data-restart]'), btnPause = $('[data-pause]'), btnCheat = $('[data-cheats]');
-    const btnPauseLabel = btnPause.querySelector(".pt-btn-label"), btnPauseIcon = $('[data-pause-icon]');
-    const btnMute = $('[data-mute]'), btnMuteLabel = btnMute.querySelector(".pt-btn-label"), btnMuteIcon = $('[data-mute-icon]');
+    const btnMute = $('[data-mute]');
+    let pauseIconState = "pause", muteIconState = "volume1";
     const oppChip = $('[data-el="oppChip"]'), oppName = $('[data-el="oppName"]'), legend = $('[data-el="legend"]');
     const opName = $('[data-el="opName"]'), nerfRow = $('[data-el="nerfRow"]'), btnWin = $('[data-el="btnWin"]');
     const startLocal = $('[data-el="startLocal"]'), startWait = $('[data-el="startWait"]'), rowMode = $('[data-el="rowMode"]');
@@ -566,19 +430,36 @@ export function mount(root, context = {}) {
     function renderControls() {
         const guest = online && !room.isHost;
         btnRestart.hidden = guest; btnPause.hidden = online; btnCheat.hidden = online;
-        btnPauseLabel.textContent = paused ? "Lanjut" : "Jeda";
+        const pauseLabel = btnPause.querySelector(".gui-btn-label");
+        if (pauseLabel) pauseLabel.textContent = paused ? "Lanjut" : "Jeda";
         btnPause.setAttribute("aria-label", paused ? "Lanjutkan" : "Jeda");
         btnPause.setAttribute("title", paused ? "Lanjutkan (P)" : "Jeda (P)");
-        btnPauseIcon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
-        btnMuteLabel.textContent = muted ? "Bisu" : "Suara";
+        const pauseIcon = paused ? "play" : "pause";
+        if (pauseIcon !== pauseIconState) {
+            pauseIconState = pauseIcon;
+            const svg = btnPause.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(pauseIcon, { size: 14 }));
+        }
+        const muteLabel = btnMute.querySelector(".gui-btn-label");
+        if (muteLabel) muteLabel.textContent = muted ? "Bisu" : "Suara";
         btnMute.setAttribute("aria-label", muted ? "Nyalakan suara" : "Matikan suara");
-        btnMuteIcon.innerHTML = iconSVG(muted ? "volumeX" : "volume1", { size: 14 });
+        const muteIcon = muted ? "volumeX" : "volume1";
+        if (muteIcon !== muteIconState) {
+            muteIconState = muteIcon;
+            const svg = btnMute.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(muteIcon, { size: 14 }));
+        }
         rowMode.hidden = online;
         startLocal.hidden = guest; startWait.hidden = !guest;
         btnAgain.hidden = guest; btnMenu.hidden = online; ovWait.hidden = !guest;
         nerfRow.hidden = !state || state.modeKey !== "bot";
         btnWin.disabled = online || !state || state.status !== "playing";
-        for (const c of root.querySelectorAll("[data-cheat]")) c.checked = cheats[c.dataset.cheat];
+        for (const c of root.querySelectorAll("[data-cheat]")) {
+            const on = Boolean(cheats[c.dataset.cheat]);
+            c.classList.toggle("on", on);
+            const em = c.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        }
     }
 
     function render() {
@@ -856,6 +737,8 @@ export function mount(root, context = {}) {
         if (t.closest("[data-restart]")) { restartRound(); return; }
         if (t.closest("[data-mute]")) { toggleMute(); return; }
         actx();
+        const cheatBtn = t.closest("[data-cheat]");
+        if (cheatBtn) { setCheat(cheatBtn.dataset.cheat, !cheats[cheatBtn.dataset.cheat]); return; }
         const btn = t.closest("[data-act]");
         if (!btn) return;
         const a = btn.dataset.act;
@@ -880,17 +763,19 @@ export function mount(root, context = {}) {
         performTap(Number(el.dataset.lane), mySlot());
     }
 
-    function handleChange(event) {
-        const c = event.target.closest ? event.target.closest("[data-cheat]") : null;
-        if (!c) return;
-        cheats[c.dataset.cheat] = c.checked;
+    function setCheat(key, value) {
+        cheats[key] = Boolean(value);
         if (anyCheat() && state) state.cheated = true;
-        if (c.dataset.cheat === "nerf" && state && state.status === "playing") {
+        if (key === "nerf" && state && state.status === "playing") {
             const bc = (DIFFS[state.difficulty] || DIFFS.normal).botMiss;
             for (const t of tiles)
                 if (t.owner === 1 && !t.botTried) t.botSkip = Math.random() < (cheats.nerf ? 0.5 : bc);
         }
         render();
+    }
+    function handleChange(event) {
+        const c = event.target.closest ? event.target.closest("[data-cheat]") : null;
+        if (c) setCheat(c.dataset.cheat, c.checked);
     }
 
     function handleKey(e) {
@@ -983,8 +868,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("visibilitychange", handleVis);
             for (const u of subs) { try { u(); } catch (e) { } }
             if (AC) { try { AC.close(); } catch (e) { } AC = null; }
-            root.classList.remove("pt-root");
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }

@@ -5,6 +5,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "who-is-it",
@@ -250,170 +251,73 @@ export function mount(root, context) {
     if (!seenHelp) {
         helpOpen = true;
         try { localStorage.setItem("whoIsItHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
+    }  const kitUI = createGameShell(root, {
+    prefix: "whi",
+    boardClass: "whi-board",
+    category: context.category || META.category,
+    hud: { },
+    info: [
+    { raw: "<span class=\"whi-chip gui-chip\" data-hud-wrap=\"status\">STATUS <b data-hud=\"status\">${STR.ready}</b></span>" },
+    { raw: "<span class=\"whi-chip gui-chip\">ROUND <b data-hud=\"round\">–</b></span>" },
+    { raw: "<span class=\"whi-chip gui-chip\"><span data-hud=\"p1-name\">P1</span> <b data-hud=\"p1\">0</b></span>" },
+    { raw: "<span class=\"whi-chip gui-chip\"><span data-hud=\"p2-name\">P2</span> <b data-hud=\"p2\">0</b></span>" },
+    { raw: "<span class=\"whi-chip gui-chip\" data-hud-wrap=\"miss\">MISS <b data-hud=\"miss\">0/${MAX_MISS}</b></span>" },
+    { raw: "<span class=\"whi-chip whi-chip-time gui-chip\">TIME <b data-hud=\"timer\">–</b><span class=\"whi-timebar\"><i data-hud=\"timer-bar\"></i></span></span>" }
+    ],
+    controls: [
+    { label: "${muted ? STR.soundOff : STR.soundOn}", icon: "rotateCcw", attrs: "type=\"button\" data-sound=\"\" data-hud=\"sound-icon\"" }
+    ],
+    board: {
+      type: "builder",
+      build(board, { mk }) {
+        board.insertAdjacentHTML("beforeend", "<div class=\"whi-screen\" data-screen=\"\"></div>");
+      },
+    },
+    overlays: {
+      help: {
+        title: "How to play",
+        closeLabel: "Close", closeAction: "help-close",
+        sections: [
 
-    root.innerHTML = `
-    <style>
-      .whi-app{min-height:0}
-      .whi-app [hidden]{display:none!important}
-      .whi-board{position:relative;display:flex;flex-direction:column;overflow:hidden;padding:0}
-      .whi-screen{flex:1 1 auto;min-height:0;overflow:auto;padding:12px}
-      .whi-screen:has(.whi-result){display:grid;place-items:center}
-      .whi-wrap{display:flex;flex-direction:column;gap:12px}
-      .whi-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-      .whi-player{display:flex;flex-direction:column;gap:3px;padding:6px 10px;border-radius:10px;background:#f1f5f9;min-width:110px;font-size:13px}
-      .whi-player.active{background:#eef2ff;box-shadow:inset 0 0 0 2px #6366f1}
-      .whi-pips{display:inline-flex;gap:3px;min-height:10px}
-      .whi-pip{width:10px;height:10px;border-radius:50%;background:#cbd5e1;display:inline-block}
-      .whi-pip.on{background:#6366f1}
-      .whi-miss .whi-pip.on{background:#f59e0b}
-      .whi-round{font-size:12px;color:#64748b;font-weight:600}
-      .whi-secrets{display:flex;gap:10px;flex-wrap:wrap}
-      .whi-secret{flex:1;min-width:170px;display:flex;gap:10px;align-items:center;background:#f1f5f9;border-radius:12px;padding:8px;font-size:12px;color:#475569}
-      .whi-mini{display:inline-flex;flex-direction:column;width:56px;flex:none;border-radius:8px;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.2)}
-      .whi-mini svg{width:100%;height:52px;display:block}
-      .whi-mini-name{font-size:10px;font-weight:700;text-align:center;padding:2px;color:#1e293b;background:#fff}
-      .whi-mini-hidden{background:linear-gradient(135deg,#818cf8,#6366f1);align-items:center;justify-content:center;height:70px}
-      .whi-mini-hidden .whi-q{font-size:26px;font-weight:800;color:#fff}
-      .whi-mini-hidden .whi-mini-name{background:transparent;color:#e0e7ff}
-      .whi-answer{min-height:42px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-radius:12px;background:#f8fafc;border:1px dashed #cbd5e1;font-size:14px;color:#1e293b}
-      .whi-badge{font-weight:800;padding:2px 10px;border-radius:99px;color:#fff;font-size:13px}
-      .whi-badge.yes{background:#0284c7}
-      .whi-badge.no{background:#ea580c}
-      .whi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-      @media(max-width:620px){.whi-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}}
-      .whi-card{position:relative;aspect-ratio:3/4;min-height:44px;border:0;padding:0;background:transparent;cursor:pointer;perspective:700px;-webkit-tap-highlight-color:transparent;font:inherit}
-      .whi-card-inner{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .45s cubic-bezier(.4,.2,.2,1)}
-      .whi-card.is-down .whi-card-inner{transform:rotateX(180deg)}
-      .whi-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.18)}
-      .whi-face svg{width:100%;flex:1;min-height:0;display:block}
-      .whi-back{transform:rotateX(180deg);background:repeating-linear-gradient(45deg,#e0e7ff 0 8px,#eef2ff 8px 16px);align-items:center;justify-content:center;gap:4px}
-      .whi-name{font-size:11px;font-weight:600;text-align:center;padding:3px 2px;background:#fff;color:#1e293b;border-top:1px solid #e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .whi-back .whi-name{background:transparent;border:0;color:#64748b}
-      .whi-back-mark{font-size:22px;color:#94a3b8;font-weight:800;line-height:1}
-      .whi-card.is-pending .whi-front{outline:3px solid #6366f1;outline-offset:-3px}
-      .whi-card:focus-visible{outline:3px solid #6366f1;outline-offset:2px;border-radius:10px}
-      .whi-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-      .whi-controls select{flex:1;min-width:180px;min-height:44px;font-size:16px;border-radius:10px;border:1px solid #cbd5e1;padding:0 10px;background:#fff;color:#1e293b}
-      .whi-btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid transparent;font-weight:700;font-size:14px;cursor:pointer;background:#6366f1;color:#fff}
-      .whi-btn.secondary{background:#e2e8f0;color:#1e293b}
-      .whi-btn.warn{background:#ea580c;color:#fff}
-      .whi-btn:disabled{opacity:.45;cursor:not-allowed}
-      .whi-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#475569;min-height:32px}
-      .whi-check input{width:18px;height:18px}
-      .whi-guessbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#eef2ff;border:2px solid #6366f1;border-radius:12px;padding:8px;font-size:14px;font-weight:600}
-      /* HUD bar (one row on desktop, 1-2 rows on mobile) */
-      .whi-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-      .whi-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #e2e8f0;border-radius:999px;background:#fff;color:#64748b;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis}
-      .whi-chip b{color:#1e293b;font-weight:700;font-variant-numeric:tabular-nums}
-      .whi-sound{cursor:pointer;font:inherit;min-height:32px}
-      .whi-icon{display:inline-flex;align-items:center}
-      .whi-icon svg{display:block;flex:none}
-      .whi-timebar{display:inline-block;width:46px;height:5px;border-radius:99px;background:#e2e8f0;overflow:hidden}
-      .whi-timebar i{display:block;height:100%;width:100%;background:#6366f1;border-radius:99px;transition:width .25s linear}
-      .whi-timebar.low i{background:#f59e0b}
-      .whi-spacer{flex:1 1 auto}
-      .whi-icon-btn{display:inline-flex;align-items:center;gap:6px}
-      .whi-icon-btn svg{flex:none;display:block}
-      .whi-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:5;border-radius:12px;padding:12px}
-      .whi-solid{background:#f8fafc}
-      .whi-overlay-card{background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.15);padding:20px;max-width:min(520px,100%);width:100%;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center;max-height:100%;overflow:hidden}
-      .whi-overlay-card h3{margin:0;font-size:20px;color:#1e293b}
-      .whi-overlay-card p{margin:0}
-      .whi-head-inline{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
-      .whi-foot-inline{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding-top:10px;border-top:1px solid #e2e8f0}
-      .whi-help{font-size:13px;color:#475569;background:#f8fafc;border-radius:12px;padding:10px 12px;text-align:left;width:100%;min-height:0;overflow:auto}
-      .whi-help ul{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
-      .whi-cheats{display:flex;flex-direction:column;gap:10px;width:100%;min-height:0;overflow:auto;text-align:left}
-      .whi-cheat-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-      .whi-cheat-row .whi-mini{width:64px}
-      .whi-result{display:flex;justify-content:center;padding:12px}
-      .whi-reveal{display:flex;gap:16px;justify-content:center}
-      .whi-reveal>div{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;color:#475569}
-      .whi-muted{color:#64748b;font-size:13px;margin:0}
-      .whi-log{font-size:13px;color:#475569}
-      .whi-log ol{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
-      .whi-setup{display:flex;flex-direction:column;gap:14px}
-      .whi-faces-row{display:flex;gap:8px}
-      .whi-modes{display:flex;gap:10px;flex-wrap:wrap}
-      .whi-mode-btn{flex:1;min-width:170px;min-height:84px;border-radius:14px;border:2px solid #e2e8f0;background:#fff;cursor:pointer;font-weight:700;font-size:15px;display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;color:#1e293b;padding:10px}
-      .whi-mode-btn:hover{border-color:#6366f1}
-      .whi-mode-btn small{font-weight:500;color:#64748b}
-      .whi-options{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:14px}
-      .whi-options select{min-height:36px;border-radius:8px;border:1px solid #cbd5e1;padding:0 8px;font-size:14px}
-      .whi-big{font-size:40px;line-height:1}
-      /* --- fill height + mobile refinements (keep LAST) --- */
-      .whi-app.whi-app > .whi-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:0}
-      .whi-app .whi-hud .whi-btn{min-height:32px}
-      @media (max-width:640px){
-        .whi-app .whi-hud{gap:5px;margin-bottom:8px}
-        .whi-app .whi-hud .whi-chip{padding:4px 6px;font-size:9px;max-width:120px}
-        .whi-app .whi-hud .whi-chip[data-hud-wrap="status"],
-        .whi-app .whi-hud .whi-chip[data-hud-wrap="miss"]{display:none}
-        .whi-app .whi-hud .whi-btn,
-        .whi-app .whi-hud .whi-sound{min-height:32px;padding:5px 9px;font-size:9px}
-        .whi-app .whi-hud .whi-btn-label,
-        .whi-app .whi-hud .whi-spacer{display:none}
-        .whi-app .whi-overlay{padding:8px}
-        .whi-app .whi-overlay-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-        .whi-app .whi-help,
-        .whi-app .whi-cheats{scrollbar-width:none}
-        .whi-app .whi-help::-webkit-scrollbar,
-        .whi-app .whi-cheats::-webkit-scrollbar{display:none}
-        .whi-app .whi-screen{padding:8px}
-        .whi-app .whi-card{min-height:44px}
-      }
-    </style>
-    <div class="game-app whi-app game-fill" data-whi>
-      <div class="whi-hud" role="toolbar" aria-label="Game controls">
-        <span class="whi-chip" data-hud-wrap="status">STATUS <b data-hud="status">${STR.ready}</b></span>
-        <span class="whi-chip">ROUND <b data-hud="round">–</b></span>
-        <span class="whi-chip"><span data-hud="p1-name">P1</span> <b data-hud="p1">0</b></span>
-        <span class="whi-chip"><span data-hud="p2-name">P2</span> <b data-hud="p2">0</b></span>
-        <span class="whi-chip" data-hud-wrap="miss">MISS <b data-hud="miss">0/${MAX_MISS}</b></span>
-        <span class="whi-chip whi-chip-time">TIME <b data-hud="timer">–</b><span class="whi-timebar"><i data-hud="timer-bar"></i></span></span>
-        <button class="whi-chip whi-sound" type="button" data-sound aria-label="${muted ? STR.soundOff : STR.soundOn}" title="Toggle sound">
-          <span class="whi-icon" data-hud="sound-icon">${iconSVG(muted ? "volumeX" : "volume", { size: 14 })}</span><span class="whi-btn-label" data-hud="sound">${muted ? STR.soundOff : STR.soundOn}</span>
-        </button>
-        <span class="whi-spacer"></span>
-        <button class="whi-btn whi-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="whi-btn-label">Help</span></button>
-        <button class="whi-btn whi-icon-btn" type="button" data-cheats aria-label="Cheats" title="Cheats (C)">${iconSVG("wrench", { size: 14 })}<span class="whi-btn-label">Cheats</span></button>
-        <button class="whi-btn whi-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="whi-btn-label">Pause</span></button>
-        <button class="whi-btn whi-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="whi-btn-label">Restart</span></button>
-        <button class="whi-btn whi-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="whi-btn-label">Exit game</span></button>
-      </div>
-      <section class="game-panel whi-board" data-board>
-        <div class="whi-screen" data-screen></div>
-        <div class="whi-overlay whi-solid" data-handoff hidden>
-          <div class="whi-overlay-card">
-            <div class="whi-big">🔄</div><h3>${STR.passTitle}</h3>
-            <p><b data-handoff-name></b></p>
-            <p class="whi-muted">${STR.passHint}</p>
-            <button type="button" class="whi-btn" data-ready>${STR.imReady}</button>
-          </div>
-        </div>
-        <div class="whi-overlay whi-solid" data-ov="pause" hidden>
-          <div class="whi-overlay-card">
-            <div class="whi-big">⏸</div><h3>${STR.pausedTitle}</h3>
-            <p class="whi-muted">${STR.pauseHint}</p>
-            <button type="button" class="whi-btn" data-resume>${STR.resumeBtn}</button>
-          </div>
-        </div>
-        <div class="whi-overlay whi-solid" data-ov="cheat" hidden>
-          <div class="whi-overlay-card">
-            <div class="whi-head-inline"><h3>${STR.cheatsLabel}</h3><button class="whi-btn secondary" type="button" data-close aria-label="${STR.cheatClose}">${STR.cheatClose}</button></div>
-            <div class="whi-cheats" data-cheat-body></div>
-          </div>
-        </div>
-        <div class="whi-overlay whi-solid" data-ov="help" hidden>
-          <div class="whi-overlay-card">
-            <div class="whi-head-inline"><h3>${STR.helpTitle}</h3><button class="whi-btn secondary" type="button" data-help-close aria-label="${STR.helpClose}">${STR.helpClose}</button></div>
-            <div class="whi-help"><ul>${STR.rules.map(function (r) { return "<li>" + r + "</li>"; }).join("")}</ul></div>
-            <div class="whi-foot-inline"><span class="whi-muted">${STR.helpHint}</span><button class="whi-btn" type="button" data-help-close>${STR.helpGotIt}</button></div>
-          </div>
-        </div>
-      </section>
-    </div>`;
+        ],
+        note: "Press H to reopen this guide",
+        primary: "Got it", primaryAction: "help-close",
+      },
+      cheat: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        body: "<div ><button class=\"gui-btn\" type=\"button\" data-close=\"\" aria-label=\"${STR.cheatClose}\">${STR.cheatClose}</button></div> <div data-cheat-body=\"\"></div>",
+      },
+      pause: {
+        title: "Paused",
+        primary: "Resume", primaryAction: "resume",
+      },
+    handoff: {
+      title: "${STR.passTitle}",
+      body: "<div class=\"whi-big\">🔄</div> <p><b data-handoff-name=\"\"></b></p> <p class=\"whi-muted\">${STR.passHint}</p> <button type=\"button\" class=\"gui-btn\" data-ready=\"\">${STR.imReady}</button>",
+    }
+    },
+  });
+
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+  root.querySelectorAll("[data-ui-action]").forEach((b) => {
+    const a = b.dataset.uiAction;
+    b.dataset.act = a;
+    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+    if (a === "cheats") b.dataset.cheatOpen = "";
+  });
+  (() => {
+    const pb = root.querySelector('[data-ui-action="pause"]');
+    if (pb && !root.querySelector('[data-pause-icon]')) {
+      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+      pb.prepend(w);
+    }
+  })();
+  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("whi-btn-label"));
+  root.querySelector('[data-ov="handoff"]')?.setAttribute("data-handoff", "");
+
 
     const screen = root.querySelector("[data-screen]");
     const ov = {

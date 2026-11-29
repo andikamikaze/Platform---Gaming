@@ -7,6 +7,7 @@
    Endless session: no levels / win target — play until out of chips. */
 
 import { iconSVG } from "../JS/icons.js";
+import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "blackjack",
@@ -162,197 +163,101 @@ export function mount(root, context = {}) {
     let prevCounts = { d: 0, p: [0, 0] };
     let prevRevealed = false;
 
-    /* ---------- shell: single HUD + fill-height board ---------- */
-    root.innerHTML = `
-<style>
-.bj-game{display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:0;user-select:none;-webkit-user-select:none}
-.bj-game [hidden]{display:none!important}
-.bj-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.bj-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--color-border);border-radius:999px;background:var(--color-surface);color:var(--color-text-muted);white-space:nowrap}
-.bj-chip b{color:var(--color-text);font-weight:700;font-variant-numeric:tabular-nums}
-.bj-status{min-height:30px}
-.bj-status .game-status-dot{width:7px;height:7px;border-radius:50%;background:#059669;flex:none}
-.bj-spacer{flex:1 1 auto}
-.bj-btn{appearance:none;border:1px solid transparent;background:#059669;color:#fff;border-radius:9px;padding:8px 16px;min-height:44px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;touch-action:manipulation;transition:background .16s ease,border-color .16s ease,transform .12s ease}
-.bj-btn.ghost{background:transparent;color:inherit;border-color:currentColor;opacity:.85}
-.bj-btn:hover:not(:disabled){transform:translateY(-1px)}
-.bj-btn:disabled{opacity:.35;cursor:default;transform:none}
-.bj-btn.sm{min-height:36px;padding:6px 12px;font-size:12px}
-.bj-hud .bj-btn.ghost{background:var(--color-surface);border-color:var(--color-border);color:var(--color-text);opacity:1}
-.bj-btn.on{border-color:#059669;color:#059669}
-.bj-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.bj-icon-btn svg{flex:none;display:block}
-.bj-btn:focus-visible,.bj-chipbtn:focus-visible,.bj-x:focus-visible{outline:2px solid #34d399;outline-offset:2px}
-.bj-stage{position:relative;width:100%;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;border-radius:12px;overflow:hidden}
-.bj-content{display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;width:100%}
-.bj-felt{background:#0f3d2e;border:1px solid #ffffff14;border-radius:12px;padding:16px;display:flex;flex-direction:column;justify-content:center;gap:12px;flex:1 1 auto;min-height:0;min-width:0;color:#e7f2ec}
-.bj-dealer{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
-.bj-label{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:#9fc7b6;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;min-height:17px}
-.bj-total{background:#ffffff14;border-radius:999px;padding:2px 8px;font-size:11px;letter-spacing:.3px;color:#e7f2ec;font-variant-numeric:tabular-nums}
-.bj-cards{display:flex;gap:8px;justify-content:center;align-items:center;min-height:88px;flex-wrap:wrap;max-width:100%}
-.bj-slot{display:inline-flex}
-.bj-card{width:60px;height:84px;display:block;filter:drop-shadow(0 1px 2px #0006)}
-.bj-card text,.bj-chipbtn svg text{font-family:ui-sans-serif,system-ui,sans-serif}
-.bj-empty{width:60px;height:84px;border:1px dashed #ffffff2e;border-radius:8px}
-.bj-xray{opacity:.8}
-.bj-mid{display:flex;align-items:center;justify-content:center;gap:12px;min-height:24px;flex-wrap:wrap}
-.bj-shoe{font-size:10.5px;letter-spacing:1.2px;color:#9fc7b699;text-transform:uppercase}
-.bj-msg{font-size:12.5px;color:#cfe8dd;text-align:center}
-.bj-peek{display:inline-flex;align-items:center;gap:4px}
-.bj-peek .bj-card{width:28px;height:39px}
-.bj-peek i{font-style:normal;font-size:9px;letter-spacing:1px;color:#9fc7b6;text-transform:uppercase}
-.bj-players{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;width:100%;min-width:0}
-.bj-seat{flex:1 1 140px;min-width:0;max-width:340px;display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px;border-radius:10px;border:1px solid transparent}
-.bj-seat.is-active{border-color:#34d39966;background:#ffffff08}
-.bj-seatmeta{display:flex;gap:8px;align-items:center;font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#9fc7b6;flex-wrap:wrap;justify-content:center}
-.bj-seat.is-you .bj-seatname{color:#a7f3d0}
-.bj-tag{font-size:9.5px;border:1px solid #ffffff2e;border-radius:999px;padding:1px 6px;letter-spacing:.6px}
-.bj-tag.ok{color:#6ee7b7;border-color:#6ee7b766}
-.bj-tag.bad{color:#fca5a5;border-color:#fca5a566}
-.bj-stats{font-size:11.5px;color:#9fc7b6}
-.bj-stats b{color:#e7f2ec;font-weight:700}
-.bj-res{font-size:13px;font-weight:700;min-height:17px;text-align:center}
-.bj-res.win{color:#34d399}.bj-res.lose{color:#f87171}.bj-res.push{color:#fcd34d}
-.bj-controls{display:flex;flex-direction:column;gap:12px;align-items:center;width:100%;padding:4px 0 0}
-.bj-betbar{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;width:100%}
-.bj-chipbtn{background:none;border:none;padding:0;min-width:44px;min-height:44px;display:grid;place-items:center;cursor:pointer;transition:transform .12s ease;touch-action:manipulation}
-.bj-chipbtn:hover:not(:disabled){transform:translateY(-2px)}
-.bj-chipbtn:disabled{opacity:.35;cursor:default}
-.bj-chipbtn svg{width:48px;height:48px;display:block}
-.bj-betrow{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;width:100%}
-.bj-betlabel{font-size:13px;font-weight:600}
-.bj-playbar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;width:100%}
-.bj-big{min-height:48px;min-width:104px;font-size:14px;border-radius:10px}
-.bj-key{font:inherit;font-size:10px;opacity:.6;border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:6px}
-.bj-waitline{font-size:13px;opacity:.7;min-height:24px;display:flex;align-items:center;justify-content:center;text-align:center}
-.bj-ov{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;background:#0b0f0dcc;border-radius:12px;padding:16px}
-.bj-ovcard{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:12px;padding:20px;width:min(420px,100%);max-height:100%;display:flex;flex-direction:column;gap:12px;overflow:auto;box-shadow:0 8px 24px #0006}
-.bj-head,.bj-foot{flex:none;position:sticky;background:var(--color-surface);z-index:1}
-.bj-head{top:0;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:15px}
-.bj-foot{bottom:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px}
-.bj-cheats,.bj-help,.bj-body{flex:none;min-height:0}
-.bj-cheats{display:flex;flex-direction:column;gap:8px}
-.bj-help{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
-.bj-help b{display:block;margin:0 0 6px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-text-muted)}
-.bj-help ul{margin:0 0 12px;padding-left:16px;font-size:12px;line-height:1.6;color:var(--color-text-muted)}
-.bj-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--color-border);border-bottom-width:2px;border-radius:5px;background:var(--color-surface);color:var(--color-text);font:inherit}
-.bj-x{background:none;border:none;color:inherit;padding:0 8px;min-width:44px;min-height:44px;font-size:20px;line-height:1;cursor:pointer}
-.bj-note{font-size:11.5px;color:var(--color-text-muted);line-height:1.4}
-.bj-ovcard .bj-btn.ghost{border-color:var(--color-border);color:var(--color-text);opacity:1}
-.bj-ovcard .bj-btn.ghost:disabled{opacity:.4}
-.bj-ovcard .bj-btn.ghost[data-on="1"]{border-color:#059669;color:#059669}
-@keyframes bjIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
-@keyframes bjFlip{from{opacity:.2;transform:rotateY(85deg)}to{opacity:1;transform:none}}
-.bj-in{animation:bjIn .18s both}
-.bj-flip{animation:bjFlip .2s both}
-@media (hover:none){.bj-key{display:none}}
-@media (max-width:560px){
-.bj-game{gap:8px}
-.bj-card,.bj-empty{width:48px;height:68px}
-.bj-cards{min-height:70px;gap:4px}
-.bj-felt{padding:12px;gap:8px}
-.bj-seat{padding:8px}
-.bj-big{flex:1;min-width:0}
-.bj-chipbtn svg{width:44px;height:44px}
-.bj-betrow .bj-btn{flex:1}
-.bj-betlabel{width:100%;text-align:center}
-.bj-hud{gap:4px}
-}
-@media (pointer:coarse){.bj-btn{min-height:44px}.bj-btn.sm{min-height:44px}.bj-chipbtn{min-width:44px;min-height:44px}.bj-x{min-width:44px;min-height:44px}}
-@media (prefers-reduced-motion:reduce){.bj-in,.bj-flip{animation:none}.bj-btn,.bj-chipbtn,.bj-seat{transition:none}}
-/* --- layout redesign overrides (keep last) --- */
-.bj-game.game-fill > .bj-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto}
-@media (max-width:640px){
-.bj-game.game-fill > .bj-stage:not(:has(.bj-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
-.bj-game.game-fill > .bj-stage:has(.bj-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.bj-game .bj-hud{gap:5px;margin-bottom:0}
-.bj-game .bj-hud .bj-chip{padding:4px 6px;font-size:9px}
-.bj-game .bj-hud .bj-chip[data-hud="first"]{display:none}
-.bj-game .bj-hud .bj-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.bj-game .bj-hud .bj-btn-label,.bj-game .bj-spacer{display:none}
-.bj-ov{padding:8px}
-.bj-game .bj-ovcard{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px;scrollbar-width:none}
-.bj-game .bj-ovcard::-webkit-scrollbar{display:none}
-.bj-game .bj-foot{border-top:1px solid var(--color-border)}
-.bj-game .bj-note{display:none}
-}
-</style>
-<div class="game-app bj-game game-fill" data-bj>
-  <div class="bj-hud">
-    <span class="bj-chip bj-status"><i class="game-status-dot"></i><span data-status>Ready</span></span>
-    <span class="bj-chip">HAND <b data-hud="hand">0</b></span>
-    <span class="bj-chip">BANK <b data-hud="bank">$200</b></span>
-    <span class="bj-chip">BET <b data-hud="bet">$0</b></span>
-    <span class="bj-chip">SHOE <b data-hud="shoe">208</b></span>
-    <span class="bj-chip" data-hud="first">FIRST —</span>
-    <span class="bj-spacer"></span>
-    <button class="bj-btn bj-icon-btn" type="button" data-help aria-label="How to play" title="How to play (H)">${iconSVG("helpCircle", { size: 14 })}<span class="bj-btn-label">Help</span></button>
-    <button class="bj-btn ghost bj-icon-btn" type="button" data-cheats data-cheatsbtn aria-label="Cheats" title="Cheats (C)" hidden>${iconSVG("wrench", { size: 14 })}<span class="bj-btn-label">Cheats</span></button>
-    <button class="bj-btn ghost bj-icon-btn" type="button" data-pause aria-label="Pause" title="Pause (P)">${iconSVG("pause", { size: 14 })}<span class="bj-btn-label">Pause</span></button>
-    <button class="bj-btn ghost bj-icon-btn" type="button" data-restart aria-label="Restart" title="Restart (R)">${iconSVG("refresh", { size: 14 })}<span class="bj-btn-label">Restart</span></button>
-    <button class="bj-btn ghost bj-icon-btn" type="button" data-exit aria-label="Exit game" title="Exit game">${iconSVG("logOut", { size: 14 })}<span class="bj-btn-label">Exit game</span></button>
-  </div>
-  <section class="game-panel bj-stage" data-board>
-    <div class="bj-content" data-content></div>
-    <div class="bj-ov" data-ov="cheats" hidden>
-      <div class="bj-ovcard">
-        <div class="bj-head"><b>Cheats</b><button class="bj-btn ghost sm" type="button" data-close aria-label="Close cheats">Close</button></div>
-        <div class="bj-cheats">
-          <button type="button" class="bj-btn ghost" data-act="cheat-money">+$500 bankroll</button>
-          <button type="button" class="bj-btn ghost" data-act="cheat-xray" data-xraybtn>X-ray hole card: off</button>
-          <button type="button" class="bj-btn ghost" data-act="cheat-peek" data-peekbtn>Peek next card: off</button>
-          <button type="button" class="bj-btn ghost" data-act="cheat-rig" data-rigbtn>Next deal: Blackjack</button>
-        </div>
-        <div class="bj-foot"><span class="bj-note">Offline mode only · key C toggles this panel</span><button class="bj-btn" type="button" data-close>Done</button></div>
-      </div>
-    </div>
-    <div class="bj-ov" data-ov="over" hidden>
-      <div class="bj-ovcard">
-        <div class="bj-head"><b>Out of chips</b></div>
-        <div class="bj-body"><span class="bj-note" data-overstats></span></div>
-        <div class="bj-foot"><span class="bj-note">Press R to restart</span><button class="bj-btn" type="button" data-restart>Play again</button></div>
-      </div>
-    </div>
-    <div class="bj-ov" data-ov="pause" hidden>
-      <div class="bj-ovcard">
-        <div class="bj-head"><b>Paused</b></div>
-        <div class="bj-body"><span class="bj-note">Dealer timers and bot steps are frozen.</span></div>
-        <div class="bj-foot"><span class="bj-note">Press P or Esc to resume</span><button class="bj-btn" type="button" data-resume>Resume</button></div>
-      </div>
-    </div>
-    <div class="bj-ov" data-ov="help" hidden>
-      <div class="bj-ovcard">
-        <div class="bj-head"><b>How to play</b><button class="bj-btn ghost sm" type="button" data-help-close aria-label="Close help">Close</button></div>
-        <div class="bj-help">
-          <div>
-            <b>Desktop</b>
-            <ul>
-              <li><span class="bj-kbd">1</span>–<span class="bj-kbd">4</span> place chips · <span class="bj-kbd">X</span> clear · <span class="bj-kbd">B</span> rebet · <span class="bj-kbd">Space</span> deal.</li>
-              <li>Your turn: <span class="bj-kbd">Space</span> hit · <span class="bj-kbd">S</span> stand · <span class="bj-kbd">D</span> double.</li>
-              <li><span class="bj-kbd">H</span> help · <span class="bj-kbd">C</span> cheats · <span class="bj-kbd">P</span>/<span class="bj-kbd">Esc</span> pause · <span class="bj-kbd">R</span> restart.</li>
-            </ul>
-            <b>Mobile</b>
-            <ul>
-              <li>Tap a chip to bet, then Deal. Tap Hit, Stand or Double on your turn.</li>
-            </ul>
-          </div>
-          <div>
-            <b>Rules</b>
-            <ul>
-              <li>Beat the dealer without going over 21; dealer stands on all 17s.</li>
-              <li>Blackjack pays 3:2. No splits, no insurance. A coin flip decides who acts first.</li>
-              <li>Endless session — play until you run out of chips. Cheats are offline only.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="bj-foot"><span class="bj-note">Press H to reopen this guide</span><button class="bj-btn" type="button" data-help-close>Got it</button></div>
-      </div>
-    </div>
-  </section>
-</div>`;
+    /* ---------- shell: single HUD + shared overlays ---------- */
+    const ui = createGameShell(root, {
+      prefix: "bj-game",
+      dataKey: "bj",
+      category: context.category || META.category,
+      boardClass: "bj-stage",
+      hud: {
+        keys: { score: "bank", turn: "first" },
+        hiddenChips: ["best"],
+        values: { bet: "$0", bank: "$200", first: "" },
+      },
+      info: [
+        { raw: '<span class="gui-chip" data-status>Ready</span>' },
+        { raw: '<span class="gui-chip">HAND <b data-hud="hand">0</b></span>' },
+        { raw: '<span class="gui-chip">SHOE <b data-hud="shoe">208</b></span>' },
+      ],
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          return { content: mk("div", { class: "bj-content", "data-content": "" }, board) };
+        },
+      },
+      overlays: {
+        cheats: {
+          title: "Cheats",
+          closeLabel: "Close", closeAction: "close",
+          note: "Offline mode only · key C toggles this panel",
+          toggles: [
+            { key: "act", value: "cheat-xray", label: "X-ray hole card", attrs: ' data-xraybtn' },
+            { key: "act", value: "cheat-peek", label: "Peek next card", attrs: ' data-peekbtn' },
+          ],
+          cardActions: [
+            { key: "act", value: "cheat-money", label: "+$500 bankroll" },
+            { key: "act", value: "cheat-rig", label: "Force next deal: Blackjack", attrs: ' data-rigbtn' },
+          ],
+        },
+        over: {
+          title: "Out of chips",
+          body: '<p><span class="gui-note" data-overstats></span></p>',
+          note: "Press R to restart",
+          primary: "Play again", primaryAction: "restart",
+        },
+        pause: {
+          title: "Paused",
+          primary: "Resume", primaryAction: "resume",
+        },
+        help: {
+          title: "How to play",
+          closeLabel: "Close", closeAction: "help-close",
+          sections: [
+            { title: "Desktop", items: [
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">4</span> place chips · <span class="gui-kbd">X</span> clear · <span class="gui-kbd">B</span> rebet · <span class="gui-kbd">Space</span> deal.',
+              'Your turn: <span class="gui-kbd">Space</span> hit · <span class="gui-kbd">S</span> stand · <span class="gui-kbd">D</span> double.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause · <span class="gui-kbd">R</span> restart.',
+            ] },
+            { title: "Mobile", items: [
+              "Tap a chip to bet, then Deal. Tap Hit, Stand or Double on your turn.",
+            ] },
+            { title: "Rules", items: [
+              "Beat the dealer without going over 21; dealer stands on all 17s.",
+              "Blackjack pays 3:2. No splits, no insurance. A coin flip decides who acts first.",
+              "Endless session — play until you run out of chips. Cheats are offline only.",
+            ] },
+          ],
+          note: "Press H to reopen this guide",
+          primary: "Got it", primaryAction: "help-close",
+        },
+      },
+    });
 
+    /* dynamic cheat-card label lives in .gui-btn-label so the RUN badge survives */
+    const rigLabel = document.createElement("span");
+    rigLabel.className = "gui-btn-label";
+    rigLabel.textContent = "Force next deal: Blackjack";
+    const rigBtnEl = root.querySelector('[data-ov="cheats"] [data-rigbtn]');
+    if (rigBtnEl && rigBtnEl.firstChild) rigBtnEl.firstChild.replaceWith(rigLabel);
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
+    /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
+    const setHudButton = (action, { label, icon, active, disabled } = {}) => {
+        const b = root.querySelector('[data-ui-action="' + action + '"]');
+        if (!b) return;
+        if (label !== undefined) {
+            const span = b.querySelector(".gui-btn-label");
+            if (span) span.textContent = label;
+            b.setAttribute("aria-label", label);
+        }
+        if (icon) {
+            const svg = b.querySelector("svg");
+            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+        }
+        if (active !== undefined) b.classList.toggle("on", active);
+        if (disabled !== undefined) b.disabled = disabled;
+    };
+
     const boardEl = $("[data-board]");
     const contentEl = $("[data-content]");
     const statusEl = $("[data-status]");
@@ -362,7 +267,7 @@ export function mount(root, context = {}) {
     const hudShoe = $('[data-hud="shoe"]');
     const hudFirst = $('[data-hud="first"]');
     const pauseBtn = $("[data-pause]");
-    const cheatsBtn = $("[data-cheatsbtn]");
+    const cheatsBtn = $("[data-cheats]");
     const ovCheats = $('[data-ov="cheats"]');
     const ovOver = $('[data-ov="over"]');
     const ovPause = $('[data-ov="pause"]');
@@ -592,8 +497,8 @@ export function mount(root, context = {}) {
         if (!state) {
             contentEl.innerHTML = '<div class="bj-felt"><div class="bj-waitline" style="margin:auto">Waiting for host…</div></div>';
             statusEl.textContent = "Waiting";
-            hudHand.textContent = "—"; hudBank.textContent = "—"; hudBet.textContent = "—";
-            hudShoe.textContent = "—"; hudFirst.textContent = "FIRST —";
+            hudHand.textContent = ""; hudBank.textContent = ""; hudBet.textContent = "";
+            hudShoe.textContent = ""; hudFirst.textContent = "";
             ovHelp.hidden = !helpOpen;
             ovCheats.hidden = true; ovPause.hidden = true; ovOver.hidden = true;
             return;
@@ -677,7 +582,7 @@ export function mount(root, context = {}) {
         hudBank.textContent = "$" + me.bank;
         hudBet.textContent = "$" + (ph === "bet" ? me.bet : me.stake);
         hudShoe.textContent = String(state.shoe.length);
-        hudFirst.textContent = "FIRST " + (state.order === "dealer" ? "DEALER" : "PLAYER");
+        hudFirst.textContent = state.order === "dealer" ? "DEALER" : "PLAYER";
 
         /* overlays: help suppresses everything, cheats suppresses game screens */
         ovHelp.hidden = !helpOpen;
@@ -686,21 +591,21 @@ export function mount(root, context = {}) {
         ovOver.hidden = ph !== "over" || helpOpen || cheatsOpen || paused;
         if (ph === "over") overStats.textContent = me.name + ": " + me.wins + "W · " + me.losses + "L · bank $" + me.bank;
 
-        const pLabel = pauseBtn.querySelector(".bj-btn-label");
-        if (pLabel) pLabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        const cLabel = cheatsBtn.querySelector(".bj-btn-label");
+        setHudButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         const cheatCount = (xray ? 1 : 0) + (peekNext ? 1 : 0) + (rigPending ? 1 : 0);
-        if (cLabel) cLabel.textContent = cheatCount ? "Cheats " + cheatCount : "Cheats";
-        cheatsBtn.classList.toggle("on", cheatCount > 0);
-        cheatsBtn.setAttribute("aria-label", cheatCount ? "Cheats, " + cheatCount + " active" : "Cheats");
+        setHudButton("cheats", { label: cheatCount ? "Cheats " + cheatCount : "Cheats", active: cheatCount > 0 });
 
         if (online) cheatsOpen = false;
-        xrayBtn.textContent = "X-ray hole card: " + (xray ? "on" : "off");
-        xrayBtn.dataset.on = xray ? "1" : "0";
-        peekBtn.textContent = "Peek next card: " + (peekNext ? "on" : "off");
-        peekBtn.dataset.on = peekNext ? "1" : "0";
-        rigBtn.textContent = rigPending ? "Blackjack queued ✓" : "Next deal: Blackjack";
+        const setToggle = (btn, on) => {
+            if (!btn) return;
+            btn.classList.toggle("on", on);
+            const em = btn.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+            btn.dataset.on = on ? "1" : "0";
+        };
+        setToggle(xrayBtn, xray);
+        setToggle(peekBtn, peekNext);
+        rigLabel.textContent = rigPending ? "Blackjack queued" : "Force next deal: Blackjack";
         rigBtn.disabled = ph !== "bet" || rigPending;
 
         prevCounts = { d: d.cards.length, p: state.players.map((q) => q.cards.length) };
@@ -822,7 +727,7 @@ export function mount(root, context = {}) {
             clearTimers();
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
-            root.innerHTML = "";
+            root.replaceChildren();
         },
     };
 }
