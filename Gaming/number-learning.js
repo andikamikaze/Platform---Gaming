@@ -1,10 +1,10 @@
 /*
   ==== GAME: number-learning.js ====
-  Number Learning - duel angka 12 soal (hitung benda, kata angka, tulis angka,
-  hitung uang Rupiah, dll). Mode AI = lawan Bot, mode room = multiplayer.
+  Number Learning - latihan 12 soal singleplayer (hitung benda, kata angka,
+  tulis angka, hitung uang Rupiah, dll).
 
   Cara pakai:
-  1. Simpan file ini sebagai games/number-learning.js (id META = nama file).
+  1. Simpan file ini sebagai Gaming/number-learning.js (id META = nama file).
   2. Jalankan: node tools/build-games-manifest.mjs
 */
 
@@ -12,11 +12,11 @@ import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
-    id: "number-learning", // harus sama dengan nama file (tanpa .js)
+    id: "number-learning",
     name: "Number Learning",
     category: "educational",
     catLabel: "Educational",
-    desc: "Duel 12 soal: hitung benda, baca & tulis angka, sampai menghitung uang Rupiah. Lawan Bot atau teman.",
+    desc: "Latihan 12 soal: hitung benda, baca & tulis angka, sampai menghitung uang Rupiah.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="40" height="32" rx="6" fill="#8b5cf6"/><text x="18" y="33" font-size="21" font-family="inherit" font-weight="800" text-anchor="middle" fill="#fff" stroke="none">7</text><circle cx="33" cy="18" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="40" cy="18" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="33" cy="25" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="40" cy="25" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="33" cy="32" r="3.4" fill="#fbbf24" stroke="none"/><circle cx="40" cy="32" r="3.4" fill="#fbbf24" stroke="none"/></svg>',
     bg: ["#ddd6fe", "#c4b5fd"],
     bestKey: "numberLearningBest",
@@ -50,8 +50,7 @@ const BILL_COLORS = { 2000: "#9ca3af", 5000: "#b45309", 10000: "#7c3aed" };
 const CHEAT_DEFS = [
     ["reveal", "Bocorkan Jawaban", "Opsi yang benar ditandai garis putus-putus."],
     ["lives", "Nyawa Tak Terbatas", "Jawaban salah tidak mengurangi nyawamu."],
-    ["botMiss", "Bot Selalu Salah", "Bot tidak pernah menjawab dengan benar."],
-    ["auto", "Auto-Jawab", "Giliranmu dijawab otomatis dengan benar."],
+    ["auto", "Auto-Jawab", "Soal dijawab otomatis dengan benar."],
 ];
 
 /* ================= util murni (deterministik) ================= */
@@ -301,33 +300,27 @@ const BACK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    let roomData = room?.room || null;
+    const { onExit = () => {} } = context;
     let state = null;
     let destroyed = false;
     let timers = [];
-    const offs = [];
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("numberLearningHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        try { localStorage.setItem("numberLearningHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
     const ui = {
-        help: !seenHelp, cheat: false, paused: false, buffer: "", cheatUsed: false,
-        schedKey: null, lastQi: -1, lastRound: -1,
-        cheats: { reveal: false, lives: false, botMiss: false, auto: false },
+        help: true,
+        cheat: false,
+        paused: false,
+        buffer: "",
+        cheatUsed: false,
+        schedKey: null,
+        cheats: { reveal: false, lives: false, auto: false },
     };
 
-    /* ---------------- help content (dari data game, tanpa emoji) ---------------- */
+    /* ---------------- help content ---------------- */
     const helpSections = [
-      { title: "Aturan Duel", items: [
-        "12 soal dijawab <b>bergantian</b> — undian koin menentukan siapa jalan duluan.",
-        "Jawaban benar <b>+1 poin</b>; salah <b>−1 nyawa</b> (masing-masing 3 nyawa).",
-        "Menang jika skor lebih tinggi setelah 12 soal, atau lawan kehabisan nyawa. Skor seri? Sisa nyawa menentukan.",
-        "Level naik otomatis: soal 1–4 angka 1–5, soal 5–8 angka 1–10, soal 9–12 angka 1–15.",
-        online ? "Multiplayer: posisi Pemain 1/2 diundi acak setiap permainan." : "Mode solo: kamu melawan Bot. Tombol Cheat tersedia untuk berlatih.",
+      { title: "Aturan Main", items: [
+        "Jawab <b>12 soal</b> satu per satu. Setiap jawaban benar memberi <b>+1 poin</b>.",
+        "Jawaban salah mengurangi <b>1 nyawa</b>. Kamu punya <b>3 nyawa</b>.",
+        "Permainan selesai saat semua soal terjawab atau nyawa habis.",
+        "Tingkat kesulitan naik otomatis: soal 1–4 angka 1–5, soal 5–8 angka 1–10, soal 9–12 angka 1–15.",
       ] },
       { title: "Jenis Soal", items: [
         "<b>Hitung Benda</b> — hitung bintang/lingkaran/dll, pilih angkanya.",
@@ -343,7 +336,7 @@ export function mount(root, context = {}) {
       { title: "Cara Menulis Angka", paragraphs: [
         "Ingat bentuk tiap angka: mulai dari atas, ikuti garisnya, tulis dari kiri ke kanan. Tiru garis putus-putus di bawah ini, lalu latih lewat soal <b>Tulis Angka</b>.",
       ], items: [
-        '<li><div class="nl-chart">' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => '<div class="nl-chart-cell">' + traceDigit(d) + '<span>' + NUM_WORDS[d] + '</span></div>').join("") + '</div></li>',
+        '<div class="nl-chart">' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => '<div class="nl-chart-cell">' + traceDigit(d) + '<span>' + NUM_WORDS[d] + '</span></div>').join("") + '</div>',
         [10, 11, 12, 13, 14, 15].map((n) => "<b>" + n + "</b> " + NUM_WORDS[n]).join(" · "),
       ] },
       { title: "Mengenal Uang Rupiah", paragraphs: [
@@ -359,33 +352,33 @@ export function mount(root, context = {}) {
     ];
 
     function readyContent() {
-        return "<p>Duel 12 soal bergantian (masing-masing 6 soal). Benar +1 poin, salah −1 nyawa. Skor tertinggi menang!</p>" +
-            "<p>Undian koin: <b>" + esc(seatName(state.first)) + "</b> jalan duluan." +
-            (online ? "<br>Kamu bermain sebagai <b>Pemain " + (mySeat() + 1) + "</b> (posisi diundi acak)." : "") + "</p>";
+        return "<p>Jawab 12 soal angka. Benar <b>+1 poin</b>, salah <b>−1 nyawa</b>. Selesaikan semua soal sebelum nyawa habis!</p>" +
+            "<p>Tingkat kesulitan naik otomatis dari 1–5 sampai 1–15.</p>";
     }
     function overContent() {
-        const w = state.winner;
-        const title = w === -1 ? "Seri!" : online ? seatName(w) + " Menang!" : w === 0 ? "Kamu Menang!" : "Bot Menang";
-        const cls = w === -1 ? "" : w === mySeat() ? "nl-win" : "nl-lose";
+        const win = state.winner === 1;
+        const title = win ? "Hebat!" : "Permainan Selesai";
         const head = $('[data-el="overTitle"]');
-        if (head) { head.textContent = title; head.className = cls; }
+        if (head) { head.textContent = title; head.className = win ? "nl-win" : "nl-lose"; }
         return "<p>" + esc(state.reason) + "</p>" +
-            '<div class="nl-stats"><div class="nl-stat"><b>' + state.scores[0] + "–" + state.scores[1] + "</b><span>Skor " + esc(seatName(0)) + " vs " + esc(seatName(1)) + "</span></div>" +
-            '<div class="nl-stat"><b>' + state.lives[0] + "–" + state.lives[1] + "</b><span>Nyawa tersisa</span></div></div>" +
-            (!online ? "<p>" + (ui.cheatUsed ? "Cheat digunakan — rekor tidak dicatat." : "Rekor terbaik: " + best() + "/6 soal benar.") + "</p>" : "");
+            '<div class="nl-stats"><div class="nl-stat"><b>' + state.score + "/" + QUESTIONS + "</b><span>Skor</span></div>" +
+            '<div class="nl-stat"><b>' + state.lives + "/" + LIVES + "</b><span>Nyawa tersisa</span></div></div>" +
+            "<p>" + (ui.cheatUsed ? "Cheat digunakan — rekor tidak dicatat." : "Rekor terbaik: " + best() + "/" + QUESTIONS + ".") + "</p>";
     }
 
     /* ---------------- shell (UI kit) ---------------- */
     const kit = createGameShell(root, {
       prefix: "nlx",
       category: context.category || META.category,
-      hud: { keys: { round: "qi" }, values: { qi: "1/" + QUESTIONS, score: 0, lives: LIVES + "–" + LIVES }, hiddenChips: ["time"] },
+      hud: {
+        keys: { round: "qi" },
+        values: { qi: "1/" + QUESTIONS, score: 0, lives: LIVES },
+        hiddenChips: ["time"],
+      },
       info: [
-        { raw: '<span class="gui-chip nlx-pchip" data-pchip="0"><span class="nlx-pname" data-pname="0">Kamu</span><b data-pscore="0">0</b><span class="nlx-hearts" data-phearts="0"></span></span>' },
-        { raw: '<span class="gui-chip nlx-pchip" data-pchip="1"><span class="nlx-pname" data-pname="1">Bot</span><b data-pscore="1">0</b><span class="nlx-hearts" data-phearts="1"></span></span>' },
         { raw: '<span class="gui-chip">TIPE <b data-hud="type">—</b></span>' },
         { raw: '<span class="gui-chip">ANGKA <b data-hud="range">1–5</b></span>' },
-        { raw: '<span class="gui-chip"' + (online ? " hidden" : "") + '>REKOR <b data-hud="best">0</b></span>' },
+        { raw: '<span class="gui-chip">REKOR <b data-hud="best">0</b></span>' },
         { raw: '<span class="gui-chip nlx-status" data-statuswrap><i></i><span data-status>Siap</span></span>' },
       ],
       board: {
@@ -411,7 +404,7 @@ export function mount(root, context = {}) {
         cheat: {
           title: "Cheat",
           closeLabel: "Tutup", closeAction: "cheat-close",
-          paragraphs: ["Mode latihan vs Bot. Jika cheat dipakai, rekor terbaik tidak disimpan."],
+          paragraphs: ["Mode latihan. Jika cheat dipakai, rekor terbaik tidak disimpan."],
           toggles: CHEAT_DEFS.map((c) => ({ key: "cheatact", value: c[0], label: c[1] })),
           cardActions: [
             { key: "cheatact", value: "solve", label: "Jawab Benar Sekarang" },
@@ -457,7 +450,6 @@ export function mount(root, context = {}) {
         render();
     }
     function toggleCheat(on) {
-        if (online) return;
         ui.cheat = typeof on === "boolean" ? on : !ui.cheat;
         if (ui.cheat) {
             ui.help = false;
@@ -477,7 +469,7 @@ export function mount(root, context = {}) {
         render();
     }
 
-    /* ---------- timer aman: bisa dijeda & dilanjutkan tanpa loncat ---------- */
+    /* ---------- timer aman ---------- */
     function armTimer(t) {
         t.due = Date.now() + t.remaining;
         t.id = setTimeout(() => {
@@ -502,26 +494,20 @@ export function mount(root, context = {}) {
         try { return Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { return 0; }
     }
     function saveBest() {
-        if (online || ui.cheatUsed) return;
+        if (ui.cheatUsed) return;
         try {
-            if (state.scores[0] > best()) localStorage.setItem(META.bestKey, String(state.scores[0]));
+            if (state.score > best()) localStorage.setItem(META.bestKey, String(state.score));
         } catch (e) { /* storage tidak tersedia */ }
-    }
-    function mySeat() { return state ? (online ? state.seats[playerIndex] : 0) : 0; }
-    function seatName(s) {
-        if (!state) return "";
-        if (!online) return s === 0 ? "Kamu" : "Bot";
-        return state.seats[s] === playerIndex ? (playerName || "Kamu") : "Lawan";
     }
     function cur() { return state.questions[Math.min(state.qi, QUESTIONS - 1)]; }
     function canAnswer() {
-        return Boolean(state) && state.phase === "playing" && !state.answered && state.turn === mySeat() && !ui.paused;
+        return Boolean(state) && state.phase === "playing" && !state.answered && !ui.paused;
     }
     function statusText() {
         if (!state) return "Menunggu";
         if (state.phase === "ready") return "Siap";
         if (state.phase === "over") return "Selesai";
-        return canAnswer() ? "Giliranmu" : "Giliran " + seatName(state.turn);
+        return "Jawab soal ini";
     }
 
     /* ---------- render ---------- */
@@ -546,7 +532,6 @@ export function mount(root, context = {}) {
                 dots(q.a, "circle", true) + "<span>+</span>" + dots(q.b, "circle", true) + "</div>";
         }
         if (q.type === "money") return '<div class="nl-money">' + q.coins.map(coinSVG).join("") + "</div>";
-        /* write */
         const a = state.answered;
         const shown = a ? String(a.skipped ? q.n : a.value) : ui.buffer;
         const top = q.mode === "word" ? '<div class="nl-word">\u201c' + NUM_WORDS[q.n] + '\u201d</div>' : dots(q.n, "circle", false);
@@ -576,7 +561,7 @@ export function mount(root, context = {}) {
             if (a) {
                 if (i === q.answerIndex) c += " good";
                 else if (a.value === i && !a.correct) c += " bad";
-            } else if (!online && ui.cheats.reveal && canAnswer() && i === q.answerIndex) c += " hint";
+            } else if (ui.cheats.reveal && canAnswer() && i === q.answerIndex) c += " hint";
             return '<button type="button" class="' + c + '" data-act="opt" data-i="' + i + '" data-key="' + (i + 1) + '"' + (dis ? " disabled" : "") + ">" + inner + "</button>";
         }).join("") + "</div>";
     }
@@ -585,87 +570,18 @@ export function mount(root, context = {}) {
         if (state.phase === "ready") return '<div class="nl-fb mut">Tekan Mulai untuk bermain.</div>';
         if (state.phase === "over") return '<div class="nl-fb mut">Permainan selesai.</div>';
         if (!a) {
-            const t = canAnswer()
-                ? (cur().type === "write" ? "Ketik angkanya, lalu tekan Jawab." : "Pilih jawaban yang benar.")
-                : "Menunggu giliran " + esc(seatName(state.turn)) + "\u2026";
+            const t = cur().type === "write" ? "Ketik angkanya, lalu tekan Jawab." : "Pilih jawaban yang benar.";
             return '<div class="nl-fb mut">' + t + "</div>";
         }
         if (a.skipped) return '<div class="nl-fb mut">Soal dilewati (cheat).</div>';
         if (a.correct) return '<div class="nl-fb good" role="status">Benar! ' + esc(answerText(cur())) + "</div>";
         return '<div class="nl-fb bad" role="status">Belum tepat' + (a.protected ? " (nyawa dilindungi cheat)" : "") + ". Jawaban: " + esc(answerText(cur())) + "</div>";
     }
-    function readyHTML() {
-        return "<h3>Number Learning</h3>" +
-            "<p>Duel 12 soal bergantian (masing-masing 6 soal). Benar +1 poin, salah \u22121 nyawa. Skor tertinggi menang!</p>" +
-            "<p>Undian koin: <b>" + esc(seatName(state.first)) + "</b> jalan duluan." +
-            (online ? "<br>Kamu bermain sebagai <b>Pemain " + (mySeat() + 1) + "</b> (posisi diundi acak)." : "") + "</p>" +
-            '<div class="nl-btnrow"><button type="button" class="nl-btn" data-act="start">Mulai Bermain</button>' +
-            '<button type="button" class="nl-btn ghost" data-act="help">Cara Bermain</button></div>';
-    }
-    function overHTML() {
-        const w = state.winner;
-        const title = w === -1 ? "Seri!" : online ? seatName(w) + " Menang!" : w === 0 ? "Kamu Menang!" : "Bot Menang";
-        const cls = w === -1 ? "" : w === mySeat() ? "nl-win" : "nl-lose";
-        return '<h3 class="' + cls + '">' + esc(title) + "</h3><p>" + esc(state.reason) + "</p>" +
-            '<div class="nl-stats"><div class="nl-stat"><b>' + state.scores[0] + "\u2013" + state.scores[1] + "</b><span>Skor " + esc(seatName(0)) + " vs " + esc(seatName(1)) + "</span></div>" +
-            '<div class="nl-stat"><b>' + state.lives[0] + "\u2013" + state.lives[1] + "</b><span>Nyawa tersisa</span></div></div>" +
-            (!online ? "<p>" + (ui.cheatUsed ? "Cheat digunakan \u2014 rekor tidak dicatat." : "Rekor terbaik: " + best() + "/6 soal benar.") + "</p>" : "") +
-            '<div class="nl-btnrow"><button type="button" class="nl-btn" data-act="restart">Main Lagi</button>' +
-            '<button type="button" class="nl-btn ghost" data-act="help">Cara Bermain</button></div>';
-    }
-    function helpHTML() {
-        const chart = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => '<div class="nl-cell">' + traceDigit(d) + "<span>" + NUM_WORDS[d] + "</span></div>").join("");
-        const teens = [10, 11, 12, 13, 14, 15].map((n) => "<b>" + n + "</b> " + NUM_WORDS[n]).join(" \u00b7 ");
-        const money = [100, 200, 500, 1000, 2000, 5000, 10000].map((v) => "<figure>" + coinSVG(v) + "<figcaption>" + rupiah(v) + "</figcaption></figure>").join("");
-        return '<div class="nl-ovhead"><h3>Cara Bermain</h3><button type="button" class="nl-x" data-act="close" aria-label="Tutup">' + iconSVG("x", { size: 14 }) + "</button></div>" +
-            '<div class="nl-ovbody"><h4>Aturan Duel</h4><ul class="nl-list">' +
-            "<li>12 soal dijawab <b>bergantian</b> \u2014 undian koin menentukan siapa jalan duluan.</li>" +
-            "<li>Jawaban benar <b>+1 poin</b>; salah <b>\u22121 nyawa</b> (masing-masing 3 nyawa).</li>" +
-            "<li>Menang jika skor lebih tinggi setelah 12 soal, atau lawan kehabisan nyawa. Skor seri? Sisa nyawa menentukan.</li>" +
-            "<li>Level naik otomatis: soal 1\u20134 angka 1\u20135, soal 5\u20138 angka 1\u201310, soal 9\u201312 angka 1\u201315.</li>" +
-            (online ? "<li>Multiplayer: posisi Pemain 1/2 diundi acak setiap permainan.</li>" : "<li>Mode solo: kamu melawan Bot. Tombol Cheat tersedia untuk berlatih.</li>") +
-            "</ul><h4>Jenis Soal</h4><ul class=\"nl-list\">" +
-            "<li><b>Hitung Benda</b> \u2014 hitung bintang/lingkaran/dll, pilih angkanya.</li>" +
-            "<li><b>Kata ke Angka</b> \u2014 baca kata seperti \u201ctujuh\u201d, pilih simbolnya.</li>" +
-            "<li><b>Angka ke Kata</b> \u2014 lihat angka, pilih kata yang tepat.</li>" +
-            "<li><b>Grup Titik</b> \u2014 pilih kelompok dengan jumlah titik yang diminta.</li>" +
-            "<li><b>Angka Hilang</b> \u2014 lengkapi urutan, mis. 3, 4, ?, 6.</li>" +
-            "<li><b>Bandingkan</b> \u2014 pilih sisi dengan titik lebih banyak.</li>" +
-            "<li><b>Penjumlahan</b> \u2014 jumlahkan dua kelompok benda.</li>" +
-            "<li><b>Tulis Angka</b> \u2014 ketik sendiri angkanya (latihan menulis!).</li>" +
-            "<li><b>Hitung Uang</b> \u2014 jumlahkan koin &amp; uang kertas Rupiah.</li>" +
-            "</ul><h4>Cara Menulis Angka</h4>" +
-            "<p>Ingat bentuk tiap angka: mulai dari atas, ikuti garisnya, tulis dari kiri ke kanan. Tiru garis putus-putus di bawah ini, lalu latih lewat soal <b>Tulis Angka</b>.</p>" +
-            '<div class="nl-chart">' + chart + '</div><p class="nl-teen">' + teens + "</p>" +
-            "<h4>Mengenal Uang Rupiah</h4><div class=\"nl-ref\">" + money + "</div>" +
-            "<p>Jumlahkan semua nilai yang terlihat. Contoh: 500 + 200 + 100 = <b>Rp800</b>.</p>" +
-            "<h4>Kontrol</h4><table class=\"nl-keys\">" +
-            "<tr><td><kbd>1</kbd>\u2013<kbd>4</kbd></td><td>Pilih jawaban</td></tr>" +
-            "<tr><td><kbd>0</kbd>\u2013<kbd>9</kbd> / keypad</td><td>Menulis angka (soal Tulis Angka)</td></tr>" +
-            "<tr><td><kbd>Enter</kbd></td><td>Kirim jawaban / mulai / main lagi</td></tr>" +
-            "<tr><td><kbd>Backspace</kbd></td><td>Hapus digit</td></tr>" +
-            "<tr><td><kbd>\u2190</kbd><kbd>\u2192</kbd> + <kbd>Enter</kbd></td><td>Pindah fokus &amp; pilih (mouse juga bisa)</td></tr>" +
-            "<tr><td><kbd>H</kbd> / <kbd>C</kbd> / <kbd>R</kbd></td><td>Bantuan / Cheat / Main ulang</td></tr>" +
-            "<tr><td><kbd>P</kbd> / <kbd>Esc</kbd></td><td>Jeda (hentikan timer &amp; bot) / tutup overlay</td></tr></table>" +
-            "<p>Di HP: semua tombol besar &amp; ramah sentuh \u2014 cukup ketuk. Keypad virtual muncul otomatis untuk soal menulis.</p></div>" +
-            '<div class="nl-btnrow nl-ovfoot"><button type="button" class="nl-btn" data-act="close">Mengerti!</button></div>';
-    }
-    function cheatHTML() {
-        const rows = CHEAT_DEFS.map((c) =>
-            '<button type="button" class="nl-cheatrow" data-act="toggle" data-c="' + c[0] + '"><span><b>' + c[1] + "</b><small>" + c[2] + '</small></span><span class="nl-sw' + (ui.cheats[c[0]] ? " on" : "") + '"></span></button>'
-        ).join("");
-        const can = canAnswer();
-        return '<div class="nl-ovhead"><h3>Cheat</h3><button type="button" class="nl-x" data-act="close" aria-label="Tutup">' + iconSVG("x", { size: 14 }) + "</button></div>" +
-            '<div class="nl-ovbody"><p>Mode latihan vs Bot. Jika cheat dipakai, rekor terbaik tidak disimpan.</p>' + rows + "</div>" +
-            '<div class="nl-btnrow nl-ovfoot"><button type="button" class="nl-btn" data-act="solve"' + (can ? "" : " disabled") + ">Jawab Benar Sekarang</button>" +
-            '<button type="button" class="nl-btn ghost" data-act="skip"' + (can ? "" : " disabled") + ">Lewati Soal</button></div>" +
-            '<div class="nl-btnrow nl-ovfoot"><button type="button" class="nl-btn ghost" data-act="close">Tutup</button></div>';
-    }
 
     function render() {
         if (!board || !contentEl) return;
         if (!state) {
-            contentEl.innerHTML = '<div class="nl-qcard"><div class="nl-fb mut">Menunggu host menyiapkan permainan\u2026</div></div>';
+            contentEl.innerHTML = '<div class="nl-qcard"><div class="nl-fb mut">Memuat permainan\u2026</div></div>';
         } else {
             const q = cur();
             const kbd = q.type === "write"
@@ -677,34 +593,21 @@ export function mount(root, context = {}) {
                 '<div class="nl-prompt">' + esc(q.prompt) + "</div>" +
                 '<div class="nl-display">' + displayHTML(q) + "</div>" +
                 optsHTML(q) + fbHTML() +
-                '<div class="nl-kbd">' + kbd + "<span><kbd>H</kbd> bantuan</span>" +
-                (!online ? "<span><kbd>C</kbd> cheat</span><span><kbd>P</kbd> jeda</span>" : "<span><kbd>P</kbd> jeda</span>") +
-                "<span><kbd>R</kbd> ulang</span></div>" +
+                '<div class="nl-kbd">' + kbd + "<span><kbd>H</kbd> bantuan</span><span><kbd>C</kbd> cheat</span><span><kbd>P</kbd> jeda</span><span><kbd>R</kbd> ulang</span></div>" +
                 "</div>";
         }
         syncUI();
     }
 
-    /* Semua info hidup di HUD; papan hanya konten soal + overlay. */
     function syncUI() {
         const s = state;
         const set = (sel, text) => { const el = $(sel); if (el) el.textContent = text; };
-        for (let i = 0; i < 2; i++) {
-            const chip = $('[data-pchip="' + i + '"]');
-            if (chip) chip.classList.toggle("on", Boolean(s && s.phase === "playing" && s.turn === i));
-            const you = Boolean(s && online && s.seats[i] === playerIndex);
-            set('[data-pname="' + i + '"]', (s ? seatName(i) : i === 0 ? "Kamu" : "Bot") +
-                (online ? " P" + (i + 1) : "") + (you ? " (kamu)" : ""));
-            set('[data-pscore="' + i + '"]', s ? String(s.scores[i]) : "0");
-            const hp = $('[data-phearts="' + i + '"]');
-            if (hp) hp.innerHTML = hearts(s ? s.lives[i] : LIVES);
-        }
-        kit.setChip("score", s ? s.scores[0] : 0);
+        kit.setChip("score", s ? s.score : 0);
+        kit.setChip("lives", s ? s.lives : LIVES);
         set('[data-hud="qi"]', s ? Math.min(s.qi + 1, QUESTIONS) + "/" + QUESTIONS : "1/" + QUESTIONS);
         set('[data-hud="type"]', s ? TYPE_LABELS[cur().type] : "—");
         set('[data-hud="range"]', s ? "1–" + rangeFor(Math.min(s.qi, QUESTIONS - 1)) : "—");
-        set('[data-hud="best"]', online ? "—" : String(best()));
-        set('[data-hud="lives"]', s ? s.lives[0] + "–" + s.lives[1] : LIVES + "–" + LIVES);
+        set('[data-hud="best"]', String(best()));
         set("[data-status]", statusText());
         if (statusWrap) statusWrap.classList.toggle("live", Boolean(s && s.phase === "playing" && !ui.paused));
         const progress = $("[data-progress] i");
@@ -719,9 +622,7 @@ export function mount(root, context = {}) {
             ovOver.hidden = lock || ui.cheat || !s || s.phase !== "over";
             if (!ovOver.hidden && overBody) overBody.innerHTML = overContent();
         }
-        if (ovCheat) {
-            ovCheat.hidden = lock || !ui.cheat || online;
-        }
+        if (ovCheat) ovCheat.hidden = lock || !ui.cheat;
         if (ovHelp) ovHelp.hidden = !ui.help;
         if (ovPause) ovPause.hidden = !ui.paused;
 
@@ -751,36 +652,22 @@ export function mount(root, context = {}) {
     function publish() {
         render();
         ensureSchedules();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
     }
 
-    /* ---------- giliran bot & auto-jawab (hanya mode AI, hanya otoritas) ---------- */
+    /* ---------- auto-jawab cheat ---------- */
     function ensureSchedules() {
-        if (online || ui.paused || !state || state.phase !== "playing" || state.answered) return;
-        const key = state.roundId + ":" + state.qi + ":" + state.turn;
+        if (ui.paused || !state || state.phase !== "playing" || state.answered) return;
+        if (!ui.cheats.auto) return;
+        const key = state.roundId + ":" + state.qi;
         if (ui.schedKey === key) return;
+        ui.schedKey = key;
+        ui.cheatUsed = true;
         const rid = state.roundId, qiSnap = state.qi;
-        if (state.turn === 1) {
-            ui.schedKey = key;
-            schedule(() => {
-                if (state && state.roundId === rid && state.qi === qiSnap) botMove();
-            }, 1100 + Math.random() * 1500);
-        } else if (state.turn === 0 && ui.cheats.auto) {
-            ui.schedKey = key;
-            ui.cheatUsed = true;
-            schedule(() => {
-                if (state && state.roundId === rid && state.qi === qiSnap && state.phase === "playing" && !state.answered && state.turn === 0) {
-                    applyAction({ type: "answer", value: correctValue(cur()) }, 0);
-                }
-            }, 700);
-        }
-    }
-    function botMove() {
-        if (ui.paused || !state || state.phase !== "playing" || state.answered || state.turn !== 1) return;
-        const q = cur();
-        const p = Math.max(0.5, 0.82 - state.qi * 0.03);
-        const smart = !ui.cheats.botMiss && Math.random() < p;
-        applyAction({ type: "answer", value: smart ? correctValue(q) : wrongValue(q) }, 1);
+        schedule(() => {
+            if (state && state.roundId === rid && state.qi === qiSnap && state.phase === "playing" && !state.answered) {
+                applyAction({ type: "answer", value: correctValue(cur()) });
+            }
+        }, 700);
     }
     function scheduleAdvance(ms) {
         const rid = state.roundId, qiSnap = state.qi;
@@ -791,24 +678,19 @@ export function mount(root, context = {}) {
 
     /* ---------- alur permainan ---------- */
     function advance() {
-        const loser = state.lives[0] <= 0 ? 0 : state.lives[1] <= 0 ? 1 : -1;
-        if (loser >= 0) {
-            finish(1 - loser, seatName(loser) + " kehabisan nyawa di soal " + (state.qi + 1) + ".");
+        if (state.lives <= 0) {
+            finish(0, "Nyawa habis di soal " + (state.qi + 1) + ".");
             return;
         }
         state.qi++;
         if (state.qi >= QUESTIONS) { finishByScore(); return; }
-        state.turn = 1 - state.turn;
         state.answered = null;
         ui.buffer = "";
         publish();
     }
     function finishByScore() {
-        const s0 = state.scores[0], s1 = state.scores[1];
-        const l0 = state.lives[0], l1 = state.lives[1];
-        if (s0 !== s1) finish(s0 > s1 ? 0 : 1, "Skor akhir " + s0 + "\u2013" + s1 + ".");
-        else if (l0 !== l1) finish(l0 > l1 ? 0 : 1, "Skor seri " + s0 + "\u2013" + s1 + " \u2014 sisa nyawa menentukan (" + l0 + " vs " + l1 + ").");
-        else finish(-1, "Skor " + s0 + "\u2013" + s1 + " dan nyawa sama \u2014 hasil seri!");
+        const win = state.score >= Math.ceil(QUESTIONS * 0.6);
+        finish(win ? 1 : 0, "Skor akhir " + state.score + "/" + QUESTIONS + ".");
     }
     function finish(winner, reason) {
         state.phase = "over";
@@ -824,20 +706,14 @@ export function mount(root, context = {}) {
         ui.cheat = false;
         ui.paused = false;
         const seed = (Math.random() * 0x7fffffff) >>> 0;
-        /* Multiplayer: posisi pemain diundi acak. Semua mode: yang jalan duluan diundi. */
-        const seats = online ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1];
-        const first = Math.floor(Math.random() * 2);
         state = {
-            v: 1,
+            v: 2,
             roundId: Date.now() + Math.floor(Math.random() * 10000),
             seed,
             phase: "ready",
-            seats,
-            first,
-            turn: first,
             qi: 0,
-            scores: [0, 0],
-            lives: [LIVES, LIVES],
+            score: 0,
+            lives: LIVES,
             answered: null,
             questions: makeLevel(seed),
             winner: null,
@@ -846,43 +722,39 @@ export function mount(root, context = {}) {
         publish();
     }
 
-    /* ---------- aksi (divalidasi di otoritas: host / lokal) ---------- */
-    function applyAction(action, actor) {
+    /* ---------- aksi ---------- */
+    function applyAction(action) {
         if (!state || !action || typeof action.type !== "string") return;
-        const seat = state.seats[actor];
         if (action.type === "start") {
             if (state.phase === "ready") { state.phase = "playing"; publish(); }
             return;
         }
         if (action.type === "restart") { newGame(); return; }
         if (action.type === "skip") {
-            if (!online && state.phase === "playing" && !state.answered && seat === state.turn && seat === 0) {
-                state.answered = { seat, value: null, correct: false, skipped: true, protected: false };
+            if (state.phase === "playing" && !state.answered) {
+                state.answered = { value: null, correct: false, skipped: true, protected: false };
                 publish();
                 scheduleAdvance(800);
             }
             return;
         }
         if (action.type === "answer") {
-            if (state.phase !== "playing" || state.answered || seat !== state.turn) return;
+            if (state.phase !== "playing" || state.answered) return;
             const q = cur();
             const value = Number.parseInt(action.value, 10);
             if (!Number.isInteger(value)) return;
             if (q.type === "write") { if (value < 0 || value > 99) return; }
             else if (value < 0 || value >= q.options.length) return;
             const ok = isCorrect(q, value);
-            const prot = !online && seat === 0 && ui.cheats.lives && !ok;
-            if (ok) state.scores[seat]++;
-            else if (!prot) state.lives[seat]--;
-            state.answered = { seat, value, correct: ok, skipped: false, protected: prot };
+            const prot = ui.cheats.lives && !ok;
+            if (ok) state.score++;
+            else if (!prot) state.lives--;
+            state.answered = { value, correct: ok, skipped: false, protected: prot };
             publish();
             scheduleAdvance(ok ? 1100 : 1700);
         }
     }
-    function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, playerIndex);
-    }
+    function submitAction(action) { applyAction(action); }
 
     /* ---------- input: mouse / sentuh ---------- */
     function handleClick(event) {
@@ -911,7 +783,7 @@ export function mount(root, context = {}) {
             return;
         }
         if (act === "toggle") {
-            if (online || !ui.cheat) return;
+            if (!ui.cheat) return;
             const c = el.dataset.c;
             ui.cheats[c] = !ui.cheats[c];
             if (ui.cheats[c]) ui.cheatUsed = true;
@@ -920,11 +792,11 @@ export function mount(root, context = {}) {
             return;
         }
         if (act === "skip") {
-            if (!online && ui.cheat && canAnswer()) { ui.cheatUsed = true; ui.cheat = false; submitAction({ type: "skip" }); }
+            if (ui.cheat && canAnswer()) { ui.cheatUsed = true; ui.cheat = false; submitAction({ type: "skip" }); }
             return;
         }
         if (act === "solve") {
-            if (!online && ui.cheat && canAnswer()) { ui.cheatUsed = true; ui.cheat = false; submitAction({ type: "answer", value: correctValue(cur()) }); }
+            if (ui.cheat && canAnswer()) { ui.cheatUsed = true; ui.cheat = false; submitAction({ type: "answer", value: correctValue(cur()) }); }
         }
     }
 
@@ -935,13 +807,12 @@ export function mount(root, context = {}) {
         const t = e.target;
         if (t && t.closest && t.closest("input,textarea,select,[contenteditable=true]")) return;
         const k = e.key;
-        /* Prioritas: help → cheats → pause → Escape → aksi game. */
         if (k === "h" || k === "H") { toggleHelp(); e.preventDefault(); return; }
         if (ui.help) {
             if (k === "Escape" || k === "Enter") { toggleHelp(false); e.preventDefault(); }
             return;
         }
-        if (k === "c" || k === "C") { if (!online) { toggleCheat(); e.preventDefault(); } return; }
+        if (k === "c" || k === "C") { toggleCheat(); e.preventDefault(); return; }
         if (ui.cheat) {
             if (k === "Escape" || k === "Enter") { toggleCheat(false); e.preventDefault(); }
             return;
@@ -988,32 +859,7 @@ export function mount(root, context = {}) {
 
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", onKey);
-
-    /* ---------- init: mode AI (vs Bot) atau room (multiplayer) ---------- */
-    if (online) {
-        const offRoom = room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (typeof offRoom === "function") offs.push(offRoom);
-        if (room.isHost) {
-            const offAct = room.onAction((action) => applyAction(action, 1));
-            if (typeof offAct === "function") offs.push(offAct);
-            newGame();
-        } else {
-            const offState = room.onState((nextState) => {
-                if (!nextState) return;
-                state = nextState;
-                if (ui.lastRound !== state.roundId || ui.lastQi !== state.qi) {
-                    ui.buffer = "";
-                    ui.lastRound = state.roundId;
-                    ui.lastQi = state.qi;
-                }
-                render();
-            });
-            if (typeof offState === "function") offs.push(offState);
-            render();
-        }
-    } else {
-        newGame();
-    }
+    newGame();
 
     return {
         destroy() {
@@ -1021,7 +867,6 @@ export function mount(root, context = {}) {
             clearTimers();
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
-            offs.forEach((off) => { try { off(); } catch (e) { /* abaikan */ } });
             root.replaceChildren();
         },
     };

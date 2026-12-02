@@ -584,7 +584,7 @@
 #virtual-piano-app .ln-modesel{display:none}
 
 /* board: canvas + overlays are direct children; no stage wrapper */
-#virtual-piano-app.ln.game-fill > .ln-board{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;margin:10px;border-radius:12px;background:var(--stage);overflow:hidden;border:1px solid var(--line)}
+#virtual-piano-app.ln.game-fill > .ln-board{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;margin:10px;padding:0;border-radius:12px;background:var(--stage);overflow:hidden;border:1px solid var(--line)}
 #virtual-piano-app .ln-scroller{position:absolute;inset:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
 #virtual-piano-app .ln-scroller::-webkit-scrollbar{display:none}
 #virtual-piano-app .ln-world{position:relative;height:100%;display:flex;flex-direction:column;min-width:100%}
@@ -685,9 +685,9 @@
   #virtual-piano-app .ln-toast,#virtual-piano-app .ln-seg button,#virtual-piano-app .ln-btn,#virtual-piano-app .ln-icon,#virtual-piano-app .ln-mini{transition:none}
 }
 /* --- layout redesign overrides (keep last) --- */
-#virtual-piano-app.ln.game-fill > .ln-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+#virtual-piano-app.ln.game-fill > .ln-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:0}
 @media (max-width:640px){
-  #virtual-piano-app.ln.game-fill > .ln-board{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+  #virtual-piano-app.ln.game-fill > .ln-board{flex:0 0 auto;min-height:min(58dvh,480px);aspect-ratio:auto;margin:8px;padding:0}
   #virtual-piano-app .ln-hud{gap:5px;margin:8px 8px 0;padding:6px 8px}
   #virtual-piano-app .ln-info{gap:5px}
   #virtual-piano-app .ln-chip{padding:3px 6px;min-height:0;font-size:9px}
@@ -697,6 +697,7 @@
   #virtual-piano-app .ln-prog,#virtual-piano-app .ln-chip[data-chip="mode"]{display:none}
   #virtual-piano-app .ln-hud .ln-lbl{display:none}
   #virtual-piano-app .ln-controls{gap:4px;margin-left:0;flex-wrap:nowrap;justify-content:space-between;width:100%}
+  #virtual-piano-app .ln-hud.open .ln-controls{flex-wrap:wrap}
   #virtual-piano-app .ln-hud .ln-grp{gap:4px}
   #virtual-piano-app .ln-seg[aria-labelledby="vpModeLbl"]{display:none}
   #virtual-piano-app .ln-modesel{display:block;max-width:92px;min-height:30px;font-size:10px}
@@ -1014,9 +1015,8 @@
                     localStorage.setItem("virtual-piano-luminote-prefs", JSON.stringify({ labels: st.labels, tempo: st.tempo, muted: muted }));
                 } catch (e) { }
             }
-            const cheats = { auto: false, noWrong: false, slow: false, labels: false };
+            const cheats = { noWrong: false, slow: false, labels: false };
             const CHEAT_LABELS = {
-                auto: "Auto-play the Learn melody",
                 noWrong: "Ignore wrong notes (Learn / Challenge)",
                 slow: "Half tempo",
                 labels: "Always show key labels",
@@ -1514,16 +1514,6 @@
                             st.waiting = tg;
                             if (keyEls[tg.n]) keyEls[tg.n].classList.add("hint");
                             paintCoach();
-                            if (cheats.auto && tg.n !== null && keyEls[tg.n]) {
-                                tg.hit = true;
-                                tg.on = true;
-                                st.hits++;
-                                st.waiting = null;
-                                keyEls[tg.n].classList.remove("hint");
-                                st.li++;
-                                if (!learnTarget()) finishLearn();
-                                paintCoach();
-                            }
                         }
                     }
                 }
@@ -1914,12 +1904,7 @@
             /* ========================================================= */
             /* shell overlays: help / cheats / pause / restart              */
             /* ========================================================= */
-            let seenHelp = true;
-            try { seenHelp = localStorage.getItem("virtualPianoHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-            if (!seenHelp) {
-                helpOpen = true;
-                try { localStorage.setItem("virtualPianoHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-            }
+            // Show "How to play" on every game entry (open() sets helpOpen).
             function svgPaths(name) {
                 return ICON_PATHS[name].map(function (d) { return '<path d="' + d + '"/>'; }).join("");
             }
@@ -1945,7 +1930,7 @@
                 pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
                 pbtn.title = paused ? "Resume (P)" : "Pause (P)";
                 pauseIcon.innerHTML = svgPaths(paused ? "play" : "pause");
-                cbtn.classList.toggle("on", cheats.auto || cheats.noWrong || cheats.slow || cheats.labels);
+                cbtn.classList.toggle("on", cheats.noWrong || cheats.slow || cheats.labels);
                 renderCheats();
             }
             function toggleHelp(on) {
@@ -2255,6 +2240,9 @@
                 active = true;
                 H = canvas.clientHeight || H;
                 hiddenPause = !!document.hidden;
+                helpOpen = true;
+                cheatsOpen = false;
+                paused = false;
                 syncFreeze();
                 syncUI();
                 startFrame();

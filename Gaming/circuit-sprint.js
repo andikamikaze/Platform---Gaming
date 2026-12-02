@@ -61,7 +61,8 @@ export function mount(root, context = {}) {
         for (let i = 0; i < n; i++)
             for (let j = 0; j < SEG; j++)
                 pts.push(cr(cp[(i - 1 + n) % n], cp[i], cp[(i + 1) % n], cp[(i + 2) % n], j / SEG));
-        // titik start = bagian bawah-tengah lintasan, heading ke kanan
+        pts.reverse(); // balik arah lintasan: balapan searah jarum jam
+        // titik start = bagian bawah-tengah lintasan, mengikuti arah jarum jam
         let bi = 0, bd = Infinity;
         pts.forEach((p, i) => { const d = (p.x - 440) ** 2 + (p.y - 462) ** 2; if (d < bd) { bd = d; bi = i; } });
         pts = pts.slice(bi).concat(pts.slice(0, bi));
@@ -122,13 +123,7 @@ export function mount(root, context = {}) {
     let topSpeed = 0, cheated = false;
     let rafId = 0, lastT = 0, acc = 0, lastPub = 0, lastSend = 0, lastSentKey = "";
     let hiddenTimer = 0;
-    let cheatsOpen = false, helpOpen = false, pauseStart = 0;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("circuitSprintHelpSeen") === "1"; } catch { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("circuitSprintHelpSeen", "1"); } catch { /* storage blocked */ }
-    }
+    let cheatsOpen = false, helpOpen = true, pauseStart = 0; // help selalu tampil lebih dulu saat masuk game
     const frozen = () => !state || state.paused || helpOpen || cheatsOpen;
     const unsubs = [];
     const cheats = { turbo: false, grip: false, grass: false, slow: false, ghost: false, auto: false };
@@ -155,7 +150,8 @@ export function mount(root, context = {}) {
         const tops = [260, 260, 260];
         if (online) { const bot = [0, 1, 2].find((i) => !state.seats.includes(i)); tops[bot] = 218; }
         else { tops[1] = 226; tops[2] = 213; }
-        const slots = [[140, -0.35], [95, 0.35], [50, -0.35]];
+        // grid di BELAKANG garis start (s negatif) — garis start ada di depan mobil
+        const slots = [[-40, -0.35], [-85, 0.35], [-130, -0.35]];
         return [0, 1, 2].map((i) => {
             const [s, off] = slots[perm[i]];
             const p = pointAt(T, s);
@@ -176,7 +172,8 @@ export function mount(root, context = {}) {
 
     /* ---------------- shell (UI kit) ---------------- */
     const ui = createGameShell(root, {
-      prefix: "cs",
+      prefix: "csr",
+      boardClass: "csr-board",
       category: context.category || META.category,
       hud: {
         hiddenChips: ["pen"],
@@ -187,14 +184,14 @@ export function mount(root, context = {}) {
         { key: "spd", label: "SPD", value: "0" },
         { raw: '<span class="gui-chip low" data-hud="status">Ready</span>' },
         { raw: '<span class="gui-chip low" data-hud="best">Best —</span>' },
-        { raw: '<span class="gui-chip"><i class="cs-dot" data-seat-dot></i><b data-seat-name>You</b></span>' },
+        { raw: '<span class="gui-chip"><i class="csr-dot" data-seat-dot></i><b data-seat-name>You</b></span>' },
       ],
-      board: { type: "canvas", className: "cs-canvas", width: W, height: H },
+      board: { type: "canvas", className: "csr-canvas", width: W, height: H },
       overlays: {
         setup: {
           title: "Select circuit",
           headExtra: '<span class="gui-tag" data-hud="mode">Solo</span>',
-          body: '<div class="gui-grid cs-tracks" data-tracks></div>' +
+          body: '<div class="gui-grid csr-tracks" data-tracks></div>' +
                 '<p class="sub" data-wait hidden>Waiting for host…</p>',
           note: "Best —",
           noteAttrs: ' data-best',
@@ -237,6 +234,7 @@ export function mount(root, context = {}) {
             ] },
             { title: "Rules", items: [
               "Complete 3 laps, passing all 10 gates in order.",
+              "Follow the direction arrows on the track; the pit lane runs outside the start straight.",
               "Best time per circuit is saved locally.",
               "Cheats are host-only and void the best time.",
               '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
@@ -267,8 +265,8 @@ export function mount(root, context = {}) {
     const cheatsBtn = $("[data-cheats]"), pauseBtn = $("[data-pause]"), restartBtn = $("[data-restart]");
 
     tracksEl.innerHTML =
-        TRACKS.map((t) => `<button class="cs-track" type="button" data-track="${t.id}">${t.name}</button>`).join("") +
-        `<button class="cs-track" type="button" data-track="random">Random</button>`;
+        TRACKS.map((t) => `<button class="csr-track" type="button" data-track="${t.id}">${t.name}</button>`).join("") +
+        `<button class="csr-track" type="button" data-track="random">Random</button>`;
 
     /* ---------------- canvas / static track layer ---------------- */
     let staticLayer = null, staticDirty = true, staticTrack = "";
@@ -292,6 +290,66 @@ export function mount(root, context = {}) {
         canvas.height = Math.round(cssW * dpr * (H / W));
         scale = canvas.width / W;
         staticDirty = true;
+        if (state) render(); // help/pause membekukan loop: gambar ulang setelah resize
+    }
+
+    function drawTrackGuides(c, T) {
+        // pit lane: jalur paralel di sisi dalam (infiel) dekat garis start.
+        // Untuk arah searah jarum jam, normal (nx, ny) mengarah ke dalam lintasan.
+        const gap = 5, pitW = 18, offIn = HALF + gap, offOut = offIn + pitW;
+        const s0 = -200, s1 = 80, step = 4;
+        const inner = [], outer = [];
+        for (let s = s0; s <= s1; s += step) {
+            const p = pointAt(T, s);
+            inner.push({ x: p.x + p.nx * offIn, y: p.y + p.ny * offIn });
+            outer.push({ x: p.x + p.nx * offOut, y: p.y + p.ny * offOut });
+        }
+        c.beginPath();
+        c.moveTo(inner[0].x, inner[0].y);
+        for (const p of inner) c.lineTo(p.x, p.y);
+        for (let i = outer.length - 1; i >= 0; i--) c.lineTo(outer[i].x, outer[i].y);
+        c.closePath();
+        c.fillStyle = "#2b3440"; c.fill();
+        c.lineWidth = 2;
+        c.strokeStyle = "#e2e8f0";
+        c.beginPath(); inner.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.stroke();
+        c.strokeStyle = "#f0b357"; c.lineWidth = 2; c.setLineDash([10, 8]);
+        c.beginPath(); outer.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.stroke();
+        c.setLineDash([]);
+        c.strokeStyle = "#94a3b8"; c.lineWidth = 1.5;
+        for (let s = s0 + 24; s < s1 - 12; s += 24) {
+            const p = pointAt(T, s);
+            c.beginPath();
+            c.moveTo(p.x + p.nx * offIn, p.y + p.ny * offIn);
+            c.lineTo(p.x + p.nx * offOut, p.y + p.ny * offOut);
+            c.stroke();
+        }
+        c.fillStyle = "#f0b357";
+        c.font = "800 10px system-ui, sans-serif";
+        c.textAlign = "center"; c.textBaseline = "middle";
+        for (const [s, label] of [[-165, "PIT IN"], [45, "PIT OUT"]]) {
+            const lp = pointAt(T, s);
+            c.save();
+            c.translate(lp.x + lp.nx * (offIn + pitW / 2), lp.y + lp.ny * (offIn + pitW / 2));
+            let a = Math.atan2(lp.ty, lp.tx);
+            if (a > Math.PI / 2 || a < -Math.PI / 2) a += Math.PI; // teks tetap terbaca
+            c.rotate(a);
+            c.fillText(label, 0, 0);
+            c.restore();
+        }
+
+        // panah arah maju di sepanjang lintasan (tidak menutup garis start)
+        c.fillStyle = "rgba(122,167,255,.55)";
+        for (let s = T.L / 20; s < T.L; s += T.L / 10) {
+            const p = pointAt(T, s);
+            c.save();
+            c.translate(p.x, p.y);
+            c.rotate(Math.atan2(p.ty, p.tx));
+            c.beginPath();
+            c.moveTo(11, 0); c.lineTo(-5, -6.5); c.lineTo(-1.5, 0); c.lineTo(-5, 6.5);
+            c.closePath(); c.fill();
+            c.restore();
+        }
     }
 
     function rebuildStatic() {
@@ -323,6 +381,7 @@ export function mount(root, context = {}) {
             }
         }
         c.strokeStyle = "#ffffff29"; c.lineWidth = 2; c.setLineDash([16, 22]); c.stroke(path); c.setLineDash([]);
+        drawTrackGuides(c, T);
         // garis start kotak-kotak
         const sp = pointAt(T, 0);
         c.save();
@@ -335,18 +394,45 @@ export function mount(root, context = {}) {
         staticDirty = false; staticTrack = T.id;
     }
 
-    function drawKart(k, color, mine) {
+    function drawKart(k, color, mine, now) {
+        if (mine) {
+            // penanda pemain: cahaya + cincin tegas mengelilingi mobil
+            const pulse = 0.9 + 0.1 * Math.sin(now / 260);
+            ctx.save();
+            ctx.translate(k.x, k.y);
+            ctx.fillStyle = "rgba(122,167,255,.20)";
+            ctx.beginPath(); ctx.arc(0, 0, 25 * pulse, 0, TAU); ctx.fill();
+            ctx.shadowColor = "#7aa7ff"; ctx.shadowBlur = 12;
+            ctx.strokeStyle = "#e8f1ff"; ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.arc(0, 0, 22 * pulse, 0, TAU); ctx.stroke();
+            ctx.restore();
+        }
         ctx.save();
         ctx.translate(k.x, k.y); ctx.rotate(k.h);
-        if (mine) { ctx.strokeStyle = "#ffffff55"; ctx.lineWidth = 1.5; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.arc(0, 0, 20, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
         ctx.fillStyle = "rgba(0,0,0,.28)"; ctx.beginPath(); ctx.ellipse(1, 3, 15, 8, 0, 0, TAU); ctx.fill();
         ctx.fillStyle = "#0d1117";
         for (const [wx, wy] of [[-11, -9], [-11, 6], [6, -9], [6, 6]]) ctx.fillRect(wx, wy, 6, 3);
         rr(ctx, -13, -7, 26, 14, 5); ctx.fillStyle = color; ctx.fill();
-        ctx.strokeStyle = "#0b0d10"; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.strokeStyle = mine ? "#e8f1ff" : "#0b0d10"; ctx.lineWidth = mine ? 2 : 1.5; ctx.stroke();
         rr(ctx, 8, -5, 5, 10, 2); ctx.fillStyle = "rgba(255,255,255,.28)"; ctx.fill();
         rr(ctx, -5, -4, 9, 8, 3); ctx.fillStyle = "rgba(11,13,16,.6)"; ctx.fill();
         ctx.restore();
+        if (mine) {
+            // label "YOU" + panah penunjuk, tidak ikut berputar bersama mobil
+            ctx.save();
+            ctx.translate(clamp(k.x, 22, W - 22), clamp(k.y - 22, 24, H - 24));
+            ctx.fillStyle = "#7aa7ff";
+            ctx.beginPath();
+            ctx.moveTo(0, 7); ctx.lineTo(-6, -3); ctx.lineTo(6, -3);
+            ctx.closePath(); ctx.fill();
+            ctx.font = "700 11px system-ui, sans-serif";
+            ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            rr(ctx, -19, -19, 38, 16, 8);
+            ctx.fillStyle = "#7aa7ff"; ctx.fill();
+            ctx.strokeStyle = "#0b0d10"; ctx.lineWidth = 1; ctx.stroke();
+            ctx.fillStyle = "#0b0d10"; ctx.fillText("YOU", 0, -11);
+            ctx.restore();
+        }
     }
 
     /* ---------------- physics + AI ---------------- */
@@ -408,7 +494,8 @@ export function mount(root, context = {}) {
                 if (k.lap >= LAPS) { k.fin = true; k.finMs = state.raceMs; }
             } else k.gate = (k.gate + 1) % GATES;
         }
-        k.prog = k.lap * T.L + (k.s > T.L - 100 ? k.s - T.L : k.s);
+        // ambang 220 mencakup grid yang mulai di belakang garis start (s ≈ -130)
+        k.prog = k.lap * T.L + (k.s > T.L - 220 ? k.s - T.L : k.s);
     }
 
     function stepSim(dt) {
@@ -693,7 +780,7 @@ export function mount(root, context = {}) {
         restartBtn.disabled = ph === "count";
         startBtn.hidden = online && !isHost;
         waitNote.hidden = !(online && !isHost && ph === "setup");
-        tracksEl.querySelectorAll(".cs-track").forEach((b) => b.classList.toggle("on", b.dataset.track === state.pick));
+        tracksEl.querySelectorAll(".csr-track").forEach((b) => b.classList.toggle("on", b.dataset.track === state.pick));
         const best = state.pick === "random" ? null : readBest(state.pick);
         const bestTxt = best === null ? "Best —" : "Best " + best.toFixed(1) + "s";
         setTxt(bestEl, bestTxt);
@@ -710,7 +797,7 @@ export function mount(root, context = {}) {
             const myMs = state.karts[my].fin ? state.karts[my].finMs : state.raceMs;
             setTxt(resStats, "Time " + fmt(myMs) + " · Top " + Math.round(topSpeed));
             rowsEl.innerHTML = state.results.order.map((r, p) =>
-                `<div class="cs-row"><span class="cs-pos">P${p + 1}</span><i class="cs-dot" style="background:${COLORS[r.i]}"></i><span class="cs-name">${kartName(r.i)}</span><span class="cs-time">${r.ms !== null ? fmt(r.ms) : "—"}</span></div>`
+                `<div class="csr-row"><span class="csr-pos">P${p + 1}</span><i class="csr-dot" style="background:${COLORS[r.i]}"></i><span class="csr-name">${kartName(r.i)}</span><span class="csr-time">${r.ms !== null ? fmt(r.ms) : "—"}</span></div>`
             ).join("");
         }
         if (staticTrack !== state.track) staticDirty = true;
@@ -767,16 +854,16 @@ export function mount(root, context = {}) {
 
     function render() {
         if (!state) return;
+        const now = performance.now();
         if (staticDirty || !staticLayer) rebuildStatic();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.drawImage(staticLayer, 0, 0);
         ctx.setTransform(scale, 0, 0, scale, 0, 0);
         const src = isHost ? state.karts : disp || state.karts;
         const my = myIdx();
-        for (let i = 0; i < src.length; i++) if (i !== my) drawKart(src[i], COLORS[i], false);
-        if (src[my]) drawKart(src[my], COLORS[my], true);
+        for (let i = 0; i < src.length; i++) if (i !== my) drawKart(src[i], COLORS[i], false, now);
+        if (src[my]) drawKart(src[my], COLORS[my], true, now);
         // countdown
-        const now = performance.now();
         const cm = isHost ? state.countMs : state.countMs - (now - recvTime);
         const rm = isHost ? state.raceMs : state.raceMs + (now - recvTime);
         let cd = null, alpha = 1;

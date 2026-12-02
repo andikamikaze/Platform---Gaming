@@ -4,10 +4,7 @@
    META.id must equal the filename without .js.
    After changing META run: node tools/build-games-manifest.mjs
 
-   Modes:
-   - "ai"   : you vs bot, random first turn every level
-   - "room" : online 1v1, host-authoritative, random player slots
-   - other  : solo
+   Singleplayer marble-blasting puzzle on a spiral track.
    ============================================================= */
 
 import { iconSVG } from "../JS/icons.js";
@@ -18,7 +15,7 @@ export const META = {
     name: "Marble Blast",
     category: "arcade",
     catLabel: "Arcade",
-    desc: "Turn-based marble blasting on a spiral track - solo, vs bot, or online.",
+    desc: "Blast marbles on a spiral track and clear all levels before the drain.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M24 6a18 18 0 1 1-12.7 5.3" stroke="#818cf8"/><circle cx="24" cy="24" r="12" stroke="#64748b"/><circle cx="24" cy="24" r="5" fill="#1e293b" stroke="none"/><circle cx="24" cy="12" r="4" fill="#f87171" stroke="none"/><circle cx="34" cy="18" r="4" fill="#fbbf24" stroke="none"/><circle cx="34" cy="30" r="4" fill="#34d399" stroke="none"/></svg>',
     bg: ["#1e3a8a", "#312e81"],
     bestKey: "marbleBlastBest",
@@ -164,13 +161,10 @@ function esc(v) {
    mount
 ============================================================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const vsBot = !online && mode === "ai";
-    const vs = online || vsBot;
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    const authority = !online || room.isHost;
-    let roomData = (room && room.room) || null;
+    const { playerName = "Player", onExit = () => { } } = context;
+    const vs = false;
+    const playerIndex = 0;
+    const authority = true;
     let state = null;
 
     const matchRnd = rng((Math.random() * 1e9) | 0);
@@ -187,10 +181,8 @@ export function mount(root, context = {}) {
         values: { level: "1", score: "0", best: "0" },
       },
       info: [
-        { raw: '<div class="mb-players" data-players></div>' },
-        { raw: '<span class="mb-chip"><b data-left>0</b> LEFT</span>' },
-        { raw: '<span class="mb-chip" data-hud="status" data-status>Ready</span>' },
-        { raw: '<span class="mb-chip mb-timerchip" data-timerwrap hidden><span class="mb-timer"><i data-timer></i></span></span>' },
+        { raw: '<span class="gui-chip mb-chip"><span class="gui-chip-label">LEFT</span> <b data-left>0</b></span>' },
+        { raw: '<span class="gui-chip mb-chip mb-status" data-status>Ready</span>' },
       ],
       controls: [
         { icon: "arrowLeft", attrs: ' data-v="left" aria-label="Aim left" title="Aim left"' },
@@ -227,7 +219,7 @@ export function mount(root, context = {}) {
             { key: "cheat", value: "pushback", label: "Push chain back" },
             { key: "cheat", value: "skip", label: "Skip level" },
           ],
-          note: "Host only in online games",
+          note: "Cheats apply to this run only",
         },
         help: {
           title: "How to play",
@@ -248,8 +240,7 @@ export function mount(root, context = {}) {
               "Match 3 or more of the same color to pop them from the chain.",
               "A rainbow shot pops a pair of any color.",
               "The chain crawls toward the drain — clear all 3 levels before it arrives.",
-              "In versus modes, turns alternate and a timer limits each aim.",
-              "Cheats are available to the host only.",
+              "Use cheats from the wrench button if you want an easier run.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -279,12 +270,9 @@ export function mount(root, context = {}) {
     const chainG = $('[data-g="chain"]');
     const fxG = $('[data-g="fx"]');
     const shotG = $('[data-g="shot"]');
-    const playersEl = $("[data-players]");
     const statusEl = $("[data-status]");
     const levelEl = $('[data-chip="level"] b[data-level]');
     const leftEl = $("[data-left]");
-    const timerEl = $("[data-timer]");
-    const timerWrap = $("[data-timerwrap]");
     const toastEl = $("[data-toast]");
     const cheatsBtn = $("[data-cheats]");
     const restartBtn = $("[data-restart]");
@@ -308,7 +296,7 @@ export function mount(root, context = {}) {
     let raf = null, lastT = 0, snapAt = 0;
     let lastFxId = 0, lastNoticeId = 0, lastMatchId = null, lastOverKey = "";
     let pubAcc = 0, lastPubRev = -1;
-    let toastTimer = null, cheatsOpen = false, helpOpen = false, paused = false, boardPointer = null;
+    let toastTimer = null, cheatsOpen = false, helpOpen = true, paused = false, boardPointer = null;
     let destroyed = false;
     const timers = new Set();
     const timerRecs = new Map();
@@ -316,13 +304,6 @@ export function mount(root, context = {}) {
     let pauseStart = 0, pauseOffset = 0;
     const perfNow = function () { return performance.now() - pauseOffset; };
     const unsubs = [];
-
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("marbleBlastHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("marbleBlastHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
 
     /* Pause-aware timers: keep Date.now() due anchors and replay only the
        remaining delay on resume so fx / toasts never jump ahead. */
@@ -350,23 +331,9 @@ export function mount(root, context = {}) {
         deferredTimers = [];
         for (const t of queue) later(t.fn, t.wait);
     }
-    function canManage(actor) { return !online || actor === 0; }
-    function slotOf(actor) { return state ? state.slots.indexOf(actor) : 0; }
-    function accentOf(actor) { const sl = slotOf(actor); return ACCENTS[sl >= 0 ? sl : 0]; }
-    function nameOf(actor) {
-        if (!vs) return playerName || "Player";
-        if (vsBot) return actor === 0 ? (playerName || "You") : "Bot";
-        return (state && state.names && state.names[actor]) || (actor === 0 ? "Host" : "Guest");
-    }
-    function guestName() {
-        const p = roomData && (roomData.players || roomData.users);
-        if (!p) return "Guest";
-        if (Array.isArray(p)) { const g = p[1]; return (g && (g.name || g.displayName)) || "Guest"; }
-        if (p.guest && (p.guest.name || p.guest.displayName)) return p.guest.name || p.guest.displayName;
-        const keys = Object.keys(p).filter(function (k) { return k !== "host" && k !== "0"; });
-        for (const k of keys) { const v = p[k]; if (v && (v.name || v.displayName)) return v.name || v.displayName; }
-        return "Guest";
-    }
+    function canManage() { return true; }
+    function accentOf() { return ACCENTS[0]; }
+    function nameOf() { return playerName || "Player"; }
 
     /* ---------- state factory ---------- */
     function notice(s, text) { s.noticeSeq++; s.notice = { id: s.noticeSeq, text: text }; }
@@ -390,21 +357,11 @@ export function mount(root, context = {}) {
         s.settleT = 0;
         s.clearT = 0;
         s.phase = "aim";
-        s.turn = vs ? ((matchRnd() * 2) | 0) : 0; /* random first turn */
-        s.turnT = TURN_TIME;
-        s.botT = 0.9 + matchRnd() * 0.9;
-        s.shots = [{ cur: 0, next: 0 }, { cur: 0, next: 0 }];
-        for (let a = 0; a < 2; a++) {
-            s.shots[a].cur = pickColor(matchRnd, s);
-            s.shots[a].next = pickColor(matchRnd, s, s.shots[a].cur);
-        }
-        if (li === 0) {
-            notice(s, vsBot ? (s.turn === 0 ? "You start" : "Bot starts")
-                : online ? ((s.names[s.turn] || "Player") + " starts")
-                    : "Level 1");
-        } else {
-            notice(s, "Level " + (li + 1));
-        }
+        s.turn = 0;
+        s.shots = [{ cur: 0, next: 0 }];
+        s.shots[0].cur = pickColor(matchRnd, s);
+        s.shots[0].next = pickColor(matchRnd, s, s.shots[0].cur);
+        notice(s, li === 0 ? "Level 1" : "Level " + (li + 1));
         s.rev++;
     }
 
@@ -413,10 +370,9 @@ export function mount(root, context = {}) {
             matchId: (Math.random() * 1e9) | 0,
             level: 0,
             phase: "aim",
-            slots: vs ? (matchRnd() < 0.5 ? [0, 1] : [1, 0]) : [0], /* random player slots */
-            names: vs ? [playerName || (vsBot ? "You" : "Host"), vsBot ? "Bot" : guestName()] : [playerName || "Player"],
-            scores: [0, 0],
-            shots: [{ cur: 0, next: 0 }, { cur: 0, next: 0 }],
+            names: [playerName || "Player"],
+            scores: [0],
+            shots: [{ cur: 0, next: 0 }],
             balls: [],
             queue: [],
             spawnIn: 0.2,
@@ -424,8 +380,6 @@ export function mount(root, context = {}) {
             speed: LEVELS[0].speed,
             proj: null,
             turn: 0,
-            turnT: TURN_TIME,
-            botT: 1,
             settleT: 0,
             clearT: 0,
             combo: 0,
@@ -581,17 +535,12 @@ export function mount(root, context = {}) {
 
     /* ---------- game flow ---------- */
     function passTurn(s) {
-        if (vs) s.turn = 1 - s.turn;
         const present = presentColors(s);
-        for (let a = 0; a < 2; a++) {
-            const sh = s.shots[a];
-            if (present.length) {
-                if (present.indexOf(sh.cur) < 0) sh.cur = pickColor(shotRnd, s);
-                if (present.indexOf(sh.next) < 0) sh.next = pickColor(shotRnd, s, sh.cur);
-            }
+        const sh = s.shots[0];
+        if (present.length) {
+            if (present.indexOf(sh.cur) < 0) sh.cur = pickColor(shotRnd, s);
+            if (present.indexOf(sh.next) < 0) sh.next = pickColor(shotRnd, s, sh.cur);
         }
-        s.turnT = TURN_TIME;
-        s.botT = 0.8 + shotRnd() * 0.9;
         s.phase = "aim";
         s.rev++;
     }
@@ -612,10 +561,7 @@ export function mount(root, context = {}) {
     function endMatch(s, kind) {
         s.phase = "end";
         s.proj = null;
-        let winner;
-        if (vs) winner = s.scores[0] === s.scores[1] ? -1 : (s.scores[0] > s.scores[1] ? 0 : 1);
-        else winner = kind === "clear" ? 0 : -1;
-        s.result = { kind: kind, winner: winner };
+        s.result = { kind: kind, winner: kind === "clear" ? 0 : -1 };
         s.rev++;
     }
 
@@ -646,32 +592,6 @@ export function mount(root, context = {}) {
         sh.cur = sh.next;
         sh.next = t;
         s.rev++;
-    }
-
-    function botAct(s) {
-        if (!s.balls.length) { fireAction(s, 1, shotRnd() * Math.PI * 2); return; }
-        const cols = colorsOf(s);
-        function targetFor(c) {
-            let best = null, bestLen = 0;
-            for (let i = 0; i < cols.length; i++) {
-                if (cols[i] !== c) continue;
-                const run = runAt(cols, i, 1);
-                if (run && run.len > bestLen) { bestLen = run.len; best = run.i0 + ((run.len / 2) | 0); }
-            }
-            return { idx: best, len: bestLen };
-        }
-        const tCur = targetFor(s.shots[1].cur);
-        const tNext = targetFor(s.shots[1].next);
-        const useNext = tNext.len > tCur.len;
-        if (useNext) swapAction(s, 1);
-        let idx = useNext ? tNext.idx : tCur.idx;
-        if (idx === null || idx === undefined) idx = (shotRnd() * s.balls.length) | 0;
-        const b = s.balls[idx];
-        const bp = posAt(PATH, b.d);
-        const flight = Math.sqrt((bp.x - CX) * (bp.x - CX) + (bp.y - CY) * (bp.y - CY)) / FSPEED;
-        const p = posAt(PATH, Math.min(HOLE_D, b.d + b.v * flight));
-        const angle = Math.atan2(p.y - CY, p.x - CX) + (shotRnd() - 0.5) * 0.07;
-        fireAction(s, 1, angle);
     }
 
     function applyCheat(s, a) {
@@ -722,42 +642,17 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- actions / networking ---------- */
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (!state || !action || typeof action.type !== "string") return;
-        if (actor !== 0 && actor !== 1) return;
-        if (action.type === "fire") fireAction(state, actor, action.angle);
-        else if (action.type === "swap") swapAction(state, actor);
-        else if (action.type === "cheat") { if (canManage(actor)) applyCheat(state, action); }
-        else if (action.type === "restart") {
-            if (canManage(actor)) { state = freshState(); lastOverKey = ""; }
-        }
-        publish();
+        if (action.type === "fire") fireAction(state, 0, action.angle);
+        else if (action.type === "swap") swapAction(state, 0);
+        else if (action.type === "cheat") applyCheat(state, action);
+        else if (action.type === "restart") { state = freshState(); lastOverKey = ""; }
+        render();
     }
 
     function submitAction(action) {
-        if (online && !room.isHost) {
-            try {
-                const p = room.sendAction(action);
-                if (p && p.catch) p.catch(console.warn);
-            } catch (err) { console.warn(err); }
-            return;
-        }
-        applyAction(action, playerIndex);
-    }
-
-    function pushState(s) {
-        try {
-            const p = room.publishState(JSON.parse(JSON.stringify(s)));
-            if (p && p.catch) p.catch(console.warn);
-        } catch (err) { console.warn(err); }
-    }
-
-    function publish() {
-        render();
-        if (online && room.isHost && state) {
-            lastPubRev = state.rev;
-            pushState(state);
-        }
+        applyAction(action);
     }
 
     /* ---------- frame loop ---------- */
@@ -770,26 +665,14 @@ export function mount(root, context = {}) {
         if (rotL) aim -= 2.4 * dt;
         if (rotR) aim += 2.4 * dt;
 
-        if (!paused && authority && state) {
+        if (!paused && !helpOpen && !cheatsOpen && state) {
             const s = state;
             const ts = s.cheats.slow ? 0.35 : 1;
             const simActive = s.phase === "aim" || s.phase === "flight" || s.phase === "settle";
             if (simActive) {
                 simulate(s, dt);
                 if (s.proj) flightStep(s, dt, ts);
-                if (s.phase === "aim") {
-                    if (vs && !s.cheats.freeze) {
-                        s.turnT -= dt * ts;
-                        if (s.turnT <= 0) {
-                            notice(s, nameOf(s.turn) + " timed out");
-                            passTurn(s);
-                        }
-                    }
-                    if (vsBot && s.turn === 1 && s.phase === "aim") {
-                        s.botT -= dt;
-                        if (s.botT <= 0) botAct(s);
-                    }
-                } else if (s.phase === "settle") {
+                if (s.phase === "settle") {
                     s.settleT -= dt;
                     const magnets = s.balls.some(function (b) { return b.magnet; });
                     if (s.settleT <= 0 && (!magnets || s.settleT <= -1.2)) passTurn(s);
@@ -800,36 +683,13 @@ export function mount(root, context = {}) {
                 s.clearT -= dt;
                 if (s.clearT <= 0) freshLevel(s, s.level + 1);
             }
-            if (online && room.isHost) {
-                pubAcc += dt;
-                if (s.rev !== lastPubRev || ((simActive || s.phase === "clear") && pubAcc >= 0.1)) {
-                    pubAcc = 0;
-                    lastPubRev = s.rev;
-                    pushState(s);
-                }
-            }
         }
         renderFrame();
     }
 
     /* ---------- rendering ---------- */
     function viewState() {
-        if (!state) return null;
-        if (authority) return state;
-        /* guest: dead-reckon between 10 Hz snapshots for smooth motion */
-        const s = state;
-        const moving = s.phase === "aim" || s.phase === "flight" || s.phase === "settle";
-        const ts = s.cheats.slow ? 0.35 : 1;
-        const el = Math.min(0.35, Math.max(0, (perfNow() - snapAt) / 1000));
-        const k = s.cheats.freeze || !moving ? 0 : el * ts;
-        const balls = s.balls.map(function (b) {
-            return { c: b.c, d: Math.min(HOLE_D + 20, b.d + b.v * k), v: b.v, spin: b.spin + (b.v * k) / R, magnet: b.magnet };
-        });
-        const proj = s.proj ? {
-            x: s.proj.x + s.proj.vx * FSPEED * k, y: s.proj.y + s.proj.vy * FSPEED * k,
-            vx: s.proj.vx, vy: s.proj.vy, c: s.proj.c, owner: s.proj.owner, spin: s.proj.spin || 0,
-        } : null;
-        return Object.assign({}, s, { balls: balls, proj: proj, turnT: Math.max(0, s.turnT - el) });
+        return state;
     }
 
     function ballSvg(x, y, c, r, spin) {
@@ -884,8 +744,8 @@ export function mount(root, context = {}) {
         let out = "";
         if (s.proj) out += ballSvg(s.proj.x, s.proj.y, s.proj.c, R, s.proj.spin || 0);
         const active = s.phase === "aim";
-        const myTurn = !vs || s.turn === playerIndex;
-        const accent = accentOf(s.turn);
+        const myTurn = true;
+        const accent = accentOf(0);
         const sh = s.shots[s.turn] || s.shots[0];
         const curC = s.cheats.wild ? WILD : sh.cur;
         const nextC = s.cheats.wild ? WILD : sh.next;
@@ -916,41 +776,21 @@ export function mount(root, context = {}) {
     function renderHud(s) {
         levelEl.textContent = s ? s.level + 1 : 1;
         leftEl.textContent = s ? s.balls.length + s.queue.length : 0;
-        let ph = "";
-        if (s) {
-            const order = vs ? s.slots : [0];
-            for (const actor of order) {
-                const slot = slotOf(actor);
-                const acc = ACCENTS[slot >= 0 ? slot : 0];
-                const isActive = vs && s.phase !== "end" && s.turn === actor;
-                const you = actor === playerIndex;
-                ph += '<div class="mb-pill"' + (isActive ? ' style="border-color:' + acc + ';color:' + acc + '"' : "") + ">" +
-                    '<i style="background:' + acc + '"></i>' +
-                    "<span>" + esc(nameOf(actor)) + (you ? ' <span class="you">you</span>' : "") + "</span>" +
-                    "<b>" + s.scores[actor] + "</b></div>";
-            }
-        }
-        playersEl.innerHTML = ph;
-        timerWrap.hidden = !(s && vs && s.phase === "aim");
-        if (!timerWrap.hidden) {
-            timerEl.style.width = Math.max(0, Math.min(100, (s.turnT / TURN_TIME) * 100)) + "%";
-            timerEl.style.background = accentOf(s.turn);
-        }
+        shell.setChip("score", s ? s.scores[0] : 0);
+        try {
+            const best = Math.max(Number(localStorage.getItem(META.bestKey) || 0), s && !s.cheated ? s.scores[0] : 0);
+            shell.setChip("best", best);
+        } catch (err) { shell.setChip("best", s ? s.scores[0] : 0); }
         let st = "Ready";
-        if (!s) st = online ? "Waiting for host..." : "Ready";
+        if (!s) st = "Ready";
         else if (s.phase === "end") st = s.result && s.result.kind === "drain" ? "Drain reached" : "Chain cleared";
         else if (s.phase === "clear") st = "Level " + (s.level + 2);
-        else if (s.phase === "aim") st = !vs ? "Your turn" : s.turn === playerIndex ? "Your turn" : vsBot ? "Bot is aiming..." : "Opponent's turn";
+        else if (s.phase === "aim") st = "Aim and fire";
         else st = "...";
         statusEl.textContent = st;
         const danger = Boolean(s && s.balls.length && HOLE_D - s.balls[0].d < 150);
         svgEl.classList.toggle("mb-danger", danger);
-        const allowed = canManage(playerIndex);
-        cheatsBtn.hidden = !allowed;
-        restartBtn.hidden = !allowed;
-        if (!allowed) cheatsOpen = false;
-        pauseBtn.disabled = online && !room.isHost;
-        const canAct = Boolean(s && s.phase === "aim" && (!vs || s.turn === playerIndex) && !paused);
+        const canAct = Boolean(s && s.phase === "aim" && !paused && !helpOpen && !cheatsOpen);
         ctrlBtns.forEach(function (b) { b.classList.toggle("off", !canAct); });
     }
 
@@ -971,15 +811,9 @@ export function mount(root, context = {}) {
         if (key === lastOverKey) return;
         lastOverKey = key;
         const r = s.result || { kind: "clear", winner: -1 };
-        let title, sub;
-        if (!vs) {
-            title = r.kind === "clear" ? "Cleared" : "Drain reached";
-            sub = r.kind === "clear" ? "All 3 chains cleared." : "The chain reached the drain.";
-        } else {
-            title = r.winner === -1 ? "Draw" : nameOf(r.winner) + " wins";
-            sub = r.kind === "drain" ? "The chain reached the drain." : "All 3 chains cleared.";
-        }
-        const myScore = s.scores[playerIndex] || 0;
+        const title = r.kind === "clear" ? "Cleared" : "Drain reached";
+        const sub = r.kind === "clear" ? "All 3 chains cleared." : "The chain reached the drain.";
+        const myScore = s.scores[0] || 0;
         let bestLine = "Best " + Math.max(0, myScore);
         try {
             const prev = Number(localStorage.getItem(META.bestKey) || 0);
@@ -987,18 +821,12 @@ export function mount(root, context = {}) {
             const best = Math.max(prev, s.cheated ? 0 : myScore);
             if (best > 0) bestLine = "Best " + best + (s.cheated ? " (cheats used)" : "");
         } catch (err) { /* storage unavailable */ }
-        let scores = "";
-        const order = vs ? s.slots : [0];
-        for (const actor of order) {
-            scores += "<div><span>" + esc(nameOf(actor)) + (actor === playerIndex ? " (you)" : "") +
-                "</span><b>" + s.scores[actor] + "</b></div>";
-        }
-        const btn = canManage(playerIndex)
-            ? '<button class="mb-btn primary" type="button" data-act="again">Play again</button>'
-            : '<div class="mb-wait">Waiting for host...</div>';
-        ov.over.innerHTML = '<div class="mb-card"><div class="mb-head"><h3>' + esc(title) + '</h3></div>' +
-            '<div class="mb-body"><p class="sub">' + esc(sub) + '</p><div class="mb-scores">' + scores + "</div></div>" +
-            '<div class="mb-foot"><span class="mb-note">' + esc(bestLine) + "</span>" + btn + "</div></div>";
+        ov.over.innerHTML = '<div class="gui-card"><div class="gui-head"><h3>' + esc(title) + '</h3></div>' +
+            '<div class="gui-body"><p class="mb-over-sub">' + esc(sub) + '</p>' +
+            '<div class="gui-stats"><div class="gui-stat-box"><u>Score</u><b>' + esc(myScore) + '</b></div>' +
+            '<div class="gui-stat-box"><u>Level</u><b>' + esc((s.level || 0) + 1) + '</b></div></div></div>' +
+            '<div class="gui-foot"><span class="gui-note">' + esc(bestLine) + '</span>' +
+            '<button class="gui-btn gui-primary" type="button" data-act="again">Play again</button></div></div>';
     }
 
     function showToast(text) {
@@ -1061,13 +889,12 @@ export function mount(root, context = {}) {
     function syncUI(s) {
         ov.over.hidden = !(s && s.phase === "end") || cheatsOpen || helpOpen || paused;
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
-        ov.cheat.hidden = !cheatsOpen || helpOpen || !canManage(playerIndex);
+        ov.cheat.hidden = !cheatsOpen || helpOpen;
         ov.help.hidden = !helpOpen;
         const label = pauseBtn.querySelector(".gui-btn-label");
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
-        pauseBtn.disabled = online && !room.isHost;
     }
 
     function toggleHelp(on) {
@@ -1076,13 +903,11 @@ export function mount(root, context = {}) {
         render();
     }
     function toggleCheats(on) {
-        if (!canManage(playerIndex)) return;
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         if (cheatsOpen) helpOpen = false;
         render();
     }
     function togglePause(on) {
-        if (online && !room.isHost) return;
         const next = typeof on === "boolean" ? on : !paused;
         if (next === paused) return;
         paused = next;
@@ -1187,7 +1012,7 @@ export function mount(root, context = {}) {
                 if (helpOpen) toggleHelp(false);
                 else if (cheatsOpen) toggleCheats(false);
                 else if (paused) togglePause(false);
-                else if (state && state.phase === "end" && canManage(playerIndex)) submitAction({ type: "restart" });
+                else if (state && state.phase === "end") submitAction({ type: "restart" });
             }
             e.preventDefault(); return;
         }
@@ -1196,7 +1021,7 @@ export function mount(root, context = {}) {
         else if (c === "ArrowRight" || c === "KeyD") { e.preventDefault(); rotR = true; }
         else if (c === "Space") { e.preventDefault(); if (!e.repeat) submitAction({ type: "fire", angle: aim }); }
         else if (c === "KeyS") { e.preventDefault(); if (!e.repeat) submitAction({ type: "swap" }); }
-        else if (c === "KeyR") { if (!e.repeat && canManage(playerIndex)) submitAction({ type: "restart" }); }
+        else if (c === "KeyR") { if (!e.repeat) submitAction({ type: "restart" }); }
     }
     function onKeyUp(e) {
         if (e.code === "ArrowLeft" || e.code === "KeyA") rotL = false;
@@ -1233,40 +1058,9 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- init ---------- */
-    function sub(fn) {
-        try { const u = fn(); if (typeof u === "function") unsubs.push(u); }
-        catch (err) { console.warn(err); }
-    }
-
     renderTrack();
-    if (online) {
-        sub(function () {
-            return room.onRoom(function (next) {
-                roomData = next;
-                if (room.isHost && state) {
-                    const gn = guestName();
-                    if (gn !== "Guest" && state.names[1] !== gn) { state.names[1] = gn; state.rev++; }
-                }
-                render();
-            });
-        });
-        if (room.isHost) {
-            state = freshState();
-            publish();
-            sub(function () { return room.onAction(function (action) { applyAction(action, 1); }); });
-        } else {
-            sub(function () {
-                return room.onState(function (next) {
-                    if (!next) return;
-                    state = next;
-                    snapAt = perfNow();
-                    render();
-                });
-            });
-        }
-    } else {
-        state = freshState();
-    }
+    state = freshState();
+    render();
 
     root.addEventListener("click", handleClick);
     svgEl.addEventListener("pointerdown", onBoardDown);

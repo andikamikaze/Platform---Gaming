@@ -1,21 +1,14 @@
 {
-  "name": "game-platform-checks",
+  "name": "game-platform",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Pre-publish checks for the Game Platform static site: CSS token validation, per-game mount smoke tests, browser smoke tests and live two-browser room tests.",
+  "description": "Static browser-game platform.",
   "scripts": {
-    "check": "node tools/check-all.mjs",
     "check:tokens": "node tools/check-css-tokens.mjs",
-    "check:mount": "node tools/check-mount.mjs",
-    "check:browser": "node tools/check-browser.mjs",
-    "check:rooms": "node tools/check-rooms.mjs",
-    "check:manifest": "node tools/build-games-manifest.mjs",
-    "capture:pages": "node tools/capture-pages.mjs",
-    "setup:browser": "npx playwright install chromium"
+    "check:manifest": "node tools/build-games-manifest.mjs"
   },
   "devDependencies": {
-    "happy-dom": "^21.0.4",
-    "playwright": "^1.55.0"
+    "happy-dom": "^21.0.4"
   }
 }

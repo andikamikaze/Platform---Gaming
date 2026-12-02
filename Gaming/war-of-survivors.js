@@ -340,28 +340,17 @@ function newGame(seed, seats) {
 /* ================= mount: UI + modes + input ================= */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
 
     let destroyed = false;
-    let matchMode = online ? "online" : mode === "ai" ? "bot" : "solo";
     let selected = "marko";
     let lastZone = "market";
-    let botTimer = null;
     let best = 0;
     try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
-    let helpSeen = false;
-    try { helpSeen = localStorage.getItem("wosHelpSeen") === "1"; } catch (e) { }
-    const ui = { help: !helpSeen, cheat: false, vpad: false, paused: false };
-    if (!helpSeen) { try { localStorage.setItem("wosHelpSeen", "1"); } catch (e) { /* storage blocked */ } }
+    const ui = { help: true, cheat: false, vpad: false, paused: false };
 
-    const myToken = () => (online ? (room.isHost ? "host" : "guest") : "human");
-    const seatLabel = (t) => ({ human: "You", bot: "Bot", host: "Host", guest: "Guest" }[t] || t);
-    const myTurn = () => !!state && state.phase === "play" && turnToken(state) === myToken();
-    const authority = () => (online ? room.isHost : true);
+    const myTurn = () => !!state && state.phase === "play";
     const living = () => (state ? state.party.filter((p) => p.alive) : []);
     const randomSeed = () => ((Math.random() * 0x7fffffff) | 0) >>> 0 || 1;
     const blocked = () => ui.paused || ui.help || ui.cheat;
@@ -382,8 +371,6 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip cheat" data-hud="cheatflag" hidden>CHEATS</span>' },
       ],
       controls: [
-        { label: "Solo", attrs: ' data-act="mode-solo" data-mode aria-label="Solo mode"' },
-        { label: "VS Bot", attrs: ' data-act="mode-bot" data-mode aria-label="Vs Bot mode"' },
         { label: "Pad", attrs: ' data-ui="vpad" data-vpadbtn aria-label="Toggle touch pad" title="Toggle touch pad"' },
         { label: "New", attrs: ' data-act="new" data-new aria-label="New level" title="New level (R)"' },
       ],
@@ -413,8 +400,8 @@ export function mount(root, context = {}) {
               "Marko's meals restore more hunger · Katia hauls +50% loot with -10% risk · Boris takes -30% injury and guards best.",
               "Hunger 80+ or exhaustion drains hp every dawn. At 0 hp a survivor falls. If everyone falls, the run ends.",
             ] },
-            { title: "Match modes", paragraphs: [
-              "Solo, or take turns commanding the same house against the Bot / a friend. A coin toss decides who commands day 1 and which seat (P1/P2) you get. Higher score wins the shift war.",
+            { title: "Tips", paragraphs: [
+              "Watch the raid forecast and keep enough defense. Exhausted or starving survivors lose hp at dawn, so rest and keep food stocked.",
             ] },
             { title: "Keys", items: [
               '<span class="gui-kbd">1</span>–<span class="gui-kbd">5</span> Rest / Scavenge / Guard / Board / Heal',
@@ -536,10 +523,9 @@ export function mount(root, context = {}) {
     function buildBoard() {
         let h = "";
         if (!state) {
-            h += `<div class="wos-sec"><div class="wos-step">Multiplayer</div><p class="wos-hud-note">Waiting for the host to start the match...</p></div>`;
+            h += `<div class="wos-sec"><div class="wos-step">Preparing</div><p class="wos-hud-note">Setting up the shelter...</p></div>`;
         } else {
             const st = state;
-            const turn = turnToken(st);
             const mine = myTurn();
             const raid = raidOn(st.level, st.day);
             const def = estimateDefense(st);
@@ -567,9 +553,7 @@ export function mount(root, context = {}) {
                 ? `<div class="wos-fore ${def >= raid ? "ok" : "bad"}">🌙 Raid expected tonight (~${raid}) · your defense ${def} ${def >= raid ? "— you can hold the line." : "— too weak! Guard or Board Up."}</div>`
                 : `<div class="wos-fore ok">🌙 Quiet night forecast — safe to send everyone out.</div>`;
             if (st.phase === "play") {
-                h += mine
-                    ? `<div class="wos-turn"><b>Your command.</b> Assigning <b>${sel ? sel.name : ""}</b> — pick an action below.</div>`
-                    : `<div class="wos-turn">⏳ <b>${seatLabel(turn)}</b> is commanding day ${st.day}${turn === "bot" ? " — bot is thinking..." : " — waiting for their moves..."}</div>`;
+                h += `<div class="wos-turn"><b>Your command.</b> Assigning <b>${sel ? sel.name : ""}</b> — pick an action below.</div>`;
             }
             if (sel) {
                 h += `<div class="wos-acts">`;
@@ -623,32 +607,24 @@ export function mount(root, context = {}) {
     function updateEndContent(st) {
         const won = st.phase === "won";
         const alive = living();
-        const my = st.scores[myToken()] || 0;
-        const otherTok = st.seats.find((s) => s !== myToken());
-        let verdict;
-        if (!won) verdict = "The war outlasted you.";
-        else if (!otherTok) verdict = `Final score ${my}.`;
-        else {
-            const other = st.scores[otherTok] || 0;
-            verdict = my > other ? `You win the shift war ${my}–${other}!` : my < other ? `${seatLabel(otherTok)} wins the shift war ${other}–${my}.` : `Shared victory — ${my}–${other}.`;
-        }
+        const my = st.scores.human || 0;
         const titleEl = root.querySelector("[data-end-title]");
         if (!titleEl) return;
         titleEl.textContent = won ? "Ceasefire" : "The house fell silent";
         root.querySelector("[data-end-body]").textContent = won
             ? `Dawn after day ${st.level.days}. ${alive.length}/3 made it: ${alive.map((p) => p.name).join(", ") || "no one"}. The guns fall silent.`
-            : `The last survivor fell on day ${Math.min(st.day, st.level.days)}. Seed ${st.seed} — ${esc(st.level.name)}.`;
-        root.querySelector("[data-end-verdict]").textContent = verdict;
+            : `The last survivor fell on day ${Math.min(st.day, st.level.days)}. Seed ${st.seed} — ${st.level.name}.`;
+        root.querySelector("[data-end-verdict]").textContent = won ? `Final score ${my}.` : "The war outlasted you.";
         root.querySelector("[data-end-note]").textContent = st.cheats.used
             ? "Cheat-assisted run — best score not saved."
-            : (!online && won ? "Best score: " + best : "");
+            : (won ? "Best score: " + best : "");
     }
 
     function syncUI() {
         const st = state;
         const txt = (key, v) => { const el = hudRefs[key]; if (el) el.textContent = v; };
         if (!st) {
-            txt("status", online ? "Waiting for host..." : "Ready");
+            txt("status", "Ready");
             txt("supplies", "Food 0 · Wood 0 · Meds 0");
             txt("scores", "0");
             const cf = hudRefs.cheatflag;
@@ -657,14 +633,12 @@ export function mount(root, context = {}) {
             txt("status",
                 st.phase === "won" ? "Ceasefire" :
                     st.phase === "lost" ? "Fallen" :
-                        ui.paused ? "Paused" :
-                            myTurn() ? `Your turn · Day ${st.day}/${st.level.days}` :
-                                `${seatLabel(turnToken(st))} commands · Day ${st.day}`);
+                        ui.paused ? "Paused" : `Day ${st.day}/${st.level.days}`);
             txt("supplies", `Food ${st.inv.food} · Wood ${st.inv.wood} · Meds ${st.inv.meds}`);
             txt("def", estimateDefense(st));
             txt("boards", `${st.security}/${MAX_BOARDS}`);
             txt("alive", `${living().length}/3`);
-            txt("scores", st.seats.map((s) => `${seatLabel(s)} ${st.scores[s] || 0}`).join(" · "));
+            txt("scores", String(st.scores.human || 0));
             txt("seed", st.seed);
             txt("area", st.level.name);
             const cf = hudRefs.cheatflag;
@@ -672,12 +646,6 @@ export function mount(root, context = {}) {
         }
         txt("best", best);
 
-        root.querySelectorAll("[data-mode]").forEach((b) => {
-            b.hidden = online;
-            b.classList.toggle("on", !online && ((b.dataset.act === "mode-solo" && matchMode === "solo") || (b.dataset.act === "mode-bot" && matchMode === "bot")));
-        });
-        const nb = hudRefs.new || root.querySelector("[data-new]");
-        if (nb) nb.disabled = online && !room.isHost;
         const vp = root.querySelector("[data-vpadbtn]");
         if (vp) vp.classList.toggle("on", ui.vpad);
 
@@ -686,7 +654,7 @@ export function mount(root, context = {}) {
             const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = ui.paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", ui.paused ? "Resume" : "Pause");
-            pbtn.disabled = !st || st.phase !== "play" || (online && !room.isHost);
+            pbtn.disabled = !st || st.phase !== "play";
             const ic = root.querySelector("[data-pause-icon]");
             if (ic) ic.innerHTML = iconSVG(ui.paused ? "play" : "pause", { size: 14 });
         }
@@ -729,41 +697,25 @@ export function mount(root, context = {}) {
 
     function publish() {
         render();
-        maybeBot();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
     }
 
     /* ---------- game flow ---------- */
-    function clearBot() { if (botTimer) { clearTimeout(botTimer); botTimer = null; } }
     function startFresh(seed) {
-        clearBot();
         ui.paused = false;
-        const r = rng((seed ^ 0xc0ffee) >>> 0);
-        let seats;
-        if (online) seats = r() < 0.5 ? ["host", "guest"] : ["guest", "host"];
-        else if (matchMode === "bot") seats = r() < 0.5 ? ["human", "bot"] : ["bot", "human"];
-        else seats = ["human"];
-        state = newGame(seed, seats);
-        state.log.push({ d: 1, t: "🪙 Coin toss — " + seatLabel(seats[0]) + " commands day 1." });
+        state = newGame(seed, ["human"]);
         selected = (living()[0] || {}).id || "marko";
         ui.cheat = false;
         publish();
     }
-    /* Pause freezes the only time-based element — the bot's setTimeout chain.
-       There are no Date.now()/performance.now() anchors in this turn-based game,
-       so resuming simply re-arms the bot from the same day/turn instead of
-       jumping forward (clearBot + maybeBot). */
     function togglePause(on) {
         if (!state || state.phase !== "play") return;
         const next = typeof on === "boolean" ? on : !ui.paused;
         if (next === ui.paused) return;
         ui.paused = next;
-        if (ui.paused) clearBot();
         render();
-        if (!ui.paused) maybeBot();
     }
     function saveBest() {
-        if (online || !state || state.phase !== "won" || state.cheats.used) return;
+        if (!state || state.phase !== "won" || state.cheats.used) return;
         const my = state.scores.human || 0;
         if (my > best) {
             best = my;
@@ -800,64 +752,30 @@ export function mount(root, context = {}) {
         return { type, zone };
     };
 
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (!state || destroyed || !action) return;
-        const token = online ? (actor === 1 ? "guest" : "host") : actor === "bot" ? "bot" : "human";
-        const turn = turnToken(state);
-        const can = online ? token === "host" : token === "human";
         if (action.t === "assign") {
-            if (state.phase !== "play" || token !== turn) return;
+            if (state.phase !== "play") return;
             const p = state.party.find((x) => x.id === action.pid);
             if (!p || !p.alive) return;
             p.action = sanitize(action.act);
-        } else if (action.t === "plan") {
-            if (state.phase !== "play" || token !== turn) return;
-            for (const p of state.party)
-                if (p.alive && action.plan && action.plan[p.id]) p.action = sanitize(action.plan[p.id]);
         } else if (action.t === "end") {
-            if (state.phase !== "play" || token !== turn) return;
+            if (state.phase !== "play") return;
             doEnd();
             return;
         } else if (action.t === "new") {
-            if (!can) return;
             startFresh(randomSeed());
             return;
         } else if (action.t === "replay") {
-            if (!can) return;
-            startFresh(state.seed);
-            return;
-        } else if (action.t === "mode") {
-            if (online || !can) return;
-            matchMode = action.mode === "solo" ? "solo" : "bot";
             startFresh(state.seed);
             return;
         } else if (action.t === "cheat") {
-            if (!can) return;
             if (applyCheat(action.op, action.value) === false) return;
         } else return;
         publish();
     }
     function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); render(); return; }
-        applyAction(action, playerIndex);
-    }
-
-    /* Bot commander: plans, shows its picks, then ends the day. */
-    function maybeBot() {
-        if (online || matchMode !== "bot" || !state || state.phase !== "play") return;
-        if (ui.paused || turnToken(state) !== "bot" || botTimer) return;
-        const day = state.day;
-        const ok = () => !destroyed && !ui.paused && state && state.phase === "play" && state.day === day && turnToken(state) === "bot";
-        botTimer = setTimeout(() => {
-            botTimer = null;
-            if (!ok()) return;
-            applyAction({ t: "plan", plan: planFor(state, Math.random) }, "bot");
-            botTimer = setTimeout(() => {
-                botTimer = null;
-                if (!ok()) return;
-                applyAction({ t: "end" }, "bot");
-            }, 900);
-        }, 800);
+        applyAction(action);
     }
 
     /* ---------- input: mouse / touch / keyboard ---------- */
@@ -894,7 +812,6 @@ export function mount(root, context = {}) {
         if (op === "help") { toggleHelp(); return; }
         if (op === "closehelp") {
             ui.help = false;
-            try { localStorage.setItem("wosHelpSeen", "1"); } catch (e) { }
             render();
             return;
         }
@@ -909,8 +826,6 @@ export function mount(root, context = {}) {
         if (act === "end") { if (myTurn() && !blocked()) submitAction({ t: "end" }); return; }
         if (act === "new") { submitAction({ t: "new" }); return; }
         if (act === "replay") { submitAction({ t: "replay" }); return; }
-        if (act === "mode-solo") { submitAction({ t: "mode", mode: "solo" }); return; }
-        if (act === "mode-bot") { submitAction({ t: "mode", mode: "bot" }); return; }
         if (ACTS.indexOf(act) >= 0) assignSelected({ type: act, zone: act === "scavenge" ? lastZone : null });
     }
     function handleClick(event) {
@@ -919,6 +834,7 @@ export function mount(root, context = {}) {
         if (closest("[data-exit]")) { onExit(); return; }
         if (closest("[data-pause]")) { togglePause(); return; }
         if (closest("[data-restart]")) { submitAction({ t: "new" }); return; }
+        if (closest("[data-cheats]")) { toggleCheats(); return; }
         const ub = closest("[data-ui]");
         if (ub) { handleUi(ub.dataset.ui); return; }
         if (closest("[data-help-close]")) { handleUi("closehelp"); return; }
@@ -1006,23 +922,13 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- boot ---------- */
-    if (online) {
-        room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (room.isHost) {
-            startFresh(randomSeed());
-            room.onAction((action) => applyAction(action, 1));
-        } else {
-            room.onState((nextState) => { state = nextState; render(); });
-            render();
-        }
-    } else {
+    
         startFresh(randomSeed());
-    }
+    
 
     return {
         destroy() {
             destroyed = true;
-            clearBot();
             root.removeEventListener("click", handleClick);
             root.removeEventListener("contextmenu", handleCtx);
             if (typeof document !== "undefined") document.removeEventListener("keydown", handleKey);

@@ -262,11 +262,11 @@ export function mount(root, context = {}) {
         values: { wave: "1", you: "0", best: "0" },
       },
       info: [
-        { raw: '<span class="hi-chip">Peringkat <b data-hud="rank">#1</b></span>' },
-        { raw: '<span class="hi-chip">Ukuran <b data-hud="size">16</b></span>' },
-        { raw: '<span class="hi-chip">Waktu <b data-hud="time">90</b>s</span>' },
-        { raw: '<span class="hi-chip" data-hud="status">Siap</span>' },
-        { raw: '<span class="hi-chip" data-hud="mode">Solo vs 3 bot · Player</span>' },
+        { raw: '<span class="gui-chip">Peringkat <b data-hud="rank">#1</b></span>' },
+        { raw: '<span class="gui-chip">Ukuran <b data-hud="size">16</b></span>' },
+        { raw: '<span class="gui-chip">Waktu <b data-hud="time">90</b>s</span>' },
+        { raw: '<span class="gui-chip" data-hud="status">Siap</span>' },
+        { raw: '<span class="gui-chip" data-hud="mode">Solo vs 3 bot · Player</span>' },
       ],
       board: {
         type: "builder",
@@ -394,7 +394,8 @@ export function mount(root, context = {}) {
     let botCool = [0, 0, 0, 0];              // jeda "mencerna" bot setelah makan
     let cheats = { speed: false, size: false, any: false, freeze: false, slow: false };
     let cheatUsed = false, cheatOpen = false;
-    let helpOpen = false, paused = false;
+    /* Panduan internal tampil lebih dulu setiap kali masuk game. */
+    let helpOpen = true, paused = false;
     let held = { up: false, down: false, left: false, right: false };
     let pointerTarget = null, dragging = false, lastTargetSent = 0;
     let guestActive = false;                 // host: guest sudah pernah mengirim aksi?
@@ -404,14 +405,6 @@ export function mount(root, context = {}) {
     let destroyed = false;
     const offs = [];
     let timers = []; // item: { fn, remaining, start, id } — bisa dibekukan saat jeda
-
-    /* Panduan internal sekali per game; global how-to tidak dipakai untuk id ini. */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("hole-io-help-seen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("hole-io-help-seen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     /* Timer yang bisa dijeda: simpan sisa waktu, pasang ulang saat lanjut. */
     function armTimer(item) {

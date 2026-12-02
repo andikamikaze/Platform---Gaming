@@ -241,36 +241,31 @@ export function mount(root, context) {
     let audio = null;
 
     /* UI shell state (tidak mengubah mesin game) */
-    let helpOpen = false;
+    let helpOpen = true; // show How to play on game entry
     let cheatsOpen = false;
     let paused = false;
     let pausedAt = 0;
     const unsubs = [];
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("whoIsItHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("whoIsItHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }  const kitUI = createGameShell(root, {
+  const kitUI = createGameShell(root, {
     prefix: "whi",
     boardClass: "whi-board",
     category: context.category || META.category,
-    hud: { },
+    hud: { chips: [] },
     info: [
-    { raw: "<span class=\"whi-chip gui-chip\" data-hud-wrap=\"status\">STATUS <b data-hud=\"status\">${STR.ready}</b></span>" },
-    { raw: "<span class=\"whi-chip gui-chip\">ROUND <b data-hud=\"round\">–</b></span>" },
-    { raw: "<span class=\"whi-chip gui-chip\"><span data-hud=\"p1-name\">P1</span> <b data-hud=\"p1\">0</b></span>" },
-    { raw: "<span class=\"whi-chip gui-chip\"><span data-hud=\"p2-name\">P2</span> <b data-hud=\"p2\">0</b></span>" },
-    { raw: "<span class=\"whi-chip gui-chip\" data-hud-wrap=\"miss\">MISS <b data-hud=\"miss\">0/${MAX_MISS}</b></span>" },
-    { raw: "<span class=\"whi-chip whi-chip-time gui-chip\">TIME <b data-hud=\"timer\">–</b><span class=\"whi-timebar\"><i data-hud=\"timer-bar\"></i></span></span>" }
+      { raw: '<span class="whi-chip gui-chip" data-hud-wrap="status">STATUS <b data-hud="status">' + STR.ready + '</b></span>' },
+      { raw: '<span class="whi-chip gui-chip">ROUND <b data-hud="round">–</b></span>' },
+      { raw: '<span class="whi-chip gui-chip"><span data-hud="p1-name">P1</span> <b data-hud="p1">0</b></span>' },
+      { raw: '<span class="whi-chip gui-chip"><span data-hud="p2-name">P2</span> <b data-hud="p2">0</b></span>' },
+      { raw: '<span class="whi-chip gui-chip" data-hud-wrap="miss">MISS <b data-hud="miss">0/' + MAX_MISS + '</b></span>' },
+      { raw: '<span class="whi-chip whi-chip-time gui-chip">TIME <b data-hud="timer">–</b><span class="whi-timebar"><i data-hud="timer-bar"></i></span></span>' },
     ],
     controls: [
-    { label: "${muted ? STR.soundOff : STR.soundOn}", icon: "rotateCcw", attrs: "type=\"button\" data-sound=\"\" data-hud=\"sound-icon\"" }
+      { label: muted ? STR.soundOff : STR.soundOn, icon: muted ? "volumeX" : "volume", attrs: 'type="button" data-sound="" aria-label="' + (muted ? STR.soundOff : STR.soundOn) + '"' },
     ],
     board: {
       type: "builder",
-      build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<div class=\"whi-screen\" data-screen=\"\"></div>");
+      build(board) {
+        board.insertAdjacentHTML("beforeend", '<div class="whi-screen" data-screen=""></div>');
       },
     },
     overlays: {
@@ -278,7 +273,24 @@ export function mount(root, context) {
         title: "How to play",
         closeLabel: "Close", closeAction: "help-close",
         sections: [
-
+          {
+            title: "Goal",
+            paragraphs: [
+              "Each player gets one secret character. Ask yes/no questions, eliminate faces, and guess your opponent's mystery character before they guess yours.",
+            ],
+          },
+          {
+            title: "How to play",
+            items: STR.rules.map(function (r) { return r; }),
+          },
+          {
+            title: "Controls",
+            items: [
+              "Click or tap a face card to flip it down/up as you eliminate suspects.",
+              "Choose a question from the list and press Ask, or use Make a guess to identify the mystery character.",
+              '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause &middot; <span class="gui-kbd">R</span> restart.',
+            ],
+          },
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
@@ -286,16 +298,16 @@ export function mount(root, context) {
       cheat: {
         title: "Cheats",
         closeLabel: "Close", closeAction: "cheat-close",
-        body: "<div ><button class=\"gui-btn\" type=\"button\" data-close=\"\" aria-label=\"${STR.cheatClose}\">${STR.cheatClose}</button></div> <div data-cheat-body=\"\"></div>",
+        body: '<div class="whi-cheat-body" data-cheat-body=""></div>',
       },
       pause: {
         title: "Paused",
         primary: "Resume", primaryAction: "resume",
       },
-    handoff: {
-      title: "${STR.passTitle}",
-      body: "<div class=\"whi-big\">🔄</div> <p><b data-handoff-name=\"\"></b></p> <p class=\"whi-muted\">${STR.passHint}</p> <button type=\"button\" class=\"gui-btn\" data-ready=\"\">${STR.imReady}</button>",
-    }
+      handoff: {
+        title: STR.passTitle,
+        body: '<div class="whi-handoff-body"><div class="whi-big">🔄</div><p><b data-handoff-name=""></b></p><p class="whi-muted">' + STR.passHint + '</p><button type="button" class="gui-btn gui-primary" data-ready="">' + STR.imReady + '</button></div>',
+      },
     },
   });
 
@@ -332,11 +344,11 @@ export function mount(root, context) {
     function syncSound() {
         const btn = root.querySelector("[data-sound]");
         if (!btn) return;
-        const label = btn.querySelector(".whi-btn-label");
+        const label = btn.querySelector(".gui-btn-label, .whi-btn-label");
         if (label) label.textContent = muted ? STR.soundOff : STR.soundOn;
         btn.setAttribute("aria-label", muted ? STR.soundOff : STR.soundOn);
-        const icon = btn.querySelector("[data-hud='sound-icon']");
-        if (icon) icon.innerHTML = iconSVG(muted ? "volumeX" : "volume", { size: 14 });
+        const svg = btn.querySelector("svg");
+        if (svg) svg.outerHTML = iconSVG(muted ? "volumeX" : "volume", { size: 14 });
     }
 
     /* ------------------------- util & tampilan ------------------------- */

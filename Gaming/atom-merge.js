@@ -1,15 +1,13 @@
 /* ==== GAME: atom-merge.js ====
-   Atom Merge - turn-based Suika-style merge puzzle: H > He > Li > Be > B > C.
+   Atom Merge - single-player Suika-style merge puzzle: H > He > Li > Be > B > C.
    Register its metadata + module path in GAMES inside app.js.
 
-   Modes
-   - "ai"   : offline vs bot. Random starting player each game. Cheats enabled.
-   - "room" : online, host-authoritative. Random seat (P1/P2) assignment for
-              the host + random starting player each game.
+   There is no opponent, no bot and no turn-taking: you keep dropping atoms and
+   build your own score. Random starting seats, bot aiming and online rooms are
+   gone.
 
    The drop queue is NOT random: a fixed pair cycle (H,H,He,He,Li,Li) keeps
-   every game solvable up to Carbon. Randomness is limited to seats, starter
-   and a small bot aiming jitter. No tutorial text, no virtual d-pad:
+   every game solvable up to Carbon. No tutorial text, no virtual d-pad:
    mouse/keyboard on desktop, drag + release on touch.
 */
 
@@ -27,11 +25,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    const isHost = !online || room.isHost;
-    const isGuest = online && !room.isHost;
-    let roomData = room?.room || null;
+    const { playerName = "Player", onExit = () => { } , category = META.category} = context;
     let state = null;
 
     /* ---------- constants + pure physics (no DOM) ---------- */
@@ -47,7 +41,6 @@ export function mount(root, context = {}) {
     const W = 520, L = 10, R = 510, FLOOR = 410, DANGER_Y = 88, DROP_Y = 42;
     const GRAV = 1500, REST_W = 0.45, REST_P = 0.4, ITER = 6, SUBSTEPS = 2;
     const AGE_GATE = 0.25, SETTLE_V = 45, DANGER_T = 2.5;
-    const BOT_SEAT = 1;
 
     const clampAim = (x, r) => Math.max(L + r + 2, Math.min(R - r - 2, x));
 
@@ -105,19 +98,17 @@ export function mount(root, context = {}) {
         return atoms;
     }
 
-    /* ---------- shell (minimalist, no tutorial, no virtual d-pad) ---------- */  const kitUI = createGameShell(root, {
+    /* ---------- shell (minimalist, no tutorial, no virtual d-pad) ---------- */  const kitUI = createGameShell(root, {
     prefix: "am",
     boardClass: "game-panel",
     category: context.category || META.category,
     hud: { },
     info: [
     { raw: "<span class=\"game-status gui-chip\"><i class=\"game-status-dot\"></i><span data-status=\"\" aria-live=\"polite\">Ready</span></span>" },
-    { raw: "<div class=\"am-meta gui-chip\">\r\n      <div class=\"am-player\" data-player=\"0\">\r\n        <span class=\"am-pdot\"></span><span class=\"am-pseat\">P1</span>\r\n        <span class=\"am-pname\" data-pname=\"\">-</span>\r\n        <span class=\"am-pscore\" data-pscore=\"\">0</span>\r\n        <span class=\"am-pbest\" data-pbest=\"\">-</span>\r\n      </div>\r\n      <div class=\"am-queue\">\r\n        <span class=\"am-q\"><em>Drop</em><b data-q-cur=\"\">H</b></span>\r\n        <span class=\"am-q\"><em>Next</em><b data-q-next=\"\">H</b></span>\r\n      </div>\r\n      <div class=\"am-player\" data-player=\"1\">\r\n        <span class=\"am-pdot\"></span><span class=\"am-pseat\">P2</span>\r\n        <span class=\"am-pname\" data-pname=\"\">-</span>\r\n        <span class=\"am-pscore\" data-pscore=\"\">0</span>\r\n        <span class=\"am-pbest\" data-pbest=\"\">-</span>\r\n      </div>\r\n    </div>" },
+    { raw: "<div class=\"am-meta gui-chip\">\r\n      <div class=\"am-player\" data-player=\"0\">\r\n        <span class=\"am-pdot\"></span><span class=\"am-pseat\">You</span>\r\n        <span class=\"am-pname\" data-pname=\"\">-</span>\r\n        <span class=\"am-pscore\" data-pscore=\"\">0</span>\r\n        <span class=\"am-pbest\" data-pbest=\"\">-</span>\r\n      </div>\r\n      <div class=\"am-queue\">\r\n        <span class=\"am-q\"><em>Drop</em><b data-q-cur=\"\">H</b></span>\r\n        <span class=\"am-q\"><em>Next</em><b data-q-next=\"\">H</b></span>\r\n      </div>\r\n    </div>" },
     { raw: "<div class=\"am-tiers gui-chip\" data-tiers=\"\" aria-label=\"Periodic tiers\"></div>" }
     ],
-    controls: [
-    { label: "${iconSVG(\"wrench\", { size: 14 })}Cheats", attrs: "type=\"button\" data-cheat-open=\"\" 1=\"\"" }
-    ],
+    controls: [],
     board: {
       type: "builder",
       build(board, { mk }) {
@@ -130,7 +121,7 @@ export function mount(root, context = {}) {
         closeLabel: "Close", closeAction: "help-close",
         sections: [
       { title: "Goal", items: ["Merge matching atoms: H → He → Li → Be → B → C.","Create Carbon to win; letting atoms rest above the red line loses.","The drop order is fixed: H, H, He, He, Li, Li — every game is solvable."], paragraphs: [] },
-      { title: "Controls", items: ["Move the pointer or drag to aim, release/click to drop.","← / → aim · Space or Enter drop.","C cheats · P pause · R restart · H help."], paragraphs: ["Cheats are available in solo mode only."] }
+      { title: "Controls", items: ["Move the pointer or drag to aim, release/click to drop.","← / → aim · Space or Enter drop.","C cheats · P pause · R restart · H help."], paragraphs: [] }
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
@@ -154,7 +145,7 @@ export function mount(root, context = {}) {
       },
     result: {
       title: "<span data-result-title></span>",
-      body: "<p data-result-sub=\"\"></p> <button class=\"game-action-button\" type=\"button\" data-restart=\"\">Play again</button> <span data-result-wait=\"\" hidden=\"\">Waiting for host to restart</span>",
+      body: "<p data-result-sub=\"\"></p> <button class=\"game-action-button\" type=\"button\" data-restart=\"\">Play again</button>",
     }
     },
   });
@@ -201,19 +192,13 @@ export function mount(root, context = {}) {
     const resultEl = $("[data-result]");
     const resultTitle = $("[data-result-title]");
     const resultSub = $("[data-result-sub]");
-    const resultWait = $("[data-result-wait]");
-    const cheatOverlay = $("[data-cheats]");
+    const cheatOverlay = $('[data-ov="cheat"]');
     const ovHelp = $('[data-ov="help"]'), ovPause = $('[data-ov="pause"]');
-    const pauseBtn = $("[data-pause-btn]"), hudRestart = $("[data-restart-hud]");
-    const playerRefs = [0, 1].map((i) => {
-        const box = $('[data-player="' + i + '"]');
-        return {
-            box,
-            name: $("[data-pname]", box),
-            score: $("[data-pscore]", box),
-            best: $("[data-pbest]", box),
-        };
-    });
+    const pauseBtn = $("[data-pause-btn]");
+    const pBox = $('[data-player="0"]');
+    const pName = $("[data-pname]", pBox);
+    const pScore = $("[data-pscore]", pBox);
+    const pBest = $("[data-pbest]", pBox);
 
     /* periodic tier list: H > He > Li > Be > B > C */
     const tiersEl = $("[data-tiers]");
@@ -231,7 +216,6 @@ export function mount(root, context = {}) {
     const cheatElBtns = Array.from(cheatElsBox.querySelectorAll("[data-cheat-el]"));
     const togGrav = $('[data-cheat-toggle="lowGrav"]');
     const togShield = $('[data-cheat-toggle="shield"]');
-    const resultRestart = $("[data-restart]", resultEl);
 
     /* ---------- local (non-synced) UI state ---------- */
     let aimX = W / 2;
@@ -245,12 +229,9 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("atomMergeHelpSeen", "1"); } catch (err) { /* storage blocked */ }
     }
     let pointerAiming = false;
-    let botDelay = 0;
     let rafId = 0;
     let lastT = 0;
-    let lastPub = 0;
     const atomEls = new Map(); // atom id -> svg group
-    const disp = new Map();    // guest-side interpolated positions
 
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
@@ -258,24 +239,16 @@ export function mount(root, context = {}) {
         render();
     }
     function togglePause(on) {
-        if (isGuest) return;
         paused = typeof on === "boolean" ? on : !paused;
         if (paused) { cheatOpen = false; pointerAiming = false; }
         render();
     }
 
     const currentEl = () => (state.override !== null ? state.override : SEQ[state.seq % SEQ.length]);
-    const mySeat = () => {
-        if (!online) return 0;
-        if (!state) return room.isHost ? 0 : 1;
-        return room.isHost ? state.hostSeat : 1 - state.hostSeat;
-    };
-    const myTurn = () =>
-        !!state && state.phase === "playing" && !state.resolving && state.turn === mySeat();
+    const canDrop = () => !!state && state.phase === "playing" && !state.resolving;
 
     /* ---------- rendering ---------- */
     const fsFor = (el) => Math.max(10, Math.round(el.radius * (el.symbol.length > 1 ? 0.82 : 0.98)));
-    const posOf = (a) => (isGuest ? disp.get(a.id) || a : a);
 
     function renderDropper() {
         if (!state || state.phase !== "playing") {
@@ -285,7 +258,7 @@ export function mount(root, context = {}) {
         }
         const cur = currentEl();
         const el = ELEMENTS[cur];
-        const mine = myTurn();
+        const mine = canDrop();
         const x = mine ? clampAim(aimX, el.radius) : W / 2;
         if (mine) aimX = x;
         guide.setAttribute("x1", x);
@@ -314,8 +287,7 @@ export function mount(root, context = {}) {
             if (!g) {
                 g = mk("g", {}, gAtoms);
                 g.dataset.el = a.el;
-                const popping = a.pop || (isGuest && state && state.resolving);
-                const inner = mk("g", { class: popping ? "am-pop" : "" }, g);
+                const inner = mk("g", { class: a.pop ? "am-pop" : "" }, g);
                 const el = ELEMENTS[a.el];
                 mk("circle", { r: el.radius, fill: el.color, class: "am-skin" }, inner);
                 const t = mk("text", { dy: ".34em", "font-size": fsFor(el), "text-anchor": "middle", class: "am-sym" }, inner);
@@ -323,12 +295,11 @@ export function mount(root, context = {}) {
                 a.pop = false;
                 atomEls.set(a.id, g);
             }
-            const p = posOf(a);
-            g.setAttribute("transform", "translate(" + p.x + " " + p.y + ")");
+            g.setAttribute("transform", "translate(" + a.x + " " + a.y + ")");
             g.classList.toggle("am-warn", (a.aboveT || 0) > 0.05);
         }
         atomEls.forEach((g, id) => {
-            if (!alive.has(id)) { g.remove(); atomEls.delete(id); disp.delete(id); }
+            if (!alive.has(id)) { g.remove(); atomEls.delete(id); }
         });
     }
 
@@ -336,7 +307,6 @@ export function mount(root, context = {}) {
         ovHelp.hidden = !helpOpen;
         ovPause.hidden = !paused || helpOpen;
         if (pauseBtn) {
-            pauseBtn.disabled = isGuest;
             const want = paused ? "play" : "pause";
             if (pauseBtn.dataset.iconState !== want) {
                 pauseBtn.dataset.iconState = want;
@@ -346,33 +316,27 @@ export function mount(root, context = {}) {
                 if (label) label.textContent = paused ? "Resume" : "Pause";
             }
         }
-        if (hudRestart) hudRestart.disabled = isGuest;
         const st = state;
-        const mine = myTurn() && !paused && !helpOpen;
+        const mine = canDrop() && !paused && !helpOpen;
         svg.classList.toggle("is-mine", mine);
 
         /* status */
-        let status = "Waiting for host";
+        let status = "Ready";
         if (st) {
-            if (st.phase === "over") status = st.names[st.winner] + " wins";
+            if (st.phase === "over") status = st.won ? "You win" : "Game over";
             else if (st.resolving) status = "Resolving";
-            else if (mine) status = "Your turn";
-            else if (!online) status = "Bot is thinking";
-            else status = st.names[st.turn] + " is aiming";
+            else status = "Your turn";
         }
         statusEl.textContent = status;
 
-        /* players */
-        for (let i = 0; i < 2; i++) {
-            const r = playerRefs[i];
-            r.name.textContent = st ? st.names[i] : "-";
-            r.score.textContent = st ? st.scores[i] : 0;
-            const b = st ? st.best[i] : -1;
-            r.best.textContent = b >= 0 ? ELEMENTS[b].symbol : "-";
-            r.best.style.background = b >= 0 ? ELEMENTS[b].color : "";
-            r.best.style.color = b >= 0 ? "#20263b" : "";
-            r.box.classList.toggle("is-active", !!st && st.phase === "playing" && st.turn === i);
-        }
+        /* player */
+        pName.textContent = st ? st.name : playerName || "Player";
+        pScore.textContent = st ? st.score : 0;
+        const b = st ? st.best : -1;
+        pBest.textContent = b >= 0 ? ELEMENTS[b].symbol : "-";
+        pBest.style.background = b >= 0 ? ELEMENTS[b].color : "";
+        pBest.style.color = b >= 0 ? "#20263b" : "";
+        pBox.classList.toggle("is-active", !!st && st.phase === "playing");
 
         /* queue */
         const cur = st ? currentEl() : 0;
@@ -383,7 +347,7 @@ export function mount(root, context = {}) {
         qNext.style.color = ELEMENTS[nxt].ink;
 
         /* tier list */
-        const maxBest = st ? Math.max(st.best[0], st.best[1]) : -1;
+        const maxBest = st ? st.best : -1;
         for (let i = 0; i < tierEls.length; i++) {
             const reached = i <= maxBest;
             tierEls[i].classList.toggle("is-reached", reached);
@@ -402,82 +366,47 @@ export function mount(root, context = {}) {
         const over = !!st && st.phase === "over";
         resultEl.hidden = !over || helpOpen || paused;
         if (over) {
-            resultTitle.textContent = st.names[st.winner] + " wins";
+            resultTitle.textContent = st.won ? "You win!" : "Game over";
             resultSub.textContent =
                 (st.reason === "carbon" ? "Carbon created" : "Arena overflowed") +
-                " - Score " + st.scores[0] + " : " + st.scores[1];
-            resultRestart.hidden = isGuest;
-            resultWait.hidden = !isGuest;
+                " - Score " + st.score;
         }
 
         /* cheat overlay */
-        cheatOverlay.hidden = !cheatOpen || online || helpOpen || paused;
+        cheatOverlay.hidden = !cheatOpen || helpOpen || paused;
         if (cheatOpen && st) {
             cheatElBtns.forEach((b, i) => b.classList.toggle("is-on", st.override === i));
-            togGrav.classList.toggle("is-on", !!st.lowGrav);
-            togShield.classList.toggle("is-on", !!st.shield);
+            const setToggle = (btn, on) => {
+                btn.classList.toggle("on", on);
+                const em = btn.querySelector("em");
+                if (em) em.textContent = on ? "ON" : "OFF";
+            };
+            setToggle(togGrav, !!st.lowGrav);
+            setToggle(togShield, !!st.shield);
         }
-    }
-
-    /* ---------- networking ---------- */
-    function serialize() {
-        const s = state;
-        return {
-            ...s,
-            atoms: s.atoms.map((a) => ({
-                id: a.id, el: a.el,
-                x: Math.round(a.x * 10) / 10,
-                y: Math.round(a.y * 10) / 10,
-                vx: Math.round(a.vx), vy: Math.round(a.vy),
-                age: Math.round(a.age * 100) / 100,
-                aboveT: Math.round(a.aboveT * 100) / 100,
-            })),
-        };
-    }
-
-    function syncNet(force) {
-        if (!online || !room.isHost || !state) return;
-        const now = performance.now();
-        if (force || now - lastPub > 150) {
-            lastPub = now;
-            room.publishState(serialize()).catch(console.warn);
-        }
-    }
-
-    function publish() {
-        render();
-        syncNet(true); // only the host writes canonical state
     }
 
     /* ---------- game flow ---------- */
+    function publish() {
+        render();
+    }
+
     function newGame() {
-        const starter = Math.random() < 0.5 ? 0 : 1;          // random first turn (bot + multiplayer)
-        const hostSeat = online ? (Math.random() < 0.5 ? 0 : 1) : 0; // random P1/P2 seat in multiplayer
-        let names;
-        if (online) {
-            const hostName = roomData?.players?.[0]?.name || roomData?.hostName || playerName || "Host";
-            const guestName = roomData?.players?.[1]?.name || roomData?.guestName || "Guest";
-            names = hostSeat === 0 ? [hostName, guestName] : [guestName, hostName];
-        } else {
-            names = [playerName || "Player", "Bot"];
-        }
         state = {
             phase: "playing",
             atoms: [],
             seq: 0, uid: 0,
-            turn: starter, starter, hostSeat, names,
-            scores: [0, 0], merges: [0, 0], best: [-1, -1],
-            resolving: false, dropper: null,
+            name: playerName || "Player",
+            score: 0, best: -1,
+            resolving: false,
             resolveT: 0, stableT: 0, pendingAt: 0,
-            pendingWin: null, pendingLose: null,
-            winner: null, reason: "",
+            pendingWin: false, pendingLose: false,
+            won: false, reason: "",
             override: null, lowGrav: false, shield: false,
         };
         aimX = W / 2;
         shownEl = -1;
         cheatOpen = false;
-        botDelay = !online && starter === BOT_SEAT ? 0.9 + Math.random() * 0.6 : 0;
-        disp.clear();
         publish();
     }
 
@@ -491,20 +420,18 @@ export function mount(root, context = {}) {
         });
         state.override = null;
         state.seq++;
-        if (cur > state.best[state.turn]) state.best[state.turn] = cur;
-        state.dropper = state.turn;
+        if (cur > state.best) state.best = cur;
         state.resolving = true;
         state.resolveT = 0;
         state.stableT = 0;
         state.pendingAt = 0;
-        state.pendingWin = null;
-        state.pendingLose = null;
+        state.pendingWin = false;
+        state.pendingLose = false;
         publish();
     }
 
     function mergePass() {
         const atoms = state.atoms;
-        const d = state.dropper;
         const dead = new Set();
         const spawned = [];
         for (let i = 0; i < atoms.length; i++) {
@@ -520,15 +447,14 @@ export function mount(root, context = {}) {
                 if (dx * dx + dy * dy > need * need) continue;
                 dead.add(a.id);
                 dead.add(b.id);
-                state.merges[d]++;
                 if (a.el >= ELEMENTS.length - 1) {
-                    state.scores[d] += 150; // two Carbon annihilate for a big bonus
+                    state.score += 150; // two Carbon annihilate for a big bonus
                 } else {
                     const ni = a.el + 1;
-                    state.scores[d] += ELEMENTS[ni].score;
-                    if (ni > state.best[d]) state.best[d] = ni;
+                    state.score += ELEMENTS[ni].score;
+                    if (ni > state.best) state.best = ni;
                     if (ni === ELEMENTS.length - 1) {
-                        state.pendingWin = d;
+                        state.pendingWin = true;
                         state.pendingAt = state.resolveT;
                     }
                     spawned.push({
@@ -550,7 +476,7 @@ export function mount(root, context = {}) {
             const sp2 = a.vx * a.vx + a.vy * a.vy;
             if (!state.shield && a.age > 0.5 && sp2 < SETTLE_V * SETTLE_V && a.y < DANGER_Y) {
                 a.aboveT += dt;
-                if (a.aboveT > DANGER_T && state.pendingLose === null) state.pendingLose = state.dropper;
+                if (a.aboveT > DANGER_T && !state.pendingLose) state.pendingLose = true;
             } else {
                 a.aboveT = 0;
             }
@@ -559,18 +485,14 @@ export function mount(root, context = {}) {
 
     function finishTurn() {
         state.resolving = false;
-        if (state.pendingWin !== null) {
+        if (state.pendingWin) {
             state.phase = "over";
-            state.winner = state.pendingWin;
+            state.won = true;
             state.reason = "carbon";
-        } else if (state.pendingLose !== null) {
+        } else if (state.pendingLose) {
             state.phase = "over";
-            state.winner = 1 - state.pendingLose;
+            state.won = false;
             state.reason = "overflow";
-        } else {
-            state.turn = 1 - state.turn;
-            state.dropper = null;
-            if (!online && state.turn === BOT_SEAT) botDelay = 0.7 + Math.random() * 0.7;
         }
         publish();
     }
@@ -585,36 +507,13 @@ export function mount(root, context = {}) {
             (a) => a.age > 0.35 && a.vx * a.vx + a.vy * a.vy < SETTLE_V * SETTLE_V
         );
         state.stableT = settled ? state.stableT + dt : 0;
-        const winShown = state.pendingWin !== null && state.resolveT - state.pendingAt > 0.7;
-        if (winShown || state.pendingLose !== null || state.stableT > 0.3 || state.resolveT > 6) finishTurn();
+        const winShown = state.pendingWin && state.resolveT - state.pendingAt > 0.7;
+        if (winShown || state.pendingLose || state.stableT > 0.3 || state.resolveT > 6) finishTurn();
     }
 
-    /* ---------- bot ---------- */
-    function botAim() {
-        const cur = currentEl();
-        const r = ELEMENTS[cur].radius;
-        const same = state.atoms.filter((a) => a.el === cur);
-        if (same.length) {
-            let t = same[0];
-            for (const a of same) if (a.y > t.y) t = a; // merge onto the lowest twin
-            return t.x + (Math.random() * 12 - 6);
-        }
-        let bestX = W / 2, bestTop = -Infinity; // otherwise pick the flattest column
-        for (let x = L + r + 4; x <= R - r - 4; x += 16) {
-            let top = FLOOR;
-            for (const a of state.atoms) {
-                const ra = ELEMENTS[a.el].radius;
-                if (Math.abs(a.x - x) < r + ra) top = Math.min(top, a.y - ra);
-            }
-            const jitter = Math.random() * 8;
-            if (top + jitter > bestTop) { bestTop = top + jitter; bestX = x; }
-        }
-        return bestX;
-    }
-
-    /* ---------- cheats (offline only) ---------- */
+    /* ---------- cheats (single player only) ---------- */
     function applyCheat(action) {
-        if (online || !state) return;
+        if (!state) return;
         switch (action.cheat) {
             case "setEl":
                 if (state.phase === "playing" && Number.isInteger(action.value) &&
@@ -633,7 +532,7 @@ export function mount(root, context = {}) {
                 if (state.phase === "playing") {
                     state.phase = "over";
                     state.resolving = false;
-                    state.winner = 0;
+                    state.won = true;
                     state.reason = "carbon";
                 }
                 break;
@@ -643,36 +542,26 @@ export function mount(root, context = {}) {
         publish();
     }
 
-    /* ---------- actions (host-authoritative) ---------- */
-    function applyAction(action, actor) {
+    /* ---------- actions ---------- */
+    function applyAction(action) {
         if (!state || !action || typeof action.type !== "string") return;
         switch (action.type) {
             case "drop": {
-                if (state.phase !== "playing" || state.resolving || actor !== state.turn) return;
+                if (state.phase !== "playing" || state.resolving) return;
                 const x = Number(action.x);
                 if (!Number.isFinite(x)) return;
                 doDrop(x);
                 break;
             }
             case "restart":
-                if (online && actor !== state.hostSeat) return; // host-only restart
                 newGame();
                 helpOpen = false; paused = false;
                 render();
                 break;
             case "cheat":
-                if (online) return;
                 applyCheat(action);
                 break;
         }
-    }
-
-    function submitAction(action) {
-        if (isGuest) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, mySeat());
     }
 
     /* ---------- input: mouse + keyboard + touch, no virtual buttons ---------- */
@@ -682,9 +571,9 @@ export function mount(root, context = {}) {
         const offX = (rect.width - W * scale) / 2;
         return (e.clientX - rect.left - offX) / scale;
     }
-    const onPointerMove = (e) => { if (myTurn() && !cheatOpen && !paused && !helpOpen) aimX = svgX(e); };
+    const onPointerMove = (e) => { if (canDrop() && !cheatOpen && !paused && !helpOpen) aimX = svgX(e); };
     const onPointerDown = (e) => {
-        if (!myTurn() || cheatOpen || paused || helpOpen) return;
+        if (!canDrop() || cheatOpen || paused || helpOpen) return;
         pointerAiming = true;
         aimX = svgX(e);
         if (svg.setPointerCapture) { try { svg.setPointerCapture(e.pointerId); } catch (err) { /* noop */ } }
@@ -692,9 +581,9 @@ export function mount(root, context = {}) {
     const onPointerUp = (e) => {
         if (!pointerAiming) return;
         pointerAiming = false;
-        if (!myTurn() || cheatOpen || paused || helpOpen) return;
+        if (!canDrop() || cheatOpen || paused || helpOpen) return;
         aimX = svgX(e);
-        submitAction({ type: "drop", x: aimX });
+        applyAction({ type: "drop", x: aimX });
     };
     const onPointerCancel = () => { pointerAiming = false; };
     const onCtx = (e) => e.preventDefault();
@@ -720,21 +609,22 @@ export function mount(root, context = {}) {
             return;
         }
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-            if (!myTurn() || cheatOpen) return;
+            if (!canDrop() || cheatOpen) return;
             e.preventDefault();
             aimX += e.key === "ArrowLeft" ? -16 : 16;
         } else if (e.key === " " || e.key === "Enter") {
-            if (!myTurn() || cheatOpen) return;
+            if (!canDrop() || cheatOpen) return;
             e.preventDefault();
-            submitAction({ type: "drop", x: aimX });
+            applyAction({ type: "drop", x: aimX });
         } else if (e.key === "h" || e.key === "H") {
             toggleHelp();
         } else if (e.key === "p" || e.key === "P") {
             togglePause();
         } else if (e.key === "c" || e.key === "C") {
-            if (!online) { cheatOpen = !cheatOpen; render(); }
+            cheatOpen = !cheatOpen;
+            render();
         } else if (e.key === "r" || e.key === "R") {
-            if (!online || room.isHost) submitAction({ type: "restart" });
+            applyAction({ type: "restart" });
         } else if (e.key === "Escape") {
             if (cheatOpen) { cheatOpen = false; render(); }
         }
@@ -748,74 +638,32 @@ export function mount(root, context = {}) {
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-pause-btn]")) { togglePause(); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
-        if (t.closest("[data-restart]")) { submitAction({ type: "restart" }); return; }
-        if (t.closest("[data-cheat-open]")) { if (!online) { cheatOpen = !cheatOpen; render(); } return; }
+        if (t.closest("[data-restart]")) { applyAction({ type: "restart" }); return; }
+        if (t.closest("[data-cheat-open]")) { cheatOpen = true; render(); return; }
         if (t.closest("[data-cheat-close]")) { cheatOpen = false; render(); return; }
         const elBtn = t.closest("[data-cheat-el]");
-        if (elBtn) { submitAction({ type: "cheat", cheat: "setEl", value: Number(elBtn.dataset.cheatEl) }); return; }
+        if (elBtn) { applyAction({ type: "cheat", cheat: "setEl", value: Number(elBtn.dataset.cheatEl) }); return; }
         const tog = t.closest("[data-cheat-toggle]");
-        if (tog) { submitAction({ type: "cheat", cheat: "toggle", value: tog.dataset.cheatToggle }); return; }
+        if (tog) { applyAction({ type: "cheat", cheat: "toggle", value: tog.dataset.cheatToggle }); return; }
         const act = t.closest("[data-cheat-act]");
-        if (act) { submitAction({ type: "cheat", cheat: act.dataset.cheatAct }); return; }
+        if (act) { applyAction({ type: "cheat", cheat: act.dataset.cheatAct }); return; }
     }
     root.addEventListener("click", handleClick);
 
     /* ---------- main loop ---------- */
-    function updateDisp(dt) {
-        if (!state) return;
-        const k = 1 - Math.exp(-14 * dt);
-        for (const a of state.atoms) {
-            let p = disp.get(a.id);
-            if (!p) { p = { x: a.x, y: a.y }; disp.set(a.id, p); }
-            p.x += (a.x - p.x) * k;
-            p.y += (a.y - p.y) * k;
-        }
-    }
-
     function tick(t) {
         rafId = requestAnimationFrame(tick);
         let dt = (t - lastT) / 1000;
         lastT = t;
         if (!(dt > 0)) dt = 0.016;
         if (dt > 0.032) dt = 0.032;
-        if (state) {
-            if (!paused && isHost && state.phase === "playing" && state.resolving) {
-                simulate(dt);
-                syncNet(false);
-            } else if (!paused && !online && state.phase === "playing" && !state.resolving && state.turn === BOT_SEAT) {
-                botDelay -= dt;
-                if (botDelay <= 0) doDrop(botAim());
-            }
-            if (isGuest) updateDisp(dt);
-        }
+        if (state && !paused && state.phase === "playing" && state.resolving) simulate(dt);
         render();
     }
 
     /* ---------- boot ---------- */
-    const offs = [];
-    if (online) {
-        offs.push(room.onRoom((nextRoom) => {
-            roomData = nextRoom;
-            if (room.isHost && state) {
-                const gn = nextRoom?.players?.[1]?.name || nextRoom?.guestName;
-                const seat = 1 - state.hostSeat;
-                if (gn && state.names[seat] !== gn) { state.names[seat] = gn; publish(); }
-            }
-            render();
-        }));
-        if (room.isHost) {
-            newGame();
-            offs.push(room.onAction((action) => applyAction(action, state ? 1 - state.hostSeat : 1)));
-        } else {
-            offs.push(room.onState((nextState) => {
-                state = nextState;
-                if (state && state.seq === 0 && state.atoms.length === 0) disp.clear();
-                render();
-            }));
-        }
-    } else {
-        newGame();
-    }
+    newGame();
+
     lastT = performance.now();
     rafId = requestAnimationFrame(tick);
     render();
@@ -830,7 +678,6 @@ export function mount(root, context = {}) {
             svg.removeEventListener("pointerup", onPointerUp);
             svg.removeEventListener("pointercancel", onPointerCancel);
             svg.removeEventListener("contextmenu", onCtx);
-            offs.forEach((fn) => { if (typeof fn === "function") fn(); });
         },
     };
 }

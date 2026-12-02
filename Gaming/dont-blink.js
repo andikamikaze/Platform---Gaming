@@ -3,17 +3,17 @@
  * Dont Blink - ported to the game template (export META + mount).
  * Setelah edit: node tools/build-games-manifest.mjs
  *
- * - 8 ronde tetap (bukan generator level acak tanpa akhir), pembuatan grid
- *   seeded per-match dan SELALU ada tepat 1 perubahan -> selalu bisa diselesaikan.
- * - Turn-based: vs Bot (mode "ai") atau 1v1 (mode "room", host authoritative).
- * - Giliran pertama diacak tiap match; kursi P1/P2 diacak tiap match (online).
- * - Layout: HUD bar (info + tombol ikon), board penuh tinggi, overlay
- *   start/result/pause/cheat/help di dalam board. Bantuan internal sekali jalan.
+ * - Singleplayer: tanpa bot, tanpa kursi/turn, tanpa room. Satu pemain,
+ *   8 ronde tetap, grid seeded per-match dan SELALU ada tepat 1 perubahan.
+ * - "How to play" (help internal) muncul lebih dulu setiap kali game dibuka;
+ *   clock dibekukan sampai panduan ditutup.
+ * - Layout: HUD bar (chip + tombol ikon), board penuh tinggi, overlay
+ *   result/pause/cheat/help di dalam board. Styling gameplay ada di
+ *   CSS/games.css blok .db-*.
  * - Desktop: mouse + keyboard (1-9, panah + Enter, Space, H, C, P, R, Esc).
  * - Cheat overlay: reveal target, slow watch, infinite lives, auto spot.
  */
 
-import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
@@ -30,7 +30,7 @@ export const META = {
 /* ---------------- constants ---------------- */
 const ROUNDS = 8;
 const LIVES = 3;
-const FIND_MS = 15000; /* batas waktu mencari (anti-stall di multiplayer) */
+const FIND_MS = 15000; /* batas waktu mencari */
 const BLINK_MS = 460;
 const CHANGE_MS = 150; /* perubahan diterapkan di tengah kedipan */
 const REVEAL_MS = 1250;
@@ -55,7 +55,7 @@ const CHEAT_DEFS = [
     { key: "auto", label: "Auto spot" },
 ];
 
-/* PRNG deterministik: grid identik untuk host & guest, match selalu valid */
+/* PRNG deterministik: grid selalu valid & bisa diselesaikan */
 function mulberry32(seed) {
     let a = seed >>> 0;
     return function () {
@@ -106,47 +106,30 @@ function cellSvg(c) {
 
 /* ---------------- mount ---------------- */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    const authority = !online || room.isHost; /* hanya host/offline yang menjalankan clock */
-    let roomData = (room && room.room) || null;
+    const { onExit = () => { } } = context;
     let state = null;
 
     let destroyed = false;
     let cheatsOpen = false;
-    let helpOpen = false;
+    let helpOpen = true; /* "How to play" muncul lebih dulu setiap kali masuk game */
     let paused = false;
     let frozen = false;
     let freezeAt = 0;
-    let freezePerfAt = 0;
     let kbMode = false;
     let cursor = 0;
-    let botPlan = null;      /* lokal (offline), tidak diserialisasi */
     let autoTag = "";
     let matchCounter = 0;
     let lastGridKey = "";
     let lastPhase = "";
     let changeApplied = true;
-    const offs = [];
-
-    /* bantuan internal: tampil sekali per perangkat, dibuka lagi lewat H / tombol Help */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("dontBlinkHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("dontBlinkHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     /* ---------------- shell (UI kit) ---------------- */
     const ui = createGameShell(root, {
       prefix: "db",
       boardClass: "db-board",
       category: context.category || META.category,
-      hud: { values: { round: "1/" + ROUNDS, score: 0, time: FIND_MS / 1000 }, hiddenChips: ["lives"] },
+      hud: { values: { round: "1/" + ROUNDS, score: 0, lives: LIVES, time: FIND_MS / 1000 } },
       info: [
-        { raw: '<span class="gui-chip db-seat" data-seat="0"><span class="db-seat-name"><b data-tag>P1</b><span data-name>You</span><i class="db-cflag" data-cflag hidden>C</i></span><b data-score>0</b><span class="db-lives"><i data-life></i><i data-life></i><i data-life></i></span></span>' },
-        { raw: '<span class="gui-chip db-seat" data-seat="1"><span class="db-seat-name"><b data-tag>P2</b><span data-name>' + (online ? "Player 2" : "Bot") + '</span><i class="db-cflag" data-cflag hidden>C</i></span><b data-score>0</b><span class="db-lives"><i data-life></i><i data-life></i><i data-life></i></span></span>' },
         { raw: '<span class="gui-chip db-status"><i class="db-status-dot"></i><span data-status aria-live="polite">Ready</span></span>' },
         { raw: '<span class="gui-chip"><span data-phase aria-live="polite"></span></span>' },
       ],
@@ -159,10 +142,10 @@ export function mount(root, context = {}) {
         },
       },
       overlays: {
-        cover: {
-          title: '<span data-el="coverTitle">Dont Blink</span>',
-          body: '<p data-el="coverSub" hidden></p>',
-          primary: "Start", primaryAction: "start", primaryAttrs: ' data-el="coverBtn"',
+        over: {
+          title: '<span data-el="overTitle"></span>',
+          body: '<p data-el="overSub"></p>',
+          primary: "Play again", primaryAction: "restart",
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         cheat: {
@@ -174,8 +157,11 @@ export function mount(root, context = {}) {
           title: "How to play",
           closeLabel: "Close", closeAction: "help-close",
           sections: [
-            { title: "Desktop", items: [
+            { title: "Goal", items: [
               "Memorize the grid during watch, then spot the one shape that changed after the blink.",
+              "Finish all " + ROUNDS + " rounds before you run out of lives.",
+            ] },
+            { title: "Desktop", items: [
               'Click the changed cell, or press <span class="gui-kbd">1</span>–<span class="gui-kbd">9</span> to pick by index.',
               '<span class="gui-kbd">←</span><span class="gui-kbd">→</span><span class="gui-kbd">↑</span><span class="gui-kbd">↓</span> move the cursor, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> confirms.',
               '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause · <span class="gui-kbd">R</span> restart.',
@@ -184,8 +170,7 @@ export function mount(root, context = {}) {
             { title: "Rules", items: [
               "There are " + ROUNDS + " rounds; exactly one cell changes (color, shape or size) every round.",
               "You have " + LIVES + " lives. A wrong pick or a timeout costs one life unless cheat is on.",
-              "Players alternate who goes first; seats are shuffled online.",
-              "Run the rival out of lives, or lead in score after " + ROUNDS + " rounds, to win.",
+              "Your best score is saved on this device.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -203,71 +188,52 @@ export function mount(root, context = {}) {
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
-    const board = $("[data-board]");
     const statusEl = $("[data-status]"),
         phaseEl = $("[data-phase]"),
         countEl = $("[data-count]"),
         gridEl = $("[data-grid]"),
         flashEl = $("[data-flash]"),
-        coverEl = $('[data-ov="cover"]'),
-        coverTitleEl = $('[data-el="coverTitle"]'),
-        coverSubEl = $('[data-el="coverSub"]'),
-        coverBtnEl = $('[data-el="coverBtn"]'),
+        overEl = $('[data-ov="over"]'),
+        overTitleEl = $('[data-el="overTitle"]'),
+        overSubEl = $('[data-el="overSub"]'),
         pauseBtnEl = $('[data-ui-action="pause"]'),
         cheatsBtnEl = $('[data-ui-action="cheats"]');
-    if (coverBtnEl) {
-        coverBtnEl.textContent = "";
-        const coverLabel = document.createElement("span");
-        coverLabel.className = "gui-btn-label";
-        coverLabel.textContent = "Start";
-        coverBtnEl.appendChild(coverLabel);
-    }
     const ov = {
-        cover: coverEl,
+        over: overEl,
         pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'),
         help: $('[data-ov="help"]'),
     };
-    const seatEls = Array.from(root.querySelectorAll(".db-seat"));
+    const helpPrimary = ov.help && ov.help.querySelector(".gui-primary");
     const cheatInputs = Array.from(root.querySelectorAll("[data-cheat]"));
 
     /* ---------------- helpers ---------------- */
     const now = () => Date.now();
-    const mySeat = () => (state ? state.seatMap[playerIndex] : 0);
-    const activeSeat = () => (state.first + state.round - 1) % 2;
-    const myCheats = () => (state && state.cheats && state.cheats[mySeat()]) || {};
-    const seatName = (s) => {
-        if (!state) return s === 0 ? "P1" : "P2";
-        if (s === mySeat()) return "You";
-        if (!online) return "Bot";
-        const p = state.seatMap.indexOf(s);
-        const rec = roomData && roomData.players && roomData.players[p];
-        return (rec && rec.name) || "Player " + (p + 1);
-    };
+    const myCheats = () => (state && state.cheats) || {};
+
+    function focusHelp() {
+        if (helpOpen && helpPrimary && !ov.help.contains(document.activeElement)) {
+            helpPrimary.focus({ preventScroll: true });
+        }
+    }
 
     /* ---------------- freeze / overlays ---------------- */
     function shiftClock(ms) {
-        if (!authority || !state || !ms || ms < 0) return;
+        if (!state || !ms || ms < 0) return;
         if (state.endsAt) state.endsAt += ms;
         if (state.changeAt) state.changeAt += ms;
         if (state.findAt) state.findAt += ms;
-        if (botPlan) botPlan.at += ms;
     }
     function syncFreeze() {
         const next = paused || helpOpen || cheatsOpen;
         if (next === frozen) return;
         frozen = next;
         if (frozen) {
-            freezeAt = Date.now();
-            freezePerfAt = performance.now();
+            freezeAt = now();
         } else {
-            const shift = freezeAt ? Date.now() - freezeAt : 0;
-            const perfShift = freezePerfAt ? performance.now() - freezePerfAt : 0;
+            const shift = freezeAt ? now() - freezeAt : 0;
             freezeAt = 0;
-            freezePerfAt = 0;
-            void perfShift; /* penanda performa: tidak dipakai engine turn-based */
             shiftClock(shift);
-            if (online && authority && state) publish();
         }
     }
     function toggleHelp(on) {
@@ -283,15 +249,14 @@ export function mount(root, context = {}) {
         render();
     }
     function togglePause(on) {
-        if (!authority) return;
         paused = typeof on === "boolean" ? on : !paused;
         if (paused) { cheatsOpen = false; helpOpen = false; }
         syncFreeze();
         render();
     }
     function syncOverlays() {
-        const showCover = !state || state.phase === "idle" || showOver();
-        ov.cover.hidden = !showCover || cheatsOpen || helpOpen || paused;
+        const overVisible = Boolean(state && state.phase === "over");
+        ov.over.hidden = !overVisible || cheatsOpen || helpOpen || paused;
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
         ov.cheat.hidden = !cheatsOpen || helpOpen || paused;
         ov.help.hidden = !helpOpen;
@@ -299,47 +264,38 @@ export function mount(root, context = {}) {
             const c = myCheats();
             const active = Object.keys(c).filter((k) => c[k]).length;
             cheatsBtnEl.classList.toggle("on", active > 0);
-            cheatsBtnEl.classList.toggle("on", active > 0);
         }
         if (pauseBtnEl) {
             ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
             pauseBtnEl.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtnEl.title = paused ? "Resume (P)" : "Pause (P)";
-            pauseBtnEl.disabled = !authority;
         }
     }
-    function showOver() { return Boolean(state && state.phase === "over"); }
 
-    /* ---------------- state (serializable, host-authoritative) ---------------- */
+    /* ---------------- state (lokal, single player) ---------------- */
     function blankState() {
         return {
-            phase: "idle", round: 1, first: 0, seatMap: [0, 1],
+            phase: "idle", round: 1,
             seed: 0, matchId: 0, n: 0, cells: [], ci: -1, before: null,
-            pick: null, good: false, scores: [0, 0], lives: [LIVES, LIVES],
-            cheats: [{}, {}], endsAt: 0, changeAt: 0, findAt: 0,
-            winner: null, reason: "",
+            pick: null, good: false, score: 0, lives: LIVES,
+            cheats: {}, endsAt: 0, changeAt: 0, findAt: 0,
+            reason: "",
         };
     }
 
     function newMatch() {
         const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
-        const r = mulberry32(seed);
-        const keepCheats = state && state.cheats ? state.cheats : [{}, {}];
-        /* kursi P1/P2 diacak tiap match (online); offline pemain selalu kursi 0 */
-        const hostSeat = online ? (r() < 0.5 ? 0 : 1) : 0;
+        const keepCheats = state && state.cheats ? state.cheats : {};
         matchCounter += 1;
         state = blankState();
         state.seed = seed;
         state.matchId = matchCounter;
-        state.seatMap = online ? [hostSeat, 1 - hostSeat] : [0, 1];
-        state.first = r() < 0.5 ? 0 : 1; /* siapa jalan duluan: acak (bot & multiplayer) */
         state.cheats = keepCheats;
         beginRound(1);
     }
 
     function beginRound(k) {
-        const seat = (state.first + k - 1) % 2;
-        const slow = !!(state.cheats[seat] && state.cheats[seat].slow);
+        const slow = !!state.cheats.slow;
         const gen = makeRound(state.seed, k - 1, slow);
         state.round = k;
         state.n = gen.n;
@@ -352,40 +308,32 @@ export function mount(root, context = {}) {
         state.endsAt = now() + gen.obs;
         state.changeAt = 0;
         state.findAt = 0;
-        botPlan = null;
         publish();
     }
 
     function resolvePick(i) {
-        const seat = activeSeat();
         const good = i === state.ci;
         state.pick = i;
         state.good = good;
-        if (good) state.scores[seat] += 1;
-        else if (!(state.cheats[seat] && state.cheats[seat].lives)) {
-            state.lives[seat] = Math.max(0, state.lives[seat] - 1);
-        }
+        if (good) state.score += 1;
+        else if (!state.cheats.lives) state.lives = Math.max(0, state.lives - 1);
         state.phase = "reveal";
         state.endsAt = now() + REVEAL_MS;
         publish();
     }
 
-    function finish(winner, reason) {
+    function finish(reason) {
         state.phase = "over";
-        state.winner = winner;
         state.reason = reason;
         state.endsAt = 0;
-        if (!online) {
-            try {
-                const prev = Number(localStorage.getItem(META.bestKey)) || 0;
-                const sc = state.scores[mySeat()];
-                if (sc > prev) localStorage.setItem(META.bestKey, String(sc));
-            } catch (err) { /* storage tidak tersedia */ }
-        }
+        try {
+            const prev = Number(localStorage.getItem(META.bestKey)) || 0;
+            if (state.score > prev) localStorage.setItem(META.bestKey, String(state.score));
+        } catch (err) { /* storage tidak tersedia */ }
         publish();
     }
 
-    /* transisi waktu, hanya dijalankan authority (offline / host) */
+    /* transisi waktu */
     function advance() {
         const t = now();
         if (state.phase === "watch") {
@@ -397,49 +345,32 @@ export function mount(root, context = {}) {
             state.phase = "find";
             state.findAt = t;
             state.endsAt = t + FIND_MS;
-            if (!online && activeSeat() === 1) {
-                /* bot: akurasi menurun sesuai ronde, delay manusiawi */
-                const acc = Math.max(0.5, 0.93 - (state.round - 1) * 0.05);
-                let i = state.ci;
-                if (Math.random() >= acc) {
-                    do { i = Math.floor(Math.random() * state.cells.length); } while (i === state.ci);
-                }
-                botPlan = { at: t + 700 + Math.floor(Math.random() * 1600), i };
-            }
             publish();
         } else if (state.phase === "find") {
             resolvePick(-1); /* timeout dihitung miss */
         } else if (state.phase === "reveal") {
-            const seat = activeSeat();
-            if (state.lives[seat] <= 0) finish(1 - seat, "lives");
-            else if (state.round >= ROUNDS) {
-                const a = state.scores[0], b = state.scores[1];
-                finish(a === b ? -1 : a > b ? 0 : 1, "rounds");
-            } else beginRound(state.round + 1);
+            if (state.lives <= 0) finish("lives");
+            else if (state.round >= ROUNDS) finish("rounds");
+            else beginRound(state.round + 1);
         }
     }
 
     /* ---------------- template plumbing ---------------- */
     function publish() {
         render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
     }
 
-    function applyAction(action, actor) {
-        if (destroyed || !authority || !state || !action) return;
-        if (actor !== 0 && actor !== 1) return;
-        const seat = state.seatMap[actor];
-        if (action.type === "start") { newMatch(); return; }
+    function applyAction(action) {
+        if (destroyed || !state || !action) return;
+        if (action.type === "start" || action.type === "restart") { newMatch(); return; }
         if (action.type === "cheat") {
             if (!CHEAT_DEFS.some((d) => d.key === action.key)) return;
-            if (!state.cheats) state.cheats = [{}, {}];
-            if (!state.cheats[seat]) state.cheats[seat] = {};
-            state.cheats[seat][action.key] = !!action.on;
+            state.cheats[action.key] = !!action.on;
             publish();
             return;
         }
         if (action.type === "tap") {
-            if (state.phase !== "find" || seat !== activeSeat()) return;
+            if (state.phase !== "find") return;
             const i = action.i;
             if (!Number.isInteger(i) || i < 0 || i >= state.cells.length) return;
             resolvePick(i);
@@ -447,11 +378,7 @@ export function mount(root, context = {}) {
     }
 
     function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, playerIndex);
+        applyAction(action);
     }
 
     /* ---------------- render ---------------- */
@@ -476,7 +403,7 @@ export function mount(root, context = {}) {
     function decorate() {
         const s = state;
         if (!s) return;
-        const mine = s.phase === "find" && activeSeat() === mySeat();
+        const mine = s.phase === "find";
         gridEl.classList.toggle("locked", !mine);
         const reveal = mine && !!myCheats().reveal;
         const cells = gridEl.children;
@@ -492,7 +419,7 @@ export function mount(root, context = {}) {
     function tickText() {
         const s = state;
         if (!s) { countEl.textContent = ""; return; }
-        if (frozen) return; /* zaman dibekukan: jangan hitung mundur saat pause/help/cheat */
+        if (frozen) return; /* zaman dibekukan saat pause/help/cheat */
         if (s.phase === "watch" || s.phase === "find") {
             countEl.textContent = String(Math.max(0, Math.ceil((s.endsAt - now()) / 1000)));
         } else countEl.textContent = "";
@@ -501,30 +428,17 @@ export function mount(root, context = {}) {
     function render() {
         if (destroyed) return;
         const s = state;
-        if (!s) { /* guest menunggu state pertama dari host */
-            statusEl.textContent = "Connecting...";
-            phaseEl.textContent = "";
-            countEl.textContent = "";
-            coverTitleEl.textContent = META.name;
-            coverSubEl.hidden = false;
-            coverSubEl.textContent = "Waiting for host...";
-            coverBtnEl.hidden = true;
-            syncOverlays();
-            return;
-        }
+        if (!s) return;
 
-        const mine = activeSeat() === mySeat();
-        const who = mine ? "You" : seatName(activeSeat());
         let phaseTxt = "", statusTxt = "Ready";
         if (s.phase === "watch") {
-            phaseTxt = mine ? "Memorize" : who + " memorizing...";
-            statusTxt = s.round === 1 ? who + (mine ? " go first" : " goes first") : mine ? "Your turn" : who + "'s turn";
+            phaseTxt = "Memorize";
+            statusTxt = s.round === 1 ? "Get ready" : "Round " + s.round;
         } else if (s.phase === "blink") {
-            phaseTxt = "";
-            statusTxt = mine ? "Your turn" : who + "'s turn";
+            statusTxt = "Blink!";
         } else if (s.phase === "find") {
-            phaseTxt = mine ? "Spot the change" : who + " looking...";
-            statusTxt = mine ? "Your turn" : "Waiting";
+            phaseTxt = "Spot the change";
+            statusTxt = "Your turn";
         } else if (s.phase === "reveal") {
             phaseTxt = s.good ? "Spotted" : s.pick === -1 ? "Too slow" : "Missed";
             statusTxt = phaseTxt;
@@ -534,18 +448,8 @@ export function mount(root, context = {}) {
         statusEl.textContent = statusTxt;
         phaseEl.textContent = phaseTxt;
         ui.setChip("round", Math.min(s.round, ROUNDS) + "/" + ROUNDS);
-        ui.setChip("score", s.scores[mySeat()]);
-        ui.setChip("lives", s.lives[mySeat()]);
-
-        seatEls.forEach((el, seat) => {
-            el.classList.toggle("on", (s.phase === "watch" || s.phase === "blink" || s.phase === "find") && activeSeat() === seat);
-            el.querySelector("[data-name]").textContent = seatName(seat);
-            el.querySelector("[data-score]").textContent = String(s.scores[seat]);
-            const lv = s.lives[seat];
-            el.querySelectorAll("[data-life]").forEach((d, j) => d.classList.toggle("off", j >= lv));
-            const ch = !!(s.cheats && s.cheats[seat] && CHEAT_DEFS.some((d) => s.cheats[seat][d.key]));
-            el.querySelector("[data-cflag]").hidden = !ch;
-        });
+        ui.setChip("score", s.score);
+        ui.setChip("lives", s.lives);
 
         const gridKey = s.matchId + ":" + s.round + ":" +
             (s.phase === "watch" || s.phase === "blink" ? "b" : "a") + ":" +
@@ -564,19 +468,10 @@ export function mount(root, context = {}) {
         }
         lastPhase = s.phase;
 
-        if (s.phase === "idle" || showOver()) {
-            let title = META.name, sub = "", btn = "Start";
-            if (showOver()) {
-                title = s.winner === -1 ? "Draw" : s.winner === mySeat() ? "You win" : seatName(s.winner) + " wins";
-                sub = s.scores[0] + " - " + s.scores[1] + (s.reason === "lives" ? " | out of lives" : "");
-                btn = "Play again";
-            }
-            coverTitleEl.textContent = title;
-            coverSubEl.textContent = sub;
-            coverSubEl.hidden = !sub;
-            coverBtnEl.hidden = false;
-            const coverLabel = coverBtnEl.querySelector(".gui-btn-label");
-            if (coverLabel) coverLabel.textContent = btn;
+        if (s.phase === "over") {
+            overTitleEl.textContent = s.reason === "lives" ? "Game over" : "Well done!";
+            overSubEl.textContent = "Score " + s.score + "/" + ROUNDS +
+                (s.reason === "lives" ? " · Out of lives" : " · All rounds complete");
         }
 
         cheatInputs.forEach((button) => {
@@ -588,12 +483,12 @@ export function mount(root, context = {}) {
         });
         tickText();
         syncOverlays();
+        if (helpOpen) focusHelp();
     }
 
     /* ---------------- input ---------------- */
     function tap(i) {
-        const s = state;
-        if (frozen || !s || s.phase !== "find" || activeSeat() !== mySeat()) return;
+        if (frozen || !state || state.phase !== "find") return;
         kbMode = false;
         submitAction({ type: "tap", i });
     }
@@ -602,7 +497,7 @@ export function mount(root, context = {}) {
         helpOpen = false;
         cheatsOpen = false;
         syncFreeze();
-        submitAction({ type: "start" });
+        submitAction({ type: "restart" });
     }
 
     function handleClick(event) {
@@ -612,6 +507,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
+        if (t.closest("[data-cheats-close]")) { toggleCheats(false); return; }
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) { restartGame(); return; }
@@ -624,8 +520,10 @@ export function mount(root, context = {}) {
         if (act) {
             const a = act.dataset.act;
             if (a === "start") submitAction({ type: "start" });
+            else if (a === "restart") restartGame();
             else if (a === "cheats") toggleCheats();
             else if (a === "cheats-close") toggleCheats(false);
+            else if (a === "help-close") toggleHelp(false);
             return;
         }
         const cell = t.closest(".db-cell");
@@ -663,7 +561,7 @@ export function mount(root, context = {}) {
             event.preventDefault();
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
-            else if (authority) togglePause();
+            else togglePause();
             return;
         }
         if (is("R") && !typing) { event.preventDefault(); restartGame(); return; }
@@ -677,11 +575,11 @@ export function mount(root, context = {}) {
 
         const s = state;
         if (!s) return;
-        if (s.phase === "idle" || showOver()) {
+        if (s.phase === "over") {
             if (k === " " || k === "Enter") {
                 if (event.target.closest && event.target.closest("button")) return; /* aktivasi native */
                 event.preventDefault();
-                submitAction({ type: "start" });
+                restartGame();
             }
             return;
         }
@@ -707,7 +605,7 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* ---------------- clock: 1 tick ringan, tanpa write Firebase per detik ---------------- */
+    /* ---------------- clock ---------------- */
     const tickId = setInterval(() => {
         if (destroyed || !state || frozen) return;
         const s = state, t = now();
@@ -717,16 +615,11 @@ export function mount(root, context = {}) {
             if (el) el.innerHTML = cellSvg(s.cells[s.ci]);
             changeApplied = true;
         }
-        if (authority && s.endsAt && t >= s.endsAt &&
+        if (s.endsAt && t >= s.endsAt &&
             (s.phase === "watch" || s.phase === "blink" || s.phase === "find" || s.phase === "reveal")) {
             advance();
         }
-        if (!online && s.phase === "find" && botPlan && activeSeat() === 1 && t >= botPlan.at) {
-            const p = botPlan;
-            botPlan = null;
-            applyAction({ type: "tap", i: p.i }, 1);
-        }
-        if (s.phase === "find" && activeSeat() === mySeat() && myCheats().auto) {
+        if (s.phase === "find" && myCheats().auto) {
             const tag = s.matchId + ":" + s.round;
             if (autoTag !== tag && t >= s.findAt + 350) {
                 autoTag = tag;
@@ -741,21 +634,10 @@ export function mount(root, context = {}) {
     gridEl.addEventListener("pointerdown", handlePointer);
     document.addEventListener("keydown", handleKey);
 
+    state = blankState();
+    newMatch();
     syncFreeze();
-    if (online) {
-        offs.push(room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
-        if (room.isHost) {
-            state = blankState();
-            publish();
-            offs.push(room.onAction((action) => applyAction(action, 1)));
-        } else {
-            offs.push(room.onState((nextState) => { state = nextState; render(); }));
-            render();
-        }
-    } else {
-        state = blankState();
-        render();
-    }
+    render();
 
     return {
         destroy() {
@@ -766,9 +648,6 @@ export function mount(root, context = {}) {
             gridEl.removeEventListener("pointerdown", handlePointer);
             document.removeEventListener("keydown", handleKey);
             root.replaceChildren();
-            for (const off of offs) {
-                if (typeof off === "function") { try { off(); } catch (err) { /* noop */ } }
-            }
         },
     };
 }

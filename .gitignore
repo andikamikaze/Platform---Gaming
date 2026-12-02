@@ -3,12 +3,11 @@
 #   CSS/     - style dashboard + game
 #   Gaming/  - 154 modul game
 #   JS/      - app.js, room-client, games-manifest, template
-#   tools/   - build manifest + script pengecekan pre-publish
+#   tools/   - build manifest + validasi token
 # =============================================================
 
 # Folder TIDAK DIPAKAI / hasil generate / dependency:
 node_modules/        # dependency npm, bukan bagian dari static site
-reports/             # hasil npm run check (JSON, Markdown, screenshot)
 playwright-report/   # hasil laporan Playwright
 .opencode/
 test-results/        # hasil sementara Playwright

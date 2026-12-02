@@ -1025,14 +1025,9 @@ export function mount(root, context = {}) {
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { best = 0; }
 
-    const ui = { help: false, cheats: false, paused: false, brief: false, evTab: "stage", pairSel: null, whereDetail: null, whereModal: null, activeSuspect: null, dismissedRev: -1, lastTickAt: 0 };
+    const ui = { help: true, cheats: false, paused: false, brief: false, evTab: "stage", pairSel: null, whereDetail: null, whereModal: null, activeSuspect: null, dismissedRev: -1, lastTickAt: 0 };
 
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("littleDetectiveHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        ui.help = true;
-        try { localStorage.setItem("littleDetectiveHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }  const kitUI = createGameShell(root, {
+    const kitUI = createGameShell(root, {
     prefix: "ldx",
     boardClass: "ldx-board",
     category: context.category || META.category,
@@ -1049,21 +1044,6 @@ export function mount(root, context = {}) {
       build(board, { mk }) {
         board.insertAdjacentHTML("beforeend", "<div class=\"ldx-view\" data-el=\"view\"></div>\r\n    <div data-el=\"ov\"></div>\n<div class=\"ldx-timebar\"><i data-el=\"timefill\"></i></div>");
       },
-    },
-    overlays: {
-      help: {
-        title: "How to play",
-        closeLabel: "Close", closeAction: "help-close",
-        sections: [
-      { title: "How to play", items: ["Follow the on-screen instructions to play."], paragraphs: [] }
-        ],
-        note: "Press H to reopen this guide",
-        primary: "Got it", primaryAction: "help-close",
-      },
-      pause: {
-        title: "Paused",
-        primary: "Resume", primaryAction: "resume",
-      }
     },
   });
 
@@ -1159,8 +1139,10 @@ export function mount(root, context = {}) {
         };
         const pinCard = (key, inner) => {
             const p = POS[key];
-            return '<div class="ldx-pinned" style="--x:' + p.x + ';--y:' + p.y + ';--w:' + p.w + ';--rot:' + p.rot + 'deg">' +
-                '<span class="ldx-pin">' + iconSVG("pin", { size: 10 }) + "</span>" + inner + "</div>";
+            const spanMap = { case: 4, sus: 4, ev: 4, next: 4, final: 4 };
+            const span = spanMap[key] || Math.max(3, Math.min(12, Math.round((p.w / 100) * 12)));
+            return '<div class="ldx-pinned" style="--span:' + span + '">' +
+                inner + "</div>";
         };
         const wire = (a, b, color, dashed) => '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y +
             '" stroke="' + color + '"' + (dashed ? ' stroke-dasharray="2 2" opacity="0.5"' : ' opacity="0.75"') + "/>";

@@ -70,7 +70,7 @@ function stepShuttle(s, dtMs) {
 }
 
 /* adaptive smash: skim ~18px above the tape; downgrades when impossible */
-function resolveShot(s, type, by, aimX, sideTop) {
+function resolveShot(s, type, by, aimX, sideTop, aimY) {
     const dir = by === sideTop ? 1 : -1;                // top hits toward +y
     const dist = Math.abs(s.y - NET_Y);
     if (type === "smash" && (s.z < SMASH_MIN_Z || dist > 170)) type = "clear";
@@ -80,8 +80,29 @@ function resolveShot(s, type, by, aimX, sideTop) {
         const t = dist / (p.h * 0.72);
         vz = Math.max(-650, Math.min(-80, (NET_Z + 18 - s.z) / t - 0.5 * GRAV * t));
     }
-    const vx = Math.max(-300, Math.min(300, (aimX - s.x) / p.t));
-    s.vx = vx; s.vy = p.h * dir; s.vz = vz;
+    const vx = Math.max(-300, Math.min(300, (aimX - s.x) * 2.4));
+    let vy = p.h * dir;
+    if (aimY != null && type !== "smash") {
+        // cari kecepatan y yang membuat kok mendarat sedekat mungkin ke target
+        const lo = p.h * 0.35, hi = p.h * 1.9;
+        let bestMag = p.h, bestErr = Infinity;
+        for (let i = 0; i <= 12; i++) {
+            const mag = lo + (hi - lo) * i / 12;
+            const sim = makeShuttle(s.x, s.y, s.z, vx, mag * dir, vz, by);
+            sim.serving = type === "serve"; sim.sideTop = sideTop;
+            let guard = 0;
+            while (sim.live && guard++ < 600) {
+                const ev = stepShuttle(sim, 16);
+                if (ev) {
+                    const err = ev.type === "land" ? Math.abs(ev.y - aimY) : 1000;
+                    if (err < bestErr) { bestErr = err; bestMag = mag; }
+                    break;
+                }
+            }
+        }
+        vy = bestMag * dir;
+    }
+    s.vx = vx; s.vy = vy; s.vz = vz;
     s.last = by; s.serving = type === "serve"; s.sideTop = sideTop;
     return type;
 }
@@ -138,13 +159,19 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip bdm-shot"><i data-shot-dot></i><span data-shot-label>AUTO</span></span>' },
         { raw: '<span class="gui-chip bdm-cheatflag" data-cheat-dot hidden>Cheat</span>' },
       ],
-      controls: [
-        { label: "Auto", attrs: ' data-shot="auto"' },
-        { label: "Clear", attrs: ' data-shot="clear"' },
-        { label: "Drop", attrs: ' data-shot="drop"' },
-        { label: "Smash", attrs: ' data-shot="smash"' },
-      ],
       board: { type: "canvas", className: "bdm-canvas", width: 480, height: 840 },
+      pad: {
+        build(padEl, { mk }) {
+          const ctrl = mk("div", { class: "bdm-touch", "data-touch": "" }, padEl);
+          const joy = mk("div", {
+            class: "bdm-joy", "data-joy": "", "aria-label": "Joystick gerak", role: "group",
+          }, ctrl);
+          mk("i", { class: "bdm-joyknob", "data-joyknob": "" }, joy);
+          mk("button", {
+            class: "bdm-atk", type: "button", "data-atk": "", "aria-label": "Serang", text: "HIT",
+          }, ctrl);
+        },
+      },
       overlays: {
         help: {
           title: "How to play",
@@ -156,11 +183,13 @@ export function mount(root, context = {}) {
               "Clear, drop or smash past your opponent and keep the shuttle in court.",
             ] },
             { title: "Controls", items: [
-              "Mouse: move to aim, click to swing, wheel changes shot.",
-              "Touch: drag to move, tap to swing, two-finger tap changes shot.",
+              "The ring shows where the shuttle is predicted to land.",
+              "Mouse: left click swing, right click smash.",
+              "Touch: joystick to move and aim, tap HIT to swing.",
             ] },
             { title: "Keys", items: [
-              "Arrows/WASD move; Space/Enter/J swing; 0-3 choose shot.",
+              "Arrows/WASD move; hold a direction while swinging to aim.",
+              "Space/Enter/J swing · Q clear · E drop.",
               "H help · C cheats · P pause · R rematch.",
             ] },
           ],
@@ -190,6 +219,8 @@ export function mount(root, context = {}) {
       },
     });
 
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ui.app.classList.add("touch");
+
     /* legacy attribute aliases so existing handlers keep working */
     root.querySelectorAll("[data-ui-action]").forEach((b) => {
       if (b.dataset.uiAction === "restart") { b.dataset.rematch = ""; b.dataset.act = "rematch"; }
@@ -213,11 +244,11 @@ export function mount(root, context = {}) {
     const elCheatPanel = $("[data-cheat-panel]"), elCheatDot = $("[data-cheat-dot]");
     const ovHelp = $('[data-ov="help"]'), ovPause = $('[data-ov="pause"]');
     const pauseBtn = $("[data-pause-btn]");
-    const shotBtns = Array.from(root.querySelectorAll("[data-shot]"));
 
     /* ---------------- local (non-synced) ---------------- */
     const cheats = { auto: false, reach: false, slow: false, freeze: false };
     const keys = {};
+    const joy = { x: 0, y: 0, id: null };                  // touch joystick (analog)
     let shotSel = "auto";
     let me = { x: 240, y: 640, tx: 240, ty: 640 };       // local intent (world coords)
     let sm = null;                                       // guest smoothing
@@ -260,6 +291,19 @@ export function mount(root, context = {}) {
     const TY = (y) => (flip() ? H - y : y);
     const TA = (a) => (flip() ? a + Math.PI : a);
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+    /* arah WASD/joystick saat swing → titik jatuh di lapangan lawan */
+    function aimTarget(by, ax, ay) {
+        if (!ax && !ay) return null;
+        const dir = state.sides[by] === "B" ? -1 : 1;
+        const near = NET_Y + dir * SSL;
+        const far = dir > 0 ? CY1 : CY0;
+        const depth = clamp((1 + ay * dir) / 2, 0, 1);
+        return {
+            x: clamp(240 + ax * 150, SX0 + 18, SX1 - 18),
+            y: near + (far - near) * depth,
+        };
+    }
 
     function clampHalf(side, x, y) {
         const h = HALF[side];
@@ -312,21 +356,23 @@ export function mount(root, context = {}) {
         state.ev = { seq: state.ev.seq + 1, kind, ...data };
     }
 
-    function doServe(i) {
+    function doServe(i, ax = 0, ay = 0) {
         const p = state.players[i], side = state.sides[i];
         const dir = side === "B" ? -1 : 1;
         const topIdx = state.sides[0] === "T" ? 0 : 1;
         const opp = state.players[1 - i];
-        const aimX = opp.x < 240 ? SX1 - 30 : SX0 + 30;
+        let aimX = opp.x < 240 ? SX1 - 30 : SX0 + 30, aimY = null;
+        const target = aimTarget(i, ax, ay);
+        if (target) { aimX = target.x; aimY = target.y; }
         const sh = makeShuttle(p.x, p.y + dir * 22, 50, 0, 0, 0, i);
-        resolveShot(sh, "serve", i, aimX, topIdx);
+        resolveShot(sh, "serve", i, aimX, topIdx, aimY);
         state.shuttle = sh;
         state.phase = "rally"; state.rally++;
         p.sw++; p.swType = "serve";
         publish();
     }
 
-    function tryHit(i, shot) {
+    function tryHit(i, shot, ax = 0, ay = 0) {
         const p = state.players[i], sh = state.shuttle;
         const now = performance.now();
         if (now - (p.lastSwing || 0) < SWING_CD) return;
@@ -342,20 +388,22 @@ export function mount(root, context = {}) {
         }
         const topIdx = state.sides[0] === "T" ? 0 : 1;
         const opp = state.players[1 - i];
-        let aimX = opp.x < 240 ? SX1 - 40 : SX0 + 40;
+        let aimX = opp.x < 240 ? SX1 - 40 : SX0 + 40, aimY = null;
+        const target = aimTarget(i, ax, ay);
+        if (target) { aimX = target.x; aimY = target.y; }
         if (!online && i === 1) aimX += Math.random() * 60 - 30;   // bot imperfection
         const type = shot === "auto"
             ? autoShot(sh, i === 1 && !online ? Math.random() : 0.3)
             : shot;
-        const actual = resolveShot(sh, type, i, aimX, topIdx);
+        const actual = resolveShot(sh, type, i, aimX, topIdx, aimY);
         p.swType = actual;
         publish();
     }
 
-    function doSwing(i, shot) {
+    function doSwing(i, shot, ax = 0, ay = 0) {
         if (!state) return;
-        if (state.phase === "serve" && state.server === i) doServe(i);
-        else if (state.phase === "rally") tryHit(i, shot);
+        if (state.phase === "serve" && state.server === i) doServe(i, ax, ay);
+        else if (state.phase === "rally") tryHit(i, shot, ax, ay);
     }
 
     function scorePoint(winner, cause, x, y, inCourt) {
@@ -398,7 +446,9 @@ export function mount(root, context = {}) {
             }
             case "swing": {
                 const shot = SHOT_ORDER.includes(action.shot) ? action.shot : "auto";
-                doSwing(actor, shot);
+                const ax = Number.isFinite(action.ax) ? clamp(action.ax, -1, 1) : 0;
+                const ay = Number.isFinite(action.ay) ? clamp(action.ay, -1, 1) : 0;
+                doSwing(actor, shot, ax, ay);
                 break;
             }
             case "rematch":
@@ -537,15 +587,55 @@ export function mount(root, context = {}) {
     /* ---------------- rendering ---------------- */
     let scale = 1;
     function resize() {
-        const w = canvas.clientWidth || 480;
+        const board = canvas.parentElement;
+        // Panel memakai sisa tinggi dialog, bukan memaksa aspect-ratio 480/840
+        // yang membuat lapangan melewati panel lalu terpotong.
+        if (board && board.style.flex !== "1 1 auto") {
+            board.style.flex = "1 1 auto";
+            board.style.minHeight = "0";
+            board.style.aspectRatio = "auto";
+        }
+        const availW = Math.max(1, board?.clientWidth || canvas.clientWidth || W);
+        const availH = Math.max(1, board?.clientHeight ||
+            Math.min((window.innerHeight || 800) * 0.72, availW * H / W));
         const dpr = Math.min(2, window.devicePixelRatio || 1);
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(w * (H / W) * dpr);
+        // Canvas diskalakan agar seluruh lapangan muat di dalam panel.
+        const cssW = Math.max(1, Math.min(availW, availH * W / H));
+        const cssH = cssW * H / W;
+        const wPx = `${cssW}px`, hPx = `${cssH}px`;
+        if (canvas.style.width !== wPx) canvas.style.width = wPx;
+        if (canvas.style.height !== hPx) canvas.style.height = hPx;
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
         scale = canvas.width / W;
     }
     const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
+    ro.observe(canvas.parentElement || canvas);
     resize();
+
+    /* simulasi ringan: prediksi titik jatuh kok (sama dengan scrutininya bot) */
+    let landing = null, landingSh = null;
+    function landingFor(sh) {
+        if (!sh || !sh.live) { landing = null; landingSh = null; return null; }
+        if (landingSh === sh && landing &&
+            Math.abs(landing.srcX - sh.x) < 2 && Math.abs(landing.srcY - sh.y) < 2) return landing;
+        const topIdx = state?.sides[0] === "T" ? 0 : 1;
+        const sim = makeShuttle(sh.x, sh.y, sh.z, sh.vx, sh.vy, sh.vz, sh.last);
+        sim.serving = sh.serving; sim.sideTop = topIdx;
+        let guard = 0;
+        while (sim.live && guard++ < 900) {
+            const ev = stepShuttle(sim, 16);
+            if (ev) {
+                landing = ev.type === "land"
+                    ? { x: ev.x, y: ev.y, in: ev.in, srcX: sh.x, srcY: sh.y }
+                    : null;
+                landingSh = sh;
+                return landing;
+            }
+        }
+        landing = null; landingSh = sh;
+        return null;
+    }
 
     function guestSmooth(dt) {
         if (!state) return null;
@@ -647,6 +737,30 @@ export function mount(root, context = {}) {
         ctx.beginPath(); ctx.arc(x + Math.cos(facing) * 3, y + bob + Math.sin(facing) * 3 - 2, 4.5, 0, 7); ctx.fill();
     }
 
+    function drawLanding(l, sh, now) {
+        const x = TX(l.x), y = TY(l.y);
+        const col = l.in ? "#7dd3fc" : "#f87171";
+        ctx.save();
+        if (sh && sh.live) {
+            ctx.strokeStyle = col; ctx.globalAlpha = 0.22; ctx.lineWidth = 1.5;
+            ctx.setLineDash([4, 6]);
+            ctx.beginPath();
+            ctx.moveTo(TX(sh.x), TY(sh.y) - sh.z * 0.5);
+            ctx.lineTo(x, y); ctx.stroke();
+            ctx.setLineDash([]);
+        }
+        const pulse = 1 + Math.sin(now / 180) * 0.12;
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.85; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, 15 * pulse, 0, 7); ctx.stroke();
+        ctx.globalAlpha = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y);
+        ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
+        ctx.globalAlpha = 0.2; ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fill();
+        ctx.restore();
+    }
+
     function drawShuttle(sh, rs, now) {
         let x, y, z, vx, vy, vz;
         if (sh && sh.live) { ({ x, y, z, vx, vy, vz } = sh); }
@@ -730,6 +844,8 @@ export function mount(root, context = {}) {
         }
         drawCourt(now);
         if (!rs) { setText(elStatus, "st", "Waiting for host"); return; }
+        const land = landingFor(rs.shuttle);
+        if (land) drawLanding(land, rs.shuttle, now);
         drawPlayer(rs.players[1 - playerIndex], 1 - playerIndex, rs, now);
         drawPlayer(rs.players[playerIndex], playerIndex, rs, now);
         drawShuttle(rs.shuttle, rs, now);
@@ -765,7 +881,6 @@ export function mount(root, context = {}) {
                 if (label) label.textContent = paused ? "Resume" : "Pause";
             }
         }
-        shotBtns.forEach((b) => b.classList.toggle("on", b.dataset.shot === shotSel));
         elCheatDot.hidden = !Object.values(cheats).some(Boolean);
     }
 
@@ -776,12 +891,12 @@ export function mount(root, context = {}) {
         lastT = t;
         const now = performance.now();
 
-        /* local intent from keyboard */
-        let kx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-        let ky = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+        /* local intent from keyboard + touch joystick */
+        let kx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + joy.x;
+        let ky = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + joy.y;
         if (!paused && !helpOpen && (kx || ky)) {
             const f = flip() ? -1 : 1;
-            const n = Math.hypot(kx, ky);
+            const n = Math.max(1, Math.hypot(kx, ky));
             me.tx += (kx / n) * P_SPEED * dt * f;
             me.ty += (ky / n) * P_SPEED * dt * f;
             const c = clampHalf(mySide(), me.tx, me.ty);
@@ -806,14 +921,19 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- input: keyboard + mouse + touch ---------------- */
-    function cycleShot(dirn) {
-        const i = (SHOT_ORDER.indexOf(shotSel) + dirn + SHOT_ORDER.length) % SHOT_ORDER.length;
-        shotSel = SHOT_ORDER[i];
+    function currentAim() {
+        const kx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + joy.x;
+        const ky = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + joy.y;
+        const n = Math.max(1, Math.hypot(kx, ky));
+        const f = flip() ? -1 : 1;
+        return { ax: (kx / n) * f, ay: (ky / n) * f };
     }
-    function swingInput() {
+    function swingInput(shot = "auto") {
         if (!state || paused || helpOpen) return;
         if (state.phase === "over") { submitAction({ t: "rematch" }); return; }
-        submitAction({ t: "swing", shot: shotSel });
+        shotSel = shot;
+        const aim = currentAim();
+        submitAction({ t: "swing", shot, ax: aim.ax, ay: aim.ay });
     }
 
     const onKeyDown = (e) => {
@@ -832,11 +952,9 @@ export function mount(root, context = {}) {
             ArrowUp: "up", w: "up", ArrowDown: "down", s: "down"
         };
         if (map[k]) { e.preventDefault(); keys[map[k]] = true; return; }
-        if (k === " " || k === "Enter" || k === "j") { e.preventDefault(); swingInput(); }
-        else if (k === "1") shotSel = "clear";
-        else if (k === "2" || k === "v" || k === "V") shotSel = "drop";
-        else if (k === "3" || k === "x" || k === "X") shotSel = "smash";
-        else if (k === "0" || k === "q" || k === "Q") shotSel = "auto";
+        if (k === " " || k === "Enter" || k === "j") { e.preventDefault(); swingInput("auto"); }
+        else if (k === "q" || k === "Q") { e.preventDefault(); swingInput("clear"); }
+        else if (k === "e" || k === "E") { e.preventDefault(); swingInput("drop"); }
         else if (k === "r" || k === "R") { if (state?.phase === "over") submitAction({ t: "rematch" }); }
         else if (k === "h" || k === "H") toggleHelp();
         else if (k === "p" || k === "P") togglePause();
@@ -863,8 +981,9 @@ export function mount(root, context = {}) {
     let ptr = null, touchCount = 0;
     const onPointerDown = (e) => {
         canvas.setPointerCapture?.(e.pointerId);
+        if (e.button === 2) return;                      // klik kanan = smash
         touchCount++;
-        if (e.pointerType !== "mouse" && touchCount >= 2) { cycleShot(1); ptr = null; return; }
+        if (e.pointerType !== "mouse" && touchCount >= 2) { ptr = null; return; }
         const p = canvasPos(e);
         ptr = { id: e.pointerId, sx: p.x, sy: p.y, px: me.tx, py: me.ty, t: performance.now(), moved: 0, mouse: e.pointerType === "mouse" };
         if (ptr.mouse) { const c = clampHalf(mySide(), p.x, p.y); me.tx = c.x; me.ty = c.y; }
@@ -884,20 +1003,51 @@ export function mount(root, context = {}) {
         }
     };
     const onPointerUp = (e) => {
+        if (e.button === 2) { swingInput("smash"); return; }
         touchCount = Math.max(0, touchCount - 1);
         if (ptr && ptr.id === e.pointerId) {
-            if (performance.now() - ptr.t < 230 && ptr.moved < 12) swingInput();
+            if (performance.now() - ptr.t < 230 && ptr.moved < 12) swingInput("auto");
             ptr = null;
         }
     };
-    const onWheel = (e) => { e.preventDefault(); cycleShot(e.deltaY > 0 ? 1 : -1); };
     const onCtx = (e) => e.preventDefault();
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerUp);
-    canvas.addEventListener("wheel", onWheel, { passive: false });
     canvas.addEventListener("contextmenu", onCtx);
+
+    /* ---------------- touch pad: joystick + serang ---------------- */
+    const joyEl = $("[data-joy]"), knobEl = $("[data-joyknob]"), atkEl = $("[data-atk]");
+    function joySet(e) {
+        if (!joyEl) return;
+        const r = joyEl.getBoundingClientRect();
+        let dx = (e.clientX - (r.left + r.width / 2)) / (r.width * 0.34);
+        let dy = (e.clientY - (r.top + r.height / 2)) / (r.height * 0.34);
+        const len = Math.hypot(dx, dy);
+        if (len > 1) { dx /= len; dy /= len; }
+        joy.x = dx; joy.y = dy;
+        if (knobEl) knobEl.style.transform = `translate(${dx * 30}px,${dy * 30}px)`;
+    }
+    const onJoyDown = (e) => {
+        if (!joyEl || paused || helpOpen) return;
+        e.preventDefault();
+        joy.id = e.pointerId;
+        try { joyEl.setPointerCapture?.(e.pointerId); } catch (err) { /* capture unsupported */ }
+        joySet(e);
+    };
+    const onJoyMove = (e) => { if (joy.id === e.pointerId) joySet(e); };
+    const onJoyUp = (e) => {
+        if (joy.id !== e.pointerId) return;
+        joy.id = null; joy.x = 0; joy.y = 0;
+        if (knobEl) knobEl.style.transform = "translate(0px,0px)";
+    };
+    const onAtkDown = (e) => { e.preventDefault(); swingInput("auto"); };
+    joyEl?.addEventListener("pointerdown", onJoyDown);
+    joyEl?.addEventListener("pointermove", onJoyMove);
+    joyEl?.addEventListener("pointerup", onJoyUp);
+    joyEl?.addEventListener("pointercancel", onJoyUp);
+    atkEl?.addEventListener("pointerdown", onAtkDown);
 
     /* ---------------- click delegation (template contract) ---------------- */
     function handleClick(event) {
@@ -906,8 +1056,6 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-pause-btn]")) { togglePause(); return; }
-        const shotBtn = t.closest("[data-shot]");
-        if (shotBtn) { shotSel = shotBtn.dataset.shot; render(performance.now(), 0); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
         if (t.closest("[data-rematch]")) { submitAction({ t: "rematch" }); return; }
         if (!online) {
@@ -977,8 +1125,12 @@ export function mount(root, context = {}) {
             canvas.removeEventListener("pointermove", onPointerMove);
             canvas.removeEventListener("pointerup", onPointerUp);
             canvas.removeEventListener("pointercancel", onPointerUp);
-            canvas.removeEventListener("wheel", onWheel);
             canvas.removeEventListener("contextmenu", onCtx);
+            joyEl?.removeEventListener("pointerdown", onJoyDown);
+            joyEl?.removeEventListener("pointermove", onJoyMove);
+            joyEl?.removeEventListener("pointerup", onJoyUp);
+            joyEl?.removeEventListener("pointercancel", onJoyUp);
+            atkEl?.removeEventListener("pointerdown", onAtkDown);
             unsubs.forEach((u) => { try { u(); } catch (_) { } });
             root.replaceChildren();
         },

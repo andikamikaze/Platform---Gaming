@@ -1,8 +1,7 @@
 /* ==== GAME: count-the-cube.js ==== */
-/* Count the Cube — turn-based cube counting (solo vs bot / 1v1 room).
-   Random starter, random seats, wireframe verification before next round. */
+/* Count the Cube — solo cube counting. Random stack, rotate to inspect it,
+   wireframe verification between rounds. */
 
-import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
@@ -16,9 +15,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
 
     /* ---------------- constants & pure helpers ---------------- */
@@ -195,9 +192,7 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: { values: { round: 1, score: 0, lives: LIVES }, hiddenChips: ["time"] },
       info: [
-        { raw: '<span class="gui-chip cc-side-chip"><span class="cc-status-dot"></span><span data-status aria-live="polite">Your turn</span></span>' },
-        { raw: '<span class="gui-chip cc-side" data-side="0"><i class="cc-dot" data-lv></i><span class="nm" data-nm></span><b data-sc>0</b></span>' },
-        { raw: '<span class="gui-chip cc-side" data-side="1"><i class="cc-dot" data-lv></i><span class="nm" data-nm></span><b data-sc>0</b></span>' },
+        { raw: '<span class="gui-chip cc-status-chip"><span class="cc-status-dot"></span><span data-status aria-live="polite">Count the cubes</span></span>' },
       ],
       controls: [
         { label: "Rotate", icon: "rotateCw", attrs: ' data-act="rotate"' },
@@ -211,9 +206,8 @@ export function mount(root, context = {}) {
           mk("span", { class: "cc-reveal", "data-reveal": "", hidden: "" }, board);
           const answer = mk("div", { class: "cc-answer" }, board);
           mk("input", { class: "cc-input", "data-input": "", inputmode: "numeric", pattern: "[0-9]*", maxlength: 3, autocomplete: "off", placeholder: "0", "aria-label": "Your answer", disabled: "" }, answer);
-          const pad = mk("div", { class: "cc-pad", "data-pad": "" }, board);
           mk("div", { class: "cc-feedback", "data-fb": "", "aria-live": "polite" }, board);
-          return { scene, pad };
+          return { scene };
         },
       },
       overlays: {
@@ -229,7 +223,6 @@ export function mount(root, context = {}) {
           toggles: [
             { key: "cheat", value: "reveal", label: "Show total" },
             { key: "cheat", value: "xray", label: "X-ray wireframe" },
-            ...(online ? [] : [{ key: "cheat", value: "botBlunder", label: "Bot always wrong" }]),
           ],
           cardActions: [{ key: "cheatact", value: "autofill", label: "Auto-fill answer" }],
         },
@@ -246,16 +239,26 @@ export function mount(root, context = {}) {
             { title: "Mobile", items: ["Tap the number pad, then Check. Rotate with the Rotate button or drag the stack."] },
             { title: "Rules", items: [
               "Count every cube in the stack, including hidden ones.",
-              "Players take turns; a correct answer scores, a wrong one costs a life.",
+              "A correct answer scores a point; a wrong one costs a life.",
               "After each answer the wireframe view reveals the exact column counts.",
-              "First to run the other out of lives — or leading after " + ROUNDS + " rounds — wins.",
+              "Finish " + ROUNDS + " rounds before you run out of " + LIVES + " lives.",
             ] },
           ],
           note: "Press H to reopen this guide",
           primary: "Got it", primaryAction: "help-close",
         },
       },
+      pad: {
+        build(padEl, { mk }) {
+          padEl.classList.add("cc-pad");
+          ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "OK"]
+            .forEach((k) => mk("button", { type: "button", class: "cc-key", "data-k": k, disabled: "", text: k }, padEl));
+        },
+      },
     });
+    try {
+        if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ui.app.classList.add("touch");
+    } catch (_) { /* matchMedia unavailable */ }
 
     /* UI-kit alias: tombol standar & aksi cheat memakai data-act/data-* lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
@@ -272,7 +275,7 @@ export function mount(root, context = {}) {
         inputEl = $("[data-input]"),
         submitBtn = $('[data-act="submit"]'),
         nextBtn = $('[data-act="next"]'),
-        padEl = $("[data-pad]"),
+        padEl = $(".cc-pad"),
         fbEl = $("[data-fb]"),
         pauseBtn = $('[data-ui-action="pause"]'),
         overTitleEl = $('[data-el="overTitle"]'),
@@ -283,80 +286,39 @@ export function mount(root, context = {}) {
         cheat: $('[data-ov="cheat"]'),
         help: $('[data-ov="help"]'),
     };
-    const sideEls = [root.querySelector('[data-side="0"]'), root.querySelector('[data-side="1"]')];
-
-    /* ---------------- local (non-synced) state ---------------- */
+    /* ---------------- local state ---------------- */
     let viewRot = 0,
         puzzleKey = "",
-        botTimer = null,
         cheatsOpen = false,
-        helpOpen = false,
+        helpOpen = true, /* "How to play" muncul lebih dulu setiap kali masuk game */
         paused = false,
         frozen = false,
-        freezeAt = 0,
-        freezePerfAt = 0,
-        wheelAt = 0,
-        wheelPerfAt = 0;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("countTheCubeHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("countTheCubeHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
-    const cheats = { reveal: false, xray: false, botBlunder: false };
-    const unsubs = [];
+        wheelAt = 0;
+    const cheats = { reveal: false, xray: false };
 
-    /* random seat assignment: host draws a seat, guest gets the other one */
-    function mySeat() {
-        if (!online) return 0;
-        if (!state) return room.isHost ? 0 : 1;
-        return room.isHost ? state.hostSeat : 1 - state.hostSeat;
-    }
     function canPlay() {
-        return !frozen && Boolean(state) && state.phase === "play" && state.turn === mySeat();
+        return !frozen && Boolean(state) && state.phase === "play";
     }
 
     function freshState() {
         const cfg = roundCfg(0);
         const h = makeHeights(cfg.n, cfg.maxH);
-        const starter = rnd(0, 1); /* random first turn */
         return {
             phase: "play",
             round: 1,
-            starter,
-            turn: starter,
-            hostSeat: online ? rnd(0, 1) : 0, /* random player position */
-            players: [
-                { name: online ? "Player 1" : playerName || "You", score: 0, lives: LIVES },
-                { name: online ? "Player 2" : "Bot", score: 0, lives: LIVES },
-            ],
+            score: 0,
+            lives: LIVES,
             n: cfg.n,
             heights: h,
             answer: total(h),
             last: null,
-            winner: null,
             endReason: null,
         };
     }
 
     /* ---------------- freeze / overlays ---------------- */
     function syncFreeze() {
-        const next = paused || helpOpen || cheatsOpen;
-        if (next === frozen) return;
-        frozen = next;
-        if (frozen) {
-            freezeAt = Date.now();
-            freezePerfAt = performance.now();
-            if (botTimer) { clearTimeout(botTimer); botTimer = null; }
-        } else {
-            const shift = freezeAt ? Date.now() - freezeAt : 0;
-            const perfShift = freezePerfAt ? performance.now() - freezePerfAt : 0;
-            freezeAt = 0;
-            freezePerfAt = 0;
-            wheelAt += shift;
-            wheelPerfAt += perfShift;
-            scheduleBot();
-        }
+        frozen = paused || helpOpen || cheatsOpen;
     }
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
@@ -396,7 +358,7 @@ export function mount(root, context = {}) {
     /* ---------------- render ---------------- */
     function render() {
         if (!state) {
-            statusEl.textContent = "Waiting for host…";
+            statusEl.textContent = "Loading…";
             syncOverlays();
             return;
         }
@@ -407,20 +369,9 @@ export function mount(root, context = {}) {
             inputEl.value = "";
         }
         ui.setChip("round", state.round);
-        ui.setChip("score", state.players[0].score);
-        ui.setChip("lives", state.players[0].lives);
-        const me = mySeat();
-        for (let s = 0; s < 2; s++) {
-            const card = sideEls[s],
-                p = state.players[s];
-            card.classList.toggle("active", state.phase === "play" && state.turn === s);
-            card.querySelector("[data-nm]").textContent = p.name + (s === me ? " (you)" : "");
-            card.querySelector("[data-sc]").textContent = String(p.score);
-            card.querySelector("[data-lv]").innerHTML = Array.from(
-                { length: LIVES },
-                (_, i) => '<i class="cc-dot' + (i < p.lives ? "" : " off") + '"></i>',
-            ).join("");
-        }
+        ui.setChip("score", state.score);
+        ui.setChip("lives", state.lives);
+
         const h = rotated(state.heights, state.n, viewRot);
         const wire = state.phase === "verify" || (cheats.xray && state.phase === "play");
         sceneEl.innerHTML = wire ? renderWireframe(h, state.n) : renderStack(h, state.n);
@@ -435,16 +386,15 @@ export function mount(root, context = {}) {
         padEl.querySelectorAll(".cc-key").forEach((b) => (b.disabled = !mine));
         nextBtn.hidden = state.phase !== "verify";
         if (state.phase === "verify") {
-            const ending = state.players.some((p) => p.lives <= 0) || state.round >= ROUNDS;
+            const ending = state.lives <= 0 || state.round >= ROUNDS;
             nextBtn.textContent = ending ? "See results" : "Next round";
         }
         if (state.phase === "verify" && state.last) {
-            const { actor, value, correct } = state.last;
-            const nm = state.players[actor].name;
+            const { value, correct } = state.last;
             fbEl.textContent = correct
-                ? nm + ": " + value + " — correct. Total " + state.answer + " cubes."
-                : nm + ": " + value + " — off by " + Math.abs(value - state.answer) +
-                ". Total " + state.answer + " cubes.";
+                ? "Correct — " + value + " cubes. Total " + state.answer + "."
+                : "You said " + value + " — off by " + Math.abs(value - state.answer) +
+                ". Total " + state.answer + ".";
             fbEl.className = "cc-feedback " + (correct ? "good" : "bad");
         } else {
             fbEl.textContent = "";
@@ -452,56 +402,43 @@ export function mount(root, context = {}) {
         }
         if (state.phase === "over") statusEl.textContent = "Game over";
         else if (state.phase === "verify") statusEl.textContent = "Verify the count";
-        else
-            statusEl.textContent =
-                state.turn === me ? "Your turn" : state.players[state.turn].name + " is counting…";
+        else statusEl.textContent = "Count the cubes";
 
         if (state.phase === "over") {
-            const w = state.winner;
-            overTitleEl.textContent =
-                w === -1 ? "Draw" : w === me ? "You win!" : state.players[w].name + " wins";
-            const [a, b] = state.players;
+            overTitleEl.textContent = state.endReason === "lives" ? "Game over" : "Well done!";
             overReasonEl.textContent =
-                a.name + " " + a.score + " — " + b.score + " " + b.name +
-                (state.endReason === "lives" ? " · out of lives" : "");
+                state.score + " / " + ROUNDS + " rounds correct" +
+                (state.endReason === "lives" ? " · out of lives" : " · all rounds complete");
         }
         syncOverlays();
     }
 
     function publish() {
         render();
-        scheduleBot();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
     }
 
-    /* ---------------- canonical actions (host only mutates) ---------------- */
-    function applyAction(action, actor) {
+    /* ---------------- singleplayer actions ---------------- */
+    function applyAction(action) {
         if (!state || !action || typeof action !== "object") return;
         if (action.type === "answer") {
-            if (state.phase !== "play" || actor !== state.turn) return;
+            if (state.phase !== "play") return;
             const v = Number(action.value);
             if (!Number.isInteger(v) || v < 0 || v > 999) return;
             const correct = v === state.answer;
-            const p = state.players[actor];
-            if (correct) p.score++;
-            else p.lives = Math.max(0, p.lives - 1);
-            state.last = { actor, value: v, correct };
+            if (correct) state.score++;
+            else state.lives = Math.max(0, state.lives - 1);
+            state.last = { value: v, correct };
             state.phase = "verify"; /* wireframe gate: never auto-advance */
         } else if (action.type === "next") {
             if (state.phase !== "verify") return;
-            const dead = state.players.findIndex((p) => p.lives <= 0);
-            if (dead !== -1) {
-                state.winner = 1 - dead;
+            if (state.lives <= 0) {
                 state.endReason = "lives";
                 state.phase = "over";
             } else if (state.round >= ROUNDS) {
-                const [a, b] = state.players;
-                state.winner = a.score === b.score ? -1 : a.score > b.score ? 0 : 1;
                 state.endReason = "rounds";
                 state.phase = "over";
             } else {
                 state.round++;
-                state.turn = (state.starter + state.round - 1) % 2;
                 const cfg = roundCfg(state.round - 1);
                 state.n = cfg.n;
                 state.heights = makeHeights(cfg.n, cfg.maxH);
@@ -510,39 +447,9 @@ export function mount(root, context = {}) {
                 state.phase = "play";
             }
         } else if (action.type === "restart") {
-            state = freshState(); /* re-rolls starter + seats */
+            state = freshState(); /* re-rolls the stack */
         } else return;
         publish();
-    }
-
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, mySeat());
-    }
-
-    /* ---------------- bot (AI mode only) ---------------- */
-    function scheduleBot() {
-        if (online || !state || frozen) return;
-        if (botTimer) {
-            clearTimeout(botTimer);
-            botTimer = null;
-        }
-        if (state.phase !== "play" || state.turn !== 1) return;
-        botTimer = setTimeout(() => {
-            botTimer = null;
-            if (!state || frozen || state.phase !== "play" || state.turn !== 1) return;
-            let guess;
-            if (!cheats.botBlunder && Math.random() < 0.7) guess = state.answer;
-            else {
-                const d = rnd(1, 3) * (Math.random() < 0.5 ? -1 : 1);
-                guess = Math.min(999, Math.max(0, state.answer + d));
-                if (guess === state.answer) guess = Math.min(999, guess + 1);
-            }
-            applyAction({ type: "answer", value: guess }, 1);
-        }, rnd(1200, 2400));
     }
 
     /* ---------------- local controls ---------------- */
@@ -553,12 +460,12 @@ export function mount(root, context = {}) {
     }
     function check() {
         if (!canPlay() || inputEl.value === "") return;
-        submitAction({ type: "answer", value: parseInt(inputEl.value, 10) });
+        applyAction({ type: "answer", value: parseInt(inputEl.value, 10) });
     }
     function advanceOrCheck() {
         if (frozen || !state) return;
-        if (state.phase === "verify") submitAction({ type: "next" });
-        else if (state.phase === "over") submitAction({ type: "restart" });
+        if (state.phase === "verify") applyAction({ type: "next" });
+        else if (state.phase === "over") applyAction({ type: "restart" });
         else check();
     }
     function restartGame() {
@@ -566,7 +473,7 @@ export function mount(root, context = {}) {
         helpOpen = false;
         paused = false;
         syncFreeze();
-        submitAction({ type: "restart" });
+        applyAction({ type: "restart" });
     }
     function pressKey(k) {
         if (!canPlay()) return;
@@ -575,15 +482,6 @@ export function mount(root, context = {}) {
         } else if (k === "C") inputEl.value = "";
         else if (k === "OK") check();
     }
-    function buildPad() {
-        padEl.innerHTML = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "OK"]
-            .map(
-                (k) =>
-                    '<button type="button" class="cc-key" data-k="' + k + '" disabled>' + k + "</button>",
-            )
-            .join("");
-    }
-
     /* ---------------- events ---------------- */
     function handleClick(event) {
         const t = event.target;
@@ -612,7 +510,7 @@ export function mount(root, context = {}) {
         if (a === "close-cheats") { toggleCheats(false); return; }
         if (a === "restart") { restartGame(); return; }
         if (a === "autofill") {
-            if (state && state.phase === "play" && state.turn === mySeat()) {
+            if (state && state.phase === "play") {
                 inputEl.value = String(state.answer);
                 inputEl.focus();
             }
@@ -621,7 +519,7 @@ export function mount(root, context = {}) {
         if (frozen) return;
         if (a === "rotate") rotate(1);
         else if (a === "submit") check();
-        else if (a === "next") submitAction({ type: "next" });
+        else if (a === "next") applyAction({ type: "next" });
     }
     function onPad(e) {
         if (frozen) return;
@@ -684,10 +582,9 @@ export function mount(root, context = {}) {
     function onSceneUp() { dragX = null; }
     function onWheel(e) {
         e.preventDefault();
-        const now = Date.now(), pnow = performance.now();
-        if (now - wheelAt < 160 || pnow - wheelPerfAt < 160) return;
+        const now = Date.now();
+        if (now - wheelAt < 160) return;
         wheelAt = now;
-        wheelPerfAt = pnow;
         rotate(e.deltaY > 0 ? 1 : -1);
     }
 
@@ -701,23 +598,10 @@ export function mount(root, context = {}) {
     sceneEl.addEventListener("pointercancel", onSceneUp);
     sceneEl.addEventListener("wheel", onWheel, { passive: false });
 
-    /* ---------------- boot: local / host / guest ---------------- */
-    buildPad();
+    /* ---------------- boot ---------------- */
     syncFreeze();
-    if (online) {
-        unsubs.push(room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
-        if (room.isHost) {
-            state = freshState();
-            publish();
-            unsubs.push(room.onAction((action) => applyAction(action, 1 - state.hostSeat)));
-        } else {
-            render();
-            unsubs.push(room.onState((nextState) => { state = nextState; render(); }));
-        }
-    } else {
-        state = freshState();
-        publish();
-    }
+    state = freshState();
+    publish();
 
     return {
         destroy() {
@@ -730,8 +614,6 @@ export function mount(root, context = {}) {
             sceneEl.removeEventListener("pointerup", onSceneUp);
             sceneEl.removeEventListener("pointercancel", onSceneUp);
             sceneEl.removeEventListener("wheel", onWheel);
-            if (botTimer) clearTimeout(botTimer);
-            unsubs.forEach((u) => { try { if (typeof u === "function") u(); } catch (_) { } });
             root.replaceChildren();
         },
     };

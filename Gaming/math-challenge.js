@@ -7,7 +7,6 @@
 /* Layout: HUD bar + fill-height board + internal help/cheat/pause.  */
 /* =============================================================== */
 
-import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
@@ -87,18 +86,12 @@ export function mount(root, context = {}) {
     const { onExit = () => {} } = context;
     const $ = (s) => root.querySelector(s);
 
-    /* ---------- first-run internal help ---------- */
-    let helpOpen = false;
-    try {
-        if (localStorage.getItem("math-challenge-help-seen") !== "1") {
-            helpOpen = true;
-            localStorage.setItem("math-challenge-help-seen", "1");
-        }
-    } catch (_) { /* storage blocked */ }
+    /* "How to play" selalu tampil lebih dulu saat game dibuka. */
+    let helpOpen = true;
 
     /* ---------------- shell (UI kit) ---------------- */
     const ui = createGameShell(root, {
-      prefix: "mc",
+      prefix: "mch",
       category: context.category || META.category,
       hud: { keys: { round: "level" }, values: { level: 1, score: 0, lives: LIVES, time: TIME_LIMIT } },
       info: [
@@ -108,12 +101,12 @@ export function mount(root, context = {}) {
       board: {
         type: "builder",
         build(board, { mk }) {
-          const wrap = mk("div", { class: "mc-wrap" }, board);
-          const timer = mk("div", { class: "mc-timer" }, wrap);
-          mk("div", { class: "mc-timer-fill", "data-el": "timer" }, timer);
-          mk("div", { class: "mc-question", "data-el": "q", text: "Ready?" }, wrap);
-          mk("div", { class: "mc-feedback", "data-el": "fb" }, wrap);
-          mk("div", { class: "mc-opts", "data-el": "opts" }, wrap);
+          const wrap = mk("div", { class: "mch-wrap" }, board);
+          const timer = mk("div", { class: "mch-timer" }, wrap);
+          mk("div", { class: "mch-timer-fill", "data-el": "timer" }, timer);
+          mk("div", { class: "mch-question", "data-el": "q", text: "Ready?" }, wrap);
+          mk("div", { class: "mch-feedback", "data-el": "fb" }, wrap);
+          mk("div", { class: "mch-opts", "data-el": "opts" }, wrap);
           return {};
         },
       },
@@ -257,7 +250,7 @@ export function mount(root, context = {}) {
         const pct = Math.max(0, (tLeft / TIME_LIMIT) * 100);
         timerEl.style.width = pct + "%";
         timerEl.className =
-            "mc-timer-fill" +
+            "mch-timer-fill" +
             (tLeft <= 3 ? " danger" : tLeft <= 6 ? " warn" : "");
         hud.time.textContent = String(tLeft);
     }
@@ -305,12 +298,12 @@ export function mount(root, context = {}) {
         q = makeQuestion(idx);
         qEl.textContent = q.text;
         fbEl.textContent = "";
-        fbEl.className = "mc-feedback";
+        fbEl.className = "mch-feedback";
         optsEl.innerHTML = "";
         q.options.forEach((o, i) => {
             const b = document.createElement("button");
             b.type = "button";
-            b.className = "mc-opt";
+            b.className = "mch-opt";
             b.dataset.i = String(i);
             b.dataset.v = String(o);
             b.textContent = String(o);
@@ -343,7 +336,7 @@ export function mount(root, context = {}) {
             solved++;
             score += 10 + Math.max(0, tLeft); /* speed bonus */
             fbEl.textContent = "Correct! +" + (10 + Math.max(0, tLeft));
-            fbEl.className = "mc-feedback good";
+            fbEl.className = "mch-feedback good";
             updateHud();
             if (solved >= TARGET) {
                 win();
@@ -358,7 +351,7 @@ export function mount(root, context = {}) {
             updateHud();
             fbEl.textContent =
                 (i < 0 ? "Time's up! " : "Wrong! ") + "Answer: " + q.answer;
-            fbEl.className = "mc-feedback bad";
+            fbEl.className = "mch-feedback bad";
             if (lives <= 0) {
                 schedule(lose, 900);
                 return;
@@ -376,7 +369,7 @@ export function mount(root, context = {}) {
         stopTick();
         pendingAction = null;
         ovTitle.textContent = title;
-        ovTitle.className = winFlag ? "mc-win" : "mc-lose";
+        ovTitle.className = winFlag ? "mch-win" : "mch-lose";
         ovReason.textContent = reason;
         syncUI();
     }
@@ -444,7 +437,7 @@ export function mount(root, context = {}) {
             const b = optsEl.children[i];
             if (b) b.classList.add("good");
             fbEl.textContent = "Answer: " + q.answer;
-            fbEl.className = "mc-feedback good";
+            fbEl.className = "mch-feedback good";
         } else if (kind === "time") {
             tLeft = TIME_LIMIT;
             deadline = performance.now() + TIME_LIMIT * 1000;
@@ -486,7 +479,7 @@ export function mount(root, context = {}) {
         const cheatBtn = t.closest("[data-cheatact]");
         if (cheatBtn) { doCheat(cheatBtn.dataset.cheatact); return; }
         if (t.closest("[data-act='start']")) { startGame(); return; }
-        const opt = t.closest(".mc-opt");
+        const opt = t.closest(".mch-opt");
         if (opt && !blocked()) answer(Number(opt.dataset.i));
     }
 

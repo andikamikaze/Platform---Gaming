@@ -4,9 +4,8 @@
   - id META harus sama dengan nama file tanpa .js (jigsaw-puzzle).
   - Setelah menyalin file ini, jalankan: node tools/build-games-manifest.mjs
   - Fitur: UI minimalis, popup referensi tiap level, generator level acak yang
-    dijamin bisa diselesaikan, 5 variasi gambar, mode Solo / VS Bot / multiplayer,
-    giliran & posisi pemain diacak, cheat overlay, tombol virtual untuk mobile,
-    keyboard + mouse untuk desktop. Tanpa teks tutorial. ASCII only.
+    dijamin bisa diselesaikan, 5 variasi gambar, mode singleplayer,
+    cheat overlay, tombol virtual untuk mobile, keyboard + mouse untuk desktop.
 */
 
 import { iconSVG } from "../JS/icons.js";
@@ -267,11 +266,29 @@ function levelConfig(level) {
    - rotasi selalu kelipatan 90 dan tombol Rotate selalu tersedia pada level
      rotasi, sehingga sudut apa pun bisa dinormalkan kembali ke 0;
    - level rotasi dipaksa punya minimal satu keping berotasi agar menantang. */
+function edgeSign(c, r, seed, vertical) {
+    /* Deterministic +1/-1 per internal edge so adjacent pieces interlock. */
+    let h = ((c + 1) * 374761393) ^ ((r + 1) * 668265263) ^ ((seed + 1) * 1442695041) ^ (vertical ? 2246822519 : 3266489917);
+    h = (h ^ (h >>> 13)) * 1274126177;
+    h = (h ^ (h >>> 16)) >>> 0;
+    return h % 2 === 0 ? 1 : -1;
+}
+
+function pieceEdges(c, r, cols, rows, seed) {
+    return {
+        top: r === 0 ? 0 : -edgeSign(c, r - 1, seed, true),
+        right: c === cols - 1 ? 0 : edgeSign(c, r, seed, false),
+        bottom: r === rows - 1 ? 0 : edgeSign(c, r, seed, true),
+        left: c === 0 ? 0 : -edgeSign(c - 1, r, seed, false),
+    };
+}
+
 function generateLevel(level, prevArt, gen) {
     const cfg = levelConfig(level);
     let artIdx = randInt(ARTS.length);
     if (ARTS.length > 1 && artIdx === prevArt)
         artIdx = (artIdx + 1 + randInt(ARTS.length - 1)) % ARTS.length;
+    const edgeSeed = randInt(1_000_000);
     const pieces = [];
     for (let r = 0; r < cfg.rows; r++)
         for (let c = 0; c < cfg.cols; c++)
@@ -283,20 +300,15 @@ function generateLevel(level, prevArt, gen) {
             });
     if (cfg.rotation && pieces.every((p) => p.rot === 0))
         pieces[randInt(pieces.length)].rot = 90 * (1 + randInt(3));
-    const first = randInt(2); /* acak siapa jalan duluan */
     return {
         level, cols: cfg.cols, rows: cfg.rows, rotation: cfg.rotation,
-        artIdx, pieces, order: shuffle(pieces.map((p) => p.id)),
-        first,
-        seats: Math.random() < 0.5 ? [0, 1] : [1, 0], /* acak posisi player */
-        turn: first,
-        scores: [0, 0], misses: [0, 0],
+        artIdx, edgeSeed, pieces, order: shuffle(pieces.map((p) => p.id)),
+        scores: [0], misses: [0],
         phase: "reference", startedAt: 0, doneIn: 0,
         winner: null, lastEvent: null, gen,
     };
 }
 
-const BOT_ACCURACY = 0.78;
 const CHEAT_LABEL = {
     straighten: "Straighten all", placeOne: "Place one", finish: "Finish level",
     clearMisses: "Clear misses", skip: "Skip level",
@@ -307,133 +319,122 @@ export const META = {
     name: "Jigsaw Puzzle",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Rebuild the picture piece by piece - solo, against the bot, or a friend.",
+    desc: "Rebuild the picture piece by piece in this relaxing singleplayer puzzle.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" aria-hidden="true"><path fill="currentColor" d="M12 16h8a4.5 4.5 0 1 1 9 0h7v8a4.5 4.5 0 1 0 0 9v7H12z"/></svg>',
     bg: ["#e0e7ff", "#c7d2fe"],
     bestKey: "jigsawPuzzleBestLevel",
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    let roomData = room?.room || null;
+    const { onExit = () => { }, category = META.category } = context;
     let state = null;
     let destroyed = false;
 
-    /* UI lokal (tidak diserialisasi ke room) */
+    /* UI lokal (tidak diserialisasi) */
     const ui = {
         selectedId: null, cursor: { c: 0, r: 0 },
         peek: false,
         gen: -1, prevPlaced: new Set(), lastEventSeq: 0,
         toastTimer: null, shakeTimer: null,
     };
-    let cheatOpen = false, helpOpen = false, paused = false, pauseAt = 0;
-    let botTimer = null, tickTimer = null;
+    let cheatOpen = false, helpOpen = true, paused = false, pauseAt = 0;
+    let tickTimer = null;
     const offs = [];
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (err) { }
 
-    /* First-run internal guide, once per browser (global help stays closed). */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("jigsaw-puzzle-help-seen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("jigsaw-puzzle-help-seen", "1"); } catch (_) { /* storage blocked */ }
-    }
-
-    /* ---------- shell + gaya minimalis (scoped .jp-app) ---------- */  const kitUI = createGameShell(root, {
-    prefix: "jp",
-    boardClass: "jp-stage",
-    category: context.category || META.category,
-    hud: { keys: { level: "level", score: "score", best: "best", time: "time" }, },
-    info: [
-    { raw: "<span class=\"jp-chip status gui-chip\" data-status=\"\" aria-live=\"polite\"><span data-hudval=\"status\">Ready</span></span>" },
-    { raw: "<span class=\"jp-chip gui-chip\"><small>Mode</small><b data-hudval=\"mode\">Solo</b></span>" },
-    { raw: "<span class=\"jp-chip gui-chip\" data-hud=\"grid\"><small>Grid</small><b data-hudval=\"grid\">3 x 3</b></span>" },
-    { raw: "<span class=\"jp-chip gui-chip\"><small>Placed</small><b data-hudval=\"placed\">0/9</b></span>" },
-    { raw: "<span class=\"jp-chip gui-chip\" data-hud=\"turn\" hidden=\"\"><small>Turn</small><b data-hudval=\"turn\">You</b></span>" },
-    { raw: "<span class=\"jp-sp gui-chip\"></span>" },
-    { raw: '<span class="gui-chip" data-hud></span>' }
-    ],
-    controls: [
-    { label: "Solo", attrs: "type=\"button\" data-mode=\"solo\"" },
-    { label: "VS Bot", attrs: "type=\"button\" data-mode=\"bot\"" },
-    { label: "Rotate", attrs: "type=\"button\" data-act=\"rotate\"" },
-    { label: "Peek", attrs: "type=\"button\" data-act=\"peek\"" },
-    { label: "Clear", attrs: "type=\"button\" data-act=\"deselect\"" }
-    ],
-    board: {
-      type: "builder",
-      build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<div class=\"jp-layout\">\r\n      <div class=\"jp-board-col\"><div class=\"jp-board\" data-grid=\"\"></div></div>\r\n      <div class=\"jp-side\">\r\n        <div class=\"jp-tray-head\"><span>Pieces</span><span data-traycount=\"\"></span></div>\r\n        <div class=\"jp-tray\" data-tray=\"\"></div>\r\n      </div>\r\n    </div>\r\n    \r\n    \r\n    \r\n    \r\n    \r\n    <div class=\"jp-toast\" data-toast=\"\" aria-live=\"polite\"></div>");
-      },
-    },
-    overlays: {
-      help: {
-        title: "How to play",
-        closeLabel: "Close", closeAction: "help-close",
-        sections: [
-      { title: "Desktop", items: ["Pick a piece from the tray, then click a grid cell to place it.","<span class=\"gui-kbd\">X</span> / right-click piece — rotate 90 degrees","<span class=\"gui-kbd\">V</span> — peek at the full picture","Arrows — move cursor · <span class=\"gui-kbd\">Enter</span> — place · <span class=\"gui-kbd\">Esc</span> — clear selection","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart"], paragraphs: [] },
-      { title: "Mobile", items: ["Tap a piece, then tap a cell. Tap the selected piece again to deselect.","Use the Rotate and Peek buttons in the HUD."], paragraphs: [] },
-      { title: "Rules", items: ["A piece fits only in its home cell and only when its rotation is 0.","Wrong cell or angle counts as a miss; a wrong placement toggles the turn in races.","Solo: finish the picture. VS Bot / multiplayer: most correctly placed pieces wins.","A reference picture appears at the start of every level."], paragraphs: [] }
+    /* ---------- shell ---------- */
+    const kitUI = createGameShell(root, {
+        prefix: "jp",
+        boardClass: "jp-stage",
+        category: category || META.category,
+        hud: { keys: { level: "level", score: "score", best: "best", time: "time" } },
+        info: [
+            { raw: "<span class=\"gui-chip\" aria-live=\"polite\"><span class=\"gui-chip-label\">STATUS</span> <b data-hudval=\"status\">Ready</b></span>" },
+            { raw: "<span class=\"gui-chip\"><span class=\"gui-chip-label\">GRID</span> <b data-hudval=\"grid\">3 x 3</b></span>" },
+            { raw: "<span class=\"gui-chip\"><span class=\"gui-chip-label\">PLACED</span> <b data-hudval=\"placed\">0/9</b></span>" },
+            { raw: "<span class=\"gui-chip\"><span class=\"gui-chip-label\">MISSES</span> <b data-hudval=\"misses\">0</b></span>" },
         ],
-        note: "Press H to reopen this guide",
-        primary: "Got it", primaryAction: "help-close",
-      },
-      cheats: {
-        title: "Cheats",
-        closeLabel: "Close", closeAction: "cheat-close",
-        paragraphs: ["<span data-reveal-label=\"\">Reveal picture</span>","<p class=\"jp-note\" data-cheatnote=\"\"></p>"],
-        cardActions: [
-      { key: "cheat", value: "reveal", label: "Reveal picture" },
-      { key: "cheat", value: "straighten", label: "Straighten all" },
-      { key: "cheat", value: "placeOne", label: "Place one" },
-      { key: "cheat", value: "finish", label: "Finish level" },
-      { key: "cheat", value: "clearMisses", label: "Clear misses" },
-      { key: "cheat", value: "skip", label: "Skip level" }
+        controls: [
+            { label: "Rotate", attrs: "type=\"button\" data-act=\"rotate\"", icon: "refresh" },
+            { label: "Peek", attrs: "type=\"button\" data-act=\"peek\"" },
+            { label: "Clear", attrs: "type=\"button\" data-act=\"deselect\"" },
         ],
-      },
-      pause: {
-        title: "Paused",
-        primary: "Resume", primaryAction: "resume",
-      },
-    ref: {
-      title: "ref",
-      body: "",
-    },
-    done: {
-      title: "done",
-      body: "",
-    }
-    },
-  });
+        board: {
+            type: "builder",
+            build(board) {
+                board.insertAdjacentHTML("beforeend",
+                    "<div class=\"jp-layout\">" +
+                    "<div class=\"jp-board-col\"><div class=\"jp-board\" data-grid=\"\"></div></div>" +
+                    "<div class=\"jp-side\">" +
+                    "<div class=\"jp-tray-head\"><span>Pieces</span><span data-traycount=\"\"></span></div>" +
+                    "<div class=\"jp-tray\" data-tray=\"\"></div>" +
+                    "</div>" +
+                    "</div>" +
+                    "<div class=\"jp-toast\" data-toast=\"\" aria-live=\"polite\"></div>");
+            },
+        },
+        overlays: {
+            help: {
+                title: "How to play",
+                closeLabel: "Close", closeAction: "help-close",
+                sections: [
+                    { title: "Goal", items: ["Rebuild the picture by placing every piece in its correct cell.", "A reference picture appears at the start of every level."], paragraphs: [] },
+                    { title: "Desktop", items: ["Pick a piece from the tray, then click a grid cell to place it.", "<span class=\"gui-kbd\">X</span> / right-click piece — rotate 90 degrees", "<span class=\"gui-kbd\">V</span> — peek at the full picture", "Arrows — move cursor · <span class=\"gui-kbd\">Enter</span> — place · <span class=\"gui-kbd\">Esc</span> — clear selection", "<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart"], paragraphs: [] },
+                    { title: "Mobile", items: ["Tap a piece, then tap a cell. Tap the selected piece again to deselect.", "Use the Rotate and Peek buttons below the HUD."], paragraphs: [] },
+                    { title: "Rules", items: ["A piece fits only in its home cell and only when its rotation is 0.", "Wrong cell or angle counts as a miss and keeps the piece in the tray.", "Finish the picture to unlock the next level."], paragraphs: [] },
+                ],
+                note: "Press H to reopen this guide",
+                primary: "Got it", primaryAction: "help-close",
+            },
+            cheats: {
+                title: "Cheats",
+                closeLabel: "Close", closeAction: "cheat-close",
+                paragraphs: ["<span data-reveal-label=\"\">Reveal picture</span>"],
+                cardActions: [
+                    { key: "cheat", value: "reveal", label: "Reveal picture" },
+                    { key: "cheat", value: "straighten", label: "Straighten all" },
+                    { key: "cheat", value: "placeOne", label: "Place one" },
+                    { key: "cheat", value: "finish", label: "Finish level" },
+                    { key: "cheat", value: "clearMisses", label: "Clear misses" },
+                    { key: "cheat", value: "skip", label: "Skip level" },
+                ],
+            },
+            pause: {
+                title: "Paused",
+                primary: "Resume", primaryAction: "resume",
+            },
+            ref: {
+                title: "Level preview",
+                body: "<div data-ref-body></div>",
+            },
+            done: {
+                title: "Level complete",
+                body: "<div data-done-body></div>",
+            },
+        },
+    });
 
-  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
-  root.querySelector(".gui-controls")?.setAttribute("data-seg", "");
-  root.querySelectorAll("[data-ui-action]").forEach((b) => {
-    const a = b.dataset.uiAction;
-    b.dataset.act = a;
-    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
-    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
-    if (a === "cheats") b.dataset.cheatOpen = "";
-  });
-  (() => {
-    const pb = root.querySelector('[data-ui-action="pause"]');
-    if (pb && !root.querySelector('[data-pause-icon]')) {
-      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
-      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
-      pb.prepend(w);
-    }
-  })();
-  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("jp-btn-label"));
-  root.querySelectorAll("[data-hud]").forEach((el) => el.setAttribute("data-hudval", el.dataset.hud || ""));
-  root.querySelector('[data-ov="ref"]')?.setAttribute("data-ref", "");
-  root.querySelector('[data-ov="done"]')?.setAttribute("data-done", "");
-
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+        const a = b.dataset.uiAction;
+        b.dataset.act = a;
+        if (a === "pause") { b.dataset.pauseBtn = ""; }
+        if (a === "restart") { b.dataset.restartBtn = ""; }
+        if (a === "cheats") b.dataset.cheatOpen = "";
+    });
+    (() => {
+        const pb = root.querySelector('[data-ui-action="pause"]');
+        if (pb && !root.querySelector('[data-pause-icon]')) {
+            const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+            const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+            pb.prepend(w);
+        }
+    })();
+    root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("jp-btn-label"));
+    root.querySelectorAll("[data-hud]").forEach((el) => el.setAttribute("data-hudval", el.dataset.hud || ""));
 
     const $ = (s) => root.querySelector(s);
-    const segEl = $("[data-seg]");
     const grid = $("[data-grid]");
     const trayEl = $("[data-tray]");
     const trayCount = $("[data-traycount]");
@@ -444,20 +445,18 @@ export function mount(root, context = {}) {
         pause: $('[data-ov="pause"]'),
         help: $('[data-ov="help"]'),
     };
-    const refCard = $("[data-ref]");
-    const doneCard = $("[data-done]");
+    const refBody = $("[data-ref-body]");
+    const doneBody = $("[data-done-body]");
     const toastEl = $("[data-toast]");
     const hud = {
         status: $('[data-hudval="status"]'),
-        mode: $('[data-hudval="mode"]'),
         level: $('[data-hudval="level"]'),
         grid: $('[data-hudval="grid"]'),
         placed: $('[data-hudval="placed"]'),
         time: $('[data-hudval="time"]'),
         score: $('[data-hudval="score"]'),
-        turn: $('[data-hudval="turn"]'),
         best: $('[data-hudval="best"]'),
-        turnChip: $('[data-hud="turn"]'),
+        misses: $('[data-hudval="misses"]'),
     };
     const rotateBtn = $('[data-act="rotate"]');
     const peekBtn = $('[data-act="peek"]');
@@ -466,17 +465,12 @@ export function mount(root, context = {}) {
     const pauseBtn = $("[data-pause]");
     const restartBtn = $("[data-restart]");
     const revealLabel = $("[data-reveal-label]");
-    const cheatNote = $("[data-cheatnote]");
 
     /* ---------- util ---------- */
     const fmt = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     const byId = (id) => (state ? state.pieces.find((p) => p.id === id) : null);
     const placedAt = (c, r) =>
         state.pieces.find((p) => p.placed && p.homeCol === c && p.homeRow === r);
-    const mySeat = () => (state ? state.seats[playerIndex] : 0);
-    const oppName = () => (online ? (playerIndex === 0 ? "Guest" : "Host") : "Bot");
-    const seatLabel = (seat) =>
-        seat === mySeat() ? "You" : online ? (state.seats[0] === seat ? "Host" : "Guest") : "Bot";
     const elapsed = () =>
         state && state.phase === "playing"
             ? Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000))
@@ -489,21 +483,87 @@ export function mount(root, context = {}) {
         ui.toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1500);
     }
 
-    /* SVG keping: string ART yang sama, dipotong lewat viewBox (tanpa defs/id).
-       preserveAspectRatio meet + wadah kotak membuat rotasi 90 derajat tidak
-       pernah meluber keluar tombol (perbaikan bug klik di level 2). */
-    function pieceSvg(p) {
+    function jigsawPath(x, y, w, h, e, tab) {
+        /* Build a clockwise jigsaw path. e values: 0 flat, 1 tab outward, -1 inward. */
+        const p = [];
+        const line = (X, Y) => p.push("L" + X + " " + Y);
+        const cubic = (x1, y1, x2, y2, X, Y) => p.push("C" + x1 + " " + y1 + " " + x2 + " " + y2 + " " + X + " " + Y);
+
+        function edge(x0, y0, dx, dy, nx, ny, len, sign) {
+            if (!sign) { line(x0 + dx * len, y0 + dy * len); return; }
+            const t = tab * sign;
+            const a = len * 0.35, b = len * 0.65, mid = len * 0.5;
+            const n1 = t * 0.2, n2 = t * 1.0;
+            line(x0 + dx * a, y0 + dy * a);
+            cubic(
+                x0 + dx * (a + len * 0.05) + nx * n1, y0 + dy * (a + len * 0.05) + ny * n1,
+                x0 + dx * (mid - len * 0.12) + nx * n2, y0 + dy * (mid - len * 0.12) + ny * n2,
+                x0 + dx * mid + nx * n2, y0 + dy * mid + ny * n2
+            );
+            cubic(
+                x0 + dx * (mid + len * 0.12) + nx * n2, y0 + dy * (mid + len * 0.12) + ny * n2,
+                x0 + dx * (b - len * 0.05) + nx * n1, y0 + dy * (b - len * 0.05) + ny * n1,
+                x0 + dx * b, y0 + dy * b
+            );
+            line(x0 + dx * len, y0 + dy * len);
+        }
+
+        p.push("M" + x + " " + y);
+        edge(x, y, 1, 0, 0, -1, w, e.top);
+        edge(x + w, y, 0, 1, 1, 0, h, e.right);
+        edge(x + w, y + h, -1, 0, 0, 1, w, e.bottom);
+        edge(x, y + h, 0, -1, -1, 0, h, e.left);
+        p.push("Z");
+        return p.join("");
+    }
+
+    let clipSeq = 0;
+    function pieceSvg(p, opts = {}) {
         const w = ART_W / state.cols, h = ART_H / state.rows;
         const x = p.homeCol * w, y = p.homeRow * h;
+        const e = pieceEdges(p.homeCol, p.homeRow, state.cols, state.rows, state.edgeSeed || 0);
+        const tab = Math.min(w, h) * 0.22;
+        const pad = tab + 2;
+        const vx = x - pad, vy = y - pad, vw = w + pad * 2, vh = h + pad * 2;
+        const path = jigsawPath(x, y, w, h, e, tab);
+        const clipId = "jpclip" + (clipSeq++);
+        const stroke = opts.stroke || "rgba(255,255,255,.55)";
+        const sw = opts.strokeWidth || 1.6;
+        const px = (pad / w) * 100;
+        const py = (pad / h) * 100;
+        const pw = (vw / w) * 100;
+        const ph = (vh / h) * 100;
+        const posStyle = "position:absolute;left:-" + px.toFixed(3) + "%;top:-" + py.toFixed(3) + "%;width:" + pw.toFixed(3) + "%;height:" + ph.toFixed(3) + "%;";
         return (
-            '<svg viewBox="' + x + " " + y + " " + w + " " + h +
-            '" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
-            ARTS[state.artIdx].svg +
-            '<rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="' + (w - 2) +
-            '" height="' + (h - 2) + '" rx="2" fill="none" stroke="rgba(17,24,39,.28)" stroke-width="1.5"/>' +
+            '<svg viewBox="' + vx + " " + vy + " " + vw + " " + vh +
+            '" preserveAspectRatio="xMidYMid meet" aria-hidden="true" style="' + posStyle + '">' +
+            '<defs><clipPath id="' + clipId + '"><path d="' + path + '"/></clipPath></defs>' +
+            '<g clip-path="url(#' + clipId + ')">' + ARTS[state.artIdx].svg + "</g>" +
+            '<path class="jp-edge" d="' + path + '" fill="none" stroke="' + stroke + '" stroke-width="' + sw + '" stroke-linejoin="round"/>' +
             "</svg>"
         );
     }
+    function slotSvg(c, r) {
+        const w = ART_W / state.cols, h = ART_H / state.rows;
+        const x = c * w, y = r * h;
+        const e = pieceEdges(c, r, state.cols, state.rows, state.edgeSeed || 0);
+        const tab = Math.min(w, h) * 0.22;
+        const pad = tab + 2;
+        const vx = x - pad, vy = y - pad, vw = w + pad * 2, vh = h + pad * 2;
+        const path = jigsawPath(x, y, w, h, e, tab);
+        const px = (pad / w) * 100;
+        const py = (pad / h) * 100;
+        const pw = (vw / w) * 100;
+        const ph = (vh / h) * 100;
+        const posStyle = "position:absolute;left:-" + px.toFixed(3) + "%;top:-" + py.toFixed(3) + "%;width:" + pw.toFixed(3) + "%;height:" + ph.toFixed(3) + "%;";
+        return (
+            '<svg viewBox="' + vx + " " + vy + " " + vw + " " + vh +
+            '" preserveAspectRatio="xMidYMid meet" aria-hidden="true" class="jp-slot-shape" style="' + posStyle + '">' +
+            '<path d="' + path + '" stroke-linejoin="round"/>' +
+            "</svg>"
+        );
+    }
+
     const fullArt = (idx) =>
         '<svg viewBox="0 0 480 360" aria-hidden="true">' + ARTS[idx].svg + "</svg>";
 
@@ -511,38 +571,30 @@ export function mount(root, context = {}) {
     function syncHud() {
         const set = (node, val) => { if (node) node.textContent = String(val); };
         if (!state) {
-            set(hud.status, "Waiting for host");
-            set(hud.mode, online ? "Multiplayer" : "Solo");
+            set(hud.status, "Loading");
             set(hud.level, "—");
             set(hud.grid, "—");
             set(hud.placed, "—");
             set(hud.time, "0:00");
             set(hud.score, "—");
             set(hud.best, "Lv " + best);
-            hud.turnChip.hidden = true;
+            set(hud.misses, "0");
             return;
         }
-        const race = state.mode !== "solo";
-        const ms = mySeat(), os = 1 - ms;
         const playing = state.phase === "playing";
         const total = state.pieces.length;
         const done = state.pieces.filter((p) => p.placed).length;
         set(hud.status,
             state.phase === "reference" ? "Ready" :
                 state.phase === "complete" ? "Finished" :
-                    race ? (state.turn === ms ? "Your turn" : state.mode === "bot" ? "Bot is thinking" : "Opponent's turn") :
-                        "In progress");
-        set(hud.mode, state.mode === "solo" ? "Solo" : state.mode === "bot" ? "VS Bot" : "Multiplayer");
+                    paused ? "Paused" : "In progress");
         set(hud.level, state.level);
         set(hud.grid, state.cols + " x " + state.rows);
         set(hud.placed, done + "/" + total);
         set(hud.time, playing ? fmt(elapsed()) : state.phase === "complete" ? fmt(state.doneIn) : "0:00");
-        set(hud.score, race
-            ? "You " + state.scores[ms] + " / " + oppName() + " " + state.scores[os]
-            : state.misses[ms] + " miss");
+        set(hud.score, done + "/" + total);
         set(hud.best, "Lv " + best);
-        hud.turnChip.hidden = !(race && playing);
-        if (race && playing) set(hud.turn, seatLabel(state.turn));
+        set(hud.misses, state.misses[0]);
     }
 
     function syncPauseButton() {
@@ -554,8 +606,7 @@ export function mount(root, context = {}) {
         if (ico) ico.outerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
     }
 
-    /* Pause freezes the clock and the bot; the Date.now() anchor is shifted on
-       resume so elapsed time does not jump forward. */
+    /* Pause freezes the clock; the Date.now() anchor is shifted on resume. */
     function setPaused(on) {
         if (!state) return;
         on = typeof on === "boolean" ? on : !paused;
@@ -563,7 +614,6 @@ export function mount(root, context = {}) {
         if (on) {
             paused = true;
             pauseAt = Date.now();
-            if (botTimer) { clearTimeout(botTimer); botTimer = null; }
             clearTimeout(ui.toastTimer);
             toastEl.classList.remove("show");
         } else {
@@ -572,8 +622,6 @@ export function mount(root, context = {}) {
                 state.startedAt += held;
             paused = false;
             pauseAt = 0;
-            if (online && room.isHost) room.publishState(state).catch(console.warn);
-            scheduleBot();
         }
         render();
     }
@@ -592,10 +640,8 @@ export function mount(root, context = {}) {
 
     function setControls() {
         const playing = !!state && state.phase === "playing";
-        const race = !!state && state.mode !== "solo";
-        const myTurn = !state || !race || state.turn === mySeat();
         const blocked = helpOpen || cheatOpen || paused;
-        rotateBtn.disabled = !playing || !state.rotation || !ui.selectedId || !myTurn || blocked;
+        rotateBtn.disabled = !playing || !state.rotation || !ui.selectedId || blocked;
         deselectBtn.disabled = !ui.selectedId || blocked;
         restartBtn.disabled = !state;
         cheatsBtn.disabled = !state;
@@ -603,8 +649,7 @@ export function mount(root, context = {}) {
         peekBtn.disabled = blocked;
         peekBtn.classList.toggle("on", ui.peek);
         peekBtn.setAttribute("aria-pressed", String(ui.peek));
-        revealLabel.textContent = ui.peek ? "Hide picture" : "Reveal picture";
-        cheatNote.textContent = online ? "Cheats affect both players." : "";
+        if (revealLabel) revealLabel.textContent = ui.peek ? "Hide picture" : "Reveal picture";
         syncPauseButton();
     }
 
@@ -619,11 +664,10 @@ export function mount(root, context = {}) {
         if (destroyed) return;
         if (!state) {
             grid.innerHTML = "";
-            trayEl.innerHTML = '<div class="jp-empty">Loading room...</div>';
+            trayEl.innerHTML = '<div class="jp-empty">Loading...</div>';
             trayCount.textContent = "";
             ov.ref.hidden = true; ov.done.hidden = true; ov.cheats.hidden = true;
             ov.pause.hidden = true; ov.help.hidden = !helpOpen;
-            segEl.style.display = "none";
             syncHud();
             setControls();
             return;
@@ -639,11 +683,7 @@ export function mount(root, context = {}) {
         const sel = byId(ui.selectedId);
         if (!sel || sel.placed) ui.selectedId = null;
 
-        const race = state.mode !== "solo";
-        const ms = mySeat(), os = 1 - ms;
-        const opp = oppName();
         const playing = state.phase === "playing";
-        const myTurn = !race || state.turn === ms;
         const total = state.pieces.length;
         const done = state.pieces.filter((p) => p.placed).length;
 
@@ -659,10 +699,6 @@ export function mount(root, context = {}) {
             try { localStorage.setItem(META.bestKey, String(best)); } catch (err) { }
         }
 
-        /* satu bar HUD: semuainfo + kontrol, papan tetap fokus pada puzzle */
-        segEl.style.display = online ? "none" : "flex";
-        segEl.querySelectorAll("button").forEach((b) =>
-            b.classList.toggle("on", b.dataset.mode === state.mode));
         syncHud();
 
         /* papan */
@@ -678,7 +714,7 @@ export function mount(root, context = {}) {
                     '<button type="button" class="jp-cell' + (p ? " locked" : "") + (cur ? " cur" : "") + (pop ? " pop" : "") +
                     '" data-cell="' + c + "," + r + '"' + (p ? " disabled" : "") +
                     ' aria-label="Cell ' + (c + 1) + "," + (r + 1) + '">' +
-                    (p ? pieceSvg(p) + '<span class="jp-own s' + p.by + '"></span>' : "") +
+                    (p ? pieceSvg(p) : slotSvg(c, r)) +
                     "</button>";
             }
         }
@@ -690,12 +726,11 @@ export function mount(root, context = {}) {
         const focusId = hadTrayFocus ? active.getAttribute("data-piece") : null;
         const rest = state.order.map(byId).filter((p) => p && !p.placed);
         trayCount.textContent = rest.length + " left";
-        trayEl.classList.toggle("wait", race && playing && !myTurn);
         trayEl.innerHTML = rest.length
             ? rest.map((p) =>
                 '<button type="button" class="jp-piece' + (p.id === ui.selectedId ? " sel" : "") +
                 '" data-piece="' + p.id + '" style="--rot:' + p.rot + 'deg" aria-pressed="' +
-                (p.id === ui.selectedId) + '" aria-label="Piece ' + p.id.slice(1) + '">' + pieceSvg(p) + "</button>"
+                (p.id === ui.selectedId) + '" aria-label="Piece ' + p.id.slice(1) + '"><span class="jp-frame">' + pieceSvg(p) + "</span></button>"
             ).join("")
             : '<div class="jp-empty">' + (done === total && total > 0 ? "All pieces placed" : "No pieces") + "</div>";
         if (hadTrayFocus) {
@@ -705,44 +740,29 @@ export function mount(root, context = {}) {
 
         setControls();
 
-        /* popup referensi gambar final di awal SETIAP level (tanpa tutorial) */
+        /* popup referensi gambar final di awal SETIAP level */
         ov.ref.hidden = state.phase !== "reference" || cheatOpen || helpOpen || paused;
         if (!ov.ref.hidden) {
-            const oppSeat = 1 - ms;
-            refCard.innerHTML =
-                '<div class="jp-head"><h3>Level ' + state.level + "</h3></div>" +
-                '<div class="jp-body">' +
+            const refTitle = ov.ref.querySelector(".gui-head h3");
+            if (refTitle) refTitle.textContent = "Level " + state.level;
+            refBody.innerHTML =
                 '<div class="jp-art">' + fullArt(state.artIdx) + "</div>" +
                 '<div class="jp-meta"><span>' + state.cols + " x " + state.rows + "</span><span>" +
                 (state.rotation ? "Rotation on" : "No rotation") + "</span><span>" + ARTS[state.artIdx].name + "</span></div>" +
-                (race
-                    ? '<div class="jp-seats">' +
-                    '<span><i class="dot s' + ms + '"></i>You (' + playerName + ") are Player " + (ms + 1) + "</span>" +
-                    '<span><i class="dot s' + oppSeat + '"></i>' + opp + " is Player " + (oppSeat + 1) + "</span>" +
-                    "<span>First move: " + seatLabel(state.first) + "</span></div>"
-                    : "") +
-                "</div>" +
-                '<div class="jp-foot"><div class="jp-row"><button type="button" class="jp-btn primary" data-act="start">' + icon("play") +
-                'Start</button><button type="button" class="jp-btn" data-act="reroll">' + icon("shuffle") + "New picture</button></div></div>";
+                '<div class="jp-row"><button type="button" class="gui-btn gui-primary" data-act="start">' + icon("play") +
+                ' Start</button><button type="button" class="gui-btn" data-act="reroll">' + icon("shuffle") + " New picture</button></div>";
         }
 
         /* popup hasil level */
         ov.done.hidden = state.phase !== "complete" || cheatOpen || helpOpen || paused;
         if (!ov.done.hidden) {
-            const title = !race ? "Picture complete" :
-                state.winner === "draw" ? "Draw" :
-                    state.winner === ms ? "You win" : opp + " wins";
-            doneCard.innerHTML =
-                '<div class="jp-head"><h3>' + title + "</h3></div>" +
-                '<div class="jp-body">' +
-                (race
-                    ? '<div class="jp-score"><i class="dot s' + ms + '"></i>' + state.scores[ms] + " : " + state.scores[os] +
-                    '<i class="dot s' + os + '"></i></div><div class="jp-meta"><span>You</span><span>' + opp + "</span><span>Time " + fmt(state.doneIn) + "</span></div>"
-                    : '<div class="jp-meta"><span>Time ' + fmt(state.doneIn) + "</span><span>" + state.misses[ms] + " misses</span></div>") +
+            const doneTitle = ov.done.querySelector(".gui-head h3");
+            if (doneTitle) doneTitle.textContent = "Picture complete";
+            doneBody.innerHTML =
+                '<div class="jp-meta"><span>Level ' + state.level + '</span><span>Time ' + fmt(state.doneIn) + "</span><span>" + state.misses[0] + " misses</span></div>" +
                 '<div class="jp-art">' + fullArt(state.artIdx) + "</div>" +
-                "</div>" +
-                '<div class="jp-foot"><div class="jp-row"><button type="button" class="jp-btn primary" data-act="next">Next level</button>' +
-                '<button type="button" class="jp-btn" data-act="replay">Replay</button></div></div>';
+                '<div class="jp-row"><button type="button" class="gui-btn gui-primary" data-act="next">Next level</button>' +
+                '<button type="button" class="gui-btn" data-act="replay">Replay</button></div>';
         }
 
         /* satu modal aktif: help > cheats > pause > hasil/referensi */
@@ -750,21 +770,17 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || helpOpen || cheatOpen;
         ov.help.hidden = !helpOpen;
 
-        /* umpan balik event terakhir (miss / cheat) untuk kedua sisi */
+        /* umpan balik event terakhir */
         const ev = state.lastEvent;
         if (ev && ev.seq > ui.lastEventSeq) {
             ui.lastEventSeq = ev.seq;
             if (ev.t === "miss") {
-                if (ev.seat === ms) {
-                    toast("Miss - wrong cell or angle");
-                    const tile = trayEl.querySelector('[data-piece="' + ev.id + '"]');
-                    if (tile) {
-                        tile.classList.add("shake");
-                        clearTimeout(ui.shakeTimer);
-                        ui.shakeTimer = setTimeout(() => tile.classList.remove("shake"), 350);
-                    }
-                } else {
-                    toast(opp + " missed");
+                toast("Miss - wrong cell or angle");
+                const tile = trayEl.querySelector('[data-piece="' + ev.id + '"]');
+                if (tile) {
+                    tile.classList.add("shake");
+                    clearTimeout(ui.shakeTimer);
+                    ui.shakeTimer = setTimeout(() => tile.classList.remove("shake"), 350);
                 }
             } else if (ev.t === "cheat") {
                 toast("Cheat: " + (CHEAT_LABEL[ev.kind] || ev.kind));
@@ -773,8 +789,8 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- mesin state (serializable; host = sumber kebenaran) ---------- */
-    function createMatch(m) {
-        return { mode: m, wins: [0, 0], evSeq: 0, ...generateLevel(1, -1, 1) };
+    function createMatch() {
+        return { evSeq: 0, ...generateLevel(1, -1, 1) };
     }
     function regen(level) {
         Object.assign(state, generateLevel(level, state.artIdx, state.gen + 1));
@@ -785,95 +801,30 @@ export function mount(root, context = {}) {
         e.at = Date.now();
         state.lastEvent = e;
     }
-    function attemptPlace(p, c, r, seat) {
+    function attemptPlace(p, c, r) {
         if (isAccepted(p, c, r)) {
-            p.placed = true; p.by = seat; state.scores[seat]++;
-            pushEvent({ t: "place", seat, id: p.id });
+            p.placed = true; p.by = 0; state.scores[0]++;
+            pushEvent({ t: "place", id: p.id });
         } else {
-            state.misses[seat]++;
-            pushEvent({ t: "miss", seat, id: p.id });
+            state.misses[0]++;
+            pushEvent({ t: "miss", id: p.id });
         }
-        if (state.mode !== "solo") state.turn = 1 - state.turn;
         if (state.pieces.every((q) => q.placed)) finishLevel();
     }
     function finishLevel() {
         state.phase = "complete";
         state.doneIn = Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000));
-        if (state.mode !== "solo") {
-            state.winner =
-                state.scores[0] === state.scores[1] ? "draw" :
-                    state.scores[0] > state.scores[1] ? 0 : 1;
-            if (state.winner !== "draw") state.wins[state.winner]++;
-        } else {
-            state.winner = null;
-        }
+        state.winner = 0;
     }
-    function botMove(seat) {
-        const rest = state.pieces.filter((p) => !p.placed);
-        if (!rest.length) return;
-        const p = rest[randInt(rest.length)];
-        if (Math.random() < BOT_ACCURACY) {
-            p.rot = 0;
-            attemptPlace(p, p.homeCol, p.homeRow, seat);
-            return;
-        }
-        const wrong = [];
-        for (let r = 0; r < state.rows; r++)
-            for (let c = 0; c < state.cols; c++)
-                if (!placedAt(c, r) && !(c === p.homeCol && r === p.homeRow)) wrong.push({ c, r });
-        if (!wrong.length) {
-            p.rot = 0;
-            attemptPlace(p, p.homeCol, p.homeRow, seat);
-            return;
-        }
-        const t = wrong[randInt(wrong.length)];
-        attemptPlace(p, t.c, t.r, seat);
-    }
-    function scheduleBot() {
-        const want = !online && !paused && !!state && state.mode === "bot" &&
-            state.phase === "playing" && state.turn === state.seats[1];
-        if (!want) {
-            if (botTimer) { clearTimeout(botTimer); botTimer = null; }
-            return;
-        }
-        if (botTimer) return;
-        botTimer = setTimeout(() => {
-            botTimer = null;
-            if (!destroyed) applyAction({ type: "botMove" }, 1);
-        }, 900 + randInt(900));
-    }
-    function publish() {
-        render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-        scheduleBot();
-    }
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, playerIndex);
-    }
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (destroyed || !state || !action) return;
-        if ((paused || helpOpen) && actor === playerIndex) return;
-        if (actor !== 0 && actor !== 1) return;
-        const seat = state.seats[actor];
-        const race = state.mode !== "solo";
-        const myTurn = !race || state.turn === seat;
+        if (paused || helpOpen) return;
         const playing = state.phase === "playing";
         switch (action.type) {
-            case "mode":
-                if (online) return;
-                if (action.mode !== "solo" && action.mode !== "bot") return;
-                if (action.mode === state.mode) return;
-                state = createMatch(action.mode);
-                break;
             case "start":
                 if (state.phase !== "reference") return;
                 state.phase = "playing";
                 state.startedAt = Date.now();
-                state.turn = state.first;
                 break;
             case "reroll":
                 if (state.phase !== "reference") return;
@@ -887,28 +838,23 @@ export function mount(root, context = {}) {
                 regen(state.level + 1);
                 break;
             case "rotate": {
-                if (!playing || !myTurn || !state.rotation) return;
+                if (!playing || !state.rotation) return;
                 const p = byId(action.id);
                 if (!p || p.placed) return;
                 p.rot = normRot(p.rot + 90);
                 break;
             }
             case "place": {
-                if (!playing || !myTurn) return;
+                if (!playing) return;
                 const p = byId(action.id);
                 if (!p || p.placed) return;
                 const c = Number(action.col), r = Number(action.row);
                 if (!Number.isInteger(c) || !Number.isInteger(r) ||
                     c < 0 || r < 0 || c >= state.cols || r >= state.rows) return;
                 if (placedAt(c, r)) return;
-                attemptPlace(p, c, r, seat);
+                attemptPlace(p, c, r);
                 break;
             }
-            case "botMove":
-                if (state.mode !== "bot" || actor !== 1 || !playing ||
-                    state.turn !== state.seats[1]) return;
-                botMove(seat);
-                break;
             case "cheat": {
                 const k = action.kind;
                 if (k === "straighten") {
@@ -920,35 +866,35 @@ export function mount(root, context = {}) {
                     if (!rest.length) return;
                     const p = rest[randInt(rest.length)];
                     p.rot = 0;
-                    attemptPlace(p, p.homeCol, p.homeRow, seat);
+                    attemptPlace(p, p.homeCol, p.homeRow);
                 } else if (k === "finish") {
                     if (!playing) return;
                     state.pieces.forEach((p) => {
-                        if (!p.placed) { p.rot = 0; p.placed = true; p.by = seat; state.scores[seat]++; }
+                        if (!p.placed) { p.rot = 0; p.placed = true; p.by = 0; state.scores[0]++; }
                     });
                     finishLevel();
                 } else if (k === "clearMisses") {
-                    state.misses[seat] = 0;
+                    state.misses[0] = 0;
                 } else if (k === "skip") {
                     if (state.phase === "reference") return;
                     regen(state.level + 1);
                 } else {
                     return;
                 }
-                pushEvent({ t: "cheat", seat, kind: k });
+                pushEvent({ t: "cheat", kind: k });
                 break;
             }
             default:
                 return;
         }
-        publish();
+        render();
     }
+    const submitAction = applyAction;
 
     /* ---------- interaksi: mouse / touch (delegasi event) ---------- */
     function tryRotate(id) {
         if (!state || state.phase !== "playing") return;
         if (!state.rotation) { toast("Rotation is off this level"); return; }
-        if (state.mode !== "solo" && state.turn !== mySeat()) { toast("Wait for your turn"); return; }
         submitAction({ type: "rotate", id });
     }
     function rotateSelected() {
@@ -957,7 +903,7 @@ export function mount(root, context = {}) {
     }
     function handleClick(event) {
         const el = event.target.closest(
-            "[data-exit],[data-help],[data-help-close],[data-cheats],[data-pause],[data-resume],[data-act],[data-piece],[data-cell],[data-cheat],[data-mode]");
+            "[data-exit],[data-help],[data-help-close],[data-cheats],[data-pause],[data-resume],[data-act],[data-piece],[data-cell],[data-cheat]");
         if (!el || !root.contains(el)) return;
         if (el.hasAttribute("data-exit")) { onExit(); return; }
         if (el.disabled) return;
@@ -968,7 +914,6 @@ export function mount(root, context = {}) {
         if (el.closest("[data-pause]")) { if (!helpOpen) setPaused(); return; }
         if (el.closest("[data-resume]")) { setPaused(false); return; }
         if (helpOpen || cheatOpen || paused) return;
-        if (el.dataset.mode) { submitAction({ type: "mode", mode: el.dataset.mode }); return; }
         const act = el.dataset.act;
         if (act) {
             if (act === "start") submitAction({ type: "start" });
@@ -998,7 +943,6 @@ export function mount(root, context = {}) {
             const c = Number(parts[0]), r = Number(parts[1]);
             ui.cursor = { c, r };
             if (state.phase !== "playing") return;
-            if (state.mode !== "solo" && state.turn !== mySeat()) { toast("Wait for your turn"); return; }
             submitAction({ type: "place", id: ui.selectedId, col: c, row: r });
         }
     }
@@ -1042,7 +986,6 @@ export function mount(root, context = {}) {
     }
     function placeAtCursor() {
         if (!ui.selectedId) return;
-        if (state.mode !== "solo" && state.turn !== mySeat()) { toast("Wait for your turn"); return; }
         submitAction({ type: "place", id: ui.selectedId, col: ui.cursor.c, row: ui.cursor.r });
     }
     function handleKey(e) {
@@ -1102,27 +1045,8 @@ export function mount(root, context = {}) {
         if (state.phase === "playing") hud.time.textContent = fmt(elapsed());
     }, 500);
 
-    if (online) {
-        const offRoom = room.onRoom((nextRoom) => { roomData = nextRoom; if (!destroyed) render(); });
-        if (typeof offRoom === "function") offs.push(offRoom);
-        if (room.isHost) {
-            state = createMatch("versus");
-            publish();
-            const offAct = room.onAction((action) => applyAction(action, 1));
-            if (typeof offAct === "function") offs.push(offAct);
-        } else {
-            const offState = room.onState((nextState) => {
-                if (destroyed) return;
-                state = nextState;
-                render();
-            });
-            if (typeof offState === "function") offs.push(offState);
-            render();
-        }
-    } else {
-        state = createMatch("solo");
-        render();
-    }
+    state = createMatch();
+    render();
 
     return {
         destroy() {
@@ -1132,7 +1056,6 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerover", handleHover);
             document.removeEventListener("keydown", handleKey);
             clearInterval(tickTimer);
-            clearTimeout(botTimer);
             clearTimeout(ui.toastTimer);
             clearTimeout(ui.shakeTimer);
             offs.forEach((f) => { try { f(); } catch (err) { } });

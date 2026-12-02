@@ -1,14 +1,14 @@
 ﻿/* ==== GAME: connect-four.js ==== */
 /* =============================================================
    CONNECT FOUR - minimalist red vs blue
-   - AI mode  : minimax + alpha-beta (Hard depth 4 / Easy depth 1),
-                 random first mover, cheat overlay (offline only).
+   - AI mode  : minimax + alpha-beta (Hard depth 4 / Easy depth 1) with a
+                 3-drop forced-win scan, random first mover, cheats (offline).
    - Room mode: host-authoritative state, random seat (red/blue)
                  and random first mover on every round.
    - Input    : tap/click a column (no virtual mobile buttons),
                  keys 1-7, arrows + Enter/Space, H, C, P, R, Esc.
    - Layout   : HUD bar + fill-height board, internal How-to-play
-                 modal (once per install), pause freezes AI timers.
+                 modal (shown first on every open), pause freezes AI timers.
    - No level generator, no emoji, no assets.
    ============================================================= */
 
@@ -163,11 +163,85 @@ function minimax(g, depth, alpha, beta, maxing) {
     return best;
 }
 
-/* Best column for `seat` (1 = red, 2 = blue). Random tie-break. */
-function bestColumn(g, seat, depth) {
-    const cols = [];
-    for (const c of ORDER) if (!g[0][c]) cols.push(c);
+const legalCols = (g) => ORDER.filter((c) => !g[0][c]);
+
+/* Forced-win search. `seat` to move: can it win within `moves` of its own
+   drops while the opponent answers every legal column? Winning replies by
+   the opponent immediately refute the line, so only forced wins count. */
+function forcedWinFrom(g, seat, moves) {
+    if (moves <= 0) return false;
+    const cols = legalCols(g);
+    if (!cols.length) return false; // full board = draw, not a win
+    for (const c of cols) {
+        const r = lowRow(g, c);
+        g[r][c] = seat;
+        let ok = Boolean(winCellsAt(g, r, c));
+        if (!ok && moves > 1) ok = canForceWinAfter(g, seat, moves - 1);
+        g[r][c] = 0;
+        if (ok) return true;
+    }
+    return false;
+}
+
+/* Opponent to move; every legal reply must still leave `seat` a forced win. */
+function canForceWinAfter(g, seat, moves) {
+    const cols = legalCols(g);
+    if (!cols.length) return false;
+    for (const c of cols) {
+        const r = lowRow(g, c);
+        g[r][c] = 3 - seat;
+        const foeWin = Boolean(winCellsAt(g, r, c));
+        const ok = !foeWin && forcedWinFrom(g, seat, moves);
+        g[r][c] = 0;
+        if (!ok) return false;
+    }
+    return true;
+}
+
+/* Soonest forced win (in own drops) after playing `c`; 0 means none found.
+   `maxMoves = 3` is the cheat scanner's three-step look-ahead. */
+function winPliesForColumn(g, c, seat, maxMoves = 3) {
+    const r = lowRow(g, c);
+    if (r < 0) return 0;
+    g[r][c] = seat;
+    if (winCellsAt(g, r, c)) { g[r][c] = 0; return 1; }
+    g[r][c] = 0;
+    for (let n = 2; n <= maxMoves; n++) {
+        g[r][c] = seat;
+        const ok = canForceWinAfter(g, seat, n - 1);
+        g[r][c] = 0;
+        if (ok) return n;
+    }
+    return 0;
+}
+
+/* Column -> drops needed to force a win, for both seats. */
+function analyzeThreats(g, maxMoves = 3) {
+    const map = { 1: new Map(), 2: new Map() };
+    for (const seat of [1, 2])
+        for (const c of legalCols(g)) {
+            const n = winPliesForColumn(g, c, seat, maxMoves);
+            if (n) map[seat].set(c, n);
+        }
+    return map;
+}
+
+/* Best column for `seat` (1 = red, 2 = blue). The forced-win scan runs first:
+   take the fastest win, otherwise block the rival's fastest one; minimax with
+   random tie-break is the fallback. `smart = false` keeps Easy AI simple. */
+function bestColumn(g, seat, depth, smart = true) {
+    const cols = legalCols(g);
     if (!cols.length) return -1;
+    if (smart) {
+        const threats = analyzeThreats(g, 3);
+        for (const owner of [seat, 3 - seat]) {
+            const hits = threats[owner];
+            if (!hits.size) continue;
+            const fastest = Math.min(...hits.values());
+            const picks = [...hits].filter(([, n]) => n === fastest).map(([c]) => c);
+            return picks[(Math.random() * picks.length) | 0];
+        }
+    }
     let best = seat === 2 ? -Infinity : Infinity;
     let picks = [];
     for (const c of cols) {
@@ -200,8 +274,9 @@ export function mount(root, context = {}) {
     let cursor = 3;
     let cursorVisible = false;
     let hintCol = null;
+    let hintKey = -1; // state.moves the current hint was computed for
     let skipAI = false;
-    const cheats = { weak: false, threats: false };
+    const cheats = { weak: false, threats: false, hint: false };
     let history = []; // offline snapshots for the Undo cheat
     const score = { w: 0, l: 0, d: 0 };
     let talliedRound = 0;
@@ -210,7 +285,8 @@ export function mount(root, context = {}) {
     let renderedRound = -1;
     let renderedMoves = -1;
     let discEls = [];
-    let helpOpen = false, cheatsOpen = false, paused = false;
+    let helpOpen = true, /* "How to play" muncul lebih dulu setiap kali masuk game */
+        cheatsOpen = false, paused = false;
 
     /* Pause-aware timers: keep Date.now() due anchors and replay only the
        remaining delay on resume so the AI drop / result never jump ahead. */
@@ -258,14 +334,6 @@ export function mount(root, context = {}) {
         for (const t of queue) later(t.key, t.fn, t.wait);
     }
 
-    /* First-run internal guide, shown once per install. */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("connectFourHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("connectFourHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
-
     /* ---------- shell (UI kit) ---------- */
     const ui = createGameShell(root, {
       prefix: "cf",
@@ -276,7 +344,7 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip"><i class="cf-dot" data-dot></i><b data-turn>Ready</b></span>' },
         { raw: '<span class="gui-chip" data-status>Ready</span>' },
         { raw: '<span class="gui-chip" data-you>You: Red</span>' },
-        { raw: '<span class="gui-chip" data-score>0W Â· 0L Â· 0D</span>' },
+        { raw: '<span class="gui-chip" data-score>0W · 0L · 0D</span>' },
         { raw: '<span class="gui-chip" data-mode>Solo</span>' },
       ],
       controls: [
@@ -300,11 +368,11 @@ export function mount(root, context = {}) {
           note: "Offline games only",
           toggles: [
             { key: "cheat", value: "weak", label: "Weak AI (random moves)" },
-            { key: "cheat", value: "threats", label: "Threat scanner" },
+            { key: "cheat", value: "threats", label: "Threat scanner (win in 1–3)" },
+            { key: "cheat", value: "hint", label: "Best move hint (auto)" },
             { key: "cheat", value: "skip", label: "Skip AI turn (once)" },
           ],
           cardActions: [
-            { key: "cheat", value: "hint", label: "Best move hint", hint: "SHOW" },
             { key: "cheat", value: "undo", label: "Undo my last move" },
           ],
         },
@@ -321,9 +389,9 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Desktop", items: [
               "Click a column to drop your disc.",
-              '<span class="gui-kbd">1</span>â€“<span class="gui-kbd">7</span> drop directly into a column.',
-              '<span class="gui-kbd">â†</span> <span class="gui-kbd">â†’</span> aim, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> / <span class="gui-kbd">â†“</span> drop.',
-              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">Esc</span> close',
+              '<span class="gui-kbd">1</span>–<span class="gui-kbd">7</span> drop directly into a column.',
+              '<span class="gui-kbd">←</span> <span class="gui-kbd">→</span> aim, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> / <span class="gui-kbd">↓</span> drop.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">Esc</span> close',
             ] },
             { title: "Mobile", items: [
               "Tap a column to drop a disc; the board keeps its square shape.",
@@ -331,10 +399,11 @@ export function mount(root, context = {}) {
             ] },
             { title: "Rules", items: [
               "Connect four of your discs horizontally, vertically or diagonally to win.",
-              "The board is 7 columns Ã— 6 rows; a full board with no winner is a draw.",
+              "The board is 7 columns × 6 rows; a full board with no winner is a draw.",
               "Who moves first is random. In Room mode your red/blue seat is random too.",
               "Your seat, turn, W-L-D tally and AI strength live in the HUD bar.",
-              "Cheats (hint, undo, skip AI, weak AI, threat scan) are offline only.",
+              "Cheats (auto hint, threat scan, undo, skip AI, weak AI) are offline only.",
+              "Threat rings mark a forced win in 1–3 drops: amber = AI, green = you.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -507,6 +576,7 @@ export function mount(root, context = {}) {
         busy = false;
         history = [];
         hintCol = null;
+        hintKey = -1;
         skipAI = false;
         talliedRound = 0;
         resultShown = false;
@@ -547,7 +617,7 @@ export function mount(root, context = {}) {
         let pick;
         if (cheats.weak) pick = cols[(Math.random() * cols.length) | 0];
         else {
-            pick = bestColumn(state.grid, 2, diff === "easy" ? 1 : 4);
+            pick = bestColumn(state.grid, 2, diff === "easy" ? 1 : 4, diff !== "easy");
             if (pick < 0) pick = cols[0];
         }
         applyAction({ type: "drop", col: pick }, 2);
@@ -570,13 +640,16 @@ export function mount(root, context = {}) {
         resultOpen = false;
         state = history.pop(); // back to before your last move (AI reply included)
         hintCol = null;
+        hintKey = -1;
         render();
     }
 
     function handleCheat(kind) {
         if (online) return;
         if (kind === "hint") {
-            if (canPlay()) hintCol = bestColumn(state.grid, 1, 4);
+            cheats.hint = !cheats.hint;
+            hintCol = null;
+            hintKey = -1;
         } else if (kind === "undo") undoCheat();
         else if (kind === "skip") {
             if (state && !state.over) skipAI = !skipAI;
@@ -626,27 +699,29 @@ export function mount(root, context = {}) {
         gMarks.innerHTML = "";
         if (!state || state.over || online) return;
         if (cheats.threats) {
-            for (let c = 0; c < COLS; c++) {
-                const r = lowRow(state.grid, c);
-                if (r < 0) continue;
-                state.grid[r][c] = 2;
-                const w = winCellsAt(state.grid, r, c);
-                state.grid[r][c] = 0;
-                if (w)
-                    mk("circle", { cx: cxOf(c), cy: cyOf(r), r: 27, class: "cf-threat" }, gThreats);
+            const threats = analyzeThreats(state.grid, 3);
+            const labels = new Map();
+            for (const [seat, cls] of [[2, "cf-threat"], [1, "cf-chance"]]) {
+                threats[seat].forEach((n, c) => {
+                    const r = lowRow(state.grid, c);
+                    if (r < 0) return;
+                    mk("circle", { cx: cxOf(c), cy: cyOf(r), r: seat === 2 ? 27 : 21, class: cls }, gThreats);
+                    labels.set(c, [...(labels.get(c) || []), n]);
+                });
             }
+            labels.forEach((ns, c) => {
+                const r = lowRow(state.grid, c);
+                mk("text", { x: cxOf(c), y: cyOf(r) + 3, class: "cf-threat-n", text: ns.join("/") }, gThreats);
+            });
         }
         if (hintCol != null && !state.grid[0][hintCol]) {
             const x = cxOf(hintCol);
-            mk(
-                "polygon",
-                {
-                    points: x - 9 + ",12 " + (x + 9) + ",12 " + x + ",30",
-                    fill: COLORS[1],
-                    class: "cf-hintmark",
-                },
-                gMarks,
-            );
+            mk("polygon", {
+                points: x - 9 + ",12 " + (x + 9) + ",12 " + x + ",30",
+                fill: COLORS[1],
+                class: "cf-hintmark",
+            }, gMarks);
+            mk("text", { x, y: 45, class: "cf-hintlabel", text: "BEST" }, gMarks);
         }
     }
 
@@ -678,10 +753,11 @@ export function mount(root, context = {}) {
         if (diffLabel) diffLabel.textContent = diff === "hard" ? "AI: Hard" : "AI: Easy";
         setCheatState(weakBtn, cheats.weak, "ON", "OFF");
         setCheatState(threatBtn, cheats.threats, "ON", "OFF");
+        setCheatState(hintBtn, cheats.hint, "ON", "OFF");
         setCheatState(skipBtn, skipAI, "ARMED", "ARM");
         skipBtn.disabled = !state || state.over;
         undoBtn.disabled = online || !history.length;
-        hintBtn.disabled = !canPlay();
+        hintBtn.disabled = online;
     }
 
     /* Overlays suppress each other: help > cheats > pause > result.
@@ -691,7 +767,7 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
         ov.cheat.hidden = !cheatsOpen || helpOpen;
         ov.help.hidden = !helpOpen;
-        if (cheatsBtn) cheatsBtn.classList.toggle("on", cheatsOpen || cheats.weak || cheats.threats || skipAI);
+        if (cheatsBtn) cheatsBtn.classList.toggle("on", cheatsOpen || cheats.weak || cheats.threats || cheats.hint || skipAI);
         ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
         if (diffLabel) diffLabel.textContent = diff === "hard" ? "AI: Hard" : "AI: Easy";
     }
@@ -730,9 +806,9 @@ export function mount(root, context = {}) {
         updateButtons();
         if (!state) {
             setStatus("Waiting for host", "#64748b", false);
-            turnEl.textContent = "â€”";
+            turnEl.textContent = "—";
             youEl.textContent = "You: " + NAMES[mySeat()];
-            scoreEl.textContent = score.w + "W Â· " + score.l + "L Â· " + score.d + "D";
+            scoreEl.textContent = score.w + "W · " + score.l + "L · " + score.d + "D";
             modeEl.textContent = online ? "Room" : "Solo";
             gDiscs.innerHTML = "";
             gThreats.innerHTML = "";
@@ -756,6 +832,13 @@ export function mount(root, context = {}) {
                 }, 500);
             }
         }
+        if (cheats.hint && canPlay() && hintKey !== state.moves) {
+            hintKey = state.moves;
+            hintCol = bestColumn(state.grid, me, 4, true);
+        } else {
+            hintKey = -1; // recompute as soon as the player can act again
+            hintCol = null;
+        }
         renderMarks();
         refreshHover();
         if (state.over) {
@@ -773,7 +856,7 @@ export function mount(root, context = {}) {
         }
         turnEl.textContent = NAMES[state.turn];
         youEl.textContent = "You: " + NAMES[me];
-        scoreEl.textContent = score.w + "W Â· " + score.l + "L Â· " + score.d + "D";
+        scoreEl.textContent = score.w + "W · " + score.l + "L · " + score.d + "D";
         modeEl.textContent = online ? "Room" : "Solo";
         syncUI();
     }

@@ -11,7 +11,7 @@ export const META = {
     name: "Word Search",
     category: "words",
     catLabel: "Word",
-    desc: "Find six hidden words before your rival. Drag, tap, or use the keyboard — wrong guesses pass the turn, two misses unlock a hint.",
+    desc: "Find six hidden words in the grid. Drag, tap, or use the keyboard — two misses in a row unlock a hint.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="34" height="34" rx="4"/><path d="M7 15.5h34M7 24h34M7 32.5h34M15.5 7v34M24 7v34M32.5 7v34"/><rect x="9.5" y="19.8" width="29" height="8.4" rx="4.2" fill="#4f46e5" stroke="none" opacity=".85"/></svg>',
     bg: ["#eef2ff", "#c7d2fe"],
     bestKey: "wordSearchBestTime",
@@ -101,7 +101,7 @@ function verifyPuzzle(p) {
     return true;
 }
 /* Random level generator yang DIJAMIN bisa diselesaikan.
-   Deterministik dari seed -> host & guest menghasilkan grid identik. */
+   Deterministik dari seed -> menghasilkan grid yang sama untuk seed yang sama. */
 function genSolvable(seed) {
     let s = seed >>> 0;
     for (let i = 0; i < 256; i++) {
@@ -147,44 +147,33 @@ export const _test = {
    MOUNT
    ============================================================ */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
 
     /* ---------- state & locals ---------- */
-    let state = null;            // canonical, serializable (tanpa null -> aman RTDB)
-    let puzzle = null;           // cache grid lokal, dibangun dari state.seed
+    let state = null;
+    let puzzle = null;
     let gridSeed = -1;
     let anchor = null, cur = null, cursor = [0, 0];
     let dragging = false, dragMode = "fresh";
-    let helpOpen = false, cheatOpen = false, paused = false;
-    const cheats = { reveal: false, lazy: false };
+    let helpOpen = true; /* How to play shown first every time the game opens */
+    let cheatOpen = false, paused = false;
+    const cheats = { reveal: false };
     let tickTimer = null, padRepeat = null;
-    let botTimer = null, flashTimer = null, noteTimer = null;
+    let flashTimer = null, noteTimer = null;
     let activeFlash = null, localNote = "", seenMoveTs = 0, recordNote = "";
-    const offs = [];
     let best = null;
     try {
         const v = parseInt(localStorage.getItem(META.bestKey), 10);
         if (Number.isFinite(v) && v >= 0) best = v;
-    } catch (_) { }
-
-    /* First-run internal guide (global how-to is disabled for this game). */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("wordSearchHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("wordSearchHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
+    } catch (_) { /* storage blocked */ }
 
     /* Virtual clock: help / cheats / pause freeze every Date.now()-based
        anchor and pending timer. On resume the frozen span is subtracted, so
-       the clock, hint pulses and the bot never jump forward. Online rounds
-       are never frozen, keeping cross-client timestamps comparable. */
+       the clock and hint pulses never jump forward. */
     let frozenAtReal = 0, pauseShift = 0;
     let timers = [], timerTick = null;
     const now = () => (frozenAtReal || Date.now()) - pauseShift;
-    const frozen = () => !online && (paused || helpOpen || cheatOpen);
+    const frozen = () => paused || helpOpen || cheatOpen;
     function ensureTimer() {
         if (timerTick || frozen() || !timers.length) return;
         const next = Math.min.apply(null, timers.map((t) => t.due));
@@ -212,7 +201,7 @@ export function mount(root, context = {}) {
     function clearTimers() {
         if (timerTick) { clearTimeout(timerTick); timerTick = null; }
         timers = [];
-        botTimer = flashTimer = noteTimer = null;
+        flashTimer = noteTimer = null;
     }
     function freezeClock() {
         if (frozenAtReal) return;
@@ -231,154 +220,130 @@ export function mount(root, context = {}) {
     const fmt = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     const key = (r, c) => r + "," + c;
 
-    /* Random posisi duduk (multiplayer): host bisa jadi P1 atau P2.
-       Disimpan di state agar host & guest melihat hasil yang sama. */
-    function mySeat() {
-        if (!online) return 0;
-        if (!state) return room.isHost ? 0 : 1;
-        return room.isHost ? state.hostSeat : 1 - state.hostSeat;
-    }
-    const seatName = (seat) =>
-        seat === mySeat() ? (playerName || "You") : (online ? "Opponent" : "Bot");
-    const isMyTurn = () => !!state && state.phase === "play" && state.turn === mySeat();
-
-    /* Random giliran pertama (starter) + random seed level */
     function freshState(phase) {
-        const starter = Math.random() < 0.5 ? 0 : 1;
         return {
-            v: 1,
+            v: 2,
             seed: (Math.random() * 0x7fffffff) | 0,
-            hostSeat: online ? (Math.random() < 0.5 ? 0 : 1) : 0,
             phase,                       // 'intro' | 'play' | 'over'
-            starter, turn: starter,
-            foundBy: Array(WORD_COUNT).fill(-1),   // -1 belum, 0/1 pemilik kata
-            misses: [0, 0],
+            found: Array(WORD_COUNT).fill(false),
+            misses: 0,
             hints: [],                   // {word, r, c, ts}
             moves: 0,
-            lastMove: { ts: 0, actor: -1, ok: false, word: "", cells: [], pass: false },
+            lastMove: { ts: 0, ok: false, word: "", cells: [] },
             startAt: phase === "play" ? now() : 0,
             endAt: 0,
-            winner: -2,                  // -2 belum, -1 seri, 0/1 pemenang
         };
     }
 
     /* ---------- shell (UI kit bersama) ---------- */
     const ui = createGameShell(root, {
-      prefix: "wse",
-      category: context.category || META.category,
-      hud: { hiddenChips: ["level", "score", "time"] },
-      info: [
-        { raw: '<span class="gui-chip"><i class="wse-dot"></i><b data-status>Ready</b></span>' },
-        { raw: '<span class="gui-chip">FOUND <b data-found>0/6</b></span>' },
-        { raw: '<span class="gui-chip">TIME <b data-time>0:00</b></span>' },
-        { raw: '<span class="gui-chip" data-turnchip>Ready</span>' },
-        { raw: '<span class="gui-chip wse-chip" data-hud="pchip0"><i class="wse-dot" style="background:#4f46e5"></i><span data-name0>Player 1</span> · <b data-score0>0</b></span>' },
-        { raw: '<span class="gui-chip wse-chip" data-hud="pchip1"><i class="wse-dot" style="background:#d97706"></i><span data-name1>Player 2</span> · <b data-score1>0</b></span>' },
-        { raw: '<b class="wse-cheatbadge" data-cheatbadge hidden>CHEATS</b>' },
-      ],
-      controls: [
-        { label: "D-pad", icon: "gamepad2", attrs: ' data-act="pad" aria-label="Toggle D-pad" title="Toggle D-pad (G)" aria-pressed="false"' },
-      ],
-      board: {
-        type: "builder",
-        build(board, { mk }) {
-          const main = mk("div", { class: "wse-main" }, board);
-          const col = mk("div", { class: "wse-boardcol" }, main);
-          mk("div", { class: "wse-grid", "data-grid": "", tabindex: "0", "aria-label": "Word search grid" }, col);
-          mk("p", { class: "wse-msg", "data-msg": "", "aria-live": "polite" }, col);
-          const side = mk("aside", { class: "wse-side" }, main);
-          const words = mk("div", {}, side);
-          mk("h3", { text: "Hidden words" }, words);
-          mk("ul", { class: "wse-list", "data-list": "" }, words);
-          const hints = mk("div", { "data-hintwrap": "", hidden: "" }, side);
-          mk("h3", { text: "Hints" }, hints);
-          mk("ul", { class: "wse-hints", "data-hints": "" }, hints);
-          return {};
+        prefix: "wse",
+        category: context.category || META.category,
+        hud: { hiddenChips: ["level"] },
+        info: [
+            { raw: '<span class="gui-chip"><i class="wse-dot"></i><b data-status>Ready</b></span>' },
+            { raw: '<b class="wse-cheatbadge" data-cheatbadge hidden>CHEATS</b>' },
+        ],
+        controls: [
+            { label: "D-pad", icon: "gamepad2", attrs: ' data-act="pad" aria-label="Toggle D-pad" title="Toggle D-pad (G)" aria-pressed="false"' },
+        ],
+        board: {
+            type: "builder",
+            build(board, { mk }) {
+                const main = mk("div", { class: "wse-main" }, board);
+                const col = mk("div", { class: "wse-boardcol" }, main);
+                mk("div", { class: "wse-grid", "data-grid": "", tabindex: "0", "aria-label": "Word search grid" }, col);
+                mk("p", { class: "wse-msg", "data-msg": "", "aria-live": "polite" }, col);
+                const side = mk("aside", { class: "wse-side" }, main);
+                const words = mk("div", {}, side);
+                mk("h3", { text: "Hidden words" }, words);
+                mk("ul", { class: "wse-list", "data-list": "" }, words);
+                const hints = mk("div", { "data-hintwrap": "", hidden: "" }, side);
+                mk("h3", { text: "Hints" }, hints);
+                mk("ul", { class: "wse-hints", "data-hints": "" }, hints);
+                return {};
+            },
         },
-      },
-      overlays: {
-        intro: {
-          title: "Word Search",
-          headExtra: '<span class="gui-note" data-intro-meta></span>',
-          body: '<p>Six words hide in the grid — forwards, backwards, across, down, diagonally. Take turns with your rival; each found word scores a point. Most words wins.</p>' +
-            '<ul class="wse-rules"><li>Correct word = 1 point, then the turn passes.</li>' +
-            '<li>Wrong line = turn passes. Two misses in a row reveal a hint.</li>' +
-            '<li>Arrows / WASD + Enter · drag or click both ends · D-pad below the board.</li></ul>',
-          primary: "Start game", primaryAction: "start",
-          actions: [{ label: "How to play", attrs: ' data-act="help"' }],
+        overlays: {
+            intro: {
+                title: "Word Search",
+                headExtra: '<span class="gui-note" data-intro-meta></span>',
+                body: '<p>Six words hide in the grid — forwards, backwards, across, down, diagonally. Find them all as fast as you can.</p>' +
+                    '<ul class="wse-rules"><li>Correct word = found. Keep going until all six are found.</li>' +
+                    '<li>Wrong line = try again. Two misses in a row reveal a hint.</li>' +
+                    '<li>Arrows / WASD + Enter · drag or click both ends · D-pad below the board.</li></ul>',
+                primary: "Start game", primaryAction: "start",
+                actions: [{ label: "How to play", attrs: ' data-act="help"' }],
+            },
+            over: {
+                title: '<span data-over-title>Finished</span>',
+                body: '<p data-over-sub></p>',
+                primary: "Play again", primaryAction: "restart",
+                actions: [{ label: "Exit game", attrs: " data-exit" }],
+            },
+            pause: {
+                title: "Paused",
+                primary: "Resume", primaryAction: "resume",
+            },
+            cheats: {
+                title: "Cheats",
+                closeLabel: "Close", closeAction: "cheatsclose",
+                paragraphs: ['<p>Casual helpers. Reveal is local-only; the rest go through normal game actions.</p>'],
+                toggles: [
+                    { key: "cheat", value: "reveal", label: "Reveal hidden words", attrs: ' data-act="cheat-reveal"' },
+                ],
+                cardActions: [
+                    { key: "act", value: "cheat-hint", label: "Hint now" },
+                    { key: "act", value: "cheat-find", label: "Auto-find one word" },
+                    { key: "act", value: "cheat-solve", label: "Solve everything" },
+                ],
+            },
+            help: {
+                title: "How to play",
+                closeLabel: "Close", closeAction: "helpclose",
+                sections: [
+                    { title: "Goal", paragraphs: [
+                        "Find the six hidden words in the 10×10 grid. Words run in straight lines — horizontal, vertical, diagonal — and may read backwards.",
+                    ] },
+                    { title: "Hints", paragraphs: [
+                        "A wrong selection counts as a miss. After <b>two misses in a row</b>, a hint reveals where one hidden word starts (its first cell pulses amber). Finding a word resets your misses.",
+                    ] },
+                    { title: "Desktop", paragraphs: [
+                        'Mouse: drag from the first letter to the last, or click the first letter then the last.<br>Keyboard: <span class="gui-kbd">↑</span><span class="gui-kbd">↓</span><span class="gui-kbd">←</span><span class="gui-kbd">→</span> or <span class="gui-kbd">WASD</span> move the cursor · <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> set the start, then the end · <span class="gui-kbd">Esc</span> cancel · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> new game · <span class="gui-kbd">G</span> D-pad · <span class="gui-kbd">?</span> this guide.',
+                    ] },
+                    { title: "Mobile", paragraphs: [
+                        "Drag on the grid, or tap the first letter then the last. Prefer buttons? Toggle the D-pad in the control bar: arrows move the cursor, OK sets start/end, Cancel selection resets.",
+                    ] },
+                ],
+                note: "Press H to reopen this guide",
+                primary: "Got it", primaryAction: "helpclose",
+            },
         },
-        over: {
-          title: '<span data-over-title>Finished</span>',
-          body: '<p data-over-sub></p>',
-          primary: "Play again", primaryAction: "restart",
-          actions: [{ label: "Exit game", attrs: " data-exit" }],
+        pad: {
+            build(padEl, { mk }) {
+                const wrap = mk("div", { class: "wse-padwrap" }, padEl);
+                const pad = mk("div", { class: "wse-pad", "data-pad": "" }, wrap);
+                const dirs = [
+                    ["arrowUp", "up", "u", "wse-up", "Move up"],
+                    ["arrowLeft", "left", "l", "wse-left", "Move left"],
+                    ["arrowRight", "right", "r", "wse-right", "Move right"],
+                    ["arrowDown", "down", "d", "wse-down", "Move down"],
+                ];
+                for (const [icon, dir, , cls, label] of dirs) {
+                    const b = mk("button", { type: "button", class: "wse-padbtn " + cls, "data-dir": dir, "aria-label": label }, pad);
+                    b.innerHTML = iconSVG(icon, { size: 16 });
+                }
+                mk("button", { type: "button", class: "wse-padbtn wse-ok", "data-act": "pad-ok", "aria-label": "Select", text: "OK" }, pad);
+                mk("button", { class: "wse-btn wse-padcancel", type: "button", "data-act": "pad-cancel", text: "Cancel selection" }, wrap);
+                return {};
+            },
         },
-        pause: {
-          title: "Paused",
-          primary: "Resume", primaryAction: "resume",
-        },
-        cheats: {
-          title: "Cheats",
-          closeLabel: "Close", closeAction: "cheatsclose",
-          paragraphs: ['<p>Casual helpers. Reveal and Lazy bot are local-only; the rest go through normal game actions.</p>'],
-          toggles: [
-            { key: "cheat", value: "reveal", label: "Reveal hidden words", attrs: ' data-act="cheat-reveal"' },
-            { key: "cheat", value: "lazy", label: "Lazy bot (slower & clumsy)", attrs: ' data-act="cheat-lazy"' },
-          ],
-          cardActions: [
-            { key: "act", value: "cheat-hint", label: "Hint now" },
-            { key: "act", value: "cheat-find", label: "Auto-find one word" },
-            { key: "act", value: "cheat-solve", label: "Solve everything" },
-            { key: "act", value: "cheat-skip", label: "Skip bot turn" },
-          ],
-        },
-        help: {
-          title: "How to play",
-          closeLabel: "Close", closeAction: "helpclose",
-          sections: [
-            { title: "Goal", paragraphs: [
-              "Find the six hidden words in the 10×10 grid. Words run in straight lines — horizontal, vertical, diagonal — and may read backwards. Each word you lock in scores one point; the highest score when all six are found wins.",
-            ] },
-            { title: "Turns & hints", paragraphs: [
-              "Players alternate turns (the starting player is a coin toss). A correct selection scores and passes the turn. A wrong selection also passes the turn — and after <b>two misses in a row</b>, a hint reveals where one hidden word starts (its first cell pulses amber).",
-            ] },
-            { title: "Desktop", paragraphs: [
-              'Mouse: drag from the first letter to the last, or click the first letter then the last.<br>Keyboard: <span class="gui-kbd">↑</span><span class="gui-kbd">↓</span><span class="gui-kbd">←</span><span class="gui-kbd">→</span> or <span class="gui-kbd">WASD</span> move the cursor · <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> set the start, then the end · <span class="gui-kbd">Esc</span> cancel · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> new game · <span class="gui-kbd">G</span> D-pad · <span class="gui-kbd">?</span> this guide.',
-            ] },
-            { title: "Mobile", paragraphs: [
-              "Drag on the grid, or tap the first letter then the last. Prefer buttons? Toggle the D-pad in the control bar: arrows move the cursor, OK sets start/end, Cancel selection resets.",
-            ] },
-          ],
-          note: "Press H to reopen this guide",
-          primary: "Got it", primaryAction: "helpclose",
-        },
-      },
-      pad: {
-        build(padEl, { mk }) {
-          const wrap = mk("div", { class: "wse-padwrap" }, padEl);
-          const pad = mk("div", { class: "wse-pad", "data-pad": "" }, wrap);
-          const dirs = [
-            ["arrowUp", "up", "u", "wse-up", "Move up"],
-            ["arrowLeft", "left", "l", "wse-left", "Move left"],
-            ["arrowRight", "right", "r", "wse-right", "Move right"],
-            ["arrowDown", "down", "d", "wse-down", "Move down"],
-          ];
-          for (const [icon, dir, , cls, label] of dirs) {
-            const b = mk("button", { type: "button", class: "wse-padbtn " + cls, "data-dir": dir, "aria-label": label }, pad);
-            b.innerHTML = iconSVG(icon, { size: 16 });
-          }
-          const ok = mk("button", { type: "button", class: "wse-padbtn wse-ok", "data-act": "pad-ok", "aria-label": "Select", text: "OK" }, pad);
-          void ok;
-          mk("button", { class: "wse-btn wse-padcancel", type: "button", "data-act": "pad-cancel", text: "Cancel selection" }, wrap);
-          return {};
-        },
-      },
     });
 
     /* UI-kit alias: tombol overlay & kontrol memakai data-act lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => {
-      const a = b.dataset.uiAction;
-      if (["start", "restart", "resume", "helpclose", "cheatsclose"].includes(a)) b.dataset.act = a;
+        const a = b.dataset.uiAction;
+        if (["start", "restart", "resume", "helpclose", "cheatsclose"].includes(a)) b.dataset.act = a;
     });
 
     /* ---------- refs ---------- */
@@ -391,13 +356,10 @@ export function mount(root, context = {}) {
     const msgEl = $("[data-msg]");
     const statusEl = $("[data-status]");
     const cheatBadge = $("[data-cheatbadge]");
-    const foundEl = $("[data-found]");
-    const timeEl = $("[data-time]");
-    const turnChip = $("[data-turnchip]");
+    const scoreEl = $('[data-hud="score"]');
     const bestEl = $('[data-hud="best"]');
+    const timeEl = $('[data-hud="time"]');
     const bestChip = $('[data-chip="best"]');
-    const nameEls = [$("[data-name0]"), $("[data-name1]")];
-    const scoreEls = [$("[data-score0]"), $("[data-score1]")];
     const ovIntro = $('[data-ov="intro"]');
     const ovOver = $('[data-ov="over"]');
     const ovPause = $('[data-ov="pause"]');
@@ -406,15 +368,12 @@ export function mount(root, context = {}) {
     const introMeta = $("[data-intro-meta]");
     const overTitle = $("[data-over-title]");
     const overSub = $("[data-over-sub]");
-    const startBtn = $('[data-act="start"]', ovIntro);
     const padCancel = $('[data-act="pad-cancel"]');
     const cheatBtns = {
         reveal: $('[data-cheat="reveal"]'),
-        lazy: $('[data-cheat="lazy"]'),
         hint: $('[data-act="cheat-hint"]'),
         find: $('[data-act="cheat-find"]'),
         solve: $('[data-act="cheat-solve"]'),
-        skip: $('[data-act="cheat-skip"]'),
     };
 
     const cellEls = [];
@@ -442,18 +401,18 @@ export function mount(root, context = {}) {
     }
     function placedView() {
         return puzzle.placed.map((p, i) => ({
-            word: p.word, cells: p.cells, found: state.foundBy[i] !== -1,
+            word: p.word, cells: p.cells, found: !!state.found[i],
         }));
     }
     function unfoundList() {
         return puzzle.placed
             .map((p, i) => ({ p, i }))
-            .filter((x) => state.foundBy[x.i] === -1);
+            .filter((x) => !state.found[x.i]);
     }
-    function scores() {
-        const s = [0, 0];
-        state.foundBy.forEach((v) => { if (v === 0 || v === 1) s[v]++; });
-        return s;
+    function foundCount() {
+        let n = 0;
+        for (let i = 0; i < state.found.length; i++) if (state.found[i]) n++;
+        return n;
     }
     function elapsed() {
         if (!state || !state.startAt) return 0;
@@ -472,40 +431,25 @@ export function mount(root, context = {}) {
     }
     function addHint() {
         const un = unfoundList().filter((x) => !state.hints.some((h) => h.word === x.p.word));
-        if (!un.length) return;
+        if (!un.length) return false;
         const { p } = un[(Math.random() * un.length) | 0];
         state.hints.push({ word: p.word, r: p.cells[0][0], c: p.cells[0][1], ts: now() });
+        return true;
     }
     function finish() {
         state.phase = "over";
         state.endAt = now();
-        const s = scores();
-        state.winner = s[0] === s[1] ? -1 : (s[0] > s[1] ? 0 : 1);
-        if (!online && state.winner === 0) {
-            const t = elapsed();
-            if (best == null || t < best) {
-                best = t;
-                recordNote = " New best!";
-                try { localStorage.setItem(META.bestKey, String(t)); } catch (_) { }
-            }
+        const t = elapsed();
+        if (best == null || t < best) {
+            best = t;
+            recordNote = " New best!";
+            try { localStorage.setItem(META.bestKey, String(t)); } catch (_) { /* storage blocked */ }
         }
     }
 
     /* ---------- render ---------- */
     function render() {
-        if (!state) {
-            statusEl.textContent = "Connecting…";
-            ovIntro.hidden = helpOpen || cheatOpen || paused;
-            introMeta.textContent = "Waiting for room state…";
-            startBtn.disabled = true;
-            ovOver.hidden = true;
-            ovPause.hidden = !paused || helpOpen || cheatOpen;
-            ovCheats.hidden = !cheatOpen || helpOpen || paused;
-            ovHelp.hidden = !helpOpen;
-            syncHudButtons();
-            return;
-        }
-        startBtn.disabled = false;
+        if (!state) return;
         ensurePuzzle();
 
         if (gridSeed !== state.seed) {
@@ -515,17 +459,14 @@ export function mount(root, context = {}) {
             gridSeed = state.seed;
         }
 
-        const me = mySeat();
-        const myTurn = isMyTurn();
-        const owner = {}, reveal = new Set(), hintSet = new Set(), pulseSet = new Set();
+        const active = state.phase === "play" && !helpOpen && !cheatOpen && !paused;
+        const reveal = new Set(), hintSet = new Set(), pulseSet = new Set();
         puzzle.placed.forEach((p, i) => {
-            const o = state.foundBy[i];
-            if (o !== -1) p.cells.forEach((rc) => { owner[key(rc[0], rc[1])] = o; });
-            else if (cheats.reveal) p.cells.forEach((rc) => reveal.add(key(rc[0], rc[1])));
+            if (!state.found[i] && cheats.reveal) p.cells.forEach((rc) => reveal.add(key(rc[0], rc[1])));
         });
         state.hints.forEach((h) => {
             const idx = puzzle.placed.findIndex((p) => p.word === h.word);
-            if (idx === -1 || state.foundBy[idx] !== -1) return;
+            if (idx === -1 || state.found[idx]) return;
             hintSet.add(key(h.r, h.c));
             if (now() - h.ts < 4000) pulseSet.add(key(h.r, h.c));
         });
@@ -539,23 +480,21 @@ export function mount(root, context = {}) {
             for (let c = 0; c < SIZE; c++) {
                 const k = key(r, c);
                 let cls = "wse-cell";
-                if (owner[k] !== undefined) cls += owner[k] === 0 ? " wse-f0" : " wse-f1";
+                if (state.found.some((f, i) => f && puzzle.placed[i].cells.some((rc) => rc[0] === r && rc[1] === c))) cls += " wse-found";
                 else if (reveal.has(k)) cls += " wse-reveal";
                 if (hintSet.has(k)) cls += " wse-hint" + (pulseSet.has(k) ? " wse-hintpulse" : "");
-                if (sel.has(k) && owner[k] === undefined) cls += " wse-sel";
+                if (sel.has(k) && !cls.includes("wse-found")) cls += " wse-sel";
                 if (activeFlash && activeFlash.set.has(k)) cls += " " + activeFlash.cls;
-                if (myTurn && cursor[0] === r && cursor[1] === c) cls += " wse-cur";
+                if (active && cursor[0] === r && cursor[1] === c) cls += " wse-cur";
                 cellEls[r][c].className = cls;
             }
 
         listEl.innerHTML = puzzle.placed.map((p, i) => {
-            const o = state.foundBy[i];
-            const dot = o === -1 ? "" :
-                '<i class="wse-dot" style="background:' + (o === 0 ? "var(--wse-p0)" : "var(--wse-p1)") + '"></i>';
-            const coord = cheats.reveal && o === -1
+            const done = !!state.found[i];
+            const coord = cheats.reveal && !done
                 ? '<em class="wse-coord">R' + (p.cells[0][0] + 1) + "C" + (p.cells[0][1] + 1) + "</em>" : "";
-            return '<li class="wse-item' + (o !== -1 ? " wse-done" : "") + '">' + dot +
-                "<span>" + p.word + "</span>" + coord + "</li>";
+            return '<li class="wse-item' + (done ? " wse-done" : "") + '">' +
+                '<span class="wse-word">' + p.word + "</span>" + coord + "</li>";
         }).join("");
 
         hintWrap.hidden = state.hints.length === 0;
@@ -563,26 +502,14 @@ export function mount(root, context = {}) {
             '<li class="wse-hintchip"><b>' + h.word + "</b> starts at R" + (h.r + 1) + "·C" + (h.c + 1) + "</li>"
         ).join("");
 
-        const s = scores();
-        const found = state.foundBy.filter((v) => v !== -1).length;
-        foundEl.textContent = found + "/" + WORD_COUNT;
-        timeEl.textContent = fmt(elapsed());
-        bestEl.textContent = best == null ? "—" : fmt(best);
-        bestChip.hidden = best == null;
-        nameEls[0].textContent = seatName(0) + (me === 0 ? " · you" : "");
-        nameEls[1].textContent = seatName(1) + (me === 1 ? " · you" : "");
-        scoreEls[0].textContent = s[0];
-        scoreEls[1].textContent = s[1];
-
-        const turnText = state.phase === "play"
-            ? (myTurn ? "Your turn" : seatName(state.turn) + "’s turn")
-            : (state.phase === "over" ? "Finished" : "Ready");
-        turnChip.textContent = turnText;
-        turnChip.classList.toggle("wse-turnme", myTurn);
-        statusEl.textContent = state.phase === "play" && !myTurn && !online
-            ? "Bot is thinking…" : turnText;
-        wrapper.dataset.turn = myTurn ? "me" : (state.phase === "play" ? "other" : "idle");
-        cheatBadge.hidden = !(cheats.reveal || cheats.lazy);
+        const found = foundCount();
+        if (scoreEl) scoreEl.textContent = found + "/" + WORD_COUNT;
+        if (timeEl) timeEl.textContent = fmt(elapsed());
+        if (bestEl) bestEl.textContent = best == null ? "—" : fmt(best);
+        if (bestChip) bestChip.hidden = false;
+        statusEl.textContent = state.phase === "play" ? (active ? "Find a word" : "Paused")
+            : state.phase === "over" ? "Complete" : "Ready";
+        cheatBadge.hidden = !cheats.reveal;
 
         const lm = state.lastMove;
         const lastHint = state.hints[state.hints.length - 1];
@@ -591,13 +518,9 @@ export function mount(root, context = {}) {
         else if (lastHint && lastHint.ts > (lm ? lm.ts : 0))
             msg = "Hint unlocked: " + lastHint.word + " starts at R" + (lastHint.r + 1) + "·C" + (lastHint.c + 1) + ".";
         else if (lm && lm.ts > 0) {
-            const who = lm.actor === me ? "You" : seatName(lm.actor);
-            if (lm.pass) msg = who + " skipped a turn.";
-            else if (lm.ok) msg = lm.word === "ALL"
-                ? who + " solved everything! (cheat)"
-                : who + " found " + lm.word + " ✔";
-            else msg = "No word there — turn passes.";
-        } else if (state.phase === "play") msg = myTurn ? "Select a word." : "Waiting for " + seatName(state.turn) + "…";
+            if (lm.ok) msg = lm.word === "ALL" ? "Everything solved! (cheat)" : "Found " + lm.word + " ✔";
+            else msg = "No word there — try again.";
+        } else if (state.phase === "play") msg = "Select a word.";
         msgEl.textContent = msg;
 
         ovIntro.hidden = state.phase !== "intro" || helpOpen || cheatOpen || paused;
@@ -607,17 +530,12 @@ export function mount(root, context = {}) {
         ovHelp.hidden = !helpOpen;
 
         if (state.phase === "intro") {
-            introMeta.textContent = "Coin toss: " +
-                (state.starter === me ? "you start" : seatName(state.starter) + " starts") +
-                " · You play as " + (me === 0 ? "Player 1 (indigo)" : "Player 2 (amber)") + ".";
+            introMeta.textContent = "6 words · 10×10 grid";
         }
         if (state.phase === "over") {
-            overTitle.textContent = state.winner === -1 ? "It’s a draw"
-                : state.winner === me ? "You win! 🎉"
-                    : seatName(state.winner) + " wins";
-            overSub.textContent = "All six words found in " + fmt(elapsed()) + " · " +
-                seatName(0) + " " + s[0] + " — " + s[1] + " " + seatName(1) +
-                (!online && best != null ? " · Best " + fmt(best) + recordNote : "");
+            overTitle.textContent = "All words found! 🎉";
+            overSub.textContent = "You found all six words in " + fmt(elapsed()) +
+                (best != null ? " · Best " + fmt(best) + recordNote : "");
         }
 
         const setCheatToggle = (b, on) => {
@@ -627,13 +545,10 @@ export function mount(root, context = {}) {
             b.classList.toggle("on", on);
         };
         setCheatToggle(cheatBtns.reveal, cheats.reveal);
-        setCheatToggle(cheatBtns.lazy, cheats.lazy);
-        cheatBtns.lazy.hidden = online;
-        cheatBtns.skip.hidden = online;
-        cheatBtns.hint.disabled = !myTurn;
-        cheatBtns.find.disabled = !myTurn || unfoundList().length === 0;
-        cheatBtns.solve.disabled = !myTurn;
-        cheatBtns.skip.disabled = !(!online && state.phase === "play" && state.turn === 1);
+        const canAct = state.phase === "play" && !helpOpen && !cheatOpen && !paused;
+        cheatBtns.hint.disabled = !canAct;
+        cheatBtns.find.disabled = !canAct || unfoundList().length === 0;
+        cheatBtns.solve.disabled = !canAct;
         padCancel.disabled = !anchor;
         syncHudButtons();
     }
@@ -642,28 +557,23 @@ export function mount(root, context = {}) {
     function syncHudButtons() {
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
-            const label = pbtn.querySelector(".wse-btn-label");
+            const label = pbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pbtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-            pbtn.disabled = online;
         }
         const cbtn = root.querySelector("[data-cheats]");
         if (cbtn) {
-            const active = cheats.reveal || cheats.lazy;
+            const active = cheats.reveal;
             cbtn.classList.toggle("on", active || cheatOpen);
-            const label = cbtn.querySelector(".wse-btn-label");
+            const label = cbtn.querySelector(".gui-btn-label");
             if (label) label.textContent = cheatOpen ? "Close cheats" : (active ? "Cheats •" : "Cheats");
         }
         const padbtn = root.querySelector('[data-act="pad"]');
         if (padbtn) padbtn.setAttribute("aria-pressed", String(wrapper.classList.contains("wse-pad-on")));
     }
 
-    /* ---------- canonical state flow (host-authoritative) ---------- */
-    function publish() {
-        syncFromState();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
+    /* ---------- state flow ---------- */
     function syncFromState() {
         ensurePuzzle();
         const lm = state.lastMove;
@@ -672,23 +582,9 @@ export function mount(root, context = {}) {
             if (lm.cells && lm.cells.length) flashCells(lm.cells, lm.ok ? "wse-good" : "wse-bad");
         }
         render();
-        scheduleBot();
     }
-    function adoptState(next) {
-        const seedChanged = !state || state.seed !== next.seed;
-        state = next;
-        if (seedChanged) {
-            anchor = cur = null;
-            cursor = [0, 0];
-            activeFlash = null;
-            seenMoveTs = next.lastMove ? next.lastMove.ts : 0;
-            recordNote = "";
-        }
-        syncFromState();
-    }
-
-    function applyAction(action, actor) {
-        if (!state || !action || (actor !== 0 && actor !== 1)) return;
+    function applyAction(action) {
+        if (!state || !action) return;
         ensurePuzzle();
         const t = action.type;
 
@@ -697,9 +593,7 @@ export function mount(root, context = {}) {
             state.phase = "play";
             state.startAt = now();
         } else if (t === "restart") {
-            const keepSeat = state.hostSeat;
             state = freshState("play");
-            state.hostSeat = keepSeat;
             anchor = cur = null;
             cursor = [0, 0];
             activeFlash = null;
@@ -710,7 +604,7 @@ export function mount(root, context = {}) {
             pauseShift = 0;
             clearTimers();
         } else if (t === "select") {
-            if (state.phase !== "play" || actor !== state.turn) return;
+            if (state.phase !== "play") return;
             const { r1, c1, r2, c2 } = action;
             if (![r1, c1, r2, c2].every((n) => Number.isInteger(n) && n >= 0 && n < SIZE)) return;
             const cells = lineCells(r1, c1, r2, c2);
@@ -719,74 +613,31 @@ export function mount(root, context = {}) {
             state.moves++;
             if (hit) {
                 const idx = puzzle.placed.findIndex((p) => p.word === hit.word);
-                state.foundBy[idx] = actor;
-                state.misses[actor] = 0;
-                state.lastMove = { ts: now(), actor, ok: true, word: hit.word, cells, pass: false };
-                if (state.foundBy.every((v) => v !== -1)) finish();
-                else state.turn = 1 - actor;
+                if (idx !== -1 && !state.found[idx]) {
+                    state.found[idx] = true;
+                    state.misses = 0;
+                    state.lastMove = { ts: now(), ok: true, word: hit.word, cells };
+                    if (state.found.every(Boolean)) finish();
+                }
             } else {
-                state.misses[actor]++;
-                state.lastMove = { ts: now(), actor, ok: false, word: "", cells, pass: false };
-                if (state.misses[actor] >= 2) { addHint(); state.misses[actor] = 0; }
-                state.turn = 1 - actor;
+                state.misses++;
+                state.lastMove = { ts: now(), ok: false, word: "", cells };
+                if (state.misses >= 2) { addHint(); state.misses = 0; }
             }
         } else if (t === "hint") {
-            if (state.phase !== "play" || actor !== state.turn) return;
+            if (state.phase !== "play") return;
             addHint();
-        } else if (t === "pass") {
-            if (state.phase !== "play" || actor !== state.turn) return;
-            state.turn = 1 - actor;
-            state.lastMove = { ts: now(), actor, ok: false, word: "", cells: [], pass: true };
         } else if (t === "solve") {
-            if (state.phase !== "play" || actor !== state.turn) return;
-            state.foundBy = state.foundBy.map((v) => (v === -1 ? actor : v));
-            state.lastMove = { ts: now(), actor, ok: true, word: "ALL", cells: [], pass: false };
+            if (state.phase !== "play") return;
+            state.found = state.found.map(() => true);
+            state.lastMove = { ts: now(), ok: true, word: "ALL", cells: [] };
             finish();
         } else return;
 
-        publish();
+        syncFromState();
     }
 
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, mySeat());
-    }
-
-    /* ---------- bot (AI mode) ---------- */
-    function scheduleBot() {
-        if (botTimer) cancelLater(botTimer);
-        if (online || !state) return;
-        if (state.phase !== "play" || state.turn !== 1 || helpOpen || paused || cheatOpen) return;
-        const delay = cheats.lazy ? 3200 + Math.random() * 2000 : 1100 + Math.random() * 1200;
-        botTimer = later(() => { botTimer = null; botMove(); }, delay);
-    }
-    function botMove() {
-        if (!state || state.phase !== "play" || state.turn !== 1) return;
-        ensurePuzzle();
-        const un = unfoundList();
-        if (!un.length) return;
-        const acc = cheats.lazy ? 0.35 : 0.7;
-        if (Math.random() < acc) {
-            const { p } = un[(Math.random() * un.length) | 0];
-            const a = p.cells[0], b = p.cells[p.cells.length - 1];
-            applyAction({ type: "select", r1: a[0], c1: a[1], r2: b[0], c2: b[1] }, 1);
-        } else {
-            /* garis pendek 2–4 huruf: tidak mungkin cocok (semua kata >= 6 huruf) */
-            for (let t = 0; t < 20; t++) {
-                const d = DIRS[(Math.random() * DIRS.length) | 0];
-                const len = 2 + ((Math.random() * 3) | 0);
-                const r1 = (Math.random() * SIZE) | 0, c1 = (Math.random() * SIZE) | 0;
-                const r2 = r1 + d[0] * (len - 1), c2 = c1 + d[1] * (len - 1);
-                if (r2 < 0 || r2 >= SIZE || c2 < 0 || c2 >= SIZE) continue;
-                applyAction({ type: "select", r1, c1, r2, c2 }, 1);
-                return;
-            }
-            applyAction({ type: "pass" }, 1);
-        }
-    }
+    function submitAction(action) { applyAction(action); }
 
     /* ---------- selection: mouse / touch / keyboard / pad ---------- */
     function cellFromPoint(x, y) {
@@ -803,7 +654,7 @@ export function mount(root, context = {}) {
         anchor = cur = null;
     }
     function confirmSelect() {
-        if (!isMyTurn()) return;
+        if (!state || state.phase !== "play" || helpOpen || cheatOpen || paused) return;
         if (!anchor) { anchor = [...cursor]; cur = [...cursor]; }
         else if (cur && cur[0] === anchor[0] && cur[1] === anchor[1]) anchor = cur = null;
         else trySelect(anchor, cur || cursor);
@@ -817,11 +668,11 @@ export function mount(root, context = {}) {
     }
 
     function onGridDown(e) {
-        if (!isMyTurn() || helpOpen || cheatOpen || paused) return;
+        if (!state || state.phase !== "play" || helpOpen || cheatOpen || paused) return;
         const cell = e.target.closest && e.target.closest("[data-cell]");
         if (!cell) return;
         e.preventDefault();
-        try { gridEl.setPointerCapture(e.pointerId); } catch (_) { }
+        try { gridEl.setPointerCapture(e.pointerId); } catch (_) { /* unsupported */ }
         const rc = [+cell.dataset.r, +cell.dataset.c];
         if (anchor && (rc[0] !== anchor[0] || rc[1] !== anchor[1])) {
             dragMode = "complete"; cur = rc;
@@ -883,7 +734,6 @@ export function mount(root, context = {}) {
         stopPadRepeat();
         syncFreeze();
         render();
-        scheduleBot();
     }
     function toggleCheats(on) {
         cheatOpen = typeof on === "boolean" ? on : !cheatOpen;
@@ -891,16 +741,13 @@ export function mount(root, context = {}) {
         stopPadRepeat();
         syncFreeze();
         render();
-        scheduleBot();
     }
     function setPaused(on) {
-        if (online) return;
         paused = typeof on === "boolean" ? on : !paused;
         if (paused) { helpOpen = false; cheatOpen = false; }
         stopPadRepeat();
         syncFreeze();
         render();
-        scheduleBot();
     }
     function togglePad() {
         const on = wrapper.classList.toggle("wse-pad-on");
@@ -955,7 +802,7 @@ export function mount(root, context = {}) {
 
     /* ---------- click delegation ---------- */
     function cheatFind() {
-        if (!isMyTurn()) return;
+        if (!state || state.phase !== "play" || helpOpen || cheatOpen || paused) return;
         ensurePuzzle();
         const un = unfoundList();
         if (!un.length) return;
@@ -983,14 +830,9 @@ export function mount(root, context = {}) {
             case "pad-ok": confirmSelect(); break;
             case "pad-cancel": anchor = cur = null; render(); break;
             case "cheat-reveal": cheats.reveal = !cheats.reveal; render(); break;
-            case "cheat-lazy": cheats.lazy = !cheats.lazy; render(); scheduleBot(); break;
-            case "cheat-hint": if (isMyTurn()) submitAction({ type: "hint" }); break;
+            case "cheat-hint": if (state && state.phase === "play") submitAction({ type: "hint" }); break;
             case "cheat-find": cheatFind(); break;
-            case "cheat-solve": if (isMyTurn()) submitAction({ type: "solve" }); break;
-            case "cheat-skip":
-                if (!online && state && state.phase === "play" && state.turn === 1)
-                    applyAction({ type: "pass" }, 1);
-                break;
+            case "cheat-solve": if (state && state.phase === "play") submitAction({ type: "solve" }); break;
         }
     }
 
@@ -1004,28 +846,12 @@ export function mount(root, context = {}) {
     document.addEventListener("keydown", onKey);
     tickTimer = setInterval(() => {
         if (frozen()) return;
-        if (state && state.phase !== "intro") timeEl.textContent = fmt(elapsed());
+        if (state && state.phase !== "intro" && timeEl) timeEl.textContent = fmt(elapsed());
     }, 500);
     syncFreeze();
 
-    if (online) {
-        const offRoom = room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (typeof offRoom === "function") offs.push(offRoom);
-        if (room.isHost) {
-            state = freshState("intro");   // host: random seed, random starter, random hostSeat
-            publish();
-            const offAction = room.onAction((action) =>
-                applyAction(action, state ? 1 - state.hostSeat : 1)); // aksi guest = kursi guest
-            if (typeof offAction === "function") offs.push(offAction);
-        } else {
-            const offState = room.onState((nextState) => { if (nextState) adoptState(nextState); });
-            if (typeof offState === "function") offs.push(offState);
-            render();
-        }
-    } else {
-        state = freshState("intro");     // vs bot: random starter
-        render();
-    }
+    state = freshState("intro");
+    render();
 
     return {
         destroy() {
@@ -1039,7 +865,6 @@ export function mount(root, context = {}) {
             if (tickTimer) clearInterval(tickTimer);
             clearTimers();
             stopPadRepeat();
-            offs.forEach((off) => { try { off(); } catch (_) { } });
             state = null;
             root.replaceChildren();
         },

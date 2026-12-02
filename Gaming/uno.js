@@ -209,18 +209,12 @@ export function mount(root, context = {}) {
     /* UI lokal (tidak ikut dipublish) */
     let sel = 0, picker = null, scrollSelFlag = false, lastTopSig = "";
     let botTimer = null, botDueAt = 0, botRemain = null, destroyed = false, notedRound = 0;
-    let helpOpen = false, cheatsOpen = false, paused = false;
+    let helpOpen = true, cheatsOpen = false, paused = false;
     let pauseStart = 0, pauseOffset = 0;
     const toastTimers = new Set();
     const offs = [];
     let best = 0;
     try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (_) { }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("uno-help-seen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("uno-help-seen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     createGameShell(root, {
       prefix: "uno",
@@ -558,13 +552,14 @@ export function mount(root, context = {}) {
        supaya sisa jeda tidak loncat (Date.now()/performance.now() anchor). */
     const clock = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
     const nowMs = () => clock() - pauseOffset;
+    const botBlocked = () => paused || helpOpen || cheatsOpen;
     function scheduleBot(wait) {
         if (botTimer) { clearTimeout(botTimer); botTimer = null; }
-        if (destroyed || paused || online || !state || state.phase !== "play") return;
+        if (destroyed || botBlocked() || online || !state || state.phase !== "play") return;
         if (!state.players[state.turn].ai) return;
         const ms = wait == null ? 750 + Math.random() * 550 : wait;
         botDueAt = nowMs() + ms;
-        botTimer = setTimeout(() => { botTimer = null; if (paused || destroyed) return; botMove(); }, ms);
+        botTimer = setTimeout(() => { botTimer = null; if (destroyed || botBlocked()) return; botMove(); }, ms);
     }
     function togglePause(on) {
         if (online || !state) return;
@@ -573,18 +568,19 @@ export function mount(root, context = {}) {
         paused = next;
         if (paused) {
             pauseStart = clock();
-            botRemain = botTimer ? Math.max(0, botDueAt - nowMs()) : null;
+            botRemain = botTimer ? Math.max(0, botDueAt - nowMs()) : botRemain;
             if (botTimer) { clearTimeout(botTimer); botTimer = null; }
         } else {
             if (pauseStart) pauseOffset += clock() - pauseStart;
             pauseStart = 0;
             const remain = botRemain; botRemain = null;
-            scheduleBot(remain);
+            if (botBlocked()) botRemain = remain;
+            else scheduleBot(remain == null ? undefined : remain);
         }
         render();
     }
     function botMove() {
-        if (destroyed || paused || !state || state.phase !== "play") return;
+        if (destroyed || botBlocked() || !state || state.phase !== "play") return;
         const seat = state.turn, p = state.players[seat];
         if (!p.ai) return;
         let oppMin = 99;
@@ -806,8 +802,39 @@ export function mount(root, context = {}) {
     }
 
     function toggleHelp(on) {
-        helpOpen = typeof on === "boolean" ? on : !helpOpen;
+        const next = typeof on === "boolean" ? on : !helpOpen;
+        if (next === helpOpen) return;
+        const wasBlocked = botBlocked();
+        helpOpen = next;
         if (helpOpen) cheatsOpen = false;
+        const nowBlocked = botBlocked();
+        if (wasBlocked !== nowBlocked) {
+            if (nowBlocked) {
+                botRemain = botTimer ? Math.max(0, botDueAt - nowMs()) : botRemain;
+                if (botTimer) { clearTimeout(botTimer); botTimer = null; }
+            } else {
+                const r = botRemain; botRemain = null;
+                scheduleBot(r == null ? undefined : r);
+            }
+        }
+        render();
+    }
+    function toggleCheats(on) {
+        if (online || helpOpen) return;
+        const next = typeof on === "boolean" ? on : !cheatsOpen;
+        if (next === cheatsOpen) return;
+        const wasBlocked = botBlocked();
+        cheatsOpen = next;
+        const nowBlocked = botBlocked();
+        if (wasBlocked !== nowBlocked) {
+            if (nowBlocked) {
+                botRemain = botTimer ? Math.max(0, botDueAt - nowMs()) : botRemain;
+                if (botTimer) { clearTimeout(botTimer); botTimer = null; }
+            } else {
+                const r = botRemain; botRemain = null;
+                scheduleBot(r == null ? undefined : r);
+            }
+        }
         render();
     }
 
@@ -849,7 +876,7 @@ export function mount(root, context = {}) {
         if (e.target.closest("[data-exit]")) { onExit(); return; }
         if (e.target.closest("[data-help]")) { toggleHelp(); return; }
         if (e.target.closest("[data-cheats]")) {
-            if (!online && !helpOpen) { cheatsOpen = !cheatsOpen; render(); }
+            toggleCheats();
             return;
         }
         if (e.target.closest("[data-pause]")) { togglePause(); return; }
@@ -865,7 +892,7 @@ export function mount(root, context = {}) {
             else if (a === "help") { toggleHelp(); picker = null; }
             else if (a === "cheats") { if (!online && !helpOpen) { cheatsOpen = !cheatsOpen; render(); } }
             else if (a === "closeHelp") toggleHelp(false);
-            else if (a === "closeCheats") { cheatsOpen = false; render(); }
+            else if (a === "closeCheats") { toggleCheats(false); }
             else if (a === "restart") submitAction({ type: "restart" });
             else if (a === "nextLevel") submitAction({ type: "nextLevel" });
             else if (a === "cancelColor") { picker = null; render(); }
@@ -874,7 +901,7 @@ export function mount(root, context = {}) {
             return;
         }
         if (e.target === ov.help) { toggleHelp(false); return; }
-        if (e.target === ov.cheats) { cheatsOpen = false; render(); return; }
+        if (e.target === ov.cheats) { toggleCheats(false); return; }
         if (e.target === ov.pause) { togglePause(false); return; }
         const cardBtn = e.target.closest(".uno-card");
         if (cardBtn && cardBtn.dataset.i != null) tryPlay(+cardBtn.dataset.i);
@@ -901,7 +928,7 @@ export function mount(root, context = {}) {
         if (k === "Escape") {
             if (picker) { picker = null; render(); }
             else if (helpOpen) toggleHelp(false);
-            else if (cheatsOpen) { cheatsOpen = false; render(); }
+            else if (cheatsOpen) { toggleCheats(false); }
             else if (paused) togglePause(false);
             e.preventDefault(); return;
         }

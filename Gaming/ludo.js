@@ -174,7 +174,7 @@ export function mount(root, context = {}) {
     const ovPause = root.querySelector('[data-ov="pause"]');
     const ovCheat = root.querySelector('[data-ov="cheat"]');
     const ovHelp = root.querySelector('[data-ov="help"]');
-    const shieldBtn = root.querySelector("[data-shield-btn]");
+    const shieldBtn = root.querySelector('[data-cheat="shield"]');
     const cheatToggleBtn = root.querySelector("[data-cheats]");
     const pauseBtn = root.querySelector("[data-pause]");
     const chips = [0, 1].map((pl) => ({
@@ -183,20 +183,15 @@ export function mount(root, context = {}) {
         home: root.querySelector(`[data-home="${pl}"]`),
         cap: root.querySelector(`[data-cap="${pl}"]`),
     }));
-    const diceBtns = Array.from(root.querySelectorAll(".ludo-dice-btn"));
+    const diceBtns = Array.from(root.querySelectorAll('[data-cheat="dice"]'));
     const cheatBtns = Array.from(root.querySelectorAll("[data-cheat]"));
 
     let aiTimer = null;
     let cheatOpen = false;
-    let helpOpen = false;
+    let helpOpen = true;
     let paused = false;
     let lastRollTotal = 0;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("ludoHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("ludoHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
+    try { localStorage.setItem("ludoHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     const subs = [];
     const addSub = (u) => { if (typeof u === "function") subs.push(u); };
 

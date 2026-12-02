@@ -4,8 +4,8 @@ import { createGameShell } from "../JS/game-ui.js";
 /* ===================================================================== */
 /* YAHTZEE — aturan resmi: 5 dadu, maks 3 lemparan/giliran, 13 kategori.  */
 /* Bonus upper +35 (>=63), bonus Yahtzee +100 + aturan Joker.             */
-/* Mode: vs AI (kocok giliran pertama), Challenge (level acak yang pasti  */
-/* bisa diselesaikan), Online room (kursi & giliran pertama diacak).      */
+/* Mode: vs Bot (kocok giliran pertama), Online room (kursi & giliran      */
+/* pertama diacak).                                                        */
 /* ===================================================================== */
 
 export const META = {
@@ -13,7 +13,7 @@ export const META = {
     name: "Yahtzee",
     category: "casino",
     catLabel: "Casino",
-    desc: "Roll up to 3 times, hold your best dice, fill 13 boxes. Real rules: +35 upper bonus, +100 Yahtzee bonus & Joker.",
+    desc: "Roll up to 3 times, hold your best dice, fill 13 boxes vs a bot. Real rules: +35 upper bonus, +100 Yahtzee bonus & Joker.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="19" width="8.5" height="8.5" rx="2"/><circle cx="5.25" cy="23.25" r="1" fill="currentColor" stroke="none"/><rect x="10.5" y="19" width="8.5" height="8.5" rx="2"/><circle cx="12.7" cy="21.2" r="1" fill="currentColor" stroke="none"/><circle cx="16.8" cy="25.3" r="1" fill="currentColor" stroke="none"/><rect x="20" y="19" width="8.5" height="8.5" rx="2"/><circle cx="22.2" cy="21.2" r="1" fill="currentColor" stroke="none"/><circle cx="24.25" cy="23.25" r="1" fill="currentColor" stroke="none"/><circle cx="26.3" cy="25.3" r="1" fill="currentColor" stroke="none"/><rect x="29.5" y="19" width="8.5" height="8.5" rx="2"/><circle cx="31.7" cy="21.2" r="1" fill="currentColor" stroke="none"/><circle cx="35.8" cy="21.2" r="1" fill="currentColor" stroke="none"/><circle cx="31.7" cy="25.3" r="1" fill="currentColor" stroke="none"/><circle cx="35.8" cy="25.3" r="1" fill="currentColor" stroke="none"/><rect x="39" y="19" width="8.5" height="8.5" rx="2"/><circle cx="41.2" cy="21.2" r="1" fill="currentColor" stroke="none"/><circle cx="45.3" cy="21.2" r="1" fill="currentColor" stroke="none"/><circle cx="43.25" cy="23.25" r="1" fill="currentColor" stroke="none"/><circle cx="41.2" cy="25.3" r="1" fill="currentColor" stroke="none"/><circle cx="45.3" cy="25.3" r="1" fill="currentColor" stroke="none"/></svg>',
     bg: ["#bbf7d0", "#22c55e"],
     bestKey: "yahtzeeBest",
@@ -177,43 +177,7 @@ function keepMask(d, cat) {
     return keep;
 }
 
-/* ---------------- generator level: target dari simulasi nyata => pasti bisa diselesaikan ---------------- */
-
-function simTotal() {
-    const sc = {};
-    let bonus = 0;
-    for (let r = 0; r < ROUNDS; r++) {
-        let d = [rollDie(), rollDie(), rollDie(), rollDie(), rollDie()];
-        let rolls = 1;
-        while (rolls < 3) {
-            const b = bestCategory(d, legalCats(sc, d), sc);
-            if (b.pts >= 40) break;
-            const keep = keepMask(d, b.cat);
-            if (keep.every(Boolean)) break;
-            d = d.map((v, i) => (keep[i] ? v : rollDie()));
-            rolls += 1;
-        }
-        const b = bestCategory(d, legalCats(sc, d), sc);
-        bonus += yahtzeeBonusFor(sc, d);
-        sc[b.cat] = scoreFor(b.cat, d, sc);
-    }
-    return grand(sc, bonus);
-}
-
-const LEVEL_NAMES = ["Warm-up", "Lucky Lane", "Steady Hands", "Combo Hunt", "Straight Shot", "Full House Party", "Bonus Chase", "Six Fever", "High Roller", "Yahtzee Alley"];
-
-function generateLevel(n) {
-    const totals = [];
-    for (let i = 0; i < 24; i++) totals.push(simTotal());
-    totals.sort((a, b) => a - b);
-    const q = Math.min(0.05 + n * 0.05, 0.85); // makin tinggi level, makin sulit (maks persentil 85)
-    const base = totals[Math.round(q * (totals.length - 1))];
-    const target = Math.max(110, Math.min(320, base + randInt(-6, 6)));
-    return { n, target, name: LEVEL_NAMES[(n - 1) % LEVEL_NAMES.length] };
-}
-
 const BEST_KEY = "yahtzeeBest";
-const LVL_KEY = "yahtzeeLevel";
 function loadNum(k, d) {
     try { const v = +localStorage.getItem(k); return Number.isFinite(v) && v > 0 ? v : d; } catch (e) { return d; }
 }
@@ -231,21 +195,13 @@ export function mount(root, context = {}) {
     let state = null;
 
     /* lokal (tidak disinkronkan) */
-    let destroyed = false, helpOpen = false, cheatOpen = false, paused = false;
+    let destroyed = false, helpOpen = true, cheatOpen = false, paused = false; // "How to play" muncul lebih dulu setiap kali masuk game
     let cheatUsed = false, lastNewBest = false;
     const cheats = { loaded: 0, infinite: false, dumb: false };
     let aiTimer = null;
     const anim = { id: 0, active: false, flick: null, timer: null };
     let cursor = 0, kbMode = false, gotState = false;
     const offs = [];
-
-    /* panduan internal: tampil sekali per browser */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("yahtzee-help-seen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("yahtzee-help-seen", "1"); } catch (err) { /* storage blocked */ }
-    }
 
     /* ---------------- shell: shared HUD, board and overlays ---------------- */
     const ui = createGameShell(root, {
@@ -260,7 +216,7 @@ export function mount(root, context = {}) {
       info: [
         { raw: '<span class="gui-chip">ROUND <b data-el="round">1</b>/' + ROUNDS + '</span>' },
         { raw: '<span class="gui-chip" data-el="youlab">You</span>' },
-        { raw: '<span class="gui-chip"><span data-el="rivallab">Rival</span> <b data-el="rival">0</b></span>' },
+        { raw: '<span class="gui-chip"><span data-el="rivallab">Bot</span> <b data-el="rival">0</b></span>' },
         { raw: '<span class="gui-chip">ROLLS <b data-el="rolls">3</b></span>' },
         { raw: '<span class="gui-chip" data-status>Ready</span>' },
         { raw: '<span class="gui-chip yz-badge" data-el="cheatbadge" hidden>CHEATS</span>' },
@@ -284,7 +240,7 @@ export function mount(root, context = {}) {
           const prog = mk("div", { class: "yz-prog" }, left);
           for (const i of [0, 1]) {
             const row = mk("div", { class: "yz-prow", "data-el": "prow" + i }, prog);
-            mk("span", { "data-el": "pname" + i, text: i ? "Rival" : "You" }, row);
+            mk("span", { "data-el": "pname" + i, text: i ? "Bot" : "You" }, row);
             mk("div", { class: "yz-track" }, row).appendChild(mk("div", { class: "yz-fill", "data-el": "pfill" + i, style: "width:0%" }));
             mk("b", { "data-el": "pval" + i, text: "0/63" }, row);
           }
@@ -298,12 +254,11 @@ export function mount(root, context = {}) {
         intro: {
           title: "Yahtzee",
           paragraphs: [
-            "Classic dice scorecard duel. Fill all 13 categories; highest total wins. A coin toss decides who starts.",
-            'Best total: <b data-el="introbest">0</b> · Challenge level unlocked: <b data-el="introlvl">1</b>',
+            "Classic dice scorecard duel against a bot. Fill all 13 categories; highest total wins. A coin toss decides who starts.",
+            'Best total: <b data-el="introbest">0</b>',
           ],
           actions: [
-            { label: "Play vs Rival", attrs: ' data-act="start-ai"' },
-            { label: "Challenge Lv.1", attrs: ' data-act="start-challenge" data-el="introchal"' },
+            { label: "Play vs Bot", attrs: ' data-act="start-ai"' },
           ],
           note: "Press H for the full rules",
         },
@@ -328,14 +283,14 @@ export function mount(root, context = {}) {
               "<b>Yahtzee bonus:</b> roll another Yahtzee when your Yahtzee box already shows 50 and you get <b>+100</b>. The dice then act as a <b>Joker</b>: you must fill the matching upper box first; if it is taken, fill any open lower box (Full House still 25, Straights still 30/40); if all lower boxes are taken, put 0 in any open upper box. If your Yahtzee box shows 0 there is no +100, but Joker rules still apply.",
             ] },
             { title: "Modes", paragraphs: [
-              "<b>Vs Rival:</b> a coin toss decides who starts. <b>Challenge:</b> a random target score is generated from real simulated games, so it is always beatable — reach it in 13 rounds to unlock the next level. <b>Online:</b> player seats and the first turn are drawn randomly each game.",
+              "<b>Vs Bot:</b> play against the computer — a coin toss decides who starts. <b>Online:</b> player seats and the first turn are drawn randomly each game.",
             ] },
             { title: "Controls", items: [
               '<span class="gui-kbd">Space</span> roll · <span class="gui-kbd">1</span>–<span class="gui-kbd">5</span> hold dice · <span class="gui-kbd">B</span> bank best box · <span class="gui-kbd">↑</span>/<span class="gui-kbd">↓</span> choose a box · <span class="gui-kbd">Enter</span> score it · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">Esc</span> close overlays.',
               "Mouse: click dice to hold, click a green number to score. Mobile: tap dice and use the control buttons.",
             ] },
             { title: "Cheats", paragraphs: [
-              "Offline only. Loaded dice, unlimited rolls, dice editor, instant Yahtzee, weak rival. Using cheats disables best-score saving and level progress.",
+              "Offline only. Loaded dice, unlimited rolls, dice editor, instant Yahtzee, weak bot. Using cheats disables best-score saving.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -345,7 +300,7 @@ export function mount(root, context = {}) {
           title: "Cheats",
           closeLabel: "Close", closeAction: "cheats-close",
           body: '<div class="yz-body" data-el="cheatbody"></div>',
-          note: "Offline only — cheats disable best scores & progress",
+          note: "Offline only — cheats disable best scores",
         },
         pause: {
           title: "Paused",
@@ -362,13 +317,7 @@ export function mount(root, context = {}) {
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     const scoreChip = root.querySelector('[data-gui-hud] [data-hud="score"]');
     if (scoreChip) scoreChip.dataset.el = "you";
-    const introChal = root.querySelector('[data-el="introchal"]');
-    if (introChal && introChal.firstChild && introChal.firstChild.nodeType === 3) {
-      const label = document.createElement("span");
-      label.className = "gui-btn-label";
-      label.textContent = introChal.firstChild.textContent;
-      introChal.firstChild.replaceWith(label);
-    }
+
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
     /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
@@ -485,7 +434,7 @@ export function mount(root, context = {}) {
     }
 
     /* scorecard */
-    let cardHtml = '<thead><tr><th>Category</th><th data-el="th-you">You</th><th data-el="th-ai">Rival</th></tr></thead><tbody>';
+    let cardHtml = '<thead><tr><th>Category</th><th data-el="th-you">You</th><th data-el="th-ai">Bot</th></tr></thead><tbody>';
     for (const c of CATS) {
         cardHtml += '<tr data-cat="' + c.id + '"><td class="lab" title="' + c.rule + ' (' + c.pts + ')">' + c.label + "</td>" +
             '<td class="c" data-cat="' + c.id + '" data-seat="0"></td><td class="c" data-cat="' + c.id + '" data-seat="1"></td></tr>';
@@ -530,23 +479,20 @@ export function mount(root, context = {}) {
     }
 
     function newGame(gmode, opts = {}) {
-        const first = gmode === "challenge" ? 0 : randInt(0, 1);            // kocok giliran pertama
+        const first = randInt(0, 1); // kocok giliran pertama
         const seatOf = gmode === "online" ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1]; // acak kursi
         const pnames = gmode === "online"
             ? [cleanName(opts.hostName) || "Player 1", "Player 2"]
-            : [cleanName(opts.playerName) || "You", gmode === "challenge" ? "Target" : "Rival"];
-        const level = gmode === "challenge" ? (opts.level || generateLevel(loadNum(LVL_KEY, 1))) : null;
+            : [cleanName(opts.playerName) || "You", "Bot"];
         const s = {
             v: 1, mode: gmode, status: "playing",
             round: 1, first, turn: first, seatOf, pnames,
             dice: [0, 0, 0, 0, 0], held: [false, false, false, false, false], rolls: 0,
             scores: [{}, {}], bonuses: [0, 0],
             rollId: 0, lastRoll: null, lastScore: null,
-            level, result: null, msg: "",
+            result: null, msg: "",
         };
-        s.msg = gmode === "challenge"
-            ? "Level " + level.n + " \u201C" + level.name + "\u201D \u2014 score " + level.target + "+ in 13 rounds."
-            : (gmode === "online" ? "Seats drawn. " : "") + "Coin toss \u2014 " + nameIn(s, first) + " goes first.";
+        s.msg = (gmode === "online" ? "Seats drawn. " : "") + "Coin toss \u2014 " + nameIn(s, first) + " goes first.";
         return s;
     }
 
@@ -588,14 +534,13 @@ export function mount(root, context = {}) {
         maybeAnimate();
         const s = state;
         const my = mySeat();
-        const solo = s.mode === "challenge";
         const myTurn = s.status === "playing" && s.turn === my;
 
         hud.round.textContent = String(Math.min(s.round, ROUNDS));
         hud.youlab.textContent = nameOf(0);
-        hud.rivallab.textContent = solo ? "Target" : nameOf(1);
+        hud.rivallab.textContent = nameOf(1);
         hud.you.textContent = String(grand(s.scores[0], s.bonuses[0]));
-        hud.rival.textContent = String(solo ? s.level.target : grand(s.scores[1], s.bonuses[1]));
+        hud.rival.textContent = String(grand(s.scores[1], s.bonuses[1]));
         hud.rolls.textContent = !online && cheats.infinite && myTurn ? "\u221E" : String(Math.max(0, 3 - s.rolls));
         show(cheatBadge, !online && isCheated());
 
@@ -610,11 +555,11 @@ export function mount(root, context = {}) {
         msgEl.textContent = s.msg;
         turnlineEl.textContent = s.status !== "playing" ? "" :
             myTurn ? "Your turn \u2014 roll, hold, then pick a box" :
-                s.mode === "ai" ? "Rival is playing\u2026" : nameOf(s.turn) + " is playing\u2026";
+                s.mode === "ai" ? "Bot is playing\u2026" : nameOf(s.turn) + " is playing\u2026";
         statusEl.textContent = s.status === "over" ? "Finished" :
             anim.active ? "Rolling\u2026" :
                 myTurn ? "Your turn" :
-                    s.mode === "ai" ? "Rival thinking\u2026" : nameOf(s.turn) + "\u2019s turn";
+                    s.mode === "ai" ? "Bot thinking\u2026" : nameOf(s.turn) + "\u2019s turn";
 
         renderCard();
 
@@ -624,7 +569,7 @@ export function mount(root, context = {}) {
             prog[seat].fill.style.width = Math.min(100, (u / 63) * 100) + "%";
             prog[seat].val.textContent = u >= 63 ? u + " \u2713+35" : u + "/63";
         }
-        show(prog[1].row, !solo);
+        show(prog[1].row, true);
 
         const jActive = s.status === "playing" && jokerActive(s.scores[s.turn], s.dice);
         if (jActive) {
@@ -645,13 +590,13 @@ export function mount(root, context = {}) {
     function renderEmpty() {
         stopAnim(); anim.id = 0;
         hud.round.textContent = "1"; hud.you.textContent = "0"; hud.rival.textContent = "0"; hud.rolls.textContent = "3";
-        hud.youlab.textContent = "You"; hud.rivallab.textContent = "Rival";
-        msgEl.textContent = "Pick a mode to begin.";
+        hud.youlab.textContent = "You"; hud.rivallab.textContent = "Bot";
+        msgEl.textContent = "Press Play vs Bot to begin.";
         turnlineEl.textContent = "";
         statusEl.textContent = "Ready";
         for (const el of dieEls) { setFace(el, 0); el.classList.remove("held"); el.classList.add("locked"); }
         cardEl.classList.remove("yz-solo");
-        thYou.textContent = "You"; thAi.textContent = "Rival";
+        thYou.textContent = "You"; thAi.textContent = "Bot";
         for (const c of CATS) {
             rowEls[c.id].classList.remove("last");
             for (const td of cells[c.id]) { td.textContent = ""; td.className = "c"; td.title = ""; }
@@ -662,10 +607,6 @@ export function mount(root, context = {}) {
         show(jokerEl, false);
         show(cheatBadge, !online && isCheated());
         $('[data-el="introbest"]').textContent = String(loadNum(BEST_KEY, 0));
-        const lvl = loadNum(LVL_KEY, 1);
-        $('[data-el="introlvl"]').textContent = String(lvl);
-        const introChalLabel = $('[data-el="introchal"] .gui-btn-label');
-if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
         updateControls();
         if (cheatOpen && !online) renderCheat();
     }
@@ -673,13 +614,12 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
     function renderCard() {
         const s = state;
         const my = mySeat();
-        const solo = s.mode === "challenge";
         const myTurn = s.status === "playing" && s.turn === my;
         const legal = myTurn && s.rolls >= 1 ? legalCats(s.scores[my], s.dice) : [];
         if (cursor >= legal.length) cursor = Math.max(0, legal.length - 1);
-        cardEl.classList.toggle("yz-solo", solo);
+        cardEl.classList.remove("yz-solo");
         thYou.textContent = nameOf(0) + (0 === my ? " (you)" : "");
-        thAi.textContent = solo ? "Target" : nameOf(1) + (1 === my ? " (you)" : "");
+        thAi.textContent = nameOf(1) + (1 === my ? " (you)" : "");
         for (const c of CATS) {
             rowEls[c.id].classList.toggle("last", !!(s.lastScore && s.lastScore.cat === c.id));
             for (let seat = 0; seat < 2; seat++) {
@@ -751,26 +691,22 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
             '<div class="yz-cheatrow"><span class="lbl">Loaded dice</span>' + faceBtns + "</div>" +
             '<p style="font-size:11.5px;color:#6b7280;margin:4px 0 10px">Every die you reroll lands on the chosen face.</p>' +
             '<div class="yz-cheatrow"><span class="lbl">Rolls</span><button class="yz-btn' + (cheats.infinite ? " on" : "") + '" type="button" data-cheat="infinite">Unlimited rolls: ' + (cheats.infinite ? "ON" : "OFF") + "</button></div>" +
-            (showDumb ? '<div class="yz-cheatrow" style="margin-top:8px"><span class="lbl">Rival</span><button class="yz-btn' + (cheats.dumb ? " on" : "") + '" type="button" data-cheat="dumb">Rival plays badly: ' + (cheats.dumb ? "ON" : "OFF") + "</button></div>" : "") +
+            (showDumb ? '<div class="yz-cheatrow" style="margin-top:8px"><span class="lbl">Bot</span><button class="yz-btn' + (cheats.dumb ? " on" : "") + '" type="button" data-cheat="dumb">Bot plays badly: ' + (cheats.dumb ? "ON" : "OFF") + "</button></div>" : "") +
             '<div class="yz-cheatrow" style="margin-top:10px"><span class="lbl">Dice editor</span>' + steppers + "</div>" +
             '<div class="yz-cheatrow" style="margin-top:10px"><button class="yz-btn" type="button" data-cheat="yahtzee"' + (editable ? "" : " disabled") + '>Instant Yahtzee (all 6)</button><button class="yz-btn" type="button" data-cheat="off">All cheats off</button></div>' +
-            '<div class="yz-note" style="margin-top:12px">Cheats are offline-only. While used, best scores and challenge level progress are not saved.</div>';
+            '<div class="yz-note" style="margin-top:12px">Cheats are offline-only. While used, best scores are not saved.</div>';
     }
 
     function renderOver() {
         const s = state, r = s.result;
         if (!r) return;
         const my = mySeat();
-        const solo = s.mode === "challenge";
         let title, cls;
-        if (solo) { title = r.success ? "Level complete!" : "Target missed"; cls = r.success ? "yz-win" : "yz-lose"; }
-        else if (r.winner === -1) { title = "It\u2019s a tie!"; cls = ""; }
+        if (r.winner === -1) { title = "It\u2019s a tie!"; cls = ""; }
         else if (r.winner === my) { title = "You win!"; cls = "yz-win"; }
-        else { title = (online ? esc(nameOf(r.winner)) : "Rival") + " wins!"; cls = "yz-lose"; }
-        const sub = solo
-            ? "You scored <b>" + r.a + "</b> of the " + s.level.target + " target (\u201C" + esc(s.level.name) + "\u201D, level " + s.level.n + ")."
-            : esc(nameOf(0)) + " <b>" + r.a + "</b> \u2014 " + esc(nameOf(1)) + " <b>" + r.b + "</b> after 13 rounds.";
-        let breakHtml = '<table class="yz-break"><tr><td></td><td>' + esc(nameOf(0)) + "</td>" + (solo ? "" : "<td>" + esc(nameOf(1)) + "</td>") + "</tr>";
+        else { title = (online ? esc(nameOf(r.winner)) : "Bot") + " wins!"; cls = "yz-lose"; }
+        const sub = esc(nameOf(0)) + " <b>" + r.a + "</b> \u2014 " + esc(nameOf(1)) + " <b>" + r.b + "</b> after 13 rounds.";
+        let breakHtml = '<table class="yz-break"><tr><td></td><td>' + esc(nameOf(0)) + "</td><td>" + esc(nameOf(1)) + "</td></tr>";
         const rows = [
             ["Upper", (i) => upperSum(s.scores[i])],
             ["Upper bonus", (i) => upperBonus(upperSum(s.scores[i]))],
@@ -778,28 +714,24 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
             ["Lower", (i) => lowerSum(s.scores[i])],
         ];
         for (const [lab, fn] of rows) {
-            breakHtml += "<tr><td>" + lab + "</td><td>" + fn(0) + "</td>" + (solo ? "" : "<td>" + fn(1) + "</td>") + "</tr>";
+            breakHtml += "<tr><td>" + lab + "</td><td>" + fn(0) + "</td><td>" + fn(1) + "</td></tr>";
         }
-        breakHtml += '<tr class="t"><td>Total</td><td>' + r.a + "</td>" + (solo ? "" : "<td>" + r.b + "</td>") + "</tr></table>";
-        const note = !online && isCheated() ? '<div class="yz-note">Cheats were used \u2014 best score &amp; level progress not saved.</div>' :
-            lastNewBest ? "<p><b>New personal best!</b></p>" :
-                solo && r.success ? "<p>Next level unlocked.</p>" : "";
-        let btns;
-        if (online) btns = '<button class="yz-btn primary big" type="button" data-act="restart">Rematch (re-draw seats)</button>';
-        else if (solo && r.success) btns = '<button class="yz-btn primary big" type="button" data-act="next-level">Next level</button><button class="yz-btn big" type="button" data-act="restart">Replay level</button><button class="yz-btn big" type="button" data-act="menu">Menu</button>';
-        else if (solo) btns = '<button class="yz-btn primary big" type="button" data-act="restart">Retry level</button><button class="yz-btn big" type="button" data-act="menu">Menu</button>';
-        else btns = '<button class="yz-btn primary big" type="button" data-act="restart">Play again</button><button class="yz-btn big" type="button" data-act="menu">Menu</button>';
+        breakHtml += '<tr class="t"><td>Total</td><td>' + r.a + "</td><td>" + r.b + "</td></tr></table>";
+        const note = !online && isCheated() ? '<div class="yz-note">Cheats were used \u2014 best score not saved.</div>' :
+            lastNewBest ? "<p><b>New personal best!</b></p>" : "";
+        const btns = online
+            ? '<button class="yz-btn primary big" type="button" data-act="restart">Rematch (re-draw seats)</button>'
+            : '<button class="yz-btn primary big" type="button" data-act="restart">Play again</button><button class="yz-btn big" type="button" data-act="menu">Menu</button>';
         overBody.innerHTML = '<div class="yz-body"><h3 class="' + cls + '">' + title + "</h3><p>" + sub + "</p>" + breakHtml + note + '</div><div class="yz-foot yz-ovbtns">' + btns + "</div>";
     }
 
     /* ---------------- alur giliran ---------------- */
     function advance(seat) {
         const s = state;
-        const solo = s.mode === "challenge";
-        const done = solo ? s.round >= ROUNDS : seat !== s.first && s.round >= ROUNDS;
+        const done = seat !== s.first && s.round >= ROUNDS;
         if (done) { finishGame(); return; }
-        if (solo || seat !== s.first) s.round += 1;
-        s.turn = solo ? 0 : seat === s.first ? 1 - seat : s.first;
+        if (seat !== s.first) s.round += 1;
+        s.turn = seat === s.first ? 1 - seat : s.first;
         s.dice = [0, 0, 0, 0, 0];
         s.held = [false, false, false, false, false];
         s.rolls = 0;
@@ -813,16 +745,12 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
         const a = grand(s.scores[0], s.bonuses[0]);
         const b = grand(s.scores[1], s.bonuses[1]);
         const winner = a > b ? 0 : b > a ? 1 : -1;
-        const success = s.mode === "challenge" ? a >= s.level.target : null;
-        s.result = { a, b, winner, success };
-        s.msg = s.mode === "challenge"
-            ? (success ? "Target reached \u2014 level complete!" : "You scored " + a + " of " + s.level.target + ".")
-            : winner === -1 ? "It\u2019s a tie!" : nameOf(winner) + " wins!";
+        s.result = { a, b, winner };
+        s.msg = winner === -1 ? "It\u2019s a tie!" : nameOf(winner) + " wins!";
         if (!online) {
             lastNewBest = false;
             if (!isCheated()) {
                 if (a > loadNum(BEST_KEY, 0)) { saveNum(BEST_KEY, a); lastNewBest = true; }
-                if (success) saveNum(LVL_KEY, Math.max(loadNum(LVL_KEY, 1), s.level.n + 1));
             }
         }
     }
@@ -845,9 +773,7 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
                 state = newGame("online", { hostName: playerName });
                 if (keepNames) state.pnames = keepNames; // nama ikut peserta, kursi dikocok ulang
             } else {
-                const gmode = action.mode || (state && state.mode) || "ai";
-                const level = gmode === "challenge" ? (action.level || generateLevel(loadNum(LVL_KEY, 1))) : null;
-                state = newGame(gmode, { level, playerName });
+                state = newGame("ai", { playerName });
                 cheatUsed = false;
             }
             lastNewBest = false; cursor = 0; kbMode = false; paused = false;
@@ -872,7 +798,7 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
             s.rolls += 1;
             s.rollId += 1;
             s.lastRoll = { id: s.rollId, idx };
-            s.msg = actor === 1 && !online ? "Rival rolls the dice." :
+            s.msg = actor === 1 && !online ? "Bot rolls the dice." :
                 s.rolls >= 3 && !unlimited ? "No rolls left \u2014 pick a category to score." :
                     "Roll " + s.rolls + (unlimited ? " (unlimited)" : " of 3") + " \u2014 hold dice, roll again, or score.";
             publish();
@@ -907,7 +833,7 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
             s.rollId += 1;
             s.lastRoll = { id: s.rollId, idx };
             const n = s.held.filter(Boolean).length;
-            s.msg = "Rival holds " + n + (n === 1 ? " die" : " dice") + ", chasing " + (LABEL[action.chase] || "a combo") + "\u2026";
+            s.msg = "Bot holds " + n + (n === 1 ? " die" : " dice") + ", chasing " + (LABEL[action.chase] || "a combo") + "\u2026";
             publish();
             return;
         }
@@ -958,7 +884,7 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
         scheduleAI();
     }
 
-    /* ---------------- AI (hanya mode lokal vs Rival) ---------------- */
+    /* ---------------- AI (hanya mode lokal vs Bot) ---------------- */
     function scheduleAI() {
         if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
         if (paused || helpOpen || cheatOpen) return;
@@ -1043,13 +969,9 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
         else if (a === "cheat") toggleCheats();
         else if (a === "pause") setPaused();
         else if (a === "start-ai") submitAction({ type: "restart", mode: "ai" });
-        else if (a === "start-challenge") submitAction({ type: "restart", mode: "challenge" });
-        else if (a === "next-level") {
-            if (state && state.level) submitAction({ type: "restart", mode: "challenge", level: generateLevel(state.level.n + 1) });
-        }
         else if (a === "restart") {
             if (online) submitAction({ type: "restart" });
-            else if (state) submitAction({ type: "restart", mode: state.mode, level: state.level });
+            else if (state) submitAction({ type: "restart", mode: "ai" });
         }
         else if (a === "menu") {
             if (online) return;
@@ -1156,7 +1078,7 @@ if (introChalLabel) introChalLabel.textContent = "Challenge Lv." + lvl;
             render(); // overlay "waiting for host" sampai state pertama tiba
         }
     } else {
-        state = null; // tampilkan menu intro (Vs Rival / Challenge)
+        state = null; // tampilkan menu intro
         render();
     }
 

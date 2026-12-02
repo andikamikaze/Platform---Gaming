@@ -394,13 +394,7 @@ export function mount(root, context = {}) {
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* abaikan */ }
 
     const cheats = { god: false, freeze: false, rapid: false, infchamp: false, slowmo: false, power: false };
-    let manualPause = false, helpOpen = false, cheatsOpen = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("mobControlHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("mobControlHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
+    let manualPause = false, helpOpen = true, cheatsOpen = false;
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;

@@ -4,7 +4,10 @@
  * 2. Logika game ada di mount().
  * 3. Jalankan: node tools/build-games-manifest.mjs
  *
- * Fitur MVP: arena oktagon + 2 gawang + 4 barrier bisa hancur, 4 fighter
+ * Fitur MVP: 6 varian arena dipilih acak per pertandingan (oktagon,Grid Iron,
+ * Hex Hive, Roundhouse, Hourglass, Pocket) + dinding/gawang/barrier/fighter
+ * dirender bertubuh 3D di canvas, 7 pola rintangan acak, 2 gawang + barrier
+ * bisa hancur, 4 fighter
  * (serangan dasar + skill unik), bola fisika (pukul/oper/tembak/bawa),
  * best-of-3 ronde + sudden death, respawn 5 detik, anti-camping,
  * bot Easy/Normal, HUD lengkap, menu/pause/hasil, audio & VFX neon,
@@ -13,7 +16,7 @@
  *
  * Layout mengikuti sistem game-layout-redesign: satu bar HUD di atas board,
  * canvas + overlay sebagai anak langsung .game-panel[data-board], bantuan
- * internal pertama kali (flag arenaBattleHelpSeen), pause/cheat, dan
+ * internal otomatis setiap kali game dibuka, pause/cheat, dan
  * penanganan keyboard berprioritas H → C → P/Esc → R → aksi game.
  */
 
@@ -48,14 +51,11 @@ export function mount(root, context = {}) {
     try { best = parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0; } catch (e) { }
     const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) { } };
 
-    // ---------- bantuan internal (first-run) ----------
-    let helpOpen = false, cheatsOpen = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("arenaBattleHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("arenaBattleHelpSeen", "1"); } catch (e) { /* storage diblokir */ }
-    }
+    // ---------- bantuan internal ----------
+    // Panduan "Cara Main" selalu tampil lebih dulu setiap kali game dibuka;
+    // simulasi & timer otomatis beku sampai pemain menutup modal (tombol
+    // "Mengerti", H, Esc, atau Enter).
+    let helpOpen = true, cheatsOpen = false;
     const nowMs = () => (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
 
     // ---------- util ----------
@@ -263,33 +263,169 @@ export function mount(root, context = {}) {
         close() { if (this.ctx) { try { this.ctx.close(); } catch (e) { } this.ctx = null; } },
     };
 
-    // ---------- konstanta dunia ----------
-    const AR = { A: 600, B: 380, C: 170, GH: 95, GD: 74 };   // oktagon + gawang
+    // ---------- konstanta dunia & varian arena ----------
     const PR = 25, BR = 14, BH = 34, K = 0.62;               // radius pemain/bola, tinggi barrier, squash isometrik
+    const WH = 30, FH = 22;                                  // tinggi dinding & fighter (render 3D)
     const TEAM = [
         { name: "RED", col: "#ff4d5d", glow: "rgba(255,77,93,", shape: "tri" },
         { name: "CYAN", col: "#29d8e5", glow: "rgba(41,216,229,", shape: "dia" },
     ];
-    const OCT = [
-        [-AR.A + AR.C, -AR.B], [AR.A - AR.C, -AR.B], [AR.A, -AR.B + AR.C], [AR.A, AR.B - AR.C],
-        [AR.A - AR.C, AR.B], [-AR.A + AR.C, AR.B], [-AR.A, AR.B - AR.C], [-AR.A, -AR.B + AR.C],
-    ].map(([x, y]) => ({ x, y }));
-    const EDGES = OCT.map((a, i) => {
-        const b = OCT[(i + 1) % 8];
-        const dx = b.x - a.x, dy = b.y - a.y, L = hyp(dx, dy);
-        let nx = -dy / L, ny = dx / L;
-        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        if (nx * -mx + ny * -my < 0) { nx = -nx; ny = -ny; }
-        const goal = (a.x === -AR.A && b.x === -AR.A) ? -1 : (a.x === AR.A && b.x === AR.A) ? 1 : 0;
-        return { a, b, nx, ny, goal };
-    });
-    const BARS = [
-        { x: -190, y: -128, ang: Math.atan2(-128, -190) + Math.PI / 2 },
-        { x: 190, y: -128, ang: Math.atan2(-128, 190) + Math.PI / 2 },
-        { x: -190, y: 128, ang: Math.atan2(128, -190) + Math.PI / 2 },
-        { x: 190, y: 128, ang: Math.atan2(128, 190) + Math.PI / 2 },
-    ].map(b => ({ ...b, w: 118, h: 24, max: 60 }));
-    const SPAWNS = [{ x: -430, y: -110 }, { x: 430, y: 110 }, { x: -430, y: 110 }, { x: 430, y: -110 }];
+    // Setiap arena punya sisi kiri/kanan lurus setinggi 2*GH sebagai mulut gawang.
+    const ARENA_DEFS = [
+        {
+            id: "octagon", name: "Neon Octagon", A: 600, B: 380, C: 170, GH: 95, GD: 74,
+            poly: [[-430, -380], [430, -380], [600, -210], [600, 210], [430, 380], [-430, 380], [-600, 210], [-600, -210]],
+            bars: [[-190, -128], [190, -128], [-190, 128], [190, 128]],
+            floor: ["#0b1226", "#0e1730", "#0a1020"], edge: "#7dd3fc", grid: "rgba(56,189,248,0.07)",
+        },
+        {
+            id: "gridiron", name: "Grid Iron", A: 640, B: 300, C: 60, GH: 80, GD: 74,
+            poly: [[-580, -300], [580, -300], [640, -240], [640, 240], [580, 300], [-580, 300], [-640, 240], [-640, -240]],
+            bars: [[-300, -150], [300, -150], [-300, 150], [300, 150], [-430, 0], [430, 0]],
+            floor: ["#0c1424", "#111c2e", "#080e1a"], edge: "#60a5fa", grid: "rgba(96,165,250,0.08)",
+        },
+        {
+            id: "hexhive", name: "Hex Hive", A: 600, B: 390, C: 0, GH: 95, GD: 74,
+            poly: [[-600, -95], [-600, 95], [0, 390], [600, 95], [600, -95], [0, -390]],
+            bars: [[-210, -130], [210, -130], [0, 150]],
+            floor: ["#150e28", "#1b1233", "#0d081c"], edge: "#c4b5fd", grid: "rgba(167,139,250,0.08)",
+        },
+        {
+            id: "roundhouse", name: "Roundhouse", A: 620, B: 340, C: 0, GH: 85, GD: 74,
+            poly: [[-500, -340], [500, -340], [570, -300], [620, -220], [620, 220], [570, 300], [500, 340], [-500, 340], [-570, 300], [-620, 220], [-620, -220], [-570, -300]],
+            bars: [[-240, -150], [240, -150], [-240, 150], [240, 150]],
+            floor: ["#1a1408", "#211a0c", "#100c05"], edge: "#fbbf24", grid: "rgba(251,191,36,0.06)",
+        },
+        {
+            id: "hourglass", name: "Hourglass", A: 580, B: 400, C: 0, GH: 90, GD: 74,
+            poly: [[-580, -90], [-580, 90], [-320, 210], [0, 300], [320, 210], [580, 90], [580, -90], [320, -210], [0, -300], [-320, -210]],
+            bars: [[-250, -120], [250, -120], [-250, 120], [250, 120]],
+            floor: ["#071a16", "#0a241e", "#04110e"], edge: "#34d399", grid: "rgba(52,211,153,0.07)",
+        },
+        {
+            id: "pocket", name: "Pocket Arena", A: 520, B: 300, C: 120, GH: 85, GD: 74,
+            poly: [[-400, -300], [400, -300], [520, -180], [520, 180], [400, 300], [-400, 300], [-520, 180], [-520, -180]],
+            bars: [[-170, 0], [170, 0]],
+            floor: ["#1a0c18", "#231024", "#100710"], edge: "#f9a8d4", grid: "rgba(249,168,212,0.07)",
+        },
+    ];
+    // Pola rintangan dipilih acak tiap pertandingan; posisi sedikit di-jitter
+    // memakai seed supaya host & guest mendapat tata letak yang identik.
+    const OBSTACLE_PATTERNS = [
+        {
+            id: "quad", name: "Quadrant Slats",
+            make(A, B) {
+                return [[-.32, -.34], [.32, -.34], [-.32, .34], [.32, .34]].map(([u, v]) => {
+                    const x = u * A, y = v * B;
+                    return { x, y, ang: Math.atan2(y, x) + Math.PI / 2, w: 118, h: 22, hh: 34, max: 60 };
+                });
+            }
+        },
+        {
+            id: "cross", name: "Cross Guard",
+            make(A, B) {
+                return [[-.2, -.22], [.2, -.22], [-.2, .22], [.2, .22]].map(([u, v], i) => ({
+                    x: u * A, y: v * B, ang: (i % 2 ? -1 : 1) * Math.PI / 4,
+                    w: 112, h: 20, hh: 32, max: 55,
+                }));
+            }
+        },
+        {
+            id: "gates", name: "Goal Gates",
+            make(A, B) {
+                return [-1, 1].flatMap(s => [-.3, .3].map(v => ({
+                    x: s * A * .5, y: v * B, ang: Math.PI / 2,
+                    w: 148, h: 24, hh: 40, max: 80,
+                })));
+            }
+        },
+        {
+            id: "pillars", name: "Pulse Pillars",
+            make(A, B) {
+                return [[-.26, -.22], [.26, -.22], [-.26, .22], [.26, .22]].map(([u, v]) => ({
+                    x: u * A, y: v * B, ang: Math.PI / 4,
+                    w: 46, h: 46, hh: 52, max: 90,
+                }));
+            }
+        },
+        {
+            id: "sawtooth", name: "Sawtooth",
+            make(A, B) {
+                return [[-.34, -.2], [0, -.28], [.34, -.2], [-.34, .2], [0, .28], [.34, .2]]
+                    .map(([u, v], i) => ({
+                        x: u * A, y: v * B, ang: (i % 2 ? 1 : -1) * .55,
+                        w: 100, h: 16, hh: 28, max: 50,
+                    }));
+            }
+        },
+        {
+            id: "core", name: "Core Block",
+            make(A, B) {
+                return [
+                    { x: 0, y: B * .16, ang: 0, w: 140, h: 54, hh: 46, max: 110 },
+                    { x: -A * .42, y: 0, ang: Math.PI / 2, w: 90, h: 18, hh: 30, max: 50 },
+                    { x: A * .42, y: 0, ang: Math.PI / 2, w: 90, h: 18, hh: 30, max: 50 },
+                ];
+            }
+        },
+        {
+            id: "scatter", name: "Scatter Field",
+            make(A, B, R) {
+                const out = [], n = 4 + ((R() * 3) | 0);
+                for (let i = 0; i < n; i++) {
+                    const x = (R() * 2 - 1) * A * .52, y = (R() * 2 - 1) * B * .6;
+                    if (hyp(x, y) < A * .18) continue;
+                    out.push({
+                        x, y, ang: R() * Math.PI,
+                        w: 70 + R() * 60, h: 16 + R() * 10, hh: 26 + R() * 16, max: 45 + ((R() * 30) | 0),
+                    });
+                }
+                return out;
+            }
+        },
+    ];
+    const AR = { A: 600, B: 380, C: 170, GH: 95, GD: 74 };
+    let OCT = [], EDGES = [], BARS = [], SPAWNS = [];
+    let arenaIndex = 0, arenaDef = ARENA_DEFS[0];
+    let arenaPattern = 0, arenaSeed = 0, obstacleName = OBSTACLE_PATTERNS[0].name;
+    function pickArena(avoid = -1) {
+        let i = (Math.random() * ARENA_DEFS.length) | 0;
+        if (i === avoid && ARENA_DEFS.length > 1) i = (i + 1) % ARENA_DEFS.length;
+        return i;
+    }
+    function buildArena(index, patternIndex, seed) {
+        arenaIndex = ((index % ARENA_DEFS.length) + ARENA_DEFS.length) % ARENA_DEFS.length;
+        arenaDef = ARENA_DEFS[arenaIndex];
+        // Seed dibulatkan agar `toFixed(6)` di snapshot identik di host & guest.
+        arenaSeed = Number.isFinite(seed) ? seed : Math.floor(Math.random() * 1e6) / 1e6;
+        const R = mulberry((arenaSeed * 0x7fffffff) | 0);
+        const nPat = OBSTACLE_PATTERNS.length;
+        arenaPattern = Number.isInteger(patternIndex)
+            ? ((patternIndex % nPat) + nPat) % nPat
+            : (R() * nPat) | 0;
+        const pattern = OBSTACLE_PATTERNS[arenaPattern];
+        obstacleName = pattern.name;
+        Object.assign(AR, { A: arenaDef.A, B: arenaDef.B, C: arenaDef.C || 0, GH: arenaDef.GH, GD: arenaDef.GD || 74 });
+        OCT = arenaDef.poly.map(([x, y]) => ({ x, y }));
+        EDGES = OCT.map((a, i) => {
+            const b = OCT[(i + 1) % OCT.length];
+            const dx = b.x - a.x, dy = b.y - a.y, L = hyp(dx, dy);
+            let nx = -dy / L, ny = dx / L;
+            const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+            if (nx * -mx + ny * -my < 0) { nx = -nx; ny = -ny; }
+            const goal = (a.x === -AR.A && b.x === -AR.A) ? -1 : (a.x === AR.A && b.x === AR.A) ? 1 : 0;
+            return { a, b, nx, ny, goal };
+        });
+        BARS = pattern.make(AR.A, AR.B, R).map(b => ({
+            x: b.x + (R() * 2 - 1) * 12,
+            y: b.y + (R() * 2 - 1) * 12,
+            ang: b.ang + (R() * 2 - 1) * 0.08,
+            w: b.w, h: b.h, hh: b.hh, max: b.max,
+        }));
+        const sx = arenaDef.A - 170, sy = arenaDef.B * 0.29;
+        SPAWNS = [{ x: -sx, y: -sy }, { x: sx, y: sy }, { x: -sx, y: sy }, { x: sx, y: -sy }];
+        buildFloor();
+    }
     const FIGHTERS = [
         {
             id: "phantom", name: "Hooded Phantom", role: "Jarak Jauh", hp: 85, spd: 308, mass: .85, col: "#a78bfa", col2: "#6d28d9", glyph: "P",
@@ -1060,11 +1196,11 @@ export function mount(root, context = {}) {
         // lantai oktagon
         octPath(c);
         const g = c.createLinearGradient(0, py(-AR.B), 0, py(AR.B));
-        g.addColorStop(0, "#0b1226"); g.addColorStop(0.5, "#0e1730"); g.addColorStop(1, "#0a1020");
+        g.addColorStop(0, arenaDef.floor[0]); g.addColorStop(0.5, arenaDef.floor[1]); g.addColorStop(1, arenaDef.floor[2]);
         c.fillStyle = g; c.fill();
         // grid
         c.save(); octPath(c); c.clip();
-        c.strokeStyle = "rgba(56,189,248,0.07)"; c.lineWidth = 1;
+        c.strokeStyle = arenaDef.grid; c.lineWidth = 1;
         for (let x = -AR.A; x <= AR.A; x += 80) { c.beginPath(); c.moveTo(px(x), py(-AR.B)); c.lineTo(px(x), py(AR.B)); c.stroke(); }
         for (let y = -AR.B; y <= AR.B; y += 80) { c.beginPath(); c.moveTo(px(-AR.A), py(y)); c.lineTo(px(AR.A), py(y)); c.stroke(); }
         // tint wilayah tim
@@ -1081,9 +1217,9 @@ export function mount(root, context = {}) {
         c.fillStyle = "rgba(41,216,229,0.5)";
         c.beginPath(); c.ellipse(px(0), py(0), 5 * proj.s, 5 * proj.s * K, 0, 0, 7); c.fill();
         c.restore();
-        // pagar neon
-        octPath(c); c.strokeStyle = "rgba(96,165,250,0.28)"; c.lineWidth = 9 * proj.s; c.stroke();
-        octPath(c); c.strokeStyle = "rgba(125,211,252,0.85)"; c.lineWidth = 2.4 * proj.s; c.stroke();
+        // pagar neon (warna mengikuti arena)
+        c.globalAlpha = 0.28; octPath(c); c.strokeStyle = arenaDef.edge; c.lineWidth = 9 * proj.s; c.stroke();
+        c.globalAlpha = 0.9; octPath(c); c.lineWidth = 2.4 * proj.s; c.stroke(); c.globalAlpha = 1;
         // gawang + jaring
         for (const side of [-1, 1]) {
             const T = TEAM[side === -1 ? 0 : 1];
@@ -1099,15 +1235,42 @@ export function mount(root, context = {}) {
             c.fillStyle = T.glow + "0.05)";
             const zx = side === -1 ? -AR.A : AR.A - 150;
             c.fillRect(px(zx), py(-AR.GH - 40), 150 * proj.s, (AR.GH * 2 + 80) * proj.s * K);
-            // tiang gawang
-            c.strokeStyle = T.col; c.lineWidth = 4 * proj.s;
-            c.beginPath(); c.moveTo(px(x0), py(-AR.GH)); c.lineTo(px(x0), py(AR.GH)); c.stroke();
+            // tiang gawang 3D: tiang berdiri, sisi gelap, palang atas
+            const ph = 46 * proj.s, pw = 5 * proj.s;
             for (const yy of [-AR.GH, AR.GH]) {
+                const gx = px(x0), gy = py(yy);
+                c.fillStyle = T.glow + "0.22)";
+                c.beginPath(); c.ellipse(gx, gy, 11 * proj.s, 5 * proj.s, 0, 0, 7); c.fill();
+                c.globalAlpha = 0.55; c.fillStyle = T.col;
+                c.beginPath(); c.moveTo(gx - pw, gy); c.lineTo(gx, gy - 2 * proj.s);
+                c.lineTo(gx, gy - 2 * proj.s - ph); c.lineTo(gx - pw, gy - ph); c.closePath(); c.fill();
+                c.globalAlpha = 1;
                 c.fillStyle = T.col;
-                c.beginPath(); c.arc(px(x0), py(yy), 6 * proj.s, 0, 7); c.fill();
-                c.fillStyle = T.glow + "0.3)";
-                c.beginPath(); c.arc(px(x0), py(yy), 11 * proj.s, 0, 7); c.fill();
+                c.fillRect(gx - pw * 0.3, gy - ph - 2 * proj.s, pw * 1.3, ph);
+                c.fillStyle = "#fff"; c.globalAlpha = 0.7;
+                c.fillRect(gx - pw * 0.3, gy - ph - 2 * proj.s, pw * 0.4, ph); c.globalAlpha = 1;
             }
+            c.strokeStyle = T.col; c.lineWidth = 3.5 * proj.s;
+            c.beginPath();
+            c.moveTo(px(x0), py(-AR.GH) - ph - 2 * proj.s);
+            c.lineTo(px(x0), py(AR.GH) - ph - 2 * proj.s); c.stroke();
+        }
+    }
+    // Dinding arena dirender sebagai volume: sisi yang menghadap cahaya lebih terang.
+    function drawWalls(c) {
+        const h = WH * proj.s;
+        const list = EDGES.filter(e => !e.goal).map(e => ({ e, y: (e.a.y + e.b.y) / 2 }));
+        list.sort((a, b) => a.y - b.y);
+        for (const { e } of list) {
+            const ax = px(e.a.x), ay = py(e.a.y), bx = px(e.b.x), by = py(e.b.y);
+            const shade = clamp(0.5 + 0.4 * -e.ny, 0.25, 0.9);
+            c.globalAlpha = 0.14 + shade * 0.18;
+            c.fillStyle = arenaDef.edge;
+            c.beginPath();
+            c.moveTo(ax, ay); c.lineTo(bx, by); c.lineTo(bx, by - h); c.lineTo(ax, ay - h); c.closePath(); c.fill();
+            c.globalAlpha = 0.65; c.strokeStyle = arenaDef.edge; c.lineWidth = 2 * proj.s;
+            c.beginPath(); c.moveTo(ax, ay - h); c.lineTo(bx, by - h); c.stroke();
+            c.globalAlpha = 1;
         }
     }
     function clearDecals() {
@@ -1186,6 +1349,39 @@ export function mount(root, context = {}) {
         }
         c.restore();
     }
+    // Badan tiap fighter punya siluet khas (collision tetap memakai PR lingkaran).
+    function fighterBodyPath(c, f, x, y, r) {
+        c.beginPath();
+        if (f === 0) { // Hooded Phantom — jubah runcing
+            c.moveTo(x, y - r * 1.16);
+            c.quadraticCurveTo(x + r * 1.12, y - r * 0.24, x + r * 0.86, y + r * 0.72);
+            c.quadraticCurveTo(x, y + r * 1.12, x - r * 0.86, y + r * 0.72);
+            c.quadraticCurveTo(x - r * 1.12, y - r * 0.24, x, y - r * 1.16);
+        } else if (f === 1) { // Luchador — topeng heksagonal
+            for (let i = 0; i < 6; i++) {
+                const a = -Math.PI / 2 + i * Math.PI / 3;
+                const vx = x + Math.cos(a) * r, vy = y + Math.sin(a) * r;
+                if (i) c.lineTo(vx, vy); else c.moveTo(vx, vy);
+            }
+        } else if (f === 2) { // Mech Striker — pelat oktagonal
+            for (let i = 0; i < 8; i++) {
+                const a = Math.PI / 8 + i * Math.PI / 4;
+                const vx = x + Math.cos(a) * r * 1.04, vy = y + Math.sin(a) * r * 1.04;
+                if (i) c.lineTo(vx, vy); else c.moveTo(vx, vy);
+            }
+        } else { // Yeti Bruiser — badan gemuk bertanduk
+            c.moveTo(x - r * 0.6, y - r * 0.74);
+            c.lineTo(x - r * 1.02, y - r * 1.32);
+            c.lineTo(x - r * 0.5, y - r * 0.96);
+            c.quadraticCurveTo(x, y - r * 1.18, x + r * 0.5, y - r * 0.96);
+            c.lineTo(x + r * 1.02, y - r * 1.32);
+            c.lineTo(x + r * 0.6, y - r * 0.74);
+            c.quadraticCurveTo(x + r * 1.14, y + r * 0.22, x + r * 0.72, y + r * 0.82);
+            c.quadraticCurveTo(x, y + r * 1.16, x - r * 0.72, y + r * 0.82);
+            c.quadraticCurveTo(x - r * 1.14, y + r * 0.22, x - r * 0.6, y - r * 0.74);
+        }
+        c.closePath();
+    }
     function drawPlayer(c, p, tNow) {
         const T = TEAM[p.team], F = FIGHTERS[p.f];
         if (p.koT > 0) { // cincin respawn di titik spawn
@@ -1201,35 +1397,41 @@ export function mount(root, context = {}) {
         teamMarker(c, p);
         drawShadow(c, p.x, p.y, PR * 0.95);
         const bx = px(p.x), by = py(p.y) - 20 * proj.s, r = PR * proj.s;
+        const topY = by - FH * proj.s;
         // afterimage dash / rush
         if (p.dashT > 0 || p.rushT > 0) {
             c.globalAlpha = 0.25;
             c.fillStyle = F.col;
-            c.beginPath(); c.arc(bx - p.vx * 0.03 * proj.s, by - p.vy * 0.03 * proj.s * K, r, 0, 7); c.fill();
+            c.beginPath(); c.arc(bx - p.vx * 0.03 * proj.s, topY - p.vy * 0.03 * proj.s * K, r, 0, 7); c.fill();
             c.globalAlpha = 1;
         }
         if (p.invulnT > 0) c.globalAlpha = 0.55 + 0.3 * Math.sin(tNow * 0.02);
-        // badan
-        const bg = c.createRadialGradient(bx - r * 0.3, by - r * 0.4, r * 0.2, bx, by, r);
+        // badan 3D: siluet diekstrusi ke atas, lalu permukaan atas diberi gradasi
+        const steps = 6, sideH = FH * proj.s;
+        c.fillStyle = F.col2;
+        for (let i = 1; i <= steps; i++) {
+            fighterBodyPath(c, p.f, bx, by - sideH * i / steps, r); c.fill();
+        }
+        const bg = c.createRadialGradient(bx - r * 0.3, topY - r * 0.4, r * 0.2, bx, topY, r);
         bg.addColorStop(0, F.col); bg.addColorStop(1, F.col2);
-        c.fillStyle = bg;
-        c.beginPath(); c.arc(bx, by, r, 0, 7); c.fill();
+        fighterBodyPath(c, p.f, bx, topY, r);
+        c.fillStyle = bg; c.fill();
         c.strokeStyle = T.col; c.lineWidth = 2.6 * proj.s; c.stroke();
-        drawFace(c, p.f, bx, by, r * 0.8);
+        drawFace(c, p.f, bx, topY, r * 0.8);
         // wedge arah bidik
         const dx = Math.cos(p.aim), dy = Math.sin(p.aim) * K;
         const dl = hyp(dx, dy) || 1, ux = dx / dl, uy = dy / dl;
         c.fillStyle = "rgba(255,255,255,0.9)";
         c.beginPath();
-        c.moveTo(bx + ux * (r + 9 * proj.s), by + uy * (r + 9 * proj.s));
-        c.lineTo(bx + ux * r * 0.8 - uy * 5 * proj.s, by + uy * r * 0.8 + ux * 5 * proj.s);
-        c.lineTo(bx + ux * r * 0.8 + uy * 5 * proj.s, by + uy * r * 0.8 - ux * 5 * proj.s);
+        c.moveTo(bx + ux * (r + 9 * proj.s), topY + uy * (r + 9 * proj.s));
+        c.lineTo(bx + ux * r * 0.8 - uy * 5 * proj.s, topY + uy * r * 0.8 + ux * 5 * proj.s);
+        c.lineTo(bx + ux * r * 0.8 + uy * 5 * proj.s, topY + uy * r * 0.8 - ux * 5 * proj.s);
         c.closePath(); c.fill();
         // flash kena hit
         if (p.flashT > 0) {
             c.globalAlpha = p.flashT / 0.12 * 0.8;
             c.fillStyle = "#fff";
-            c.beginPath(); c.arc(bx, by, r + 2, 0, 7); c.fill();
+            c.beginPath(); c.arc(bx, topY, r + 2, 0, 7); c.fill();
         }
         c.globalAlpha = 1;
         // stun
@@ -1237,23 +1439,23 @@ export function mount(root, context = {}) {
             c.fillStyle = "#fde047";
             for (let i = 0; i < 3; i++) {
                 const a = tNow * 0.008 + i * 2.1;
-                c.beginPath(); c.arc(bx + Math.cos(a) * r * 0.9, by - r - 6 * proj.s + Math.sin(a) * 3 * proj.s, 2.4 * proj.s, 0, 7); c.fill();
+                c.beginPath(); c.arc(bx + Math.cos(a) * r * 0.9, topY - r - 6 * proj.s + Math.sin(a) * 3 * proj.s, 2.4 * proj.s, 0, 7); c.fill();
             }
         }
         // bar HP kecil di atas kepala
         const F2 = FIGHTERS[p.f], w = 36 * proj.s, hpf = clamp(p.hp / F2.hp, 0, 1);
         c.fillStyle = "rgba(0,0,0,0.55)";
-        c.fillRect(bx - w / 2, by - r - 12 * proj.s, w, 4 * proj.s);
+        c.fillRect(bx - w / 2, topY - r - 12 * proj.s, w, 4 * proj.s);
         c.fillStyle = hpf > 0.35 ? T.col : "#f87171";
-        c.fillRect(bx - w / 2, by - r - 12 * proj.s, w * hpf, 4 * proj.s);
+        c.fillRect(bx - w / 2, topY - r - 12 * proj.s, w * hpf, 4 * proj.s);
         // label pemain
         const label = (p.bot || p.auto) ? "BOT" : "P" + (p.slot + 1);
         c.font = `800 ${10 * proj.s}px system-ui`; c.textAlign = "center";
         c.fillStyle = "rgba(5,8,18,0.7)";
         const tw = c.measureText(label).width + 8 * proj.s;
-        c.fillRect(bx - tw / 2, by - r - 26 * proj.s, tw, 12 * proj.s);
+        c.fillRect(bx - tw / 2, topY - r - 26 * proj.s, tw, 12 * proj.s);
         c.fillStyle = T.col;
-        c.fillText(label, bx, by - r - 17 * proj.s);
+        c.fillText(label, bx, topY - r - 17 * proj.s);
         // indikator peringatan camp
         if (p.campT > 1.2) {
             c.strokeStyle = "rgba(248,113,113," + (0.4 + 0.4 * Math.sin(tNow * 0.02)) + ")";
@@ -1266,7 +1468,7 @@ export function mount(root, context = {}) {
         const co = Math.cos(bar.ang), si = Math.sin(bar.ang);
         const corners = [[-bar.w / 2, -bar.h / 2], [bar.w / 2, -bar.h / 2], [bar.w / 2, bar.h / 2], [-bar.w / 2, bar.h / 2]]
             .map(([lx, ly]) => ({ x: bar.x + lx * co - ly * si, y: bar.y + lx * si + ly * co }));
-        const hpf = bar.hp / bar.max;
+        const hpf = bar.hp / bar.max, bhh = (bar.hh || BH) * proj.s;
         const edge = hpf > 0.6 ? "#34d399" : hpf > 0.3 ? "#fbbf24" : "#f87171";
         // sisi (extrude)
         for (let i = 0; i < 4; i++) {
@@ -1275,30 +1477,30 @@ export function mount(root, context = {}) {
             c.fillStyle = "#16213b";
             c.beginPath();
             c.moveTo(px(a.x), py(a.y)); c.lineTo(px(b.x), py(b.y));
-            c.lineTo(px(b.x), py(b.y) - BH * proj.s); c.lineTo(px(a.x), py(a.y) - BH * proj.s);
+            c.lineTo(px(b.x), py(b.y) - bhh); c.lineTo(px(a.x), py(a.y) - bhh);
             c.closePath(); c.fill();
             c.strokeStyle = "rgba(56,189,248,0.2)"; c.lineWidth = 1; c.stroke();
         }
         // atap
         c.beginPath();
-        corners.forEach((v, i) => i ? c.lineTo(px(v.x), py(v.y) - BH * proj.s) : c.moveTo(px(v.x), py(v.y) - BH * proj.s));
+        corners.forEach((v, i) => i ? c.lineTo(px(v.x), py(v.y) - bhh) : c.moveTo(px(v.x), py(v.y) - bhh));
         c.closePath();
-        const g = c.createLinearGradient(px(bar.x - 40), py(bar.y) - BH * proj.s, px(bar.x + 40), py(bar.y) - BH * proj.s);
+        const g = c.createLinearGradient(px(bar.x - 40), py(bar.y) - bhh, px(bar.x + 40), py(bar.y) - bhh);
         g.addColorStop(0, "#334155"); g.addColorStop(1, "#1e293b");
         c.fillStyle = g; c.fill();
         c.strokeStyle = edge; c.lineWidth = 2 * proj.s; c.stroke();
         // garis energi
         c.strokeStyle = edge; c.globalAlpha = 0.7; c.lineWidth = 3 * proj.s;
         c.beginPath();
-        c.moveTo(px(bar.x - co * bar.w * 0.36), py(bar.y - si * bar.w * 0.36) - BH * proj.s);
-        c.lineTo(px(bar.x + co * bar.w * 0.36), py(bar.y + si * bar.w * 0.36) - BH * proj.s);
+        c.moveTo(px(bar.x - co * bar.w * 0.36), py(bar.y - si * bar.w * 0.36) - bhh);
+        c.lineTo(px(bar.x + co * bar.w * 0.36), py(bar.y + si * bar.w * 0.36) - bhh);
         c.stroke(); c.globalAlpha = 1;
         if (hpf < 0.55) {
             c.strokeStyle = "rgba(2,6,16,0.8)"; c.lineWidth = 1.6 * proj.s;
             c.beginPath();
-            c.moveTo(px(bar.x - co * 20 + si * 8), py(bar.y - si * 20 - co * 8) - BH * proj.s);
-            c.lineTo(px(bar.x + si * 4), py(bar.y - co * 4) - BH * proj.s);
-            c.lineTo(px(bar.x + co * 24 - si * 6), py(bar.y + si * 24 + co * 6) - BH * proj.s);
+            c.moveTo(px(bar.x - co * 20 + si * 8), py(bar.y - si * 20 - co * 8) - bhh);
+            c.lineTo(px(bar.x + si * 4), py(bar.y - co * 4) - bhh);
+            c.lineTo(px(bar.x + co * 24 - si * 6), py(bar.y + si * 24 + co * 6) - bhh);
             c.stroke();
         }
     }
@@ -1350,6 +1552,7 @@ export function mount(root, context = {}) {
         ctx.translate(sx, sy);
         ctx.drawImage(floorCv, 0, 0, VW, VH);
         ctx.drawImage(decalCv, 0, 0, VW, VH);
+        drawWalls(ctx);
         // denyut mulut gawang
         for (const side of [-1, 1]) {
             const T = TEAM[side === -1 ? 0 : 1];
@@ -1468,7 +1671,7 @@ export function mount(root, context = {}) {
         else { const t = Math.max(0, Math.ceil(st.timer)); ttxt = Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0"); }
         if (hudCache.timer !== ttxt) { hudCache.timer = ttxt; el.timer.textContent = ttxt; }
         el.timer.classList.toggle("sd", !!st.sd);
-        const rtxt = "Ronde " + st.round + " · Best of 3" + (st.sd ? " · SUDDEN DEATH" : "");
+        const rtxt = arenaDef.name + " · Ronde " + st.round + " · Best of 3" + (st.sd ? " · SUDDEN DEATH" : "");
         if (hudCache.round !== rtxt) { hudCache.round = rtxt; el.round.textContent = rtxt; }
         // vignette + beep HP rendah untuk pemain lokal
         const me = st.players[mySlot];
@@ -1598,7 +1801,7 @@ export function mount(root, context = {}) {
         el.screens.menu.innerHTML = `
       <div class="ab-title">ARENA BATTLE</div>
       <div class="ab-sub">Sports-brawler 2v2: rebut bola, hantam lawan, cetak gol. Menangkan <b>2 dari 3 ronde</b> untuk juara.</div>
-      ${best > 0 ? `<div class="ab-sub" style="color:#ffc857">Rekor menang beruntun: <b>${best}</b></div>` : ""}
+      ${best > 0 ? `<div class="ab-sub" style="color:var(--gui-amber)">Rekor menang beruntun: <b>${best}</b></div>` : ""}
       <div class="ab-row">
         <button class="ab-btn primary" data-action="play">${online ? "Main Online (Host)" : "Main Lokal (2v2)"}</button>
         <button class="ab-btn" data-action="help">Cara Main (H)</button>
@@ -1615,7 +1818,7 @@ export function mount(root, context = {}) {
         const spd = "●".repeat(Math.round((F.spd - 230) / 25) + 1);
         return `<div class="ab-card ${sel ? "sel" : ""}" data-action="pick" data-f="${f}">
       <div class="ab-pickbadges">${badges}</div>
-      <div class="ab-face" style="background:${F.col}">${F.glyph}</div>
+      <div class="ab-face ${F.id}" style="background-color:${F.col}" aria-hidden="true"></div>
       <h4>${F.name}</h4>
       <div class="role">${F.role} · HP ${F.hp} · SPD ${spd}</div>
       <div class="sk">&#9889; ${F.skl.name} (${F.skl.cost} energi)</div>
@@ -1749,10 +1952,13 @@ export function mount(root, context = {}) {
     }
     function startMatch() {
         const settings = { humans: online ? 2 : cfg.humans, diff: cfg.diff, roundLen: cfg.roundLen };
+        // Arena dipilih acak setiap pertandingan (host yang menentukan di mode room).
+        if (isHost) buildArena(pickArena(arenaIndex));
         S = newState(settings, picks, false);
         gLastIn = -99; gCmd = { mx: 0, my: 0, ax: null, ay: null, atk: false, skl: false, dash: false, grab: false };
         resetFx(); ui.paused = false; resultsCounted = false;
         setHint(); showScreen("match");
+        if (isHost) setToast("Arena: " + arenaDef.name + " · " + obstacleName, 2.2);
     }
     function toMenu() {
         ui.paused = false;
@@ -1782,7 +1988,7 @@ export function mount(root, context = {}) {
     function snapshot() {
         if (!S) return null;
         return {
-            v: 1, scr: ui.screen, ph: S.phase, pt: +S.phaseT.toFixed(2), t: Math.ceil(S.timer), rnd: S.round,
+            v: 1, scr: ui.screen, ar: arenaIndex, ap: arenaPattern, as: +arenaSeed.toFixed(6), ph: S.phase, pt: +S.phaseT.toFixed(2), t: Math.ceil(S.timer), rnd: S.round,
             sc: S.score, w: S.wins, sd: S.sd ? 1 : 0, sdt: Math.floor(S.sdT), gt: S.goalTeam, paused: ui.paused ? 1 : 0,
             pl: S.players.map(p => ({ x: Math.round(p.x), y: Math.round(p.y), a: +p.aim.toFixed(2), h: Math.round(p.hp), e: Math.round(p.en), f: p.f, b: (p.bot || p.auto) ? 1 : 0, k: +p.koT.toFixed(1), d: p.dashT > 0 ? 1 : 0, r: p.rushT > 0 ? 1 : 0, fl: p.flashT > 0 ? 1 : 0, i: p.invulnT > 0 ? 1 : 0, st: p.stunT > 0 ? 1 : 0 })),
             bl: { x: Math.round(S.ball.x), y: Math.round(S.ball.y), c: S.ball.carrier },
@@ -1835,6 +2041,9 @@ export function mount(root, context = {}) {
     function onSnap(snap) {
         if (!snap || !snap.pl) return;
         if (Array.isArray(snap.pk)) picks = snap.pk.slice();
+        if (snap.ar != null && (snap.ar !== arenaIndex || snap.ap !== arenaPattern || snap.as !== arenaSeed)) {
+            buildArena(snap.ar, snap.ap, snap.as);
+        }
         const nv = expand(snap);
         if (view) {
             gFrom = { pl: view.players.map(p => ({ x: p.x, y: p.y })), bx: view.ball.x, by: view.ball.y };
@@ -2068,6 +2277,7 @@ export function mount(root, context = {}) {
         ro = new ResizeObserver(() => resize());
         ro.observe(board);
     }
+    buildArena(pickArena());
     resize();
     if (online) {
         if (isHost) {

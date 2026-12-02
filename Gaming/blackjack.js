@@ -106,19 +106,11 @@ export function mount(root, context = {}) {
 
     /* local-only UI / cheat flags (never serialized, offline only) */
     let cheatsOpen = false;
-    let helpOpen = false;
+    let helpOpen = true; /* panduan internal otomatis setiap kali masuk game */
     let paused = false;
     let xray = false;
     let peekNext = false;
     let rigPending = false;
-
-    /* first-run internal guide */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("blackjackHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("blackjackHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
 
     /* pause-aware timers: wall-clock anchors shift on resume so the dealer,
        bot steps and result delays never jump after a freeze. */
@@ -252,7 +244,8 @@ export function mount(root, context = {}) {
         }
         if (icon) {
             const svg = b.querySelector("svg");
-            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+            /* iconSVG returns markup — assign as HTML, not as a text node. */
+            if (svg) svg.outerHTML = iconSVG(icon, { size: 14 });
         }
         if (active !== undefined) b.classList.toggle("on", active);
         if (disabled !== undefined) b.disabled = disabled;

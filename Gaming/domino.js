@@ -1,4 +1,4 @@
-﻿/* ==== GAME: domino.js ==== */
+/* ==== GAME: domino.js ==== */
 /* Domino - Draw / Block / All Fives. Solo vs bot or online (room). */
 
 import { createGameShell } from "../JS/game-ui.js";
@@ -216,7 +216,7 @@ export function mount(root, context = {}) {
         type: "builder",
         build(board, { mk }) {
           const main = mk("div", { class: "dm-board" }, board);
-          const opp = mk("div", {}, main);
+          const opp = mk("div", { class: "dm-opp" }, main);
           mk("span", { class: "dm-label", "data-g": "opplabel" }, opp);
           mk("div", { class: "dm-row", "data-g": "opp" }, opp);
           const chainWrap = mk("div", { class: "dm-chainwrap" }, main);
@@ -251,10 +251,10 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Desktop", items: [
-              'Click a tile in your hand to play it; use <span class="gui-kbd">â†</span> <span class="gui-kbd">â†’</span> to cycle legal tiles.',
+              'Click a tile in your hand to play it; use <span class="gui-kbd">←</span> <span class="gui-kbd">→</span> to cycle legal tiles.',
               '<span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> play the selected tile; <span class="gui-kbd">L</span> / <span class="gui-kbd">E</span> pick the left / right end.',
               '<span class="gui-kbd">D</span> draw from the boneyard; <span class="gui-kbd">K</span> pass when no tile fits.',
-              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">Esc</span> close.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">Esc</span> close.',
             ] },
             { title: "Mobile", items: [
               "Tap a tile to play. The HUD holds Help, Cheats, Pause, Restart, Mode and Exit.",
@@ -310,21 +310,13 @@ export function mount(root, context = {}) {
     let destroyed = false;
     let sel = -1;
     let cheatOpen = false;
-    let helpOpen = false;
+    let helpOpen = true; // "How to play" muncul lebih dulu setiap kali game dibuka
     let paused = false;
     const cheats = { reveal: false, peek: false, hint: false };
     let history = [];
     let msgOverride = null;
     let lastChainLen = 0;
     const unsubs = [];
-
-    /* First-run internal guide, shown once per install. */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("dominoHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("dominoHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     /* Pause-aware timers: the bot and flash messages freeze, and Date.now()
        anchors shift on resume so nothing jumps ahead after unpausing. */
@@ -445,7 +437,7 @@ export function mount(root, context = {}) {
 
     /* ---------- bot (AI mode only) ---------- */
     function maybeBot() {
-        if (online || destroyed || !state || state.phase !== "play" || state.turn !== 1 || timers.has("bot")) return;
+        if (online || destroyed || helpOpen || !state || state.phase !== "play" || state.turn !== 1 || timers.has("bot")) return;
         later("bot", () => { botStep(); }, 650 + Math.random() * 550);
     }
     function botStep() {
@@ -604,6 +596,7 @@ export function mount(root, context = {}) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatOpen = false;
         render();
+        if (!helpOpen) maybeBot(); // lanjutkan giliran bot setelah guide ditutup
     }
 
     function togglePause(on) {
@@ -663,7 +656,7 @@ export function mount(root, context = {}) {
 
         if (!s) {
             statusEl.textContent = "Connecting...";
-            chips.mode.textContent = "â€”";
+            chips.mode.textContent = "-";
             chips.round.hidden = chips.score.hidden = chips.bone.hidden =
                 chips.chain.hidden = chips.hand.hidden = chips.seat.hidden = true;
             oppLabel.textContent = ""; oppRow.innerHTML = ""; chainEl.innerHTML = "";
@@ -692,7 +685,7 @@ export function mount(root, context = {}) {
                 s.phase === "play" ? (mine ? "Your turn" : online ? "Opponent's turn" : "Bot is thinking...") :
                     s.phase === "round" ? "Round over" :
                         s.winner == null ? "Tie" : s.winner === my ? "You win" : oppName() + " wins";
-        chips.mode.textContent = s.mode ? MODES[s.mode] : "â€”";
+        chips.mode.textContent = s.mode ? MODES[s.mode] : "-";
         chips.round.hidden = !(inGame && s.mode === "fives");
         chips.score.hidden = !(inGame && s.mode === "fives");
         if (inGame && s.mode === "fives") {
@@ -717,7 +710,7 @@ export function mount(root, context = {}) {
         /* chain + ends */
         chainEl.innerHTML = s.chain.length
             ? s.chain.map((e) => tileSVG({ a: e.L, b: e.R }, e.L === e.R, false)).join("")
-            : '<span class="dm-empty">â€”</span>';
+            : '<span class="dm-empty">-</span>';
         if (s.chain.length > lastChainLen) chainBox.scrollLeft = chainBox.scrollWidth;
         lastChainLen = s.chain.length;
         lendBtn.querySelector(".gui-btn-label").textContent = s.leftEnd ?? "–";
@@ -748,16 +741,16 @@ export function mount(root, context = {}) {
         navPrev.disabled = navNext.disabled = !mine || !idxs.length;
         let p = "";
         if (chooseSideNow) {
-            p = '<button type="button" class="dm-btn dm-acc" data-side="L">â—€ ' + s.leftEnd + " <kbd>L</kbd></button>" +
-                '<button type="button" class="dm-btn dm-acc" data-side="R">' + s.rightEnd + " â–¶ <kbd>E</kbd></button>";
+            p = '<button type="button" class="dm-btn dm-acc" data-side="L">Left ' + s.leftEnd + " <kbd>L</kbd></button>" +
+                '<button type="button" class="dm-btn dm-acc" data-side="R">' + s.rightEnd + " Right <kbd>E</kbd></button>";
         } else if (mine && idxs.length) {
-            p = '<button type="button" class="dm-btn dm-acc" data-act="play">Play <kbd>âŽ</kbd></button>';
+            p = '<button type="button" class="dm-btn dm-acc" data-act="play">Play <kbd>Enter</kbd></button>';
         } else if (canDraw()) {
             p = '<button type="button" class="dm-btn dm-acc" data-act="draw">Draw ' + s.boneyard.length + " <kbd>D</kbd></button>";
         } else if (canPass()) {
             p = '<button type="button" class="dm-btn dm-acc" data-act="pass">Pass <kbd>K</kbd></button>';
         } else {
-            p = '<button type="button" class="dm-btn" disabled>' + (inGame && s.phase === "play" ? "Wait" : "â€”") + "</button>";
+            p = '<button type="button" class="dm-btn" disabled>' + (inGame && s.phase === "play" ? "Wait" : "-") + "</button>";
         }
         primaryEl.innerHTML = p;
 
@@ -803,7 +796,7 @@ export function mount(root, context = {}) {
             "[data-mode],[data-cheat],[data-k],[data-side],[data-end]"
         );
         if (!el || el.disabled) return;
-        /* HUD / modal controls first â€” they keep working while paused. */
+        /* HUD / modal controls first - they keep working while paused. */
         if (el.hasAttribute("data-exit")) { onExit(); return; }
         if (el.hasAttribute("data-help")) { toggleHelp(); return; }
         if (el.hasAttribute("data-help-close")) { toggleHelp(false); return; }
@@ -816,8 +809,9 @@ export function mount(root, context = {}) {
         if (el.hasAttribute("data-resume")) { togglePause(false); return; }
         if (el.hasAttribute("data-restart")) { restartGame(); return; }
         if (el.hasAttribute("data-modes")) { openModes(); return; }
-        if (helpOpen || cheatOpen || paused) return;
+        /* Cheat panel controls must be handled while cheatOpen is true. */
         if (el.dataset.cheat) { cheatAction(el.dataset.cheat); return; }
+        if (helpOpen || cheatOpen || paused) return;
         if (el.dataset.mode) { submitAction({ type: "start", mode: el.dataset.mode }); return; }
         const act = el.dataset.act;
         if (act) {

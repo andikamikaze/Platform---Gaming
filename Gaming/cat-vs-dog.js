@@ -121,7 +121,10 @@ export function mount(root, context = {}) {
 
     /* ================= state & runtime ================= */
     let state = null;
-    let aim = { angle: 45, power: 70 };
+    let aim = { angle: 45, power: 20 };   // sudut bidik + kekuatan dari power bar
+    let angleLocked = false;    // klik pertama mengunci sudut, klik kedua melempar
+    let powerHold = false;      // auto-aim membekukan power pada nilai solusi
+    let powerPhase = 0, lastAimT = 0;
     let flight = null;          // animasi bola lokal (host & guest menghitung deterministik)
     let fxSeen = 0;
     let cam = CAM_MAX / 2;
@@ -129,18 +132,12 @@ export function mount(root, context = {}) {
     let botTimer = null, resolveTimer = null;
     let drag = null;
     let destroyed = false;
-    let helpOpen = false, cheatsOpen = false, paused = false;
+    /* Panduan internal tampil setiap kali masuk game (seperti basketball-shot). */
+    let helpOpen = true, cheatsOpen = false, paused = false;
     const timers = new Set();
     const timerRec = new Map();
     let deferredTimers = [];
     const unsubs = [];
-
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("catVsDogHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("catVsDogHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
 
     /* Timer dengan penanda Date.now(): pause membekukan sisa delay, resume
        menjadwalkan ulang sehingga tidak ada aksi yang "loncat". */
@@ -204,7 +201,7 @@ export function mount(root, context = {}) {
         type: "builder",
         build(board, { mk }) {
           board.insertAdjacentHTML("beforeend", `
-            <svg data-svg viewBox="150 0 900 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena Cat vs Dog">
+            <svg class="cvd-svg" data-svg viewBox="150 0 900 420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Arena Cat vs Dog">
               <defs>
                 <linearGradient id="cvd-sky-${uid}" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0" stop-color="#f8fafc"/><stop offset="1" stop-color="#eef2f7"/>
@@ -227,6 +224,11 @@ export function mount(root, context = {}) {
                 <rect x="588" y="246" width="24" height="6" rx="2" fill="#94a3b8"/>
               </g>
               <g data-g="chars"></g><g data-g="aim"></g><g data-g="proj"></g><g data-g="fx"></g>
+              <g data-g="power" visibility="hidden">
+                <rect x="-47" y="-7" width="94" height="14" rx="7" fill="#0f172a" opacity=".82"/>
+                <rect data-power-fill x="-45" y="-5" width="0" height="10" rx="5" fill="#34d399"/>
+                <rect data-power-mark x="-1.5" y="-10" width="3" height="20" rx="1.5" fill="#fff" visibility="hidden"/>
+              </g>
             </svg>`);
           return {};
         },
@@ -270,9 +272,10 @@ export function mount(root, context = {}) {
           closeLabel: "Tutup", closeAction: "help-close",
           sections: [
             { title: "Kontrol", items: [
-              '<span class="gui-kbd">←</span> / <span class="gui-kbd">→</span> sudut, <span class="gui-kbd">↑</span> / <span class="gui-kbd">↓</span> kekuatan (Shift = 5).',
-              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> lempar · <span class="gui-kbd">A</span> ability.',
-              "Seret di arena untuk bidik, lepas untuk melempar; scroll mengubah kekuatan.",
+              "Arah tembakan mengikuti mouse: arahkan kursor di arena untuk membidik.",
+              "Klik pertama mengunci sudut; klik kedua melempar pada posisi power bar saat itu.",
+              "Sentuh: seret untuk membidik, angkat jari untuk mengunci, ketuk lagi untuk melempar.",
+              '<span class="gui-kbd">←</span>/<span class="gui-kbd">→</span> atau <span class="gui-kbd">↑</span>/<span class="gui-kbd">↓</span> sudut (Shift = 5) · <span class="gui-kbd">Space</span> kunci lalu lempar · <span class="gui-kbd">A</span> ability.',
               '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart.',
             ] },
             { title: "Aturan", items: [
@@ -296,6 +299,9 @@ export function mount(root, context = {}) {
     const aimG = $('[data-g="aim"]');
     const projG = $('[data-g="proj"]');
     const fxG = $('[data-g="fx"]');
+    const powerG = $('[data-g="power"]');
+    const powerFillEl = $("[data-power-fill]");
+    const powerMarkEl = $("[data-power-mark]");
     const parG = $('[data-g="par"]');
     const windEl = $("[data-wind]");
     const statusEl = $("[data-status]");
@@ -354,15 +360,27 @@ export function mount(root, context = {}) {
         if (!w) { windEl.innerHTML = '<b class="cvd-wval">0</b>'; return; }
         const d = w > 0 ? 1 : -1, len = 10 + Math.abs(w) * 2.2;
         const x1 = (23 - d * len / 2).toFixed(1), x2 = (23 + d * len / 2).toFixed(1);
+        const tip = 23 + d * len / 2, ax = (tip - d * 5).toFixed(1);
         windEl.innerHTML =
             '<svg width="46" height="12" viewBox="0 0 46 12" aria-hidden="true">' +
             '<path d="M' + x1 + " 6H" + x2 + '" stroke="#0ea5e9" stroke-width="2" stroke-linecap="round"/>' +
-            '<path d="M' + (23 + d * len / 2 - d * 5).toFixed(1) + " 2l" + d * 5 + " 4-" + d * 5 + ' 4" fill="none" stroke="#0ea5e9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+            '<path d="M' + ax + " 2l" + d * 5 + " 4 " + -d * 5 + ' 4" fill="none" stroke="#0ea5e9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<b class="cvd-wval">' + Math.abs(w).toFixed(1) + "</b>";
     }
     function renderRead() {
-        angEl.textContent = aim.angle + "°";
+        angEl.textContent = aim.angle + "°" + (angleLocked ? " ✓" : "");
         powEl.textContent = aim.power;
+    }
+    function renderPower() {
+        const show = canAim() && !helpOpen && !cheatsOpen && !paused;
+        powerG.setAttribute("visibility", show ? "visible" : "hidden");
+        if (!show) return;
+        powerG.setAttribute("transform", "translate(" + CHAR_X[mySide()] + "," + (BODY_Y - 116) + ")");
+        const frac = (aim.power - 20) / 80;
+        powerFillEl.setAttribute("width", (90 * frac).toFixed(1));
+        powerFillEl.setAttribute("fill", frac < 0.45 ? "#34d399" : frac < 0.75 ? "#fbbf24" : "#f87171");
+        powerMarkEl.setAttribute("visibility", powerHold ? "visible" : "hidden");
+        if (powerHold) powerMarkEl.setAttribute("x", (-45 + 90 * frac - 1.5).toFixed(1));
     }
     function renderAim() {
         if (!canAim()) { aimG.innerHTML = ""; return; }
@@ -461,7 +479,7 @@ export function mount(root, context = {}) {
     function render() {
         if (destroyed) return;
         renderHud(); renderChars(); renderWind(); renderStatus(); renderOverlays(); renderRead();
-        syncFlight(); maybeFx(); renderAim(); scheduleBot();
+        syncFlight(); maybeFx(); renderAim(); renderPower(); scheduleBot();
     }
 
     /* ================= efek ================= */
@@ -507,6 +525,17 @@ export function mount(root, context = {}) {
         if (!lastT) { lastT = t; return; }
         const dt = Math.min(0.05, (t - lastT) / 1000);
         lastT = t;
+        /* Power bar bergerak nonstop seperti basketball-shot; sudut dari mouse
+           dikunci dulu, lalu tembakan dilepas pada power bar saat itu. */
+        if (canAim() && !helpOpen && !cheatsOpen && !paused) {
+            if (!powerHold) {
+                powerPhase += dt / 0.9;
+                const pp = powerPhase % 2;
+                aim.power = Math.round(20 + 80 * (pp < 1 ? pp : 2 - pp));
+            }
+            renderRead(); renderPower();
+            if (t - lastAimT > 70) { renderAim(); lastAimT = t; }
+        }
         if (flight && !flight.done) {
             acc += dt;
             while (acc >= DT && !flight.done) {
@@ -544,7 +573,8 @@ export function mount(root, context = {}) {
         // posisi pemain diacak saat mulai / rematch online; giliran pertama selalu acak
         const sideOf = keep ? state.sideOf.slice() : (Math.random() < 0.5 ? ["L", "R"] : ["R", "L"]);
         state = { ...freshPick(), phase: "aim", sideOf, turn: Math.random() < 0.5 ? "L" : "R", wind: newWind() };
-        flight = null; fxSeen = 0; aim = { angle: 45, power: 70 };
+        flight = null; fxSeen = 0; aim = { angle: 45, power: 20 };
+        angleLocked = false; powerHold = false; powerPhase = 0; lastAimT = 0;
         publish();
     }
     function publish() {
@@ -667,13 +697,41 @@ export function mount(root, context = {}) {
         clearTimers();
         paused = false; cheatsOpen = false; helpOpen = false;
         drag = null; flight = null; fxSeen = 0; acc = 0; lastT = 0;
-        cam = CAM_MAX / 2; aim = { angle: 45, power: 70 };
+        cam = CAM_MAX / 2; aim = { angle: 45, power: 20 };
+        angleLocked = false; powerHold = false; powerPhase = 0; lastAimT = 0;
         projG.innerHTML = "";
         state = freshPick();
         render();
     }
 
-    /* ================= input: klik / sentuh (seret untuk bidik, lepas untuk lempar) ================= */
+    /* ================= input: mouse mengikuti arah, klik dua tahap ================= */
+    function unlockAngle() { angleLocked = false; powerHold = false; }
+    /* Sama seperti basketball-shot: klik/tap pertama mengunci sudut, klik kedua
+       melempar memakai power bar yang bergerak terus. */
+    function tapAction() {
+        if (!canAim() || helpOpen || cheatsOpen || paused) return;
+        if (!angleLocked) {
+            angleLocked = true;
+            renderRead(); renderAim();
+            return;
+        }
+        const shot = { type: "throw", angle: aim.angle, power: aim.power };
+        angleLocked = false;
+        powerHold = false;
+        submitAction(shot);
+    }
+    /* Auto-aim mencari sudut + power yang kena, lalu membekukan power bar
+       pada nilai tersebut sampai tembakan dilepas. */
+    function applyAutoAim() {
+        if (!canAim()) return;
+        const p = planShot(mySide(), state.wind, 0, 0);
+        aim.angle = p.angle;
+        aim.power = p.power;
+        angleLocked = true;
+        powerHold = true;
+        renderRead(); renderAim(); renderPower();
+    }
+
     function handleClick(event) {
         const t = event.target;
         if (!t || !t.closest) return;
@@ -697,14 +755,7 @@ export function mount(root, context = {}) {
             }
             return;
         }
-        if (t.closest('[data-act="autoaim"]')) {
-            if (canAim()) {
-                const p = planShot(mySide(), state.wind, 0, 0);
-                aim.angle = p.angle; aim.power = p.power;
-                renderRead(); renderAim();
-            }
-            return;
-        }
+        if (t.closest('[data-act="autoaim"]')) { applyAutoAim(); return; }
         if (helpOpen || cheatsOpen || paused) return;
         const pick = t.closest("[data-pick]");
         if (pick) { submitAction({ type: "pick", char: pick.dataset.pick }); return; }
@@ -713,11 +764,7 @@ export function mount(root, context = {}) {
             const a = act.dataset.act;
             if (a === "rematch") submitAction({ type: "rematch" });
             else if (a === "repick") submitAction({ type: "repick" });
-            else if (a === "autoaim" && canAim()) {
-                const p = planShot(mySide(), state.wind, 0, 0);
-                aim.angle = p.angle; aim.power = p.power;
-                renderRead(); renderAim();
-            }
+            else if (a === "autoaim") applyAutoAim();
             return;
         }
         if (t.closest("[data-ability]") && canAim()) submitAction({ type: "ability" });
@@ -729,46 +776,62 @@ export function mount(root, context = {}) {
         render();
     }
     function svgPoint(e) {
-        const r = svg.getBoundingClientRect();
-        return { x: cam + ((e.clientX - r.left) / r.width) * VIEW_W, y: ((e.clientY - r.top) / r.height) * H };
+        if (!svg.getScreenCTM) return null;
+        const ctm = svg.getScreenCTM();
+        if (!ctm) return null;
+        const pt = svg.createSVGPoint();
+        pt.x = e.clientX; pt.y = e.clientY;
+        return pt.matrixTransform(ctm.inverse());
     }
     function aimFromEvent(e) {
         const my = mySide();
-        if (!my) return;
-        const o = originOf(my), d = dirOf(my), pt = svgPoint(e);
+        if (!my || angleLocked) return;   // sudut terkunci tidak lagi mengikuti mouse
+        const pt = svgPoint(e);
+        if (!pt) return;
+        const o = originOf(my), d = dirOf(my);
         let dx = (pt.x - o.x) * d, dy = o.y - pt.y;
         if (dx < 4) dx = 4;
         if (dy < 0) dy = 0;
         aim.angle = clamp(Math.round((Math.atan2(dy, dx) * 180) / Math.PI), 10, 85);
-        aim.power = clamp(Math.round(Math.hypot(dx, dy) / 3.2), 20, 100);
         renderRead(); renderAim();
     }
     function onPointerDown(e) {
-        if (helpOpen || cheatsOpen || paused || !canAim()) return;
-        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-        svg.setPointerCapture(e.pointerId);
-        aimFromEvent(e);
-        e.preventDefault();
+        if (destroyed || helpOpen || cheatsOpen || paused || !canAim()) return;
+        if (e.pointerType === "touch") {
+            drag = { id: e.pointerId };
+            try { svg.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+            aimFromEvent(e);
+            e.preventDefault();
+        } else if (e.button === 0) {
+            e.preventDefault();
+            aimFromEvent(e);
+            tapAction();   // klik pertama kunci sudut, klik kedua melempar
+        }
     }
     function onPointerMove(e) {
-        if (!drag || e.pointerId !== drag.id) return;
-        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 10) drag.moved = true;
-        aimFromEvent(e);
+        if (destroyed || helpOpen || cheatsOpen || paused || !canAim() || angleLocked) return;
+        if (e.pointerType === "touch") { if (drag && drag.id === e.pointerId) aimFromEvent(e); }
+        else aimFromEvent(e);   // mouse: arah mengikuti kursor tanpa harus menekan
     }
-    function onPointerUp(e) {
+    function onDocUp(e) {
         if (!drag || e.pointerId !== drag.id) return;
-        const fire = drag.moved && canAim();
         drag = null;
-        if (fire) submitAction({ type: "throw", angle: aim.angle, power: aim.power });
+        if (destroyed || helpOpen || cheatsOpen || paused || !canAim()) return;
+        aimFromEvent(e);
+        tapAction();
+    }
+    function onDocCancel(e) {
+        if (drag && e.pointerId === drag.id) drag = null;
     }
     function onWheel(e) {
         if (helpOpen || cheatsOpen || paused || !canAim()) return;
         e.preventDefault();
-        aim.power = clamp(aim.power + (e.deltaY < 0 ? 2 : -2), 20, 100);
+        unlockAngle();
+        aim.angle = clamp(aim.angle + (e.deltaY < 0 ? 1 : -1), 10, 85);
         renderRead(); renderAim();
     }
     /* keyboard: prioritas H help → C cheats → P pause → Escape → aksi game.
-       Panah = bidik (Shift = langkah 5), Space/Enter = lempar, A = ability, R = restart. */
+       Panah/W/S = sudut (Shift = 5), Space/Enter = kunci lalu lempar, A = ability. */
     function onKey(e) {
         if (destroyed) return;
         const t = e.target;
@@ -791,11 +854,11 @@ export function mount(root, context = {}) {
         if (!canAim()) return;
         const step = e.shiftKey ? 5 : 1;
         switch (c) {
-            case "ArrowLeft": e.preventDefault(); aim.angle = clamp(aim.angle - step, 10, 85); break;
-            case "ArrowRight": e.preventDefault(); aim.angle = clamp(aim.angle + step, 10, 85); break;
-            case "ArrowUp": e.preventDefault(); aim.power = clamp(aim.power + step, 20, 100); break;
-            case "ArrowDown": e.preventDefault(); aim.power = clamp(aim.power - step, 20, 100); break;
-            case "Space": case "Enter": e.preventDefault(); submitAction({ type: "throw", angle: aim.angle, power: aim.power }); return;
+            case "ArrowLeft": e.preventDefault(); unlockAngle(); aim.angle = clamp(aim.angle - step, 10, 85); break;
+            case "ArrowRight": e.preventDefault(); unlockAngle(); aim.angle = clamp(aim.angle + step, 10, 85); break;
+            case "ArrowUp": case "KeyW": e.preventDefault(); unlockAngle(); aim.angle = clamp(aim.angle + step, 10, 85); break;
+            case "ArrowDown": case "KeyS": e.preventDefault(); unlockAngle(); aim.angle = clamp(aim.angle - step, 10, 85); break;
+            case "Space": case "Enter": e.preventDefault(); tapAction(); return;
             case "KeyA": e.preventDefault(); submitAction({ type: "ability" }); return;
             default: return;
         }
@@ -806,8 +869,8 @@ export function mount(root, context = {}) {
     root.addEventListener("change", handleChange);
     svg.addEventListener("pointerdown", onPointerDown);
     svg.addEventListener("pointermove", onPointerMove);
-    svg.addEventListener("pointerup", onPointerUp);
-    svg.addEventListener("pointercancel", onPointerUp);
+    document.addEventListener("pointerup", onDocUp);
+    document.addEventListener("pointercancel", onDocCancel);
     svg.addEventListener("wheel", onWheel, { passive: false });
     document.addEventListener("keydown", onKey);
 
@@ -840,8 +903,8 @@ export function mount(root, context = {}) {
             root.removeEventListener("change", handleChange);
             svg.removeEventListener("pointerdown", onPointerDown);
             svg.removeEventListener("pointermove", onPointerMove);
-            svg.removeEventListener("pointerup", onPointerUp);
-            svg.removeEventListener("pointercancel", onPointerUp);
+            document.removeEventListener("pointerup", onDocUp);
+            document.removeEventListener("pointercancel", onDocCancel);
             svg.removeEventListener("wheel", onWheel);
             unsubs.forEach((fn) => { try { fn(); } catch (_) { } });
             root.replaceChildren();

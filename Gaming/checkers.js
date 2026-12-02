@@ -1,7 +1,7 @@
 ﻿/* ==== GAME: checkers.js ==== */
 
 /*
- * American checkers â€” template-compliant module.
+ * American checkers — template-compliant module.
  * META is read by tools/build-games-manifest.mjs (id must match filename).
  * After editing: node tools/build-games-manifest.mjs
  */
@@ -113,7 +113,7 @@ export function mount(root, context = {}) {
         return crowned;
     }
 
-    /* Full-turn sequences (whole jump chains) â€” used by the search. */
+    /* Full-turn sequences (whole jump chains) — used by the search. */
     function turnMoves(b, color) {
         const out = [];
         let anyJump = false;
@@ -243,7 +243,7 @@ export function mount(root, context = {}) {
     let elo = 1200;
     let sel = -1, cursor = 40, kb = false;
     let U = [];                         /* undo snapshots, offline only */
-    let cheatsOpen = false, helpOpen = false, paused = false;
+    let cheatsOpen = false, helpOpen = true, paused = false; /* "How to play" muncul lebih dulu setiap kali masuk game */
     const cheats = { remove: false, free: false, extra: false };
     let botQueue = [];
     let alive = true;
@@ -284,13 +284,6 @@ export function mount(root, context = {}) {
         for (const t of queue) setT(t.key, t.fn, t.wait);
     }
 
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("checkersHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("checkersHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
-
     /* ================= markup (minimalist, no tutorial text) ================= */
     const M = 24, SQ = 60, BD = 480;
     const px = (i) => M + (i & 7) * SQ;
@@ -306,10 +299,10 @@ export function mount(root, context = {}) {
       hud: { hiddenChips: ["turn", "round", "score", "best"] },
       info: [
         { raw: '<span class="gui-chip"><i class="ck-dot r" data-turn-dot></i><b data-turn>Red</b></span>' },
-        { raw: '<span class="gui-chip" title="Captured pieces"><i class="ck-dot r"></i><b data-capr>0</b><span class="ck-sep">Â·</span><i class="ck-dot b"></i><b data-capb>0</b></span>' },
+        { raw: '<span class="gui-chip" title="Captured pieces"><i class="ck-dot r"></i><b data-capr>0</b><span class="ck-sep">·</span><i class="ck-dot b"></i><b data-capb>0</b></span>' },
         { raw: '<span class="gui-chip" data-status>Ready</span>' },
         { raw: '<span class="gui-chip" data-you hidden>You: Red</span>' },
-        { raw: '<span class="gui-chip ck-eloselect"><select data-elo title="Bot strength"><option value="800">800 Â· Beginner</option><option value="1200" selected>1200 Â· Casual</option><option value="1600">1600 Â· Club</option><option value="2000">2000 Â· Expert</option><option value="2400">2400 Â· Master</option></select></span>' },
+        { raw: '<span class="gui-chip ck-eloselect"><select data-elo title="Bot strength"><option value="800">800 · Beginner</option><option value="1200" selected>1200 · Casual</option><option value="1600">1600 · Club</option><option value="2000">2000 · Expert</option><option value="2400">2400 · Master</option></select></span>' },
       ],
       controls: [
         { label: "vs Bot", attrs: ' data-act="mode"' },
@@ -361,8 +354,8 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Desktop", items: [
               "Click a piece, then a highlighted square to move it.",
-              '<span class="gui-kbd">â† â†‘ â†’ â†“</span> move the cursor, <span class="gui-kbd">Enter</span> select / place.',
-              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">U</span> undo',
+              '<span class="gui-kbd">← ↑ → ↓</span> move the cursor, <span class="gui-kbd">Enter</span> select / place.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">U</span> undo',
             ] },
             { title: "Mobile", items: [
               "Tap a piece then a highlighted destination; multi-jumps continue automatically.",
@@ -403,9 +396,9 @@ export function mount(root, context = {}) {
     const isHumanColor = (c) =>
         online ? c === myColor() : submode === "2p" || c === RD;
     const humanTurn = () =>
-        Boolean(state) && !state.result && !paused && isHumanColor(state.turn);
+        Boolean(state) && !state.result && !paused && !helpOpen && isHumanColor(state.turn);
     const canBot = () =>
-        alive && !paused && Boolean(state) && !state.result && !online &&
+        alive && !paused && !helpOpen && Boolean(state) && !state.result && !online &&
         submode === "ai" && state.turn === BK;
 
     function freeMoves(st) {
@@ -486,9 +479,9 @@ export function mount(root, context = {}) {
                 : "80 moves without a capture.";
     }
     function statusText() {
-        if (!state) return "Waiting for hostâ€¦";
+        if (!state) return "Waiting for host…";
         if (state.result) return resultTitle();
-        if (!online && submode === "ai" && state.turn === BK) return "Bot thinkingâ€¦";
+        if (!online && submode === "ai" && state.turn === BK) return "Bot thinking…";
         if (state.chain >= 0) return "Chain jump";
         if (movesFor(state).type === "jump") return "Forced jump";
         if (online) return state.turn === myColor() ? "Your move" : "Opponent's move";
@@ -497,7 +490,7 @@ export function mount(root, context = {}) {
 
     function render() {
         if (!state) {
-            elStatus.textContent = "Waiting for hostâ€¦";
+            elStatus.textContent = "Waiting for host…";
             gMk.innerHTML = ""; gPc.innerHTML = "";
             btnUndo.disabled = true;
             syncUI();
@@ -587,6 +580,8 @@ export function mount(root, context = {}) {
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;
+        else if (canBot()) scheduleBot(); /* panduan menahan giliran bot / auto-hop */
+        else if (state && state.chain >= 0 && isHumanColor(state.turn)) armAutoHop();
         render();
     }
 
@@ -660,12 +655,12 @@ export function mount(root, context = {}) {
 
     function armAutoHop() {
         clearT("hop");
-        if (!state || state.result || state.chain < 0 || !isHumanColor(state.turn)) return;
+        if (!state || state.result || helpOpen || state.chain < 0 || !isHumanColor(state.turn)) return;
         const ms = movesFor(state).list;
         if (ms.length !== 1) return;
         const m = ms[0];
         setT("hop", () => {
-            if (alive && state && !state.result && state.chain === m.f && isHumanColor(state.turn))
+            if (alive && state && !state.result && !helpOpen && state.chain === m.f && isHumanColor(state.turn))
                 submitAction({ k: "move", f: m.f, t: m.t });
         }, 430);
     }

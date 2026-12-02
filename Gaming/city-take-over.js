@@ -15,11 +15,14 @@ export const META = {
 /* =========================================================
    PURE LOGIC — semua state serializable (aman untuk Firebase)
    ========================================================= */
-const W = 800, H = 520;                 // area gameplay lebih luas (800x520)
-const RADII = [14, 18, 23, 28];         // radius per level kota (0..3)
-const RATES = [0.55, 0.85, 1.25, 1.7];  // produksi pasukan/detik (lebih lambat)
-const UPCOST = [30, 45, 60];            // biaya upgrade level 0->1->2->3
-const CAP = 999;
+const W = 800, H = 520;                        // area gameplay lebih luas (800x520)
+const MAX_STARS = 5;                           // 1..5 bintang (level internal 0..4)
+const RADII = [14, 17, 21, 25, 30];            // radius per level kota (0..4)
+const RATES = [0.5, 0.75, 1.05, 1.4, 1.9];      // produksi pasukan/detik
+const UPCOST = [20, 25, 35, 50];               // biaya upgrade 1->2->3->4->5 bintang
+const CAPS = [80, 150, 250, 360, 500];         // kapasitas pasukan per kota, maks 500
+const capOf = (s) => CAPS[Math.min(s, MAX_STARS - 1)];
+const STAR_PATH = "M0 -3.1 L0.8 -1.09 L2.95 -0.96 L1.28 0.42 L1.82 2.51 L0 1.35 L-1.82 2.51 L-1.28 0.42 L-2.95 -0.96 L-0.8 -1.09 Z";
 const SPEED = 55;                       // kecepatan pasukan (lebih lambat)
 const RECRUIT_N = 12, RECRUIT_CD = 8;   // tambah pasukan ke kota yang sama
 const COL = ["#38bdf8", "#f87171"];     // sisi 0 / sisi 1
@@ -114,7 +117,7 @@ function sendTroop(st, side, from, to, frac) {
 function recruit(st, side, i) {
     const d = st.b[i];
     if (!d || d.owner !== side || d.rc > 0) return false;
-    d.u = Math.min(CAP, d.u + RECRUIT_N);
+    d.u = Math.min(capOf(d.s), d.u + RECRUIT_N);
     d.rc = RECRUIT_CD;
     pushFx(st, d.x, d.y - RADII[d.s] - 8, "+" + RECRUIT_N, "#4ade80");
     return true;
@@ -123,7 +126,7 @@ function recruit(st, side, i) {
 /* mekanik upgrade kota: bayar pasukan, level & produksi naik */
 function upgradeCity(st, side, i) {
     const d = st.b[i];
-    if (!d || d.owner !== side || d.s >= 3) return false;
+    if (!d || d.owner !== side || d.s >= MAX_STARS - 1) return false;
     const cost = UPCOST[d.s];
     if (d.u < cost + 4) return false;
     d.u -= cost;
@@ -137,12 +140,12 @@ function applyCheat(st, kind, cursor) {
     const mine = st.b.filter((x) => x.owner === 0);
     if (kind === "troops") {
         for (const d of mine) {
-            d.u = Math.min(CAP, d.u + 100);
+            d.u = Math.min(capOf(d.s), d.u + 100);
             pushFx(st, d.x, d.y - RADII[d.s] - 8, "+100", "#4ade80");
         }
     } else if (kind === "upgrade") {
         for (const d of mine) {
-            d.s = 3;
+            d.s = MAX_STARS - 1;
             pushFx(st, d.x, d.y - RADII[d.s] - 8, "MAX", "#4ade80");
         }
     } else if (kind === "weaken") {
@@ -163,7 +166,7 @@ function applyCheat(st, kind, cursor) {
 function resolveArrival(st, tr) {
     const d = st.b[tr.to];
     if (d.owner === tr.owner) {
-        d.u = Math.min(CAP, d.u + tr.n);
+        d.u = Math.min(capOf(d.s), d.u + tr.n);
         pushFx(st, d.x, d.y - RADII[d.s] - 8, "+" + tr.n, "#4ade80");
         return;
     }
@@ -183,7 +186,7 @@ function aiThink(st) {
     if (!mine.length) return null;
     mine.sort((a, b) => b.x.u - a.x.u);
     const src = mine[0];
-    if (src.x.s < 3 && src.x.u >= UPCOST[src.x.s] + 30 && rand(st) < 0.45)
+    if (src.x.s < MAX_STARS - 1 && src.x.u >= UPCOST[src.x.s] + 30 && rand(st) < 0.45)
         return { type: "upgrade", i: src.i };
     const targets = st.b.map((x, i) => ({ x, i }))
         .filter((o) => o.x.owner !== 1)
@@ -221,7 +224,7 @@ function stepGame(st, dt, withAI) {
     for (const x of st.b) {
         if (x.owner >= 0) {
             const rate = RATES[x.s] * (x.owner === 0 ? st.boost : 1);
-            x.u = Math.min(CAP, x.u + rate * dt);
+            x.u = Math.min(capOf(x.s), x.u + rate * dt);
         }
         if (x.rc > 0) x.rc = Math.max(0, x.rc - dt);
     }
@@ -259,20 +262,19 @@ export function mount(root, context = {}) {
 
     let state = null, guestAt = 0;
     let sel = -1, tgt = -1, hover = -1, frac = 0.5;
-    let cheatOpen = false, helpOpen = false, paused = false;
+    let cheatOpen = false, helpOpen = true, paused = false;
     let raf = 0, lastT = 0, pubT = 0, closed = false;
-    let pauseStart = 0, timeAnchor = 0;
+    let frozenAt = 0, timeAnchor = 0;
+    let drag = null, dragPoint = null, pressTimer = 0;
+    let lastTap = { i: -1, t: 0 };
     const unsubs = [];
     const uid = Math.random().toString(36).slice(2, 8);
 
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("cityTakeOverHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("cityTakeOverHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
-    /* Pause-aware clock: timeAnchor absorbs frozen spans so neither the bot
-       timers nor guest interpolation jump forward after a resume. */
+    /* Panduan selalu tampil lebih dulu setiap kali game dibuka. */
+    /* Pause-aware clock: timeAnchor absorbs every frozen span (help / cheats /
+       pause) so neither the bot timers nor guest interpolation jump forward
+       after the overlay is closed. */
+    const isFrozen = () => paused || helpOpen || cheatOpen;
     const nowMs = () => performance.now() - timeAnchor;
 
     createGameShell(root, {
@@ -289,10 +291,10 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip" data-status>Ready</span>' },
       ],
       controls: [
-        { label: "Next", attrs: ' data-act="cycle" title="Next city (\u2190/\u2192)"' },
-        { label: "Recruit +12", attrs: ' data-act="recruit" title="Recruit +12 (G)"' },
-        { label: "Upgrade", attrs: ' data-act="upgrade" title="Upgrade city (U)"' },
-        { label: "Send 50%", attrs: ' data-act="pct" title="Send fraction (F)"' },
+        { label: "Next", attrs: ' data-act="cycle" title="Select next city"' },
+        { label: "Recruit +12", attrs: ' data-act="recruit" title="Recruit +12 on selected city"' },
+        { label: "Upgrade", attrs: ' data-act="upgrade" title="Upgrade selected city"' },
+        { label: "Send 50%", attrs: ' data-act="pct" title="Tap to switch between 50% and 100% send"' },
       ],
       board: {
         type: "builder",
@@ -311,26 +313,26 @@ export function mount(root, context = {}) {
           title: "How to play",
           closeLabel: "Close", closeAction: "help-close",
           sections: [
-            { title: "Desktop", items: [
-              "Click one of your cities to select it, then click another city to send troops.",
-              'Click your selected city again (or <span class="gui-kbd">G</span>) to recruit +12; <span class="gui-kbd">U</span> upgrades it.',
-              '<span class="gui-kbd">&larr; &rarr;</span> / <span class="gui-kbd">A D</span> cycle city &middot; <span class="gui-kbd">&uarr; &darr;</span> / <span class="gui-kbd">W S</span> cycle target &middot; <span class="gui-kbd">Enter</span> send.',
-              '<span class="gui-kbd">F</span> toggles 50% / 100% send &middot; <span class="gui-kbd">Esc</span> clears selection.',
-              '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span> pause &middot; <span class="gui-kbd">R</span> / <span class="gui-kbd">N</span> new map',
+            { title: "Mouse & touch", items: [
+              "Drag from one of your cities to another, then release to march there. Dragging to your own city reinforces it.",
+              "Or simply tap / click your city to select it, then tap / click a destination to send troops.",
+              "Double-click or double-tap one of your cities to auto-send troops to its nearest rival / neutral city.",
+              "Long-press a city (touch) or right-click it (mouse) to upgrade it — up to 5 stars.",
+              "Tap empty space to clear the selection. Tap Send 50% above the map to switch to Send 100%.",
             ] },
-            { title: "Mobile", items: [
-              "Tap one of your cities, then tap a destination to march or reinforce.",
-              "Use the controls above the map for all actions; the map keeps its aspect ratio.",
+            { title: "Buttons", items: [
+              "Next picks the next city you own; Recruit and Upgrade act on the selected city.",
+              "All actions work with mouse or touch only — no keyboard is required.",
             ] },
             { title: "Rules", items: [
-              "Every owned city produces troops over time; higher levels produce faster.",
-              "Upgrades spend troops; recruitment adds a one-off +12 with a short cooldown.",
+              "Every owned city produces troops over time; higher levels produce faster and hold more troops.",
+              "A city holds up to 500 troops at 5 stars. Upgrades spend troops; recruitment adds a one-off +12 with a short cooldown.",
               "Arriving troops reinforce your cities or subtract from a rival / neutral garrison; a depleted city changes owner.",
               "The map is point-symmetric and fair. Capture every city to win.",
               "Cheats and pause are offline-only; online rooms stay in sync with the host.",
             ] },
           ],
-          note: "Press H to reopen this guide",
+          note: "Shown every time you play · press H to reopen",
           primary: "Got it", primaryAction: "help-close",
         },
         cheat: {
@@ -411,7 +413,8 @@ export function mount(root, context = {}) {
         const my = mySide(), foe = 1 - my;
         if (sel >= 0 && (!state.b[sel] || state.b[sel].owner !== my)) { sel = -1; tgt = -1; }
         if (tgt === sel) tgt = -1;
-        const ex = online && !isHost ? Math.min(0.25, (now - guestAt) / 1000) : 0;
+        const ex = online && !isHost && !frozenAt
+            ? Math.max(0, Math.min(0.25, (now - guestAt) / 1000)) : 0;
         const tNow = state.t + ex;
         const cur = cursor();
 
@@ -428,6 +431,13 @@ export function mount(root, context = {}) {
             s += '<line class="ct-aim" x1="' + f1(a.x) + '" y1="' + f1(a.y) +
                 '" x2="' + f1(b.x) + '" y2="' + f1(b.y) +
                 '" stroke="#e2e8f0" stroke-opacity=".6" stroke-width="1.5"/>';
+        } else if (drag && drag.moved && drag.mine && dragPoint && state.b[sel]) {
+            const a = state.b[sel];
+            s += '<line class="ct-aim" x1="' + f1(a.x) + '" y1="' + f1(a.y) +
+                '" x2="' + f1(dragPoint.x) + '" y2="' + f1(dragPoint.y) +
+                '" stroke="#e2e8f0" stroke-opacity=".5" stroke-width="1.5" stroke-dasharray="5 5"/>';
+            s += '<circle class="ct-aim" cx="' + f1(dragPoint.x) + '" cy="' + f1(dragPoint.y) +
+                '" r="5" fill="none" stroke="#e2e8f0" stroke-opacity=".6" stroke-width="1.5"/>';
         }
         layers.paths.innerHTML = s;
 
@@ -437,7 +447,11 @@ export function mount(root, context = {}) {
             const r = RADII[d.s];
             const c = d.owner < 0 ? NEUTRAL : COL[d.owner];
             const x = f1(d.x), y = f1(d.y);
-            s += '<g data-i="' + i + '">';
+            s += '<g class="ct-city" data-i="' + i + '">';
+            s += '<title>' + (d.owner < 0 ? "Neutral" : d.owner === my ? "Yours" : "Rival") +
+                " · " + (d.s + 1) + "/" + MAX_STARS + " stars · " +
+                Math.floor(d.u) + "/" + capOf(d.s) + " troops</title>";
+            s += '<circle class="ct-hit" cx="' + x + '" cy="' + y + '" r="' + (r + 18) + '"/>';
             s += '<circle cx="' + x + '" cy="' + y + '" r="' + (r + 4) +
                 '" fill="none" stroke="' + c + '" stroke-opacity=".45" stroke-width="1.5"/>';
             if (i === sel)
@@ -454,9 +468,15 @@ export function mount(root, context = {}) {
                     '" fill="none" stroke="#f8fafc" stroke-opacity=".35" stroke-width="2" pathLength="100" stroke-dasharray="' +
                     p + ' 100" transform="rotate(-90 ' + x + " " + y + ')"/>';
             }
-            for (let k = 0; k <= d.s; k++)
-                s += '<circle cx="' + f1(d.x - d.s * 3 + k * 6) + '" cy="' + f1(d.y + r + 8) +
-                    '" r="1.7" fill="' + c + '"/>';
+            /* bintang di atas kota: 1..5 sesuai level, sisanya kosong */
+            s += '<g class="ct-stars">';
+            for (let k = 0; k < MAX_STARS; k++) {
+                const sx = f1(d.x + (k - (MAX_STARS - 1) / 2) * 7.6);
+                const sy = f1(d.y - r - 11);
+                s += '<path class="ct-star" d="' + STAR_PATH + '" transform="translate(' + sx + " " + sy + ')" fill="' +
+                    (k <= d.s ? c : "#64748b") + '" fill-opacity="' + (k <= d.s ? "1" : ".4") + '"/>';
+            }
+            s += "</g>";
             s += '<text class="ct-u" x="' + x + '" y="' + f1(d.y + 4) + '">' +
                 Math.floor(d.u) + "</text></g>";
         });
@@ -519,9 +539,10 @@ export function mount(root, context = {}) {
         btn.recruit.disabled = !canAct || d.rc > 0;
         lbl.recruit.textContent = canAct && d.rc > 0
             ? "Recruit " + Math.ceil(d.rc) + "s" : "Recruit +12";
-        btn.upgrade.disabled = !canAct || d.s >= 3 || d.u < UPCOST[d.s] + 4;
-        lbl.upgrade.textContent = canAct && d.s < 3
-            ? "Upgrade \u2212" + UPCOST[d.s] : "Upgrade";
+        btn.upgrade.disabled = !canAct || d.s >= MAX_STARS - 1 || d.u < UPCOST[d.s] + 4;
+        lbl.upgrade.textContent = !canAct ? "Upgrade"
+            : d.s >= MAX_STARS - 1 ? "Upgrade MAX"
+                : "Upgrade \u2212" + UPCOST[d.s] + "u";
         lbl.pct.textContent = frac === 0.5 ? "Send 50%" : "Send 100%";
         $$('[data-lbl="newmap"]').forEach((el) => {
             el.textContent = online ? (isHost ? "Rematch" : "Ask rematch") : "New map";
@@ -559,6 +580,17 @@ export function mount(root, context = {}) {
 
     /* ---------- overlays & pause ---------- */
     function syncUI() {
+        /* Freeze the clock for any blocking overlay, not just Pause. */
+        const frozen = isFrozen();
+        if (frozen && !frozenAt) {
+            frozenAt = performance.now();
+            lastT = 0;
+        } else if (!frozen && frozenAt) {
+            timeAnchor += performance.now() - frozenAt;
+            frozenAt = 0;
+            lastT = 0;
+            guestAt = nowMs(); // no negative interpolation for the guest after a long overlay
+        }
         const resultOpen = Boolean(state && state.over);
         ov.over.hidden = !resultOpen || cheatOpen || helpOpen || paused;
         ov.pause.hidden = !paused || cheatOpen || helpOpen;
@@ -592,14 +624,7 @@ export function mount(root, context = {}) {
         if (online) return;
         const next = typeof on === "boolean" ? on : !paused;
         if (next === paused) return;
-        paused = next;
-        if (paused) {
-            pauseStart = performance.now();
-        } else {
-            if (pauseStart) timeAnchor += performance.now() - pauseStart;
-            pauseStart = 0;
-            lastT = 0; // no dt spike on the first frame after resume
-        }
+        paused = next; // syncUI() absorbs the frozen span in timeAnchor
         render();
     }
 
@@ -612,10 +637,11 @@ export function mount(root, context = {}) {
     function startLocal() {
         state = newGame((Math.random() * 1e9) | 0, online);
         sel = tgt = hover = -1;
-        cheatOpen = false; helpOpen = false;
-        paused = false; pauseStart = 0;
+        cheatOpen = false;
+        paused = false;
+        lastTap = { i: -1, t: 0 };
         lastT = 0; pubT = 0;
-        publish();
+        publish(); // helpOpen is left untouched: the guide stays up on first launch
     }
 
     function applyAction(a, actorSlot) {
@@ -647,7 +673,7 @@ export function mount(root, context = {}) {
         if (!lastT) lastT = t;
         const dt = Math.min(0.05, (t - lastT) / 1000);
         lastT = t;
-        if (state && !state.over && !paused && (!online || isHost)) {
+        if (state && !state.over && !isFrozen() && (!online || isHost)) {
             stepGame(state, dt, !online);
             if (online) {
                 pubT += dt;
@@ -690,6 +716,36 @@ export function mount(root, context = {}) {
         tgt = all[(pos + dir + all.length) % all.length];
     }
 
+    /* Kota terdekat yang belum kita kuasai; bila semua sudah punya, kota terdekat saja. */
+    function nearestTarget(from) {
+        if (!state || !state.b[from]) return -1;
+        const s = state.b[from], my = mySide();
+        let best = -1, bd = Infinity, fallback = -1, fd = Infinity;
+        state.b.forEach((d, i) => {
+            if (i === from) return;
+            const dist = Math.hypot(d.x - s.x, d.y - s.y);
+            if (dist < fd) { fd = dist; fallback = i; }
+            if (d.owner !== my && dist < bd) { bd = dist; best = i; }
+        });
+        return best >= 0 ? best : fallback;
+    }
+
+    /* Upgrade dari gesture apa pun: kasih tahu kenapa gagal, bukan diam saja. */
+    function playerUpgrade(i) {
+        const d = state && state.b[i];
+        if (!d || d.owner !== mySide() || state.over || isFrozen()) return;
+        if (d.s >= MAX_STARS - 1) {
+            pushFx(state, d.x, d.y - RADII[d.s] - 8, "MAX", "#f87171");
+        } else if (d.u < UPCOST[d.s] + 4) {
+            pushFx(state, d.x, d.y - RADII[d.s] - 8,
+                "NEED " + Math.ceil(UPCOST[d.s] + 4 - d.u) + "u", "#f87171");
+        } else {
+            submitAction({ type: "upgrade", i });
+            return;
+        }
+        render();
+    }
+
     function handleClick(e) {
         const t = e.target;
         if (!t || !t.closest) return;
@@ -716,22 +772,142 @@ export function mount(root, context = {}) {
             const a = b.dataset.act;
             if (a === "cycle") cycleSel(1);
             else if (a === "recruit" && sel >= 0) submitAction({ type: "recruit", i: sel });
-            else if (a === "upgrade" && sel >= 0) submitAction({ type: "upgrade", i: sel });
+            else if (a === "upgrade" && sel >= 0) playerUpgrade(sel);
             else if (a === "pct") frac = frac === 0.5 ? 1 : 0.5;
             render();
             return;
         }
-        const c = t.closest("[data-i]");
-        if (c && mapEl.contains(c)) { interact(+c.dataset.i); return; }
-        if (t.closest(".ct-map")) { sel = -1; tgt = -1; }
     }
 
-    function handleMove(e) {
-        const c = e.target.closest("[data-i]");
-        hover = c && mapEl.contains(c) ? +c.dataset.i : -1;
+    /* Peta sepenuhnya dikendalikan pointer (mouse / pen / touch).
+       Klik, dobel-klik, drag, dan long-press semuanya lewat pointer events. */
+    function mapPoint(e) {
+        if (!mapEl.createSVGPoint || !mapEl.getScreenCTM) return null;
+        try {
+            const p = mapEl.createSVGPoint();
+            p.x = e.clientX; p.y = e.clientY;
+            return p.matrixTransform(mapEl.getScreenCTM().inverse());
+        } catch (_) { return null; }
     }
-    function handleLeave() { hover = -1; }
-    function handleCtx(e) { e.preventDefault(); sel = -1; tgt = -1; }
+
+    function cityAt(e) {
+        const el = document.elementFromPoint?.(e.clientX, e.clientY);
+        const node = el && el.closest ? el.closest("[data-i]") : null;
+        if (node && mapEl.contains(node)) return +node.dataset.i;
+        const p = mapPoint(e);
+        if (!p || !state) return -1;
+        let best = -1, bestDist = Infinity;
+        state.b.forEach((d, i) => {
+            const dist = Math.hypot(d.x - p.x, d.y - p.y);
+            if (dist < RADII[d.s] + 24 && dist < bestDist) { bestDist = dist; best = i; }
+        });
+        return best;
+    }
+
+    function clearPress() {
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = 0; }
+        if (drag) {
+            try { mapEl.releasePointerCapture?.(drag.id); } catch (_) { /* noop */ }
+        }
+        drag = null;
+        dragPoint = null;
+        mapEl.classList.remove("dragging");
+    }
+
+    function handlePointerDown(e) {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        if (!state || state.over || isFrozen()) return;
+        const i = cityAt(e);
+        if (i < 0) {
+            sel = -1; tgt = -1; hover = -1;
+            lastTap = { i: -1, t: 0 };
+            render();
+            return;
+        }
+        hover = i;
+        drag = {
+            id: e.pointerId, from: i, sx: e.clientX, sy: e.clientY,
+            mine: state.b[i].owner === mySide(), moved: false, long: false,
+        };
+        dragPoint = mapPoint(e);
+        try { mapEl.setPointerCapture?.(e.pointerId); } catch (_) { /* noop */ }
+        if (drag.mine) {
+            /* Long-press upgrades the city (touch-friendly alternative to U). */
+            pressTimer = setTimeout(() => {
+                if (drag && !drag.moved && !drag.long) {
+                    drag.long = true;
+                    playerUpgrade(drag.from);
+                }
+            }, 550);
+        }
+        e.preventDefault();
+    }
+
+    function handlePointerMove(e) {
+        hover = cityAt(e);
+        if (drag) {
+            if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) {
+                drag.moved = true;
+                if (pressTimer) { clearTimeout(pressTimer); pressTimer = 0; }
+                mapEl.classList.add("dragging");
+            }
+            dragPoint = mapPoint(e);
+            if (drag.moved && drag.mine) tgt = hover >= 0 && hover !== drag.from ? hover : -1;
+        }
+        render();
+    }
+
+    function handlePointerUp(e) {
+        if (!drag) return;
+        const press = drag;
+        const to = cityAt(e);
+        clearPress();
+        if (!state || state.over || isFrozen()) { render(); return; }
+        if (press.moved) {
+            if (press.mine && to >= 0 && to !== press.from) {
+                submitAction({ type: "send", from: press.from, to, frac });
+            } else if (press.mine) {
+                sel = press.from; tgt = -1;
+            }
+            lastTap = { i: -1, t: 0 };
+        } else if (!press.long && to >= 0) {
+            const now = performance.now();
+            const mine = state.b[to] && state.b[to].owner === mySide();
+            const dbl = lastTap.i === to && now - lastTap.t < 340;
+            lastTap = dbl ? { i: -1, t: 0 } : { i: to, t: now };
+            if (dbl && mine) {
+                /* Auto-kirim ke kota terdekat yang belum kita kuasai. */
+                const dest = nearestTarget(to);
+                sel = to;
+                if (dest >= 0 && dest !== to) {
+                    submitAction({ type: "send", from: to, to: dest, frac });
+                    tgt = -1;
+                }
+            } else {
+                interact(to);
+            }
+        } else {
+            lastTap = { i: -1, t: 0 };
+        }
+        tgt = -1;
+        render();
+        e.preventDefault();
+    }
+
+    function handlePointerCancel() { clearPress(); render(); }
+
+    function handleLeave() { if (!drag) hover = -1; }
+
+    function handleCtx(e) {
+        e.preventDefault();
+        const i = cityAt(e);
+        if (i >= 0 && state && !state.over && !isFrozen() &&
+            state.b[i].owner === mySide()) {
+            playerUpgrade(i); // right-click = upgrade
+        } else {
+            sel = -1; tgt = -1; render();
+        }
+    }
 
     /* ---------- input: keyboard (help > cheats > pause > Esc > actions) ---------- */
     function handleKey(e) {
@@ -769,14 +945,17 @@ export function mount(root, context = {}) {
         else if (c === "ArrowUp" || c === "KeyW") cycleTgt(-1);
         else if (c === "ArrowDown" || c === "KeyS") cycleTgt(1);
         else if (c === "KeyG") { if (sel >= 0) submitAction({ type: "recruit", i: sel }); }
-        else if (c === "KeyU") { if (sel >= 0) submitAction({ type: "upgrade", i: sel }); }
+        else if (c === "KeyU") { if (sel >= 0) playerUpgrade(sel); }
         else if (c === "KeyF") { frac = frac === 0.5 ? 1 : 0.5; render(); }
         else used = false;
         if (used) e.preventDefault();
     }
 
     root.addEventListener("click", handleClick);
-    mapEl.addEventListener("pointermove", handleMove);
+    mapEl.addEventListener("pointerdown", handlePointerDown);
+    mapEl.addEventListener("pointermove", handlePointerMove);
+    mapEl.addEventListener("pointerup", handlePointerUp);
+    mapEl.addEventListener("pointercancel", handlePointerCancel);
     mapEl.addEventListener("pointerleave", handleLeave);
     mapEl.addEventListener("contextmenu", handleCtx);
     document.addEventListener("keydown", handleKey);
@@ -806,8 +985,12 @@ export function mount(root, context = {}) {
         destroy() {
             closed = true;
             cancelAnimationFrame(raf);
+            clearPress();
             root.removeEventListener("click", handleClick);
-            mapEl.removeEventListener("pointermove", handleMove);
+            mapEl.removeEventListener("pointerdown", handlePointerDown);
+            mapEl.removeEventListener("pointermove", handlePointerMove);
+            mapEl.removeEventListener("pointerup", handlePointerUp);
+            mapEl.removeEventListener("pointercancel", handlePointerCancel);
             mapEl.removeEventListener("pointerleave", handleLeave);
             mapEl.removeEventListener("contextmenu", handleCtx);
             document.removeEventListener("keydown", handleKey);

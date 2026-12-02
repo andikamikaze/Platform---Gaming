@@ -218,6 +218,50 @@ function compute(state, chosen) {
 /* Modul                                                                  */
 /* ===================================================================== */
 
+const OPQ_STYLE = `
+.opq{min-width:0;color:var(--gui-ink)}
+.opq [hidden]{display:none!important}
+.opq.game-fill>.opq-board[data-board]{position:relative;display:flex;flex:1 1 auto;min-width:0;min-height:0;width:100%;padding:clamp(10px,1.8vh,16px);border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.opq.game-fill>.opq-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.opq .opq-content{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;width:100%;overflow:auto;scrollbar-width:thin}
+.opq .opq-inner{display:flex;flex-direction:column;gap:10px;width:100%;max-width:980px;margin:0 auto;min-width:0}
+.opq h3{margin:0;font:800 13px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--gui-ink)}
+.opq p{margin:0}
+.opq .opq-note{font:600 11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);overflow-wrap:anywhere}
+.opq .opq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;width:100%}
+.opq .opq-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface)}
+.opq .opq-card b,.opq .opq-item b{font:700 13px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.opq .opq-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.opq .opq-enemy{padding:12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface)}
+.opq .opq-big{font:800 clamp(20px,3vw,28px)/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink);font-variant-numeric:tabular-nums}
+.opq .opq-warn{padding:8px 10px;border:1px solid color-mix(in srgb,var(--gui-amber) 45%,var(--gui-line));border-radius:8px;background:color-mix(in srgb,var(--gui-amber) 12%,var(--gui-surface));font:600 11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.opq .opq-dice{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.opq .opq-die{width:58px;height:58px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:4px;padding:8px;border:2px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);cursor:pointer;user-select:none;touch-action:manipulation;transition:border-color .15s,transform .15s,box-shadow .15s}
+.opq .opq-die:hover{border-color:var(--gui-accent);transform:translateY(-1px)}
+.opq .opq-die.used{border-color:var(--gui-accent);box-shadow:0 0 0 2px var(--gui-accent-soft);background:color-mix(in srgb,var(--gui-accent) 10%,var(--gui-surface))}
+.opq .opq-die.held{border-style:dashed;border-color:var(--gui-amber);background:color-mix(in srgb,var(--gui-amber) 10%,var(--gui-surface))}
+.opq .opq-die.assigned{opacity:.45;cursor:default;transform:none}
+.opq .opq-die .pip{width:8px;height:8px;border-radius:50%;background:var(--gui-ink);justify-self:center;align-self:center}
+.opq .opq-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;min-height:38px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;touch-action:manipulation}
+.opq .opq-btn:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.opq .opq-btn:disabled{opacity:.45;cursor:not-allowed}
+.opq .opq-btn.go{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.opq .opq-btn.go:hover:not(:disabled){color:var(--gui-on-primary);opacity:.92}
+.opq .opq-btn.ghost{background:transparent}
+.opq .opq-btn.small{min-height:32px;padding:6px 10px;font-size:10px}
+.opq .opq-win,.opq .opq-lose{padding:12px;border-radius:10px;font:700 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.opq .opq-win{border:1px solid color-mix(in srgb,var(--gui-green) 45%,var(--gui-line));background:color-mix(in srgb,var(--gui-green) 12%,var(--gui-surface));color:var(--gui-ink)}
+.opq .opq-lose{border:1px solid color-mix(in srgb,var(--gui-red) 45%,var(--gui-line));background:color-mix(in srgb,var(--gui-red) 10%,var(--gui-surface));color:var(--gui-ink)}
+.opq .opq-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.opq .opq-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;width:100%}
+.opq .opq-item{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);font:600 11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.opq .opq-item.owned{border-color:color-mix(in srgb,var(--gui-green) 45%,var(--gui-line));background:color-mix(in srgb,var(--gui-green) 8%,var(--gui-surface))}
+.opq .opq-log{max-height:140px;overflow:auto;padding:10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);font:600 11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.opq .opq-log>div+div{margin-top:4px;padding-top:4px;border-top:1px dashed var(--gui-line)}
+@media (max-width:640px){.opq .opq-die{width:52px;height:52px;padding:7px}.opq .opq-grid,.opq .opq-list{grid-template-columns:1fr}.opq .opq-big{font-size:22px}}
+@media (prefers-reduced-motion:reduce){.opq *{animation:none!important;transition-duration:.01ms!important}}
+`;
+
 export function mount(root, context = {}) {
     const { mode = "ai", onExit = () => {} } = context;
     let state = null;
@@ -226,19 +270,13 @@ export function mount(root, context = {}) {
 
     /* Shell state — game rules in this module remain turn-based and untouched. */
     let paused = false;
-    let helpOpen = false;
+    let helpOpen = true; // show How to play on game entry
     let cheatsOpen = false;
     /* No live timers exist, but pause/resume shifts every time anchor consistently. */
     let clockShift = 0, perfShift = 0, pauseAt = 0, perfPauseAt = 0;
     const shiftedNow = () => Date.now() - clockShift;
     const shiftedPerf = () => performance.now() - perfShift;
     void shiftedPerf;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("onePageQuestHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("onePageQuestHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     const ui = createGameShell(root, {
       prefix: "opq",
@@ -248,7 +286,6 @@ export function mount(root, context = {}) {
       },
       info: [
         { raw: '<span class="gui-chip"><i class="gui-dot on"></i><b data-hud="phase">Setup</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="modewrap">MODE <b data-hud="mode">AI</b></span>' },
         { raw: '<span class="gui-chip">FIGHT <b data-hud="fight">—</b></span>' },
         { raw: '<span class="gui-chip">ROLLS <b data-hud="rolls">—</b></span>' },
         { raw: '<span class="gui-chip" data-hud="bestwrap">BEST <b data-hud="best">0</b></span>' },
@@ -302,7 +339,7 @@ export function mount(root, context = {}) {
         },
       },
     });
-
+    ui.app.insertAdjacentHTML("afterbegin", `<style>${OPQ_STYLE}</style>`);
 
     const $ = (sel) => root.querySelector(sel);
     const contentEl = $("[data-content]");
@@ -320,7 +357,7 @@ export function mount(root, context = {}) {
         help: $('[data-ov="help"]'),
     };
     const hud = {
-        phase: $('[data-hud="phase"]'), mode: $('[data-hud="mode"]'), hero: $('[data-hud="hero"]'),
+        phase: $('[data-hud="phase"]'), hero: $('[data-hud="hero"]'),
         act: $('[data-hud="act"]'), fight: $('[data-hud="fight"]'), rolls: $('[data-hud="rolls"]'),
         gold: $('[data-hud="gold"]'), score: $('[data-hud="score"]'), best: $('[data-hud="best"]'),
         endless: $('[data-hud="endless"]'), endwrap: $('[data-hud="endwrap"]'),
@@ -591,7 +628,6 @@ export function mount(root, context = {}) {
     function renderStats() {
         const e = enemyNow();
         hud.phase.textContent = !state ? "Setup" : ({ fight: "Fight", shop: "Merchant", end: "Run over" }[state.phase] || state.phase);
-        hud.mode.textContent = mode === "room" ? "Room" : "AI";
         hud.hero.textContent = state ? state.heroData.name : "—";
         hud.act.textContent = state ? (e && e.act ? e.act : (state.multiplier > 1 ? 2 : 3)) : "—";
         hud.fight.textContent = state ? `${Math.min(state.fight + 1, 12)}/12` : "—";

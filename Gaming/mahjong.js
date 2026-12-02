@@ -1,4 +1,4 @@
-/* ==== games/mahjong.js — Mahjong Duel (template META + mount) ====
+/* ==== games/mahjong.js — Mahjong Solitaire (template META + mount) ====
    Simpan sebagai games/mahjong.js (id META = nama file), lalu jalankan:
    node tools/build-games-manifest.mjs
 ==================================================================== */
@@ -11,7 +11,7 @@ export const META = {
     name: "Mahjong",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Duel mahjong solitaire: kumpulkan poin dari pasangan tile bebas dan kalahkan lawan.",
+    desc: "Mahjong solitaire: cocokkan pasangan tile bebas, bersihkan papan, dan kejar skor tertinggi.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" aria-hidden="true"><rect x="8" y="18" width="24" height="26" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/><rect x="16" y="6" width="24" height="26" rx="4" fill="#ffffff" stroke="#64748b" stroke-width="2"/><circle cx="22" cy="13" r="2.6" fill="#4f46e5"/><circle cx="28" cy="19" r="2.6" fill="#4f46e5"/><circle cx="34" cy="25" r="2.6" fill="#4f46e5"/></svg>',
     bg: ["#f1f5f9", "#cbd5e1"],
 };
@@ -19,8 +19,7 @@ export const META = {
 /* ================= logika murni =================
    Grid setengah-unit: satu tile menempati 2x2 satuan.
    Bebas = tidak tertutup tile layer atas (overlap nyata) DAN
-   sisi kiri ATAU kanan terbuka (aturan mahjong solitaire asli).
-   Skor duel: pasangan bernilai angka tile (1-9); salah pasang = giliran pindah. */
+   sisi kiri ATAU kanan terbuka (aturan mahjong solitaire asli). */
 const TW = 46, TH = 56, HW = 23, HH = 28;
 const PX = 22, PY = 18, LX = 5, LY = 6;
 const NSYM = 18; /* 9 dot + 9 bamboo, masing-masing 4 kopi = 72 tile */
@@ -169,20 +168,6 @@ function reshuffleTiles(rand, tiles) {
     return d.tiles.map((t, i) => ({ ...t, id: tiles[i].id }));
 }
 
-/* Bot: prioritaskan nilai tinggi, pasangan yang membuka banyak tile & tidak membuntukan papan. */
-function botChoose(rand, tiles) {
-    const ps = allPairs(tiles);
-    if (!ps.length) return null;
-    let best = null, bs = -Infinity;
-    for (const [a, b] of ps) {
-        const next = tiles.filter((_, k) => k !== a && k !== b);
-        const val = (tiles[a].sym % 9) + 1;
-        const s = val * 3 + freeIdx(next).length * 2 + (allPairs(next).length ? 8 : 0) + rand() * 5;
-        if (s > bs) { bs = s; best = [a, b]; }
-    }
-    return best;
-}
-
 /* Simbol minimalis: dot (pip) & bamboo (batang); angka sudut = nilai poin pasangan. */
 const SYMS = (() => {
     const P = {
@@ -227,27 +212,158 @@ function tileSVG(t, x, y, cls) {
         SYMS[t.sym] + "</g></g>";
 }
 
+function fmtTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return m + ":" + String(s).padStart(2, "0");
+}
+
 /* ================= mount ================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    const isHost = !online || Boolean(room.isHost);
-    let roomData = (room && room.room) || null;
-    let state = null;
-
-    const HUMAN = 0, BOT = 1;
+    const { onExit = () => {}, category = META.category } = context;
     const rand = Math.random;
-    let seenEv = 0, hintIds = [], pendingShake = [], cursorId = null;
-    let alive = true, helpOpen = false, cheatsOpen = false, paused = false;
-    const unsubs = [];
+    const BEST_KEY = "mahjong-best";
 
-    /* UI lokal: help/cheat/pause saling menekan. Timer dijeda dengan anchor
-       Date.now() agar sisa delay tidak loncat saat dilanjutkan. */
+    let state = null;
+    let best = 0;
+    try { best = Math.max(0, Number(localStorage.getItem(BEST_KEY)) || 0); } catch (_) { best = 0; }
+
+    let seenEv = 0, hintIds = [], pendingShake = [], cursorId = null;
+    let alive = true, helpOpen = true, cheatsOpen = false, paused = false;
+    let timeSec = 0, timerId = null, pauseStart = 0;
     const timers = new Map();
     let deferred = [], seq = 0;
-    let pauseStart = 0, pauseOffset = 0;
-    const perfNow = () => performance.now() - pauseOffset;
+    let pausedOffset = 0, pausePerfStart = 0;
+    const perfNow = () => performance.now() - pausedOffset;
 
+    const $ = (s) => root.querySelector(s);
+
+    const kitUI = createGameShell(root, {
+        prefix: "mjx",
+        boardClass: "mjx-panel",
+        category,
+        hud: {
+            keys: { time: "time", moves: "moves" },
+            hiddenChips: ["level"],
+            values: { score: 0, best, time: "0:00", moves: 0 },
+        },
+        info: [
+            { key: "left", label: "TILE" },
+            { key: "pairs", label: "PAIR" },
+            { key: "status", label: "STATUS" },
+        ],
+        controls: [
+            { label: "Hint", icon: "sparkles", attrs: ' data-act="hint"' },
+            { label: "Kocok", icon: "repeat", attrs: ' data-act="shuffle"' },
+        ],
+        board: {
+            type: "builder",
+            build(board) {
+                board.insertAdjacentHTML("beforeend",
+                    '<svg class="mjx-board" data-svg viewBox="0 0 540 312" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Papan mahjong">' +
+                    '<g data-gtiles></g><g data-gghost></g></svg>');
+            },
+        },
+        overlays: {
+            help: {
+                title: "How to play",
+                closeLabel: "Close",
+                closeAction: "help-close",
+                sections: [
+                    { title: "Desktop", items: [
+                        "Klik dua tile bebas dengan simbol sama untuk mengambil pasangannya.",
+                        '<span class="gui-kbd">← ↑ → ↓</span> pindah kursor, <span class="gui-kbd">Enter</span> pilih tile.',
+                        '<span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">R</span> ulang',
+                        '<span class="gui-kbd">I</span> hint · <span class="gui-kbd">S</span> kocok · <span class="gui-kbd">Esc</span> tutup panel',
+                    ] },
+                    { title: "Mobile", items: [
+                        "Tap tile bebas untuk memilih pasangan.",
+                        "Gunakan pad arah di bawah papan untuk navigasi kursor.",
+                        "Tombol Help, Cheats, Pause, Restart, dan Exit ada di bar atas.",
+                    ] },
+                    { title: "Aturan", items: [
+                        "Tile bebas jika tidak tertutup tile di layer atas dan sisi kiri atau kanannya terbuka.",
+                        "Pasangan yang cocok memberi poin sesuai angka tile (1-9).",
+                        "Bersihkan semua tile untuk menang. Hint dan kocok terbatas.",
+                        "Jika tidak ada pasangan tersedia, papan otomatis diacak ulang.",
+                    ] },
+                ],
+                note: "Press H to reopen this guide",
+                primary: "Got it",
+                primaryAction: "help-close",
+            },
+            cheats: {
+                title: "Cheats",
+                closeLabel: "Close",
+                closeAction: "cheat-close",
+                toggles: [
+                    { key: "cheat", value: "infinite", label: "Hint & kocok tak terbatas" },
+                    { key: "cheat", value: "reveal", label: "Sorot semua pasangan" },
+                ],
+                cardActions: [
+                    { key: "cheatact", value: "sweep", label: "Sapu bersih papan" },
+                ],
+            },
+            pause: {
+                title: "Paused",
+                primary: "Resume",
+                primaryAction: "resume",
+            },
+            over: {
+                title: '<span data-ovtitle>Board Clear!</span>',
+                stats: [
+                    { label: "Score", key: "score" },
+                    { label: "Best", key: "best" },
+                    { label: "Moves", key: "moves" },
+                    { label: "Time", key: "time" },
+                ],
+                note: "Tekan R untuk ulang",
+                primary: "Main lagi",
+                primaryAction: "restart",
+                actions: [{ label: "Keluar", attrs: ' data-exit' }],
+            },
+        },
+        pad: {
+            build(padEl) {
+                padEl.insertAdjacentHTML("beforeend",
+                    '<div class="gui-dpad">' +
+                    `<button class="gui-key" type="button" data-pad="u" aria-label="Atas">${iconSVG("arrowUp", { size: 18 })}</button>` +
+                    `<button class="gui-key" type="button" data-pad="l" aria-label="Kiri">${iconSVG("arrowLeft", { size: 18 })}</button>` +
+                    `<button class="gui-key" type="button" data-pad="r" aria-label="Kanan">${iconSVG("arrowRight", { size: 18 })}</button>` +
+                    `<button class="gui-key" type="button" data-pad="d" aria-label="Bawah">${iconSVG("arrowDown", { size: 18 })}</button>` +
+                    '</div>' +
+                    '<div class="gui-acts">' +
+                    `<button class="gui-key spec" type="button" data-pad="ok" aria-label="Pilih">${iconSVG("check", { size: 20 })}</button>` +
+                    '</div>');
+            },
+        },
+    });
+
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+
+    const svg = $("[data-svg]"), gTiles = $("[data-gtiles]"), gGhost = $("[data-gghost]");
+    const ov = {
+        over: $('[data-ov="over"]'),
+        pause: $('[data-ov="pause"]'),
+        cheats: $('[data-ov="cheats"]'),
+        help: $('[data-ov="help"]'),
+    };
+    const ovTitle = $("[data-ovtitle]");
+
+    /* ---------- timer ---------- */
+    function stopClock() {
+        if (timerId) { clearInterval(timerId); timerId = null; }
+    }
+    function startClock() {
+        stopClock();
+        timerId = setInterval(() => {
+            if (!alive || paused || helpOpen || cheatsOpen || !state || state.status !== "play") return;
+            timeSec += 1;
+            syncHud();
+        }, 1000);
+    }
+
+    /* ---------- deferred timers (pause-aware) ---------- */
     function clearT(key) {
         const rec = timers.get(key);
         if (rec) { clearTimeout(rec.id); timers.delete(key); }
@@ -277,144 +393,47 @@ export function mount(root, context = {}) {
         deferred = [];
         for (const t of queue) setT(t.key, t.fn, t.wait);
     }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("mahjongHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("mahjongHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
-    function mySlot() {
-        if (!online) return HUMAN;
-        if (!state) return isHost ? 0 : 1;
-        return isHost ? state.hostSlot : 1 - state.hostSlot;
-    }  const kitUI = createGameShell(root, {
-    prefix: "mjx",
-    boardClass: "mjx-panel",
-    category: context.category || META.category,
-    hud: { },
-    info: [
-    { raw: "<span class=\"mjx-chip mjx-side gui-chip\" data-side=\"0\"><i></i><b data-name=\"0\">P1</b><span data-sc=\"0\">0</span></span>" },
-    { raw: "<span class=\"mjx-chip mjx-side gui-chip\" data-side=\"1\"><i></i><b data-name=\"1\">P2</b><span data-sc=\"1\">0</span></span>" },
-    { raw: "<span class=\"mjx-chip gui-chip\">TILE <b data-left=\"\">72</b></span>" },
-    { raw: "<span class=\"mjx-chip gui-chip\" data-status=\"\" aria-live=\"polite\">…</span>" },
-    { raw: "<span class=\"mjx-chip gui-chip\" data-you=\"\" hidden=\"\"></span>" }
-    ],
-    controls: [
-    { label: "Hint 3", attrs: "type=\"button\" data-act=\"hint\" data-hintn=\"\"" },
-    { label: "Kocok 2", attrs: "type=\"button\" data-act=\"shuffle\" data-shufn=\"\"" }
-    ],
-    board: {
-      type: "builder",
-      build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<svg class=\"mjx-board\" data-svg=\"\" viewBox=\"0 0 540 312\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Papan mahjong\">\r\n      <g data-gtiles=\"\"></g><g data-gghost=\"\"></g>\r\n    </svg>");
-      },
-    },
-    overlays: {
-      help: {
-        title: "How to play",
-        closeLabel: "Close", closeAction: "help-close",
-        sections: [
-      { title: "Desktop", items: ["Klik dua tile bebas dengan simbol sama untuk mengambil pasangannya.","<span class=\"gui-kbd\">← ↑ → ↓</span> pindah kursor, <span class=\"gui-kbd\">Enter</span> pilih tile.","<span class=\"gui-kbd\">H</span> bantuan · <span class=\"gui-kbd\">C</span> cheat · <span class=\"gui-kbd\">P</span> jeda · <span class=\"gui-kbd\">R</span> ulang","<span class=\"gui-kbd\">I</span> hint · <span class=\"gui-kbd\">S</span> kocok · <span class=\"gui-kbd\">Esc</span> tutup panel"], paragraphs: [] },
-      { title: "Mobile", items: ["Tap tile bebas berganda, lalu gunakan pad di bawah papan untuk navigasi.","Tombol Help, Cheats, Pause, Restart, dan Exit ada di bar atas."], paragraphs: [] },
-      { title: "Aturan", items: ["Tile bebas jika tidak tertutup tile di layer atas dan sisi kiri atau kanannya terbuka.","Pasangan yang cocok memberi poin sesuai angka di tile; salah pasang memindahkan giliran.","Bergiliran dengan bot; siapa pun yang mengumpulkan poin lebih banyak saat papan habis menang.","Hint dan kocok terbatas. Jika tidak ada pasangan, papan otomatis diacak ulang.","Cheat hanya tersedia saat melawan bot."], paragraphs: [] }
-        ],
-        note: "Press H to reopen this guide",
-        primary: "Got it", primaryAction: "help-close",
-      },
-      cheat: {
-        title: "Cheats",
-        closeLabel: "Close", closeAction: "cheat-close",
-        paragraphs: ["<input type=\"checkbox\" data-cheat=\"double\">","<input type=\"checkbox\" data-cheat=\"infinite\">","<input type=\"checkbox\" data-cheat=\"reveal\">"],
-        cardActions: [
-      { key: "act", value: "cheat-skip", label: "Lompati giliran bot" },
-      { key: "act", value: "cheat-sweep", label: "Sapu bersih papan" }
-        ],
-      },
-      pause: {
-        title: "Paused",
-        primary: "Resume", primaryAction: "resume",
-      },
-    over: {
-      title: "<span data-ovtitle></span>",
-      body: "<div ></div> <div class=\"mjx-stats\"><p data-ovsub=\"\"></p></div> <div > <span >Tekan R untuk ulang</span> <button type=\"button\" class=\"gui-btn gui-primary\" data-act=\"restart\">Main lagi</button> <button type=\"button\" class=\"gui-btn\" data-exit=\"\">Keluar</button> </div>",
-    }
-    },
-  pad: {
-    build(padEl, { mk }) {
-      
-      padEl.insertAdjacentHTML("beforeend", "<button type=\"button\" class=\"mjx-btn\" data-act=\"up\" aria-label=\"Atas\">▲</button>\r\n    <button type=\"button\" class=\"mjx-btn\" data-act=\"left\" aria-label=\"Kiri\">◀</button>\r\n    <button type=\"button\" class=\"mjx-btn\" data-act=\"ok\" aria-label=\"Pilih\">●</button>\r\n    <button type=\"button\" class=\"mjx-btn\" data-act=\"right\" aria-label=\"Kanan\">▶</button>\r\n    <button type=\"button\" class=\"mjx-btn\" data-act=\"down\" aria-label=\"Bawah\">▼</button>");
-    },
-  },
-  });
 
-  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
-  root.querySelectorAll("[data-ui-action]").forEach((b) => {
-    const a = b.dataset.uiAction;
-    b.dataset.act = a;
-    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
-    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
-    if (a === "cheats") b.dataset.cheatOpen = "";
-  });
-  (() => {
-    const pb = root.querySelector('[data-ui-action="pause"]');
-    if (pb && !root.querySelector('[data-pause-icon]')) {
-      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
-      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
-      pb.prepend(w);
-    }
-  })();
-  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("mjx-btn-label"));
-
-
-    const $ = (s) => root.querySelector(s);
-    const svg = $("[data-svg]"), gTiles = $("[data-gtiles]"), gGhost = $("[data-gghost]");
-    const el = {
-        you: $("[data-you]"), status: $("[data-status]"), left: $("[data-left]"),
-        sc: [$('[data-sc="0"]'), $('[data-sc="1"]')],
-        name: [$('[data-name="0"]'), $('[data-name="1"]')],
-        side: [$('.mjx-side[data-side="0"]'), $('.mjx-side[data-side="1"]')],
-        hintn: $("[data-hintn]"), shufn: $("[data-shufn]"),
-        hintBtn: $('[data-act="hint"]'), shufBtn: $('[data-act="shuffle"]'),
-        ovTitle: $("[data-ovtitle]"), ovSub: $("[data-ovsub]"),
-    };
-    const ov = {
-        over: $('[data-ov="over"]'), pause: $('[data-ov="pause"]'),
-        cheat: $('[data-ov="cheat"]'), help: $('[data-ov="help"]'),
-    };
-    const pauseBtn = $("[data-pause]"), cheatsBtn = $("[data-cheats]"), restartBtn = $("[data-restart]");
-
-    /* ---------- state (serializable, host otoritatif) ---------- */
+    /* ---------- state ---------- */
     function freshState() {
         return {
             tiles: makeTiles(rand),
-            turn: (rand() * 2) | 0,          /* giliran pertama acak (vs bot & multiplayer) */
-            hostSlot: (rand() * 2) | 0,      /* posisi P1/P2 diacak saat multiplayer */
-            scores: [0, 0], hints: [3, 3], shuffles: [2, 2], moves: 0,
-            sel: null, status: "play", winner: null,
-            cheats: { double: false, infinite: false, reveal: false, skip: false },
-            ev: { n: 0, type: "start", actor: -1, ids: [] },
+            score: 0,
+            hints: 3,
+            shuffles: 2,
+            moves: 0,
+            sel: null,
+            status: "play",
+            cheats: { infinite: false, reveal: false },
+            ev: { n: 0, type: "start", ids: [] },
         };
     }
-    function pushEv(type, actor = -1, ids = []) {
-        state.ev = { n: state.ev.n + 1, type, actor, ids };
+
+    function pushEv(type, ids = []) {
+        state.ev = { n: state.ev.n + 1, type, ids };
     }
-    function endGame() {
+
+    function endGame(cleared) {
         state.status = "over";
         state.sel = null;
-        const a = state.scores[0], b = state.scores[1];
-        state.winner = a > b ? 0 : b > a ? 1 : -1;
-        pushEv("over");
+        if (state.score > best) {
+            best = state.score;
+            try { localStorage.setItem(BEST_KEY, String(best)); } catch (_) { /* ignore */ }
+        }
+        pushEv(cleared ? "clear" : "over");
     }
+
     /* Papan buntu: kocok simbol; geometri mati: susun ulang. Selalu bisa lanjut. */
     function rescue() {
-        if (!state.tiles.length) { endGame(); return; }
+        if (!state.tiles.length) { endGame(true); return; }
         if (findPair(state.tiles)) return;
         const nt = reshuffleTiles(rand, state.tiles);
-        if (!nt) { endGame(); return; }
+        if (!nt) { endGame(false); return; }
         state.tiles = nt;
         state.sel = null;
         pushEv("rescue");
     }
+
     function pickHint() {
         const ps = allPairs(state.tiles);
         if (!ps.length) return null;
@@ -423,148 +442,96 @@ export function mount(root, context = {}) {
             const hit = ps.find(([a, b]) => a === si || b === si);
             if (hit) return hit.map((k) => state.tiles[k].id);
         }
-        let best = ps[0], bv = -1;
+        let bestP = ps[0], bv = -1;
         for (const p of ps) {
             const v = (state.tiles[p[0]].sym % 9) + 1;
-            if (v > bv) { bv = v; best = p; }
+            if (v > bv) { bv = v; bestP = p; }
         }
-        return best.map((k) => state.tiles[k].id);
+        return bestP.map((k) => state.tiles[k].id);
     }
 
-    /* ---------- aksi (divalidasi di host) ---------- */
-    function applyAction(a, actor) {
-        if (!state || !a || typeof a !== "object") return;
-        if (a.type === "restart") {
-            if (online ? actor !== state.hostSlot : actor !== HUMAN) return;
-            state = freshState();
-            hintIds = []; cursorId = null; seenEv = 0;
-            publish();
-            return;
-        }
-        if (state.status !== "play") return;
-        const myTurn = actor === state.turn || (!online && actor === HUMAN && state.cheats.double);
-        if (a.type === "pick") {
-            if (!myTurn) return;
-            const i = state.tiles.findIndex((t) => t.id === a.id);
-            if (i < 0) return;
-            if (!isFree(state.tiles, i)) { pushEv("blocked", actor, [a.id]); publish(); return; }
-            if (state.sel === a.id) { state.sel = null; pushEv("deselect", actor, [a.id]); publish(); return; }
-            if (state.sel == null) { state.sel = a.id; pushEv("select", actor, [a.id]); publish(); return; }
-            const j = state.tiles.findIndex((t) => t.id === state.sel);
-            if (j >= 0 && state.tiles[j].sym === state.tiles[i].sym && isFree(state.tiles, j)) {
-                const val = (state.tiles[i].sym % 9) + 1;
-                const ids = [state.sel, a.id];
-                state.tiles = state.tiles.filter((t) => t.id !== state.sel && t.id !== a.id);
-                state.scores[actor] += val;
-                state.moves++;
-                state.sel = null;
-                state.turn = (!online && actor === HUMAN && state.cheats.double) ? HUMAN : 1 - state.turn;
-                pushEv("match", actor, ids);
-                rescue();
-            } else {
-                /* salah pasang: giliran pindah (cheat giliran ganda melindungi) */
-                pushEv("miss", actor, [state.sel, a.id]);
-                state.sel = null;
-                state.turn = (!online && actor === HUMAN && state.cheats.double) ? HUMAN : 1 - state.turn;
-            }
-            publish();
-            return;
-        }
-        if (a.type === "hint") {
-            if (!myTurn) return;
-            const inf = !online && actor === HUMAN && state.cheats.infinite;
-            if (!inf && state.hints[actor] <= 0) return;
-            const p = pickHint();
-            if (!p) return;
-            if (!inf) state.hints[actor]--;
-            pushEv("hint", actor, p);
-            publish();
-            return;
-        }
-        if (a.type === "shuffle") {
-            if (!myTurn || state.tiles.length < 2) return;
-            const inf = !online && actor === HUMAN && state.cheats.infinite;
-            if (!inf && state.shuffles[actor] <= 0) return;
-            const nt = reshuffleTiles(rand, state.tiles);
-            if (!nt) return;
-            if (!inf) state.shuffles[actor]--;
-            state.tiles = nt;
+    /* ---------- actions ---------- */
+    function publish() { render(); }
+
+    function doRestart() {
+        state = freshState();
+        timeSec = 0;
+        hintIds = [];
+        cursorId = null;
+        seenEv = 0;
+        paused = false;
+        cheatsOpen = false;
+        stopClock();
+        startClock();
+        publish();
+    }
+
+    function doPick(id) {
+        if (!state || state.status !== "play") return;
+        const i = state.tiles.findIndex((t) => t.id === id);
+        if (i < 0) return;
+        if (!isFree(state.tiles, i)) { pushEv("blocked", [id]); publish(); return; }
+        if (state.sel === id) { state.sel = null; pushEv("deselect", [id]); publish(); return; }
+        if (state.sel == null) { state.sel = id; pushEv("select", [id]); publish(); return; }
+
+        const j = state.tiles.findIndex((t) => t.id === state.sel);
+        if (j >= 0 && state.tiles[j].sym === state.tiles[i].sym && isFree(state.tiles, j)) {
+            const val = (state.tiles[i].sym % 9) + 1;
+            const ids = [state.sel, id];
+            state.tiles = state.tiles.filter((t) => t.id !== state.sel && t.id !== id);
+            state.score += val;
+            state.moves += 1;
             state.sel = null;
-            pushEv("shuffle", actor);
-            publish();
-            return;
+            pushEv("match", ids);
+            rescue();
+        } else {
+            pushEv("miss", [state.sel, id]);
+            state.sel = null;
+            state.moves += 1;
         }
-        if (a.type === "cheat") {
-            if (online || actor !== HUMAN) return; /* cheat hanya mode vs bot */
-            if (a.key === "double" || a.key === "infinite" || a.key === "reveal") {
-                state.cheats[a.key] = Boolean(a.value);
-                pushEv("cheat", actor);
-                publish();
-                return;
-            }
-            if (a.key === "skip") {
-                state.cheats.skip = true;
-                pushEv("cheat", actor);
-                publish();
-                return;
-            }
-            if (a.key === "sweep") {
-                const pts = state.tiles.reduce((s, t) => s + (t.sym % 9) + 1, 0) / 2;
-                state.scores[HUMAN] += pts;
-                state.moves += state.tiles.length / 2;
-                state.tiles = [];
-                endGame();
-                publish();
-            }
-        }
+        publish();
     }
 
-    function canBot() {
-        return !online && !paused && !helpOpen && !cheatsOpen &&
-            Boolean(state) && state.status === "play" && state.turn === BOT;
+    function doHint() {
+        if (!state || state.status !== "play") return;
+        const inf = state.cheats.infinite;
+        if (!inf && state.hints <= 0) return;
+        const p = pickHint();
+        if (!p) return;
+        if (!inf) state.hints -= 1;
+        pushEv("hint", p);
+        publish();
     }
-    function publish() {
-        render();
-        if (online && isHost) room.publishState(state).catch(console.warn);
-        if (canBot()) scheduleBot();
+
+    function doShuffle() {
+        if (!state || state.status !== "play" || state.tiles.length < 2) return;
+        const inf = state.cheats.infinite;
+        if (!inf && state.shuffles <= 0) return;
+        const nt = reshuffleTiles(rand, state.tiles);
+        if (!nt) return;
+        if (!inf) state.shuffles -= 1;
+        state.tiles = nt;
+        state.sel = null;
+        pushEv("shuffle");
+        publish();
     }
-    function submitAction(a) {
+
+    function doCheat(key, value) {
         if (!state) return;
-        if (online && !isHost) { room.sendAction(a).catch(console.warn); return; }
-        applyAction(a, mySlot());
-    }
-
-    /* ---------- bot ---------- */
-    function scheduleBot() {
-        clearT("bot");
-        if (!canBot()) return;
-        const delay = state.sel != null ? 380 + rand() * 250 : 700 + rand() * 700;
-        setT("bot", botStep, delay);
-    }
-    function botStep() {
-        if (!canBot()) return;
-        if (state.cheats.skip) {
-            state.cheats.skip = false;
-            state.turn = HUMAN;
-            state.sel = null;
-            pushEv("skip", BOT);
+        if (key === "infinite" || key === "reveal") {
+            state.cheats[key] = Boolean(value);
+            pushEv("cheat");
             publish();
             return;
         }
-        if (state.sel != null) {
-            const si = state.tiles.findIndex((t) => t.id === state.sel);
-            const ps = allPairs(state.tiles).find(([a, b]) => a === si || b === si);
-            if (ps) {
-                const other = ps[0] === si ? ps[1] : ps[0];
-                applyAction({ type: "pick", id: state.tiles[other].id }, BOT);
-            } else {
-                state.sel = null;
-                publish();
-            }
-            return;
+        if (key === "sweep" && state.status === "play") {
+            const pts = state.tiles.reduce((s, t) => s + (t.sym % 9) + 1, 0) / 2;
+            state.score += pts;
+            state.moves += Math.ceil(state.tiles.length / 2);
+            state.tiles = [];
+            endGame(true);
+            publish();
         }
-        const p = botChoose(rand, state.tiles);
-        if (p) applyAction({ type: "pick", id: state.tiles[p[0]].id }, BOT);
     }
 
     /* ---------- render ---------- */
@@ -597,7 +564,7 @@ export function mount(root, context = {}) {
         if (!ts.length) { gTiles.innerHTML = ""; return; }
         const free = new Set(freeIdx(ts));
         const revSet = new Set();
-        if (!online && state.cheats.reveal)
+        if (state.cheats.reveal)
             for (const [a, b] of allPairs(ts)) { revSet.add(a); revSet.add(b); }
         const selI = state.sel == null ? -1 : ts.findIndex((t) => t.id === state.sel);
         if (cursorId == null || !ts.some((t, i) => t.id === cursorId && free.has(i)))
@@ -625,68 +592,63 @@ export function mount(root, context = {}) {
         svg.setAttribute("viewBox", (minX - 10) + " " + (minY - 10) + " " + (maxX - minX + 20) + " " + (maxY - minY + 20));
     }
 
-    function render() {
-        if (!state) {
-            el.status.textContent = online ? "Menunggu host…" : "…";
-            el.hintBtn.disabled = true;
-            el.shufBtn.disabled = true;
-            cheatsBtn.disabled = true;
-            pauseBtn.disabled = true;
-            restartBtn.disabled = true;
-            syncUI();
-            return;
+    function syncHud() {
+        if (!state) return;
+        const pairs = allPairs(state.tiles).length;
+        kitUI.setChip("score", state.score);
+        kitUI.setChip("best", best);
+        kitUI.setChip("time", fmtTime(timeSec));
+        kitUI.setChip("moves", state.moves);
+        kitUI.setChip("left", state.tiles.length);
+        kitUI.setChip("pairs", pairs);
+        kitUI.setChip("status", state.status !== "play" ? (state.tiles.length ? "Selesai" : "Bersih") : paused ? "Dijeda" : "Main");
+
+        const inf = state.cheats.infinite;
+        const blocked = helpOpen || cheatsOpen || paused || state.status !== "play";
+        const hintBtn = root.querySelector('[data-act="hint"]');
+        const shufBtn = root.querySelector('[data-act="shuffle"]');
+        if (hintBtn) {
+            const lbl = hintBtn.querySelector(".gui-btn-label");
+            if (lbl) lbl.textContent = inf ? "Hint ∞" : `Hint ${state.hints}`;
+            hintBtn.disabled = blocked || (!inf && state.hints <= 0) || !pairs;
         }
+        if (shufBtn) {
+            const lbl = shufBtn.querySelector(".gui-btn-label");
+            if (lbl) lbl.textContent = inf ? "Kocok ∞" : `Kocok ${state.shuffles}`;
+            shufBtn.disabled = blocked || (!inf && state.shuffles <= 0) || state.tiles.length < 2;
+        }
+
+        root.querySelectorAll('[data-cheat]').forEach((c) => {
+            const on = Boolean(state.cheats[c.dataset.cheat]);
+            c.classList.toggle("on", on);
+            const em = c.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
+        });
+    }
+
+    function render() {
+        if (!state) return;
         const ev = state.ev;
-        if (ev.n < seenEv) { seenEv = 0; hintIds = []; } /* host restart */
+        if (ev.n < seenEv) { seenEv = 0; hintIds = []; }
         if (ev.n > seenEv) { seenEv = ev.n; onEvent(ev); }
 
-        const me = mySlot(), turn = state.turn, play = state.status === "play";
-        const myTurn = play && !paused && (turn === me || (!online && me === HUMAN && state.cheats.double));
-        const names = online ? ["P1", "P2"] : [playerName || "Kamu", "Bot"];
-        if (online) names[me] = playerName || "Kamu";
-
-        el.name[0].textContent = names[0];
-        el.name[1].textContent = names[1];
-        el.sc[0].textContent = state.scores[0];
-        el.sc[1].textContent = state.scores[1];
-        el.side[0].classList.toggle("on", play && turn === 0);
-        el.side[1].classList.toggle("on", play && turn === 1);
-        el.left.textContent = state.tiles.length;
-        el.you.textContent = online ? "kamu " + (me === 0 ? "P1" : "P2") : "vs Bot";
-        el.you.hidden = false;
-
-        const result = !play
-            ? (state.winner === -1 ? "Seri" : state.winner === me ? "Kamu menang" : names[state.winner] + " menang")
-            : "";
-        el.status.textContent = !play ? result
-            : paused ? "Dijeda"
-                : myTurn ? "Giliranmu" : online ? "Giliran lawan…" : "Bot berpikir…";
-
-        const inf = !online && state.cheats.infinite;
-        el.hintn.textContent = inf ? "∞" : state.hints[me];
-        el.shufn.textContent = inf ? "∞" : state.shuffles[me];
-        const blocked = helpOpen || cheatsOpen || paused;
-        el.hintBtn.disabled = !myTurn || blocked || (!inf && state.hints[me] <= 0);
-        el.shufBtn.disabled = !myTurn || blocked || (!inf && state.shuffles[me] <= 0) || state.tiles.length < 2;
-        cheatsBtn.hidden = online;
-        pauseBtn.hidden = online;
-        cheatsBtn.disabled = !play;
-        pauseBtn.disabled = !play;
-        cheatsBtn.classList.toggle("on", cheatsOpen);
-        restartBtn.disabled = false;
-        const canRestart = !online || isHost;
-        restartBtn.hidden = !canRestart;
-        root.querySelectorAll('[data-act="restart"]').forEach((b) => { b.hidden = !canRestart; });
-        root.querySelectorAll("[data-cheat]").forEach((c) => { c.checked = Boolean(state.cheats[c.dataset.cheat]); });
-
+        const play = state.status === "play";
         drawBoard(play);
+        syncHud();
+        syncUI();
 
         if (!play) {
-            el.ovTitle.textContent = result;
-            el.ovSub.textContent = state.scores[0] + " – " + state.scores[1] + " · " + state.moves + " langkah" +
-                (state.tiles.length ? " · sisa " + state.tiles.length + " tile" : "");
+            if (ovTitle) ovTitle.textContent = state.tiles.length ? "Game Over" : "Board Clear!";
+            kitUI.setChip("score", state.score);
+            const outScore = root.querySelector('[data-out="score"]');
+            const outBest = root.querySelector('[data-out="best"]');
+            const outMoves = root.querySelector('[data-out="moves"]');
+            const outTime = root.querySelector('[data-out="time"]');
+            if (outScore) outScore.textContent = String(state.score);
+            if (outBest) outBest.textContent = String(best);
+            if (outMoves) outMoves.textContent = String(state.moves);
+            if (outTime) outTime.textContent = fmtTime(timeSec);
         }
-        syncUI();
 
         if (pendingShake.length) {
             pendingShake.forEach((id) => {
@@ -697,48 +659,41 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* Overlays suppress each other: help > cheats > pause > result.
-       Label spans are updated so the inline icon is never destroyed. */
     function syncUI() {
         const resultOpen = Boolean(state && state.status !== "play");
         ov.over.hidden = !resultOpen || cheatsOpen || helpOpen || paused;
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
-        ov.cheat.hidden = !cheatsOpen || helpOpen;
+        ov.cheats.hidden = !cheatsOpen || helpOpen;
         ov.help.hidden = !helpOpen;
-        const label = pauseBtn.querySelector(".mjx-btn-label");
-        if (label) label.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+        kitUI.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
     }
-    function armBot() { if (canBot()) scheduleBot(); }
+
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;
         render();
-        if (!helpOpen) armBot();
     }
     function toggleCheats(on) {
-        if (online || !state || state.status !== "play") return;
+        if (!state || state.status !== "play") return;
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         if (cheatsOpen) helpOpen = false;
         render();
-        if (!cheatsOpen) armBot();
     }
     function togglePause(on) {
-        if (online) return;
+        if (!state || state.status !== "play") return;
         const next = typeof on === "boolean" ? on : !paused;
         if (next === paused) return;
         paused = next;
-        if (paused) { pauseStart = performance.now(); pauseTimers(); }
+        if (paused) { pausePerfStart = performance.now(); pauseTimers(); }
         else {
-            if (pauseStart) pauseOffset += performance.now() - pauseStart;
-            pauseStart = 0;
+            if (pausePerfStart) pausedOffset += performance.now() - pausePerfStart;
+            pausePerfStart = 0;
             resumeTimers();
         }
         render();
-        armBot();
     }
 
-    /* ---------- input: mouse / touch / keyboard / pad virtual ---------- */
+    /* ---------- input ---------- */
     function moveCursor(dir) {
         if (!state || !state.tiles.length) return;
         const ts = state.tiles, fr = freeIdx(ts);
@@ -748,7 +703,7 @@ export function mount(root, context = {}) {
         const cur = ts.findIndex((t) => t.id === cursorId);
         if (cur < 0 || !fr.includes(cur)) { cursorId = ts[fr[0]].id; render(); return; }
         const a = ts[cur];
-        let best = -1, bs = Infinity;
+        let bestI = -1, bs = Infinity;
         for (const i of fr) {
             if (i === cur) continue;
             const dx = cx(ts[i]) - cx(a), dy = cy(ts[i]) - cy(a);
@@ -759,50 +714,59 @@ export function mount(root, context = {}) {
             else { along = dy; perp = Math.abs(dx); }
             if (along <= 4) continue;
             const s = along + 2 * perp;
-            if (s < bs) { bs = s; best = i; }
+            if (s < bs) { bs = s; bestI = i; }
         }
-        if (best >= 0) { cursorId = ts[best].id; render(); }
+        if (bestI >= 0) { cursorId = ts[bestI].id; render(); }
     }
+
     function pickCursor() {
         if (!state || state.status !== "play" || cursorId == null) return;
-        submitAction({ type: "pick", id: cursorId });
+        doPick(cursorId);
     }
 
     function handleClick(e) {
         const t = e.target;
         if (t.closest("[data-exit]")) { onExit(); return; }
-        if (t.closest("[data-help]")) { toggleHelp(); root.focus({ preventScroll: true }); return; }
+        if (t.closest('[data-ui-action="help"]') || t.closest("[data-help]")) { toggleHelp(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); root.focus({ preventScroll: true }); return; }
-        if (t.closest("[data-cheats]")) { toggleCheats(); root.focus({ preventScroll: true }); return; }
+        if (t.closest('[data-ui-action="cheats"]') || t.closest("[data-cheats]")) { toggleCheats(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-cheat-close]")) { toggleCheats(false); root.focus({ preventScroll: true }); return; }
-        if (t.closest("[data-pause]")) { togglePause(); root.focus({ preventScroll: true }); return; }
+        if (t.closest('[data-ui-action="pause"]') || t.closest("[data-pause]")) { togglePause(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-resume]")) { togglePause(false); root.focus({ preventScroll: true }); return; }
-        if (t.closest("[data-restart]")) {
+        if (t.closest('[data-ui-action="restart"]') || t.closest("[data-restart]")) {
             if (paused) togglePause(false);
-            submitAction({ type: "restart" });
+            doRestart();
             root.focus({ preventScroll: true });
             return;
         }
-        const btn = t.closest("[data-act]");
-        if (btn) {
-            const a = btn.dataset.act;
-            if (a === "hint" || a === "shuffle") { if (!btn.disabled) submitAction({ type: a }); }
-            else if (a === "restart") {
-                if (paused) togglePause(false);
-                submitAction({ type: "restart" });
-            } else if (a === "cheat-skip") { submitAction({ type: "cheat", key: "skip" }); toggleCheats(false); }
-            else if (a === "cheat-sweep") { submitAction({ type: "cheat", key: "sweep" }); toggleCheats(false); }
-            else if (!helpOpen && !cheatsOpen && !paused) {
-                if (a === "up" || a === "down" || a === "left" || a === "right") moveCursor(a);
-                else if (a === "ok") pickCursor();
-            }
+
+        const cheatAct = t.closest("[data-cheatact]");
+        if (cheatAct) { doCheat(cheatAct.dataset.cheatact, true); toggleCheats(false); root.focus({ preventScroll: true }); return; }
+
+        const cheatTog = t.closest("[data-cheat]");
+        if (cheatTog) { doCheat(cheatTog.dataset.cheat, !state.cheats[cheatTog.dataset.cheat]); return; }
+
+        const pad = t.closest("[data-pad]");
+        if (pad && !helpOpen && !cheatsOpen && !paused) {
+            const a = pad.dataset.pad;
+            if (a === "up" || a === "down" || a === "left" || a === "right") moveCursor(a);
+            else if (a === "ok") pickCursor();
             return;
         }
+
+        const act = t.closest("[data-act]");
+        if (act) {
+            const a = act.dataset.act;
+            if (a === "hint" && !act.disabled) doHint();
+            else if (a === "shuffle" && !act.disabled) doShuffle();
+            return;
+        }
+
         if (helpOpen || cheatsOpen || paused) return;
         const tile = t.closest(".tile");
         if (tile && tile.dataset.id && state && state.status === "play") {
             const id = tile.dataset.id;
-            const i = state.tiles.findIndex((t) => t.id === id);
+            const i = state.tiles.findIndex((tt) => tt.id === id);
             if (i < 0) return;
             if (!isFree(state.tiles, i)) {
                 tile.classList.add("shake");
@@ -810,14 +774,8 @@ export function mount(root, context = {}) {
                 return;
             }
             cursorId = id;
-            submitAction({ type: "pick", id });
+            doPick(id);
         }
-    }
-
-    function handleChange(e) {
-        if (helpOpen || paused) return;
-        const c = e.target.closest("[data-cheat]");
-        if (c) submitAction({ type: "cheat", key: c.dataset.cheat, value: c.checked });
     }
 
     function onKey(e) {
@@ -825,19 +783,10 @@ export function mount(root, context = {}) {
         const k = e.key, code = e.code || "", kk = k.length === 1 ? k.toLowerCase() : k;
         const tag = (e.target && e.target.tagName) || "";
         if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
-        /* Prioritas: help -> cheats -> pause -> Escape -> restart -> aksi game. */
-        if (code === "KeyH" || k === "?" || kk === "h") {
-            if (!e.repeat) toggleHelp();
-            e.preventDefault(); return;
-        }
-        if (code === "KeyC" || kk === "c") {
-            if (!e.repeat && !helpOpen) toggleCheats();
-            e.preventDefault(); return;
-        }
-        if (code === "KeyP" || kk === "p") {
-            if (!e.repeat && !helpOpen && !cheatsOpen) togglePause();
-            e.preventDefault(); return;
-        }
+
+        if (code === "KeyH" || k === "?" || kk === "h") { if (!e.repeat) toggleHelp(); e.preventDefault(); return; }
+        if (code === "KeyC" || kk === "c") { if (!e.repeat && !helpOpen) toggleCheats(); e.preventDefault(); return; }
+        if (code === "KeyP" || kk === "p") { if (!e.repeat && !helpOpen && !cheatsOpen) togglePause(); e.preventDefault(); return; }
         if (k === "Escape") {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
@@ -848,69 +797,39 @@ export function mount(root, context = {}) {
         if (code === "KeyR" || kk === "r") {
             if (!e.repeat && !helpOpen && !cheatsOpen) {
                 if (paused) togglePause(false);
-                submitAction({ type: "restart" });
+                doRestart();
             }
             e.preventDefault(); return;
         }
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (tag === "BUTTON") return;
         if (helpOpen || cheatsOpen || paused) { e.preventDefault(); return; }
-        if (code === "KeyI" || kk === "i") {
-            if (!e.repeat && !el.hintBtn.disabled) submitAction({ type: "hint" });
-            e.preventDefault(); return;
-        }
-        if (code === "KeyS" || kk === "s") {
-            if (!e.repeat && !el.shufBtn.disabled) submitAction({ type: "shuffle" });
-            e.preventDefault(); return;
-        }
+        if (code === "KeyI" || kk === "i") { if (!e.repeat) { const b = root.querySelector('[data-act="hint"]'); if (b && !b.disabled) doHint(); } e.preventDefault(); return; }
+        if (code === "KeyS" || kk === "s") { if (!e.repeat) { const b = root.querySelector('[data-act="shuffle"]'); if (b && !b.disabled) doShuffle(); } e.preventDefault(); return; }
         if (k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight") {
-            e.preventDefault();
-            moveCursor(k.slice(5).toLowerCase());
-            return;
+            e.preventDefault(); moveCursor(k.slice(5).toLowerCase()); return;
         }
-        if (k === "Enter" || k === " ") {
-            e.preventDefault();
-            pickCursor();
-        }
+        if (k === "Enter" || k === " ") { e.preventDefault(); pickCursor(); }
     }
 
     /* ---------- init ---------- */
     root.tabIndex = 0;
     root.addEventListener("click", handleClick);
-    root.addEventListener("change", handleChange);
     root.addEventListener("keydown", onKey);
 
-    if (online) {
-        const offRoom = room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (typeof offRoom === "function") unsubs.push(offRoom);
-        if (isHost) {
-            state = freshState();
-            publish();
-            const offAction = room.onAction((action) => applyAction(action, 1 - state.hostSlot));
-            if (typeof offAction === "function") unsubs.push(offAction);
-        } else {
-            render();
-            const offState = room.onState((nextState) => { state = nextState; render(); });
-            if (typeof offState === "function") unsubs.push(offState);
-        }
-    } else {
-        state = freshState();
-        publish();
-    }
-    void roomData;
+    state = freshState();
+    startClock();
+    publish();
     root.focus({ preventScroll: true });
-    if (helpOpen) render(); /* panel bantuan pertama tampil di atas papan */
 
     return {
         destroy() {
             alive = false;
+            stopClock();
             root.removeEventListener("click", handleClick);
-            root.removeEventListener("change", handleChange);
             root.removeEventListener("keydown", onKey);
             for (const rec of timers.values()) clearTimeout(rec.id);
             timers.clear();
             deferred = [];
-            unsubs.forEach((fn) => { try { fn(); } catch (err) { /* noop */ } });
         },
     };
 }

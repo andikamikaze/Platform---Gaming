@@ -3,8 +3,11 @@
  *
  * Komposisi HUD ditentukan oleh preset kategori (CATEGORY_PRESETS), sehingga
  * semua game dalam kategori yang sama menampilkan chip yang sama. Game hanya
- * mengisi nilai lewat `data-hud="<key>"`; stat khusus game diletakkan di panel
- * info terpisah tepat di bawah HUD / di atas board (gameInfoPanelHTML).
+ * mengisi nilai lewat `data-hud="<key>"`.
+ *
+ * Info game dan aksi (controls) dirender sebagai overlay bar di bagian atas
+ * area board (`.gui-board-top` di dalam `[data-board]`), selalu terlihat di
+ * atas canvas tapi di bawah modal overlay.
  *
  * Seluruh elemen memakai prefix `gui-` dan token warna shell, sehingga tampilan
  * konsisten di light/dark tanpa bergantung pada transformer <style> per game.
@@ -199,10 +202,9 @@ export function gameHUDHTML({
 }
 
 /**
- * Panel info (baris kedua, di bawah HUD / di atas board) untuk stat khusus game
- * yang tidak masuk preset. Memakai data-hud yang sama, sehingga selector lama
- * game tetap bekerja. Ditempatkan di luar board agar tidak tertutup canvas
- * saat canvas diposisikan absolut ketika overlay terbuka.
+ * Panel info untuk stat khusus game yang tidak masuk preset. Memakai data-hud
+ * yang sama, sehingga selector lama game tetap bekerja. Dirender di dalam
+ * board-top overlay agar selalu terlihat di area game.
  */
 export function gameInfoPanelHTML({ chips = [], values = {} } = {}) {
   if (!chips.length) return "";
@@ -285,7 +287,10 @@ export function createGameUI(root, { actions = {} } = {}) {
       if (span) span.textContent = label;
       button.setAttribute("aria-label", label);
     }
-    if (icon !== undefined) button.querySelector("svg")?.replaceWith(iconSVG(icon, { size: 14 }));
+    if (icon !== undefined) {
+      const svg = button.querySelector("svg");
+      if (svg) svg.outerHTML = iconSVG(icon, { size: 14 });
+    }
     if (disabled !== undefined) button.disabled = disabled;
     if (active !== undefined) button.classList.toggle("on", active);
   }
@@ -495,13 +500,21 @@ export function createGameShell(root, config = {}) {
   app.className = `game-app ${prefix} gui game-fill`;
   app.setAttribute(`data-${dataKey || prefix}`, "");
   app.insertAdjacentHTML("beforeend", gameHUDHTML({ category, ...hud }));
-  app.insertAdjacentHTML("beforeend", gameInfoPanelHTML({ chips: info }));
-  app.insertAdjacentHTML("beforeend", gameControlsHTML(controls));
 
   const boardEl = document.createElement("section");
   boardEl.className = `game-panel ${boardClass || `${prefix}-board`}`;
   boardEl.dataset.board = "";
   const boardRefs = buildBoard(boardEl, board, mk);
+  const infoHTML = gameInfoPanelHTML({ chips: info });
+  const controlsHTML = gameControlsHTML(controls);
+  if (infoHTML || controlsHTML) {
+    const top = document.createElement("div");
+    top.className = "gui-board-top";
+    top.dataset.guiBoardTop = "";
+    if (infoHTML) top.insertAdjacentHTML("beforeend", infoHTML);
+    if (controlsHTML) top.insertAdjacentHTML("beforeend", controlsHTML);
+    boardEl.append(top);
+  }
   boardEl.insertAdjacentHTML("beforeend", gameOverlaysHTML(overlays));
   app.append(boardEl);
   if (pad && typeof pad.build === "function") {

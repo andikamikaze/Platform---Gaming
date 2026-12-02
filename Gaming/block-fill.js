@@ -2,8 +2,8 @@
 /*
  * Block Fill — one-stroke path race.
  * - Mengikuti template: export META + mount(root, context), return { destroy }.
- * - Level FIXED & pre-validated (tidak ada random level generator saat runtime).
- * - Mode "ai": race vs bot, koin acak menentukan siapa jalan duluan.
+ * - Level generator deterministik: makin tinggi level, area makin luas & dinding makin banyak, tetap solvable.
+ * - Mode solo: satu pemain, tanpa bot; selesaikan jalur satu level demi level.
  * - Mode "room": host authoritative, slot pemain diacak (host tidak selalu P1).
  * - Jalankan: node tools/build-games-manifest.mjs
  */
@@ -28,19 +28,132 @@ export const META = {
     bg: ["#eef2ff", "#c7d2fe"],
 };
 
-/* ---------- fixed, pre-validated levels (sol = solusi resmi, walls = sisanya) ---------- */
-const LEVELS = [
-    { w: 4, h: 4, walls: [], sol: [0, 1, 2, 3, 7, 6, 5, 4, 8, 9, 10, 11, 15, 14, 13, 12] },
-    { w: 4, h: 4, walls: [5, 9], sol: [0, 1, 2, 3, 7, 6, 10, 11, 15, 14, 13, 12, 8, 4] },
-    { w: 5, h: 4, walls: [7, 12], sol: [4, 9, 8, 3, 2, 1, 0, 5, 6, 11, 10, 15, 16, 17, 18, 13, 14, 19] },
-    { w: 5, h: 5, walls: [], sol: [0, 1, 2, 3, 4, 9, 8, 7, 6, 5, 10, 11, 12, 13, 14, 19, 18, 17, 16, 15, 20, 21, 22, 23, 24] },
-    { w: 5, h: 5, walls: [10, 11, 13, 14], sol: [0, 5, 6, 1, 2, 3, 4, 9, 8, 7, 12, 17, 16, 15, 20, 21, 22, 23, 24, 19, 18] },
-    { w: 6, h: 5, walls: [7, 10, 19, 22], sol: [23, 29, 28, 27, 21, 20, 26, 25, 24, 18, 12, 6, 0, 1, 2, 3, 4, 5, 11, 17, 16, 15, 9, 8, 14, 13] },
-    { w: 6, h: 5, walls: [7, 10, 13, 16, 19, 22], sol: [5, 11, 17, 23, 29, 28, 27, 26, 25, 24, 18, 12, 6, 0, 1, 2, 8, 14, 20, 21, 15, 9, 3, 4] },
-    { w: 6, h: 6, walls: [8, 9, 26, 27], sol: [3, 2, 1, 0, 6, 7, 13, 12, 18, 19, 25, 24, 30, 31, 32, 33, 34, 35, 29, 28, 22, 23, 17, 11, 5, 4, 10, 16, 15, 21, 20, 14] },
-    { w: 6, h: 6, walls: [8, 9, 14, 15, 20, 21, 26, 27], sol: [35, 34, 33, 32, 31, 30, 24, 25, 19, 18, 12, 13, 7, 6, 0, 1, 2, 3, 4, 5, 11, 10, 16, 17, 23, 22, 28, 29] },
-    { w: 6, h: 6, walls: [2, 3, 8, 9, 26, 27, 32, 33], sol: [34, 35, 29, 28, 22, 23, 17, 11, 5, 4, 10, 16, 15, 21, 20, 14, 13, 19, 25, 31, 30, 24, 18, 12, 6, 0, 1, 7] },
-].map((L) => ({ ...L, start: L.sol[0], end: L.sol[L.sol.length - 1], free: L.sol.length }));
+/* ---------- level generator ----------
+ * Level dibuat dari seed nomor level sehingga deterministik (replay & room konsisten).
+ * Ukuran papan dan jumlah dinding naik bertahap; jalur dibangun lebih dulu,
+ * sehingga setiap level pasti punya solusi (sol = jalur pembangkit, walls = sisanya). */
+const BOARD_SIZES = [
+    [4, 4], [4, 4], [5, 4], [5, 5], [5, 5], [6, 5], [6, 5],
+    [6, 6], [6, 6], [7, 6], [7, 6], [7, 7], [7, 7], [8, 7], [8, 8],
+    [8, 8], [9, 8], [9, 8], [9, 9], [9, 9], [10, 9], [10, 10],
+];
+
+function seededRandom(seed) {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function neighboursOf(i, w, h) {
+    const x = i % w, y = (i / w) | 0, out = [];
+    if (x > 0) out.push(i - 1);
+    if (x < w - 1) out.push(i + 1);
+    if (y > 0) out.push(i - w);
+    if (y < h - 1) out.push(i + w);
+    return out;
+}
+
+function generateLevel(n) {
+    const tier = Math.max(0, n - 1);
+    const [w, h] = BOARD_SIZES[Math.min(tier, BOARD_SIZES.length - 1)];
+    const size = w * h;
+    const wallCount = Math.min(
+        Math.floor(size * (0.07 + tier * 0.013)),
+        Math.floor(size * 0.32),
+    );
+    const target = size - wallCount;
+    const nb = Array.from({ length: size }, (_, i) => neighboursOf(i, w, h));
+
+    const build = (seed) => {
+        const rnd = seededRandom(seed);
+        const corners = [];
+        const edges = [];
+        for (let i = 0; i < size; i++) {
+            if (nb[i].length === 2) corners.push(i);
+            else if (nb[i].length === 3) edges.push(i);
+        }
+        const starts = corners.length ? corners : edges.length ? edges : [0];
+        const start = starts[Math.floor(rnd() * starts.length)];
+        const seen = new Uint8Array(size);
+        const path = [start];
+        seen[start] = 1;
+        let steps = 0;
+        const dfs = (cur) => {
+            if (path.length === target) return true;
+            if (++steps > 120000) return false;
+            const cand = nb[cur].filter((j) => !seen[j]);
+            for (let i = cand.length - 1; i > 0; i--) {
+                const k = Math.floor(rnd() * (i + 1));
+                [cand[i], cand[k]] = [cand[k], cand[i]];
+            }
+            for (const j of cand) {
+                seen[j] = 1; path.push(j);
+                if (dfs(j)) return true;
+                path.pop(); seen[j] = 0;
+            }
+            return false;
+        };
+        return dfs(start) ? path : null;
+    };
+
+    /* Beberapa kandidat jalur, pilih yang dindingnya paling tersebar
+       (komponen dinding terbesar paling kecil) supaya tidak menggumpal. */
+    const candidates = [];
+    for (let attempt = 0; attempt < 10; attempt++) {
+        const path = build((0x9E3779B9 ^ Math.imul(n, 2654435761) ^ Math.imul(attempt + 1, 40503)) >>> 0);
+        if (!path) continue;
+        const used = new Uint8Array(size);
+        for (const i of path) used[i] = 1;
+        const walls = [];
+        for (let i = 0; i < size; i++) if (!used[i]) walls.push(i);
+        const wallSet = new Set(walls);
+        const seenWall = new Uint8Array(size);
+        let biggest = 0;
+        for (const startWall of walls) {
+            if (seenWall[startWall]) continue;
+            let count = 0;
+            const stack = [startWall];
+            seenWall[startWall] = 1;
+            while (stack.length) {
+                const u = stack.pop();
+                count++;
+                for (const v of nb[u]) {
+                    if (wallSet.has(v) && !seenWall[v]) { seenWall[v] = 1; stack.push(v); }
+                }
+            }
+            if (count > biggest) biggest = count;
+        }
+        candidates.push({ path, walls, biggest });
+        if (biggest <= 1) break;
+    }
+    candidates.sort((a, b) => a.biggest - b.biggest);
+    let sol = candidates[0]?.path || null;
+    let walls = candidates[0]?.walls || null;
+    if (!sol) {
+        /* fallback: jalur ular dipotong sesuai target — selalu valid */
+        sol = [];
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) sol.push(y * w + (y % 2 ? w - 1 - x : x));
+        }
+        sol = sol.slice(0, target);
+        const used = new Uint8Array(size);
+        for (const i of sol) used[i] = 1;
+        walls = [];
+        for (let i = 0; i < size; i++) if (!used[i]) walls.push(i);
+    }
+    return { w, h, walls, sol, start: sol[0], end: sol[sol.length - 1], free: sol.length };
+}
+
+const levelCache = new Map();
+const levelFor = (n) => {
+    if (!levelCache.has(n)) levelCache.set(n, generateLevel(n));
+    return levelCache.get(n);
+};
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const CS = 60;
@@ -66,6 +179,7 @@ const isComplete = (p, L) =>
 function completion(prefix, L, ws) {
     const w = L.w, h = L.h, size = w * h, free = L.free;
     if (!prefix.length) return L.sol.slice();
+    if (prefix.every((v, i) => v === L.sol[i])) return L.sol.slice(); // jalur resmi, tanpa DFS
     if (prefix.length >= free)
         return prefix[prefix.length - 1] === L.end ? prefix.slice() : null;
     const nb = new Array(size);
@@ -130,14 +244,8 @@ export function mount(root, context = {}) {
     let destroyed = false;
     const subs = [];
 
-    /* ---------- first-run internal help (internal modal) ---------- */
-    let helpOpen = false;
-    try {
-        if (localStorage.getItem("block-fill-help-seen") !== "1") {
-            helpOpen = true;
-            localStorage.setItem("block-fill-help-seen", "1");
-        }
-    } catch (_) { /* storage blocked */ }
+    /* ---------- internal help: tampil lebih dulu setiap kali masuk game ---------- */
+    let helpOpen = true;
 
     /* ---------- scoped styles + shell ---------- */  const kitUI = createGameShell(root, {
     prefix: "bf",
@@ -145,13 +253,13 @@ export function mount(root, context = {}) {
     category: context.category || META.category,
     hud: { keys: { level: "level", score: "you", time: "time" }, },
     info: [
-    { raw: "<span class=\"bf-chip gui-chip\"><i class=\"bf-dot bf-dot-foe\"></i><span data-foe-name=\"\">Bot</span> <b data-hud-foe=\"\">0/0</b></span>" },
+    ...(online ? [{ raw: "<span class=\"bf-chip gui-chip\"><i class=\"bf-dot bf-dot-foe\"></i><span data-foe-name=\"\">Opponent</span> <b data-hud-foe=\"\">0/0</b></span>" }] : []),
     { raw: "<span class=\"bf-chip gui-chip\" data-hud-status=\"\">Ready</span>" }
     ],
     board: {
       type: "builder",
       build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<div class=\"bf-boards\" data-boards=\"\">\r\n      <div class=\"bf-main\"><svg class=\"bf-svg\" data-svg-main=\"\" role=\"img\" aria-label=\"Block Fill board\"></svg></div>\r\n      <div class=\"bf-side\">\r\n        <span class=\"bf-side-label\" data-side-label=\"\">Bot</span>\r\n        <svg class=\"bf-svg bf-mini\" data-svg-mini=\"\" aria-hidden=\"true\"></svg>\r\n        <div class=\"bf-turnpill\" data-turnpill=\"\">—</div>\r\n      </div>\r\n    </div>\r\n    <div class=\"bf-toast\" data-toast=\"\" hidden=\"\"></div>");
+        board.insertAdjacentHTML("beforeend", "<div class=\"bf-boards\" data-boards=\"\">\r\n      <div class=\"bf-main\"><svg class=\"bf-svg\" data-svg-main=\"\" role=\"img\" aria-label=\"Block Fill board\"></svg></div>\r\n      <div class=\"bf-side\">\r\n        <span class=\"bf-side-label\" data-side-label=\"\">Opponent</span>\r\n        <svg class=\"bf-svg bf-mini\" data-svg-mini=\"\" aria-hidden=\"true\"></svg>\r\n        <div class=\"bf-turnpill\" data-turnpill=\"\">—</div>\r\n      </div>\r\n    </div>\r\n    <div class=\"bf-toast\" data-toast=\"\" hidden=\"\"></div>");
       },
     },
     overlays: {
@@ -160,7 +268,7 @@ export function mount(root, context = {}) {
         closeLabel: "Close", closeAction: "help-close",
         sections: [
       { title: "Controls", items: ["<span class=\"gui-kbd\">Click / drag</span> cells from START to END","<span class=\"gui-kbd\">Arrows</span> move · <span class=\"gui-kbd\">Backspace</span> undo","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart","On mobile, use the D-pad below the board"], paragraphs: [] },
-      { title: "Rules", items: ["Fill every unblocked cell in one continuous stroke.","Start at the green S and finish at the red E.","Step only onto adjacent cells; E opens last.","A coin toss decides who moves first; you alternate one cell per turn.","First to complete the path wins the level."], paragraphs: [] }
+      { title: "Rules", items: ["Fill every unblocked cell in one continuous stroke.","Start at the green S and finish at the red E.","Step only onto adjacent cells; E opens last.","Clear the level to move on to the next one."], paragraphs: [] }
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
@@ -168,10 +276,9 @@ export function mount(root, context = {}) {
       cheat: {
         title: "Cheats",
         closeLabel: "Close", closeAction: "cheat-close",
-        paragraphs: ["<span data-ch-ghost=\"\">Off</span>","<span data-ch-freeze=\"\">Off</span>"],
+        paragraphs: ["<span data-ch-ghost=\"\">Off</span>"],
         cardActions: [
       { key: "cheat", value: "ghost", label: "Show solution Off" },
-      { key: "cheat", value: "freeze", label: "Freeze bot Off" },
       { key: "cheat", value: "hint", label: "Play best move" },
       { key: "cheat", value: "solve", label: "Auto-finish level" },
       { key: "cheat", value: "clear", label: "Clear my path" },
@@ -229,6 +336,7 @@ export function mount(root, context = {}) {
     const svgMini = $("[data-svg-mini]");
     const elStatus = $("[data-hud-status]");
     const elBoards = $("[data-boards]");
+    const elSide = $(".bf-side");
     const elPad = $("[data-pad]");
     const elTurn = $("[data-turnpill]");
     const elToast = $("[data-toast]");
@@ -242,16 +350,16 @@ export function mount(root, context = {}) {
         foe: $("[data-hud-foe]"), time: $("[data-hud-time]"),
         foeName: $("[data-foe-name]"), sideLabel: $("[data-side-label]"),
         winTitle: $("[data-win-title]"), winSub: $("[data-win-sub]"),
-        chGhost: $("[data-ch-ghost]"), chFreeze: $("[data-ch-freeze]"),
+        chGhost: $("[data-ch-ghost]"),
     };
     const cheatsBtn = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
-    if (online) cheatsBtn.hidden = true; // cheat hanya untuk mode vs bot
+    if (online) cheatsBtn.hidden = true; // cheat hanya untuk mode solo
 
     /* ---------- local (non-synced) flags ---------- */
-    let showGhost = false, botFrozen = false;
+    let showGhost = false;
     let cheatsOpen = false, paused = false, freezeAt = 0;
-    let botTimer = null, toastTimer = null;
+    let toastTimer = null;
     let dragging = false, heldCell = -1;
     let boardKey = "", mainBoard = null, miniBoard = null;
     let wsCacheL = null, wsCache = null;
@@ -261,7 +369,7 @@ export function mount(root, context = {}) {
         return wsCache;
     };
     const mySlot = () => (online && state ? (room.isHost ? state.hostSlot : 1 - state.hostSlot) : 0);
-    const foeName = () => (online ? "P" + (2 - mySlot()) : "Bot");
+    const foeName = () => "P" + (2 - mySlot());
     const myPath = () => state.paths[mySlot()];
     const isMyTurn = () => !!state && state.winner == null && state.turn === mySlot();
     const isFrozen = () => paused || helpOpen || cheatsOpen;
@@ -325,6 +433,7 @@ export function mount(root, context = {}) {
         if (!state) {
             elStatus.textContent = "Waiting for host…";
             elBoards.hidden = true;
+            elSide.hidden = !online;
             elPad.hidden = true;
             elWin.hidden = true;
             elCheats.hidden = true;
@@ -334,6 +443,7 @@ export function mount(root, context = {}) {
         }
         elBoards.hidden = false;
         elPad.hidden = false;
+        elSide.hidden = !online;
         const L = state.level, me = mySlot(), foe = 1 - me;
         const key = state.levelNo + ":" + L.w + "x" + L.h + ":" + L.walls.join(",");
         if (key !== boardKey) {
@@ -342,20 +452,22 @@ export function mount(root, context = {}) {
             miniBoard = buildBoard(svgMini, L);
             dragging = false; heldCell = -1;
         }
-        /* toast koin + posisi pemain saat level/baru mulai */
-        if (state.startedAt !== lastStamp) {
+        /* toast koin + posisi pemain saat level baru mulai (room saja) */
+        if (online && state.startedAt !== lastStamp) {
             lastStamp = state.startedAt;
-            const first = state.firstMover === me ? "you go first" : (online ? "P" + (state.firstMover + 1) + " goes first" : "bot goes first");
-            showToast(online ? "You are P" + (me + 1) + " — " + first : "Coin toss: " + first);
+            const first = state.firstMover === me ? "you go first" : "P" + (state.firstMover + 1) + " goes first";
+            showToast("You are P" + (me + 1) + " — " + first);
         }
         hud.level.textContent = String(state.levelNo);
         hud.you.textContent = state.paths[me].length + "/" + L.free;
-        hud.foe.textContent = state.paths[foe].length + "/" + L.free;
-        hud.foeName.textContent = foeName();
-        hud.sideLabel.textContent = foeName();
+        if (online) {
+            hud.foe.textContent = state.paths[foe].length + "/" + L.free;
+            hud.foeName.textContent = foeName();
+            hud.sideLabel.textContent = foeName();
+        }
         hud.time.textContent = fmt((state.endedAt || Date.now()) - state.startedAt);
         paint(mainBoard, state.paths[me], L);
-        paint(miniBoard, state.paths[foe], L);
+        if (online) paint(miniBoard, state.paths[foe], L);
         mainBoard.gG.innerHTML = "";
         if (showGhost && !online) {
             const pts = L.sol.map((i) => (i % L.w) * CS + CS / 2 + "," + (((i / L.w) | 0) * CS + CS / 2)).join(" ");
@@ -365,10 +477,9 @@ export function mount(root, context = {}) {
         /* status + turn pill */
         let status, pill;
         if (state.winner != null) {
-            status = pill = state.winner === me ? "You win" : (online ? "P" + (state.winner + 1) + " wins" : "Bot wins");
-        } else if (isMyTurn()) { status = pill = "Your turn"; }
-        else if (online) { status = pill = "Opponent's turn"; }
-        else { status = pill = botFrozen ? "Bot frozen" : "Bot is moving…"; }
+            status = pill = state.winner === me ? "You win" : "P" + (state.winner + 1) + " wins";
+        } else if (isMyTurn()) { status = pill = online ? "Your turn" : "Your move"; }
+        else { status = pill = "Opponent's turn"; }
         elStatus.textContent = status;
         elTurn.textContent = pill;
         elTurn.classList.toggle("bf-mine", isMyTurn());
@@ -376,18 +487,16 @@ export function mount(root, context = {}) {
         const anyOverlay = helpOpen || cheatsOpen || paused;
         elWin.hidden = state.winner == null || anyOverlay;
         if (state.winner != null) {
-            hud.winTitle.textContent = state.winner === me ? "You win" : (online ? "Player " + (state.winner + 1) + " wins" : "Bot wins");
+            hud.winTitle.textContent = state.winner === me ? "You win" : "Player " + (state.winner + 1) + " wins";
             hud.winSub.textContent = "Level " + state.levelNo + " · " + L.free + " cells · " + fmt(state.endedAt - state.startedAt);
         }
         elCheats.hidden = online || !cheatsOpen || helpOpen || paused;
         elPause.hidden = online || !paused || helpOpen || cheatsOpen || state.winner != null;
         elHelp.hidden = !helpOpen;
         hud.chGhost.textContent = showGhost ? "On" : "Off";
-        hud.chFreeze.textContent = botFrozen ? "On" : "Off";
         root.querySelector('[data-cheat="ghost"]').classList.toggle("bf-active", showGhost);
-        root.querySelector('[data-cheat="freeze"]').classList.toggle("bf-active", botFrozen);
         /* HUD button state: update label span, never button textContent */
-        if (cheatsBtn) cheatsBtn.classList.toggle("on", showGhost || botFrozen);
+        if (cheatsBtn) cheatsBtn.classList.toggle("on", showGhost);
         if (pauseBtn) {
             const label = pauseBtn.querySelector(".bf-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
@@ -406,9 +515,8 @@ export function mount(root, context = {}) {
 
     /* ---------- state flow (host / local authoritative) ---------- */
     function startLevel(n) {
-        const L = LEVELS[(n - 1) % LEVELS.length];
-        const first = Math.random() < 0.5 ? 0 : 1; // koin: siapa jalan duluan
-        clearTimeout(botTimer); botTimer = null;
+        const L = levelFor(n);
+        const first = online ? (Math.random() < 0.5 ? 0 : 1) : 0; // koin hanya untuk room
         if (freezeAt) freezeAt = Date.now(); // level baru: anchor freeze di-reset
         state = {
             levelNo: n,
@@ -427,7 +535,6 @@ export function mount(root, context = {}) {
     function publish() {
         render();
         if (online && room.isHost) room.publishState(state).catch(console.warn);
-        scheduleBot();
     }
 
     function applyAction(a, actor) {
@@ -436,10 +543,6 @@ export function mount(root, context = {}) {
         if (a.t === "next") { if (s.winner != null) startLevel(s.levelNo + 1); return; }
         if (a.t === "restart") { startLevel(s.levelNo); return; }
         if (s.winner != null) return;
-        if (a.t === "pass") { // hanya bot (mode ai)
-            if (online || actor !== 1 || s.turn !== actor) return;
-            s.turn = 1 - s.turn; publish(); return;
-        }
         if (s.turn !== actor) return;
         const L = s.level, ws = wsFor(L), p = s.paths[actor];
         if (a.t === "cell") {
@@ -463,7 +566,7 @@ export function mount(root, context = {}) {
             publish(); return;
         } else return;
         if (isComplete(s.paths[actor], L)) { s.winner = actor; s.endedAt = Date.now(); }
-        else s.turn = 1 - s.turn;
+        else if (online) s.turn = 1 - s.turn;
         publish();
     }
 
@@ -473,26 +576,12 @@ export function mount(root, context = {}) {
         applyAction(action, online ? state.hostSlot : 0);
     }
 
-    /* ---------- bot (mode ai) ---------- */
-    function scheduleBot() {
-        if (isFrozen() || online || destroyed || botTimer || !state) return;
-        if (state.winner != null || state.turn !== 1) return;
-        botTimer = setTimeout(() => {
-            botTimer = null;
-            if (destroyed || isFrozen() || !state || state.winner != null || state.turn !== 1) return;
-            // bot kadang "ragu" supaya koin tidak menentukan pemenang mutlak
-            if (botFrozen || Math.random() < 0.15) applyAction({ t: "pass" }, 1);
-            else applyAction({ t: "cell", i: state.level.sol[state.paths[1].length] }, 1);
-        }, 480 + Math.random() * 420);
-    }
-
-    /* ---------- pause-aware freezing: timer & bot stop, Date.now anchors shift ---------- */
+    /* ---------- pause-aware freezing: timer stops, Date.now anchors shift ---------- */
     function syncFreeze() {
         const next = isFrozen();
         if (next === Boolean(freezeAt)) return;
         if (next) {
             freezeAt = Date.now();
-            clearTimeout(botTimer); botTimer = null;
             if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; elToast.hidden = true; }
         } else {
             const shift = Date.now() - freezeAt;
@@ -501,7 +590,6 @@ export function mount(root, context = {}) {
                 state.startedAt += shift;
                 if (state.endedAt) state.endedAt += shift;
             }
-            scheduleBot();
         }
     }
     function toggleHelp(on) {
@@ -636,13 +724,11 @@ export function mount(root, context = {}) {
     }
     document.addEventListener("keydown", onKey);
 
-    /* ---------- cheats (hanya mode vs bot) ---------- */
+    /* ---------- cheats (hanya mode solo) ---------- */
     function doCheat(name) {
         if (online || !state) return;
         if (name === "ghost") { showGhost = !showGhost; render(); return; }
-        if (name === "freeze") { botFrozen = !botFrozen; render(); return; }
         if (name === "skip") { startLevel(state.levelNo + 1); return; }
-        if (!isMyTurn()) { showToast("Wait for your turn"); return; }
         if (name === "clear") { submitAction({ t: "clear" }); return; }
         if (name === "solve") { submitAction({ t: "solve" }); return; }
         if (name === "hint") {
@@ -660,7 +746,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
-        if (t.closest("[data-cheats-close]")) { toggleCheats(false); return; }
+        if (t.closest("[data-cheats-close], [data-cheat-close], [data-ui-action='cheat-close']")) { toggleCheats(false); return; }
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]") || t.closest("[data-replay]")) { restart(); return; }
@@ -681,7 +767,7 @@ export function mount(root, context = {}) {
         hud.time.textContent = fmt((state.endedAt || Date.now()) - state.startedAt);
     }, 500);
 
-    /* ---------- init: online (host/guest) vs bot ---------- */
+    /* ---------- init: room (host/guest) atau solo ---------- */
     if (online) {
         const s1 = room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
         if (typeof s1 === "function") subs.push(s1);
@@ -703,7 +789,6 @@ export function mount(root, context = {}) {
         destroy() {
             destroyed = true;
             clearInterval(tick);
-            clearTimeout(botTimer);
             clearTimeout(toastTimer);
             document.removeEventListener("keydown", onKey);
             root.removeEventListener("click", handleClick);

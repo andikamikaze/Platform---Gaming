@@ -2,7 +2,7 @@
 /* ================================================================== */
 /* Farming Mini - open-world farming 2D top-down (terinspirasi Stardew    */
 /* Valley). Pemain berkeliling farm: olah tanah, tanam, siram, panen,  */
-/* jual di bin. Lawan: bot (mode AI) atau pemain lain (mode room).     */
+/* jual di bin. Singleplayer murni: tanpa bot dan tanpa room online.   */
 /* Mengikuti template: export META + export mount(root, context).      */
 /* Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs */
 /* ================================================================== */
@@ -15,7 +15,7 @@ export const META = {
     name: "Farming Mini",
     category: "simulation",
     catLabel: "Simulation",
-    desc: "Jelajahi pertanian open-world 2D: olah tanah, tanam, siram, panen, lalu jual di bin sebelum musim berakhir.",
+    desc: "Jelajahi pertanian open-world 2D secara singleplayer: olah tanah, tanam, siram, panen, lalu jual di bin sebelum musim berakhir.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 40h32"/><path d="M24 40V26"/><path d="M24 26c-7 0-11-4-11-10 7 0 11 4 11 10z"/><path d="M24 22c7 0 11-4 11-10-7 0-11 4-11 10z"/></svg>',
     bg: ["#dcfce7", "#16a34a"],
     bestKey: "openFarmBest",
@@ -28,15 +28,11 @@ const TARGET = 250;                   // koin untuk menang
 const START_MONEY = 20;
 const CAN_MAX = 6;                    // kapasitas teko air
 const WITHER_MS = 4000;               // tenggang kering sebelum layu
-const FREEZE_MS = 2500;               // jeda pemain yang kalah undian jalan duluan
 const SIM_MS = 100;                   // langkah simulasi tetap
-const BOT_THINK_MS = 420;
-const PUBLISH_MS = 300;               // throttle publish state (host)
 const USE_REACH = 1.85;               // jangkauan pakai alat (tile)
 const SELL_REACH = 1.9;
 const SPEED_PLAYER = 4.3;             // tile / detik
-const SPEED_BOT = 3.7;
-const SLOT_COLOR = ["#3b82f6", "#ef4444"];
+const PLAYER_COLOR = "#3b82f6";
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const SOLID = "TRWHB";                // T pohon, R batu, W air, H rumah, B bin
 const CROPS = {
@@ -174,12 +170,12 @@ function advanceCrop(pl, dt) {
     const water = pl.water - dt;
     if (water <= 0) {
         const dry = (pl.dry || 0) + dt;
-        if (dry >= WITHER_MS) return { crop: pl.crop, owner: pl.owner, st: "withered", water: 0, growth: pl.growth, dry: dry };
-        return { crop: pl.crop, owner: pl.owner, st: "planted", water: 0, growth: pl.growth, dry: dry };
+        if (dry >= WITHER_MS) return { crop: pl.crop, st: "withered", water: 0, growth: pl.growth, dry: dry };
+        return { crop: pl.crop, st: "planted", water: 0, growth: pl.growth, dry: dry };
     }
     const growth = pl.growth + dt;
-    if (growth >= c.growMs) return { crop: pl.crop, owner: pl.owner, st: "ripe", water: water, growth: c.growMs, dry: 0 };
-    return { crop: pl.crop, owner: pl.owner, st: "planted", water: water, growth: growth, dry: 0 };
+    if (growth >= c.growMs) return { crop: pl.crop, st: "ripe", water: water, growth: c.growMs, dry: 0 };
+    return { crop: pl.crop, st: "planted", water: water, growth: growth, dry: 0 };
 }
 
 function cropStage(pl) {
@@ -192,61 +188,18 @@ function cropStage(pl) {
     return 0;
 }
 
-function bfsPath(tiles, sx, sy, gx, gy) {
-    if (!inB(sx, sy) || !inB(gx, gy)) return null;
-    if (sx === gx && sy === gy) return [];
-    const start = sy * W + sx, goal = gy * W + gx;
-    if (SOLID.indexOf(tiles[goal]) >= 0) return null;
-    const prev = new Int32Array(W * H).fill(-1);
-    prev[start] = start;
-    const q = [start];
-    let qi = 0;
-    while (qi < q.length) {
-        const cur = q[qi++];
-        if (cur === goal) break;
-        const x = cur % W, y = (cur / W) | 0;
-        for (let d = 0; d < 4; d++) {
-            const nx = x + DIRS[d][0], ny = y + DIRS[d][1];
-            if (!inB(nx, ny)) continue;
-            const ni = ny * W + nx;
-            if (prev[ni] !== -1 || SOLID.indexOf(tiles[ni]) >= 0) continue;
-            prev[ni] = cur; q.push(ni);
-        }
-    }
-    if (prev[goal] === -1) return null;
-    const path = [];
-    let cur = goal;
-    while (cur !== start) { path.push([cur % W, (cur / W) | 0]); cur = prev[cur]; }
-    path.reverse();
-    return path;
-}
-
 /* ==================================================================== */
 /* mount                                                                 */
 /* ==================================================================== */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const authority = !online || Boolean(room.isHost); // host / offline = pemegang state kanonik
-    let roomData = room ? room.room || null : null;
+    const { playerName = "Player", onExit = () => { } } = context;
     let state = null;
-
-    /* Slot pemain tidak lagi selalu host=0: diacak host tiap match (state.slotOfHost). */
-    function localSlot() {
-        if (!online) return 0;
-        if (!state) return room.isHost ? 0 : 1;
-        return room.isHost ? state.slotOfHost : 1 - state.slotOfHost;
-    }
-    function cheatOwner() { return online ? (state ? state.slotOfHost : 0) : 0; }
-    function canCheat() { return authority; }
-    function canStart() { return authority; }
 
     const ECON = economySolvable();
     const reducedMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const isTouch = (typeof window !== "undefined") && ("ontouchstart" in window || (navigator.maxTouchPoints || 0) > 0);
 
     function sanitizeName(v) { const s = String(v || "").trim().slice(0, 14); return s || "Player"; }
-    function esc(v) { return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
     function randSeed() { return (Math.random() * 4294967296) >>> 0; }
     function readBest() { try { const v = Number(localStorage.getItem(META.bestKey)); return isFinite(v) && v > 0 ? v : 0; } catch (e) { return 0; } }
     function writeBest(v) { try { localStorage.setItem(META.bestKey, String(v)); } catch (e) { } }
@@ -254,33 +207,27 @@ export function mount(root, context = {}) {
 
     /* ---------------- state ---------------- */
     function mkPlayer(sp, name) {
-        return { x: sp[0] + 0.5, y: sp[1] + 0.5, dir: [0, 1], money: START_MONEY, inv: { carrot: 0, tomato: 0, pumpkin: 0 }, can: CAN_MAX, frozen: 0, name: name };
+        return { x: sp[0] + 0.5, y: sp[1] + 0.5, dir: [0, 1], money: START_MONEY, inv: { carrot: 0, tomato: 0, pumpkin: 0 }, can: CAN_MAX, name: name };
     }
-    function newMatch(seed, names, slotOfHost) {
+    function newMatch(seed) {
         const w = generateWorld(seed);
         return {
-            v: 1, seed: seed, tiles: w.tiles, spawnA: w.sa, spawnB: w.sb, bin: w.bin, house: w.house,
+            v: 1, seed: seed, tiles: w.tiles, spawn: w.sa, bin: w.bin, house: w.house,
             worldAttempts: w.attempts, phase: "ready", remain: SEASON_MS, elapsed: 0,
-            slotOfHost: slotOfHost, firstMover: 0,
-            players: [mkPlayer(w.sa, names[0]), mkPlayer(w.sb, names[1])],
+            player: mkPlayer(w.sa, sanitizeName(playerName)),
             plots: {}, cheats: { water: false, speed: false, freeze: false }, cheated: false,
-            announce: { id: 0, text: "" }, result: null,
+            result: null,
         };
     }
     function startMatch() {
-        const names = state ? [state.players[0].name, state.players[1].name] : [sanitizeName(playerName), online ? "Pemain 2" : "Farmbot"];
-        const slotOfHost = online ? (Math.random() < 0.5 ? 0 : 1) : 0; // undian posisi player
-        state = newMatch(randSeed(), names, slotOfHost);
+        const name = state ? state.player.name : sanitizeName(playerName);
+        state = newMatch(randSeed());
+        state.player.name = name;
         state.phase = "play";
-        state.firstMover = Math.random() < 0.5 ? 0 : 1;               // undian jalan duluan
-        state.players[1 - state.firstMover].frozen = FREEZE_MS;
-        state.announce = { id: 1, text: "Undian: " + names[state.firstMover] + " jalan duluan!" };
-        inputs = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
-        botGoal = null; botPath = []; botClock = 0;
-        botRng = mulberry32((state.seed ^ 0x9E3779B9) >>> 0);
-        particles = []; pred = null; frozenLocal = 0;
-        disp[0].init = false; disp[1].init = false;
-        publish(true);
+        inputs = [{ x: 0, y: 0 }];
+        particles = [];
+        disp[0].init = false;
+        renderHud();
     }
 
     /* ---------------- DOM ---------------- */
@@ -292,14 +239,8 @@ export function mount(root, context = {}) {
     };
     const sec = (ms) => Math.round(ms / 1000);
 
-    /* Bantuan internal ditampilkan sekali per browser (lihat GAMES_WITH_INTERNAL_HELP). */
-    let helpOpen = false, cheatsOpen = false, paused = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("openFarmHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("openFarmHelpSeen", "1"); } catch (_) { /* storage diblokir */ }
-    }
+    /* "How to play" muncul lebih dulu setiap kali game dibuka. */
+    let helpOpen = true, cheatsOpen = false, paused = false;
 
     const ui = createGameShell(root, {
       prefix: "ofa",
@@ -311,7 +252,7 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip">WAKTU <b data-hud="time">' + sec(SEASON_MS) + '</b> dtk</span>' },
         { raw: '<span class="gui-chip"><i class="ofa-dot" style="background:#38bdf8"></i>AIR <b data-hud="can">' + CAN_MAX + '</b>/' + CAN_MAX + '</span>' },
         { raw: '<span class="gui-chip" data-hud="inv" hidden></span>' },
-        { raw: '<span class="gui-chip" data-hud="score"></span>' },
+        { raw: '<span class="gui-chip"><i class="ofa-dot" style="background:#22c55e"></i>TARGET <b>' + TARGET + '</b></span>' },
         { raw: '<span class="gui-chip"><i class="ofa-dot" data-statusdot></i><span data-status>Siap</span></span>' },
       ],
       controls: [
@@ -333,7 +274,7 @@ export function mount(root, context = {}) {
       overlays: {
         ready: {
           title: "Farming Mini", tag: "SIMULASI",
-          body: `<p>Kelilingi farm, olah tanah, tanam, siram, panen &mdash; lalu jual di bin kayu. Raih <b>${TARGET} koin</b> sebelum musim <b>${sec(SEASON_MS)} detik</b> habis. Lawanmu berlomba ke target yang sama.</p><p data-world></p><p data-best></p>`,
+          body: `<p>Kelilingi farm, olah tanah, tanam, siram, panen &mdash; lalu jual di bin kayu. Raih <b>${TARGET} koin</b> sebelum musim <b>${sec(SEASON_MS)} detik</b> habis.</p><p data-world></p><p data-best></p>`,
           primary: "Mulai", primaryAction: "start", primaryAttrs: ' data-startbtn data-label="Mulai"',
         },
         over: {
@@ -343,13 +284,13 @@ export function mount(root, context = {}) {
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         help: {
-          title: "Cara bermain", closeLabel: "Tutup", closeAction: "help-close",
+          title: "How to play", closeLabel: "Tutup", closeAction: "help-close",
           wide: true,
           sections: [
             { title: "Tujuan", paragraphs: [
               `Raih ${TARGET} koin sebelum musim ${sec(SEASON_MS)} detik berakhir. Panen masuk tas &mdash; jual semuanya di <b>bin kayu</b> dekat rumah.`,
               `Tanaman hanya tumbuh saat tanah basah. Kering ${sec(WITHER_MS)} detik = layu. Isi ulang teko di <b>kolam</b>.`,
-              "Undian koin menentukan siapa jalan duluan; posisi Player 1/2 juga diacak tiap main.",
+              "Ini permainan singleplayer: tidak ada bot atau lawan online. Atur ritmemu sendiri sebelum musim habis.",
             ] },
             { title: "Desktop (keyboard & mouse)", items: [
               "WASD / panah: jalan · klik petak: pakai alat · E / Spasi: pakai alat di depan.",
@@ -424,12 +365,11 @@ export function mount(root, context = {}) {
     const panelEl = q("[data-board]");
     const canvas = q("[data-canvas]");
     const ctx = canvas.getContext("2d");
-    const hudMoney = q('[data-hud="money"]'), hudTime = q('[data-hud="time"]'), hudCan = q('[data-hud="can"]'), hudInv = q('[data-hud="inv"]'), hudScore = q('[data-hud="score"]');
+    const hudMoney = q('[data-hud="money"]'), hudTime = q('[data-hud="time"]'), hudCan = q('[data-hud="can"]'), hudInv = q('[data-hud="inv"]');
     const statusEl = q("[data-status]"), statusDot = q("[data-statusdot]");
     const toastEl = q("[data-toast]"), hintEl = q("[data-hint]");
     const ovReady = q('[data-ov="ready"]'), ovOver = q('[data-ov="over"]'), ovPause = q('[data-ov="pause"]'), ovHelp = q('[data-ov="help"]'), ovCheats = q('[data-ov="cheats"]');
     const pauseBtn = q("[data-pause]"), pauseLabel = pauseBtn.querySelector(".gui-btn-label"), pauseIcon = q("[data-pause-icon]");
-    const cheatsBtn = q("[data-cheats]"), restartBtn = q("[data-restart]");
     const overTitle = q("[data-over-title]"), overReason = q("[data-over-reason]"), overScore = q("[data-over-score]");
     const worldEl = q("[data-world]"), bestEl = q("[data-best]"), bestEl2 = q("[data-best2]");
     const seedDot = q("[data-seeddot]"), seedLabel = q("[data-seedlabel]");
@@ -439,30 +379,24 @@ export function mount(root, context = {}) {
 
     /* ---------------- variabel runtime ---------------- */
     let destroyed = false;
-    let raf = 0, lastT = 0, acc = 0, lastHud = 0, lastPub = 0;
-    let inputs = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+    let raf = 0, lastT = 0, acc = 0, lastHud = 0;
+    let inputs = [{ x: 0, y: 0 }];
     let keys = Object.create(null);
     let stick = { x: 0, y: 0, id: null };
-    let lastSentInput = { x: 0, y: 0 };
     let tool = "hoe", seedSel = "carrot";
     let hoverTile = null;
     let particles = [];
-    let disp = [{ x: 0, y: 0, init: false }, { x: 0, y: 0, init: false }];
-    let pred = null, frozenLocal = 0;
-    let lastAnnounceKey = "", toastTimer = 0, toastDue = 0, freezeAt = 0;
-    let botGoal = null, botPath = [], botClock = 0, botRng = Math.random;
+    let disp = [{ x: 0, y: 0, init: false }];
+    let toastTimer = 0, toastDue = 0, freezeAt = 0;
+    let overlayKey = "";
     let cw = 300, ch = 300, dpr = 1;
     const cam = { x: 0, y: 0, ts: 36 };
-    const unsubs = [];
 
     /* ---------------- util state ---------------- */
     function tileCh(x, y) { return inB(x, y) ? state.tiles[y * W + x] : "T"; }
     function setTile(i, c) { state.tiles = state.tiles.slice(0, i) + c + state.tiles.slice(i + 1); }
     function invTotal(p) { return p.inv.carrot + p.inv.tomato + p.inv.pumpkin; }
-    function speedFor(slot) {
-        const base = (!online && slot === 1) ? SPEED_BOT : SPEED_PLAYER;
-        return base * (state.cheats.speed && slot === cheatOwner() ? 1.55 : 1);
-    }
+    function speedFor() { return SPEED_PLAYER * (state.cheats.speed ? 1.55 : 1); }
     function collides(x, y) {
         const r = 0.3;
         const xs = [x - r, x + r], ys = [y - r, y + r];
@@ -490,24 +424,23 @@ export function mount(root, context = {}) {
         ent.y = clamp(ent.y, 1.35, H - 1.35);
     }
 
-    /* ---------------- aksi permainan (divalidasi, host-authoritative) ---------------- */
-    function doSell(slot) {
-        const p = state.players[slot];
+    /* ---------------- aksi permainan (singleplayer) ---------------- */
+    function doSell() {
+        const p = state.player;
         let sum = 0;
         for (let i = 0; i < CROP_IDS.length; i++) { const id = CROP_IDS[i]; sum += p.inv[id] * CROPS[id].sell; p.inv[id] = 0; }
         p.money += sum;
-        checkTarget(slot);
+        checkTarget();
         return { ok: true, msg: "+" + sum + " koin", sold: sum };
     }
-    function checkTarget(slot) {
-        if (state.phase === "play" && state.players[slot].money >= TARGET) endMatch(slot, "target");
+    function checkTarget() {
+        if (state.phase === "play" && state.player.money >= TARGET) endMatch("target");
     }
-    function doUse(slot, toolId, seedId, tx, ty) {
+    function doUse(toolId, seedId, tx, ty) {
         if (!state || state.phase !== "play") return { ok: false, msg: "" };
-        const p = state.players[slot];
-        if (p.frozen > 0) return { ok: false, msg: "Menunggu undian jalan duluan..." };
+        const p = state.player;
         const bd = Math.hypot(p.x - (state.bin[0] + 0.5), p.y - (state.bin[1] + 0.5));
-        if (bd <= SELL_REACH && invTotal(p) > 0) return doSell(slot);
+        if (bd <= SELL_REACH && invTotal(p) > 0) return doSell();
         if (tx == null || !inB(tx, ty)) return { ok: false, msg: "" };
         const d = Math.hypot(p.x - (tx + 0.5), p.y - (ty + 0.5));
         if (d > USE_REACH) return { ok: false, msg: "Terlalu jauh" };
@@ -516,7 +449,7 @@ export function mount(root, context = {}) {
         const i = ty * W + tx, ch = state.tiles[i], pl = state.plots[i];
         if (toolId === "hoe") {
             if (ch === "G" || ch === "F") { setTile(i, "S"); return { ok: true, msg: "Tanah diolah", fx: "till" }; }
-            if (ch === "S" && pl && pl.st === "withered" && pl.owner === slot) { delete state.plots[i]; return { ok: true, msg: "Tanaman layu dibersihkan", fx: "clear" }; }
+            if (ch === "S" && pl && pl.st === "withered") { delete state.plots[i]; return { ok: true, msg: "Tanaman layu dibersihkan", fx: "clear" }; }
             if (ch === "S" && !pl) { setTile(i, "G"); return { ok: true, msg: "" }; }
             return { ok: false, msg: "Tidak bisa diolah di sini" };
         }
@@ -527,14 +460,13 @@ export function mount(root, context = {}) {
             if (!c) return { ok: false, msg: "" };
             if (p.money < c.cost) return { ok: false, msg: "Koin tidak cukup" };
             p.money -= c.cost;
-            state.plots[i] = { crop: seedId, owner: slot, st: "planted", water: Math.round(c.waterMs / 2), growth: 0, dry: 0 };
+            state.plots[i] = { crop: seedId, st: "planted", water: Math.round(c.waterMs / 2), growth: 0, dry: 0 };
             return { ok: true, msg: "Ditanam: " + c.name, fx: "plant" };
         }
         if (toolId === "can") {
             if (ch === "W") { p.can = CAN_MAX; return { ok: true, msg: "Teko diisi ulang", fx: "refill" }; }
             if (ch === "S" && pl && pl.st === "planted") {
-                if (pl.owner !== slot) return { ok: false, msg: "Tanaman milik pemain lain" };
-                const god = state.cheats.water && slot === cheatOwner();
+                const god = state.cheats.water;
                 if (p.can <= 0 && !god) return { ok: false, msg: "Air habis - isi di kolam" };
                 pl.water = CROPS[pl.crop].waterMs; pl.dry = 0;
                 if (!god) p.can--;
@@ -544,172 +476,50 @@ export function mount(root, context = {}) {
         }
         if (toolId === "hand") {
             if (!pl) return { ok: false, msg: "Belum ada yang bisa dipanen" };
-            if (pl.owner !== slot) return { ok: false, msg: "Tanaman milik pemain lain" };
             if (pl.st === "ripe") { p.inv[pl.crop]++; delete state.plots[i]; return { ok: true, msg: "+1 " + CROPS[pl.crop].name, fx: "harvest", crop: pl.crop }; }
             if (pl.st === "withered") { delete state.plots[i]; return { ok: true, msg: "Dibersihkan", fx: "clear" }; }
             return { ok: false, msg: "Belum matang" };
         }
         return { ok: false, msg: "" };
     }
-    function applyCheat(slot, id) {
+    function applyCheat(id) {
         if (!state || CHEAT_IDS.indexOf(id) < 0) return;
         state.cheated = true;
-        const p = state.players[slot];
-        if (id === "coins") { p.money += 100; checkTarget(slot); }
+        const p = state.player;
+        if (id === "coins") { p.money += 100; checkTarget(); }
         else if (id === "grow") {
             for (const k in state.plots) {
                 const pl = state.plots[k];
-                if (pl.owner === slot && pl.st === "planted") { pl.st = "ripe"; pl.growth = CROPS[pl.crop].growMs; pl.water = CROPS[pl.crop].waterMs; pl.dry = 0; }
+                if (pl.st === "planted") { pl.st = "ripe"; pl.growth = CROPS[pl.crop].growMs; pl.water = CROPS[pl.crop].waterMs; pl.dry = 0; }
             }
         }
         else if (id === "time") state.remain = Math.min(SEASON_MS, state.remain + 30000);
-        else if (id === "win") { p.money = Math.max(p.money, TARGET); if (state.phase === "play") endMatch(slot, "cheat"); }
+        else if (id === "win") { p.money = Math.max(p.money, TARGET); if (state.phase === "play") endMatch("cheat"); }
         else if (id === "water") { state.cheats.water = !state.cheats.water; if (state.cheats.water) p.can = CAN_MAX; }
         else if (id === "speed") state.cheats.speed = !state.cheats.speed;
         else if (id === "freeze") state.cheats.freeze = !state.cheats.freeze;
+        renderHud();
     }
-    function endMatch(winner, reason) {
+    function endMatch(reason) {
         if (!state || state.phase === "over") return;
         state.phase = "over";
-        state.result = { winner: winner, reason: reason };
-        if (!online && winner === 0 && reason !== "cheat" && !state.cheated) {
+        state.result = { win: reason !== "season", reason: reason };
+        if (reason !== "cheat" && !state.cheated) {
             const s = Math.max(1, Math.ceil(state.elapsed / 1000));
             if (!best || s < best) { best = s; writeBest(best); }
         }
-        publish(true);
+        renderHud();
     }
-    function seasonEnd() {
-        const m0 = state.players[0].money, m1 = state.players[1].money;
-        endMatch(m0 === m1 ? -1 : (m0 > m1 ? 0 : 1), "season");
-    }
+    function seasonEnd() { endMatch("season"); }
 
-    /* ---------------- simulasi (host / offline) ---------------- */
+    /* ---------------- simulasi ---------------- */
     function simStep(dt) {
         if (!state || state.phase !== "play") return;
-        for (let i = 0; i < 2; i++) state.players[i].frozen = Math.max(0, state.players[i].frozen - dt);
-        inputs[localSlot()] = readLocalInput();
-        if (!online) {
-            botClock += dt;
-            if (botClock >= BOT_THINK_MS) { botClock = 0; botThink(); }
-            inputs[1] = botMove();
-        }
-        for (let i = 0; i < 2; i++) {
-            const p = state.players[i];
-            if (p.frozen <= 0) moveEntity(p, inputs[i], dt, speedFor(i));
-        }
+        inputs[0] = readLocalInput();
+        moveEntity(state.player, inputs[0], dt, speedFor());
         for (const k in state.plots) state.plots[k] = advanceCrop(state.plots[k], dt);
         if (!state.cheats.freeze) { state.remain -= dt; state.elapsed += dt; }
-        if (state.remain <= 0) { state.remain = 0; seasonEnd(); return; }
-        publish(false);
-    }
-
-    /* ---------------- bot petani (mode AI) ---------------- */
-    function nearestIdx(list, me) {
-        let bi = list[0], bd = Infinity;
-        for (let n = 0; n < list.length; n++) {
-            const i = list[n], x = i % W + 0.5, y = ((i / W) | 0) + 0.5;
-            const d = (x - me.x) * (x - me.x) + (y - me.y) * (y - me.y);
-            if (d < bd) { bd = d; bi = i; }
-        }
-        return bi;
-    }
-    function approach(me, tx, ty) {
-        const opts = [];
-        for (let d = 0; d < 4; d++) {
-            const nx = tx + DIRS[d][0], ny = ty + DIRS[d][1];
-            if (inB(nx, ny) && SOLID.indexOf(tileCh(nx, ny)) < 0) opts.push([nx, ny]);
-        }
-        opts.sort((a, b) => (Math.hypot(a[0] + 0.5 - me.x, a[1] + 0.5 - me.y) - Math.hypot(b[0] + 0.5 - me.x, b[1] + 0.5 - me.y)));
-        for (let n = 0; n < opts.length; n++) {
-            const p = bfsPath(state.tiles, Math.floor(me.x), Math.floor(me.y), opts[n][0], opts[n][1]);
-            if (p) return { stand: opts[n], path: p };
-        }
-        return null;
-    }
-    function botThink() {
-        const me = state.players[1];
-        if (me.frozen > 0 || botGoal) return;
-        const mine = [];
-        for (const k in state.plots) if (state.plots[k].owner === 1) mine.push(+k);
-        const ripe = mine.filter((i) => state.plots[i].st === "ripe");
-        const dry = mine.filter((i) => state.plots[i].st === "planted" && state.plots[i].water <= 1500);
-        const thirsty = mine.filter((i) => state.plots[i].st === "planted" && state.plots[i].water < CROPS[state.plots[i].crop].waterMs * 0.35);
-        const inv = invTotal(me);
-        let goal = null;
-        if (me.can <= 0 && mine.length) goal = { kind: "refill" };
-        else if (ripe.length) goal = { kind: "harvest", i: nearestIdx(ripe, me) };
-        else if (dry.length && me.can > 0) goal = { kind: "water", i: nearestIdx(dry, me) };
-        else if (inv >= 3 || (inv > 0 && me.money < 5)) goal = { kind: "sell" };
-        else if (me.money >= 5) {
-            const seedId = me.money >= 18 && botRng() < 0.25 ? "pumpkin" : (me.money >= 10 && botRng() < 0.5 ? "tomato" : "carrot");
-            const empty = [];
-            for (let i = 0; i < W * H; i++) if (state.tiles[i] === "S" && !state.plots[i] && i % W >= state.house[0] + 2) empty.push(i);
-            if (empty.length) goal = { kind: "plant", i: nearestIdx(empty, me), seed: seedId };
-            else {
-                const spots = [];
-                for (let i = 0; i < W * H; i++) {
-                    const c = state.tiles[i];
-                    if ((c === "G" || c === "F") && i % W >= state.house[0] + 2 && Math.abs(i % W - me.x) + Math.abs(((i / W) | 0) - me.y) < 14) spots.push(i);
-                }
-                if (spots.length) goal = { kind: "till", i: nearestIdx(spots, me) };
-            }
-        }
-        if (!goal && thirsty.length && me.can > 0) goal = { kind: "water", i: nearestIdx(thirsty, me) };
-        if (!goal) return;
-        if (goal.kind === "refill") {
-            let bestA = null;
-            for (let i = 0; i < W * H; i++) {
-                if (state.tiles[i] !== "W") continue;
-                const a = approach(me, i % W, (i / W) | 0);
-                if (a && (!bestA || a.path.length < bestA.path.length)) bestA = { stand: a.stand, path: a.path, act: [i % W, (i / W) | 0] };
-            }
-            if (!bestA) return;
-            botGoal = { kind: "refill", stand: bestA.stand, act: bestA.act };
-            botPath = bestA.path;
-            return;
-        }
-        if (goal.kind === "sell") {
-            const a = approach(me, state.bin[0], state.bin[1]);
-            if (!a) return;
-            botGoal = { kind: "sell", stand: a.stand };
-            botPath = a.path;
-            return;
-        }
-        const tx = goal.i % W, ty = (goal.i / W) | 0;
-        const p = bfsPath(state.tiles, Math.floor(me.x), Math.floor(me.y), tx, ty);
-        if (!p) return;
-        goal.stand = [tx, ty];
-        botGoal = goal;
-        botPath = p;
-    }
-    function botMove() {
-        const me = state.players[1];
-        if (!botGoal || me.frozen > 0) return { x: 0, y: 0 };
-        const g = botGoal;
-        let valid = true;
-        if (g.kind === "harvest") valid = state.plots[g.i] && state.plots[g.i].owner === 1 && state.plots[g.i].st === "ripe";
-        else if (g.kind === "water") valid = state.plots[g.i] && state.plots[g.i].owner === 1 && state.plots[g.i].st === "planted" && me.can > 0;
-        else if (g.kind === "plant") valid = state.tiles[g.i] === "S" && !state.plots[g.i] && me.money >= CROPS[g.seed].cost;
-        else if (g.kind === "till") valid = state.tiles[g.i] === "G" || state.tiles[g.i] === "F";
-        else if (g.kind === "sell") valid = invTotal(me) > 0;
-        else if (g.kind === "refill") valid = me.can < CAN_MAX;
-        if (!valid) { botGoal = null; botPath = []; return { x: 0, y: 0 }; }
-        if (botPath.length) {
-            const cx = botPath[0][0] + 0.5, cy = botPath[0][1] + 0.5;
-            const dx = cx - me.x, dy = cy - me.y;
-            const d = Math.hypot(dx, dy);
-            if (d < 0.12) { botPath.shift(); return { x: 0, y: 0 }; }
-            return { x: dx / d, y: dy / d };
-        }
-        if (Math.hypot(me.x - (g.stand[0] + 0.5), me.y - (g.stand[1] + 0.5)) > 0.4) { botGoal = null; return { x: 0, y: 0 }; }
-        botGoal = null;
-        if (g.kind === "refill") doUse(1, "can", null, g.act[0], g.act[1]);
-        else if (g.kind === "sell") doUse(1, "hand", null, state.bin[0], state.bin[1]);
-        else if (g.kind === "harvest") doUse(1, "hand", null, g.i % W, (g.i / W) | 0);
-        else if (g.kind === "water") doUse(1, "can", null, g.i % W, (g.i / W) | 0);
-        else if (g.kind === "plant") doUse(1, "seed", g.seed, g.i % W, (g.i / W) | 0);
-        else if (g.kind === "till") doUse(1, "hoe", null, g.i % W, (g.i / W) | 0);
-        return { x: 0, y: 0 };
+        if (state.remain <= 0) { state.remain = 0; seasonEnd(); }
     }
 
     /* ---------------- input lokal ---------------- */
@@ -724,19 +534,16 @@ export function mount(root, context = {}) {
         return { x: x, y: y };
     }
     function frontTile() {
-        const p = state.players[localSlot()];
+        const p = state.player;
         const tx = clamp(Math.floor(p.x + p.dir[0] * 0.9), 0, W - 1);
         const ty = clamp(Math.floor(p.y + p.dir[1] * 0.9), 0, H - 1);
         return [tx, ty];
     }
-    function localPos() {
-        if (pred && online && !authority) return pred;
-        return state.players[localSlot()];
-    }
+    function localPos() { return state.player; }
     function submitUseAt(tx, ty) {
         if (!state || state.phase !== "play") return;
         const me = localPos();
-        const p = state.players[localSlot()];
+        const p = state.player;
         const bd = Math.hypot(me.x - (state.bin[0] + 0.5), me.y - (state.bin[1] + 0.5));
         if (bd <= SELL_REACH && invTotal(p) > 0) {
             const res = submitAction({ type: "use", tool: tool, seed: seedSel, tx: state.bin[0], ty: state.bin[1] });
@@ -764,77 +571,19 @@ export function mount(root, context = {}) {
         if (TOOL_IDS.indexOf(id) >= 0) { tool = id; renderHud(); }
     }
 
-    /* ---------------- jaringan / applyAction ---------------- */
-    function applyAction(action, actorConn) {
+    /* ---------------- aksi lokal (singleplayer) ---------------- */
+    function submitAction(action) {
         if (!state || !action || typeof action.type !== "string") return null;
-        const slot = online ? (actorConn === 0 ? state.slotOfHost : 1 - state.slotOfHost) : 0;
-        if (action.type === "hello") {
-            if (online && actorConn === 1) { state.players[1 - state.slotOfHost].name = sanitizeName(action.name); publish(true); }
-            return null;
-        }
-        if (action.type === "input") {
-            const x = Number(action.x), y = Number(action.y);
-            if (isFinite(x) && isFinite(y)) inputs[slot] = { x: clamp(x, -1, 1), y: clamp(y, -1, 1) };
-            return null;
-        }
+        if (action.type === "start") { startMatch(); return null; }
+        if (action.type === "cheat") { applyCheat(String(action.id)); return null; }
         if (action.type === "use") {
             const tl = String(action.tool), sd = String(action.seed);
             const tx = action.tx, ty = action.ty;
             if (TOOL_IDS.indexOf(tl) < 0) return null;
             if (tx != null && (!Number.isInteger(tx) || !Number.isInteger(ty) || !inB(tx, ty))) return null;
-            const res = doUse(slot, tl, CROP_IDS.indexOf(sd) >= 0 ? sd : "carrot", tx == null ? null : tx, ty == null ? null : ty);
-            publish(true);
-            return res;
-        }
-        if (action.type === "start") {
-            if (actorConn === 0 || !online) startMatch();
-            return null;
-        }
-        if (action.type === "cheat") {
-            if (actorConn === 0 || !online) { applyCheat(slot, String(action.id)); publish(true); }
-            return null;
+            return doUse(tl, CROP_IDS.indexOf(sd) >= 0 ? sd : "carrot", tx == null ? null : tx, ty == null ? null : ty);
         }
         return null;
-    }
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return null;
-        }
-        return applyAction(action, 0);
-    }
-    function publish(force) {
-        renderHud();
-        if (online && room.isHost) {
-            const now = performance.now();
-            if (force || now - lastPub >= PUBLISH_MS) {
-                lastPub = now;
-                room.publishState(state).catch(console.warn);
-            }
-        }
-    }
-    function onSnapshot() {
-        if (!state) return;
-        const me = state.players[localSlot()];
-        frozenLocal = me.frozen;
-        if (pred && Math.hypot(pred.x - me.x, pred.y - me.y) > 2.5) { pred.x = me.x; pred.y = me.y; }
-        renderHud();
-    }
-    function guestPredict(dt) {
-        if (!state || state.phase !== "play") { pred = null; return; }
-        const me = state.players[localSlot()];
-        if (!pred) pred = { x: me.x, y: me.y, dir: me.dir.slice() };
-        frozenLocal = Math.max(0, frozenLocal - dt);
-        if (frozenLocal <= 0) moveEntity(pred, readLocalInput(), dt, speedFor(localSlot()));
-        const d = Math.hypot(pred.x - me.x, pred.y - me.y);
-        if (d > 2.5) { pred.x = me.x; pred.y = me.y; }
-        else { pred.x += (me.x - pred.x) * 0.18; pred.y += (me.y - pred.y) * 0.18; }
-        const inp = readLocalInput();
-        const qx = Math.round(inp.x * 4) / 4, qy = Math.round(inp.y * 4) / 4;
-        if (qx !== lastSentInput.x || qy !== lastSentInput.y) {
-            lastSentInput = { x: qx, y: qy };
-            submitAction({ type: "input", x: qx, y: qy });
-        }
     }
 
     /* ---------------- partikel (visual lokal) ---------------- */
@@ -879,16 +628,13 @@ export function mount(root, context = {}) {
     function hash2(x, y) { return ((x * 73856093) ^ (y * 19349663)) >>> 0; }
     function updateDisp(dt) {
         if (!state) return;
-        for (let i = 0; i < 2; i++) {
-            const t = (pred && online && !authority && i === localSlot()) ? pred : state.players[i];
-            const d = disp[i];
-            if (!d.init) { d.x = t.x; d.y = t.y; d.init = true; continue; }
-            const dist = Math.hypot(t.x - d.x, t.y - d.y);
-            if (dist > 3) { d.x = t.x; d.y = t.y; continue; }
-            const k = 1 - Math.exp(-(i === localSlot() ? 18 : 10) * dt / 1000);
-            d.x += (t.x - d.x) * k;
-            d.y += (t.y - d.y) * k;
-        }
+        const t = state.player, d = disp[0];
+        if (!d.init) { d.x = t.x; d.y = t.y; d.init = true; return; }
+        const dist = Math.hypot(t.x - d.x, t.y - d.y);
+        if (dist > 3) { d.x = t.x; d.y = t.y; return; }
+        const k = 1 - Math.exp(-18 * dt / 1000);
+        d.x += (t.x - d.x) * k;
+        d.y += (t.y - d.y) * k;
     }
     function drawTile(x, y, now) {
         const ts = cam.ts, px = x * ts - cam.x, py = y * ts - cam.y;
@@ -1010,12 +756,10 @@ export function mount(root, context = {}) {
                 rr(px + 2, py + 2, ts - 4, ts - 4, 5); ctx.stroke();
             }
         }
-        ctx.fillStyle = SLOT_COLOR[pl.owner];
-        ctx.beginPath(); ctx.arc(px + ts - 6, py + 6, 2.2, 0, 7); ctx.fill();
     }
-    function drawPlayer(i, now) {
-        const ts = cam.ts, d = disp[i];
-        const p = state.players[i];
+    function drawPlayer() {
+        const ts = cam.ts, d = disp[0];
+        const p = state.player;
         const px = d.x * ts - cam.x, py = d.y * ts - cam.y, u = ts / 36;
         ctx.fillStyle = "rgba(0,0,0,0.12)";
         ctx.beginPath(); ctx.ellipse(px, py + 10 * u, 8 * u, 3.4 * u, 0, 0, 7); ctx.fill();
@@ -1024,19 +768,13 @@ export function mount(root, context = {}) {
         rr(px - 6.5 * u, py - 4 * u, 13 * u, 15 * u, 5 * u); ctx.fill(); ctx.stroke();
         ctx.fillStyle = "#f2c9a0";
         ctx.beginPath(); ctx.arc(px, py - 8 * u, 6 * u, 0, 7); ctx.fill();
-        ctx.fillStyle = SLOT_COLOR[i];
+        ctx.fillStyle = PLAYER_COLOR;
         ctx.beginPath(); ctx.arc(px, py - 9.5 * u, 6.2 * u, Math.PI, 0); ctx.fill();
         ctx.beginPath(); ctx.ellipse(px + p.dir[0] * 4 * u, py - 9 * u + p.dir[1] * 2.5 * u, 5 * u, 2.2 * u, 0, 0, 7); ctx.fill();
-        if (p.frozen > 0) {
-            ctx.strokeStyle = SLOT_COLOR[i];
-            ctx.setLineDash([4, 3]); ctx.lineWidth = 1.6;
-            ctx.beginPath(); ctx.arc(px, py, 14 * u, 0, 7); ctx.stroke();
-            ctx.setLineDash([]);
-        }
         ctx.font = "600 " + Math.max(9, 10 * u) + "px ui-sans-serif,system-ui,sans-serif";
         ctx.textAlign = "center";
         ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.85)";
-        const label = (i === localSlot() ? "Kamu" : p.name);
+        const label = p.name;
         ctx.strokeText(label, px, py - 20 * u);
         ctx.fillStyle = "#3b4252";
         ctx.fillText(label, px, py - 20 * u);
@@ -1048,11 +786,11 @@ export function mount(root, context = {}) {
             ctx.fillStyle = "#7b8794";
             ctx.font = "600 13px ui-sans-serif,system-ui,sans-serif";
             ctx.textAlign = "center";
-            ctx.fillText("Menghubungkan ke ruangan...", cw / 2, ch / 2);
+            ctx.fillText("Menyiapkan kebun...", cw / 2, ch / 2);
             return;
         }
         const ts = cam.ts;
-        const me = disp[localSlot()];
+        const me = disp[0];
         const wx = W * ts, wy = H * ts;
         cam.x = wx <= cw ? (wx - cw) / 2 : clamp(me.x * ts - cw / 2, 0, wx - cw);
         cam.y = wy <= ch ? (wy - ch) / 2 : clamp(me.y * ts - ch / 2, 0, wy - ch);
@@ -1075,12 +813,11 @@ export function mount(root, context = {}) {
             else if (ch === "B") sprites.push({ y: y + 0.9, kind: "bin", x: x, ty: y });
             else if (ch === "H" && x === state.house[0] && y === state.house[1]) sprites.push({ y: y + 2, kind: "house", x: x, ty: y });
         }
-        sprites.push({ y: disp[0].y + 0.3, kind: "player", i: 0 });
-        sprites.push({ y: disp[1].y + 0.3, kind: "player", i: 1 });
+        sprites.push({ y: disp[0].y + 0.3, kind: "player" });
         sprites.sort((a, b) => a.y - b.y);
         for (let n = 0; n < sprites.length; n++) {
             const s = sprites[n];
-            if (s.kind === "player") { drawPlayer(s.i, now); continue; }
+            if (s.kind === "player") { drawPlayer(); continue; }
             const px = s.x * ts - cam.x, py = s.ty * ts - cam.y, u = ts / 36;
             if (s.kind === "tree") {
                 ctx.fillStyle = "rgba(0,0,0,0.10)";
@@ -1165,7 +902,7 @@ export function mount(root, context = {}) {
         toastDue = Date.now() + (ms || 1900);
         armToast();
     }
-    /* Overlay/pause: sim, bot dan timer dijeda; anchor wall-clock digeser saat lanjut. */
+    /* Overlay/pause: simulasi dan timer dijeda; anchor wall-clock digeser saat lanjut. */
     function freezeTimers() {
         if (freezeAt) return;
         freezeAt = Date.now();
@@ -1181,7 +918,7 @@ export function mount(root, context = {}) {
         freezeAt = 0;
         toastDue += shift;
         if (!toastEl.hidden) armToast();
-        lastPub += shift; lastHud += shift; lastT = 0; acc = 0;
+        lastHud += shift; lastT = 0; acc = 0;
     }
     function syncFreeze() { if (isFrozen()) freezeTimers(); else thawTimers(); }
     function toggleHelp(on) {
@@ -1190,7 +927,6 @@ export function mount(root, context = {}) {
         syncFreeze(); renderHud();
     }
     function toggleCheats(on) {
-        if (!canCheat()) return;
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         if (cheatsOpen) { helpOpen = false; paused = false; }
         syncFreeze(); renderHud();
@@ -1203,14 +939,13 @@ export function mount(root, context = {}) {
     function restartMatch() {
         helpOpen = false; cheatsOpen = false; paused = false;
         syncFreeze();
-        if (canStart()) submitAction({ type: "start" });
+        submitAction({ type: "start" });
         renderHud();
     }
     function contextHint() {
         if (!state || state.phase !== "play") return "";
-        const slot = localSlot(), p = state.players[slot], me = localPos();
+        const p = state.player, me = localPos();
         const key = isTouch ? "AKSI" : "E";
-        if (p.frozen > 0) return "Menunggu lawan jalan duluan... (" + Math.ceil(p.frozen / 1000) + ")";
         const bd = Math.hypot(me.x - (state.bin[0] + 0.5), me.y - (state.bin[1] + 0.5));
         if (bd <= SELL_REACH && invTotal(p) > 0) {
             let sum = 0;
@@ -1221,9 +956,9 @@ export function mount(root, context = {}) {
         const ch = tileCh(t[0], t[1]);
         const pl = state.plots[t[1] * W + t[0]];
         if (ch === "W" && tool === "can") return key + ": Isi ulang teko";
-        if (pl && pl.owner === slot && pl.st === "ripe") return key + ": Panen " + CROPS[pl.crop].name;
-        if (pl && pl.owner === slot && pl.st === "planted" && pl.water <= 0) return "Kering! Segera siram";
-        if (pl && pl.st === "withered" && pl.owner === slot) return key + ": Bersihkan tanaman layu";
+        if (pl && pl.st === "ripe") return key + ": Panen " + CROPS[pl.crop].name;
+        if (pl && pl.st === "planted" && pl.water <= 0) return "Kering! Segera siram";
+        if (pl && pl.st === "withered") return key + ": Bersihkan tanaman layu";
         if (tool === "seed" && (ch === "G" || ch === "F")) return "Olah tanah dulu dengan cangkul (1)";
         if (tool === "hoe" && (ch === "G" || ch === "F")) return key + ": Olah tanah";
         if (tool === "seed" && ch === "S" && !pl) return key + ": Tanam " + CROPS[seedSel].name + " (" + CROPS[seedSel].cost + ")";
@@ -1243,16 +978,16 @@ export function mount(root, context = {}) {
             pauseIcon.dataset.state = String(paused);
             pauseIcon.innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
         }
-        if (cheatsBtn) cheatsBtn.hidden = !canCheat();
-        if (restartBtn) restartBtn.disabled = !canStart();
+        /* Overlay mengubah tinggi board — ukur ulang kanvas hanya saat visibility berubah. */
+        const nextKey = [ovReady.hidden, ovOver.hidden, ovPause.hidden, ovHelp.hidden, ovCheats.hidden].join("");
+        if (nextKey !== overlayKey) { overlayKey = nextKey; resize(); }
     }
     function renderHud() {
         updateOverlays();
         const startBtns = qa("[data-startbtn]");
         for (let i = 0; i < startBtns.length; i++) {
-            startBtns[i].disabled = !canStart();
-            if (!canStart()) startBtns[i].textContent = "Menunggu host...";
-            else if (startBtns[i].dataset.label) startBtns[i].textContent = startBtns[i].dataset.label;
+            startBtns[i].disabled = false;
+            if (startBtns[i].dataset.label) startBtns[i].textContent = startBtns[i].dataset.label;
         }
         const tools = qa("[data-tool]");
         for (let i = 0; i < tools.length; i++) tools[i].classList.toggle("sel", tools[i].dataset.tool === tool);
@@ -1262,10 +997,10 @@ export function mount(root, context = {}) {
             statusEl.textContent = "Menghubungkan...";
             return;
         }
-        const slot = localSlot(), p = state.players[slot];
+        const p = state.player;
         hudMoney.textContent = String(p.money);
         hudTime.textContent = String(Math.max(0, Math.ceil(state.remain / 1000)));
-        hudCan.textContent = String(state.cheats.water && slot === cheatOwner() ? "\u221e" : p.can);
+        hudCan.textContent = String(state.cheats.water ? "\u221e" : p.can);
         const invBits = [];
         for (let i = 0; i < CROP_IDS.length; i++) {
             const id = CROP_IDS[i];
@@ -1273,9 +1008,6 @@ export function mount(root, context = {}) {
         }
         hudInv.hidden = invBits.length === 0;
         hudInv.innerHTML = invBits.join("&nbsp;&nbsp;");
-        hudScore.innerHTML =
-            '<i class="ofa-dot" style="background:' + SLOT_COLOR[0] + '"></i> ' + esc(state.players[0].name) + " " + state.players[0].money +
-            ' &nbsp;&middot;&nbsp; <i class="ofa-dot" style="background:' + SLOT_COLOR[1] + '"></i> ' + esc(state.players[1].name) + " " + state.players[1].money;
         statusEl.textContent = state.phase === "play" ? "Bermain" : (state.phase === "over" ? "Selesai" : "Siap");
         if (statusDot) statusDot.style.background = state.phase === "play" ? "#22c55e" : (state.phase === "over" ? "#ef4444" : "#9ca3af");
         worldEl.textContent = "Dunia #" + state.seed + " \u00b7 lolos uji bisa dimenangkan (uji ke-" + state.worldAttempts + ", simulasi target tercapai " + sec(ECON.ms) + " dtk)";
@@ -1285,26 +1017,17 @@ export function mount(root, context = {}) {
         const hint = contextHint();
         hintEl.hidden = !hint;
         hintEl.textContent = hint;
-        const aKey = state.seed + ":" + state.announce.id;
-        if (state.announce.text && aKey !== lastAnnounceKey) {
-            lastAnnounceKey = aKey;
-            if (state.phase === "play") toast("Kamu Player " + (slot + 1) + " (" + (slot ? "merah" : "biru") + "). " + state.announce.text, 2600);
-        }
         if (state.phase === "over" && state.result) {
             const r = state.result;
-            let title, cls;
-            if (r.winner === -1) { title = "Seri!"; cls = ""; }
-            else if (r.winner === slot) { title = online ? "Kamu menang!" : "Panen raya! Kamu menang"; cls = "ofa-win"; }
-            else { title = online ? "Lawan menang" : "Farmbot menang"; cls = "ofa-lose"; }
-            overTitle.textContent = title;
-            overTitle.className = cls;
+            overTitle.textContent = r.win ? "Panen raya! Kamu menang" : "Musim berakhir";
+            overTitle.className = r.win ? "ofa-win" : "ofa-lose";
             overReason.textContent =
-                r.reason === "target" ? "Target " + TARGET + " koin tercapai dalam " + sec(state.elapsed) + " detik." :
-                    r.reason === "cheat" ? "Dimenangkan lewat cheat." :
-                        "Musim berakhir - koin terbanyak menang.";
-            overScore.textContent = state.players[0].name + ": " + state.players[0].money + " koin \u00b7 " + state.players[1].name + ": " + state.players[1].money + " koin" + (state.cheated ? " \u00b7 (cheat aktif, rekor tidak dicatat)" : "");
+                r.reason === "cheat" ? "Dimenangkan lewat cheat." :
+                    r.win ? "Target " + TARGET + " koin tercapai dalam " + sec(state.elapsed) + " detik." :
+                        "Kamu mengumpulkan " + p.money + " dari target " + TARGET + " koin. Coba lagi dengan strategi lain.";
+            overScore.textContent = p.name + ": " + p.money + " koin / target " + TARGET + (state.cheated ? " \u00b7 (cheat aktif, rekor tidak dicatat)" : "");
         }
-        if (cheatNote) cheatNote.textContent = "Mempermudah permainan. Permainan ditandai cheat - rekor tidak dicatat." + (online ? " Hanya host yang bisa memakai cheat." : "");
+        if (cheatNote) cheatNote.textContent = "Mempermudah permainan. Permainan ditandai cheat - rekor tidak dicatat.";
         const cstates = qa("[data-cstate]");
         for (let i = 0; i < cstates.length; i++) {
             const id = cstates[i].dataset.cstate;
@@ -1322,14 +1045,10 @@ export function mount(root, context = {}) {
         const dt = Math.min(100, lastT ? t - lastT : 16);
         lastT = t;
         if (!isFrozen()) {
-            if (authority) {
-                if (state && state.phase === "play") {
-                    acc += dt;
-                    while (acc >= SIM_MS) { simStep(SIM_MS); acc -= SIM_MS; }
-                } else acc = 0;
-            } else {
-                guestPredict(dt);
-            }
+            if (state && state.phase === "play") {
+                acc += dt;
+                while (acc >= SIM_MS) { simStep(SIM_MS); acc -= SIM_MS; }
+            } else acc = 0;
             updateParticles(dt);
             updateDisp(dt);
         }
@@ -1351,7 +1070,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-restart]")) { restartMatch(); return; }
         const cheatBtn = t.closest("[data-cheat]");
         if (cheatBtn) {
-            if (canCheat()) submitAction({ type: "cheat", id: cheatBtn.dataset.cheat });
+            submitAction({ type: "cheat", id: cheatBtn.dataset.cheat });
             cheatBtn.blur();
             return;
         }
@@ -1361,7 +1080,7 @@ export function mount(root, context = {}) {
         const btn = t.closest("[data-act]");
         if (!btn) return;
         const act = btn.dataset.act;
-        if (act === "start") { if (canStart()) submitAction({ type: "start" }); }
+        if (act === "start") { submitAction({ type: "start" }); }
         else if (act === "seedcycle") cycleSeed();
         btn.blur();
     }
@@ -1440,7 +1159,7 @@ export function mount(root, context = {}) {
         if (e.code === "Tab" || e.code === "KeyQ") { e.preventDefault(); cycleSeed(); return; }
         if (e.code >= "Digit1" && e.code <= "Digit4") { setTool(TOOL_IDS[Number(e.code.slice(5)) - 1]); return; }
         if (e.code === "Enter" || e.code === "NumpadEnter") {
-            if (state && state.phase !== "play" && canStart()) submitAction({ type: "start" });
+            if (state && state.phase !== "play") submitAction({ type: "start" });
             e.preventDefault();
         }
     }
@@ -1473,25 +1192,8 @@ export function mount(root, context = {}) {
     }
     resize();
 
-    /* ---------------- jaringan sesuai template ---------------- */
-    if (online) {
-        unsubs.push(room.onRoom((nextRoom) => { roomData = nextRoom; renderHud(); }));
-        if (room.isHost) {
-            state = newMatch(randSeed(), [sanitizeName(playerName), "Pemain 2"], Math.random() < 0.5 ? 0 : 1);
-            publish(true);
-            unsubs.push(room.onAction((action) => applyAction(action, 1)));
-        } else {
-            unsubs.push(room.onState((nextState) => {
-                if (!nextState || nextState.v !== 1) return;
-                state = nextState;
-                onSnapshot();
-            }));
-            submitAction({ type: "hello", name: sanitizeName(playerName) });
-        }
-    } else {
-        state = newMatch(randSeed(), [sanitizeName(playerName), "Farmbot"], 0);
-        publish(true);
-    }
+    /* ---------------- state awal (singleplayer) ---------------- */
+    state = newMatch(randSeed());
     syncFreeze();
     renderHud();
     raf = requestAnimationFrame(frame);
@@ -1517,7 +1219,6 @@ export function mount(root, context = {}) {
             window.removeEventListener("blur", onBlur);
             window.removeEventListener("resize", resize);
             if (resizeObs) resizeObs.disconnect();
-            for (let i = 0; i < unsubs.length; i++) { if (typeof unsubs[i] === "function") unsubs[i](); }
             root.replaceChildren();
         },
     };

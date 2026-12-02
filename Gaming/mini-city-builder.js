@@ -13,15 +13,13 @@ export const META = {
     name: "Mini City Builder",
     category: "simulation",
     catLabel: "Simulation",
-    desc: "Race a rival mayor to 150 citizens. Build beside roads, follow the demand bars, keep the treasury alive.",
+    desc: "Build a thriving city to 150 citizens. Place buildings beside roads, follow demand bars, and keep the treasury alive.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 42V22l8-6 8 6v20"/><path d="M22 42V14h12l8 8v20"/><path d="M8 42h34"/><path d="M28 22h4M36 22h-4M28 30h4M36 30h-4M12 30h4M12 36h4"/></svg>',
     bg: ["#fcd34d", "#d97706"],
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const isHost = online && Boolean(room.isHost);
+    const { playerName = "Player", onExit = () => { } } = context;
 
     /* ================= constants & catalog ================= */
     const GRID = 9;
@@ -186,7 +184,7 @@ export function mount(root, context = {}) {
         const grid = base.map((row) => row.slice());
         const fr = frontageCells(grid);
         if (fr.length < MIN_FRONTAGE) return null;
-        grid[fr[0][1]][fr[0][0]] = "house";   // free starter blocks, identical for both mayors
+        grid[fr[0][1]][fr[0][0]] = "house";   // free starter blocks
         grid[fr[1][1]][fr[1][0]] = "shop";
         return {
             grid, money: START_MONEY, pop: START_POP, happy: 50, strikes: 0,
@@ -194,7 +192,7 @@ export function mount(root, context = {}) {
         };
     }
 
-    /* Greedy mayor: doubles as the solvability proof and the bot's brain. */
+    /* Greedy planner: used as a solvability proof for generated maps. */
     function bestRoad(city) {
         const g = city.grid;
         const fr = frontageCells(g);
@@ -282,24 +280,15 @@ export function mount(root, context = {}) {
 
     /* ================= match state ================= */
     let state = null;
-    let roomData = null;
     let destroyed = false;
-    let botTimer = null;
-    const unsubs = [];
 
     function newMatch() {
         const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
         const gen = generateBase(seed);
-        const rnd = mulberry32((gen.seed ^ 0x9e3779b9) >>> 0);
-        const first = rnd() < 0.5 ? 0 : 1;              // random coin toss: who goes first
-        const hostSeat = online ? (rnd() < 0.5 ? 0 : 1) : 0; // random seat assignment in multiplayer
-        const names = ["Mayor 1", "Mayor 2"];
-        if (online) { names[hostSeat] = playerName || "Host"; names[1 - hostSeat] = "Guest"; }
-        else { names[0] = playerName || "You"; names[1] = "Bot"; }
         state = {
-            v: 1, seed: gen.seed, base: gen.base,
-            cities: [makeCity(gen.base), makeCity(gen.base)],
-            names, hostSeat, first, turn: first,
+            v: 2, seed: gen.seed, base: gen.base,
+            city: makeCity(gen.base),
+            name: playerName || "You",
             moves: 0, round: 0, phase: "playing", result: null, cheated: false, last: null,
         };
         cursor = { x: 4, y: 4 };
@@ -307,39 +296,26 @@ export function mount(root, context = {}) {
         demolishMode = false;
         noteKey = "";
         paused = false;
-        if (botTimer) { clearTimeout(botTimer); botTimer = null; }
     }
-
-    const mySeat = () => (online ? (isHost ? state.hostSeat : 1 - state.hostSeat) : 0);
 
     function checkEnd() {
-        const [a, b] = state.cities;
-        const winA = a.pop >= TARGET, winB = b.pop >= TARGET;
-        const deadA = a.strikes >= STRIKES, deadB = b.strikes >= STRIKES;
-        const byPop = a.pop > b.pop ? 0 : b.pop > a.pop ? 1 : -1;
-        let result = null;
-        if (deadA && deadB) result = { winner: -1, reason: "bankrupt" };
-        else if (deadA) result = { winner: 1, reason: "bankrupt" };
-        else if (deadB) result = { winner: 0, reason: "bankrupt" };
-        else if (winA && winB) result = { winner: byPop, reason: "target" };
-        else if (winA) result = { winner: 0, reason: "target" };
-        else if (winB) result = { winner: 1, reason: "target" };
-        else if (state.round >= ROUNDS) result = { winner: byPop, reason: "census" };
-        if (result) { state.result = result; state.phase = "over"; }
-    }
-
-    function afterAction() {
-        state.turn = 1 - state.turn;
-        if (state.moves % 2 === 0) {
-            state.round++;
-            tickCity(state.cities[0]);
-            tickCity(state.cities[1]);
-            checkEnd();
+        const c = state.city;
+        if (c.strikes >= STRIKES) { state.result = { win: false, reason: "bankrupt" }; state.phase = "over"; return; }
+        if (c.pop >= TARGET) { state.result = { win: true, reason: "target" }; state.phase = "over"; return; }
+        if (state.round >= ROUNDS) {
+            state.result = { win: c.pop >= TARGET, reason: "census" };
+            state.phase = "over";
         }
     }
 
+    function afterAction() {
+        state.round++;
+        tickCity(state.city);
+        checkEnd();
+    }
+
     function applyCheat(k) {
-        const city = state.cities[mySeat()];
+        const city = state.city;
         if (k === "money") city.money += 500;
         else if (k === "fill") city.pop = Math.max(city.pop, capacityOf(counts(city.grid)));
         else if (k === "happy") { city.cheatHappy = !city.cheatHappy; if (city.cheatHappy) city.happy = 100; }
@@ -349,93 +325,44 @@ export function mount(root, context = {}) {
         state.cheated = true;
     }
 
-    /* Host-authoritative action handler (also used offline). */
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (destroyed || !state || !action || typeof action.t !== "string") return;
-        if (action.t === "rematch") {
-            if (online && actor !== state.hostSeat) return;
-            newMatch(); publish(); return;
-        }
+        if (action.t === "rematch") { newMatch(); render(); return; }
         if (action.t === "cheat") {
-            if (online || state.phase !== "playing" || actor !== mySeat()) return;
-            applyCheat(action.k); publish(); return;
+            if (state.phase !== "playing") return;
+            applyCheat(action.k); render(); return;
         }
-        if (state.phase !== "playing" || actor !== state.turn) return;
-        const city = state.cities[actor];
+        if (state.phase !== "playing") return;
+        const city = state.city;
         if (action.t === "build") {
             const x = action.x | 0, y = action.y | 0;
             if (!B[action.b] || !place(city, action.b, x, y)) return;
-            state.last = { seat: actor, act: "build", b: action.b };
+            state.last = { act: "build", b: action.b };
         } else if (action.t === "demolish") {
             const x = action.x | 0, y = action.y | 0;
             if (!demolish(city, x, y)) return;
-            state.last = { seat: actor, act: "demolish" };
+            state.last = { act: "demolish" };
         } else if (action.t === "pass") {
-            state.last = { seat: actor, act: "pass" };
+            state.last = { act: "pass" };
         } else return;
         state.moves++;
         afterAction();
-        publish();
-    }
-
-    function submitAction(action) {
-        if (online && !isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, mySeat());
-    }
-
-    /* Bot: greedy core + a little seeded noise so matches vary. */
-    function botAction() {
-        const city = state.cities[1];
-        const base = greedyAction(city);
-        const rnd = mulberry32((state.seed * 7919 + state.moves * 104729) >>> 0);
-        if (base.t === "build" && rnd() < 0.18) {
-            const c = counts(city.grid), d = demands(c, city.pop);
-            const fr = frontageCells(city.grid), money = city.money;
-            const opts = [];
-            for (const [t, key] of [["house", "R"], ["apartment", "R"], ["shop", "C"], ["office", "O"], ["factory", "I"], ["park", null]]) {
-                if (money >= B[t].cost && fr.length) {
-                    let u = (key ? d[key] : Math.max(0, 70 - city.happy) * 2) + rnd() * 25;
-                    if (t === "factory" && city.happy < 58) u -= 40;
-                    opts.push([u, t]);
-                }
-            }
-            opts.sort((a, b) => b[0] - a[0]);
-            if (opts.length) return { t: "build", b: opts[0][1], x: fr[0][0], y: fr[0][1] };
-        }
-        return base;
-    }
-
-    function scheduleBot() {
-        if (botTimer) { clearTimeout(botTimer); botTimer = null; }
-        if (destroyed || paused || online || !state || state.phase !== "playing" || state.turn !== 1) return;
-        botTimer = setTimeout(() => {
-            botTimer = null;
-            if (!destroyed && state && state.phase === "playing" && state.turn === 1)
-                applyAction(botAction(), 1);
-        }, 700);
-    }
-
-    function publish() {
         render();
-        if (online && isHost) room.publishState(state).catch(console.warn);
-        scheduleBot();
     }
+
+    function submitAction(action) { applyAction(action); }
 
     /* ================= UI ================= */
     let selType = "house";
     let demolishMode = false;
     let cursor = { x: 4, y: 4 };
-    let helpOpen = false, cheatOpen = false, paused = false;
+    let cheatOpen = false, paused = false;
     let padOn = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     let noteKey = "";
 
-    /* First-run internal help (global how-to is suppressed for this game id) */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("mini-city-help-seen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("mini-city-help-seen", "1"); } catch (_) { /* storage blocked */ }
-    }
+    /* Show How to play on entry (global how-to is suppressed for this game id). */
+    let helpOpen = true;
+    try { localStorage.setItem("mini-city-help-seen", "1"); } catch (_) { /* storage blocked */ }
 
     const ICONS = {
         house: '<path d="M-12 2 L0 -10 L12 2 Z" fill="#2563eb"/><rect x="-9" y="2" width="18" height="10" rx="1" fill="#93c5fd"/><rect x="-2.5" y="5" width="5" height="7" fill="#1e3a8a"/>',
@@ -462,13 +389,12 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: { hiddenChips: ["day", "score", "best", "target"] },
       info: [
-        { raw: '<span class="gui-chip"><i class="game-status-dot" data-dot></i><b data-status>Ready</b></span>' },
+        { raw: '<span class="gui-chip"><i class="game-status-dot on" data-dot></i><b data-status>Ready</b></span>' },
         { raw: '<span class="gui-chip">CASH <b data-hud="money">0</b><i data-hud="net"></i></span>' },
         { raw: '<span class="gui-chip">POP <b data-hud="pop">0</b>/' + TARGET + '</span>' },
         { raw: '<span class="gui-chip">HAPPY <b data-hud="happy">0</b>%</span>' },
         { raw: '<span class="gui-chip">ROUND <b data-hud="round">1</b>/' + ROUNDS + '</span>' },
         { raw: '<span class="gui-chip mcb-strikes" data-hud="strikes" hidden>S <b data-hud="strikesv">0</b>/' + STRIKES + '</span>' },
-        { raw: '<span class="gui-chip mcb-rival">RIVAL <b data-opp="pop">0</b><i data-opp="money">0</i><i data-opp="happy">0</i>% <i>S<b data-opp="strikes">0</b></i></span>' },
       ],
       board: {
         type: "builder",
@@ -481,10 +407,6 @@ export function mount(root, context = {}) {
         <div class="mcb-note" data-note aria-live="polite"></div>
       </div>
       <div class="mcb-side">
-        <div class="mcb-card">
-          <div class="mcb-cardhead"><span data-opp-title>Opponent</span></div>
-          <svg class="mcb-opp-svg" viewBox="0 0 396 396" data-oppboard role="img" aria-label="Opponent city grid"></svg>
-        </div>
         <div class="mcb-card">
           <div class="mcb-cardhead"><span>Demand</span><span class="mcb-sub">build what's high</span></div>
           <div class="mcb-demands" data-demands></div>
@@ -507,8 +429,8 @@ export function mount(root, context = {}) {
           title: "How to play", closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Goal", items: [
-              `First mayor to <b>${TARGET} citizens</b> wins. After ${ROUNDS} rounds the bigger city wins; ${STRIKES} bankruptcies and you're out.`,
-              "One action per turn — build, demolish (half refund) or pass. After both mayors act, taxes collect and both cities grow.",
+              `Reach <b>${TARGET} citizens</b> before round ${ROUNDS} ends. ${STRIKES} bankruptcies and the city fails.`,
+              "One action per round — build, demolish (half refund), or pass. After each action, taxes collect and the city grows.",
             ] },
             { title: "City rules", items: [
               "Everything must touch a road. Roads extend from existing roads; water is blocked.",
@@ -530,7 +452,7 @@ export function mount(root, context = {}) {
         cheats: {
           title: "Cheats", closeLabel: "Close", closeAction: "close-cheats",
           paragraph: "",
-          paragraphs: ["Offline only — using any cheat marks this match. Cheats don't spend your turn."],
+          paragraphs: ["Using any cheat marks this match. Cheats don't spend your turn."],
           cardActions: [
             ["money", "+500 cash"], ["fill", "Fill all housing"], ["happy", "Max happiness"],
             ["free", "Free builds"], ["upkeep", "No upkeep"], ["win", "Win now"],
@@ -540,11 +462,7 @@ export function mount(root, context = {}) {
         over: {
           title: '<span data-over-title>City report</span>',
           body: '<p data-over-reason></p><p data-over-stats></p>',
-          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-restart data-rematchbtn>New match</button><button class="gui-btn" type="button" data-exit>Exit game</button></div>',
-        },
-        waiting: {
-          title: "Waiting for host…",
-          paragraphs: ["The match will appear here once the host starts it."],
+          footHTML: '<div class="gui-foot"><button class="gui-btn gui-primary" type="button" data-restart>New match</button><button class="gui-btn" type="button" data-exit>Exit game</button></div>',
         },
       },
       pad: {
@@ -566,8 +484,6 @@ export function mount(root, context = {}) {
     });
 
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
-    const cheatsHudBtn = root.querySelector("[data-cheats]");
-    if (cheatsHudBtn) cheatsHudBtn.dataset.cheatsbtn = "";
     const setToggleLabel = (node, text) => {
         if (!node) return;
         const first = node.firstChild;
@@ -578,11 +494,11 @@ export function mount(root, context = {}) {
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
     const appEl = $("[data-mcb]");
-    const boardEl = $("[data-grid]"), oppBoardEl = $("[data-oppboard]");
+    const boardEl = $("[data-grid]");
     const palEl = $("[data-pal]"), demEl = $("[data-demands]"), noteEl = $("[data-note]");
     const statusEl = $("[data-status]"), dotEl = $("[data-dot]");
     const ovHelp = $('[data-ov="help"]'), ovCheats = $('[data-ov="cheats"]'),
-        ovPause = $('[data-ov="pause"]'), ovOver = $('[data-ov="over"]'), ovWaiting = $('[data-ov="waiting"]');
+        ovPause = $('[data-ov="pause"]'), ovOver = $('[data-ov="over"]');
 
     /* palette + demand rows built once */
     palEl.innerHTML = TYPES.map((t, i) =>
@@ -649,53 +565,30 @@ export function mount(root, context = {}) {
         const key = state.seed + ":" + state.moves + ":" + state.phase;
         if (key === noteKey) return;
         noteKey = key;
-        const me = mySeat();
         if (state.phase === "over") { note(""); return; }
         if (state.moves === 0) {
-            note(`Coin toss: ${state.names[state.first]} goes first · you are ${state.names[me]} (Mayor ${me + 1}).`);
+            note("Build beside roads. Follow demand bars and keep your treasury healthy.");
             return;
         }
-        if (state.last && state.last.seat !== me) {
-            const n = state.names[state.last.seat];
-            note(state.last.act === "build" ? `${n} built a ${B[state.last.b].label}.`
-                : state.last.act === "demolish" ? `${n} demolished a building.` : `${n} passed.`);
-            return;
-        }
-        if (state.turn === me) {
-            const city = state.cities[me];
-            note(city.money < B.park.cost ? "Low on cash — pass to collect taxes." : "Your turn — build beside a road.");
-        }
+        const city = state.city;
+        note(city.money < B.park.cost ? "Low on cash — pass to collect taxes." : "Pick a plot beside a road to build.");
     }
 
     function render() {
-        if (destroyed) return;
-        if (!state) {
-            ovWaiting.hidden = !online || helpOpen || cheatOpen || paused;
-            statusEl.textContent = "Connecting…";
-            dotEl.className = "game-status-dot wait";
-            return;
-        }
-        ovWaiting.hidden = true;
-        const me = mySeat(), opp = 1 - me;
-        const my = state.cities[me], other = state.cities[opp];
-        const myTurn = state.phase === "playing" && state.turn === me;
+        if (destroyed || !state) return;
+        const my = state.city;
+        const playing = state.phase === "playing";
         const e = econ(my);
 
         /* status */
         if (paused) { statusEl.textContent = "Paused"; dotEl.className = "game-status-dot wait"; }
         else if (state.phase === "over") {
-            const w = state.result.winner;
-            statusEl.textContent = w === -1 ? "Draw" : w === me ? "You win" : "You lose";
-            dotEl.className = "game-status-dot";
-        } else if (myTurn) { statusEl.textContent = "Your turn"; dotEl.className = "game-status-dot on"; }
-        else {
-            statusEl.textContent = online ? `Waiting for ${state.names[opp]}…` : "Bot is thinking…";
-            dotEl.className = "game-status-dot wait";
-        }
+            statusEl.textContent = state.result.win ? "You win" : "City failed";
+            dotEl.className = state.result.win ? "game-status-dot on" : "game-status-dot";
+        } else { statusEl.textContent = "Building"; dotEl.className = "game-status-dot on"; }
 
         /* HUD */
-        $('[data-me-title]').textContent = `Your city · ${state.names[me]}`;
-        $('[data-opp-title]').textContent = `${state.names[opp]} · Mayor ${opp + 1}`;
+        $('[data-me-title]').textContent = `Your city · ${state.name}`;
         $('[data-hud="money"]').textContent = Math.floor(my.money);
         const netEl = $('[data-hud="net"]'), net = e.income - e.upkeep;
         netEl.textContent = (net >= 0 ? "+" : "−") + Math.abs(net);
@@ -705,10 +598,6 @@ export function mount(root, context = {}) {
         $('[data-hud="round"]').textContent = Math.min(state.round + 1, ROUNDS);
         $('[data-hud="strikes"]').hidden = my.strikes === 0;
         $('[data-hud="strikesv"]').textContent = my.strikes;
-        $('[data-opp="pop"]').textContent = Math.round(other.pop);
-        $('[data-opp="money"]').textContent = Math.floor(other.money);
-        $('[data-opp="happy"]').textContent = Math.round(other.happy);
-        $('[data-opp="strikes"]').textContent = other.strikes;
 
         /* demand bars */
         for (const [k] of ZONES) {
@@ -720,18 +609,14 @@ export function mount(root, context = {}) {
         palEl.querySelectorAll("[data-pick]").forEach((btn) => {
             const t = btn.dataset.pick;
             btn.classList.toggle("on", t === selType && !demolishMode);
-            btn.disabled = state.phase !== "playing" || (!my.cheatFree && my.money < B[t].cost);
+            btn.disabled = !playing || (!my.cheatFree && my.money < B[t].cost);
         });
-        const passBtn = $('[data-act="pass"]');
-        passBtn.disabled = !myTurn;
+        $('[data-act="pass"]').disabled = !playing;
         const demoBtn = $('[data-act="demolish"]');
         demoBtn.classList.toggle("toggled", demolishMode);
         demoBtn.setAttribute("aria-pressed", String(demolishMode));
         demoBtn.textContent = demolishMode ? "Demolish: on" : "Demolish";
-        $('[data-cheatsbtn]').hidden = online;
-        $('[data-rematchbtn]').hidden = online && !isHost;
         $('[data-act="pad"]').setAttribute("aria-pressed", String(padOn));
-        /* icon HUD buttons — update label spans, never button.textContent */
         const cbtn = root.querySelector("[data-cheats]");
         if (cbtn) cbtn.classList.toggle("on", state.cheated);
         const pbtn = root.querySelector("[data-pause]");
@@ -739,10 +624,7 @@ export function mount(root, context = {}) {
             const plabel = pbtn.querySelector(".gui-btn-label");
             if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
             pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pbtn.disabled = online;
         }
-        const rbtn = root.querySelector("[data-restart]");
-        if (rbtn) rbtn.disabled = online && !isHost;
 
         /* cheat toggle labels */
         const flags = { happy: my.cheatHappy, free: my.cheatFree, upkeep: my.cheatUpkeep };
@@ -753,28 +635,26 @@ export function mount(root, context = {}) {
             btn.classList.toggle("toggled", flags[k]);
         });
 
-        /* boards */
-        boardEl.innerHTML = boardSVG(my, true, myTurn);
-        oppBoardEl.innerHTML = boardSVG(other, false, false);
+        /* board */
+        boardEl.innerHTML = boardSVG(my, true, playing);
 
         /* overlays — help > cheats > pause > result, mutually suppressing */
         ovHelp.hidden = !helpOpen;
-        ovCheats.hidden = !cheatOpen || online || helpOpen;
+        ovCheats.hidden = !cheatOpen || helpOpen;
         ovPause.hidden = !paused || helpOpen || cheatOpen;
         if (state.phase === "over" && !helpOpen && !cheatOpen && !paused) {
-            const r = state.result, w = r.winner;
+            const r = state.result;
             const title = $('[data-over-title]');
-            title.textContent = w === -1 ? "Photo finish — it's a draw" : w === me ? "Your city thrives!" : `${state.names[w]} wins`;
-            title.className = w === me ? "win" : w === -1 ? "" : "lose";
-            const why = r.reason === "target" ? `reached ${TARGET} citizens first`
-                : r.reason === "bankrupt" ? "won after the rival treasury collapsed three times"
-                    : `had more citizens at the final census (round ${ROUNDS})`;
-            $('[data-over-reason]').textContent = w === -1
-                ? `Both cities ended perfectly even after ${state.round} rounds.`
-                : `${state.names[w]} ${why}.${state.cheated ? " (cheats were used)" : ""}`;
+            title.textContent = r.win ? "Your city thrives!" : "City report";
+            title.className = r.win ? "win" : "lose";
+            const why = r.reason === "target" ? `reached ${TARGET} citizens`
+                : r.reason === "bankrupt" ? "went bankrupt three times"
+                    : `finished at ${Math.round(my.pop)} citizens after round ${ROUNDS}`;
+            $('[data-over-reason]').textContent = r.win
+                ? `You ${why}.${state.cheated ? " (cheats were used)" : ""}`
+                : `Your city ${why}.${state.cheated ? " (cheats were used)" : ""}`;
             $('[data-over-stats]').textContent =
-                `${state.names[0]}: ${Math.round(state.cities[0].pop)} citizens · ${Math.floor(state.cities[0].money)} cash — ` +
-                `${state.names[1]}: ${Math.round(state.cities[1].pop)} citizens · ${Math.floor(state.cities[1].money)} cash.`;
+                `${Math.round(my.pop)} citizens · ${Math.floor(my.money)} cash · ${Math.round(my.happy)}% happy · ${my.strikes}/${STRIKES} strikes.`;
             ovOver.hidden = false;
         } else ovOver.hidden = true;
 
@@ -784,8 +664,7 @@ export function mount(root, context = {}) {
     /* ---------------- player intents ---------------- */
     function tryBuild(x, y) {
         if (paused || !state || state.phase !== "playing") return;
-        if (state.turn !== mySeat()) { note(online ? "Wait for your turn." : "Bot is thinking…"); return; }
-        const chk = canPlace(state.cities[mySeat()], selType, x, y);
+        const chk = canPlace(state.city, selType, x, y);
         if (!chk.ok) {
             note(chk.reason === "money" ? `Not enough cash for a ${B[selType].label}.`
                 : chk.reason === "road" ? "Every building must touch a road."
@@ -798,8 +677,7 @@ export function mount(root, context = {}) {
     }
     function tryDemolish(x, y) {
         if (paused || !state || state.phase !== "playing") return;
-        if (state.turn !== mySeat()) { note(online ? "Wait for your turn." : "Bot is thinking…"); return; }
-        const t = state.cities[mySeat()].grid[y]?.[x];
+        const t = state.city.grid[y]?.[x];
         if (!t || t === "water") { note("Nothing to demolish there."); return; }
         cursor = { x, y };
         submitAction({ t: "demolish", x, y });
@@ -823,17 +701,11 @@ export function mount(root, context = {}) {
         render();
     }
     function togglePause() {
-        if (online) return;
+        if (!state || state.phase === "over") return;
         paused = !paused;
-        /* Freeze the bot timer while paused; rescheduling on resume shifts its anchor. */
-        if (paused) { if (botTimer) { clearTimeout(botTimer); botTimer = null; } }
-        else scheduleBot();
         render();
     }
-    function restartMatch() {
-        if (online && !isHost) return;
-        submitAction({ t: "rematch" });
-    }
+    function restartMatch() { submitAction({ t: "rematch" }); }
 
     /* ---------------- events ---------------- */
     function handleClick(event) {
@@ -842,7 +714,7 @@ export function mount(root, context = {}) {
         if (el.closest("[data-exit]")) { onExit(); return; }
         if (el.closest("[data-help]")) { toggleHelp(); return; }
         if (el.closest("[data-help-close]")) { toggleHelp(false); return; }
-        if (el.closest("[data-cheats]")) { if (!online) { cheatOpen = !cheatOpen; helpOpen = false; render(); } return; }
+        if (el.closest("[data-cheats]")) { cheatOpen = !cheatOpen; helpOpen = false; render(); return; }
         if (el.closest("[data-close-cheats]")) { cheatOpen = false; render(); return; }
         if (el.closest("[data-pause]")) { togglePause(); return; }
         if (el.closest("[data-resume]")) { if (paused) togglePause(); return; }
@@ -851,7 +723,7 @@ export function mount(root, context = {}) {
         const act = el.closest("[data-act]");
         if (act) {
             const a = act.dataset.act;
-            if (a === "pass") { if (state && state.phase === "playing" && state.turn === mySeat()) submitAction({ t: "pass" }); }
+            if (a === "pass") { if (state && state.phase === "playing") submitAction({ t: "pass" }); }
             else if (a === "demolish") { demolishMode = !demolishMode; render(); note(demolishMode ? "Tap a building to demolish it (half refund)." : "Demolish mode off."); }
             else if (a === "pad") { padOn = !padOn; appEl.classList.toggle("touch", padOn); render(); }
             return;
@@ -910,7 +782,7 @@ export function mount(root, context = {}) {
         /* Keyboard priority: help → cheats → pause/Escape → game actions */
         if (code === "KeyH") { toggleHelp(); event.preventDefault(); return; }
         if (code === "KeyC") {
-            if (!helpOpen && !online) { cheatOpen = !cheatOpen; render(); }
+            if (!helpOpen) { cheatOpen = !cheatOpen; render(); }
             event.preventDefault(); return;
         }
         if (code === "KeyP" || k === "Escape") {
@@ -931,7 +803,7 @@ export function mount(root, context = {}) {
         }
         if (k === " ") {
             event.preventDefault();
-            if (state.phase === "playing" && state.turn === mySeat()) submitAction({ t: "pass" });
+            if (state.phase === "playing") submitAction({ t: "pass" });
             return;
         }
         const moves = {
@@ -952,39 +824,17 @@ export function mount(root, context = {}) {
     boardEl.addEventListener("wheel", handleWheel, { passive: false });
     window.addEventListener("keydown", handleKey);
 
-    /* ---------------- boot / networking ---------------- */
-    const sub = (fn) => { const u = fn(); if (typeof u === "function") unsubs.push(u); };
-
-    if (online) {
-        if (isHost) {
-            newMatch();
-            publish();
-            sub(() => room.onAction((action) => applyAction(action, 1 - state.hostSeat)));
-        } else {
-            render(); // waiting overlay until the first state arrives
-            sub(() => room.onState((next) => {
-                if (destroyed || !next) return;
-                const fresh = !state || state.seed !== next.seed;
-                state = next;
-                if (fresh) { cursor = { x: 4, y: 4 }; selType = "house"; demolishMode = false; noteKey = ""; helpOpen = cheatOpen = paused = false; if (botTimer) { clearTimeout(botTimer); botTimer = null; } }
-                render();
-            }));
-        }
-        sub(() => room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
-    } else {
-        newMatch();
-        publish();
-    }
+    /* ---------------- boot ---------------- */
+    newMatch();
+    render();
 
     return {
         destroy() {
             destroyed = true;
-            if (botTimer) { clearTimeout(botTimer); botTimer = null; }
             root.removeEventListener("click", handleClick);
             boardEl.removeEventListener("contextmenu", handleContext);
             boardEl.removeEventListener("wheel", handleWheel);
             window.removeEventListener("keydown", handleKey);
-            unsubs.forEach((u) => { try { u(); } catch (_) { } });
             root.replaceChildren();
         },
     };

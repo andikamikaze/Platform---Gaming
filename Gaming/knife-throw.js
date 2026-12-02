@@ -13,7 +13,7 @@ export const META = {
     name: "Knife Throw",
     category: "action",
     catLabel: "Action",
-    desc: "Alternate throws on a spinning log. Land every knife, never clip a blade.",
+    desc: "Land every knife on the spinning log. Never clip a blade.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="24" cy="19" r="14"/><circle cx="24" cy="19" r="5"/><path d="M24 44V31"/><path d="M20 35h8"/></svg>',
     bg: ["#f3e7d3", "#d9a05b"],
     bestKey: "knifeThrowBest",
@@ -56,7 +56,6 @@ const LEVELS = [
 ];
 const MIN_GAP = 17;
 const LIVES = 3;
-const BOT_MISS = [0.10, 0.13, 0.16, 0.20, 0.24, 0.28];
 function preplacedAngles(level) {
     const n = LEVELS[level - 1].pre;
     const offset = (level * 53) % 360;
@@ -66,16 +65,12 @@ function preplacedAngles(level) {
 }
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const isHost = online && Boolean(room.isHost);
-    const myName = String(playerName || "Player").slice(0, 18);
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
 
     /* ---------------- constants ---------------- */
     const W = 420, H = 500;
     const CX = 210, CY = 180, R = 88;
-    const TIP_D = 30;            /* ujung pisau masuk ke lingkaran dalam (core r=34) */
+    const TIP_D = R - 6;         /* ujung pisau menancap sedikit ke dalam lingkaran luar */
     const KNIFE_LEN = 72;
     const FLY_S = 0.14;
     const THROW_Y = 420;
@@ -90,17 +85,16 @@ export function mount(root, context = {}) {
     /* ---------------- shell (UI kit) ---------------- */
     const ui = createGameShell(root, {
       prefix: "kt",
+      boardClass: "kt-board",
       category: context.category || META.category,
       hud: {
         hiddenChips: ["score", "hp", "lives", "combo"],
       },
       info: [
-        { key: "level", label: "LV" },
-        { raw: '<span class="gui-chip">YOU <span class="kt-dots" data-hud="myDots"></span><span data-hud="myInf" hidden>∞</span><b data-hud="myScore">0</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="oppChip" hidden><span data-hud="oppName">Bot</span> <span class="kt-dots" data-hud="oppDots"></span><b data-hud="oppScore">0</b></span>' },
+        { raw: '<span class="gui-chip">LIVES <span class="kt-dots" data-hud="myDots"></span><span data-hud="myInf" hidden>∞</span></span>' },
+        { raw: '<span class="gui-chip">SCORE <b data-hud="myScore">0</b></span>' },
         { raw: '<span class="gui-chip">KNIVES <span class="kt-bar"><i data-hud="knivesBar"></i></span><b data-hud="knives">0/5</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="bestChip">BEST <b data-hud="best">0</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="firstChip">FIRST <b data-hud="first">YOU</b></span>' },
+        { raw: '<span class="gui-chip">BEST <b data-hud="best">0</b></span>' },
         { raw: '<span class="gui-chip game-status kt-status" data-hud="status"><i class="game-status-dot"></i><span data-hud="statusText">Ready</span></span>' },
       ],
       controls: [
@@ -117,6 +111,10 @@ export function mount(root, context = {}) {
           mk("circle", { class: "kt-dotc", cx: CX, cy: CY, r: 3 }, disc);
           mk("g", { "data-el": "stuck" }, disc);
           mk("circle", { class: "kt-launch", cx: CX, cy: THROW_Y, r: 3 }, svg);
+          const ready = mk("g", { "data-el": "ready", transform: `translate(${CX} ${THROW_Y})` }, svg);
+          mk("path", { class: "kt-blade", d: "M0 0 L4.2 12 L4.2 26 L-4.2 26 L-4.2 12 Z" }, ready);
+          mk("rect", { class: "kt-grip g0", x: -4.2, y: 26, width: 8.4, height: KNIFE_LEN - 26, rx: 3 }, ready);
+          mk("rect", { class: "kt-guard", x: -6, y: 26, width: 12, height: 3.5, rx: 1.75 }, ready);
           mk("g", { "data-el": "fly" }, svg);
           mk("g", { "data-el": "fx" }, svg);
           mk("text", { class: "kt-banner", "data-el": "banner", x: CX, y: 336, "text-anchor": "middle" }, svg);
@@ -127,9 +125,7 @@ export function mount(root, context = {}) {
         lobby: {
           title: "Knife Throw",
           body: '<p class="sub">Land every knife on the spinning log. Never clip a blade.</p>' +
-            '<div class="gui-actions" data-el="localBtns"><button class="gui-btn gui-primary" type="button" data-act="solo">Solo</button><button class="gui-btn" type="button" data-act="bot">vs Bot</button></div>' +
-            '<div class="gui-actions" data-el="hostBtns" hidden><button class="gui-btn gui-primary" type="button" data-act="match">Start match</button></div>' +
-            '<p class="sub" data-el="waitMsg" hidden>Waiting for host…</p>',
+            '<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="solo">Play</button></div>',
           note: "Press H for the guide",
         },
         pause: {
@@ -139,7 +135,7 @@ export function mount(root, context = {}) {
         over: {
           title: '<span data-el="ovTitle">Game over</span>',
           body: '<p class="sub" data-el="ovSub"></p>',
-          footHTML: '<div class="gui-foot"><span class="gui-note" data-el="againWait" hidden>Waiting for host…</span><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="again" data-el="againBtn">Play again</button></div></div>',
+          primary: "Play again", primaryAction: "again",
         },
         cheats: {
           title: "Cheats",
@@ -149,7 +145,6 @@ export function mount(root, context = {}) {
             { key: "cheat-act", value: "clear", label: "Clear board" },
             { key: "cheat-act", value: "skip", label: "Skip level" },
           ],
-          note: "Host only",
         },
         help: {
           title: "How to play",
@@ -162,14 +157,13 @@ export function mount(root, context = {}) {
             ] },
             { title: "Mobile", items: [
               "The log keeps spinning while you aim, so time your throw.",
-              "Pause freezes the disc, the flight and the bot timer.",
+              "Pause freezes the disc and any knife in flight.",
             ] },
             { title: "Rules", items: [
               "A knife sticks only when it lands far enough from every other blade.",
-              "A collision costs a life and passes the turn; three lives per player.",
+              "A collision costs a life. You have three lives.",
               "Fill the required knife count to clear a level. Six levels, faster each time.",
-              "In Solo you win by clearing all levels; vs Bot the higher score wins.",
-              "Best score is saved locally and shown on the Game over screen.",
+              "Clear all levels to win. Best score is saved locally and shown on the Game over screen.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -183,6 +177,7 @@ export function mount(root, context = {}) {
     const boardEl = $('[data-el="board"]');
     const discG = $('[data-el="disc"]');
     const stuckG = $('[data-el="stuck"]');
+    const readyG = $('[data-el="ready"]');
     const flyG = $('[data-el="fly"]');
     const fxG = $('[data-el="fx"]');
     const banner = $('[data-el="banner"]');
@@ -191,20 +186,12 @@ export function mount(root, context = {}) {
         myDots: $('[data-hud="myDots"]'),
         myInf: $('[data-hud="myInf"]'),
         myScore: $('[data-hud="myScore"]'),
-        oppChip: $('[data-hud="oppChip"]'),
-        oppName: $('[data-hud="oppName"]'),
-        oppDots: $('[data-hud="oppDots"]'),
-        oppScore: $('[data-hud="oppScore"]'),
         knives: $('[data-hud="knives"]'),
         knivesBar: $('[data-hud="knivesBar"]'),
-        bestChip: $('[data-hud="bestChip"]'),
         best: $('[data-hud="best"]'),
-        firstChip: $('[data-hud="firstChip"]'),
-        first: $('[data-hud="first"]'),
         status: $('[data-hud="status"]'),
         statusText: $('[data-hud="statusText"]'),
     };
-    const helpBtn = $("[data-help]");
     const cheatBtn = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
     const restartBtn = $("[data-restart]");
@@ -214,12 +201,7 @@ export function mount(root, context = {}) {
     const ovOver = $('[data-ov="over"]');
     const ovCheats = $('[data-ov="cheats"]');
     const ovHelp = $('[data-ov="help"]');
-    const localBtns = $('[data-el="localBtns"]');
-    const hostBtns = $('[data-el="hostBtns"]');
-    const waitMsg = $('[data-el="waitMsg"]');
     const resumeBtn = $("[data-resume]");
-    const againBtn = $('[data-el="againBtn"]');
-    const againWait = $('[data-el="againWait"]');
     const ovTitle = $('[data-el="ovTitle"]');
     const ovSub = $('[data-el="ovSub"]');
 
@@ -232,53 +214,33 @@ export function mount(root, context = {}) {
     let raf = 0, lastT = 0;
     let simTime = 0, holdT = 0, nextLevel = -1;
     let flyT = 0, flyEl = null, flyStart = 0, flyCounter = 0;
-    let botAt = -1, pendingAuto = false;
-    let paused = false, cheatOpen = false, helpOpen = false;
+    let pendingAuto = false;
+    let paused = false, cheatOpen = false, helpOpen = true; /* How to play muncul terlebih dahulu saat masuk game */
     let pauseStarted = 0;
     const cheats = { lives: false, slow: false, aim: false, ghost: false };
     let cheatUsed = false;
     let ambRot = 0, baseRot = 0, baseT = 0;
     let stuckSig = "";
-    let lastPub = 0, pubSeq = 0;
     const cosmetics = [];
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* ignore */ }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("knifeThrowHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("knifeThrowHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
 
-    function blankState(m) {
+    function blankState() {
         return {
-            phase: "lobby", mode: m, level: 1, rot: 0,
+            phase: "lobby", mode: "solo", level: 1, rot: 0,
             dir: LEVELS[0].dir, speed: LEVELS[0].speed,
             stuck: [], need: LEVELS[0].need, stuckCount: 0,
-            turn: 0, first: 0, slots: { host: 0, guest: 1 },
-            names: [myName, m === "bot" ? "Bot" : "Guest"],
-            lives: [LIVES, LIVES], score: [0, 0],
+            lives: LIVES, score: 0,
             fly: null, hold: false, banner: "",
-            stickSeq: 0, clashSeq: 0, clashOwner: -1,
-            winner: -1, reason: "", paused: false, seq: 0, ts: Date.now(),
+            winner: -1, reason: "",
         };
-    }
-    function playerCount() {
-        const p = roomData && roomData.players;
-        if (!p) return 0;
-        return Array.isArray(p) ? p.length : Object.keys(p).length;
-    }
-    function mySlot() {
-        if (!online) return 0;
-        const s = state && state.slots ? state.slots : { host: 0, guest: 1 };
-        return isHost ? s.host : s.guest;
     }
     const inPlay = () => Boolean(state && state.phase === "play");
     const stuckAngles = () => (state ? state.stuck.map((s) => s.a) : []);
-    const effSpeed = () => (state ? state.speed * (cheats.slow && !online ? 0.45 : 1) : 0);
+    const effSpeed = () => (state ? state.speed * (cheats.slow ? 0.45 : 1) : 0);
     const predictLand = (rot, sp, dir, ahead) => norm(90 - (rot + dir * sp * ahead));
     const safeNow = () => cheats.ghost || canStick(predictLand(state.rot, effSpeed(), state.dir, FLY_S), stuckAngles(), MIN_GAP + 4);
-    const isPaused = () => Boolean(paused || (state && state.paused));
+    const isPaused = () => paused;
 
     /* ---------------- time anchors (pause freeze) ---------------- */
     function beginPauseMark() {
@@ -307,13 +269,7 @@ export function mount(root, context = {}) {
     }
     function togglePause() {
         if (helpOpen || cheatOpen || !inPlay()) return;
-        if (online) {
-            if (!isHost) return;
-            const on = !Boolean(state.paused);
-            state.paused = on;
-            if (on) beginPauseMark(); else shiftAnchors();
-            publish(true);
-        } else setPaused(!paused);
+        setPaused(!paused);
     }
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
@@ -321,7 +277,6 @@ export function mount(root, context = {}) {
         render();
     }
     function toggleCheats(on) {
-        if (online) return;
         cheatOpen = typeof on === "boolean" ? on : !cheatOpen;
         if (cheatOpen) helpOpen = false;
         render();
@@ -329,16 +284,14 @@ export function mount(root, context = {}) {
     function resumeGame() {
         if (helpOpen) { toggleHelp(false); return; }
         if (cheatOpen) { toggleCheats(false); return; }
-        if (online && isHost && state && state.paused) { togglePause(); return; }
         if (paused) setPaused(false);
     }
     function restartGame() {
-        if (online && !isHost) return;
         helpOpen = false;
         cheatOpen = false;
         paused = false;
         pauseStarted = 0;
-        newMatch(state ? state.mode : online ? "versus" : "solo");
+        newMatch();
     }
 
     /* ---------------- knife graphic ---------------- */
@@ -419,66 +372,51 @@ export function mount(root, context = {}) {
         return h;
     }
     function render() {
-        const s = state || blankState(online ? "versus" : "solo");
+        const s = state || blankState();
         const lobby = !state || state.phase === "lobby";
         const over = Boolean(state && state.phase === "over");
         const play = inPlay();
-        const me = mySlot();
-        const versus = s.mode !== "solo";
         const frozen = isPaused();
 
-        /* HUD: semua info di satu bar, board hanya arena */
         hud.level.textContent = String(s.level);
-        hud.myScore.textContent = String(s.score[0]);
-        hud.oppChip.hidden = !versus;
-        if (versus) {
-            hud.oppName.textContent = s.names[1] || "Guest";
-            hud.oppScore.textContent = String(s.score[1]);
-            hud.oppDots.innerHTML = dotsHtml(s.lives[1]);
-        }
-        const infOn = cheats.lives && !online;
+        hud.myScore.textContent = String(s.score);
+        const infOn = cheats.lives;
         hud.myDots.hidden = infOn;
         hud.myInf.hidden = !infOn;
-        if (!infOn) hud.myDots.innerHTML = dotsHtml(s.lives[0]);
+        if (!infOn) hud.myDots.innerHTML = dotsHtml(s.lives);
         hud.knives.textContent = s.stuckCount + "/" + s.need;
         hud.knivesBar.style.width = Math.round(clamp(s.stuckCount / s.need, 0, 1) * 100) + "%";
         hud.best.textContent = String(best);
-        hud.first.textContent = s.first === me ? "YOU" : (s.mode === "bot" ? "BOT" : "OPP");
 
-        let txt = "Ready", cls = "";
-        if (lobby) txt = online ? (isHost ? (playerCount() >= 2 ? "Opponent joined" : "Waiting for opponent") : "Waiting for host") : "Ready";
-        else if (over) txt = s.winner === 2 ? "Draw" : s.winner === me ? "You win" : s.mode === "solo" ? "Game over" : "You lose";
+        let txt = "Ready";
+        if (lobby) txt = "Ready";
+        else if (over) txt = s.winner === 0 ? "You win" : "Game over";
         else if (frozen) txt = "Paused";
         else if (pendingAuto) txt = "Aiming\u2026";
         else if (s.hold) txt = "Level " + s.level;
         else if (s.fly) txt = "\u2026";
-        else if (s.turn === me) { txt = "Your turn"; cls = "is-you"; }
-        else { txt = s.mode === "bot" ? "Bot is aiming" : (s.names[s.turn] || "Opponent") + "'s turn"; cls = "is-opp"; }
+        else txt = "Your turn";
         hud.statusText.textContent = txt;
-        hud.status.classList.toggle("is-you", cls === "is-you");
-        hud.status.classList.toggle("is-opp", cls === "is-opp");
+        hud.status.classList.toggle("is-you", play && !frozen && !s.hold && !s.fly && !pendingAuto);
+        hud.status.classList.toggle("is-opp", false);
 
-        cheatBtn.hidden = online;
+        cheatBtn.hidden = false;
         cheatBtn.classList.toggle("on", Object.values(cheats).some(Boolean));
-        pauseBtn.disabled = online && !isHost;
+        pauseBtn.disabled = false;
         const pauseLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pauseLabel) pauseLabel.textContent = frozen ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", frozen ? "Resume" : "Pause");
         const pauseIcon = pauseBtn.querySelector("svg");
         if (pauseIcon) pauseIcon.outerHTML = iconSVG(frozen ? "play" : "pause", { size: 14 });
-        restartBtn.hidden = lobby || (online && !isHost);
-        throwBtn.hidden = !play || frozen || helpOpen || cheatOpen || s.hold || Boolean(s.fly) || s.turn !== me;
+        restartBtn.hidden = lobby;
+        throwBtn.hidden = !play || frozen || helpOpen || cheatOpen || s.hold || Boolean(s.fly);
+        readyG.hidden = !play || frozen || helpOpen || cheatOpen || s.hold || Boolean(s.fly);
 
         /* overlays saling menekan: help > cheats > pause/result/lobby */
         ovLobby.hidden = !lobby || cheatOpen || helpOpen;
-        localBtns.hidden = online;
-        hostBtns.hidden = !(online && isHost);
-        waitMsg.hidden = !(online && !isHost);
         ovOver.hidden = !over || cheatOpen || helpOpen;
-        againBtn.hidden = online && !isHost;
-        againWait.hidden = !(online && !isHost);
         ovPause.hidden = !(play && frozen) || cheatOpen || helpOpen;
-        resumeBtn.hidden = online;
+        resumeBtn.hidden = false;
         ovCheats.hidden = !cheatOpen || helpOpen;
         ovHelp.hidden = !helpOpen;
         root.querySelectorAll("[data-cheat]").forEach((b) => {
@@ -489,13 +427,8 @@ export function mount(root, context = {}) {
         });
 
         if (over) {
-            if (s.mode === "solo") {
-                ovTitle.textContent = s.winner === 0 ? "You win" : "Game over";
-                ovSub.textContent = "Level " + s.level + " \u00b7 " + s.score[0] + " knives \u00b7 Best " + best;
-            } else {
-                ovTitle.textContent = s.winner === 2 ? "Draw" : (s.names[s.winner] || "Player") + " wins";
-                ovSub.textContent = s.names[0] + " " + s.score[0] + " \u2014 " + s.score[1] + " " + s.names[1] + (s.reason ? " \u00b7 " + s.reason : "");
-            }
+            ovTitle.textContent = s.winner === 0 ? "You win" : "Game over";
+            ovSub.textContent = "Level " + s.level + " \u00b7 " + s.score + " knives \u00b7 Best " + best;
         }
 
         banner.textContent = s.banner || "";
@@ -505,15 +438,6 @@ export function mount(root, context = {}) {
 
     function publish(force) {
         if (force) render();
-        if (online && isHost && state) {
-            const now = performance.now();
-            if (force || now - lastPub > 400) {
-                lastPub = now;
-                state.seq = ++pubSeq;
-                state.ts = Date.now();
-                room.publishState(state).catch(console.warn);
-            }
-        }
     }
 
     /* ---------------- flow ---------------- */
@@ -536,28 +460,11 @@ export function mount(root, context = {}) {
         baseRot = 0;
         baseT = performance.now();
     }
-    function newMatch(m) {
-        /* random: siapa jalan duluan (bot/versus) + posisi slot pemain (multiplayer) */
-        const slots = m === "versus"
-            ? (Math.random() < 0.5 ? { host: 0, guest: 1 } : { host: 1, guest: 0 })
-            : { host: 0, guest: 1 };
-        const first = m === "solo" ? 0 : (Math.random() < 0.5 ? 0 : 1);
-        const names = m === "solo" ? [myName, "Bot"] : m === "bot" ? [myName, "Bot"] : ["Host", "Guest"];
-        if (m === "versus") {
-            names[slots.host] = myName;
-            names[slots.guest] = state && state.names && state.names[state.slots.guest] !== "Guest"
-                ? state.names[state.slots.guest] : "Guest";
-        }
-        state = blankState(m);
-        state.mode = m;
-        state.slots = slots;
-        state.names = names;
-        state.first = first;
-        state.turn = first;
+    function newMatch() {
+        state = blankState();
         state.phase = "play";
         applyLevel(1);
         simTime = 0;
-        botAt = -1;
         pendingAuto = false;
         flyT = 0;
         paused = false;
@@ -567,32 +474,8 @@ export function mount(root, context = {}) {
         cheatUsed = Object.values(cheats).some(Boolean);
         publish(true);
     }
-    function planBot() {
-        const sp = effSpeed();
-        const think = 0.45 + Math.random() * 0.8;
-        const angles = stuckAngles();
-        if (!angles.length || sp <= 0) { botAt = simTime + think; return; }
-        const gap = largestGap(angles);
-        let target;
-        if (Math.random() < BOT_MISS[state.level - 1]) {
-            const s = angles[Math.floor(Math.random() * angles.length)];
-            target = norm(s + (Math.random() < 0.5 ? -1 : 1) * MIN_GAP * 0.45);
-        } else {
-            const room0 = Math.max(0, gap.size / 2 - MIN_GAP);
-            target = norm(gap.center + (Math.random() * 2 - 1) * Math.min(2.5, room0 * 0.35));
-        }
-        const desired = norm(90 - target);
-        const delta = norm(state.dir * (desired - state.rot));
-        let wait = delta / sp - FLY_S;
-        if (wait < 0) wait += 360 / sp;
-        botAt = simTime + Math.max(think, wait);
-    }
     function passTurn() {
         pendingAuto = false;
-        if (state.mode === "solo") { state.turn = 0; return; }
-        const other = 1 - state.turn;
-        if (state.lives[other] > 0) state.turn = other;
-        if (state.mode === "bot" && state.turn === 1 && !state.hold) planBot();
     }
     function finish(winner, reason) {
         state.phase = "over";
@@ -602,58 +485,45 @@ export function mount(root, context = {}) {
         state.hold = false;
         state.fly = null;
         clearFly();
-        botAt = -1;
         pendingAuto = false;
-        if (state.mode === "solo" && !cheatUsed && state.score[0] > best) {
-            best = state.score[0];
+        if (!cheatUsed && state.score > best) {
+            best = state.score;
             try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ }
         }
         publish(true);
     }
-    function finishByScore() {
-        if (state.mode === "solo") { finish(0, "All levels cleared"); return; }
-        const [a, b] = state.score;
-        let w = a > b ? 0 : b > a ? 1 : -1;
-        if (w < 0) w = state.lives[0] > state.lives[1] ? 0 : state.lives[1] > state.lives[0] ? 1 : 2;
-        finish(w, "All levels cleared");
-    }
     function levelClear() {
-        if (state.level >= LEVELS.length) { finishByScore(); return; }
+        if (state.level >= LEVELS.length) { finish(0, "All levels cleared"); return; }
         state.banner = "LEVEL " + state.level + " CLEAR";
         state.hold = true;
         holdT = 1.15;
         nextLevel = state.level + 1;
         passTurn();
     }
-    function doThrow(owner) {
-        if (!inPlay() || state.fly || state.hold || state.paused) return;
-        state.fly = { owner, seq: ++flyCounter };
+    function doThrow() {
+        if (!inPlay() || state.fly || state.hold || paused) return;
+        state.fly = { owner: 0, seq: ++flyCounter };
         flyT = 0;
-        createFlyEl(owner);
+        createFlyEl(0);
         publish(true);
     }
     function land() {
-        const owner = state.fly ? state.fly.owner : state.turn;
         const a = norm(90 - state.rot);
         state.fly = null;
         clearFly();
-        const ghost = cheats.ghost && !online && owner === 0;
+        const ghost = cheats.ghost;
         if (ghost || canStick(a, stuckAngles(), MIN_GAP)) {
-            state.stuck.push({ a, owner });
+            state.stuck.push({ a, owner: 0 });
             state.stuckCount++;
-            state.score[owner]++;
-            state.stickSeq++;
+            state.score++;
             spark(CX, LAND_Y + 18, "#d9a05b");
             if (state.stuckCount >= state.need) levelClear();
             else passTurn();
         } else {
-            state.clashSeq++;
-            state.clashOwner = owner;
-            spawnClash(owner);
-            if (!(cheats.lives && !online && owner === 0)) state.lives[owner]--;
-            if (state.lives[owner] <= 0) {
-                if (state.mode === "solo") finish(-1, "Out of lives");
-                else finish(1 - owner, "Out of lives");
+            spawnClash(0);
+            if (!cheats.lives) state.lives--;
+            if (state.lives <= 0) {
+                finish(-1, "Out of lives");
                 return;
             }
             passTurn();
@@ -662,35 +532,15 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- actions ---------------- */
-    function applyAction(action, role) {
-        if (!state || !action) return;
-        if (action.type === "join") {
-            if (online && isHost && role === "guest" && state.slots) {
-                state.names[state.slots.guest] = String(action.name || "Guest").slice(0, 18);
-                publish(true);
-            }
-            return;
-        }
-        if (action.type !== "throw") return;
-        const slot = role === "local" ? 0 : (state.slots ? state.slots[role] : 0);
-        if (state.phase !== "play" || state.hold || state.fly || state.paused) return;
-        if (state.turn !== slot || state.lives[slot] <= 0) return;
-        doThrow(slot);
-    }
     function submitThrow() {
-        if (!inPlay() || state.hold || state.fly || state.paused || paused || cheatOpen || helpOpen) return;
-        if (state.turn !== mySlot()) return;
-        if (online && !isHost) {
-            room.sendAction({ type: "throw", name: myName }).catch(console.warn);
-            return;
-        }
+        if (!inPlay() || state.hold || state.fly || paused || cheatOpen || helpOpen) return;
         if (cheats.aim && !safeNow()) { pendingAuto = true; render(); return; }
-        applyAction({ type: "throw" }, online ? "host" : "local");
+        doThrow();
     }
 
     /* ---------------- simulation ---------------- */
     function hostTick(dt) {
-        if (!inPlay() || state.paused || paused || cheatOpen || helpOpen) return;
+        if (!inPlay() || paused || cheatOpen || helpOpen) return;
         simTime += dt;
         state.rot = norm(state.rot + state.dir * effSpeed() * dt);
 
@@ -701,7 +551,6 @@ export function mount(root, context = {}) {
                 else {
                     state.hold = false;
                     state.banner = "";
-                    if (state.mode === "bot" && state.turn === 1) planBot();
                 }
                 publish(true);
             }
@@ -713,26 +562,9 @@ export function mount(root, context = {}) {
             flyEl.setAttribute("transform", "translate(" + CX + " " + y.toFixed(1) + ")");
             if (k >= 1) land();
         }
-        if (pendingAuto && state.turn === 0 && !state.fly && !state.hold && safeNow()) {
+        if (pendingAuto && !state.fly && !state.hold && safeNow()) {
             pendingAuto = false;
-            applyAction({ type: "throw" }, online ? "host" : "local");
-        }
-        if (state.mode === "bot" && state.turn === 1 && !state.fly && !state.hold) {
-            if (botAt < 0) planBot();
-            else if (simTime >= botAt) { botAt = -1; doThrow(1); }
-        }
-        if (online && isHost) publish(false);
-    }
-    function guestTick() {
-        if (!state || state.phase !== "play") return;
-        if (!state.paused && !cheatOpen && !helpOpen) {
-            const el = (performance.now() - baseT) / 1000;
-            drawDisc(norm(baseRot + state.dir * state.speed * el));
-        } else drawDisc(baseRot);
-        if (state.fly && flyEl) {
-            const k = clamp((performance.now() - flyStart) / (FLY_S * 1000), 0, 1);
-            const y = THROW_Y + (LAND_Y - THROW_Y) * k;
-            flyEl.setAttribute("transform", "translate(" + CX + " " + y.toFixed(1) + ")");
+            doThrow();
         }
     }
     function tick(t) {
@@ -744,51 +576,13 @@ export function mount(root, context = {}) {
         if (!(dt > 0)) dt = 0;
         if (dt > 0.05) dt = 0.05;
 
-        if (online && !isHost) guestTick();
-        else if (inPlay()) { hostTick(dt); drawDisc(state.rot); }
+        if (inPlay()) { hostTick(dt); drawDisc(state.rot); }
         else { ambRot = norm(ambRot + 26 * dt); drawDisc(ambRot); }
         updateCosmetics(dt);
     }
 
-    /* ---------------- room sync ---------------- */
-    function onStateNext(next) {
-        if (!next) return;
-        if (state && typeof next.seq === "number" && next.seq < state.seq) return;
-        const prev = state;
-        const wasPaused = Boolean(prev && prev.paused);
-        const nowPaused = Boolean(next.paused);
-        if (nowPaused && !wasPaused) beginPauseMark();
-        else if (!nowPaused && wasPaused) {
-            if (flyEl && pauseStarted) flyStart += performance.now() - pauseStarted;
-            pauseStarted = 0;
-            lastT = 0;
-        }
-        state = next;
-        baseRot = next.rot || 0;
-        baseT = performance.now();
-        if (next.fly && (!prev || !prev.fly || prev.fly.seq !== next.fly.seq)) createFlyEl(next.fly.owner);
-        if (!next.fly && prev && prev.fly) clearFly();
-        if (next.clashSeq > (prev ? prev.clashSeq : 0)) spawnClash(next.clashOwner);
-        if (next.stickSeq > (prev ? prev.stickSeq : 0)) spark(CX, LAND_Y + 18, "#d9a05b");
-        render();
-    }
-    const unsubs = [];
-    if (online) {
-        const u1 = room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (typeof u1 === "function") unsubs.push(u1);
-        if (isHost) {
-            state = blankState("versus");
-            publish(true);
-            const u2 = room.onAction((action) => applyAction(action, "guest"));
-            if (typeof u2 === "function") unsubs.push(u2);
-        } else {
-            const u3 = room.onState(onStateNext);
-            if (typeof u3 === "function") unsubs.push(u3);
-            room.sendAction({ type: "join", name: myName }).catch(console.warn);
-        }
-    } else {
-        state = blankState("solo");
-    }
+    state = blankState();
+    
 
     /* ---------------- input ---------------- */
     function handleClick(event) {
@@ -827,10 +621,7 @@ export function mount(root, context = {}) {
         const btn = t.closest("[data-act]");
         if (!btn) return;
         const act = btn.dataset.act;
-        if (act === "solo") newMatch("solo");
-        else if (act === "bot") newMatch("bot");
-        else if (act === "match") newMatch("versus");
-        else if (act === "restart" || act === "again") restartGame();
+        if (act === "solo" || act === "restart" || act === "again") restartGame();
         else if (act === "resume") resumeGame();
     }
     function handlePointer(event) {
@@ -846,11 +637,11 @@ export function mount(root, context = {}) {
         const c = event.code;
         /* prioritas: help -> cheats -> pause/escape -> aksi game */
         if (c === "KeyH") { toggleHelp(); event.preventDefault(); return; }
-        if (c === "KeyC") { if (!online) toggleCheats(); event.preventDefault(); return; }
+        if (c === "KeyC") { toggleCheats(); event.preventDefault(); return; }
         if (c === "KeyP" || c === "Escape") {
             if (helpOpen) toggleHelp(false);
             else if (cheatOpen) toggleCheats(false);
-            else if (c === "KeyP" || (!online && inPlay())) togglePause();
+            else if (c === "KeyP" || inPlay()) togglePause();
             event.preventDefault();
             return;
         }
@@ -867,11 +658,9 @@ export function mount(root, context = {}) {
     }
     function handleVis() {
         if (document.hidden) {
-            if (online && isHost && inPlay() && !state.paused) { state.paused = true; beginPauseMark(); publish(true); }
-            else if (!online && inPlay() && !paused) setPaused(true);
+            if (inPlay() && !paused) setPaused(true);
         } else {
             lastT = 0;
-            if (online && isHost && state && state.paused) { state.paused = false; shiftAnchors(); publish(true); }
         }
     }
 

@@ -1,24 +1,19 @@
 /* ==== games/alphabet-match.js ==== */
 /*
- * Alphabet Match — turn-based letter ↔ picture matching.
+ * Alphabet Match — single-player letter ↔ picture matching.
  * Template module: export mount(root, context).
  * Register its metadata + module path in GAMES inside app.js.
  *
- * Modes:
- *   "ai"   → vs Bot. Random coin toss decides who goes first.
- *   "room" → 2 players. Host randomly assigns seats (P1/P2) at start.
- *
- * Rules: pick a letter, then its picture. Correct = +1 and go again.
- * Wrong = turn passes. Highest score after all fixed levels wins.
- * Levels are fixed (always solvable); only picture display order is
- * shuffled once by the host and stored in state so both clients agree.
+ * Rules: pick a letter, then its picture. Correct = +1 point.
+ * Wrong = one miss, pick another letter. Finish all five levels to win.
+ * Levels are fixed (always solvable); only the picture display order
+ * is shuffled for each level.
  *
  * Controls: tap/click tiles (no virtual buttons on mobile).
  * Desktop: Tab / Arrow keys + Enter/Space, Esc = deselect,
  * C = cheat overlay, R = restart. Hover a picture to see its name.
  */
 
-import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
@@ -79,8 +74,6 @@ const LETTER_OF = Object.fromEntries(Object.entries(WORDS).map(([l, w]) => [w, l
 /* Fixed, always-solvable levels (no random level generator). */
 const LEVELS = ["ABCDEF", "GHIJKL", "MNOPQR", "STUVWX", "YZ"];
 
-const BOT_ACCURACY = 0.72; /* chance the bot picks the right picture */
-
 function shuffle(a) {
     const arr = a.slice();
     for (let i = arr.length - 1; i > 0; i--) {
@@ -89,7 +82,6 @@ function shuffle(a) {
     }
     return arr;
 }
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const levelLetters = (i) => LEVELS[i].split("");
 const levelWords = (i) => levelLetters(i).map((l) => WORDS[l]);
 const iconSvg = (w) =>
@@ -97,29 +89,18 @@ const iconSvg = (w) =>
     ICONS[w] + "</svg>";
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
 
-    /* local-only UI flags (never published) */
+    /* local-only UI flags */
     let destroyed = false;
-    let botTimer = 0;
     let cheatsOpen = false;
     let reveal = false;
     let lastPulse = 0;
     let didFocus = false;
-    let helpOpen = false, paused = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("alphabetMatchHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("alphabetMatchHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
-    const unsubs = [];
+    let helpOpen = true, paused = false; /* panduan internal otomatis setiap kali masuk game */
 
     const $ = (s) => root.querySelector(s);
-    const me = (playerName || "Player").trim() || "Player";
 
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
@@ -127,50 +108,32 @@ export function mount(root, context = {}) {
         render();
     }
     function togglePause(on) {
-        if (online && !room.isHost) return;
         paused = typeof on === "boolean" ? on : !paused;
-        if (paused) { clearTimeout(botTimer); botTimer = 0; }
-        else scheduleBot();
         render();
     }
-
-    /* Random seat assignment (multiplayer): host flips a coin once,
-       stores it in state, both clients derive their seat from it. */
-    function mySeat() {
-        if (!online) return 0;
-        if (!state) return 0;
-        return room.isHost ? state.seats.host : state.seats.guest;
-    }
-    function seatNames() {
-        if (!online) return [me, "Bot"];
-        const n = ["Opponent", "Opponent"];
-        n[mySeat()] = me;
-        return n;
+    function focusHelp() {
+        const primary = ov.help && ov.help.querySelector(".gui-primary");
+        if (primary && !ov.help.contains(document.activeElement)) primary.focus({ preventScroll: true });
     }
 
     function initialState() {
-        const seats = online
-            ? (Math.random() < 0.5 ? { host: 0, guest: 1 } : { host: 1, guest: 0 })
-            : { host: 0, guest: 1 };
         return {
             v: 1,
-            seats,
-            turn: Math.random() < 0.5 ? 0 : 1, /* random first turn (coin toss) */
             level: 0,
-            order: shuffle(levelWords(0)), /* display order only, host-owned */
+            order: shuffle(levelWords(0)), /* urutan tampil gambar saja */
             matched: [],
             sel: null,
-            scores: [0, 0],
-            misses: [0, 0],
+            score: 0,
+            misses: 0,
             phase: "play", /* play | over */
             pulse: { n: 0, kind: "", word: "", letter: "" },
-            freeze: false, /* cheat: bot always misses */
         };
     }
 
     /* ---------------- shell (UI kit) ---------------- */
     const ui = createGameShell(root, {
-      prefix: "am",
+      prefix: "alm",
+      boardClass: "alm-arena",
       category: context.category || META.category,
       hud: { values: { round: 1, score: 0 }, hiddenChips: ["lives", "time"] },
       info: [
@@ -182,8 +145,8 @@ export function mount(root, context = {}) {
       board: {
         type: "builder",
         build(board, { mk }) {
-          const wrap = mk("div", { class: "am-wrap" }, board);
-          const tiles = mk("div", { class: "am-board", "data-tiles": "" }, wrap);
+          const wrap = mk("div", { class: "alm-wrap" }, board);
+          const tiles = mk("div", { class: "alm-grid", "data-tiles": "" }, wrap);
           return { tiles };
         },
       },
@@ -198,10 +161,9 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "cheats-close",
           toggles: [
             { key: "cheatact", value: "reveal", label: "Reveal picture names" },
-            ...(online ? [] : [{ key: "cheatact", value: "freeze", label: "Bot always misses" }]),
           ],
           cardActions: [
-            { key: "cheatact", value: "pair", label: "Match one pair (+1 you)" },
+            { key: "cheatact", value: "pair", label: "Match one pair (+1 score)" },
             { key: "cheatact", value: "clear", label: "Clear this level" },
           ],
         },
@@ -212,8 +174,8 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Goal", items: [
               "Pair every letter with the picture whose word starts with it.",
-              "A correct match scores a point and you go again; a wrong one passes the turn.",
-              "Highest score after all five levels wins.",
+              "A correct match scores a point; a wrong one counts as a miss.",
+              "Match all 26 letters across five levels to finish the game.",
             ] },
             { title: "Desktop", items: [
               "Click a letter, then its picture. Hover a picture to see its name.",
@@ -252,20 +214,11 @@ export function mount(root, context = {}) {
 
     /* ---------------- render ---------------- */
     function statusText() {
-        if (!state) return "Connecting…";
-        const names = seatNames();
-        if (state.phase === "over") {
-            const [a, b] = state.scores;
-            if (a === b) return "Draw";
-            const w = a > b ? 0 : 1;
-            return w === mySeat() ? "You win" : names[w] + " wins";
-        }
-        if (state.turn === mySeat()) {
-            return state.sel
-                ? "Your turn — find the picture for \u201C" + state.sel + "\u201D"
-                : "Your turn — pick a letter";
-        }
-        return online ? names[state.turn] + " is choosing…" : "Bot is thinking…";
+        if (!state) return "Ready";
+        if (state.phase === "over") return "All 26 letters matched";
+        return state.sel
+            ? "Find the picture for \u201C" + state.sel + "\u201D"
+            : "Pick a letter";
     }
 
     function render() {
@@ -276,11 +229,8 @@ export function mount(root, context = {}) {
 
         status.textContent = statusText();
         ui.setChip("round", state ? state.level + 1 : 1);
-        ui.setChip("score", state ? state.scores[mySeat()] : 0);
-        const outerRestart = root.querySelector('[data-ui-action="restart"]');
-        if (outerRestart) outerRestart.disabled = online && !room.isHost;
+        ui.setChip("score", state ? state.score : 0);
         if (pauseBtn) {
-            pauseBtn.disabled = online && !room.isHost;
             const want = paused ? "play" : "pause";
             if (pauseBtn.dataset.iconState !== want) {
                 pauseBtn.dataset.iconState = want;
@@ -290,20 +240,8 @@ export function mount(root, context = {}) {
             }
         }
 
-        if (!state) {
-            sub.textContent = "Waiting for the host to start…";
-            if (scoresEl) scoresEl.innerHTML = "";
-            if (levelInfoEl) levelInfoEl.innerHTML = "";
-            tilesEl.innerHTML = '<div class="am-waiting">Waiting for host…</div>';
-            ov.over.hidden = true; ov.cheat.hidden = true; ov.pause.hidden = true; ov.help.hidden = !helpOpen;
-            return;
-        }
-
         const letters = levelLetters(state.level);
         const matched = new Set(state.matched);
-        const names = seatNames();
-        const seat = mySeat();
-        const myTurn = state.phase === "play" && state.turn === seat;
         const fresh = state.pulse.n !== lastPulse;
         lastPulse = state.pulse.n;
 
@@ -316,13 +254,10 @@ export function mount(root, context = {}) {
         const keepKey = ae && root.contains(ae) && ae.dataset ? ae.dataset.key : null;
 
         const scoresHtml =
-            '<div class="am-scores">' +
-            [0, 1].map((s) =>
-                '<div class="am-score' + (state.phase === "play" && state.turn === s ? " on" : "") + '">' +
-                '<span class="am-who">P' + (s + 1) + " · " + names[s] + (s === seat ? " (You)" : "") + "</span>" +
-                "<b>" + state.scores[s] + "</b>" +
-                '<span class="am-mini">' + state.misses[s] + " miss" + (state.misses[s] === 1 ? "" : "es") + "</span></div>"
-            ).join("") + "</div>";
+            '<div class="alm-scores"><div class="alm-score">' +
+            '<span class="alm-who">Score</span><b>' + state.score + "</b>" +
+            '<span class="alm-mini">' + state.misses + " miss" + (state.misses === 1 ? "" : "es") + "</span>" +
+            "</div></div>";
 
         if (scoresEl) scoresEl.innerHTML = scoresHtml;
         if (levelInfoEl) levelInfoEl.innerHTML = "<span>Level " + (state.level + 1) + "/" + LEVELS.length + "</span><b>" +
@@ -332,35 +267,31 @@ export function mount(root, context = {}) {
             const done = matched.has(WORDS[L]);
             const sel = state.sel === L && !done;
             const pop = fresh && state.pulse.kind === "match" && state.pulse.letter === L;
-            return '<button type="button" class="am-tile' + (done ? " done" : "") + (sel ? " sel" : "") + (pop ? " pop" : "") +
+            return '<button type="button" class="alm-tile' + (done ? " done" : "") + (sel ? " sel" : "") + (pop ? " pop" : "") +
                 '" data-act="letter" data-letter="' + L + '" data-key="l' + i + '" data-col="0" data-row="' + i +
                 '" aria-label="Letter ' + L + '"' + (done ? " disabled" : "") + ">" +
-                '<span class="am-big">' + L + '</span><span class="am-sub">' + (done ? LABEL[WORDS[L]] : "") + "</span></button>";
+                '<span class="alm-big">' + L + '</span><span class="alm-sub">' + (done ? LABEL[WORDS[L]] : "") + "</span></button>";
         }).join("");
 
         const picsHtml = state.order.map((w, i) => {
             const done = matched.has(w);
             const err = fresh && state.pulse.kind === "miss" && state.pulse.word === w;
             const pop = fresh && state.pulse.kind === "match" && state.pulse.word === w;
-            return '<button type="button" class="am-tile' + (done ? " done" : "") + (err ? " err" : "") + (pop ? " pop" : "") +
+            return '<button type="button" class="alm-tile' + (done ? " done" : "") + (err ? " err" : "") + (pop ? " pop" : "") +
                 '" data-act="pic" data-word="' + w + '" data-key="p' + i + '" data-col="1" data-row="' + i +
                 '" title="' + LABEL[w] + '" aria-label="' + LABEL[w] + '"' + (done ? " disabled" : "") + ">" +
-                iconSvg(w) + '<span class="am-name">' + LABEL[w] + "</span></button>";
+                iconSvg(w) + '<span class="alm-name">' + LABEL[w] + "</span></button>";
         }).join("");
 
-        tilesEl.className = "am-board" + (myTurn ? "" : " wait") + (reveal ? " reveal" : "");
-        tilesEl.innerHTML = '<div class="am-col">' + lettersHtml + "</div>" + '<div class="am-col">' + picsHtml + "</div>";
+        tilesEl.className = "alm-grid" + (reveal ? " reveal" : "");
+        tilesEl.innerHTML = '<div class="alm-col">' + lettersHtml + "</div>" + '<div class="alm-col">' + picsHtml + "</div>";
 
         /* overlays (kit-generated, siblings of the board content) */
         const overVisible = state.phase === "over" && !helpOpen && !paused;
         ov.over.hidden = !overVisible;
         if (overVisible) {
-            const [a, b] = state.scores;
-            overTitleEl.textContent = a === b ? "It’s a draw" : (a > b ? 0 : 1) === seat ? "You win!" : names[a > b ? 0 : 1] + " wins";
-            overSubEl.textContent = "Final score " + a + "–" + b + " · Misses " + state.misses[0] + "–" + state.misses[1] +
-                (online && !room.isHost ? " · Only the host can restart." : "");
-            const rb = ov.over.querySelector('[data-ui-action="restart"]');
-            if (rb) rb.disabled = online && !room.isHost;
+            overTitleEl.textContent = "All matched!";
+            overSubEl.textContent = "Final score " + state.score + " · Misses " + state.misses;
         }
         const cheatVisible = cheatsOpen && !helpOpen && !paused;
         ov.cheat.hidden = !cheatVisible;
@@ -375,14 +306,16 @@ export function mount(root, context = {}) {
                 if (em) em.textContent = on ? "ON" : "OFF";
             };
             setToggle("reveal", reveal);
-            setToggle("freeze", Boolean(state.freeze));
             const pair = root.querySelector('[data-cheatact="pair"]');
             const clear = root.querySelector('[data-cheatact="clear"]');
             if (pair) pair.disabled = over;
             if (clear) clear.disabled = over;
         }
         ov.help.hidden = !helpOpen;
-        ov.pause.hidden = !paused;
+        ov.pause.hidden = !paused || helpOpen;
+
+        /* seluruh fokus keyboard berada di dalam modal panduan */
+        if (helpOpen) { focusHelp(); return; }
 
         /* restore / initial focus for keyboard users */
         const focusEl = (key) => {
@@ -391,7 +324,7 @@ export function mount(root, context = {}) {
             return false;
         };
         if (!focusEl(keepKey)) {
-            const first = root.querySelector('.am-tile[data-col="0"]:not(:disabled)');
+            const first = root.querySelector('.alm-tile[data-col="0"]:not(:disabled)');
             const active = document.activeElement;
             if (first && (!didFocus ? active === document.body || root.contains(active) : keepKey)) {
                 first.focus({ preventScroll: true });
@@ -402,12 +335,9 @@ export function mount(root, context = {}) {
 
     function publish() {
         render();
-        /* Only the host writes canonical state to Firebase. */
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-        scheduleBot();
     }
 
-    /* ---------------- game logic (host-authoritative) ---------------- */
+    /* ---------------- game logic (lokal, single player) ---------------- */
     function maybeAdvance() {
         const letters = levelLetters(state.level);
         if (state.matched.length < letters.length) return;
@@ -422,31 +352,23 @@ export function mount(root, context = {}) {
         }
     }
 
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (destroyed || !state || !action || typeof action !== "object") return;
         const t = action.type;
 
         if (t === "restart") {
-            if (online && actor !== state.seats.host) return; /* host only */
             cheatsOpen = false;
-            state = initialState(); /* new coin toss + new seats */
-            publish();
-            return;
-        }
-        if (t === "cheat-freeze") {
-            if (online) return; /* bot cheat is AI-mode only */
-            state.freeze = !state.freeze;
+            state = initialState();
             publish();
             return;
         }
         if (state.phase !== "play") return;
 
         if (t === "cheat-pair" || t === "cheat-clear") {
-            if (!online && actor !== 0) return; /* humans only */
             const remaining = levelLetters(state.level).filter((L) => !state.matched.includes(WORDS[L]));
             if (!remaining.length) return;
             const take = t === "cheat-pair" ? remaining.slice(0, 1) : remaining;
-            for (const L of take) { state.matched.push(WORDS[L]); state.scores[actor]++; }
+            for (const L of take) { state.matched.push(WORDS[L]); state.score++; }
             const last = take[take.length - 1];
             state.sel = null;
             state.pulse = { n: state.pulse.n + 1, kind: "match", word: WORDS[last], letter: last };
@@ -454,8 +376,6 @@ export function mount(root, context = {}) {
             publish();
             return;
         }
-
-        if (actor !== state.turn) return; /* validate: only the player on turn */
 
         if (t === "clear") {
             state.sel = null;
@@ -474,47 +394,21 @@ export function mount(root, context = {}) {
             if (!state.sel || !state.order.includes(w) || state.matched.includes(w)) return;
             if (LETTER_OF[w] === state.sel) {
                 state.matched.push(w);
-                state.scores[actor]++;
+                state.score++;
                 state.pulse = { n: state.pulse.n + 1, kind: "match", word: w, letter: state.sel };
                 state.sel = null;
-                maybeAdvance(); /* correct match = go again */
+                maybeAdvance();
             } else {
-                state.misses[actor]++;
+                state.misses++;
                 state.pulse = { n: state.pulse.n + 1, kind: "miss", word: w, letter: state.sel };
                 state.sel = null;
-                state.turn = 1 - state.turn; /* wrong = turn passes */
             }
             publish();
         }
     }
 
     function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, mySeat());
-    }
-
-    /* ---------------- bot (AI mode only) ---------------- */
-    function scheduleBot() {
-        clearTimeout(botTimer);
-        if (online || destroyed || paused || !state) return;
-        if (state.phase !== "play" || state.turn !== 1) return;
-        botTimer = setTimeout(botStep, 650 + Math.random() * 450);
-    }
-    function botStep() {
-        if (destroyed || !state || state.phase !== "play" || state.turn !== 1) return;
-        const remaining = levelLetters(state.level).filter((L) => !state.matched.includes(WORDS[L]));
-        if (!remaining.length) return;
-        if (!state.sel) {
-            applyAction({ type: "pick-letter", letter: pick(remaining) }, 1);
-            return;
-        }
-        const correct = WORDS[state.sel];
-        const wrong = state.order.filter((w) => w !== correct && !state.matched.includes(w));
-        const useCorrect = !state.freeze && (wrong.length === 0 || Math.random() < BOT_ACCURACY);
-        applyAction({ type: "pick-pic", word: useCorrect ? correct : pick(wrong) }, 1);
+        applyAction(action);
     }
 
     /* ---------------- input: mouse / touch (no virtual buttons) ---------------- */
@@ -522,6 +416,7 @@ export function mount(root, context = {}) {
         if (event.target.closest && event.target.closest("[data-help]")) { toggleHelp(); return; }
         const el = event.target.closest ? event.target.closest("[data-exit],[data-act]") : null;
         if (!el || el.disabled) return;
+        if (helpOpen && !(el.closest && el.closest('[data-ov="help"]'))) return; /* modal panduan menahan input */
         if (el.hasAttribute("data-exit")) { onExit(); return; }
         switch (el.dataset.act) {
             case "restart": submitAction({ type: "restart" }); break;
@@ -533,7 +428,6 @@ export function mount(root, context = {}) {
             case "cheat-reveal": reveal = !reveal; render(); break;
             case "cheat-pair": submitAction({ type: "cheat-pair" }); break;
             case "cheat-clear": submitAction({ type: "cheat-clear" }); break;
-            case "cheat-freeze": submitAction({ type: "cheat-freeze" }); break;
             case "letter": submitAction({ type: "pick-letter", letter: el.dataset.letter }); break;
             case "pic": submitAction({ type: "pick-pic", word: el.dataset.word }); break;
         }
@@ -561,7 +455,7 @@ export function mount(root, context = {}) {
 
         if (event.key === "Escape") {
             if (cheatsOpen) { cheatsOpen = false; render(); event.preventDefault(); }
-            else if (state.sel && state.turn === mySeat()) submitAction({ type: "clear" });
+            else if (state.sel) submitAction({ type: "clear" });
             return;
         }
         const inRoot = root.contains(document.activeElement);
@@ -571,7 +465,7 @@ export function mount(root, context = {}) {
             cheatsOpen = !cheatsOpen; render(); event.preventDefault(); return;
         }
         if ((event.key === "r" || event.key === "R") && inRoot) {
-            if (!online || room.isHost) submitAction({ type: "restart" });
+            submitAction({ type: "restart" });
             event.preventDefault(); return;
         }
         if (!inRoot) return;
@@ -579,7 +473,7 @@ export function mount(root, context = {}) {
         const d = dirs[event.key];
         if (!d) return; /* Enter/Space activate focused buttons natively */
         event.preventDefault();
-        const cur = document.activeElement.closest ? document.activeElement.closest(".am-tile") : null;
+        const cur = document.activeElement.closest ? document.activeElement.closest(".alm-tile") : null;
         if (!cur) { focusTile(0, 0); return; }
         const col = Math.min(1, Math.max(0, +cur.dataset.col + d[0]));
         const rows = col === 0 ? levelLetters(state.level).length : state.order.length;
@@ -597,28 +491,14 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", handleKey);
 
-    if (online) {
-        unsubs.push(room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
-        if (room.isHost) {
-            state = initialState();
-            publish();
-            /* remote actions always come from the guest's assigned seat */
-            unsubs.push(room.onAction((action) => applyAction(action, state ? state.seats.guest : 1)));
-        } else {
-            unsubs.push(room.onState((nextState) => { if (nextState) { state = nextState; render(); } }));
-        }
-    } else {
-        state = initialState();
-        publish(); /* renders + schedules the bot if it won the coin toss */
-    }
+    state = initialState();
+    publish();
 
     return {
         destroy() {
             destroyed = true;
-            clearTimeout(botTimer);
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);
-            for (const u of unsubs) if (typeof u === "function") u();
             root.replaceChildren();
         },
     };

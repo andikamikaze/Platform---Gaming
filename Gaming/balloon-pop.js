@@ -1,9 +1,9 @@
 /* ==== GAME: balloon-pop.js ==== */
-/* Balloon Pop — minimalist turn-based balloon duel.
-   - AI mode  : you vs bot, random first turn.
-   - Room mode: host-authoritative, random seat (P1/P2) + random first turn.
+/* Balloon Pop — minimalist balloon pop game.
+   - Solo mode: one player, clear four waves and chase your best score.
+   - Room mode: host-authoritative 2-player duel, random seat + random first turn.
    - Levels are FIXED waves (no random generator), guaranteed solvable.
-   - Rockets are decoys: clicking one explodes and costs a life. */
+   - Rockets use balloon colors as decoys: clicking one explodes and costs a life. */
 
 import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
@@ -19,8 +19,9 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "solo", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
+    const solo = !online; /* singleplayer: no bot, no opponent */
     let roomData = room?.room || null;
     let state = null;
     let disposed = false;
@@ -105,23 +106,41 @@ export function mount(root, context = {}) {
     const view = {
         raf: 0, waveKey: -1, lastWave: -1, shownSec: -1,
         fx: [], texts: [],
-        flashUntil: 0, shakeUntil: 0, toastUntil: 0,
+        flashUntil: 0, shakeUntil: 0, targetUntil: 0, pendingTarget: false,
         auto: false, reveal: false, cheatsOpen: false, lastAuto: 0,
-        nextBotAt: 0,
     };
     const els = new Map(); /* balloon id -> <g> */
 
-    let helpOpen = false, paused = false, pausedAt = 0;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("balloonPopHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("balloonPopHelpSeen", "1"); } catch (err) { /* storage blocked */ }
+    /* Modal "How to play" selalu tampil lebih dulu setiap kali masuk game. */
+    let helpOpen = true, paused = false, pausedAt = 0, helpOpenedAt = Date.now();
+
+    /* Geser penanda waktu setelah jeda agar waktu giliran tidak terpakai
+       selagi panduan/pause terbuka. */
+    function shiftClock(d) {
+        if (d <= 0) return;
+        if (state) {
+            state.turnEndsAt += d;
+            state.balloons.forEach((b) => { b.bornAt += d; if (b.poppedAt) b.poppedAt += d; });
+        }
+        view.lastAuto += d;
+        view.targetUntil += d;
+        view.flashUntil += d;
+        view.shakeUntil += d;
+        view.fx.forEach((f) => { f.born += d; });
+        view.texts.forEach((t) => { t.born += d; });
     }
 
     function toggleHelp(on) {
-        helpOpen = typeof on === "boolean" ? on : !helpOpen;
-        if (helpOpen) view.cheatsOpen = false;
+        const next = typeof on === "boolean" ? on : !helpOpen;
+        const closing = helpOpen && !next;
+        helpOpen = next;
+        if (helpOpen) {
+            view.cheatsOpen = false;
+            helpOpenedAt = Date.now();
+        } else if (closing && authority()) {
+            shiftClock(Date.now() - helpOpenedAt);
+            if (online) publish();
+        }
         render();
     }
     function togglePause(on) {
@@ -131,18 +150,7 @@ export function mount(root, context = {}) {
             pausedAt = now;
             view.cheatsOpen = false;
         } else if (pausedAt) {
-            const d = now - pausedAt;
-            if (state) {
-                state.turnEndsAt += d;
-                state.balloons.forEach((b) => { b.bornAt += d; if (b.poppedAt) b.poppedAt += d; });
-            }
-            view.nextBotAt += d;
-            view.lastAuto += d;
-            view.toastUntil += d;
-            view.flashUntil += d;
-            view.shakeUntil += d;
-            view.fx.forEach((f) => { f.born += d; });
-            view.texts.forEach((t) => { t.born += d; });
+            shiftClock(now - pausedAt);
             pausedAt = 0;
         }
         render();
@@ -154,33 +162,29 @@ export function mount(root, context = {}) {
       boardClass: "blp-stage",
       category: context.category || META.category,
       hud: {
-        values: { round: `1/${ROUNDS}` },
-        hiddenChips: ["score", "best", "turn"],
+        chips: [
+          { key: "round", label: "ROUND" },
+          { key: "status", label: "TURN" },
+          { key: "score", label: "SCORE" },
+          { key: "lives", label: "LIVES" },
+          { key: "time", label: "TIME", priority: "low" },
+        ],
+        values: {
+          round: `1/${ROUNDS}`, status: "Ready",
+          score: `0/${TARGET}`, lives: "\u2665".repeat(LIVES), time: "0s",
+        },
       },
-      info: [
-        { raw: '<span class="gui-chip game-status"><i class="game-status-dot"></i><span data-status>Ready</span></span>' },
-        { raw: '<span class="gui-chip" data-el="seat">P1</span>' },
-        { raw: '<span class="gui-chip"><i class="blp-dot" data-el="tdot"></i><b data-el="tword">RED</b></span>' },
-        { raw: '<span class="gui-chip blp-timechip" data-el="timechip"><b data-el="secs">0</b>s</span>' },
-        { raw: `<span class="blp-cards">
-          <span class="blp-player s0" data-card="0">
-            <span class="blp-name"><span data-name>Player 1</span><span class="blp-lives" data-lives></span></span>
-            <span class="blp-score"><span data-score>0</span><small>/${TARGET}</small><span class="blp-shieldtag" data-shield hidden>shield</span></span>
-            <span class="blp-bar"><i data-fill></i></span>
-          </span>
-          <span class="blp-player s1" data-card="1">
-            <span class="blp-name"><span data-name>Player 2</span><span class="blp-lives" data-lives></span></span>
-            <span class="blp-score"><span data-score>0</span><small>/${TARGET}</small><span class="blp-shieldtag" data-shield hidden>shield</span></span>
-            <span class="blp-bar"><i data-fill></i></span>
-          </span>
-        </span>` },
-        { raw: '<span class="blp-timebar"><i data-el="tfill"></i></span>' },
-      ],
+      info: [],
       board: {
         type: "builder",
         build(board, { mk }) {
+          board.style.position = "relative";
           mk("svg", { class: "blp-board", "data-el": "svg", viewBox: "0 0 480 640", "aria-hidden": "true" }, board);
-          mk("div", { class: "blp-toast", "data-el": "toast" }, board);
+          const pop = mk("div", {
+            class: "blp-target-pop", "data-el": "targetPop",
+            style: "position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:10px;padding:14px 22px;border-radius:16px;color:#fff;font:800 18px/1.25 system-ui,sans-serif;box-shadow:0 16px 40px rgba(15,23,42,.35);opacity:0;transition:opacity .25s ease;pointer-events:none;white-space:nowrap;z-index:2",
+          }, board);
+          pop.innerHTML = '<i style="width:11px;height:11px;border-radius:50%;background:#fff;display:inline-block"></i><span data-el="targetLine"></span>';
           return {};
         },
       },
@@ -191,8 +195,8 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Goal", items: [
               "Pop balloons matching the target color to reach 20 points.",
-              "Wrong colors cost a point; rockets cost a life unless shielded.",
-              "Three lives per player; the highest score after 4 rounds wins.",
+              "Wrong colors cost a point; colored rockets cost a life unless shielded.",
+              "You have three lives and four waves. In Versus, the higher score wins.",
             ] },
             { title: "Controls", items: [
               "Click or tap a balloon to pop it.",
@@ -242,23 +246,15 @@ export function mount(root, context = {}) {
 
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
-    const statusEl = $("[data-status]");
-    const seatChip = $('[data-el="seat"]'), tdot = $('[data-el="tdot"]'), tword = $('[data-el="tword"]');
-    const roundChip = $('[data-hud="round"]'), timeChip = $('[data-el="timechip"]');
-    const secsEl = $('[data-el="secs"]'), tfill = $('[data-el="tfill"]');
-    const svgEl = $('[data-el="svg"]'), toastEl = $('[data-el="toast"]');
+    const statusEl = $('[data-hud="status"]');
+    const roundChip = $('[data-hud="round"]'), scoreChip = $('[data-hud="score"]');
+    const livesChip = $('[data-hud="lives"]'), secsEl = $('[data-hud="time"]');
+    const svgEl = $('[data-el="svg"]'), targetPop = $('[data-el="targetPop"]');
+    const targetLine = $('[data-el="targetLine"]');
     const cheatsEl = $('[data-ov="cheats"]'), overEl = $('[data-ov="over"]');
     const ovHelp = $('[data-ov="help"]'), ovPause = $('[data-ov="pause"]');
     const pauseBtn = $("[data-pause-btn]");
     const ovTitle = $('[data-el="ovtitle"]'), ovReason = $('[data-el="ovreason"]');
-    const cards = [0, 1].map((i) => {
-        const c = $(`[data-card="${i}"]`);
-        return {
-            c, name: c.querySelector("[data-name]"), score: c.querySelector("[data-score]"),
-            lives: c.querySelector("[data-lives]"), fill: c.querySelector("[data-fill]"),
-            shield: c.querySelector("[data-shield]")
-        };
-    });
 
     /* ---------------- board scenery (minimal) ---------------- */
     let scenery =
@@ -286,7 +282,10 @@ export function mount(root, context = {}) {
             const id = waveNo * 100 + i;
             const size = it.rocket ? "R" : it.size;
             return {
-                id, lane: it.lane, color: it.color || null, rocket: !!it.rocket, size,
+                id, lane: it.lane,
+                /* Rocket memakai warna balon sebagai kamuflase (deterministik). */
+                color: it.color || (it.rocket ? COLORS[(id * 3 + waveNo) % COLORS.length] : null),
+                rocket: !!it.rocket, size,
                 vy: SIZES[size].vy, bornAt: now + i * SLOT_MS,
                 /* deterministic wobble -> identical motion on every client */
                 amp: 6 + ((id * 7) % 9), freq: 0.7 + ((id * 13) % 10) / 10,
@@ -299,8 +298,8 @@ export function mount(root, context = {}) {
     function freshState() {
         const s = {
             v: 1, phase: "play",
-            seats: { host: online ? (Math.random() < 0.5 ? 0 : 1) : 0 }, /* random P1/P2 */
-            first: Math.random() < 0.5 ? 0 : 1,                          /* random first turn */
+            seats: { host: online ? (Math.random() < 0.5 ? 0 : 1) : 0 }, /* random P1/P2 (room only) */
+            first: online && Math.random() < 0.5 ? 1 : 0,                 /* random first turn (room only) */
             turn: 0, waveNo: 0, turnsTaken: [0, 0], target: WAVES[0].target,
             players: [
                 { score: 0, lives: LIVES, shield: false },
@@ -314,6 +313,18 @@ export function mount(root, context = {}) {
     }
 
     function checkEnd(s) {
+        if (solo) {
+            const p = s.players[0];
+            if (p.lives <= 0) {
+                s.phase = "over"; s.winner = -1;
+                s.reason = `You ran out of lives. Final score ${p.score}.`; return;
+            }
+            if (p.score >= TARGET) {
+                s.phase = "over"; s.winner = 0;
+                s.reason = `You reached ${TARGET} points.`; return;
+            }
+            return;
+        }
         for (let i = 0; i < 2; i++) {
             if (s.players[i].lives <= 0) {
                 s.phase = "over"; s.winner = 1 - i;
@@ -329,6 +340,17 @@ export function mount(root, context = {}) {
     function advanceTurn() {
         if (!state || state.phase !== "play") return;
         state.turnsTaken[state.turn]++;
+        if (solo) {
+            if (state.waveNo + 1 >= WAVES.length) {
+                state.phase = "over";
+                state.winner = -1;
+                state.reason = `You finished with ${state.players[0].score} points after ${ROUNDS} waves.`;
+            } else {
+                startTurn(state, state.waveNo + 1);
+            }
+            publish();
+            return;
+        }
         if (state.turnsTaken[0] >= ROUNDS && state.turnsTaken[1] >= ROUNDS) {
             const a = state.players[0].score, b = state.players[1].score;
             state.phase = "over";
@@ -356,12 +378,29 @@ export function mount(root, context = {}) {
             .filter((b) => !b.popped && now >= b.bornAt && now <= b.bornAt + lifeMs(b))
             .map((b) => ({ b, ...posOf(b, now) }));
     }
-    const nameOf = (i) =>
-        i === seat() ? playerName : online ? `Player ${i + 1}` : "Bot";
+    const nameOf = (i) => i === seat() ? playerName : `Player ${i + 1}`;
 
     /* ---------------- svg builders ---------------- */
+    function rocketSvg(b) {
+        const p = PALETTE[b.color];
+        return (
+            '<circle r="36" fill="none" pointer-events="all"/>' +
+            '<path class="bp-flame" d="M-6 16 Q0 30 6 16 Z" fill="#fb923c"/>' +
+            '<path class="bp-flame" d="M-3 16 Q0 24 3 16 Z" fill="#fde047"/>' +
+            `<path d="M-10 6 L-17 18 L-10 16 Z" fill="${p.stroke}"/>` +
+            `<path d="M10 6 L17 18 L10 16 Z" fill="${p.stroke}"/>` +
+            `<rect x="-10" y="-20" width="20" height="36" rx="9" fill="${p.fill}" stroke="${p.stroke}" stroke-width="2"/>` +
+            `<path d="M-10 -18 Q0 -36 10 -18 Z" fill="${p.stroke}"/>` +
+            `<ellipse cx="-4" cy="-6" rx="3" ry="7" fill="#fff" opacity=".45"/>` +
+            '<circle cy="-6" r="4.5" fill="#f0f9ff" stroke="#64748b" stroke-width="2"/>' +
+            badge(46, b.lane + 1)
+        );
+    }
     const badge = (dy, n) =>
-        `<g class="bp-badge" transform="translate(0 ${-dy})"><circle r="9"/><text>${n}</text></g>`;
+        `<g class="bp-badge" transform="translate(0 ${-dy})">` +
+        `<circle r="9" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>` +
+        `<text fill="#475569" font-size="11" font-weight="700" text-anchor="middle" dominant-baseline="central">${n}</text>` +
+        `</g>`;
 
     function balloonSvg(b) {
         const p = PALETTE[b.color], r = SIZES[b.size].r;
@@ -372,19 +411,6 @@ export function mount(root, context = {}) {
             `<ellipse rx="${(r * 0.82).toFixed(1)}" ry="${r}" fill="${p.fill}" stroke="${p.stroke}" stroke-width="2.5"/>` +
             `<ellipse cx="${(-r * 0.3).toFixed(1)}" cy="${(-r * 0.35).toFixed(1)}" rx="${(r * 0.2).toFixed(1)}" ry="${(r * 0.32).toFixed(1)}" fill="#fff" opacity=".5"/>` +
             badge(r + 14, b.lane + 1)
-        );
-    }
-    function rocketSvg(b) {
-        return (
-            '<circle r="36" fill="none" pointer-events="all"/>' +
-            '<path class="bp-flame" d="M-6 16 Q0 30 6 16 Z" fill="#fb923c"/>' +
-            '<path class="bp-flame" d="M-3 16 Q0 24 3 16 Z" fill="#fde047"/>' +
-            '<path d="M-10 6 L-17 18 L-10 16 Z" fill="#64748b"/>' +
-            '<path d="M10 6 L17 18 L10 16 Z" fill="#64748b"/>' +
-            '<rect x="-10" y="-20" width="20" height="36" rx="9" fill="#cbd5e1" stroke="#64748b" stroke-width="2"/>' +
-            '<path d="M-10 -18 Q0 -36 10 -18 Z" fill="#ef4444"/>' +
-            '<circle cy="-6" r="4.5" fill="#f0f9ff" stroke="#64748b" stroke-width="2"/>' +
-            badge(46, b.lane + 1)
         );
     }
     function burstSvg(r, fill) {
@@ -500,7 +526,7 @@ export function mount(root, context = {}) {
         }
         flashRect.setAttribute("opacity", (Math.max(0, view.flashUntil - now) / 260 * 0.35).toFixed(3));
         svgEl.classList.toggle("bp-shake", now < view.shakeUntil);
-        toastEl.classList.toggle("show", now < view.toastUntil);
+        if (targetPop) targetPop.style.opacity = now < view.targetUntil ? "1" : "0";
     }
 
     function updateTimer(now) {
@@ -509,10 +535,9 @@ export function mount(root, context = {}) {
         const s = Math.ceil(rem / 1000);
         if (s !== view.shownSec) {
             view.shownSec = s;
-            secsEl.textContent = String(s);
-            timeChip.classList.toggle("bp-low", s <= 5);
+            secsEl.textContent = `${s}s`;
+            secsEl.style.color = s <= 5 ? "#ef4444" : "";
         }
-        tfill.style.width = Math.min(100, (rem / TURN_MS) * 100) + "%";
     }
 
     /* ---------------- render (state -> DOM) ---------------- */
@@ -535,22 +560,11 @@ export function mount(root, context = {}) {
             return;
         }
         const me = seat();
-        const accent = me === 0 ? "#0ea5e9" : "#f43f5e";
-        seatChip.innerHTML = `You: <b>P${me + 1}</b>`;
-        seatChip.style.borderColor = accent;
-        tdot.style.background = PALETTE[state.target].fill;
-        tword.textContent = state.target.toUpperCase();
-        roundChip.textContent = `${Math.min(ROUNDS, Math.floor(state.waveNo / 2) + 1)}/${ROUNDS}`;
-
-        for (let i = 0; i < 2; i++) {
-            const p = state.players[i], c = cards[i];
-            c.name.textContent = i === me ? `${playerName} (You)` : online ? `Player ${i + 1}` : "Bot";
-            c.score.textContent = String(p.score);
-            c.fill.style.width = Math.min(100, (p.score / TARGET) * 100) + "%";
-            c.lives.textContent = "\u2665".repeat(p.lives) + "\u2661".repeat(Math.max(0, LIVES - p.lives));
-            c.shield.hidden = !p.shield;
-            c.c.classList.toggle("active", state.phase === "play" && state.turn === i);
-        }
+        const p = state.players[me];
+        roundChip.textContent = `${Math.min(ROUNDS, solo ? state.waveNo + 1 : Math.floor(state.waveNo / 2) + 1)}/${ROUNDS}`;
+        scoreChip.textContent = `${p.score}/${TARGET}`;
+        livesChip.textContent = "\u2665".repeat(p.lives) + "\u2661".repeat(Math.max(0, LIVES - p.lives));
+        livesChip.style.color = p.lives <= 1 ? "#ef4444" : "";
 
         statusEl.textContent =
             state.phase === "over" ? "Finished"
@@ -559,8 +573,9 @@ export function mount(root, context = {}) {
 
         overEl.hidden = state.phase !== "over" || helpOpen || paused;
         if (state.phase === "over") {
-            ovTitle.textContent =
-                state.winner === -1 ? "Draw" : state.winner === me ? "You win" : `${nameOf(state.winner)} wins`;
+            ovTitle.textContent = solo
+                ? (state.winner === 0 ? "You win" : "Game over")
+                : state.winner === -1 ? "Draw" : state.winner === me ? "You win" : `${nameOf(state.winner)} wins`;
             ovReason.textContent = state.reason;
         }
 
@@ -578,14 +593,16 @@ export function mount(root, context = {}) {
 
         if (view.lastWave !== state.waveNo) {
             view.lastWave = state.waveNo;
-            const who = state.turn === me ? "You" : nameOf(state.turn);
-            toastEl.textContent =
-                state.waveNo === 0
-                    ? `${who} go${state.turn === me ? "" : "es"} first`
-                    : state.turn === me ? "Your turn" : `${who}'s turn`;
-            view.toastUntil = Date.now() + 1600;
-            if (!online && state.turn === 1) view.nextBotAt = Date.now() + 1000;
+            /* Ditunggu sampai panduan/pause ditutup agar notifikasi tidak terlewat. */
+            view.pendingTarget = true;
         }
+    }
+
+    function showTargetNotice() {
+        if (!state || !targetLine || !targetPop) return;
+        targetLine.textContent = `Pop the ${state.target.toUpperCase()} balloons!`;
+        targetPop.style.background = PALETTE[state.target].stroke;
+        view.targetUntil = Date.now() + 2000;
     }
 
     function publish() {
@@ -594,7 +611,7 @@ export function mount(root, context = {}) {
         if (online && room.isHost) room.publishState(state).catch(console.warn);
     }
 
-    /* ---------------- canonical mutations (host / AI only) ---------------- */
+    /* ---------------- canonical mutations (host / solo only) ---------------- */
     function applyAction(action, actor) {
         if (disposed || !state || !authority()) return;
         if (actor !== 0 && actor !== 1) return;
@@ -605,7 +622,7 @@ export function mount(root, context = {}) {
             clearBoard();
             view.waveKey = -1;
             view.lastWave = -1;
-            helpOpen = false; paused = false; pausedAt = 0; view.cheatsOpen = false;
+            helpOpen = false; paused = false; pausedAt = 0; helpOpenedAt = Date.now(); view.cheatsOpen = false;
             publish();
             return;
         }
@@ -656,25 +673,7 @@ export function mount(root, context = {}) {
         applyAction(action, seat());
     }
 
-    /* ---------------- bot + auto-pop cheat ---------------- */
-    function botStep(now) {
-        if (!state || state.phase !== "play" || state.turn !== 1) return;
-        if (now < view.nextBotAt) return;
-        const alive = activeBalloons(now);
-        if (!alive.length) { view.nextBotAt = now + 400; return; }
-        const targets = alive.filter((o) => !o.b.rocket && o.b.color === state.target);
-        const decoys = alive.filter((o) => !o.b.rocket && o.b.color !== state.target);
-        const rockets = alive.filter((o) => o.b.rocket);
-        const r = Math.random();
-        let pick = null;
-        if (r < 0.75 && targets.length) pick = targets[(Math.random() * targets.length) | 0];
-        else if (r < 0.94 && decoys.length) pick = decoys[(Math.random() * decoys.length) | 0];
-        else if (rockets.length) pick = rockets[0];
-        if (!pick) pick = targets[0] || decoys[0] || alive[0];
-        applyAction({ type: "pop", id: pick.b.id }, 1);
-        view.nextBotAt = now + 900 + Math.random() * 900;
-    }
-
+    /* ---------------- auto-pop cheat ---------------- */
     function autoStep(now) {
         if (!view.auto || !state || state.phase !== "play" || state.turn !== seat()) return;
         if (now - view.lastAuto < 420) return;
@@ -689,11 +688,11 @@ export function mount(root, context = {}) {
         if (disposed) return;
         const now = Date.now();
         if (state && !paused && !helpOpen) {
+            if (view.pendingTarget) { showTargetNotice(); view.pendingTarget = false; }
             if (authority() && state.phase === "play") {
                 const allDone = state.balloons.length > 0 &&
                     state.balloons.every((b) => b.popped || now > b.bornAt + lifeMs(b));
                 if (now >= state.turnEndsAt || allDone) advanceTurn();
-                if (!online) botStep(now);
             }
             syncBalloons(now);
             autoStep(now);
@@ -771,7 +770,7 @@ export function mount(root, context = {}) {
     svgEl.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
 
-    /* ---------------- boot: online (host/guest) or local AI ---------------- */
+    /* ---------------- boot: room (host/guest) or solo ---------------- */
     const unsubs = [];
     const sub = (u) => { if (typeof u === "function") unsubs.push(u); };
 
@@ -786,7 +785,7 @@ export function mount(root, context = {}) {
             sub(room.onState((nextState) => { if (disposed) return; state = nextState; render(); }));
         }
     } else {
-        state = freshState(); /* random first turn: you or bot */
+        state = freshState(); /* solo run */
         render();
     }
     view.raf = requestAnimationFrame(tick);

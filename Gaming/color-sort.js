@@ -12,7 +12,7 @@ export const META = {
     name: "Color Sort",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Minimal ball-sort puzzle. Solo, vs Bot, or duel a friend — every deal is solvable.",
+    desc: "Minimal solo ball-sort puzzle — every deal is solvable.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 8v26a6 6 0 0 0 12 0V8"/><path d="M8 14h16"/><circle cx="16" cy="26" r="3.2"/><path d="M32 8v26a6 6 0 0 0 12 0V8"/><path d="M30 14h16"/><circle cx="38" cy="30" r="3.2"/></svg>',
     bg: ["#e0e7ff", "#a5b4fc"],
 };
@@ -114,53 +114,54 @@ function generate() {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0; // 0 = host/lokal, 1 = guest/bot
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
 
-    let gameMode = online ? "room" : "bot"; // "solo" | "bot" | "room"
     let selected = -1, cursor = -1, bad = -1, hint = null, showCheat = false;
-    let helpOpen = false, paused = false;
+    let helpOpen = true, paused = false; /* "How to play" muncul lebih dulu setiap kali masuk game */
     let destroyed = false;
-    let botTimer = null, autoTimer = null, hintTimer = null, badTimer = null;
+    let autoTimer = null, hintTimer = null, badTimer = null;
     const pending = new Set(); // timer yang ikut dibekukan saat pause
     let pauseAt = 0;
-    const unsubs = [];
 
     const HUES = ["#f87171", "#60a5fa", "#fbbf24", "#a78bfa", "#2dd4bf"];
     const TW = 34, TH = 132, GAP = 14, X0 = 13, Y0 = 36, BR = 12.5;
     const tubeX = (i) => X0 + i * (TW + GAP);
     const ballY = (j) => Y0 + TH - 16 - j * 27;
 
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("color-sort-help-seen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("color-sort-help-seen", "1"); } catch (err) { /* storage blocked */ }
-    }  const kitUI = createGameShell(root, {
+    const kitUI = createGameShell(root, {
     prefix: "cs",
     boardClass: "cs-panel",
     category: context.category || META.category,
-    hud: { keys: { moves: "moves" }, },
+    hud: { hiddenChips: ["level", "score", "best", "time"] },
     info: [
-    { raw: "<span class=\"cs-chip gui-chip\"><i class=\"cs-dot\" style=\"background:var(--cs-accent)\"></i><b data-hud=\"status\">Ready</b></span>" },
-    { raw: "<span class=\"cs-chip gui-chip\">SORTED <b data-hud=\"sorted\">0</b>/${COLORS_N}</span>" },
-    { raw: "<span class=\"cs-chip gui-chip\" data-hud=\"deal\">DEAL #1</span>" },
-    { raw: "<span class=\"cs-chip gui-chip\" data-hud=\"p0\" hidden=\"\"><i class=\"cs-dot\" style=\"background:var(--cs-p0)\"></i><span data-hud=\"p0name\">P1</span> <b data-hud=\"p0score\">0</b></span>" },
-    { raw: "<span class=\"cs-chip gui-chip\" data-hud=\"p1\" hidden=\"\"><i class=\"cs-dot\" style=\"background:var(--cs-p1)\"></i><span data-hud=\"p1name\">Bot</span> <b data-hud=\"p1score\">0</b></span>" }
+    { raw: `<span class="cs-chip gui-chip"><i class="cs-dot" style="background:var(--cs-accent)"></i><b data-hud="status">Ready</b></span>` },
+    { raw: `<span class="cs-chip gui-chip">SORTED <b data-hud="sorted">0</b>/${COLORS_N}</span>` },
+    { raw: '<span class="cs-chip gui-chip" data-hud="deal">DEAL #1</span>' }
     ],
     controls: [
-    { label: "Solo", attrs: "type=\"button\" data-mode=\"solo\"" },
-    { label: "Bot", attrs: "type=\"button\" data-mode=\"bot\"" },
-    { label: "Undo", icon: "rotateCcw", attrs: "type=\"button\" data-undo=\"\"" },
-    { label: "New deal", attrs: "type=\"button\" data-new=\"\"" }
+    { label: "Undo", icon: "rotateCcw", attrs: 'type="button" data-undo=""' },
+    { label: "New deal", attrs: 'type="button" data-new=""' }
     ],
     board: {
       type: "builder",
       build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<div class=\"cs-board\"><svg class=\"cs-svg\" data-svg=\"\" aria-label=\"Color Sort board\"></svg></div>\n<div class=\"cs-touch\">\r\n    <button type=\"button\" data-touch=\"left\" aria-label=\"Previous tube\">◀</button>\r\n    <button type=\"button\" data-touch=\"act\" aria-label=\"Pick or drop ball\">●</button>\r\n    <button type=\"button\" data-touch=\"right\" aria-label=\"Next tube\">▶</button>\r\n    <button type=\"button\" data-touch=\"undo\" aria-label=\"Undo\" data-vundo=\"\">↩</button>\r\n  </div>");
+        const wrap = mk("div", { class: "cs-board" }, board);
+        mk("svg", { class: "cs-svg", "data-svg": "", "aria-label": "Color Sort board" }, wrap);
+      },
+    },
+    pad: {
+      build(padEl, { mk }) {
+        const keys = [
+          ["left", "arrowLeft", "Previous tube"],
+          ["act", "circleDot", "Pick or drop ball"],
+          ["right", "arrowRight", "Next tube"],
+          ["undo", "rotateCcw", "Undo"]
+        ];
+        for (const [pad, icon, label] of keys) {
+          const btn = mk("button", { type: "button", class: "cs-padbtn", "data-pad": pad, "aria-label": label }, padEl);
+          btn.innerHTML = iconSVG(icon, { size: 18 });
+        }
       },
     },
     overlays: {
@@ -169,8 +170,8 @@ export function mount(root, context = {}) {
         closeLabel: "Close", closeAction: "help-close",
         sections: [
       { title: "Desktop", items: ["<span class=\"gui-kbd\">1</span>–<span class=\"gui-kbd\">9</span> atau klik tabung untuk memilih &amp; menjatuhkan bola.","<span class=\"gui-kbd\">←</span> <span class=\"gui-kbd\">→</span> pilih tabung, <span class=\"gui-kbd\">Enter</span> / <span class=\"gui-kbd\">Space</span> aksi.","<span class=\"gui-kbd\">U</span> undo · <span class=\"gui-kbd\">N</span> deal baru · <span class=\"gui-kbd\">R</span> restart deal.","<span class=\"gui-kbd\">H</span> bantuan · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause."], paragraphs: [] },
-      { title: "Mobile", items: ["Tap tabung untuk mengambil bola, tap tabung tujuan untuk menjatuhkannya.","Gunakan tombol ◀ ● ▶ untuk navigasi &amp; aksi, ↩ untuk undo (solo)."], paragraphs: [] },
-      { title: "Rules", items: ["Pindahkan satu bola ke tabung yang kosong atau bertumpuk dengan warna sama.","Tabung penuh dengan empat bola warna sama terkunci dan dihitung selesai.","Selesaikan kelima warna untuk menang; tumpukan sama berarti draw (vs bot/rival).","Setiap deal dijamin bisa diselesaikan. Mode Solo mengizinkan undo &amp; cheats."], paragraphs: [] }
+      { title: "Mobile", items: ["Tap tabung untuk mengambil bola, tap tabung tujuan untuk menjatuhkannya.","Gunakan tombol panah, pilih, dan undo di bawah papan untuk navigasi &amp; aksi."], paragraphs: [] },
+      { title: "Rules", items: ["Pindahkan satu bola ke tabung yang kosong atau bertumpuk dengan warna sama.","Tabung penuh dengan empat bola warna sama terkunci dan dihitung selesai.","Selesaikan kelima warna untuk menang — main sendiri, tanpa lawan.","Setiap deal dijamin bisa diselesaikan. Undo &amp; cheats tersedia saat bermain."], paragraphs: [] }
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
@@ -181,8 +182,8 @@ export function mount(root, context = {}) {
         cardActions: [
       { key: "cheat", value: "hint", label: "Hint — highlight best move" },
       { key: "cheat", value: "step", label: "Auto-step — play best move" },
-      { key: "cheat", value: "solve", label: "Auto-solve ▶", attrs: "data-solvelabel" },
-      { key: "cheat", value: "tube", label: "+1 empty tube (max ${MAX_TUBES})" }
+      { key: "cheat", value: "solve", label: "Auto-solve", attrs: "data-solvelabel" },
+      { key: "cheat", value: "tube", label: '+1 empty tube (max ' + MAX_TUBES + ')' }
         ],
       },
       pause: {
@@ -191,30 +192,12 @@ export function mount(root, context = {}) {
       },
     result: {
       title: "<span data-endtitle></span>",
-      body: "<div ></div> <div class=\"cs-body\"><p data-endsub=\"\"></p></div> <div data-endbtns=\"\"></div>",
+      body: "<div class=\"cs-body\"><p data-endsub=\"\"></p></div><div data-endbtns=\"\"></div>",
     }
     },
   });
 
-  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
-  root.querySelector(".gui-controls")?.setAttribute("data-hud", "modes");
-  root.querySelectorAll("[data-ui-action]").forEach((b) => {
-    const a = b.dataset.uiAction;
-    b.dataset.act = a;
-    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
-    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
-    if (a === "cheats") b.dataset.cheatOpen = "";
-  });
-  (() => {
-    const pb = root.querySelector('[data-ui-action="pause"]');
-    if (pb && !root.querySelector('[data-pause-icon]')) {
-      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
-      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
-      pb.prepend(w);
-    }
-  })();
-  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("cs-btn-label"));
-
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
 
     const $ = (s) => root.querySelector(s);
     const svgEl = $('[data-svg]');
@@ -225,25 +208,12 @@ export function mount(root, context = {}) {
     const hud = {
         status: $('[data-hud="status"]'), sorted: $('[data-hud="sorted"]'),
         moves: $('[data-hud="moves"]'), deal: $('[data-hud="deal"]'),
-        modes: $('[data-hud="modes"]'),
-        p0: $('[data-hud="p0"]'), p0name: $('[data-hud="p0name"]'), p0score: $('[data-hud="p0score"]'),
-        p1: $('[data-hud="p1"]'), p1name: $('[data-hud="p1name"]'), p1score: $('[data-hud="p1score"]'),
     };
-
-    /* ---------------- helpers ---------------- */
-    const mySeat = () => (state ? state.seatMap[playerIndex] : 0);
-    const isSolo = () => state && state.mode === "solo";
-    const nameOf = (seat) => {
-        if (!state || state.mode === "solo") return "You";
-        const n = seat === mySeat() ? (playerName || "You") : (state.mode === "bot" ? "Bot" : "Rival");
-        return String(n).slice(0, 14);
-    };
-    const myTurn = () => state && state.status === "playing" && (state.mode === "solo" || state.turn === mySeat());
 
     /* ---------------- timer yang ikut pause ----------------
      * Semua timer disimpan dengan sisa waktu. Saat pause, timer dibekukan;
      * saat resume, anchor performance.now() digeser sebesar durasi pause
-     * sehingga tidak ada loncatan waktu (bot/hint/auto-solve tetap mulus). */
+     * sehingga tidak ada loncatan waktu (hint/auto-solve tetap mulus). */
     function armTimer(rec) {
         rec.startedAt = performance.now();
         rec.id = setTimeout(() => {
@@ -277,7 +247,6 @@ export function mount(root, context = {}) {
             for (const rec of pending) { rec.startedAt += shift; armTimer(rec); }
         }
         paused = on;
-        if (!on) syncBot();
         if (doRender) render();
     }
     function togglePause() {
@@ -293,15 +262,11 @@ export function mount(root, context = {}) {
     /* ---------------- match lifecycle ---------------- */
     function newMatch(keepDeal) {
         const base = keepDeal && state ? state.initial.map((t) => t.slice()) : generate();
-        // random posisi pemain (P1/P2) + random giliran pertama, tiap match
-        const seatMap = Math.random() < 0.5 ? [0, 1] : [1, 0];
-        const first = Math.floor(Math.random() * 2);
         state = {
-            v: 1, mode: gameMode,
+            v: 1,
             initial: base.map((t) => t.slice()), tubes: base.map((t) => t.slice()),
-            moves: 0, history: [], scores: [0, 0],
-            seatMap, first, turn: gameMode === "solo" ? 0 : first,
-            status: "playing", cheated: false, last: null,
+            moves: 0, history: [], last: null,
+            status: "playing", cheated: false,
             seq: (state?.seq || 0) + 1,
         };
         selected = -1; hint = null; cursor = -1;
@@ -313,12 +278,12 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- canonical action pipeline ---------------- */
-    function applyAction(action, seat) {
+    function applyAction(action) {
         if (!state || destroyed) return;
         const t = action?.type;
         if (t === "new" || t === "retry") { newMatch(t === "retry"); return; }
         if (t === "undo") {
-            if (state.mode !== "solo" || !state.history.length || state.status === "solved") return;
+            if (!state.history.length || state.status === "solved") return;
             const mv = state.history.pop();
             state.tubes = applyMove(state.tubes, mv.d, mv.s);
             state.moves = Math.max(0, state.moves - 1);
@@ -326,85 +291,44 @@ export function mount(root, context = {}) {
             publish(); return;
         }
         if (t === "cheat-tube") {
-            if (state.mode !== "solo" || state.tubes.length >= MAX_TUBES) return;
+            if (state.tubes.length >= MAX_TUBES) return;
             state.tubes = state.tubes.concat([[]]);
             state.cheated = true; publish(); return;
         }
         if (t === "move") {
             const { s, d } = action;
-            if (state.status !== "playing" || seat !== state.turn) return;
+            if (state.status !== "playing") return;
             if (!Number.isInteger(s) || !Number.isInteger(d)) return;
             if (s < 0 || d < 0 || s >= state.tubes.length || d >= state.tubes.length) return;
             if (!canMove(state.tubes, s, d)) return;
             state.tubes = applyMove(state.tubes, s, d);
             state.moves++;
-            if (state.mode === "solo") state.history.push({ s, d });
-            else if (tubeDone(state.tubes[d])) state.scores[seat]++;
+            state.history.push({ s, d });
             state.last = { s, d };
-            state.turn = state.mode === "solo" ? 0 : 1 - seat;
             state.status = isSolved(state.tubes) ? "solved" : (hasLegalMove(state.tubes) ? "playing" : "stuck");
             if (state.status !== "playing") stopAuto();
             publish();
         }
     }
 
-    function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, mySeat());
-    }
+    function submitAction(action) { applyAction(action); }
 
-    function publish() {
-        render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-        syncBot();
-    }
+    function publish() { render(); }
 
-    /* ---------------- bot (mode "bot" saja) ---------------- */
-    function botChoose() {
-        const sol = solve(state.tubes);
-        if (sol && sol.length && Math.random() < 0.85) return sol[0];
-        // variasi: pilih move heuristik terbaik (tetap legal)
-        let best = null, bestSc = -1;
-        for (let s = 0; s < state.tubes.length; s++)
-            for (let d = 0; d < state.tubes.length; d++) {
-                if (!canMove(state.tubes, s, d)) continue;
-                const src = state.tubes[s], dst = state.tubes[d];
-                let sc = Math.random() * 8;
-                if (dst.length === CAP - 1 && dst.every((v) => v === top(src))) sc += 100;
-                else if (dst.length) sc += 10 + dst.length;
-                else if (src.every((v) => v === src[0])) sc -= 20;
-                if (sc > bestSc) { bestSc = sc; best = [s, d]; }
-            }
-        return best;
-    }
-    function syncBot() {
-        cancelTimer(botTimer); botTimer = null;
-        if (paused || destroyed || online || !state || state.mode !== "bot") return;
-        const botSeat = state.seatMap[1];
-        if (state.status !== "playing" || state.turn !== botSeat) return;
-        const seq = state.seq;
-        botTimer = later(() => {
-            botTimer = null;
-            if (destroyed || paused || !state || state.seq !== seq || state.status !== "playing") return;
-            const mv = botChoose();
-            if (mv) applyAction({ type: "move", s: mv[0], d: mv[1] }, botSeat);
-        }, 650 + Math.random() * 600);
-    }
-
-    /* ---------------- cheats (solo) ---------------- */
+    /* ---------------- cheats ---------------- */
     function stopAuto() { cancelTimer(autoTimer); autoTimer = null; }
     function autoStep() {
         autoTimer = null;
-        if (destroyed || paused || !isSolo() || state.status !== "playing") return;
+        if (destroyed || paused || !state || state.status !== "playing") return;
         const sol = solve(state.tubes);
         if (!sol || !sol.length) return;
-        applyAction({ type: "move", s: sol[0][0], d: sol[0][1] }, 0);
-        if (!destroyed && !paused && isSolo() && state.status === "playing")
+        applyAction({ type: "move", s: sol[0][0], d: sol[0][1] });
+        if (!destroyed && !paused && state.status === "playing")
             autoTimer = later(autoStep, 180);
     }
     function doCheat(kind) {
         if (kind === "close") { showCheat = false; render(); return; }
-        if (!isSolo() || paused) return;
+        if (!state || paused) return;
         if (kind === "hint") {
             const sol = solve(state.tubes);
             if (sol && sol.length) {
@@ -418,7 +342,7 @@ export function mount(root, context = {}) {
             const sol = solve(state.tubes);
             if (sol && sol.length) {
                 state.cheated = true;
-                applyAction({ type: "move", s: sol[0][0], d: sol[0][1] }, 0);
+                applyAction({ type: "move", s: sol[0][0], d: sol[0][1] });
             }
             showCheat = false; render(); return;
         }
@@ -428,7 +352,7 @@ export function mount(root, context = {}) {
             autoTimer = later(autoStep, 180);
             showCheat = false; render(); return;
         }
-        if (kind === "tube") { applyAction({ type: "cheat-tube" }, 0); showCheat = false; render(); }
+        if (kind === "tube") { applyAction({ type: "cheat-tube" }); showCheat = false; render(); }
     }
 
     /* ---------------- interaksi papan ---------------- */
@@ -439,7 +363,6 @@ export function mount(root, context = {}) {
     }
     function onTube(i) {
         if (!state || state.status !== "playing" || showCheat || helpOpen || paused) return;
-        if (!myTurn()) { flashBad(i); return; }
         if (!Number.isInteger(i) || i < 0 || i >= state.tubes.length) return;
         cursor = i;
         if (selected === -1) {
@@ -452,7 +375,6 @@ export function mount(root, context = {}) {
             const mv = { type: "move", s: selected, d: i };
             selected = -1;
             submitAction(mv);
-            if (online && !room.isHost) render(); // guest: tunggu state kanonik dari host
         } else {
             flashBad(i);
             selected = state.tubes[i].length && state.tubes[i].length < CAP && !tubeDone(state.tubes[i]) ? i : -1;
@@ -463,56 +385,35 @@ export function mount(root, context = {}) {
     /* ---------------- render ---------------- */
     function syncUI() {
         if (!state) {
-            hud.status.textContent = "Waiting for host…";
+            hud.status.textContent = "Ready";
             hud.sorted.textContent = "0";
             hud.moves.textContent = "0";
             hud.deal.textContent = "DEAL —";
-            hud.modes.hidden = true;
-            hud.p0.hidden = hud.p1.hidden = true;
         } else {
             const ts = state.tubes;
             hud.status.textContent =
                 state.status === "solved" ? "Solved" :
                     state.status === "stuck" ? "No moves" :
-                        paused ? "Paused" :
-                            state.mode === "solo" ? "Your move" :
-                                state.turn === mySeat() ? "Your turn" :
-                                    state.mode === "bot" ? "Bot thinking…" : "Rival's turn";
+                        paused ? "Paused" : "Your move";
             hud.sorted.textContent = ts.filter(tubeDone).length;
             hud.moves.textContent = state.moves;
             hud.deal.textContent = "DEAL #" + state.seq;
-            hud.modes.hidden = online || state.mode !== "bot" && gameMode === "room";
-            for (const b of hud.modes.querySelectorAll("[data-mode]"))
-                b.classList.toggle("on", b.dataset.mode === gameMode);
-            const duo = state.mode !== "solo";
-            hud.p0.hidden = hud.p1.hidden = !duo;
-            if (duo) {
-                hud.p0name.textContent = nameOf(0);
-                hud.p1name.textContent = nameOf(1);
-                hud.p0score.textContent = state.scores[0];
-                hud.p1score.textContent = state.scores[1];
-                hud.p0.classList.toggle("on", state.turn === 0 && state.status === "playing");
-                hud.p1.classList.toggle("on", state.turn === 1 && state.status === "playing");
-            }
         }
         const undoBtn = $('[data-undo]');
-        const undoOk = Boolean(state && isSolo() && state.history.length > 0 && state.status !== "solved");
-        undoBtn.hidden = !state || !isSolo() || online;
+        const undoOk = Boolean(state && state.history.length > 0 && state.status !== "solved");
+        undoBtn.hidden = !state;
         undoBtn.disabled = !undoOk;
-        $('[data-vundo]').hidden = undoBtn.hidden;
-        $('[data-vundo]').disabled = !undoOk;
+        const padUndo = $('[data-pad="undo"]');
+        if (padUndo) padUndo.disabled = !undoOk;
         const cheatBtn = root.querySelector("[data-cheats]");
-        cheatBtn.hidden = !state || !isSolo() || online;
+        cheatBtn.hidden = !state;
         cheatBtn.classList.toggle("on", Boolean(state && state.cheated));
         const newBtn = $('[data-new]');
         newBtn.hidden = !state;
         const pauseBtn = root.querySelector("[data-pause]");
         pauseBtn.disabled = !state || state.status !== "playing";
-        const pLabel = pauseBtn.querySelector(".cs-btn-label");
-        if (pLabel) pLabel.textContent = paused ? "Resume" : "Pause";
-        pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.title = paused ? "Resume (P)" : "Pause (P)";
-        $('[data-pause-icon]').innerHTML = iconSVG(paused ? "play" : "pause", { size: 14 });
+        kitUI.setButton("pause", { icon: paused ? "play" : "pause", label: paused ? "Resume" : "Pause" });
         $('[data-solvelabel]').innerHTML = autoTimer ? "Stop auto-solve &#9632;" : "Auto-solve &#9654;";
 
         const finished = Boolean(state && state.status !== "playing");
@@ -522,25 +423,17 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
 
         if (!finished) return;
-        const scoreLine = nameOf(0) + " " + state.scores[0] + " — " + state.scores[1] + " " + nameOf(1);
-        let title, sub;
-        if (state.mode === "solo") {
-            title = state.status === "solved" ? "Solved!" : "No moves left";
-            sub = state.status === "solved"
-                ? state.moves + " moves" + (state.cheated ? " · assisted" : "")
-                : "Undo a step or deal again.";
-        } else {
-            const [a, b] = state.scores;
-            title = a === b ? "Draw" : nameOf(a > b ? 0 : 1) + " wins!";
-            sub = scoreLine + " · " + state.moves + " moves" + (state.status === "stuck" ? " · board stuck" : "");
-        }
+        const title = state.status === "solved" ? "Solved!" : "No moves left";
+        const sub = state.status === "solved"
+            ? state.moves + " moves" + (state.cheated ? " · assisted" : "")
+            : "Undo a step or deal again.";
         $('[data-endtitle]').textContent = title;
         $('[data-endsub]').textContent = sub;
         $('[data-endbtns]').innerHTML =
-            (state.mode === "solo" && state.status === "stuck" && state.history.length
-                ? '<button type="button" class="cs-btn" data-act="undo">Undo</button>' : "") +
-            '<button type="button" class="cs-btn primary" data-act="new">New deal</button>' +
-            '<button type="button" class="cs-btn" data-act="retry">Retry</button>';
+            (state.status === "stuck" && state.history.length
+                ? '<button type="button" class="gui-btn" data-act="undo">Undo</button>' : "") +
+            '<button type="button" class="gui-btn gui-primary" data-act="new">New deal</button>' +
+            '<button type="button" class="gui-btn" data-act="retry">Retry</button>';
     }
 
     function render() {
@@ -585,7 +478,8 @@ export function mount(root, context = {}) {
         if (el.closest("[data-help]")) { toggleHelp(); return; }
         if (el.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (el.closest("[data-exit]")) { onExit(); return; }
-        if (el.closest("[data-cheats]")) { if (isSolo() && !helpOpen && !paused) { showCheat = !showCheat; render(); } return; }
+        if (el.closest("[data-cheat-close]")) { showCheat = false; render(); return; }
+        if (el.closest("[data-cheats]")) { if (!helpOpen && !paused) { showCheat = !showCheat; render(); } return; }
         if (el.closest("[data-pause]")) { togglePause(); return; }
         if (el.closest("[data-resume]")) { if (paused) setPaused(false); return; }
         if (el.closest("[data-restart]")) { submitAction({ type: "retry" }); return; }
@@ -593,17 +487,11 @@ export function mount(root, context = {}) {
         if (el.closest("[data-undo]")) { submitAction({ type: "undo" }); return; }
         const tube = el.closest("[data-tube]");
         if (tube) { onTube(Number(tube.dataset.tube)); return; }
-        const modeBtn = el.closest("[data-mode]");
-        if (modeBtn && !online) {
-            const m = modeBtn.dataset.mode;
-            if (m !== gameMode) { gameMode = m; newMatch(false); }
-            return;
-        }
         const cheatBtn = el.closest("[data-cheat]");
         if (cheatBtn) { doCheat(cheatBtn.dataset.cheat); return; }
-        const touch = el.closest("[data-touch]");
-        if (touch && state && !paused && !helpOpen && !showCheat) {
-            const k = touch.dataset.touch, n = state.tubes.length;
+        const pad = el.closest("[data-pad]");
+        if (pad && state && !paused && !helpOpen && !showCheat) {
+            const k = pad.dataset.pad, n = state.tubes.length;
             if (k === "left") { cursor = cursor <= 0 ? n - 1 : cursor - 1; render(); }
             else if (k === "right") { cursor = cursor >= n - 1 ? 0 : cursor + 1; render(); }
             else if (k === "act") { if (cursor < 0) cursor = 0; onTube(cursor); }
@@ -628,7 +516,7 @@ export function mount(root, context = {}) {
         const code = e.code, k = e.key;
         if (code === "KeyH") { toggleHelp(); e.preventDefault(); return; }
         if (code === "KeyC") {
-            if (!helpOpen && !paused && isSolo()) { showCheat = !showCheat; render(); }
+            if (!helpOpen && !paused) { showCheat = !showCheat; render(); }
             e.preventDefault(); return;
         }
         if (code === "KeyP" || code === "Escape" || k === "Escape") {
@@ -637,8 +525,8 @@ export function mount(root, context = {}) {
             else togglePause();
             e.preventDefault(); return;
         }
-        if (code === "KeyR") { submitAction({ type: "retry" }); e.preventDefault(); return; }
         if (helpOpen || showCheat || paused) { e.preventDefault(); return; }
+        if (code === "KeyR") { submitAction({ type: "retry" }); e.preventDefault(); return; }
         if (code === "KeyN") { submitAction({ type: "new" }); e.preventDefault(); return; }
         if (code === "KeyU") { submitAction({ type: "undo" }); e.preventDefault(); return; }
         if (k >= "1" && k <= "9") {
@@ -656,24 +544,9 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", handleKey);
 
-    /* ---------------- init: online (host-authoritative) / lokal ---------------- */
+    /* ---------------- init: solo lokal ---------------- */
     render();
-    if (online) {
-        const u1 = room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (typeof u1 === "function") unsubs.push(u1);
-        if (room.isHost) {
-            newMatch(false); // host: deal + random seatMap + random giliran pertama
-            const u2 = room.onAction((action) => applyAction(action, state ? state.seatMap[1] : 1));
-            if (typeof u2 === "function") unsubs.push(u2);
-        } else {
-            const u3 = room.onState((nextState) => {
-                state = nextState; selected = -1; hint = null; cursor = -1; render();
-            });
-            if (typeof u3 === "function") unsubs.push(u3);
-        }
-    } else {
-        newMatch(false); // lokal: mode "bot" (bisa diganti Solo via toggle)
-    }
+    newMatch(false);
 
     return {
         destroy() {
@@ -682,7 +555,6 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", handleKey);
             for (const rec of Array.from(pending)) cancelTimer(rec);
             stopAuto();
-            unsubs.forEach((u) => { try { u(); } catch (_) { } });
         },
     };
 }

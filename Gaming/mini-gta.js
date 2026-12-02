@@ -724,14 +724,14 @@ export function mount(root, context = {}) {
       },
       pad: {
         build(padEl, { mk }) {
-          const dpad = mk("div", { class: "gta-dpad" }, padEl);
+          const dpad = mk("div", { class: "gui-dpad" }, padEl);
           for (const [key, label, icon] of [["u", "Up", "arrowUp"], ["l", "Left", "arrowLeft"], ["d", "Down", "arrowDown"], ["r", "Right", "arrowRight"]]) {
-            const b = mk("button", { type: "button", "data-k": key, "aria-label": label }, dpad);
-            b.innerHTML = iconSVG(icon, { size: 16 });
+            const b = mk("button", { class: "gui-key", type: "button", "data-k": key, "data-pad": key, "aria-label": label }, dpad);
+            b.innerHTML = iconSVG(icon, { size: 18 });
           }
-          const acts = mk("div", { class: "gta-acts" }, padEl);
-          for (const [key, label] of [["fire", "Fire"], ["use", "Use"], ["swap", "Swap"], ["med", "Medkit"]]) {
-            mk("button", { type: "button", "data-k": key, "aria-label": label, text: label.toUpperCase() }, acts);
+          const acts = mk("div", { class: "gui-acts" }, padEl);
+          for (const [key, label, cls] of [["fire", "Fire", "fire"], ["use", "Use", ""], ["swap", "Swap", ""], ["med", "Medkit", ""]]) {
+            mk("button", { class: `gui-key${cls ? " " + cls : ""}`, type: "button", "data-k": key, "data-pad": key, "aria-label": label, text: label.toUpperCase() }, acts);
           }
           mk("span", { class: "gta-hint", text: "E use · Q swap · M medkit · Space fire" }, padEl);
         },
@@ -739,7 +739,9 @@ export function mount(root, context = {}) {
     });
     /* UI-kit alias: tombol standar memakai data-act seperti game lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
-    root.querySelector(".game-app")?.classList.add("touch");
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+      root.querySelector(".game-app")?.classList.add("touch");
+    }
 
             const $ = (s) => app.querySelector(s);
             const hud = {
@@ -815,8 +817,9 @@ export function mount(root, context = {}) {
             const cheat = { god: false, noHeat: false, noCops: false, infiniteAmmo: false };
             let seenHelp = true;
             try { seenHelp = localStorage.getItem("miniGtaHelpSeen") === "1"; } catch (err) { seenHelp = true; }
+            // Show How to Play first when entering the game.
+            helpOpen = true;
             if (!seenHelp) {
-                helpOpen = true;
                 try { localStorage.setItem("miniGtaHelpSeen", "1"); } catch (err) { /* storage blocked */ }
             }
             const CHEAT_TOGGLES = [
@@ -2084,20 +2087,14 @@ export function mount(root, context = {}) {
                             S.cp++;
                             SFX.door();
                             if (S.cp >= RACE_CPS.length) {
-                                const place =
-                                    1 + G.vehs.filter((v) => v.ai === "race" && v.done).length;
-                                const pay = raceReward(place);
+                                const pay = raceReward(1);
                                 G.money += pay;
                                 G.earned += pay;
                                 G.vehs = G.vehs.filter((v) => v.ai !== "race");
                                 G.side = null;
                                 sideCd = 3;
                                 SFX.cash();
-                                toast(
-                                    place === 1
-                                        ? "Race won! $" + pay
-                                        : "Finished " + (place === 2 ? "2nd" : "3rd") + ". $" + pay,
-                                );
+                                toast("Race complete! $" + pay);
                             }
                         }
                     } else if (S.kind === "taxi") {
@@ -2176,16 +2173,6 @@ export function mount(root, context = {}) {
                             return;
                         }
                         G.side = { kind: "race", cp: 0 };
-                        for (let i = 0; i < 2; i++)
-                            G.vehs.push(
-                                mkVeh(
-                                    VEHS[1],
-                                    SIDE_PTS.race.x + (i + 1) * 55,
-                                    SIDE_PTS.race.y,
-                                    0,
-                                    { ai: "race" },
-                                ),
-                            );
                         SFX.job();
                         toast("Street race! Hit all " + RACE_CPS.length + " checkpoints.");
                     } else if (dist(G.px, G.py, SIDE_PTS.taxi.x, SIDE_PTS.taxi.y) < 55) {

@@ -13,7 +13,7 @@ export const META = {
     name: "True or False",
     category: "trivia",
     catLabel: "Trivia",
-    desc: "Fakta atau mitos? Jawab bergiliran melawan bot atau teman: 10 soal acak, 3 nyawa, level makin menantang.",
+    desc: "Fakta atau mitos? Jawab 10 soal acak, jaga 3 nyawa, dan taklukkan level yang makin menantang.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="24" r="17"/><path d="M16 24l6 6 11-11"/></svg>',
     bg: ["#99f6e4", "#0d9488"],
     bestKey: "trueOrFalseBestLevel",
@@ -165,24 +165,15 @@ function shuffle(src) {
     return a;
 }
 function timeFor(level) { return level <= 2 ? 10 : Math.max(6, 11 - level); }
-function botAccuracy(d, level) {
-    return Math.min(0.93, ({ 1: 0.86, 2: 0.74, 3: 0.62 }[d] || 0.7) + (level - 1) * 0.02);
-}
 
-/* Generator level acak yang DIJAMIN bisa diselesaikan & adil:
-   - 10 soal unik, tanpa topik kembar (tag)
-   - tepat 5 fakta + 5 mitos per pertandingan
-   - tiap pemain dapat 5 soal dengan komposisi 2-3 fakta (seimbang)
-   - kesulitan mengikuti level; menang selalu mungkin (jawab sempurna = 0 salah) */
-function generateDeck(level, firstSeat) {
+/* Generator level acak: 10 soal unik, tepat 5 fakta + 5 mitos,
+   tanpa topik kembar, kesulitan mengikuti level. */
+function generateDeck(level) {
     const diffs = shuffle(DIFF_PLAN[Math.min(level, DIFF_PLAN.length) - 1]);
-    const kTrue = 2 + Math.floor(Math.random() * 2);
-    const mk = (k) => shuffle(Array.from({ length: 5 }, (_, i) => i < k));
-    const patterns = [mk(kTrue), mk(5 - kTrue)]; // [pemain jalan dulu, pemain kedua]
+    const wantAns = shuffle(Array.from({ length: TOTAL }, (_, i) => i < TOTAL / 2));
     const used = new Set(), tags = new Set(), deck = [];
     for (let i = 0; i < TOTAL; i++) {
-        const seat = (firstSeat + i) % 2;
-        const want = patterns[seat === firstSeat ? 0 : 1].pop();
+        const want = wantAns[i];
         const pref = diffs[i];
         let pool = BANK.filter((it) => !used.has(it) && it.a === want && it.d === pref && (!it.t || !tags.has(it.t)));
         if (!pool.length) pool = BANK.filter((it) => !used.has(it) && it.a === want && (!it.t || !tags.has(it.t)));
@@ -197,66 +188,50 @@ function generateDeck(level, firstSeat) {
 }
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const myActor = online && !room.isHost ? 1 : 0; // 0 = host/lokal, 1 = tamu/bot
-    const authority = !online || room.isHost;       // pemegang otoritas timer & transisi
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
     let dead = false;
 
-    let helpOpen = false, cheatsOpen = false, paused = false;
+    let helpOpen = true; // modal How to play tampil dulu saat masuk game
+    let cheatsOpen = false, paused = false;
     const cheats = { reveal: false, freeze: false, lives: false, auto: false };
     let cheatUsed = false, frozenLeft = null, engineKey = "";
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("trueOrFalseHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("trueOrFalseHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
-    /* Pause-aware scheduling: wall-clock anchors slide forward on resume so
-       the question timer never jumps, and pending bot/transition timers only
-       replay the time they had left. */
+    /* Pause-aware scheduling: timer soal tidak melompat saat panel dibuka. */
     const timers = new Map();
     let deferred = [], timerSeq = 0;
     let frozen = false, freezeStart = 0, clockOffset = 0;
     const nowMs = () => Date.now() - clockOffset;
     const blocked = () => helpOpen || cheatsOpen || paused;
 
-    const unsubs = [];
-    const READY_SUB = "Pisahkan fakta dari mitos! " + TOTAL + " soal bergiliran, " + LIVES +
-        " nyawa per pemain, waktu makin singkat tiap level. Posisi pemain & giliran pertama diundi.";
+    const READY_SUB = "Pisahkan fakta dari mitos! " + TOTAL + " soal acak, " + LIVES +
+        " nyawa, waktu makin singkat tiap level. Jawab benar untuk naik level.";
 
     /* ---------------- shell dari UI kit bersama ---------------- */
     const ui = createGameShell(root, {
       prefix: "tf",
       category: context.category || META.category,
       hud: {
-        keys: { round: "q", score: "score0" },
-        values: { q: "–", score0: 0 },
-        hiddenChips: ["tries"],
+        keys: { round: "q", score: "score", tries: "lives", best: "best" },
+        values: { q: "–", score: 0, lives: LIVES, best: best > 0 ? "LV " + best : "—" },
       },
       info: [
         { key: "lv", label: "LV", value: 1 },
-        { key: "score1", label: "P2", value: 0 },
         { raw: '<span class="gui-chip tf-status"><i class="game-status-dot"></i><span data-status>Siap</span></span>' },
       ],
       board: {
         type: "builder",
         build(board, { mk }) {
           const arena = mk("div", { class: "tf-arena" }, board);
-          const players = mk("div", { class: "tf-players" }, arena);
-          for (let i = 0; i < 2; i++) {
-            const card = mk("div", { class: "tf-pc", "data-pc": String(i) }, players);
-            mk("span", { class: "tf-plabel", "data-plabel": "", text: "Pemain " + (i + 1) }, card);
-            mk("span", { class: "tf-pname", "data-pname": "", text: "—" }, card);
-            const stats = mk("span", { class: "tf-pstats" }, card);
-            mk("span", { "data-phearts": "" }, stats);
-            mk("span", { "data-pscore": "", text: "0 benar" }, stats);
-          }
+          const top = mk("div", { class: "tf-top" }, arena);
+          const statLives = mk("div", { class: "tf-stat" }, top);
+          mk("span", { class: "tf-stat-label", text: "Nyawa" }, statLives);
+          mk("span", { class: "tf-hearts", "data-hearts": "" }, statLives);
+          const statScore = mk("div", { class: "tf-stat" }, top);
+          mk("span", { class: "tf-stat-label", text: "Benar" }, statScore);
+          mk("span", { class: "tf-stat-value", "data-correct": "", text: "0/" + TOTAL }, statScore);
           mk("div", { class: "tf-notice", "data-notice": "" }, arena);
           const timer = mk("div", { class: "tf-timer" }, arena);
           mk("div", { class: "tf-fill", "data-timer": "" }, timer);
@@ -308,7 +283,7 @@ export function mount(root, context = {}) {
           tag: TOTAL + " SOAL",
           body: '<p data-el="readySub">' + READY_SUB + "</p>",
           actions: [
-            { label: "Mulai pertandingan", attrs: ' data-act="start"' },
+            { label: "Mulai main", attrs: ' data-act="start"' },
             { label: "Cara bermain", attrs: " data-help" },
           ],
         },
@@ -331,22 +306,17 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Tujuan", items: [
               "Jawab <b>BENAR</b> (fakta) atau <b>SALAH</b> (mitos) untuk tiap pernyataan.",
-              TOTAL + " soal per pertandingan — masing-masing pemain mendapat 5 soal, bergiliran.",
+              "Selesaikan " + TOTAL + " soal dalam satu level untuk naik ke level berikutnya.",
             ] },
             { title: "Aturan", items: [
+              "Kamu punya " + LIVES + " nyawa. Jawaban salah atau kehabisan waktu mengurangi 1 nyawa.",
+              "Nyawa habis = permainan berakhir. Jawaban benar menambah skor.",
               "Waktu per soal: 10 detik di level awal, turun sampai 6 detik di level tinggi.",
-              "Jawaban benar +1 poin. Salah / kehabisan waktu = kehilangan 1 dari " + LIVES + " nyawa.",
-              "Kehabisan nyawa = langsung kalah. Jika semua soal selesai, poin tertinggi menang (bisa seri).",
               "Setiap jawaban dilengkapi penjelasan singkat — menang sambil belajar.",
             ] },
-            { title: "Level acak yang adil", items: [
+            { title: "Level", items: [
               "Tiap level disusun acak dari " + BANK.length + " soal: dijamin 5 fakta + 5 mitos, tanpa topik kembar.",
-              "Komposisi soal kedua pemain seimbang — selalu bisa dimenangkan dengan jawaban sempurna.",
-              "Menang membuka level berikutnya: soal lebih sulit, waktu lebih singkat, bot lebih pintar.",
-            ] },
-            { title: "Giliran & posisi acak", items: [
-              "Siapa yang jalan duluan diundi setiap pertandingan — termasuk saat melawan bot.",
-              "Di multiplayer, posisi Pemain 1 / Pemain 2 juga diacak untuk kedua sisi.",
+              "Level lebih tinggi berarti soal lebih sulit dan waktu lebih singkat.",
             ] },
             { title: "Kontrol", items: [
               'Desktop: klik tombol, atau <span class="gui-kbd">T</span>/<span class="gui-kbd">←</span> = benar, <span class="gui-kbd">F</span>/<span class="gui-kbd">→</span> = salah, <span class="gui-kbd">Spasi</span> = mulai/lanjut.',
@@ -354,7 +324,7 @@ export function mount(root, context = {}) {
               "Mobile: gunakan tombol virtual besar di bawah papan; tombol HUD untuk Help/Cheats/Pause/Restart/Exit.",
             ] },
             { title: "Cheat", items: [
-              "Hanya tersedia di mode offline (lawan bot). Saat cheat dipakai, level tidak dicatat sebagai rekor.",
+              "Cheat tersedia untuk latihan. Saat cheat dipakai, level tidak dicatat sebagai rekor.",
               "Waktu ikut berhenti saat panel mana pun dibuka — aman membaca bantuan di tengah soal.",
             ] },
           ],
@@ -364,7 +334,7 @@ export function mount(root, context = {}) {
         cheat: {
           title: "Panel cheat",
           closeLabel: "Close", closeAction: "cheat-close",
-          paragraphs: ["Hanya mode offline. Rekor level tidak dicatat selama cheat dipakai."],
+          paragraphs: ["Rekor level tidak dicatat selama cheat dipakai."],
           toggles: [
             { key: "cheat", value: "reveal", label: "Bocorkan jawaban" },
             { key: "cheat", value: "freeze", label: "Bekukan waktu" },
@@ -387,7 +357,8 @@ export function mount(root, context = {}) {
         noticeEl = $("[data-notice]"), timerFill = $("[data-timer]"), secsEl = $("[data-secs]"),
         catEl = $("[data-cat]"), diffEl = $("[data-diff]"),
         hudLv = $('[data-hud="lv"]'), hudQ = $('[data-hud="q"]'),
-        hudScore = [$('[data-hud="score0"]'), $('[data-hud="score1"]')], bestEl = $('[data-hud="best"]'),
+        hudScore = $('[data-hud="score"]'), hudLives = $('[data-hud="lives"]'), hudBest = $('[data-hud="best"]'),
+        heartsEl = $("[data-hearts]"), correctEl = $("[data-correct]"),
         ovReady = $('[data-ov="ready"]'), readySub = $('[data-el="readySub"]'),
         ovOver = $('[data-ov="over"]'), ovTitle = $('[data-el="overTitle"]'), ovReason = $('[data-el="overReason"]'),
         ovScore = $('[data-el="overScore"]'), ovNote = $('[data-el="overNote"]'), startLabel = $("[data-startlabel]"),
@@ -395,7 +366,6 @@ export function mount(root, context = {}) {
         cheatBtn = $("[data-cheats]"), pauseBtn = $("[data-pause]"), skipBtn = $("[data-skip]");
     const startBtns = $$('[data-act="start"]');
     const ansBtns = $$('[data-act="ans"]').map((b) => ({ b, v: b.dataset.v === "true" }));
-    const pcEls = [$('[data-pc="0"]'), $('[data-pc="1"]')];
     const cheatInputs = $$("[data-cheat]");
 
     /* ---------------- helpers ---------------- */
@@ -440,20 +410,14 @@ export function mount(root, context = {}) {
         render();
     }
     function toggleCheats(on) {
-        if (online) return;
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         if (cheatsOpen) helpOpen = false;
         render();
     }
     function togglePause(on) {
-        if (online || dead) return;
+        if (dead) return;
         paused = typeof on === "boolean" ? on : !paused;
         render();
-    }
-    function turnActor() { return state ? state.seatMap[state.turn] : 0; }
-    function myTurn() { return !!state && turnActor() === myActor; }
-    function nameOf(actor) {
-        return actor === myActor ? (playerName || "Kamu") : (online ? "Lawan" : "Bot");
     }
     function heartHtml(l) {
         let s = "";
@@ -462,75 +426,67 @@ export function mount(root, context = {}) {
     }
     function readyState() {
         return {
-            phase: "ready", level: 1, m: 0, seatMap: [0, 1], turn: 0, first: 0,
-            deck: [], timeLimit: 10, q: 0, correct: [0, 0], lives: [LIVES, LIVES],
-            picked: null, lastGood: null, po: null, winner: null, reason: "", deadline: 0,
+            phase: "ready", level: 1, m: 0,
+            deck: [], timeLimit: 10, q: 0, correct: 0, lives: LIVES,
+            picked: null, lastGood: null, winner: null, reason: "", deadline: 0,
         };
     }
 
-    /* ---------------- state machine (otoritas: lokal / host) ---------------- */
+    /* ---------------- state machine ---------------- */
     function startMatch(level) {
-        const turn = Math.floor(Math.random() * 2); // giliran pertama acak (vs bot & online)
-        const seatMap = shuffle([0, 1]);            // posisi Pemain 1/2 acak (host & tamu)
-        const g = generateDeck(level, turn);
+        const g = generateDeck(level);
         state = {
             phase: "ask", level, m: (state ? state.m : 0) + 1,
-            seatMap, turn, first: turn,
             deck: g.deck, timeLimit: g.timeLimit, q: 0,
-            correct: [0, 0], lives: [LIVES, LIVES],
-            picked: null, lastGood: null, po: null,
+            correct: 0, lives: LIVES,
+            picked: null, lastGood: null,
             winner: null, reason: "", deadline: nowMs() + g.timeLimit * 1000,
         };
         cheatUsed = false; frozenLeft = null; engineKey = ""; helpOpen = false; cheatsOpen = false;
     }
     function resolve(v) {
-        const it = state.deck[state.q], actor = turnActor();
+        const it = state.deck[state.q];
         const good = v === it.a;
         state.picked = v; state.lastGood = good;
-        if (good) state.correct[actor]++;
-        else if (!(cheats.lives && !online && actor === myActor)) state.lives[actor] = Math.max(0, state.lives[actor] - 1);
+        if (good) state.correct++;
+        else if (!cheats.lives) state.lives = Math.max(0, state.lives - 1);
         state.phase = "reveal"; state.deadline = 0;
-        if (state.lives[actor] <= 0) state.po = actor; // kalah karena nyawa, diputuskan setelah reveal
     }
     function advance() {
-        if (state.po !== null) { finish(1 - state.po, "lives"); return; }
-        if (state.q >= TOTAL - 1) {
-            const a = state.correct[0], b = state.correct[1];
-            finish(a === b ? "draw" : (a > b ? 0 : 1), "score");
-            return;
-        }
-        state.q++; state.turn = 1 - state.turn;
+        if (state.lives <= 0) { finish("lose", "lives"); return; }
+        if (state.q >= TOTAL - 1) { finish("win", "clear"); return; }
+        state.q++;
         state.picked = null; state.lastGood = null;
         state.phase = "ask"; state.deadline = nowMs() + state.timeLimit * 1000;
     }
     function finish(winner, reason) {
         state.winner = winner; state.reason = reason; state.phase = "over"; state.deadline = 0;
-        if (!online && winner === 0 && !cheatUsed && state.level > best) {
+        if (winner === "win" && !cheatUsed && state.level > best) {
             best = state.level;
             try { localStorage.setItem(META.bestKey, String(best)); } catch (_) { }
         }
     }
 
-    function applyAction(action, actor) {
-        if (dead || !state || !action || (actor !== 0 && actor !== 1)) return;
+    function applyAction(action) {
+        if (dead || !state || !action) return;
         const t = action.type;
         if (t === "start") {
             if (state.phase !== "ready" && state.phase !== "over") return;
-            const won = state.phase === "over" && state.winner !== null && state.winner !== "draw";
+            const won = state.phase === "over" && state.winner === "win";
             startMatch(won ? Math.min(state.level + 1, MAX_LEVEL) : state.level);
         } else if (t === "restart") {
             startMatch(state.level);
         } else if (t === "answer") {
-            if (state.phase !== "ask" || actor !== turnActor() || typeof action.value !== "boolean") return;
+            if (state.phase !== "ask" || typeof action.value !== "boolean") return;
             resolve(action.value);
         } else if (t === "timeout") {
-            if (state.phase !== "ask" || actor !== turnActor()) return;
+            if (state.phase !== "ask") return;
             resolve(null);
         } else if (t === "next") {
-            if (state.phase !== "reveal" || actor !== turnActor()) return;
+            if (state.phase !== "reveal") return;
             advance();
         } else if (t === "skip") {
-            if (online || state.phase !== "ask" || actor !== turnActor()) return;
+            if (state.phase !== "ask") return;
             cheatUsed = true;
             advance();
         } else return;
@@ -539,17 +495,15 @@ export function mount(root, context = {}) {
 
     function submitAction(action) {
         if (dead || blocked()) return;
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, myActor);
+        applyAction(action);
     }
 
     function publish() {
         render();
         syncEngine();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
     }
 
-    /* ---------------- mesin lokal: bot, auto-cheat, transisi reveal ---------------- */
+    /* ---------------- mesin lokal: auto-cheat & transisi reveal ---------------- */
     function syncEngine() {
         if (dead || !state) return;
         const key = state.m + ":" + state.phase + ":" + state.q;
@@ -557,26 +511,15 @@ export function mount(root, context = {}) {
         engineKey = key;
         clearTimers();
         if (state.phase === "ask") {
-            frozenLeft = (!online && cheats.freeze) ? state.timeLimit * 1000 : null;
-            if (!online && turnActor() === 1) { // giliran bot
-                const it = state.deck[state.q];
-                const delay = Math.min(1300 + Math.random() * 2500, state.timeLimit * 1000 - 1500);
-                later(delay, () => {
-                    if (state && state.phase === "ask" && turnActor() === 1) {
-                        const ok = Math.random() < botAccuracy(it.d, state.level);
-                        applyAction({ type: "answer", value: ok ? it.a : !it.a }, 1);
-                    }
-                });
-            }
-            if (!online && cheats.auto && turnActor() === myActor) { // cheat auto-jawab
+            frozenLeft = cheats.freeze ? state.timeLimit * 1000 : null;
+            if (cheats.auto) {
                 later(900, () => {
-                    if (state && state.phase === "ask" && turnActor() === myActor)
-                        applyAction({ type: "answer", value: state.deck[state.q].a }, myActor);
+                    if (state && state.phase === "ask")
+                        applyAction({ type: "answer", value: state.deck[state.q].a });
                 });
             }
-        } else if (state.phase === "reveal" && authority) {
-            const wait = (!online && turnActor() === 1) ? 2600 : 6000;
-            later(wait, () => { if (state && state.phase === "reveal") applyAction({ type: "next" }, turnActor()); });
+        } else if (state.phase === "reveal") {
+            later(5500, () => { if (state && state.phase === "reveal") applyAction({ type: "next" }); });
         }
     }
 
@@ -594,13 +537,13 @@ export function mount(root, context = {}) {
         if (dead || !state || blocked()) return;
         if (state.phase === "ask") {
             const now = nowMs();
-            if (!online && cheats.freeze) { // cheat: bekukan waktu (hanya offline)
+            if (cheats.freeze) {
                 if (frozenLeft == null) frozenLeft = Math.max(0, state.deadline - now);
                 state.deadline = now + frozenLeft;
             }
             const left = Math.max(0, state.deadline - now);
             paintTimer(left, false);
-            if (authority && left <= 0) applyAction({ type: "timeout" }, turnActor());
+            if (left <= 0) applyAction({ type: "timeout" });
         } else {
             paintTimer(state.phase === "reveal" ? 0 : state.timeLimit * 1000, true);
         }
@@ -615,16 +558,14 @@ export function mount(root, context = {}) {
         else if (!freeze && frozen) thawTimers();
 
         ovHelp.hidden = !helpOpen;
-        ovCheat.hidden = !cheatsOpen || online;
+        ovCheat.hidden = !cheatsOpen;
         ovPause.hidden = !paused || helpOpen || cheatsOpen;
-        cheatBtn.disabled = online;
-        cheatBtn.classList.toggle("on", !online && Object.values(cheats).some(Boolean));
-        cheatBtn.title = online ? "Cheat hanya tersedia di mode offline" : "Cheat (C) — offline";
+        cheatBtn.classList.toggle("on", Object.values(cheats).some(Boolean));
+        cheatBtn.title = "Cheat (C)";
         for (const b of cheatInputs) {
             const on = Boolean(cheats[b.dataset.cheat]);
             b.classList.toggle("on", on);
             b.setAttribute("aria-pressed", String(on));
-            b.disabled = online;
             const em = b.querySelector("em");
             if (em) em.textContent = on ? "ON" : "OFF";
         }
@@ -638,105 +579,85 @@ export function mount(root, context = {}) {
                 if (svg) svg.replaceWith(iconSVG(iconName, { size: 14 }));
             }
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pauseBtn.setAttribute("title", online ? "Jeda hanya tersedia di mode offline" : (paused ? "Resume (P)" : "Pause (P)"));
-            pauseBtn.disabled = online;
+            pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         }
-        bestEl.hidden = online;
-        bestEl.textContent = "REKOR " + (best > 0 ? "LV " + best : "—");
-        if (!state) { // tamu online menunggu state pertama dari host
-            statusEl.textContent = "Menunggu host…";
-            ovReady.hidden = false;
-            readySub.textContent = "Menunggu host menyiapkan permainan. Pertandingan akan muncul otomatis.";
-            for (const b of startBtns) b.disabled = true;
-            for (const { b } of ansBtns) b.disabled = true;
-            ovOver.hidden = true;
-            return;
-        }
-        for (const b of startBtns) b.disabled = false;
+        hudBest.textContent = best > 0 ? "LV " + best : "—";
+
+        if (!state) return;
         const ph = state.phase, it = state.deck[state.q] || null;
-        const tActor = turnActor(), mine = tActor === myActor;
         hudLv.textContent = String(state.level);
         hudQ.textContent = ph === "ready" ? "–" : String(Math.min(state.q + 1, TOTAL));
-        for (let s = 0; s < 2; s++) {
-            const a = state.seatMap[s], el = pcEls[s];
-            hudScore[s].textContent = String(state.correct[a]);
-            el.classList.toggle("on", (ph === "ask" || ph === "reveal") && state.turn === s);
-            el.querySelector("[data-plabel]").textContent =
-                "Pemain " + (s + 1) + (a === myActor ? " · Kamu" : "") +
-                ((ph === "ask" || ph === "reveal") && state.turn === s ? " · giliran" : "");
-            el.querySelector("[data-pname]").textContent = nameOf(a);
-            el.querySelector("[data-pscore]").textContent = state.correct[a] + " benar";
-            el.querySelector("[data-phearts]").innerHTML = heartHtml(state.lives[a]);
-        }
+        hudScore.textContent = String(state.correct);
+        hudLives.textContent = String(state.lives);
+        heartsEl.innerHTML = heartHtml(state.lives);
+        correctEl.textContent = state.correct + "/" + TOTAL;
+
         noticeEl.textContent = ph === "ready"
-            ? "Posisi pemain & giliran pertama diundi setiap pertandingan."
-            : "Kamu: Pemain " + (state.seatMap.indexOf(myActor) + 1) +
-            " · Jalan dulu: " + nameOf(state.seatMap[state.first]);
+            ? "Jawab " + TOTAL + " soal untuk menyelesaikan level ini."
+            : "Level " + state.level + " · Soal " + (state.q + 1) + " dari " + TOTAL;
         catEl.textContent = it ? it.c : "Trivia";
         diffEl.textContent = it ? "●".repeat(it.d) + "○".repeat(3 - it.d) + " " + DIFF_NAME[it.d] : "";
         stEl.textContent =
             ph === "ready" ? "Siap memisahkan fakta dari mitos?" :
                 ph === "over" ? "Pertandingan selesai." :
                     "\u201C" + (it ? it.q : "") + "\u201D";
-        const canAns = ph === "ask" && mine && !freeze;
+
+        const canAns = ph === "ask" && !freeze;
         for (const { b, v } of ansBtns) {
             b.disabled = !canAns;
             b.classList.remove("good", "bad", "hint");
             if (ph === "reveal" && it) {
                 if (it.a === v) b.classList.add("good");
                 else if (state.picked === v) b.classList.add("bad");
-            } else if (canAns && !online && cheats.reveal && it && it.a === v) {
+            } else if (canAns && cheats.reveal && it && it.a === v) {
                 b.classList.add("hint");
             }
         }
         fbEl.className = "tf-fb";
         if (ph === "ask") {
-            fbEl.textContent = mine ? "Giliranmu — jawab sebelum waktu habis!" : nameOf(tActor) + " sedang menjawab…";
+            fbEl.textContent = "Pilih BENAR atau SALAH sebelum waktu habis!";
         } else if (ph === "reveal" && it) {
             const truth = it.a ? "FAKTA (BENAR)" : "MITOS (SALAH)";
             if (state.picked === null) { fbEl.textContent = "Waktu habis! Jawabannya: " + truth + "."; fbEl.classList.add("bad"); }
-            else if (state.lastGood) { fbEl.textContent = "Benar! +1 poin untuk " + nameOf(tActor) + "."; fbEl.classList.add("good"); }
+            else if (state.lastGood) { fbEl.textContent = "Benar! +1 poin."; fbEl.classList.add("good"); }
             else { fbEl.textContent = "Salah. Jawabannya: " + truth + "."; fbEl.classList.add("bad"); }
             whyText.textContent = it.w;
         } else {
             fbEl.textContent = "";
         }
         whyEl.hidden = ph !== "reveal";
-        nextBtn.hidden = !(ph === "reveal" && mine && !freeze);
-        skipBtn.disabled = !(ph === "ask" && mine && !online && !freeze);
+        nextBtn.hidden = !(ph === "reveal" && !freeze);
+        skipBtn.disabled = !(ph === "ask" && !freeze);
+
         ovReady.hidden = ph !== "ready" || freeze;
         if (ph === "ready") readySub.textContent = READY_SUB;
         ovOver.hidden = ph !== "over" || freeze;
         if (ph === "over") {
-            const win = state.winner;
-            ovTitle.textContent =
-                win === "draw" ? "Seri!" :
-                    win === myActor ? (online ? "Kamu menang!" : "Level " + state.level + " tuntas!") :
-                        "Kamu kalah";
+            const win = state.winner === "win";
+            ovTitle.textContent = win ? "Level " + state.level + " tuntas!" : "Permainan selesai";
             ovReason.textContent =
-                state.reason === "lives" ? nameOf(state.po) + " kehabisan nyawa." :
-                    win === "draw" ? "Poin kedua pemain imbang — tidak ada yang kalah." :
-                        "Poin tertinggi menang setelah " + TOTAL + " soal.";
-            ovScore.textContent = nameOf(0) + " " + state.correct[0] + " — " + state.correct[1] + " " + nameOf(1);
-            ovNote.hidden = !(!online && cheatUsed);
-            startLabel.textContent = (win !== null && win !== "draw")
+                state.reason === "lives" ? "Nyawamu habis sebelum menyelesaikan semua soal." :
+                    "Kamu menyelesaikan semua " + TOTAL + " soal di level ini.";
+            ovScore.textContent = "Benar " + state.correct + "/" + TOTAL + " · Nyawa tersisa " + state.lives;
+            ovNote.hidden = !cheatUsed;
+            startLabel.textContent = win
                 ? (state.level < MAX_LEVEL ? "Lanjut ke Level " + (state.level + 1) : "Main lagi (level maks)")
-                : "Main lagi";
+                : "Coba lagi";
         }
         statusEl.textContent =
             ph === "ready" ? "Siap bermain" :
-                ph === "ask" ? (mine ? "Giliranmu — jawab!" : (online ? "Giliran lawan…" : "Bot berpikir…")) :
+                ph === "ask" ? "Jawab sekarang!" :
                     ph === "reveal" ? (state.lastGood ? "Benar!" : "Meleset!") :
-                        (state.winner === "draw" ? "Seri" : state.winner === myActor ? "Kamu menang" : "Kamu kalah");
+                        (state.winner === "win" ? "Level tuntas" : "Game over");
         if (freeze) statusEl.textContent = paused ? "Dijeda" : helpOpen ? "Bantuan" : "Cheat";
-        else if (!online && cheats.freeze && ph === "ask") statusEl.textContent += " · waktu beku";
+        else if (cheats.freeze && ph === "ask") statusEl.textContent += " · waktu beku";
     }
 
-    /* ---------------- events: mouse / touch ---------------- */
+    /* ---------------- events ---------------- */
     function handleClick(event) {
         const t = event.target;
         if (!(t instanceof Element)) return;
-        if (t.classList.contains("gui-ov")) { // klik backdrop panel
+        if (t.classList.contains("gui-ov")) {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
             else if (paused) togglePause(false);
@@ -752,7 +673,6 @@ export function mount(root, context = {}) {
         if (t.closest("[data-restart]")) { submitAction({ type: "restart" }); return; }
         const sw = t.closest("[data-cheat]");
         if (sw) {
-            if (online) return;
             const k = sw.dataset.cheat;
             if (k in cheats) {
                 cheats[k] = !cheats[k];
@@ -772,10 +692,10 @@ export function mount(root, context = {}) {
         else if (a === "next") submitAction({ type: "next" });
         else if (a === "skip") submitAction({ type: "skip" });
     }
-    /* ---------------- events: keyboard (desktop) ---------------- */
+
     function onKey(e) {
         if (dead || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.key === "Escape") { // priority: help → cheats → pause
+        if (e.key === "Escape") {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
             else if (paused) togglePause(false);
@@ -786,47 +706,31 @@ export function mount(root, context = {}) {
         if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
         const code = e.code || "", k = e.key.toLowerCase();
         if (code === "KeyH" || k === "?") { toggleHelp(); e.preventDefault(); return; }
-        if (code === "KeyC" && !online && !helpOpen) { toggleCheats(); e.preventDefault(); return; }
-        if (code === "KeyP" && !online && !helpOpen && !cheatsOpen) { togglePause(); e.preventDefault(); return; }
+        if (code === "KeyC" && !helpOpen) { toggleCheats(); e.preventDefault(); return; }
+        if (code === "KeyP" && !helpOpen && !cheatsOpen) { togglePause(); e.preventDefault(); return; }
         if (blocked() || !state) return;
         if (k === "t" || e.key === "ArrowLeft") {
-            if (state.phase === "ask" && myTurn()) { e.preventDefault(); submitAction({ type: "answer", value: true }); }
+            if (state.phase === "ask") { e.preventDefault(); submitAction({ type: "answer", value: true }); }
             return;
         }
         if (k === "f" || e.key === "ArrowRight") {
-            if (state.phase === "ask" && myTurn()) { e.preventDefault(); submitAction({ type: "answer", value: false }); }
+            if (state.phase === "ask") { e.preventDefault(); submitAction({ type: "answer", value: false }); }
             return;
         }
         if (k === "r") { submitAction({ type: "restart" }); return; }
         if (e.key === " " || e.key === "Enter") {
-            if (e.target instanceof Element && e.target.closest("button")) return; // biarkan aktivasi native
+            if (e.target instanceof Element && e.target.closest("button")) return;
             e.preventDefault();
             if (state.phase === "ready" || state.phase === "over") submitAction({ type: "start" });
-            else if (state.phase === "reveal" && myTurn()) submitAction({ type: "next" });
+            else if (state.phase === "reveal") submitAction({ type: "next" });
         }
     }
 
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", onKey);
 
-    /* ---------------- wiring mode: online (room) / offline (bot) ---------------- */
-    const sub = (fn) => { if (typeof fn === "function") unsubs.push(fn); };
-    if (online) {
-        sub(room.onRoom((nextRoom) => { if (dead) return; roomData = nextRoom; render(); }));
-        if (room.isHost) {
-            state = readyState();
-            publish();
-            sub(room.onAction((action) => { if (!dead) applyAction(action, 1); }));
-        } else {
-            sub(room.onState((nextState) => {
-                if (dead || !nextState) return;
-                state = nextState; render(); syncEngine();
-            }));
-        }
-    } else {
-        state = readyState();
-        render();
-    }
+    state = readyState();
+    render();
     const beat = setInterval(heartbeat, 150);
 
     return {
@@ -838,7 +742,6 @@ export function mount(root, context = {}) {
             deferred = [];
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
-            for (const fn of unsubs) { try { fn(); } catch (_) { } }
             root.replaceChildren();
         },
     };

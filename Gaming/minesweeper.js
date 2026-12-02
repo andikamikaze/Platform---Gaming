@@ -70,11 +70,17 @@ export function mount(root, context = {}) {
       },
     start: {
       title: "Minesweeper",
-      body: "<div ></div> <div class=\"msw-body\"><p>Reveal every cell that is not a mine. A number shows how many mines touch that cell; an empty cell opens its neighbors. Flag the mines you find. Your first click is always safe. Clear every safe cell to win.</p></div> <div ><span >Press H for the full guide</span><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"start\">Start game</button></div>",
+      body: "<p>Reveal every cell that is not a mine. A number shows how many mines touch that cell; an empty cell opens its neighbors. Flag the mines you find. Your first click is always safe. Clear every safe cell to win.</p>",
+      note: "Press H for the full guide",
+      primary: "Start game",
+      primaryAction: "start",
     },
     over: {
       title: "<span data-ov=\"title\">Game over</span>",
-      body: "<div ></div> <div class=\"msw-body\"><p data-ov=\"reason\">...</p></div> <div ><span >R to restart</span><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"restart\">Play again</button></div>",
+      body: "<p data-ov=\"reason\">...</p>",
+      note: "R to restart",
+      primary: "Play again",
+      primaryAction: "restart",
     }
     },
   });
@@ -305,7 +311,7 @@ export function mount(root, context = {}) {
         timerId = null;
     let curX = 0,
         curY = 0;
-    let helpOpen = false,
+    let helpOpen = true,
         cheatOpen = false,
         paused = false,
         overShown = false;
@@ -314,13 +320,6 @@ export function mount(root, context = {}) {
     let overTimer = null,
         overRemaining = 0,
         overAnchor = 0;
-
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("minesweeperHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("minesweeperHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     const fmt = (t) =>
         Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
@@ -552,6 +551,7 @@ export function mount(root, context = {}) {
             play: "PLAYING",
         }[state];
         hud.status.dataset.state = state;
+        hud.status.dataset.outcome = outcome || "";
 
         const flagLabel = flagBtn.querySelector(".msw-btn-label");
         if (flagLabel) flagLabel.textContent = flagMode ? "Flag: on" : "Flag: off";
@@ -730,6 +730,7 @@ export function mount(root, context = {}) {
             for (let x = 0; x < cfg.cols; x++)
                 if (mines[y][x]) flags[y][x] = 1;
         }
+        showOver();
         render();
         scheduleOver(650);
     }
@@ -741,6 +742,7 @@ export function mount(root, context = {}) {
         deadY = y;
         revealed[y][x] = 1; // open the exploded cell so it renders with the red background
         stopTimer();
+        showOver();
         render();
         scheduleOver(800);
     }

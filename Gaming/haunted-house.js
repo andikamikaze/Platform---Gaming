@@ -160,14 +160,11 @@ function genLevel(seed) {
     const digits = {};
     CLUE_KINDS.forEach((k) => { digits[k] = ri(0, 9); });
     const fc = (foyer.x0 + foyer.x1) / 2;
-    const farRooms = rooms.filter((r) =>
-        (r.f === 1 || r.f === 2) && r.type !== "Foyer" && Math.abs((r.x0 + r.x1) / 2 - fc) > 300);
-    const far = farRooms.length ? pick(farRooms) : byId[floors[1].rooms[0]];
     const attic = floors[0].rooms.map((id) => byId[id])
         .sort((a, b) => Math.abs((b.x0 + b.x1) / 2 - fc) - Math.abs((a.x0 + a.x1) / 2 - fc))[0];
     return {
         seed, worldW, foyerRight, floors, rooms, doors, stairs, items, exit, digits,
-        spawnSlots: [{ f: 2, x: Math.round(fc) }, { f: far.f, x: Math.round((far.x0 + far.x1) / 2) }],
+        spawn: { f: 2, x: Math.round(fc) },
         ghostSpawn: { f: 0, x: Math.round((attic.x0 + attic.x1) / 2) },
     };
 }
@@ -248,16 +245,11 @@ export const _test = { mulberry32, genLevel, makeLevel, buildAdj, bfs, isSolvabl
 /* ============================ mount ============================ */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const isHost = !online || Boolean(room.isHost);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
 
     let state = null;
-    const inputs = [{ l: 0, r: 0, u: 0, d: 0 }, { l: 0, r: 0, u: 0, d: 0 }];
-    let raf = 0, lastT = 0, pubAcc = 0, clock = 0, destroyed = false;
-    const unsubs = [];
+    const input = { l: 0, r: 0, u: 0, d: 0 };
+    let raf = 0, lastT = 0, clock = 0, destroyed = false;
     const ui = { help: false, journal: false, cheats: false, keypad: false, pad: "", padMsg: "Enter the 4-digit code." };
     const seen = { toast: -1, scare: -1, wrong: -1, phase: "" };
     const cam = { x: 0, y: 0 };
@@ -266,16 +258,10 @@ export function mount(root, context = {}) {
     let best = null;
     try { best = Number(localStorage.getItem(META.bestKey)) || null; } catch (e) { best = null; }
 
-    /* UI lokal: jeda membekukan simulasi, panduan internal sekali per instalasi. */
+    /* UI lokal: jeda membekukan simulasi; panduan tampil setiap kali game dibuka. */
     let paused = false, pauseAnchor = 0;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("hauntedHouseHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        ui.help = true;
-        try { localStorage.setItem("hauntedHouseHelpSeen", "1"); } catch (e) { /* storage diblokir */ }
-    }
+    ui.help = true;
 
-    /* ------------------------------ DOM ------------------------------ */
     /* ------------------------------ DOM ------------------------------ */
     const shell = createGameShell(root, {
       prefix: "hh",
@@ -403,20 +389,22 @@ export function mount(root, context = {}) {
     const padCardEl = ov.keypad.querySelector(".gui-card");
     if (padCardEl) padCardEl.dataset.el = "padCard";
     const isTouch = window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
-    if (isTouch) $('[data-el="touch"]').removeAttribute("hidden");
+    if (isTouch) {
+        shell.app.classList.add("touch");
+        $('[data-el="touch"]').removeAttribute("hidden");
+    }
 
     /* --------------------------- state helpers --------------------------- */
 
     function freshState(seed) {
         const level = makeLevel(seed);
-        const players = [0, 1].map((i) => ({
-            active: i === 0 || online, slot: i,
-            f: level.spawnSlots[i].f, x: level.spawnSlots[i].x, stair: null,
+        const player = {
+            f: level.spawn.f, x: level.spawn.x, stair: null,
             face: 1, battery: 100, flash: false, matches: 2, matchT: 0, inv: 0,
-        }));
+        };
         return {
-            phase: "intro", seed: level.seed, level, playerCount: online ? 2 : 1, players,
-            ghost: { f: level.ghostSpawn.f, x: level.ghostSpawn.x, stair: null, wps: [], wi: 0, repathT: 0, dormT: 0, fleeT: 0, mood: "roam", prey: 0 },
+            phase: "intro", seed: level.seed, level, player,
+            ghost: { f: level.ghostSpawn.f, x: level.ghostSpawn.x, stair: null, wps: [], wi: 0, repathT: 0, dormT: 0, fleeT: 0, mood: "roam" },
             nerves: NERVES, timeLeft: GAME_SECONDS,
             found: { books: null, clock: null, roses: null, calendar: null },
             orderKnown: false, hasKey: false, firstMove: "",
@@ -425,25 +413,7 @@ export function mount(root, context = {}) {
             result: "", timeUsed: 0,
         };
     }
-    /* Firebase RTDB strips nulls - restore expected shape on snapshots */
-    function normalize(s) {
-        s.found = s.found || {};
-        CLUE_KINDS.forEach((k) => { if (s.found[k] === undefined) s.found[k] = null; });
-        s.cheats = Object.assign({ god: false, freeze: false, light: false, power: false, reveal: false }, s.cheats);
-        s.fx = Object.assign({ scare: 0, wrong: 0 }, s.fx);
-        s.toast = Object.assign({ id: 0, text: "" }, s.toast);
-        (s.players || []).forEach((p) => { if (!p.stair) p.stair = null; });
-        if (s.ghost && !s.ghost.stair) s.ghost.stair = null;
-        if (s.ghost && !s.ghost.wps) s.ghost.wps = [];
-        (s.level?.rooms || []).forEach((r) => { if (!r.sw) r.sw = null; });
-        return s;
-    }
     function toast(text) { state.toast = { id: state.toast.id + 1, text }; }
-    function publishNow() { if (online && isHost && state) room.publishState(state).catch(console.warn); }
-    function submitAction(a) {
-        if (online && !isHost) { room.sendAction(a).catch(console.warn); return; }
-        applyAction(a, playerIndex);
-    }
     const stairById = (id) => state.level.stairs.find((s) => s.id === id);
     const roomAt = (f, x) => {
         const fl = state.level.floors[f];
@@ -465,20 +435,17 @@ export function mount(root, context = {}) {
         return s ? FLOOR_Y[s.fBot] + (FLOOR_Y[s.fTop] - FLOOR_Y[s.fBot]) * g.stair.t : FLOOR_Y[g.f];
     };
 
-    function startRun(regen) {
+    function startRun() {
         const prevFx = state ? state.fx : null;
         const prevToast = state ? state.toast : null;
-        if (regen || !state) state = freshState((Math.random() * 0x7fffffff) | 0);
+        state = freshState((Math.random() * 0x7fffffff) | 0);
         if (prevFx) { state.fx = prevFx; state.toast = prevToast; }
-        const slots = Math.random() < 0.5 ? [0, 1] : [1, 0];   // random spawn side per player
-        state.players.forEach((p, i) => {
-            p.active = i < state.playerCount; p.slot = slots[i];
-            const sp = state.level.spawnSlots[p.slot];
-            p.f = sp.f; p.x = sp.x; p.stair = null; p.face = 1;
-            p.battery = 100; p.flash = false; p.matches = 2; p.matchT = 0; p.inv = 0;
-        });
+        const p = state.player;
+        const sp = state.level.spawn;
+        p.f = sp.f; p.x = sp.x; p.stair = null; p.face = 1;
+        p.battery = 100; p.flash = false; p.matches = 2; p.matchT = 0; p.inv = 0;
         const lv = state.level;
-        state.ghost = { f: lv.ghostSpawn.f, x: lv.ghostSpawn.x, stair: null, wps: [], wi: 0, repathT: 0, dormT: 0, fleeT: 0, mood: "roam", prey: (Math.random() * state.playerCount) | 0 };
+        state.ghost = { f: lv.ghostSpawn.f, x: lv.ghostSpawn.x, stair: null, wps: [], wi: 0, repathT: 0, dormT: 0, fleeT: 0, mood: "roam" };
         state.nerves = NERVES; state.timeLeft = GAME_SECONDS;
         state.found = { books: null, clock: null, roses: null, calendar: null };
         state.orderKnown = false; state.hasKey = false;
@@ -488,18 +455,18 @@ export function mount(root, context = {}) {
         state.ghost.dormT = state.firstMove === "player" ? DORM_S : 0;
         state.phase = "playing";
         ui.keypad = false; ui.pad = "";
-        inputs[0] = { l: 0, r: 0, u: 0, d: 0 }; inputs[1] = { l: 0, r: 0, u: 0, d: 0 };
+        input.l = input.r = input.u = input.d = 0;
         toast(state.firstMove === "player"
             ? "Coin toss: you move first - the ghost is dormant for " + DORM_S + "s."
             : "Coin toss: the ghost moves first - it is already awake!");
-        publishNow();
+
         refreshInput();
     }
     function endRun(win, reason) {
         state.phase = win ? "won" : "lost";
         state.result = reason;
         state.timeUsed = Math.max(0, Math.round(GAME_SECONDS - state.timeLeft));
-        publishNow();
+
     }
 
     /* --------------------------- simulation (host only) --------------------------- */
@@ -552,9 +519,7 @@ export function mount(root, context = {}) {
     }
     function repathGhost() {
         const g = state.ghost, lv = state.level;
-        const act = state.players.filter((p) => p.active);
-        const prey = act.reduce((a, b) =>
-            (Math.abs(a.x - g.x) + Math.abs(a.f - g.f) * 300) <= (Math.abs(b.x - g.x) + Math.abs(b.f - g.f) * 300) ? a : b);
+        const prey = state.player;
         const unlit = lv.rooms.filter((r) => !r.lampOn);
         let targetKey;
         if (g.fleeT > 0) {
@@ -569,7 +534,6 @@ export function mount(root, context = {}) {
             const lit = lv.rooms.find((r) => r.id === rk).lampOn;
             targetKey = lit ? (unlit.length ? unlit[(Math.random() * unlit.length) | 0].id : rk) : rk;
             g.mood = lit ? "roam" : "hunt";
-            g.prey = state.players.indexOf(prey);
         } else {
             targetKey = unlit.length ? unlit[(Math.random() * unlit.length) | 0].id : ghostRoomKey(g);
             g.mood = "roam";
@@ -586,13 +550,11 @@ export function mount(root, context = {}) {
         const gy = ghostY(g);
         const gr = state.level.rooms.find((r) => r.id === ghostRoomKey(g));
         if (gr && gr.lampOn && g.fleeT <= 0) { g.fleeT = 2.5; g.repathT = 0; }
-        for (const p of state.players) {
-            if (!p.active) continue;
-            const dx = g.x - p.x, dy = gy - playerY(p);
-            const beam = p.flash && (p.battery > 0 || state.cheats.power) && dx * p.face > 0 && Math.abs(dx) < 210 && Math.abs(dy) < 70;
-            const match = p.matchT > 0 && Math.abs(dx) < 120 && Math.abs(dy) < 70;
-            if ((beam || match) && g.fleeT <= 0.4) { g.fleeT = 2.2; g.repathT = 0; }
-        }
+        const p = state.player;
+        const dx = g.x - p.x, dy = gy - playerY(p);
+        const beam = p.flash && (p.battery > 0 || state.cheats.power) && dx * p.face > 0 && Math.abs(dx) < 210 && Math.abs(dy) < 70;
+        const match = p.matchT > 0 && Math.abs(dx) < 120 && Math.abs(dy) < 70;
+        if ((beam || match) && g.fleeT <= 0.4) { g.fleeT = 2.2; g.repathT = 0; }
         if (!g.stair) {
             g.repathT -= dt;
             if (g.repathT <= 0) repathGhost();
@@ -617,29 +579,24 @@ export function mount(root, context = {}) {
                 }
             }
         }
-        if (state.cheats.god) return;
-        for (const p of state.players) {
-            if (!p.active || p.inv > 0) continue;
-            if (Math.abs(g.x - p.x) < CATCH_R && Math.abs(ghostY(g) - playerY(p)) < 40) {
-                state.nerves -= 1; state.fx.scare += 1; p.inv = INV_S;
-                let bd = -1, far = state.level.rooms[0];
-                for (const r of state.level.rooms) {
-                    const d = Math.abs((r.x0 + r.x1) / 2 - p.x) + Math.abs(r.f - p.f) * 300;
-                    if (d > bd) { bd = d; far = r; }
-                }
-                g.f = far.f; g.x = (far.x0 + far.x1) / 2; g.stair = null; g.wps = []; g.wi = 0; g.fleeT = 3; g.repathT = 3;
-                if (state.nerves <= 0) endRun(false, "The ghost drained your last nerve.");
-                else toast("The ghost touched you - 1 nerve lost. It flees across the house.");
-                publishNow();
-                break;
+        if (state.cheats.god || p.inv > 0) return;
+        if (Math.abs(g.x - p.x) < CATCH_R && Math.abs(ghostY(g) - playerY(p)) < 40) {
+            state.nerves -= 1; state.fx.scare += 1; p.inv = INV_S;
+            let bd = -1, far = state.level.rooms[0];
+            for (const r of state.level.rooms) {
+                const d = Math.abs((r.x0 + r.x1) / 2 - p.x) + Math.abs(r.f - p.f) * 300;
+                if (d > bd) { bd = d; far = r; }
             }
+            g.f = far.f; g.x = (far.x0 + far.x1) / 2; g.stair = null; g.wps = []; g.wi = 0; g.fleeT = 3; g.repathT = 3;
+            if (state.nerves <= 0) endRun(false, "The ghost drained your last nerve.");
+            else toast("The ghost touched you - 1 nerve lost. It flees across the house.");
         }
     }
     function simulate(dt) {
         if (!state || state.phase !== "playing") return;
         state.timeLeft -= dt;
         if (state.timeLeft <= 0) { state.timeLeft = 0; endRun(false, "Midnight struck before you escaped."); return; }
-        for (let i = 0; i < state.playerCount; i++) stepPlayer(state.players[i], inputs[i], dt);
+        stepPlayer(state.player, input, dt);
         stepGhost(dt);
     }
 
@@ -685,49 +642,48 @@ export function mount(root, context = {}) {
         } else if (t.kind === "door") {
             const d = lv.doors.find((x) => x.id === t.id);
             d.open = !d.open;
-            if (!d.open) state.players.forEach((pl) => {
-                if (pl.active && pl.f === d.f && !pl.stair && Math.abs(pl.x - d.x) < 12) pl.x = d.x + (pl.x >= d.x ? 12 : -12);
-            });
+            const pl = state.player;
+            if (!d.open && pl.f === d.f && !pl.stair && Math.abs(pl.x - d.x) < 12)
+                pl.x = d.x + (pl.x >= d.x ? 12 : -12);
         } else if (t.kind === "hatch") {
             const s = stairById(t.id);
             if (state.hasKey) { s.locked = false; toast("The basement hatch unlocks with a click."); }
             else toast("Locked. A brass key must be hidden somewhere upstairs.");
         }
-        publishNow();
+
     }
 
-    function applyAction(a, actor) {
+    function applyAction(a) {
         if (!state || !a || typeof a !== "object") return;
         /* Jeda membekukan aksi game; restart/start tetap diizinkan. */
         if (paused && a.type !== "restart" && a.type !== "start") return;
-        if (actor !== 0 && actor !== 1) return;
-        if (actor >= state.playerCount) return;
-        const p = state.players[actor];
+        const p = state.player;
         switch (a.type) {
             case "input": {
                 const i = a.input || {};
-                inputs[actor] = { l: i.l ? 1 : 0, r: i.r ? 1 : 0, u: i.u ? 1 : 0, d: i.d ? 1 : 0 };
+                input.l = i.l ? 1 : 0; input.r = i.r ? 1 : 0;
+                input.u = i.u ? 1 : 0; input.d = i.d ? 1 : 0;
                 break;
             }
-            case "start": if (state.phase === "intro") startRun(false); break;
-            case "restart": startRun(true); break;
+            case "start": if (state.phase === "intro") startRun(); break;
+            case "restart": startRun(); break;
             case "flash":
                 if (state.phase !== "playing") break;
-                if (!p.flash && p.battery <= 0 && !state.cheats.power) { toast("The battery is dead. Find a battery pack."); publishNow(); }
-                else { p.flash = !p.flash; publishNow(); }
+                if (!p.flash && p.battery <= 0 && !state.cheats.power) { toast("The battery is dead. Find a battery pack.");  }
+                else { p.flash = !p.flash;  }
                 break;
             case "match":
                 if (state.phase !== "playing" || p.matchT > 0) break;
                 if (p.matches > 0 || state.cheats.power) {
                     if (!state.cheats.power) p.matches -= 1;
-                    p.matchT = MATCH_S; publishNow();
-                } else { toast("No matches left."); publishNow(); }
+                    p.matchT = MATCH_S;
+                } else { toast("No matches left.");  }
                 break;
             case "interact": {
                 if (state.phase !== "playing") break;
                 const list = targetsFor(p);
                 const t = (a.id && list.find((x) => x.id === a.id)) || list[0] || null;
-                if (!t) { toast("Nothing within reach."); publishNow(); }
+                if (!t) { toast("Nothing within reach.");  }
                 else if (t.kind !== "exit") doInteract(p, t);
                 break;
             }
@@ -735,25 +691,25 @@ export function mount(root, context = {}) {
                 if (state.phase !== "playing" || p.stair) break;
                 const s = stairById(a.id);
                 if (!s) break;
-                if (s.locked) { toast(state.hasKey ? "Press E at the hatch to unlock it first." : "The basement hatch is locked."); publishNow(); break; }
-                if (a.dir === "up" && p.f === s.fBot && Math.abs(p.x - (s.x - STAIR_HALF)) < 30) { p.stair = { id: s.id, t: 0 }; publishNow(); }
-                else if (a.dir === "down" && p.f === s.fTop && Math.abs(p.x - (s.x + STAIR_HALF)) < 30) { p.stair = { id: s.id, t: 1 }; publishNow(); }
+                if (s.locked) { toast(state.hasKey ? "Press E at the hatch to unlock it first." : "The basement hatch is locked.");  break; }
+                if (a.dir === "up" && p.f === s.fBot && Math.abs(p.x - (s.x - STAIR_HALF)) < 30) { p.stair = { id: s.id, t: 0 };  }
+                else if (a.dir === "down" && p.f === s.fTop && Math.abs(p.x - (s.x + STAIR_HALF)) < 30) { p.stair = { id: s.id, t: 1 };  }
                 break;
             }
             case "code": {
                 if (state.phase !== "playing") break;
                 const near = p.f === state.level.exit.f && !p.stair && Math.abs(p.x - state.level.exit.x) < 70;
-                if (!near) { toast("Stand at the front door in the Foyer first."); publishNow(); break; }
+                if (!near) { toast("Stand at the front door in the Foyer first.");  break; }
                 if (typeof a.value === "string" && a.value === codeOf(state.level.digits))
                     endRun(true, "The keypad beeps - the front door swings open.");
-                else { state.fx.wrong += 1; toast("Wrong code."); publishNow(); }
+                else { state.fx.wrong += 1; toast("Wrong code.");  }
                 break;
             }
             case "cheat": {
                 state.cheatsUsed = true;
                 if (a.key === "time") { state.timeLeft = Math.min(999, state.timeLeft + 60); toast("+60 seconds."); }
                 else if (a.key in state.cheats) { state.cheats[a.key] = !state.cheats[a.key]; toast("Cheat " + a.key + ": " + (state.cheats[a.key] ? "ON" : "OFF")); }
-                publishNow();
+
                 break;
             }
         }
@@ -811,9 +767,9 @@ export function mount(root, context = {}) {
         else if (k === "salts") { c.fillStyle = "#38bdf8"; rr(c, -7, -7, 14, 14, 3); c.fill(); c.fillStyle = "#0a0e17"; c.fillRect(-4, -2, 8, 4); }
         c.restore();
     }
-    function drawPlayer(c, p, i) {
-        const pos = rp["p" + i]; if (!pos) return;
-        const col = i === 0 ? "#22d3ee" : "#fbbf24";
+    function drawPlayer(c, p) {
+        const pos = rp.p0; if (!pos) return;
+        const col = "#22d3ee";
         const blink = p.inv > 0 && Math.floor(clock * 12) % 2 === 0;
         c.globalAlpha = blink ? 0.35 : 1;
         c.fillStyle = col; rr(c, pos.x - 8, pos.y - 30, 16, 28, 7); c.fill();
@@ -825,8 +781,8 @@ export function mount(root, context = {}) {
             c.fillStyle = "#fb923c"; c.beginPath(); c.arc(fx, pos.y - 26, 3.5 + Math.sin(clock * 20) * 1, 0, 7); c.fill();
         }
         c.font = "600 10px system-ui, sans-serif"; c.textAlign = "center";
-        c.fillStyle = i === playerIndex ? col : "#8b93a7";
-        c.fillText(i === playerIndex ? (online ? playerName : "You") : "Partner", pos.x, pos.y - 50);
+        c.fillStyle = col;
+        c.fillText("You", pos.x, pos.y - 50);
         c.globalAlpha = 1;
     }
     function drawGhost(c) {
@@ -857,17 +813,17 @@ export function mount(root, context = {}) {
             ctx.fillText("Waiting for the host to open the house...", VIEW_W / 2, VIEW_H / 2);
             return;
         }
-        const lv = state.level, me = state.players[playerIndex];
-        /* smooth positions (guests interpolate between snapshots) */
-        const k = isHost ? 1 : 1 - Math.exp(-dt * 12);
-        const targets = { p0: { x: state.players[0].x, y: playerY(state.players[0]) }, ghost: { x: state.ghost.x, y: ghostY(state.ghost) } };
-        if (state.playerCount > 1) targets.p1 = { x: state.players[1].x, y: playerY(state.players[1]) };
+        const lv = state.level;
+        const targets = {
+            p0: { x: state.player.x, y: playerY(state.player) },
+            ghost: { x: state.ghost.x, y: ghostY(state.ghost) },
+        };
         for (const id in targets) {
             if (!rp[id]) rp[id] = { x: targets[id].x, y: targets[id].y };
-            rp[id].x += (targets[id].x - rp[id].x) * k;
-            rp[id].y += (targets[id].y - rp[id].y) * k;
+            rp[id].x = targets[id].x;
+            rp[id].y = targets[id].y;
         }
-        const mePos = rp["p" + playerIndex];
+        const mePos = rp.p0;
         const tx = Math.max(0, Math.min(lv.worldW - VIEW_W, mePos.x - VIEW_W / 2));
         const ty = Math.max(0, Math.min(WORLD_H - VIEW_H, mePos.y - VIEW_H / 2 - 30));
         const ck = 1 - Math.exp(-dt * 6);
@@ -955,7 +911,7 @@ export function mount(root, context = {}) {
         /* items */
         lv.items.forEach((it) => { if (!it.taken) drawItem(ctx, it); });
         /* actors */
-        for (let i = 0; i < state.playerCount; i++) drawPlayer(ctx, state.players[i], i);
+        drawPlayer(ctx, state.player);
         drawGhost(ctx);
         /* hover / in-range highlight */
         if (hover && hover.ok && state.phase === "playing") {
@@ -982,8 +938,8 @@ export function mount(root, context = {}) {
                 lctx.fillStyle = "rgba(0,0,0,0.96)";
                 lctx.fillRect(rm.x0, FLOOR_Y[rm.f] - ROOM_H, rm.x1 - rm.x0, ROOM_H);
             });
-            for (let i = 0; i < state.playerCount; i++) {
-                const p = state.players[i], pos = rp["p" + i];
+            {
+                const p = state.player, pos = rp.p0;
                 hole(pos.x, pos.y - 22, 68, 0.85);
                 if (p.flash && (p.battery > 0 || state.cheats.power)) {
                     lctx.save();
@@ -1020,11 +976,10 @@ export function mount(root, context = {}) {
                 });
             });
             ctx.fillStyle = "#fde68a"; ctx.fillRect(mx + lv.exit.x * sc - 1, my + lv.exit.f * 16, 3, 10);
-            for (let i = 0; i < state.playerCount; i++) {
-                const p = state.players[i];
-                ctx.fillStyle = i === 0 ? "#22d3ee" : "#fbbf24";
-                ctx.beginPath(); ctx.arc(mx + p.x * sc, my + p.f * 16 + 5, 3, 0, 7); ctx.fill();
-            }
+            ctx.fillStyle = "#22d3ee";
+            ctx.beginPath();
+            ctx.arc(mx + state.player.x * sc, my + state.player.f * 16 + 5, 3, 0, 7);
+            ctx.fill();
             ctx.fillStyle = "#f87171";
             ctx.beginPath(); ctx.arc(mx + state.ghost.x * sc, my + state.ghost.f * 16 + 5, 3 + Math.sin(clock * 4), 0, 7); ctx.fill();
         }
@@ -1037,8 +992,8 @@ export function mount(root, context = {}) {
     const fmt = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
     function syncHud() {
-        if (!state) { setTxt(statusEl, "status", "Waiting for host..."); return; }
-        const me = state.players[playerIndex];
+        if (!state) { setTxt(statusEl, "status", "Ready"); return; }
+        const me = state.player;
         let dots = "";
         for (let i = 0; i < NERVES; i++)
             dots += '<span class="hh-dot" style="background:' + (i < state.nerves ? "#f87171" : "#2a3350") + '"></span>';
@@ -1060,7 +1015,7 @@ export function mount(root, context = {}) {
         setTxt(hud.ghost, "ghost", gt);
         hud.ghost.style.color = gt === "CLOSE!" ? "#f87171" : "";
         setTxt(statusEl, "status", paused ? "Paused" :
-            state.phase === "intro" ? "Ready" : state.phase === "playing" ? (online ? "Live" : "Playing") : state.phase === "won" ? "Escaped" : "Caught");
+            state.phase === "intro" ? "Ready" : state.phase === "playing" ? "Playing" : state.phase === "won" ? "Escaped" : "Caught");
 
         /* Label teks tombol ikon diperbarui lewat span, bukan textContent. */
         const plabel = buttons.pause.querySelector(".gui-btn-label");
@@ -1092,8 +1047,8 @@ export function mount(root, context = {}) {
         const ph = state ? state.phase : "waiting";
         const modal = ui.help || ui.cheats || paused;
         ov.help.hidden = !(ui.help || ph === "intro");
-        const helpPrimaryLabel = $('[data-el="helpPrimary"] .gui-btn-label');
-        if (helpPrimaryLabel) helpPrimaryLabel.textContent = ph === "intro" ? "Start" : "Got it";
+        const helpPrimary = $('[data-el="helpPrimary"]');
+        if (helpPrimary) helpPrimary.textContent = ph === "intro" ? "Start" : "Got it";
         ov.journal.hidden = !ui.journal || ph === "intro" || modal;
         ov.keypad.hidden = !ui.keypad || ph !== "playing" || modal;
         ov.cheats.hidden = !ui.cheats || ui.help;
@@ -1145,9 +1100,11 @@ export function mount(root, context = {}) {
         }
     }
     function restartGame() {
+        /* Saat intro, biarkan panduan tetap tampil - belum ada sesi untuk diulang. */
+        if (state && state.phase === "intro") return;
         ui.help = false; ui.cheats = false; ui.journal = false; ui.keypad = false;
         if (paused) togglePause(false);
-        submitAction({ type: "restart" });
+        applyAction({ type: "restart" });
     }
 
     function localToast(text) { toastEl.textContent = text; toastT = 2.4; }
@@ -1156,7 +1113,7 @@ export function mount(root, context = {}) {
         if (k === "clr") { ui.pad = ""; ui.padMsg = "Enter the 4-digit code."; }
         else if (k === "ok") {
             if (ui.pad.length !== 4) ui.padMsg = "You need all 4 digits.";
-            else { submitAction({ type: "code", value: ui.pad }); ui.pad = ""; ui.padMsg = "Checking..."; }
+            else { applyAction({ type: "code", value: ui.pad }); ui.pad = ""; ui.padMsg = "Checking..."; }
         } else if (ui.pad.length < 4) ui.pad += k;
         updatePad();
     }
@@ -1209,14 +1166,14 @@ export function mount(root, context = {}) {
         const sig = "" + i.l + i.r + i.u + i.d;
         if (sig === lastSig) return;
         lastSig = sig;
-        submitAction({ type: "input", input: i });
+        applyAction({ type: "input", input: i });
     }
     function interactLocal() {
         if (!state || state.phase !== "playing" || paused || ui.help || ui.cheats || ui.journal || ui.keypad) return;
-        const me = state.players[playerIndex];
+        const me = state.player;
         const t = nearestTarget(me);
         if (t && t.kind === "exit") { openKeypad(); return; }
-        submitAction({ type: "interact", id: t ? t.id : null });
+        applyAction({ type: "interact", id: t ? t.id : null });
     }
     const KEYMAP = {
         ArrowLeft: "l", a: "l", A: "l", ArrowRight: "r", d: "r", D: "r",
@@ -1248,7 +1205,7 @@ export function mount(root, context = {}) {
             else if (paused) togglePause(false);
             else if (ui.keypad) ui.keypad = false;
             else if (code === "Enter" && !e.repeat) {
-                if (state.phase === "intro") { ui.help = false; submitAction({ type: "start" }); }
+                if (state.phase === "intro") { ui.help = false; applyAction({ type: "start" }); }
                 else if (state.phase === "won" || state.phase === "lost") restartGame();
                 else interactLocal();
             }
@@ -1256,8 +1213,8 @@ export function mount(root, context = {}) {
         }
         if (ui.help || ui.cheats || paused || ui.journal || ui.keypad) return;
         if (k === "e") { e.preventDefault(); if (!e.repeat) interactLocal(); return; }
-        if (k === "f") { if (!e.repeat) submitAction({ type: "flash" }); return; }
-        if (k === "m") { if (!e.repeat) submitAction({ type: "match" }); return; }
+        if (k === "f") { if (!e.repeat) applyAction({ type: "flash" }); return; }
+        if (k === "m") { if (!e.repeat) applyAction({ type: "match" }); return; }
         if (k === "j") { ui.journal = !ui.journal; if (ui.journal) { ui.cheats = false; if (paused) togglePause(false); } return; }
         const dir = KEYMAP[e.key];
         if (dir) { e.preventDefault(); held.key[dir] = 1; refreshInput(); }
@@ -1316,7 +1273,7 @@ export function mount(root, context = {}) {
         }
         const h = hitTest(canvasWorld(e));
         if (h) {
-            const me = state.players[playerIndex];
+            const me = state.player;
             h.ok = !me.stair && h.f === me.f && Math.abs(h.x - me.x) <= h.r;
         }
         hover = h;
@@ -1326,12 +1283,12 @@ export function mount(root, context = {}) {
         if (!state || state.phase !== "playing" || paused || ui.help || ui.cheats || ui.journal || ui.keypad) return;
         const h = hitTest(canvasWorld(e));
         if (!h) return;
-        const me = state.players[playerIndex];
+        const me = state.player;
         if (me.stair) { localToast("Finish the stairs first."); return; }
         if (h.f !== me.f || Math.abs(h.x - me.x) > h.r) { localToast("Move closer to interact."); return; }
         if (h.kind === "exit") { openKeypad(); return; }
-        if (h.kind === "stair") { submitAction({ type: "stair", id: h.id, dir: h.dir }); return; }
-        submitAction({ type: "interact", id: h.id });
+        if (h.kind === "stair") { applyAction({ type: "stair", id: h.id, dir: h.dir }); return; }
+        applyAction({ type: "interact", id: h.id });
     }
     cv.addEventListener("pointermove", onPointerMove);
     cv.addEventListener("pointerdown", onPointerDown);
@@ -1354,7 +1311,7 @@ export function mount(root, context = {}) {
         if (el.hasAttribute("data-exit")) { onExit(); return; }
         if (el.hasAttribute("data-help")) { toggleHelp(); return; }
         if (el.hasAttribute("data-help-close")) {
-            if (state && state.phase === "intro") { ui.help = false; submitAction({ type: "start" }); }
+            if (state && state.phase === "intro") { ui.help = false; applyAction({ type: "start" }); }
             else toggleHelp(false);
             return;
         }
@@ -1363,9 +1320,9 @@ export function mount(root, context = {}) {
         if (el.hasAttribute("data-resume")) { togglePause(false); return; }
         if (el.hasAttribute("data-restart")) { restartGame(); return; }
         const ch = el.closest("[data-cheat]");
-        if (ch) { if (!paused && !ui.help) submitAction({ type: "cheat", key: ch.dataset.cheat }); return; }
+        if (ch) { if (!paused && !ui.help) applyAction({ type: "cheat", key: ch.dataset.cheat }); return; }
         switch (el.dataset.act) {
-            case "start": ui.help = false; submitAction({ type: "start" }); return;
+            case "start": ui.help = false; applyAction({ type: "start" }); return;
             case "restart": restartGame(); return;
             case "journal": ui.journal = !ui.journal; if (ui.journal) { ui.cheats = false; if (paused) togglePause(false); } return;
             case "help": toggleHelp(); return;
@@ -1374,17 +1331,17 @@ export function mount(root, context = {}) {
             case "closejournal": ui.journal = false; return;
             case "closecheats": toggleCheats(false); return;
             case "closepad": ui.keypad = false; return;
-            case "cheatTime": if (!paused) submitAction({ type: "cheat", key: "time" }); return;
+            case "cheatTime": if (!paused) applyAction({ type: "cheat", key: "time" }); return;
         }
         if (el.dataset.k) { if (!paused && !ui.help && !ui.cheats) padPress(el.dataset.k); return; }
         if (el.dataset.va === "interact") { interactLocal(); return; }
         if (paused || ui.help || ui.cheats || ui.journal) return;
-        if (el.dataset.va === "flash") { submitAction({ type: "flash" }); return; }
-        if (el.dataset.va === "match") { submitAction({ type: "match" }); }
+        if (el.dataset.va === "flash") { applyAction({ type: "flash" }); return; }
+        if (el.dataset.va === "match") { applyAction({ type: "match" }); }
     }
     function onChange(e) {
         const c = e.target.closest("[data-cheat]");
-        if (c) submitAction({ type: "cheat", key: c.dataset.cheat });
+        if (c) applyAction({ type: "cheat", key: c.dataset.cheat });
     }
     root.addEventListener("click", onClick);
     root.addEventListener("change", onChange);
@@ -1401,13 +1358,7 @@ export function mount(root, context = {}) {
         if (!(dt > 0)) dt = 0;
         if (dt > 0.05) dt = 0.05;
         clock += dt;
-        if (isHost && !paused) {
-            simulate(dt);
-            if (online && state && state.phase === "playing") {
-                pubAcc += dt;
-                if (pubAcc >= 0.18) { pubAcc = 0; publishNow(); }
-            }
-        }
+        if (!paused) simulate(dt);
         watchState();
         syncHud();
         syncOverlays();
@@ -1419,18 +1370,7 @@ export function mount(root, context = {}) {
 
     /* --------------------------- wiring --------------------------- */
 
-    if (online) {
-        unsubs.push(room.onRoom((next) => { roomData = next; }));
-        if (isHost) {
-            state = freshState((Math.random() * 0x7fffffff) | 0);
-            publishNow();
-            unsubs.push(room.onAction((a) => applyAction(a, 1)));
-        } else {
-            unsubs.push(room.onState((s) => { if (s) { state = normalize(s); } }));
-        }
-    } else {
-        state = freshState((Math.random() * 0x7fffffff) | 0);
-    }
+    state = freshState((Math.random() * 0x7fffffff) | 0);
     raf = requestAnimationFrame(frame);
 
     return {
@@ -1444,7 +1384,6 @@ export function mount(root, context = {}) {
             root.removeEventListener("change", onChange);
             cv.removeEventListener("pointermove", onPointerMove);
             cv.removeEventListener("pointerdown", onPointerDown);
-            unsubs.forEach((u) => { if (typeof u === "function") u(); });
         },
     };
 }

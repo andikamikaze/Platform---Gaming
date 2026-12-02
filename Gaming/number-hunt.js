@@ -146,8 +146,8 @@
 #number-hunt-app .ng-btn.on{border-color:var(--warn);color:var(--warn)}
 #number-hunt-app .ng-icon-btn{display:inline-flex;align-items:center;gap:6px}
 #number-hunt-app .ng-icon-btn svg{flex:none;display:block}
-#number-hunt-app.ng.game-fill > .ng-board{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;border:1px solid var(--line);border-radius:12px;background:var(--court);overflow:hidden;padding:0;display:flex;align-items:center;justify-content:center}
-#number-hunt-app .ng-wrap{width:min(100%,430px);height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px 10px;text-align:center;overflow:auto;scrollbar-width:none}
+#number-hunt-app.ng.game-fill > .ng-board{position:relative;width:100%;flex:1 1 auto;min-height:320px;aspect-ratio:auto;border:1px solid var(--line);border-radius:12px;background:var(--court);overflow:hidden;padding:0;display:flex;align-items:center;justify-content:center}
+#number-hunt-app .ng-wrap{width:min(100%,430px);min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px 12px;text-align:center;overflow:auto;scrollbar-width:none}
 #number-hunt-app .ng-wrap::-webkit-scrollbar{display:none}
 #number-hunt-app .ng-disp{font-size:clamp(40px,12vw,56px);font-weight:800;color:#fff;line-height:1.1;margin:4px 0 8px;min-height:56px;font-variant-numeric:tabular-nums}
 #number-hunt-app .ng-hint{min-height:26px;display:flex;justify-content:center;align-items:center;gap:8px;font-weight:700;font-size:15px;line-height:1.4;color:#e5e7eb}
@@ -428,12 +428,8 @@
                 else resumeTimers();
             }
 
-            let seenHelp = true;
-            try { seenHelp = localStorage.getItem("numberHuntHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-            if (!seenHelp) {
-                helpOpen = true;
-                try { localStorage.setItem("numberHuntHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-            }
+            // Show How to play on every game entry so players see rules first.
+            helpOpen = true;
 
             /* ---------------- rendering ---------------- */
             function renderCheats() {
@@ -723,6 +719,7 @@
                     active = true;
                     document.addEventListener("keydown", onKey);
                     if (wasRunning) running = true;
+                    if (phase === "start") helpOpen = true;
                     syncFreeze();
                     syncUI();
                 },

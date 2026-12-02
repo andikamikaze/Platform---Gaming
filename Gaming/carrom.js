@@ -1,5 +1,5 @@
 ﻿/* ==== GAME: carrom.js ==== */
-/* Minimal Carrom â€” new template (META + mount).
+/* Minimal Carrom — new template (META + mount).
    Fixed coin layout, no tutorial, cheat overlay (AI mode only),
    virtual buttons + keyboard + slingshot drag, random first turn,
    random side assignment in room mode. */
@@ -12,7 +12,7 @@ export const META = {
     name: "Carrom",
     category: "board",
     catLabel: "Board",
-    desc: "Minimalist carrom duel â€” versus AI or a friend online.",
+    desc: "Minimalist carrom duel — versus AI or a friend online.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="36" height="36" rx="8"/><circle cx="24" cy="24" r="4.5" fill="currentColor" stroke="none"/><circle cx="14" cy="14" r="2.6" fill="currentColor" stroke="none"/><circle cx="34" cy="14" r="2.6" fill="currentColor" stroke="none"/><circle cx="14" cy="34" r="2.6" fill="currentColor" stroke="none"/><circle cx="34" cy="34" r="2.6" fill="currentColor" stroke="none"/></svg>',
     bg: ["#f1ece1", "#d8cfba"],
     bestKey: "carromBest",
@@ -228,7 +228,7 @@ export function mount(root, context = {}) {
     let best = 0;
     let destroyed = false;
     let cheatsOpen = false;
-    let helpOpen = false;
+    let helpOpen = true; /* "How to play" muncul lebih dulu setiap kali masuk game */
     let paused = false;
     const timers = new Set();
     const timerRec = new Map();
@@ -268,13 +268,6 @@ export function mount(root, context = {}) {
         const queue = deferredTimers;
         deferredTimers = [];
         for (const t of queue) later(t.wait, t.fn);
-    }
-
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("carromHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("carromHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { }
@@ -338,10 +331,10 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Desktop", items: [
-              '<span class="gui-kbd">â† â†’</span> slide the striker, <span class="gui-kbd">A D</span> rotate aim',
-              '<span class="gui-kbd">â†‘ â†“</span> raise / lower power, <span class="gui-kbd">Space</span> shoot',
+              '<span class="gui-kbd">← →</span> slide the striker, <span class="gui-kbd">A D</span> rotate aim',
+              '<span class="gui-kbd">↑ ↓</span> raise / lower power, <span class="gui-kbd">Space</span> shoot',
               "Drag the striker backwards on the board to slingshot.",
-              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
             ] },
             { title: "Mobile", items: [
               "Use the Move / Aim / Power buttons below the board, then Shoot.",
@@ -386,6 +379,10 @@ export function mount(root, context = {}) {
         },
       },
     });
+    if ((typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
+        (typeof window !== "undefined" && window.innerWidth <= 640)) {
+        ui.app.classList.add("touch");
+    }
 
     const $ = (s, r) => (r || root).querySelector(s);
     const app = $("[data-carrom]");
@@ -440,7 +437,7 @@ export function mount(root, context = {}) {
             scores: { w: 0, b: 0 },
             winner: null,
             sides,
-            note: "Coin toss Â· " + (turn === "w" ? "White" : "Black") + " starts",
+            note: "Coin toss · " + (turn === "w" ? "White" : "Black") + " starts",
             seq: 0,
         };
     }
@@ -530,7 +527,7 @@ export function mount(root, context = {}) {
     function render() {
         if (!state) {
             boardG.innerHTML = STATIC;
-            hud.note.textContent = "Waiting for hostâ€¦";
+            hud.note.textContent = "Waiting for host…";
             hud.note.hidden = false;
             hud.turn.textContent = "WAIT HOST";
             controlsEl.classList.add("off");
@@ -577,8 +574,8 @@ export function mount(root, context = {}) {
                 overTitle.textContent = online ? (iWin ? "You win" : "Opponent wins") : (iWin ? "You win" : "AI wins");
                 overTitle.className = "ca-over-title " + (iWin ? "win" : "lose");
                 overSub.textContent =
-                    "White " + state.scores.w + " Â· Black " + state.scores.b +
-                    (!online ? " Â· Best " + best : "");
+                    "White " + state.scores.w + " · Black " + state.scores.b +
+                    (!online ? " · Best " + best : "");
             }
         }
         syncUI();
@@ -696,14 +693,14 @@ export function mount(root, context = {}) {
         if (dQ > 0) { state.scores[side] += 200; pop(220, side === "w" ? 278 : 162, "Queen +200"); }
         if (foul && !ignoreFoul) {
             state.scores[side] = Math.max(0, state.scores[side] - 50);
-            state.note = name + " foul âˆ’50";
+            state.note = name + " foul −50";
         } else if (dO + dQ > 0) {
             extra = true;
-            state.note = name + (dQ > 0 ? " Â· queen +200" : " +" + 100 * dO) + " Â· extra turn";
+            state.note = name + (dQ > 0 ? " · queen +200" : " +" + 100 * dO) + " · extra turn";
         } else {
-            state.note = name + " Â· no pocket";
+            state.note = name + " · no pocket";
         }
-        if (foul && ignoreFoul) state.note += " Â· foul ignored";
+        if (foul && ignoreFoul) state.note += " · foul ignored";
 
         const wDone = clearedCount(state, "white") >= N_COINS;
         const bDone = clearedCount(state, "black") >= N_COINS;
@@ -725,7 +722,7 @@ export function mount(root, context = {}) {
     function scheduleAi() {
         clearAiTimers();
         later(() => {
-            if (!state || state.phase !== "aim" || state.turn !== "b") return;
+            if (!state || state.phase !== "aim" || state.turn !== "b" || helpOpen) return;
             const a = aiAim(
                 state, Math.random,
                 cheats.weakAI ? 0.55 : 0.07,
@@ -737,7 +734,7 @@ export function mount(root, context = {}) {
             state.note = "AI aiming";
             render();
             later(() => {
-                if (!state || state.phase !== "aim" || state.turn !== "b") return;
+                if (!state || state.phase !== "aim" || state.turn !== "b" || helpOpen) return;
                 doShoot(a ? a.sx : 220, a ? a.angle : Math.PI / 2, a ? a.power : 0.8);
             }, 600);
         }, 700);
@@ -770,6 +767,10 @@ export function mount(root, context = {}) {
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;
+        else if (!online && state && state.phase === "aim" && state.turn === "b") {
+            /* panduan menahan giliran AI - lanjutkan setelah modal ditutup */
+            scheduleAi();
+        }
         render();
     }
 
@@ -971,7 +972,7 @@ export function mount(root, context = {}) {
                 state.turn = "w";
                 state.turnId++;
                 respawn("w");
-                state.note = "Cheat Â· AI turn skipped";
+                state.note = "Cheat · AI turn skipped";
                 render();
             }
         } else if (kind === "pocket") {
@@ -988,7 +989,7 @@ export function mount(root, context = {}) {
             c.y = np[1];
             state.scores.w += 100;
             pop(220, 300, "+100");
-            state.note = "Cheat Â· white pocketed";
+            state.note = "Cheat · white pocketed";
             if (clearedCount(state, "white") >= N_COINS) {
                 state.winner = "w";
                 state.phase = "over";

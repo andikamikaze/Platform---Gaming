@@ -14,7 +14,7 @@ export const META = {
     name: "Food Match Swipe",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Minimal match-3 duel: swap adjacent treats, chain cascades and reach the goal first.",
+    desc: "Solo match-3 puzzle: swap adjacent treats, chain cascades and reach the goal before your moves run out.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="16" height="16" rx="5"/><rect x="27" y="27" width="16" height="16" rx="5"/><circle cx="13" cy="13" r="3.5" fill="currentColor" stroke="none"/><circle cx="35" cy="35" r="3.5" fill="currentColor" stroke="none"/><path d="M27 14H11"/><path d="M16 9.5L11 14l5 4.5"/><path d="M21 34h16"/><path d="M32 29.5l5 4.5-5 4.5"/></svg>',
     bg: ["#ffedd5", "#fed7aa"],
     bestKey: "foodMatchSwipeBest",
@@ -247,10 +247,7 @@ export const _test = {
    MOUNT
 ============================================================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    let roomData = (room && room.room) || null;
+    const { onExit = () => { } } = context;
     let state = null;
 
     /* ---------- shell (UI kit bersama) ---------- */
@@ -259,28 +256,13 @@ export function mount(root, context = {}) {
       boardClass: "fms-board",
       category: context.category || META.category,
       hud: {
-        values: { level: 1, time: "—" },
+        values: { level: 1 },
+        hiddenChips: ["time"], /* puzzle tanpa timer */
       },
       info: [
-        { raw: `<span class="gui-chip fms-pchip" data-p="0">
-          <i class="fms-dot"></i><b data-pname>P1</b>
-          <span class="fms-goal"><span data-pgoal></span><b data-pcol>0</b>/${TARGET}</span>
-          <span>MOV <b data-pmoves>${MOVES}</b></span>
-          <span>PTS <b data-pscore>0</b></span>
-          <span class="fms-turn">TURN</span>
-        </span>` },
-        { raw: `<span class="gui-chip fms-pchip" data-p="1">
-          <i class="fms-dot"></i><b data-pname>P2</b>
-          <span class="fms-goal"><span data-pgoal></span><b data-pcol>0</b>/${TARGET}</span>
-          <span>MOV <b data-pmoves>${MOVES}</b></span>
-          <span>PTS <b data-pscore>0</b></span>
-          <span class="fms-turn">TURN</span>
-        </span>` },
-        { raw: '<span class="gui-chip fms-vs">VS</span>' },
+        { raw: `<span class="gui-chip fms-goal-chip">GOAL <span data-pgoal></span><b data-pcol>0</b>/${TARGET}</span>` },
         { raw: '<span class="gui-chip" data-hud="status">Ready</span>' },
-        { raw: '<span class="gui-chip fms-goal">GOAL <span data-hudgoal></span></span>' },
         { raw: '<span class="gui-chip" data-hud="msg" hidden></span>' },
-        { raw: '<span class="gui-chip" data-hud="start">START —</span>' },
       ],
       controls: [
         { label: "D-pad", icon: "gamepad2", attrs: ' data-act="pad" aria-pressed="false"' },
@@ -299,20 +281,19 @@ export function mount(root, context = {}) {
       overlays: {
         over: {
           title: '<span data-ovtitle>Game over</span>',
-          body: '<p data-ovreason></p><p class="fms-best" data-ovbest></p><p data-ovwait hidden>Waiting for the host to restart...</p>',
+          body: '<p data-ovreason></p><p class="fms-best" data-ovbest></p>',
           primary: "Play again", primaryAction: "restart", primaryAttrs: ' data-again',
           actions: [{ label: "Exit game", attrs: ' data-exit' }],
         },
         cheat: {
           title: "Cheats",
           closeLabel: "Close", closeAction: "cheat-close",
-          paragraphs: ['<p>Offline only. Using cheats disables best-score saving.</p>'],
+          paragraphs: ['<p>Using cheats disables best-score saving.</p>'],
           cardActions: [
             { key: "cheat", value: "moves", label: "+5 moves" },
             { key: "cheat", value: "goal", label: "+5 goal" },
             { key: "cheat", value: "hint", label: "Hint" },
             { key: "cheat", value: "shuffle", label: "Reshuffle" },
-            { key: "cheat", value: "skip", label: "Skip bot turn" },
             { key: "cheat", value: "unlimited", label: "Unlimited moves", hint: "OFF", attrs: " data-unl" },
             { key: "cheat", value: "win", label: "Instant win" },
           ],
@@ -327,8 +308,8 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Rules", items: [
               "Swap two adjacent treats to line up 3 or more of a kind.",
-              "Cleared goal treats fill your counter; cascades multiply score.",
-              `Turns alternate. First to ${TARGET} goal treats wins; ${MOVES} moves each.`,
+              "Cleared goal treats fill your counter; cascades multiply your score.",
+              `Collect ${TARGET} goal treats before your ${MOVES} moves run out.`,
               "Mouse: drag a treat, or click two neighbors. Keyboard: arrows move the cursor, Space selects, an arrow swaps, Esc cancels. Touch: swipe, tap-tap, or use the D-pad.",
               "Shortcuts: H help · C cheats · P pause · R restart.",
             ] },
@@ -359,9 +340,8 @@ export function mount(root, context = {}) {
     const hitG = $('[data-g="hit"]');
     const msgEl = $('[data-hud="msg"]');
     const statusEl = $('[data-hud="status"]');
-    const flipEl = $('[data-hud="start"]');
-    const goalEl = $('[data-hudgoal]');
-    const pauseBtn = $("[data-pause]");
+    const goalEl = $('[data-pgoal]');
+    const colEl = $('[data-pcol]');
     const ov = {
         over: $('[data-ov="over"]'),
         cheat: $('[data-ov="cheat"]'),
@@ -371,22 +351,7 @@ export function mount(root, context = {}) {
     const ovTitle = $("[data-ovtitle]");
     const ovReason = $("[data-ovreason]");
     const ovBest = $("[data-ovbest]");
-    const ovWait = $("[data-ovwait]");
-    const againBtn = $("[data-again]");
-    const cheatBtn = $("[data-cheats]");
-    const restartBtn = $("[data-restart]");
     const unlBtn = $("[data-unl]");
-    const pEls = [0, 1].map((i) => {
-        const card = root.querySelector('.fms-pchip[data-p="' + i + '"]');
-        return {
-            card,
-            name: card.querySelector("[data-pname]"),
-            goal: card.querySelector("[data-pgoal]"),
-            col: card.querySelector("[data-pcol]"),
-            moves: card.querySelector("[data-pmoves]"),
-            score: card.querySelector("[data-pscore]"),
-        };
-    });
 
     /* ---------- local (per-client) UI state ---------- */
     let destroyed = false;
@@ -398,26 +363,18 @@ export function mount(root, context = {}) {
     let lastReject = 0;
     let lastTarget = -1;
     let timers = [];                /* pausable setTimeout records */
-    const unsubs = [];
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* ignore */ }
 
-    /* Overlays: help > cheats > pause. While any is open the game clock is frozen. */
+    /* Overlays: help > cheats > pause. While any is open the clock is frozen.
+       How to play is shown on every entry, before the first move. */
     let cheatsOpen = false;
-    let helpOpen = false;
+    let helpOpen = true;
     let paused = false;
     let frozen = false;
     let freezeAt = 0;
     let timeShift = 0;              /* accumulated pause: anchor never jumps on resume */
-    let dateAnchor = Date.now();
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("foodMatchSwipeHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("foodMatchSwipeHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
     const perfNow = () => performance.now();
-    /* performance.now() and Date.now() anchors both shift by the paused duration. */
     const gameNow = () => frozen ? freezeAt - timeShift : perfNow() - timeShift;
     const blocked = () => helpOpen || cheatsOpen || paused;
 
@@ -438,7 +395,7 @@ export function mount(root, context = {}) {
         timers.forEach((r) => { if (r.tm) clearTimeout(r.tm); });
         timers = [];
     };
-    /* Freeze on overlay open; on resume shift both the performance and Date anchors. */
+    /* Freeze on overlay open; on resume shift the clock anchor by the pause length. */
     function syncFreeze() {
         const shouldFreeze = blocked();
         if (shouldFreeze === frozen) return;
@@ -449,19 +406,12 @@ export function mount(root, context = {}) {
         } else {
             frozen = false;
             const held = perfNow() - freezeAt;
-            if (held > 0) { timeShift += held; dateAnchor += held; }
+            if (held > 0) timeShift += held;
             timers.forEach((r) => { if (!r.tm) armTimer(r); });
-            /* First-run help can open before the bot was ever queued. */
-            if (state && !online && state.phase === "playing" && state.turn === 1 &&
-                !timers.some((r) => r.fn === botPlay)) scheduleBot();
         }
     }
     const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-
-    /* seat mapping: connection index -> board seat (randomized in multiplayer) */
-    const seatOf = (actor) => (state && state.seatFlip ? 1 - actor : actor);
-    const mySeat = () => seatOf(playerIndex);
-    const canAct = () => !!state && state.phase === "playing" && state.turn === mySeat() && !blocked();
+    const canAct = () => !!state && state.phase === "playing" && !blocked();
 
     /* ---------- shapes (centered at 0,0) ---------- */
     function shapeSvg(t, cx, cy) {
@@ -588,52 +538,34 @@ export function mount(root, context = {}) {
     function renderHud() {
         if (state.target !== lastTarget) {
             lastTarget = state.target;
-            pEls.forEach((p) => { p.goal.innerHTML = miniGoalSvg(state.target); });
             goalEl.innerHTML = miniGoalSvg(state.target);
         }
-        for (let s = 0; s < 2; s++) {
-            const p = state.players[s];
-            const els = pEls[s];
-            els.name.textContent = p.name + (s === mySeat() ? " (you)" : "");
-            els.col.textContent = p.collected;
-            els.moves.textContent = !online && state.unlimited && s === 0 ? "\u221e" : p.moves;
-            els.score.textContent = p.score;
-            els.card.classList.toggle("fms-active", state.phase !== "over" && state.turn === s);
-        }
+        colEl.textContent = state.player.collected;
         let status = "Ready";
         if (state.phase === "over") {
-            status = state.winner === "draw" ? "Draw" : state.winner === mySeat() ? "You win" : "Game over";
+            status = state.winner === "win" ? "You win" : "Out of moves";
         } else if (state.phase === "resolving") {
             status = "Resolving...";
         } else if (paused) {
             status = "Paused";
         } else {
-            status = canAct() ? "Your turn" : online ? state.players[state.turn].name + " to move" : "Bot thinking...";
+            status = "Your turn";
         }
         statusEl.textContent = status;
-        ui.setChip("score", state.players[mySeat()].score);
+        ui.setChip("score", state.player.score);
         ui.setChip("best", best);
-        ui.setChip("moves", state.players[state.turn].moves);
+        ui.setChip("moves", state.unlimited ? "\u221e" : state.player.moves);
         const msgText = (state.msg && state.msg.text) || "";
         msgEl.textContent = msgText;
         msgEl.hidden = !msgText;
         msgEl.className = "gui-chip" + (state.msg && state.msg.mood ? " fms-" + state.msg.mood : "");
-        flipEl.textContent = online
-            ? "You are Player " + (mySeat() + 1) + " \u00b7 Player " + (state.startPlayer + 1) + " starts"
-            : state.startPlayer === 0 ? "Coin flip: you start" : "Coin flip: Bot starts";
         if (state.reject && state.reject.n !== lastReject) {
             lastReject = state.reject.n;
             shakeCells(state.reject.cells);
         }
-        cheatBtn.hidden = online;
-        restartBtn.hidden = online && !room.isHost;
-        againBtn.hidden = online && !room.isHost;
-        ovWait.hidden = !(online && !room.isHost);
         const unlEm = unlBtn.querySelector("em");
         if (unlEm) unlEm.textContent = state.unlimited ? "ON" : "OFF";
         unlBtn.classList.toggle("on", state.unlimited);
-        pauseBtn.disabled = online;
-        pauseBtn.title = online ? "Pause unavailable online" : "Pause (P)";
         ui.setButton("pause", {
           label: paused ? "Resume" : "Pause",
           icon: paused ? "play" : "pause",
@@ -647,18 +579,18 @@ export function mount(root, context = {}) {
 
     function renderOver() {
         if (state.phase !== "over") return;
-        const w = state.winner;
-        ovTitle.textContent = w === "draw" ? "Draw game" : w === mySeat() ? "You win!" : online ? state.players[w].name + " wins" : "Bot wins";
-        ovTitle.style.color = w === "draw" ? "#e2e8f0" : w === mySeat() ? "#34d399" : "#f87171";
-        const a = state.players[0], b = state.players[1];
-        ovReason.textContent = a.name + " " + a.collected + "/" + TARGET + " (" + a.score + " pts) \u00b7 " + b.name + " " + b.collected + "/" + TARGET + " (" + b.score + " pts)";
-        ovBest.textContent = online ? "" : "Best score: " + best + (state.cheated ? " \u00b7 cheats used" : "");
+        const won = state.winner === "win";
+        ovTitle.textContent = won ? "You win!" : "Out of moves";
+        ovTitle.style.color = won ? "#34d399" : "#f87171";
+        const p = state.player;
+        ovReason.textContent = p.collected + "/" + TARGET + " goal treats \u00b7 " + p.score + " pts";
+        ovBest.textContent = "Best score: " + best + (state.cheated ? " \u00b7 cheats used" : "");
     }
 
     function render() {
         syncFreeze();
         if (!state) {
-            statusEl.textContent = "Waiting for host...";
+            statusEl.textContent = "Loading...";
             return;
         }
         reconcileTiles();
@@ -667,22 +599,9 @@ export function mount(root, context = {}) {
         renderOver();
     }
 
-    function publish() {
-        render();
-        /* Only the host writes canonical state. */
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
+    const publish = () => render();
 
-    /* ---------- game setup ---------- */
-    function connName(conn) {
-        if (conn === 0) {
-            if (!online) return playerName || "You";
-            return room.isHost ? playerName || "Host" : (roomData && (roomData.hostName || (roomData.players && roomData.players[0] && roomData.players[0].name))) || "Host";
-        }
-        if (!online) return "Bot";
-        return (roomData && (roomData.guestName || (roomData.players && roomData.players[1] && roomData.players[1].name))) || "Player 2";
-    }
-
+    /* ---------- game setup (singleplayer) ---------- */
     function newGame() {
         clearTimers();
         sel = null;
@@ -694,12 +613,6 @@ export function mount(root, context = {}) {
         const grid = generateSolvableLevel(seed, target);
         let nid = 1;
         const board = grid.map((row) => row.map((t) => ({ t, id: nid++ })));
-        const flip = online ? Math.random() < 0.5 : false; /* random seat assignment (multiplayer) */
-        const start = Math.random() < 0.5 ? 0 : 1;         /* random first turn (bot + multiplayer) */
-        const sOf = (a) => (flip ? 1 - a : a);
-        const players = [null, null];
-        players[sOf(0)] = { name: connName(0), collected: 0, score: 0, moves: MOVES };
-        players[sOf(1)] = { name: connName(1), collected: 0, score: 0, moves: MOVES };
         state = {
             v: 1,
             gid: Math.random().toString(36).slice(2, 9),
@@ -707,23 +620,19 @@ export function mount(root, context = {}) {
             board,
             nextId: nid,
             target,
-            players,
-            turn: start,
-            startPlayer: start,
-            seatFlip: flip,
+            player: { collected: 0, score: 0, moves: MOVES },
             phase: "playing",
             winner: null,
             cascade: 0,
             unlimited: false,
             cheated: false,
             reject: null,
-            msg: { text: "Player " + (start + 1) + " moves first", mood: "" },
+            msg: { text: "Collect " + TARGET + " goal treats in " + MOVES + " moves", mood: "" },
         };
         publish();
-        scheduleBot();
     }
 
-    /* ---------- swap + animated cascade resolution (host / offline) ---------- */
+    /* ---------- swap + animated cascade resolution ---------- */
     function resolveStep() {
         if (!state || state.phase !== "resolving") return;
         const m = findMatches(state.board);
@@ -736,14 +645,14 @@ export function mount(root, context = {}) {
         m.forEach((k) => {
             if (tv(state.board[Math.floor(k / SIZE)][k % SIZE]) === state.target) inc++;
         });
-        const p = state.players[state.turn];
+        const p = state.player;
         p.collected += inc;
         p.score += m.length * 10 * state.cascade;
         state.board = clearCells(state.board, m);
         state.msg = state.cascade > 1
             ? { text: "Combo x" + state.cascade + " \u00b7 " + m.length + " cleared", mood: "good" }
             : { text: m.length + " cleared" + (inc ? " \u00b7 " + inc + " goal" : ""), mood: "" };
-        publish(); /* clear phase -> pop animation on every client */
+        publish(); /* clear phase -> pop animation */
         later(() => {
             state.board = fallFill(state.board, () => ({
                 t: Math.floor(Math.random() * TYPES),
@@ -755,39 +664,32 @@ export function mount(root, context = {}) {
     }
 
     function finishResolve() {
-        const p = state.players[state.turn];
+        const p = state.player;
         if (p.collected >= TARGET) {
-            over(state.turn);
+            over(true);
             return;
         }
-        const other = 1 - state.turn;
-        if (p.moves <= 0 && state.players[other].moves <= 0) {
-            const a = state.players[0], b = state.players[1];
-            let w = "draw";
-            if (a.collected !== b.collected) w = a.collected > b.collected ? 0 : 1;
-            else if (a.score !== b.score) w = a.score > b.score ? 0 : 1;
-            over(w);
+        if (p.moves <= 0) {
+            over(false);
             return;
         }
-        if (state.players[other].moves > 0) state.turn = other;
         if (!hasAnyMove(state.board)) doReshuffle();
         state.phase = "playing";
         if (!state.msg || state.msg.mood !== "good") {
-            state.msg = { text: state.players[state.turn].name + " to move", mood: "" };
+            state.msg = { text: "Keep matching!", mood: "" };
         }
         publish();
-        scheduleBot();
     }
 
-    function over(w) {
+    function over(won) {
         state.phase = "over";
-        state.winner = w;
+        state.winner = won ? "win" : "lose";
         state.msg = {
-            text: w === "draw" ? "Draw game" : "Player " + (w + 1) + " wins",
-            mood: w === mySeat() ? "good" : "bad",
+            text: won ? "You win!" : "Out of moves",
+            mood: won ? "good" : "bad",
         };
-        if (!online && !state.cheated) {
-            const sc = state.players[mySeat()].score;
+        if (!state.cheated) {
+            const sc = state.player.score;
             if (sc > best) {
                 best = sc;
                 try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ }
@@ -821,30 +723,10 @@ export function mount(root, context = {}) {
         state.msg = { text: "No moves \u00b7 fresh board dealt", mood: "good" };
     }
 
-    /* ---------- bot ---------- */
-    function scheduleBot() {
-        if (online || destroyed || blocked()) return;
-        if (state && state.phase === "playing" && state.turn === 1) {
-            later(botPlay, 700 + Math.random() * 600);
-        }
-    }
-
-    function botPlay() {
-        if (destroyed || blocked() || !state || state.phase !== "playing" || state.turn !== 1) return;
-        const mv = bestMove(state.board, state.target);
-        if (mv) {
-            applyAction({ type: "swap", r1: mv.r1, c1: mv.c1, r2: mv.r2, c2: mv.c2 }, 1);
-        } else {
-            doReshuffle();
-            publish();
-            scheduleBot();
-        }
-    }
-
     /* ---------- cheats (offline only) ---------- */
     function applyCheat(kind) {
-        if (online || !state || state.phase === "over") return;
-        const me = state.players[0];
+        if (!state || state.phase === "over") return;
+        const me = state.player;
         state.cheated = true;
         switch (kind) {
             case "moves":
@@ -854,7 +736,7 @@ export function mount(root, context = {}) {
             case "goal":
                 if (state.phase !== "playing") return;
                 me.collected += 5;
-                if (me.collected >= TARGET) { over(0); return; }
+                if (me.collected >= TARGET) { over(true); return; }
                 state.msg = { text: "Cheat: +5 goal treats", mood: "good" };
                 break;
             case "hint": {
@@ -868,12 +750,6 @@ export function mount(root, context = {}) {
             case "shuffle":
                 doReshuffle();
                 break;
-            case "skip":
-                if (state.phase === "playing" && state.turn === 1) {
-                    state.turn = 0;
-                    state.msg = { text: "Cheat: bot turn skipped", mood: "good" };
-                }
-                break;
             case "unlimited":
                 state.unlimited = !state.unlimited;
                 state.msg = { text: "Cheat: unlimited moves " + (state.unlimited ? "on" : "off"), mood: "good" };
@@ -881,7 +757,7 @@ export function mount(root, context = {}) {
             case "win":
                 if (state.phase !== "playing") return;
                 me.collected = Math.max(me.collected, TARGET);
-                over(0);
+                over(true);
                 return;
             default:
                 return;
@@ -890,11 +766,10 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- actions ---------- */
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (destroyed || !state || !action || typeof action !== "object") return;
-        const seat = seatOf(actor);
         if (action.type === "swap") {
-            if (state.phase !== "playing" || seat !== state.turn) return;
+            if (state.phase !== "playing") return;
             const r1 = action.r1, c1 = action.c1, r2 = action.r2, c2 = action.c2;
             if (![r1, c1, r2, c2].every((v) => Number.isInteger(v) && v >= 0 && v < SIZE)) return;
             if (Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1) return;
@@ -906,8 +781,7 @@ export function mount(root, context = {}) {
                 publish();
                 return;
             }
-            const skipDec = !online && state.unlimited && seat === 0;
-            if (!skipDec) state.players[seat].moves = Math.max(0, state.players[seat].moves - 1);
+            if (!state.unlimited) state.player.moves = Math.max(0, state.player.moves - 1);
             state.board = nb;
             state.phase = "resolving";
             state.cascade = 0;
@@ -915,36 +789,21 @@ export function mount(root, context = {}) {
             publish();
             later(resolveStep, 230);
         } else if (action.type === "cheat") {
-            if (!online && actor === 0) applyCheat(action.kind);
+            applyCheat(action.kind);
         } else if (action.type === "restart") {
-            if (online && actor !== 0) return; /* host controls restarts */
             newGame();
         }
     }
 
     function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, playerIndex);
+        applyAction(action);
     }
 
     /* ---------- input helpers ---------- */
-    function flashLocal(text) {
-        msgEl.textContent = text;
-        msgEl.hidden = false;
-        msgEl.className = "gui-chip fms-bad";
-    }
-
     function trySwapLocal(r1, c1, r2, c2) {
         if (blocked() || !state || state.phase !== "playing") return;
         if (r2 < 0 || c2 < 0 || r2 >= SIZE || c2 >= SIZE) return;
         if (Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1) return;
-        if (!canAct()) {
-            flashLocal("Wait for your turn");
-            return;
-        }
         sel = null;
         hint = null;
         submitAction({ type: "swap", r1, c1, r2, c2 });
@@ -987,13 +846,11 @@ export function mount(root, context = {}) {
         render();
     }
     function toggleCheats(on) {
-        if (online) return;
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         if (cheatsOpen) { helpOpen = false; paused = false; }
         render();
     }
     function setPause(on) {
-        if (online) return;
         paused = Boolean(on);
         if (paused) { helpOpen = false; cheatsOpen = false; }
         render();
@@ -1005,7 +862,6 @@ export function mount(root, context = {}) {
         return false;
     }
     function restartGame() {
-        if (online && !room.isHost) return;
         helpOpen = false;
         cheatsOpen = false;
         paused = false;
@@ -1136,7 +992,9 @@ export function mount(root, context = {}) {
         const ch = t.closest("[data-cheat]");
         if (ch) { applyCheat(ch.dataset.cheat); return; }
         if (t.closest('[data-act="pad"]')) { ui.app.classList.toggle("touch"); return; }
-        if (t.closest('[data-act="restart"]')) { restartGame(); }
+        if (t.closest("[data-restart]") || t.closest("[data-again]") || t.closest('[data-act="restart"]')) {
+            restartGame();
+        }
     }
 
     function focusRoot() {
@@ -1166,37 +1024,8 @@ export function mount(root, context = {}) {
     hitG.addEventListener("pointercancel", onPointerCancel);
     focusRoot();
 
-    /* ---------- wire up mode ---------- */
-    if (online) {
-        const offRoom = room.onRoom((nextRoom) => {
-            roomData = nextRoom;
-            if (room.isHost && state) {
-                const guest = connName(1);
-                const seat = seatOf(1);
-                if (guest !== "Player 2" && state.players[seat].name === "Player 2") {
-                    state.players[seat].name = guest;
-                    publish();
-                    return;
-                }
-            }
-            render();
-        });
-        if (typeof offRoom === "function") unsubs.push(offRoom);
-        if (room.isHost) {
-            newGame();
-            const offAction = room.onAction((action) => applyAction(action, 1));
-            if (typeof offAction === "function") unsubs.push(offAction);
-        } else {
-            const offState = room.onState((nextState) => {
-                if (!state && nextState && nextState.reject) lastReject = nextState.reject.n;
-                state = nextState;
-                render();
-            });
-            if (typeof offState === "function") unsubs.push(offState);
-        }
-    } else {
-        newGame();
-    }
+    /* ---------- solo: deal the first board on mount ---------- */
+    newGame();
 
     return {
         destroy() {
@@ -1209,9 +1038,6 @@ export function mount(root, context = {}) {
             hitG.removeEventListener("pointermove", onPointerMove);
             hitG.removeEventListener("pointerup", onPointerUp);
             hitG.removeEventListener("pointercancel", onPointerCancel);
-            unsubs.forEach((u) => {
-                try { u(); } catch (e) { /* ignore */ }
-            });
             tileEls.clear();
             root.replaceChildren();
         },

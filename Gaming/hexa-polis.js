@@ -511,13 +511,8 @@ export function mount(root, context = {}) {
     let pauseStart = 0, pauseOffset = 0;
     const clockNow = () => Date.now() - pauseOffset;
     const perfNow = () => performance.now() - pauseOffset;
-
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("hexaPolisHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("hexaPolisHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
+    /* The guide belongs to the match, not to browser storage: show it when a
+       new game begins (both local games and the host/guest room transition). */
 
     /* ---------- shell (UI kit): HUD + board + overlays ---------- */
     const factionCards = Object.keys(FACTIONS).map((id) => {
@@ -1030,9 +1025,12 @@ export function mount(root, context = {}) {
     }
 
     function toggleHelp(on) {
+        const wasOpen = helpOpen;
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;
         render();
+        /* Bot menunggu sampai pemain selesai membaca panduan. */
+        if (wasOpen && !helpOpen) scheduleBot();
     }
 
     function togglePause(on) {
@@ -1068,12 +1066,12 @@ export function mount(root, context = {}) {
         botDue = 0;
     }
     function scheduleBot(wait) {
-        if (destroyed || online || paused || botTimer) return;
+        if (destroyed || online || paused || helpOpen || botTimer) return;
         if (!state || state.phase !== "play" || !state.players[state.current].bot) return;
         const ms = typeof wait === "number" ? wait : 750;
         botTimer = setTimeout(() => {
             botTimer = null; botDue = 0;
-            if (destroyed || paused || !state || state.phase !== "play") return;
+            if (destroyed || paused || helpOpen || !state || state.phase !== "play") return;
             const s = state.current;
             if (!state.players[s].bot) return;
             state.msg = botTurn(state, s);
@@ -1104,7 +1102,9 @@ export function mount(root, context = {}) {
             if (actor !== 0 || state.phase !== "lobby") return;
             state = newGame(action.faction, online);
             state.msg = FACTIONS[state.players[state.firstSlot].faction].name + " moves first.";
-            sel = null; cursorKey = null; helpOpen = false; cheatsOpen = false;
+            sel = null; cursorKey = null; cheatsOpen = false;
+            /* How to play muncul lebih dulu begitu game dimulai. */
+            helpOpen = true;
             finish();
             return;
         }
@@ -1349,7 +1349,15 @@ export function mount(root, context = {}) {
             publish();
             room.onAction((action) => { if (!destroyed) applyAction(action, 1); });
         } else {
-            room.onState((nextState) => { if (destroyed) return; state = nextState; render(); });
+            room.onState((nextState) => {
+                if (destroyed) return;
+                const wasLobby = !state || state.phase === "lobby";
+                state = nextState;
+                if (wasLobby && state && state.phase === "play") {
+                    sel = null; cursorKey = null; cheatsOpen = false; helpOpen = true;
+                }
+                render();
+            });
         }
     } else {
         state = makeLobby();

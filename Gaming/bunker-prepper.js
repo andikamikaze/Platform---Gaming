@@ -547,7 +547,7 @@ export function mount(root, context = {}) {
     let flashMsg = null;       // pesan lokal sementara (mis. "not your turn")
     let botTimer = null;
     let cheatsOpen = false;
-    let helpOpen = false;
+    let helpOpen = true; /* panduan internal tampil setiap kali masuk game */
     let paused = false;
     const unsubs = [];
 
@@ -555,20 +555,12 @@ export function mount(root, context = {}) {
     const rivalName = online ? "Rival" : "Bot";
     const myName = playerName || "You";
 
-    /* first-run guide: internal modal, once per browser */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("bunkerPrepperHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("bunkerPrepperHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
-
     const ui = createGameShell(root, {
-      prefix: "bp",
+      prefix: "bpr",
       category: context.category || META.category,
       hud: { hiddenChips: ["score", "best", "target"], values: { day: "1 06:00" } },
       info: [
-        { raw: '<span class="gui-chip"><i class="bp-dot"></i><b data-hud="status">Ready</b></span>' },
+        { raw: '<span class="gui-chip"><i class="gui-dot" data-el="statusDot"></i><b data-hud="status">Ready</b></span>' },
         { raw: '<span class="gui-chip">LEFT <b data-hud="left">6d 6h</b></span>' },
         { raw: '<span class="gui-chip">READY <b data-hud="ready">0% · 0%</b></span>' },
         { raw: '<span class="gui-chip">DUG <b data-hud="dig">0/6</b></span>' },
@@ -581,15 +573,15 @@ export function mount(root, context = {}) {
         type: "builder",
         build(board, { mk }) {
           const svg = mk("svg", { "data-el": "svg", viewBox: "0 0 832 384", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Bunker cross-section" }, board);
-          mk("div", { class: "bp-toast", "data-hud": "note", title: "" }, board);
-          const side = mk("aside", { class: "bp-side" }, board);
+          mk("div", { class: "bpr-toast", "data-hud": "note", title: "" }, board);
+          const side = mk("aside", { class: "bpr-side" }, board);
           mk("div", { "data-el": "cards" }, side);
-          const sec1 = mk("div", { class: "bp-sec" }, side);
-          mk("div", { class: "bp-row", "data-el": "acts" }, sec1);
-          const sec2 = mk("div", { class: "bp-sec" }, side);
-          mk("div", { class: "bp-h", text: "Build" }, sec2);
-          mk("div", { class: "bp-pal", "data-el": "pal" }, sec2);
-          const dpad = mk("div", { class: "bp-dpad", "data-el": "dpad" }, side);
+          const sec1 = mk("div", { class: "bpr-sec" }, side);
+          mk("div", { class: "bpr-row", "data-el": "acts" }, sec1);
+          const sec2 = mk("div", { class: "bpr-sec" }, side);
+          mk("div", { class: "bpr-h", text: "Build" }, sec2);
+          mk("div", { class: "bpr-pal", "data-el": "pal" }, sec2);
+          const dpad = mk("div", { class: "bpr-dpad", "data-el": "dpad" }, side);
           mk("span", {}, dpad);
           const moveBtn = (dir, label, glyph) => mk("button", { type: "button", "data-move": dir, "aria-label": label, text: glyph }, dpad);
           moveBtn("0,-1", "Up", "↑");
@@ -650,13 +642,13 @@ export function mount(root, context = {}) {
     if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ui.app.classList.add("touch");
 
     const $ = (s) => root.querySelector(s);
-    const side = $(".bp-side");
+    const side = $(".bpr-side");
     const svg = $('[data-el="svg"]');
     const cardsEl = $('[data-el="cards"]'), actsEl = $('[data-el="acts"]'), palEl = $('[data-el="pal"]');
     const hud = {
         status: $('[data-hud="status"]'), day: $('[data-hud="day"]'), left: $('[data-hud="left"]'),
         ready: $('[data-hud="ready"]'), dig: $('[data-hud="dig"]'), init: $('[data-hud="init"]'),
-        note: $('[data-hud="note"]'),
+        note: $('[data-hud="note"]'), statusDot: $('[data-el="statusDot"]'),
     };
     const ov = {
         wait: $('[data-ov="wait"]'), pause: $('[data-ov="pause"]'), cheat: $('[data-ov="cheat"]'),
@@ -746,7 +738,7 @@ export function mount(root, context = {}) {
             for (let x = 0; x < W; x++) {
                 const c = st.grid[y][x];
                 const node = st.nodes.find((n) => n.x === x && n.y === y && n.stock > 0);
-                let cls = "bp-cell";
+                let cls = "bpr-cell";
                 if (!myTurn) cls += " no";
                 else if (buildMode && c === "room" && !st.facilMap[key(x, y)]) cls += " build";
                 else if (node || c === "soil") cls += " act";
@@ -767,12 +759,12 @@ export function mount(root, context = {}) {
             const nm = i === me ? myName + " (you)" : rivalName;
             const r = ready(p);
             const inv = RES.map((x) => x.charAt(0).toUpperCase() + " " + p.inv[x]).join(" · ");
-            return '<div class="bp-card s' + i + (!state.over && state.turn === i ? " on" : "") + '">' +
+            return '<div class="bpr-card s' + i + (!state.over && state.turn === i ? " on" : "") + '">' +
                 '<div class="nm"><span style="color:' + SEAT_COL[i] + '">' + nm + "</span><em>" + r + "%</em></div>" +
-                '<div class="bp-bar"><i style="width:' + r + '%"></i></div>' +
-                '<div class="bp-stats">' + statHtml(p) + "</div>" +
-                '<div class="bp-stats" style="margin-top:3px"><span>' + inv + "</span></div>" +
-                '<div class="bp-stats" style="margin-top:3px"><span>Dig ' + p.dug + "/" + DIG_TARGET + " · Cap " + capOf(p) +
+                '<div class="bpr-bar"><i style="width:' + r + '%"></i></div>' +
+                '<div class="bpr-stats">' + statHtml(p) + "</div>" +
+                '<div class="bpr-stats" style="margin-top:3px"><span>' + inv + "</span></div>" +
+                '<div class="bpr-stats" style="margin-top:3px"><span>Dig ' + p.dug + "/" + DIG_TARGET + " · Cap " + capOf(p) +
                 (p.alive ? "" : ' · <b class="warn">out</b>') + "</span></div></div>";
         }).join("");
     }
@@ -781,9 +773,9 @@ export function mount(root, context = {}) {
         const myTurn = !state.over && state.turn === me;
         const d = dayOf(state.min);
         actsEl.innerHTML =
-            '<button class="bp-btn" type="button" data-act="eat"' + (!myTurn || p.inv.food < 1 ? " disabled" : "") + ">Eat (" + p.inv.food + ")</button>" +
-            '<button class="bp-btn" type="button" data-act="rest"' + (!myTurn ? " disabled" : "") + ">Rest</button>" +
-            '<button class="bp-btn" type="button" data-act="scout"' + (!myTurn || p.lastScout === d ? " disabled" : "") + ">Scout</button>";
+            '<button class="bpr-btn" type="button" data-act="eat"' + (!myTurn || p.inv.food < 1 ? " disabled" : "") + ">Eat (" + p.inv.food + ")</button>" +
+            '<button class="bpr-btn" type="button" data-act="rest"' + (!myTurn ? " disabled" : "") + ">Rest</button>" +
+            '<button class="bpr-btn" type="button" data-act="scout"' + (!myTurn || p.lastScout === d ? " disabled" : "") + ">Scout</button>";
         palEl.innerHTML = FIDS.map((f) => {
             const c = COSTS[f];
             const cost = Object.keys(c).map((r) => c[r] + " " + r).join(", ");
@@ -797,12 +789,14 @@ export function mount(root, context = {}) {
     function renderStatus() {
         if (!state) {
             hud.status.textContent = "Waiting…";
+            hud.statusDot?.classList.remove("on");
             hud.day.textContent = "—"; hud.left.textContent = "—";
             hud.ready.textContent = "—"; hud.dig.textContent = "—";
             hud.init.textContent = "FIRST —";
             return;
         }
         const me = mySeat();
+        hud.statusDot?.classList.toggle("on", !state.over && state.turn === me);
         const left = Math.max(0, state.deadline - state.min);
         const tl = Math.floor(left / 1440) + "d " + Math.floor((left % 1440) / 60) + "h";
         hud.status.textContent = state.over ? "Finished" : state.turn === me ? "Your turn" :

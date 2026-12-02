@@ -138,15 +138,6 @@ function bestMove(b, v, target) {
     }
     return best;
 }
-function botPick(b, v, target) {
-    const opts = [];
-    for (let c = 0; c < COLS; c++) { const e = evalMove(b, c, v, target); if (e) opts.push(e); }
-    if (!opts.length) return 0;
-    if (Math.random() < 0.12) return opts[(Math.random() * opts.length) | 0].c;
-    let best = opts[0];
-    for (const o of opts) if (o.score > best.score) best = o;
-    return best.c;
-}
 function hashBoard(b) {
     let h = 5381;
     for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) h = (Math.imul(h, 33) ^ b[c][r]) >>> 0;
@@ -211,22 +202,15 @@ function genLevel(seed, level) {
 
 /* ================= mount (template game baru) ================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = (room && room.room) || null;
+    const { onExit = () => { }, category = META.category } = context;
     let state = null;
-    let overlay = online ? "wait" : "start"; /* main phase: start | wait | over | null */
-    let cheatsOpen = false, helpOpen = false, paused = false;
+    let overlay = "start"; /* main phase: start | wait | over | null */
+    let cheatsOpen = false, helpOpen = true, paused = false;
     let aim = 2, eraseMode = false, hoverCell = null, hintCol = -1;
     let seenMove = -1, prevStatus = "", mounted = true;
     let storedBest = 0;
     try { storedBest = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("number-merge-help-seen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("number-merge-help-seen", "1"); } catch (e) { /* storage blocked */ }
-    }
+    try { localStorage.setItem("number-merge-help-seen", "1"); } catch (e) { /* storage blocked */ }
     const timers = [], offs = [], pending = [];
     let botTimer = 0, toastTimer = 0, holdTimer = 0, holdIval = 0;
 
@@ -242,8 +226,7 @@ export function mount(root, context = {}) {
         }, ms);
         timers.push(t); return t;
     };
-    const clearTimers = () => { timers.forEach(clearTimeout); timers.length = 0; pending.length = 0; botTimer = 0; toastTimer = 0; };
-    const clearBot = () => { if (botTimer) { cancel(botTimer); botTimer = 0; } };
+    const clearTimers = () => { timers.forEach(clearTimeout); timers.length = 0; pending.length = 0; toastTimer = 0; };
 
     /* ---------- shell + gaya minimal (scoped .nm-game) ---------- */  const kitUI = createGameShell(root, {
     prefix: "nm",
@@ -251,7 +234,7 @@ export function mount(root, context = {}) {
     category: context.category || META.category,
     hud: { },
     info: [
-    { raw: "<div class=\"nm-chips gui-chip\" data-chips=\"\"></div>" }
+    { raw: "<div class=\"nm-chips\" data-chips=\"\"></div>" }
     ],
     controls: [
     { label: "Modes", attrs: "type=\"button\" data-act=\"menu\"" }
@@ -259,7 +242,20 @@ export function mount(root, context = {}) {
     board: {
       type: "builder",
       build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<svg class=\"nm-svg\" data-svg=\"\" viewBox=\"0 0 332 582\" role=\"img\" aria-label=\"Number Merge tower\">\r\n    <g data-g=\"cols\"></g><g data-g=\"tiles\"></g><g data-g=\"fx\"></g>\r\n  </svg>\r\n  <div class=\"nm-toast\" data-toast=\"\" hidden=\"\" aria-live=\"polite\"></div>\n<div class=\"nm-cols\">\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"0\">1</button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"1\">2</button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"2\">3</button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"3\">4</button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"col\" data-c=\"4\">5</button>\r\n</div>\n<p class=\"nm-keys\">Hover to aim, click to drop, scroll to switch column<br>\r\n  <span class=\"nm-kbd\">←</span> <span class=\"nm-kbd\">→</span> aim · <span class=\"nm-kbd\">Space</span> drop · <span class=\"nm-kbd\">1–5</span> column · <span class=\"nm-kbd\">G</span> hint · <span class=\"nm-kbd\">U</span> undo · <span class=\"nm-kbd\">H</span> help · <span class=\"nm-kbd\">C</span> cheats · <span class=\"nm-kbd\">P</span> pause · <span class=\"nm-kbd\">R</span> restart</p>");
+        board.insertAdjacentHTML("beforeend",
+          '<svg class="nm-svg" data-svg="" viewBox="0 0 332 582" role="img" aria-label="Number Merge tower">' +
+          '<g data-g="cols"></g><g data-g="tiles"></g><g data-g="fx"></g></svg>' +
+          '<div class="nm-toast" data-toast="" hidden="" aria-live="polite"></div>' +
+          '<div class="nm-cols">' +
+          '<button class="gui-btn nm-btn" type="button" data-act="col" data-c="0">1</button>' +
+          '<button class="gui-btn nm-btn" type="button" data-act="col" data-c="1">2</button>' +
+          '<button class="gui-btn nm-btn" type="button" data-act="col" data-c="2">3</button>' +
+          '<button class="gui-btn nm-btn" type="button" data-act="col" data-c="3">4</button>' +
+          '<button class="gui-btn nm-btn" type="button" data-act="col" data-c="4">5</button>' +
+          '</div>' +
+          '<p class="nm-keys">Hover to aim, click to drop, scroll to switch column<br>' +
+          '<span class="nm-kbd">←</span> <span class="nm-kbd">→</span> aim · <span class="nm-kbd">Space</span> drop · <span class="nm-kbd">1–5</span> column · <span class="nm-kbd">G</span> hint · <span class="nm-kbd">U</span> undo · <span class="nm-kbd">H</span> help · <span class="nm-kbd">C</span> cheats · <span class="nm-kbd">P</span> pause · <span class="nm-kbd">R</span> restart</p>'
+        );
       },
     },
     overlays: {
@@ -297,7 +293,11 @@ export function mount(root, context = {}) {
   pad: {
     build(padEl, { mk }) {
       
-      padEl.insertAdjacentHTML("beforeend", "<button class=\"nm-btn\" type=\"button\" data-act=\"pad-left\" aria-label=\"Aim left\">${iconSVG(\"arrowLeft\", { size: 18 })}</button>\r\n  <button class=\"nm-btn primary drop\" type=\"button\" data-act=\"drop\">${iconSVG(\"arrowDown\", { size: 18 })}<span class=\"nm-btn-label\">Drop</span></button>\r\n  <button class=\"nm-btn\" type=\"button\" data-act=\"pad-right\" aria-label=\"Aim right\">${iconSVG(\"arrowRight\", { size: 18 })}</button>");
+      padEl.insertAdjacentHTML("beforeend",
+        '<button class="gui-btn nm-btn" type="button" data-act="pad-left" aria-label="Aim left">' + iconSVG("arrowLeft", { size: 18 }) + '</button>' +
+        '<button class="gui-btn gui-primary nm-btn primary drop" type="button" data-act="drop">' + iconSVG("arrowDown", { size: 18 }) + '<span class="nm-btn-label">Drop</span></button>' +
+        '<button class="gui-btn nm-btn" type="button" data-act="pad-right" aria-label="Aim right">' + iconSVG("arrowRight", { size: 18 }) + '</button>'
+      );
     },
   },
   });
@@ -335,26 +335,19 @@ export function mount(root, context = {}) {
     const gCols = $('[data-g="cols"]'), gTiles = $('[data-g="tiles"]'), gFx = $('[data-g="fx"]');
     const chipsEl = $("[data-chips]"), toastEl = $("[data-toast]");
     const ov = {};
-    for (const key of ["start", "wait", "over", "cheat", "help"]) {
+    for (const key of ["start", "wait", "over", "cheat", "help", "pause"]) {
         const el = $('[data-ov="' + key + '"]');
-        el.innerHTML = '<div class="nm-card nm-modal" role="dialog" aria-modal="true"></div>';
-        ov[key] = { el, card: el.firstElementChild };
+        const card = el ? el.querySelector(".gui-card") : null;
+        ov[key] = { el, card };
     }
-    ov.pause = { el: $('[data-ov="pause"]'), card: $('[data-ov="pause"] .nm-card') };
-    const toolMenu = $('[data-act="menu"]'), toolCheats = $('[data-cheats]'), toolRestart = $('[data-restart]');
-    const toolPause = $('[data-pause]');
+    const toolMenu = $('[data-act="menu"]');
+    const toolCheats = $('[data-cheats]') || $('[data-ui-action="cheats"]');
+    const toolRestart = $('[data-restart]') || $('[data-ui-action="restart"]');
+    const toolPause = $('[data-pause]') || $('[data-ui-action="pause"]');
     const padBtns = root.querySelectorAll('[data-act="pad-left"],[data-act="pad-right"],[data-act="drop"],[data-act="col"]');
 
     /* ---------- util kecil ---------- */
-    const versus = () => Boolean(state) && (state.mode === "bot" || state.mode === "online");
-    const mySeat = () => (online && state ? (room.isHost ? state.hostSeat : 1 - state.hostSeat) : 0);
-    const canMove = () => Boolean(state) && state.status === "playing" && !modalOpen() && (!versus() || state.turn === mySeat());
-    function names() {
-        if (!state) return ["Player 1", "Player 2"];
-        if (state.mode === "bot") return ["You", "Bot"];
-        if (state.mode === "online") return ["Player 1", "Player 2"];
-        return ["You", ""];
-    }
+    const canMove = () => Boolean(state) && state.status === "playing" && !modalOpen();
     function toast(msg) {
         if (toastTimer) { cancel(toastTimer); toastTimer = 0; }
         toastEl.textContent = msg;
@@ -372,9 +365,7 @@ export function mount(root, context = {}) {
     function resetMatch(st) {
         st.scores = [0, 0]; st.moves = 0; st.outcome = ""; st.winner = null;
         st.cheated = false; st.history = []; st.lastMove = null; st.status = "playing";
-        const isVs = st.mode === "bot" || st.mode === "online";
-        st.first = isVs ? (Math.random() < 0.5 ? 0 : 1) : 0;  /* coin flip: siapa jalan duluan */
-        st.turn = st.first;
+        st.turn = 0;
         st.rng = (Math.random() * 0x7fffffff) | 0;
         if (st.mode === "level") {
             st.board = emptyBoard(); st.witness = []; st.spawnPtr = 0; st.queue = [2, 2];
@@ -389,22 +380,23 @@ export function mount(root, context = {}) {
         const st = {
             v: 1, mode: m, level: 1, seed, target: 2048, board: emptyBoard(),
             queue: [2, 2], rng: seed, spawnPtr: 0, witness: [],
-            turn: 0, first: 0, hostSeat: 0, scores: [0, 0], status: "playing",
+            turn: 0, scores: [0, 0], status: "playing",
             outcome: "", winner: null, best: 2, moves: 0, cheated: false,
             history: [], lastMove: null,
         };
-        /* posisi kursi pemain diacak saat sesi multiplayer dibuat */
-        if (m === "online") st.hostSeat = Math.random() < 0.5 ? 0 : 1;
         resetMatch(st);
         return st;
     }
     function applyLevelGen(st) {
-        const g = genLevel((st.seed + st.level * 7919) >>> 0, st.level);
-        st.board = g.board; st.witness = g.witness; st.queue = g.queue.slice();
-        st.spawnPtr = g.spawnPtr; st.target = g.target;
+        const target = LEVEL_TARGETS[Math.min(st.level - 1, LEVEL_TARGETS.length - 1)];
+        st.board = emptyBoard();
+        st.witness = [];
+        st.spawnPtr = 0;
+        st.target = target;
         st.rng = (st.seed ^ Math.imul(st.level, 2654435761)) >>> 0;
+        st.queue = [drawSpawn(st), drawSpawn(st)];
         st.status = "playing";
-        st.best = Math.max(maxTile(st.board), st.queue[0], st.queue[1]);
+        st.best = Math.max(st.queue[0], st.queue[1]);
     }
     function ensureLevelLoaded() {
         if (state && state.status === "generating") {
@@ -417,7 +409,7 @@ export function mount(root, context = {}) {
         }
     }
     function pushHistory() {
-        if (online || !state) return;
+        if (!state) return;
         state.history.push({
             board: state.board.map((col) => col.slice()), queue: state.queue.slice(),
             rng: state.rng, spawnPtr: state.spawnPtr, scores: state.scores.slice(),
@@ -426,31 +418,13 @@ export function mount(root, context = {}) {
         if (state.history.length > 12) state.history.shift();
     }
     function persistBest() {
-        if (!online && state && state.mode === "solo" && !state.cheated && state.scores[0] > storedBest) {
+        if (state && state.mode === "solo" && !state.cheated && state.scores[0] > storedBest) {
             storedBest = state.scores[0];
             try { localStorage.setItem(META.bestKey, String(storedBest)); } catch (e) { }
         }
     }
-    function announceStart() {
-        if (!state) return;
-        if (state.mode === "bot") toast(state.first === 0 ? "Coin flip: you go first!" : "Coin flip: Bot goes first");
-        else if (state.mode === "online") toast("You are " + names()[mySeat()] + (state.first === mySeat() ? " - you start" : " - " + names()[1 - mySeat()] + " starts"));
-    }
     function publish() {
         renderAll();
-        if (online && room.isHost && state) room.publishState(state).catch(console.warn);
-    }
-    function scheduleBot() {
-        clearBot();
-        if (paused) return;
-        if (state && state.mode === "bot" && state.status === "playing" && state.turn === 1) {
-            botTimer = later(() => {
-                botTimer = 0;
-                if (!state || state.mode !== "bot" || state.status !== "playing" || state.turn !== 1) return;
-                const c = botPick(state.board, state.queue[0], state.target);
-                applyAction({ type: "drop", c }, 1);
-            }, 700 + Math.random() * 600);
-        }
     }
     function hintSuggest() {
         if (state.mode === "level") {
@@ -467,14 +441,6 @@ export function mount(root, context = {}) {
         let html = "";
         if (!state) {
             html = chip("Score", 0) + chip("Best", storedBest);
-        } else if (versus()) {
-            const nm = names();
-            for (let s = 0; s < 2; s++) {
-                const on = state.status === "playing" && state.turn === s;
-                let label = nm[s];
-                if (online && s === mySeat()) label = (playerName && playerName !== "Player" ? playerName : nm[s]) + " (you)";
-                html += '<span class="nm-chip' + (s ? " p2" : "") + (on ? " on" : "") + '"><i class="nm-dot"></i>' + label + " <b>" + state.scores[s] + "</b></span>";
-            }
         } else {
             html += chip("Score", state.scores[0]);
             html += state.mode === "level" ? chip("Goal", state.target) : chip("Best", Math.max(storedBest, state.scores[0]));
@@ -486,34 +452,32 @@ export function mount(root, context = {}) {
             html += '<span class="nm-chip nm-state">' + (helpOpen ? "Guide" : cheatsOpen ? "Cheats" : "Paused") + "</span>";
         }
         chipsEl.innerHTML = html;
-        toolMenu.hidden = online;
-        toolCheats.hidden = online;
-        toolRestart.disabled = !state;
-        toolPause.disabled = !state || online;
-        const label = toolPause.querySelector(".nm-btn-label");
-        if (label) label.textContent = paused ? "Resume" : "Pause";
-        toolPause.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        toolPause.title = paused ? "Resume (P)" : "Pause (P)";
-        toolCheats.classList.toggle("on", cheatsOpen);
+        if (toolMenu) toolMenu.hidden = false;
+        if (toolCheats) { toolCheats.hidden = false; toolCheats.classList.toggle("on", cheatsOpen); }
+        if (toolRestart) toolRestart.disabled = !state;
+        if (toolPause) {
+            toolPause.disabled = !state;
+            const label = toolPause.querySelector(".gui-btn-label, .nm-btn-label");
+            if (label) label.textContent = paused ? "Resume" : "Pause";
+            toolPause.setAttribute("aria-label", paused ? "Resume" : "Pause");
+            toolPause.title = paused ? "Resume (P)" : "Pause (P)";
+        }
     }
     function overTitle() {
         if (!state) return "Game over";
-        if (versus()) return state.winner === mySeat() ? "You win!" : "You lose";
         if (state.outcome === "target") return state.mode === "level" ? "Level clear!" : "You win!";
         return "Game over";
     }
     function overReason() {
-        const nm = names();
-        if (state.outcome === "target") return (versus() ? nm[state.winner] + " built" : "You built") + " the " + state.target + " tile.";
-        if (state.outcome === "overflow") return "A block overflowed above the top row." + (versus() ? " " + nm[1 - state.winner] + " loses." : "");
-        return "The tower is completely full." + (versus() ? " " + nm[1 - state.winner] + " loses." : "");
+        if (state.outcome === "target") return "You built the " + state.target + " tile.";
+        if (state.outcome === "overflow") return "A block overflowed above the top row.";
+        return "The tower is completely full.";
     }
     function statusText() {
         let t = "Ready";
-        if (!state) t = online ? "Waiting for host" : "Pick a mode";
+        if (!state) t = "Pick a mode";
         else if (state.status === "generating") t = "Generating level";
         else if (state.status === "over") t = overTitle();
-        else if (versus()) t = state.turn === mySeat() ? "Your turn" : (state.mode === "bot" ? "Bot is thinking" : "Waiting for " + names()[1 - mySeat()]);
         else if (state.mode === "level") t = "Level " + state.level + " - build " + state.target;
         else t = "Build the " + state.target + " tile";
         if (eraseMode) t = "Erase: tap a block (Esc to cancel)";
@@ -559,7 +523,7 @@ export function mount(root, context = {}) {
             if (mine && !eraseMode) {
                 mk("line", { x1: colX(aim) + CELL / 2, y1: 64, x2: colX(aim) + CELL / 2, y2: TOP + ROWS * CELL + (ROWS - 1) * GAP - 2, class: "nm-guide" }, gFx);
             }
-            const sg = mk("g", { class: "nm-tile nm-spawn" + (versus() && !mine ? " dim" : "") + (full && mine ? " nm-danger" : "") }, gFx);
+            const sg = mk("g", { class: "nm-tile nm-spawn" + (full && mine ? " nm-danger" : "") }, gFx);
             mk("rect", { x: colX(aim) + 5, y: 12, width: CELL - 10, height: CELL - 10, rx: 9, fill: colorOf(state.queue[0]) }, sg);
             const st = mk("text", { x: colX(aim) + CELL / 2, y: 12 + (CELL - 10) / 2, dy: ".35em", "font-size": fsOf(state.queue[0]), fill: inkOf(state.queue[0]) }, sg);
             st.textContent = state.queue[0];
@@ -588,89 +552,78 @@ export function mount(root, context = {}) {
         const ok = canMove() && !eraseMode;
         padBtns.forEach((b) => { b.disabled = !ok; });
     }
-    const ob = (act, label, primary) => '<button class="nm-btn block' + (primary ? " primary" : "") + '" type="button" data-act="' + act + '">' + label + "</button>";
+    const ob = (act, label, primary) => '<button class="gui-btn nm-btn block' + (primary ? ' gui-primary primary' : '') + '" type="button" data-act="' + act + '">' + label + '</button>';
     function cardHtml(type) {
         if (type === "start") {
-            return '<div class="nm-head"><h3>Number Merge</h3></div>'
-                + '<div class="nm-body"><p class="sub">Merge equal numbers from every side. Pick a mode to play.</p><div class="rows">'
-                + '<button class="nm-btn block nm-mode" type="button" data-act="start-level">Solo &middot; Levels<small>Random generated puzzles, always solvable. Reach each goal.</small></button>'
-                + '<button class="nm-btn block nm-mode" type="button" data-act="start-solo">Solo &middot; Endless<small>Classic random drops. Chase 2048 and a high score.</small></button>'
-                + '<button class="nm-btn block nm-mode" type="button" data-act="start-bot">VS Bot<small>Shared tower, alternating turns. A coin flip decides who starts.</small></button>'
-                + "</div></div>"
-                + '<div class="nm-foot"><button class="nm-btn" type="button" data-help>How to play</button></div>';
+            return '<div class="gui-head"><h3>Number Merge</h3></div>'
+                + '<div class="gui-body"><p class="sub">Merge equal numbers from every side. Pick a mode to play.</p><div class="nm-rows">'
+                + '<button class="gui-btn nm-btn block nm-mode" type="button" data-act="start-level">Solo · Levels<small>Random generated puzzles, always solvable. Reach each goal.</small></button>'
+                + '<button class="gui-btn nm-btn block nm-mode" type="button" data-act="start-solo">Solo · Endless<small>Classic random drops. Chase 2048 and a high score.</small></button>'
+                + '</div></div>'
+                + '<div class="gui-foot"><button class="gui-btn nm-btn" type="button" data-help>How to play</button></div>';
         }
         if (type === "wait") {
-            const hostName = roomData && roomData.players && roomData.players[0] && roomData.players[0].name;
-            const title = online ? "Waiting for host" : "Generating level";
-            const sub = online
-                ? (hostName ? hostName + " is setting up the match." : "The host is setting up the match. Seats and the first turn are randomized.")
-                : "Building a random puzzle from a real solution, so it is guaranteed to be solvable.";
-            return '<div class="nm-head"><h3>' + title + "</h3></div>"
-                + '<div class="nm-body"><p class="sub">' + sub + "</p></div>";
+            return '<div class="gui-head"><h3>Generating level</h3></div>'
+                + '<div class="gui-body"><p class="sub">Building a random puzzle from a real solution, so it is guaranteed to be solvable.</p></div>';
         }
         if (type === "howto") {
-            return '<div class="nm-head"><h3>How to play</h3><button class="nm-btn" type="button" data-help-close>' + iconSVG("x", { size: 13 }) + "</button></div>"
-                + '<div class="nm-body nm-howto">'
+            return '<div class="gui-head"><h3>How to play</h3><button class="gui-btn nm-btn" type="button" data-help-close>' + iconSVG("x", { size: 13 }) + '</button></div>'
+                + '<div class="gui-body nm-howto">'
                 + '<svg viewBox="0 0 216 78" width="100%" aria-hidden="true"><rect x="4" y="42" width="32" height="32" rx="7" fill="#eef2ff"/><text x="20" y="58" dy=".35em" font-size="15" font-weight="700" fill="#312e81" text-anchor="middle">2</text><rect x="40" y="42" width="32" height="32" rx="7" fill="#eef2ff"/><text x="56" y="58" dy=".35em" font-size="15" font-weight="700" fill="#312e81" text-anchor="middle">2</text><rect x="40" y="4" width="32" height="32" rx="7" fill="none" stroke="#4f46e5" stroke-width="1.5" stroke-dasharray="4 3"/><text x="56" y="20" dy=".35em" font-size="15" font-weight="700" fill="#4f46e5" text-anchor="middle">2</text><path d="M84 58h26m0 0-6-6m6 6-6 6" stroke="#94a3b8" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="124" y="38" width="40" height="40" rx="9" fill="#c7d2fe"/><text x="144" y="58" dy=".35em" font-size="18" font-weight="700" fill="#312e81" text-anchor="middle">8</text><text x="192" y="58" dy=".35em" font-size="10" fill="#64748b" text-anchor="middle">2&#215;2&#215;2</text></svg>'
                 + '<h4>Goal</h4><ul><li>Build the <b>2048</b> tile (level mode has its own goal).</li></ul>'
                 + '<h4>Drop &amp; merge</h4><ul><li>Drop the current block into any column; it lands on top of the stack.</li><li>The new block joins <b>all connected equal blocks</b> - up, down, left and right. Every matching block doubles the value: two 2s make 4, three 2s make 8, four 2s make 16.</li><li>The merged block falls, and if it touches a new twin it merges again: <b>chain bonus</b>.</li><li>Blocks that already touch only merge when a new block joins their group.</li></ul>'
-                + '<h4>Losing</h4><ul><li>Dropping into a <b>full column</b> overflows and ends the game. Filling the whole tower also ends it. In versus, whoever causes it loses.</li></ul>'
-                + '<h4>Versus</h4><ul><li>One shared tower and queue, alternating turns. Merge points go to the player who dropped. A <b>coin flip</b> picks who starts; online seats are randomized too.</li></ul>'
-                + '<h4>Controls</h4><ul><li>Desktop: hover to aim, click to drop, scroll to switch column. <span class="nm-kbd">&#8592;</span> <span class="nm-kbd">&#8594;</span> aim, <span class="nm-kbd">Space</span> drop, <span class="nm-kbd">1&ndash;5</span> pick column, <span class="nm-kbd">G</span> hint, <span class="nm-kbd">U</span> undo, <span class="nm-kbd">E</span> erase.</li><li>Buttons / keys: <span class="nm-kbd">H</span> help, <span class="nm-kbd">C</span> cheats, <span class="nm-kbd">P</span> pause, <span class="nm-kbd">R</span> restart, <span class="nm-kbd">M</span> modes. Mobile: tap a column, or use the arrow / Drop pad and the 1&ndash;5 buttons.</li></ul>'
-                + "</div>"
-                + '<div class="nm-foot"><span class="nm-note">Press H to reopen this guide</span><button class="nm-btn primary" type="button" data-help-close>Got it</button></div>';
+                + '<h4>Losing</h4><ul><li>Dropping into a <b>full column</b> overflows and ends the game. Filling the whole tower also ends it.</li></ul>'
+                + '<h4>Controls</h4><ul><li>Desktop: hover to aim, click to drop, scroll to switch column. <span class="nm-kbd">&#8592;</span> <span class="nm-kbd">&#8594;</span> aim, <span class="nm-kbd">Space</span> drop, <span class="nm-kbd">1&ndash;5</span> pick column, <span class="nm-kbd">G</span> hint, <span class="nm-kbd">U</span> undo, <span class="nm-kbd">E</span> erase.</li><li>Buttons / keys: <span class="nm-kbd">H</span> help, <span class="nm-kbd">C</span> cheats, <span class="nm-kbd">P</span> pause, <span class="nm-kbd">R</span> restart. Mobile: tap a column, or use the arrow / Drop pad and the 1&ndash;5 buttons.</li></ul>'
+                + '</div>'
+                + '<div class="gui-foot"><span class="gui-note nm-note">Press H to reopen this guide</span><button class="gui-btn gui-primary nm-btn primary" type="button" data-help-close>Got it</button></div>';
         }
         if (type === "cheats") {
             const vals = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
             const noHist = state && state.history.length ? "" : " disabled";
-            return '<div class="nm-head"><h3>Cheats</h3><button class="nm-btn" type="button" data-cheat-close>' + iconSVG("x", { size: 13 }) + "</button></div>"
-                + '<div class="nm-body"><p class="sub">Casual helpers for offline play. Using one marks the run and disables best-score saving.</p><div class="rows">'
-                + '<button class="nm-btn block" type="button" data-act="cheat-undo"' + noHist + ">Undo last move (U)</button>"
+            return '<div class="gui-head"><h3>Cheats</h3><button class="gui-btn nm-btn" type="button" data-cheat-close>' + iconSVG("x", { size: 13 }) + '</button></div>'
+                + '<div class="gui-body"><p class="sub">Casual helpers for offline play. Using one marks the run and disables best-score saving.</p><div class="nm-rows">'
+                + '<button class="gui-btn nm-btn block" type="button" data-act="cheat-undo"' + noHist + '>Undo last move (U)</button>'
                 + ob("cheat-hint", "Hint: best column (G)")
                 + ob("cheat-erase", "Erase a block (E), then tap it")
                 + '</div><h4 class="nm-note">Set the next block</h4><div class="nm-cheatgrid">'
-                + vals.map((v) => '<button class="nm-btn" type="button" data-act="cheat-next" data-v="' + v + '">' + v + "</button>").join("")
-                + "</div></div>"
-                + '<div class="nm-foot"><button class="nm-btn primary" type="button" data-cheat-close>Close</button></div>';
+                + vals.map((v) => '<button class="gui-btn nm-btn" type="button" data-act="cheat-next" data-v="' + v + '">' + v + '</button>').join("")
+                + '</div></div>'
+                + '<div class="gui-foot"><button class="gui-btn gui-primary nm-btn primary" type="button" data-cheat-close>Close</button></div>';
         }
         if (type === "over") {
-            const win = versus() ? state.winner === mySeat() : state.outcome === "target";
-            const nm = names();
-            const scoreline = versus()
-                ? nm[0] + " " + state.scores[0] + " &middot; " + nm[1] + " " + state.scores[1]
-                : "Score " + state.scores[0] + " &middot; Best tile " + state.best;
+            const win = state.outcome === "target";
+            const scoreline = "Score " + state.scores[0] + " &middot; Best tile " + state.best;
             let rows = "";
             if (state.mode === "level") {
                 if (state.outcome === "target") rows += ob("next-level", "Next level", true);
                 rows += ob("retry", state.outcome === "target" ? "Replay level" : "Retry level", state.outcome !== "target");
                 if (state.outcome !== "target") rows += ob("new-level", "New random level");
                 rows += ob("to-menu", "Game modes");
-            } else if (online) {
-                rows += ob("rematch", "Rematch", true);
             } else {
                 rows += ob("rematch", "Play again", true) + ob("to-menu", "Game modes");
             }
-            return '<div class="nm-head"><h3 class="' + (win ? "nm-win" : "nm-lose") + '">' + overTitle() + "</h3></div>"
-                + '<div class="nm-body"><p class="sub">' + overReason() + (online ? " Either player can start a rematch." : "") + "</p>"
-                + '<p class="nm-scoreline">' + scoreline + "</p>"
-                + (state.cheated ? '<p class="nm-note">Cheats were used this run.</p>' : "") + "</div>"
-                + '<div class="nm-foot"><div class="rows">' + rows + "</div></div>";
+            return '<div class="gui-head"><h3 class="' + (win ? 'nm-win' : 'nm-lose') + '">' + overTitle() + '</h3></div>'
+                + '<div class="gui-body"><p class="sub">' + overReason() + '</p>'
+                + '<p class="nm-scoreline">' + scoreline + '</p>'
+                + (state.cheated ? '<p class="nm-note">Cheats were used this run.</p>' : '') + '</div>'
+                + '<div class="gui-foot"><div class="nm-rows">' + rows + '</div></div>';
         }
         return "";
     }
-    ov.start.card.innerHTML = cardHtml("start");
-    ov.help.card.innerHTML = cardHtml("howto");
+    if (ov.start.card) ov.start.card.innerHTML = cardHtml("start");
+    if (ov.help.card) ov.help.card.innerHTML = cardHtml("howto");
+    if (ov.pause.card) ov.pause.card.innerHTML = '<div class="gui-head"><h3>Paused</h3></div><div class="gui-body"></div><div class="gui-foot"><button class="gui-btn gui-primary nm-btn primary" type="button" data-resume>Resume</button></div>';
     function renderOverlay() {
-        ov.wait.card.innerHTML = overlay === "wait" ? cardHtml("wait") : "";
-        ov.over.card.innerHTML = overlay === "over" ? cardHtml("over") : "";
-        ov.cheat.card.innerHTML = cheatsOpen ? cardHtml("cheats") : "";
+        if (ov.wait.card) ov.wait.card.innerHTML = overlay === "wait" ? cardHtml("wait") : "";
+        if (ov.over.card) ov.over.card.innerHTML = overlay === "over" ? cardHtml("over") : "";
+        if (ov.cheat.card) ov.cheat.card.innerHTML = cheatsOpen ? cardHtml("cheats") : "";
         const blocked = cheatsOpen || helpOpen || paused;
-        ov.start.el.hidden = overlay !== "start" || blocked;
-        ov.wait.el.hidden = overlay !== "wait" || blocked;
-        ov.over.el.hidden = overlay !== "over" || blocked;
-        ov.pause.el.hidden = !paused || cheatsOpen || helpOpen;
-        ov.cheat.el.hidden = !cheatsOpen || helpOpen;
-        ov.help.el.hidden = !helpOpen;
+        if (ov.start.el) ov.start.el.hidden = overlay !== "start" || blocked;
+        if (ov.wait.el) ov.wait.el.hidden = overlay !== "wait" || blocked;
+        if (ov.over.el) ov.over.el.hidden = overlay !== "over" || blocked;
+        if (ov.pause.el) ov.pause.el.hidden = !paused || cheatsOpen || helpOpen;
+        if (ov.cheat.el) ov.cheat.el.hidden = !cheatsOpen || helpOpen;
+        if (ov.help.el) ov.help.el.hidden = !helpOpen;
     }
     function renderAll() {
         if (state) {
@@ -680,7 +633,6 @@ export function mount(root, context = {}) {
             }
             if (state.status === "playing" && prevStatus === "over" && overlay === "over") overlay = null;
             if (state.status === "playing" && overlay === "wait") overlay = null;
-            if (versus() && state.moves === 0 && seenMove > 0) announceStart();
             prevStatus = state.status;
         } else prevStatus = "";
         const animate = Boolean(state && state.lastMove && state.lastMove.moves !== seenMove);
@@ -695,20 +647,19 @@ export function mount(root, context = {}) {
         renderAll();
     }
     function toggleCheats(on) {
-        if (online || !state || state.status === "generating") return;
+        if (!state || state.status === "generating") return;
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         if (cheatsOpen) helpOpen = false;
         renderAll();
     }
     function setPaused(on) {
-        if (!state || online) return;
+        if (!state) return;
         paused = typeof on === "boolean" ? on : !paused;
         if (paused) {
-            clearBot(); stopHold();
+            stopHold();
         } else {
             const queued = pending.splice(0);
             queued.forEach((p) => later(p.fn, p.ms));
-            scheduleBot();
         }
         renderAll();
     }
@@ -719,31 +670,29 @@ export function mount(root, context = {}) {
         const t = action.type;
         if (t === "drop") {
             if (state.status !== "playing") return;
-            if (versus()) { if (actor !== state.turn) return; }
-            else if (actor !== 0) return;
+            if (actor !== 0) return;
             const c = Number(action.c) | 0;
             if (c < 0 || c >= COLS) return;
-            if (!online && actor === mySeat()) pushHistory();
+            pushHistory();
             const v = state.queue[0];
             const res = resolveDrop(state.board, c, v);
             state.moves++;
             if (res.overflow) {
                 state.status = "over"; state.outcome = "overflow";
-                state.winner = versus() ? 1 - actor : null;
+                state.winner = null;
                 state.lastMove = { c, v, overflow: true, merges: [], chain: 0, gained: 0, actor, moves: state.moves };
             } else {
                 state.board = res.board;
-                state.scores[actor] += res.gained;
+                state.scores[0] += res.gained;
                 state.best = Math.max(state.best, maxTile(state.board));
                 state.lastMove = { c, r: res.landing, v, merges: res.merges, chain: res.chain, gained: res.gained, actor, moves: state.moves };
                 state.queue = [state.queue[1], drawSpawn(state)];
                 state.best = Math.max(state.best, state.queue[0], state.queue[1]);
-                if (maxTile(state.board) >= state.target) { state.status = "over"; state.outcome = "target"; state.winner = versus() ? actor : 0; }
-                else if (allFull(state.board)) { state.status = "over"; state.outcome = "full"; state.winner = versus() ? 1 - actor : null; }
-                else if (versus()) state.turn = 1 - state.turn;
+                if (maxTile(state.board) >= state.target) { state.status = "over"; state.outcome = "target"; state.winner = 0; }
+                else if (allFull(state.board)) { state.status = "over"; state.outcome = "full"; state.winner = null; }
             }
             eraseMode = false; hintCol = -1; gameEl.classList.remove("nm-erase");
-            publish(); scheduleBot();
+            publish();
             return;
         }
         if (t === "restart") {
@@ -751,14 +700,12 @@ export function mount(root, context = {}) {
             resetMatch(state);
             closeModals(); overlay = null; eraseMode = false; hintCol = -1; seenMove = -1;
             gameEl.classList.remove("nm-erase");
-            clearBot(); publish(); ensureLevelLoaded(); scheduleBot(); announceStart();
+            publish(); ensureLevelLoaded();
             return;
         }
-        if (online) return; /* cheat hanya untuk mode offline */
         if (t === "cheat-undo") { doUndo(); return; }
         if (t === "cheat-erase") {
             if (state.status !== "playing") return;
-            if (versus() && actor !== mySeat()) return;
             const c = Number(action.c) | 0, r = Number(action.r) | 0;
             if (c < 0 || c >= COLS || r < 0 || r >= ROWS || !state.board[c][r]) return;
             pushHistory();
@@ -778,12 +725,10 @@ export function mount(root, context = {}) {
         }
     }
     function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, mySeat());
+        applyAction(action, 0);
     }
     function dropAt(c) {
         if (!state || state.status !== "playing" || modalOpen() || eraseMode) return;
-        if (versus() && state.turn !== mySeat()) { toast("Not your turn"); return; }
         aim = Math.max(0, Math.min(COLS - 1, c));
         submitAction({ type: "drop", c: aim });
     }
@@ -803,7 +748,7 @@ export function mount(root, context = {}) {
         state.lastMove = null; state.cheated = true;
         closeModals(); overlay = null; eraseMode = false; hintCol = -1; seenMove = state.moves;
         gameEl.classList.remove("nm-erase");
-        clearBot(); publish(); toast("Move undone");
+        publish(); toast("Move undone");
     }
     function doHint() {
         if (!canMove()) { toast("Hint unavailable right now"); return; }
@@ -814,11 +759,10 @@ export function mount(root, context = {}) {
         later(() => { hintCol = -1; renderBoard(false); }, 1800);
     }
     function startLocal(m) {
-        clearBot();
         state = freshSession(m);
         closeModals(); overlay = null; eraseMode = false; hintCol = -1; aim = 2; seenMove = -1; prevStatus = "";
         gameEl.classList.remove("nm-erase");
-        publish(); ensureLevelLoaded(); scheduleBot(); announceStart();
+        publish(); ensureLevelLoaded();
     }
 
     /* ---------- input: mouse / touch / keyboard ---------- */
@@ -841,15 +785,13 @@ export function mount(root, context = {}) {
         else if (act === "help") { toggleHelp(); }
         else if (act === "cheats") { toggleCheats(); }
         else if (act === "menu" || act === "to-menu") {
-            if (!online) {
-                clearBot(); closeModals(); state = null; overlay = "start";
-                eraseMode = false; hintCol = -1; gameEl.classList.remove("nm-erase"); renderAll();
-            }
+            closeModals();
+            overlay = "start";
+            renderAll();
         }
         else if (act === "restart") { if (state) submitAction({ type: "restart" }); }
         else if (act === "start-solo") startLocal("solo");
         else if (act === "start-level") startLocal("level");
-        else if (act === "start-bot") startLocal("bot");
         else if (act === "close-ov") {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
@@ -892,12 +834,12 @@ export function mount(root, context = {}) {
         else if (k === "ArrowRight") { e.preventDefault(); setAim(aim + 1); }
         else if (k === " " || k === "Spacebar" || k === "ArrowDown") { e.preventDefault(); if (!e.repeat) dropAt(aim); }
         else if (k >= "1" && k <= "5") { if (!e.repeat) dropAt(Number(k) - 1); }
-        else if ((k === "u" || k === "U") && !e.repeat) { if (!online) applyAction({ type: "cheat-undo" }, 0); }
+        else if ((k === "u" || k === "U") && !e.repeat) { applyAction({ type: "cheat-undo" }, 0); }
         else if ((k === "g" || k === "G") && !e.repeat) doHint();
         else if ((k === "e" || k === "E") && !e.repeat) {
-            if (!online && canMove()) { eraseMode = true; hoverCell = null; gameEl.classList.add("nm-erase"); renderAll(); toast("Tap a block to erase it"); }
+            if (canMove()) { eraseMode = true; hoverCell = null; gameEl.classList.add("nm-erase"); renderAll(); toast("Tap a block to erase it"); }
         }
-        else if ((k === "m" || k === "M") && !e.repeat) { if (!online) { clearBot(); closeModals(); state = null; overlay = "start"; renderAll(); } }
+        else if ((k === "m" || k === "M") && !e.repeat) { closeModals(); overlay = "start"; renderAll(); }
     }
     function cellFromEvent(e) {
         const rect = svg.getBoundingClientRect();
@@ -932,7 +874,7 @@ export function mount(root, context = {}) {
         if (eraseMode) {
             if (p.r >= 0 && p.r < ROWS && state.board[p.c][p.r]) {
                 eraseMode = false; hoverCell = null; gameEl.classList.remove("nm-erase");
-                applyAction({ type: "cheat-erase", c: p.c, r: p.r }, mySeat());
+                applyAction({ type: "cheat-erase", c: p.c, r: p.r }, 0);
             }
             return;
         }
@@ -972,33 +914,14 @@ export function mount(root, context = {}) {
     svg.addEventListener("pointerdown", onDown);
     svg.addEventListener("wheel", onWheel, { passive: false });
 
-    if (online) {
-        const offRoom = room.onRoom((nextRoom) => { roomData = nextRoom; renderHud(); });
-        if (typeof offRoom === "function") offs.push(offRoom);
-        if (room.isHost) {
-            state = freshSession("online");
-            publish(); announceStart();
-            const offAct = room.onAction((action) => applyAction(action, 1 - state.hostSeat));
-            if (typeof offAct === "function") offs.push(offAct);
-        } else {
-            overlay = "wait";
-            let gotState = false;
-            const offState = room.onState((nextState) => {
-                if (!nextState || !nextState.board) return;
-                state = nextState; renderAll();
-                if (!gotState) { gotState = true; announceStart(); }
-            });
-            if (typeof offState === "function") offs.push(offState);
-            renderAll();
-        }
-    } else {
+    
         renderAll(); /* overlay start: pilih mode */
-    }
+    
 
     return {
         destroy() {
             mounted = false;
-            clearTimers(); stopHold(); clearBot();
+            clearTimers(); stopHold();
             root.removeEventListener("click", handleClick);
             root.removeEventListener("pointerdown", onPointerDown);
             document.removeEventListener("keydown", onKey);
@@ -1014,4 +937,4 @@ export function mount(root, context = {}) {
 }
 
 /* diekspos utk unit test, mengikuti gaya _test modul lama */
-export const _test = { resolveDrop, groupAt, genLevel, bestMove, botPick, hashBoard, spawnFrom, emptyBoard, maxTile, allFull, stepRng };
+export const _test = { resolveDrop, groupAt, genLevel, bestMove, hashBoard, spawnFrom, emptyBoard, maxTile, allFull, stepRng };

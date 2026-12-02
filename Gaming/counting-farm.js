@@ -1,7 +1,7 @@
 /* ==== GAME: counting-farm.js ==== */
-/* Counting Farm — duel berhitung hewan (solo vs Bot / online 2 pemain).
-   10 ronde bergilir: hitung hewan di padang, pilih angka yang benar.
-   Jawaban benar = 1 bintang. Bintang terbanyak menang.
+/* Counting Farm — game solo menghitung hewan di padang (tanpa bot/lawan).
+   10 ronde: hitung hewan, lalu pilih angka yang benar.
+   Jawaban benar = 1 bintang. Kumpulkan bintang sebanyak-banyaknya.
    Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs */
 import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
@@ -11,7 +11,7 @@ export const META = {
     name: "Counting Farm",
     category: "kids",
     catLabel: "Kids",
-    desc: "Hitung hewan di padang dan pilih angka yang tepat. Kalahkan Bot atau temanmu!",
+    desc: "Hitung hewan di padang dan pilih angka yang tepat. Kumpulkan bintang sebanyak-banyaknya!",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13 L13 6"/><path d="M30 13 L35 6"/><ellipse cx="8" cy="18" rx="4.5" ry="2.5" transform="rotate(-20 8 18)"/><ellipse cx="40" cy="18" rx="4.5" ry="2.5" transform="rotate(20 40 18)"/><ellipse cx="24" cy="24" rx="13" ry="11.5"/><circle cx="24" cy="14" r="2.5"/><ellipse cx="24" cy="34" rx="8" ry="5.5"/><circle cx="20.5" cy="34" r="1.3" fill="currentColor" stroke="none"/><circle cx="27.5" cy="34" r="1.3" fill="currentColor" stroke="none"/><circle cx="19.5" cy="21" r="1.5" fill="currentColor" stroke="none"/><circle cx="28.5" cy="21" r="1.5" fill="currentColor" stroke="none"/></svg>',
     bg: ["#bbf7d0", "#86efac"],
 };
@@ -275,73 +275,107 @@ function animalsSvg(rd) {
     ).join("");
 }
 
+/* Gaya papan hilang saat migrasi ke UI kit. Disimpan di modul ini agar game
+   tetap mandiri (cakupannya hanya .cfm) dan tidak bentrok dengan stylesheet
+   bersama yang dipakai game lain. */
+const CFM_STYLE = `
+.cfm{--cfm-green:#16a34a;--cfm-red:#dc2626;--cfm-amber:#f59e0b;color:var(--gui-ink);min-width:0;user-select:none;-webkit-user-select:none}
+.cfm.game-fill{height:100%;min-height:0}
+.cfm .gui-info .gui-chip{white-space:nowrap}
+.cfm .cfm-star{color:var(--cfm-amber)}
+.cfm.game-fill>.cfm-board[data-board]{position:relative;display:flex;flex-direction:column;gap:clamp(6px,1vh,10px);flex:1 1 auto;min-width:0;min-height:0;width:100%;padding:clamp(8px,1.2vh,14px);border:1px solid var(--gui-line);border-radius:14px;background:#eef6e7;overflow:hidden}
+.cfm .cfm-paddock{flex:1 1 auto;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.cfm .cfm-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;border-radius:12px}
+.cfm .cfm-question{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;min-height:clamp(32px,5vh,46px);font-size:clamp(14px,2.1vh,19px);font-weight:700;line-height:1.35;text-align:center;color:var(--gui-ink)}
+.cfm .cfm-qicon{width:34px;height:34px;flex:none}
+.cfm .cfm-opts{flex:none;display:flex;gap:clamp(8px,1.5vw,14px);justify-content:center;flex-wrap:wrap}
+.cfm .cfm-opt{min-width:clamp(74px,15vw,104px);min-height:clamp(46px,7vh,60px);padding:6px 14px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);font-family:inherit;font-size:clamp(26px,4.2vh,38px);font-weight:800;line-height:1.1;cursor:pointer;touch-action:manipulation;transition:border-color .16s,transform .16s,background .16s,opacity .16s;animation:cfm-pop .3s cubic-bezier(.34,1.56,.64,1) backwards}
+.cfm .cfm-opt:hover:not(:disabled){border-color:var(--cfm-green);transform:translateY(-2px)}
+.cfm .cfm-opt.cfm-sel:not(:disabled){border-color:var(--cfm-green);box-shadow:0 0 0 3px rgba(22,163,74,.18)}
+.cfm .cfm-opt:disabled{cursor:default;opacity:.6}
+.cfm .cfm-opt.cfm-right{background:#dcfce7;border-color:var(--cfm-green);color:#166534;opacity:1}
+.cfm .cfm-opt.cfm-wrong{background:#fee2e2;border-color:var(--cfm-red);color:#991b1b;opacity:1;animation:cfm-shake .4s ease}
+.cfm .cfm-opt.cfm-reveal{border-color:var(--cfm-amber);box-shadow:0 0 0 3px rgba(245,158,11,.2)}
+.cfm .cfm-opt.cfm-hidden{opacity:.15;pointer-events:none}
+.cfm .cfm-fb{flex:none;min-height:22px;text-align:center;font-size:clamp(11px,1.6vh,13px);font-weight:600;line-height:1.4;color:var(--gui-muted)}
+.cfm .cfm-fb.cfm-good{color:var(--cfm-green);animation:cfm-pop .35s cubic-bezier(.34,1.56,.64,1)}
+.cfm .cfm-fb.cfm-bad{color:var(--cfm-red)}
+.cfm .gui-pad.custom-pad{display:none;margin-top:0}
+.cfm .cfm-touch{display:none;gap:12px;justify-content:center}
+.cfm .cfm-tbtn{width:52px;height:52px;border-radius:50%;border:1px solid var(--gui-line);background:var(--gui-surface);color:var(--gui-ink);font-size:20px;cursor:pointer;touch-action:manipulation}
+.cfm .cfm-tbtn:active{transform:scale(.94)}
+.cfm .cfm-tbtn.cfm-tok{background:var(--cfm-green);border-color:var(--cfm-green);color:#fff}
+.cfm .cfm-animal .cfm-in{animation:cfm-pop .4s cubic-bezier(.34,1.56,.64,1) backwards}
+.cfm .cfm-animal .cfm-body{animation:cfm-bob 3s ease-in-out infinite}
+@keyframes cfm-pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes cfm-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes cfm-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
+@media (pointer:coarse),(max-width:640px){
+  .cfm .gui-pad.custom-pad{display:flex}
+  .cfm .cfm-touch{display:flex}
+  .cfm .cfm-opt{min-width:76px;font-size:30px}
+  .cfm .cfm-question{font-size:16px}
+}
+@media (max-width:640px){
+  .cfm.game-fill>.cfm-board[data-board]:not(:has(.gui-ov:not([hidden]))){flex:0 0 auto;min-height:0}
+  .cfm.game-fill>.cfm-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+  .cfm .cfm-paddock{flex:0 0 auto}
+  .cfm .cfm-svg{height:auto;aspect-ratio:640/420}
+  .cfm .gui-info .gui-chip{padding:3px 6px;font-size:9px}
+  .cfm .gui-hud{gap:5px;margin-bottom:8px}
+  .cfm .gui-hud .gui-btn{min-height:32px;padding:5px 9px;font-size:9px}
+  .cfm .gui-hud .gui-btn-label{display:none}
+}
+@media (prefers-reduced-motion:reduce){.cfm *{animation:none!important;transition-duration:.01ms!important}}
+`;
+
 /* ================================================================ */
 /* MOUNT                                                            */
 /* ================================================================ */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
     let destroyed = false;
-    const subs = [];
-    const track = (u) => { if (typeof u === "function") subs.push(u); };
 
-    /* ---- UI lokal (tidak disinkronkan) ---- */
+    /* ---- UI lokal ---- */
     let sel = 0;
     let uiKey = "";
     let cachedRound = null;
     let cheatOpen = false;
-    let helpOpen = false;
+    let helpOpen = true; // panduan "How to play" tampil lebih dulu setiap dibuka
     let paused = false;
     let pauseStart = 0;
     let pauseOffset = 0;
     let fiftyHidden = null; // nilai opsi yang dibuang cheat 50:50 (ronde ini)
-    const cheats = { reveal: false, auto: false, weakBot: false };
-    const timers = { bot: null, advance: null, auto: null };
+    const cheats = { reveal: false };
+    const timers = { advance: null };
 
-    /* ---- panduan internal: tampil sekali per instalasi ---- */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("countingFarmHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("countingFarmHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
-
-    /* Jam permainan tidak menghitung waktu pause, agar bot/timer tidak loncat. */
+    /* Jam permainan tidak menghitung waktu pause, agar timer tidak loncat. */
     const clockNow = () => Date.now() - pauseOffset;
-    const perfNow = () => (typeof performance !== "undefined" ? performance.now() : Date.now()) - pauseOffset;
     const blocked = () => destroyed || paused || helpOpen || cheatOpen;
 
-    const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
-        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    /* helper escape tidak diperlukan: semua teks game sudah statis/sanitized */
 
-    /* ---- kursi pemain: di multiplayer posisi diacak oleh host ---- */
-    const mySeat = () => (online ? (room.isHost ? state.hostSeat : 1 - state.hostSeat) : 0);
-    const seatLabel = (s) => {
-        if (!online) return s === 0 ? (playerName || "Kamu") : "Bot";
-        return s === mySeat() ? (playerName || "Kamu") : "Lawan";
-    };
-
-    /* ---- state awal: acak posisi (online) & siapa jalan duluan ---- */
+    /* ---- state awal: singleplayer, tanpa bot maupun lawan ---- */
     function freshState() {
         return {
             phase: "playing", roundNo: 1,
             seed: (Math.random() * 0x7fffffff) | 0,
-            hostSeat: Math.random() < 0.5 ? 0 : 1,   // posisi pemain diacak
-            starting: Math.random() < 0.5 ? 0 : 1,   // giliran pertama diacak
-            turn: 0, stars: [0, 0], lastPick: null, winner: null,
+            stars: 0, lastPick: null,
         };
     }
 
     function currentRound() {
         const key = state.roundNo + ":" + state.seed;
-        if (key !== uiKey || !cachedRound) cachedRound = makeRound(state.roundNo, state.seed);
+        if (key !== uiKey || !cachedRound) {
+            uiKey = key;
+            cachedRound = makeRound(state.roundNo, state.seed);
+        }
         return cachedRound;
     }
 
     /* ---------------- shell (UI kit) ---------------- */
-    createGameShell(root, {
+    const shell = createGameShell(root, {
       prefix: "cfm",
       category: context.category || META.category,
       hud: {
@@ -350,9 +384,7 @@ export function mount(root, context = {}) {
       },
       info: [
         { raw: '<span class="gui-chip"><i class="cfm-dot" data-dot></i><b data-status>Memuat…</b></span>' },
-        { raw: '<span class="gui-chip" data-seat="0"></span>' },
-        { raw: '<span class="gui-chip" data-seat="1"></span>' },
-        { raw: '<span class="gui-chip">Mulai: <b data-hud="first-val">READY</b></span>' },
+        { raw: '<span class="gui-chip"><span class="cfm-star">★</span> <b data-hud="stars">0</b>/' + ROUNDS + '</span>' },
       ],
       board: {
         type: "builder",
@@ -379,12 +411,12 @@ export function mount(root, context = {}) {
               "Gunakan tombol di bar HUD untuk Help, Cheats, Pause, Restart dan Exit.",
             ] },
             { title: "Rules", items: [
-              "10 ronde bergilir. Pertanyaan bisa menanyakan jenis hewan tertentu atau jumlah semua hewan.",
-              "Jawaban benar mendapat 1 bintang. Pemain dengan bintang terbanyak menang; seri jika sama.",
-              "Siapa yang jalan duluan dan posisi pemain (mode online) ditentukan secara acak.",
+              "10 ronde. Pertanyaan bisa menanyakan jenis hewan tertentu atau jumlah semua hewan.",
+              "Jawaban benar mendapat 1 bintang. Kumpulkan bintang sebanyak mungkin!",
+              "Game ini dimainkan sendiri (singleplayer), tanpa bot maupun lawan.",
             ] },
             { title: "Cheats", items: [
-              "Lihat jawaban, 50:50, jawab otomatis, bot lemah, tambah bintang, lewati giliran (solo).",
+              "Lihat jawaban, 50:50, tambah bintang, lewati ronde.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -396,13 +428,11 @@ export function mount(root, context = {}) {
           paragraphs: ['<span data-cheat-note></span>'],
           toggles: [
             { key: "cheat", value: "reveal", label: "Lihat jawaban" },
-            { key: "cheat", value: "auto", label: "Jawab otomatis" },
-            { key: "cheat", value: "weak", label: "Bot lemah" },
           ],
           cardActions: [
             { key: "cheat", value: "fifty", label: "50:50 (buang 1 salah)" },
-            { key: "cheat", value: "star", label: "+1 bintang (kamu)" },
-            { key: "cheat", value: "skip", label: "Lewati giliran" },
+            { key: "cheat", value: "star", label: "+1 bintang" },
+            { key: "cheat", value: "skip", label: "Lewati ronde" },
           ],
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
@@ -421,20 +451,19 @@ export function mount(root, context = {}) {
         },
       },
     });
+    shell.app.insertAdjacentHTML("afterbegin", `<style>${CFM_STYLE}</style>`);
 
     /* UI-kit alias: tombol standar & aksi cheat memakai data-act lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     root.querySelectorAll("[data-cheat]").forEach((b) => { b.dataset.act = "cheat-" + b.dataset.cheat; });
 
     const $ = (s) => root.querySelector(s);
-    const boardEl = $("[data-board]");
     const paddockEl = $("[data-paddock]");
     const questionEl = $("[data-question]");
     const optsEl = $("[data-opts]");
     const fbEl = $("[data-fb]");
-    const hudSeat = [$('[data-seat="0"]'), $('[data-seat="1"]')];
+    const starsEl = $('[data-hud="stars"]');
     const roundEl = $('[data-hud="round"]');
-    const firstEl = $('[data-hud="first-val"]');
     const statusEl = $("[data-status]");
     const dotEl = $("[data-dot]");
     const cheatBtnEl = $("[data-cheats]");
@@ -466,31 +495,26 @@ export function mount(root, context = {}) {
     function updateSel() {
         if (!optsEl || !state) return;
         const rd = currentRound();
-        const myTurn = state.phase === "playing" && state.turn === mySeat();
+        const canPick = state.phase === "playing";
         optsEl.querySelectorAll(".cfm-opt").forEach((b, i) => {
-            b.classList.toggle("cfm-sel", myTurn && i === sel && rd.options[i] !== fiftyHidden);
+            b.classList.toggle("cfm-sel", canPick && i === sel && rd.options[i] !== fiftyHidden);
         });
     }
 
     function updateRoundUi() {
         if (!state) return;
         const rd = currentRound();
-        const mine = mySeat();
-        const myTurn = state.phase === "playing" && state.turn === mine;
+        const canPick = state.phase === "playing";
 
-        hudSeat.forEach((chip, s) => {
-            chip.className = `gui-chip cfm-seat${state.turn === s && state.phase !== "over" ? " cfm-active" : ""}`;
-            chip.innerHTML = `<span class="cfm-star">★</span><b>${state.stars[s]}</b>&nbsp;${esc(seatLabel(s))} (P${s + 1})`;
-        });
+        if (starsEl) starsEl.textContent = String(state.stars);
         roundEl.textContent = `${Math.min(state.roundNo, ROUNDS)}/${ROUNDS}`;
-        firstEl.textContent = seatLabel(state.starting);
 
         optsEl.querySelectorAll(".cfm-opt").forEach((b, i) => {
             const v = rd.options[i];
-            b.disabled = !myTurn || v === fiftyHidden;
-            b.classList.toggle("cfm-right", !!state.lastPick && v === rd.correct);
-            b.classList.toggle("cfm-wrong", !!state.lastPick && !state.lastPick.correct && state.lastPick.value === v);
-            b.classList.toggle("cfm-reveal", cheats.reveal && state.phase === "playing" && v === rd.correct);
+            b.disabled = !canPick || v === fiftyHidden;
+            b.classList.toggle("cfm-right", !!state.lastPick && !state.lastPick.skipped && v === rd.correct);
+            b.classList.toggle("cfm-wrong", !!state.lastPick && !state.lastPick.correct && !state.lastPick.skipped && state.lastPick.value === v);
+            b.classList.toggle("cfm-reveal", cheats.reveal && canPick && v === rd.correct);
             b.classList.toggle("cfm-hidden", v === fiftyHidden);
         });
         updateSel();
@@ -498,35 +522,33 @@ export function mount(root, context = {}) {
         let fb = "", fbCls = "cfm-fb";
         if (state.phase === "reveal" && state.lastPick) {
             const p = state.lastPick;
-            if (p.skipped) fb = "Giliran dilewati.";
+            if (p.skipped) fb = "Ronde dilewati.";
             else if (p.correct) {
-                fb = p.seat === mine ? PRAISE[state.roundNo % PRAISE.length] + " +1 ★" : seatLabel(p.seat) + " menjawab benar. +1 ★";
-                if (p.seat === mine) fbCls += " cfm-good";
+                fb = PRAISE[state.roundNo % PRAISE.length] + " +1 ★";
+                fbCls += " cfm-good";
             } else {
-                fb = (p.seat === mine ? "Belum tepat. " : seatLabel(p.seat) + " salah. ") + "Jawaban: " + rd.correct + ".";
-                if (p.seat === mine) fbCls += " cfm-bad";
+                fb = "Belum tepat. Jawaban: " + rd.correct + ".";
+                fbCls += " cfm-bad";
             }
         }
         fbEl.textContent = fb;
         fbEl.className = fbCls;
 
         if (state.phase === "over") {
-            const draw = state.winner === -1;
-            const win = state.winner === mine;
-            res.title.textContent = draw ? "Seri!" : win ? "Kamu menang!" : seatLabel(state.winner) + " menang";
-            res.sub.textContent = `${seatLabel(0)} ${state.stars[0]} ★  ·  ${state.stars[1]} ★ ${seatLabel(1)}`;
+            res.title.textContent = state.stars >= 8 ? "Luar biasa!" : state.stars >= 5 ? "Bagus!" : "Terus berlatih!";
+            res.sub.textContent = `Kamu mengumpulkan ${state.stars} dari ${ROUNDS} bintang.`;
         }
 
         let st, dot;
         if (state.phase === "over") {
-            st = state.winner === -1 ? "Seri!" : state.winner === mine ? "Kamu menang!" : "Kamu kalah";
-            dot = "#9ca3af";
+            st = `Selesai — ${state.stars}/${ROUNDS} ★`;
+            dot = "#16a34a";
         } else if (state.phase === "reveal") {
             st = state.lastPick && state.lastPick.correct ? "Benar! +1 ★" : "Belum tepat";
             dot = state.lastPick && state.lastPick.correct ? "#16a34a" : "#ef4444";
         } else {
-            st = myTurn ? "Giliranmu — pilih angka" : online ? "Giliran lawan…" : "Bot berpikir…";
-            dot = myTurn ? "#16a34a" : "#f59e0b";
+            st = "Pilih angka yang benar";
+            dot = "#16a34a";
         }
         statusEl.textContent = st;
         dotEl.style.background = dot;
@@ -537,15 +559,14 @@ export function mount(root, context = {}) {
     function render() {
         if (!state || destroyed) return;
         const key = state.roundNo + ":" + state.seed;
-        if (key !== uiKey) { uiKey = key; sel = 0; fiftyHidden = null; buildBoard(); }
+        if (key !== uiKey) { sel = 0; fiftyHidden = null; buildBoard(); }
         updateRoundUi();
     }
 
     function renderCheats() {
-        const anyOn = cheats.reveal || cheats.auto || cheats.weakBot;
-        cheatBtnEl.classList.toggle("on", cheatOpen || anyOn);
+        cheatBtnEl.classList.toggle("on", cheatOpen || cheats.reveal);
         if (!cheatOpen) return;
-        const fiftyOk = state && state.phase === "playing" && state.turn === mySeat() && !fiftyHidden && !blocked();
+        const fiftyOk = state && state.phase === "playing" && !fiftyHidden && !blocked();
         const set = (key, on, disabled, hint) => {
             const b = cheatBodyEl.querySelector(`[data-cheat="${key}"]`);
             if (!b) return;
@@ -555,14 +576,10 @@ export function mount(root, context = {}) {
             b.disabled = Boolean(disabled);
         };
         set("reveal", cheats.reveal, false);
-        set("auto", cheats.auto, online);
-        set("weak", cheats.weakBot, online);
         set("fifty", false, !fiftyOk, "USE");
-        set("star", false, online, "USE");
-        set("skip", false, online, "USE");
-        if (cheatNoteEl) cheatNoteEl.textContent = online
-            ? "Mode online: hanya cheat tampilan (lihat jawaban & 50:50)."
-            : "Semua cheat tersedia di mode solo vs Bot.";
+        set("star", false, false, "USE");
+        set("skip", false, !(state && state.phase === "playing"), "USE");
+        if (cheatNoteEl) cheatNoteEl.textContent = "Semua cheat tersedia di game solo ini.";
     }
 
     /* Overlays saling menekan: help > cheats > pause > result. Label tombol
@@ -579,7 +596,6 @@ export function mount(root, context = {}) {
         if (label) label.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-        pauseBtn.disabled = online;
     }
 
     /* ---------------- timer yang bisa dibekukan ---------------- */
@@ -641,7 +657,6 @@ export function mount(root, context = {}) {
             freezeTimers();
         } else {
             thawTimers();
-            scheduleActors();
         }
         syncUI();
     }
@@ -656,14 +671,13 @@ export function mount(root, context = {}) {
             freezeTimers();
         } else {
             thawTimers();
-            scheduleActors();
         }
         renderCheats();
         syncUI();
     }
 
     function togglePause(on) {
-        if (online || destroyed) return;
+        if (destroyed) return;
         const next = typeof on === "boolean" ? on : !paused;
         if (next === paused) return;
         if (next) {
@@ -677,54 +691,21 @@ export function mount(root, context = {}) {
             pauseStart = 0;
             paused = false;
             thawTimers();
-            scheduleActors();
         }
         syncUI();
     }
 
-    /* ---------------- alur permainan (otoritas: host / lokal) ---------------- */
-    function publish() {
-        render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
+    /* ---------------- alur permainan (solo, tanpa bot/lawan) ---------------- */
+    function publish() { render(); }
 
-    function scheduleActors() {
-        cancelTimer("bot");
-        cancelTimer("auto");
-        if (blocked() || online || !state || state.phase !== "playing") return;
-        if (state.turn === 1) {
-            const delay = (cheats.weakBot ? 2600 : 1100) + Math.random() * 1400;
-            scheduleTimer("bot", () => {
-                if (blocked() || !state || state.phase !== "playing" || state.turn !== 1) return;
-                const rd = currentRound();
-                const acc = cheats.weakBot ? 0.15 : 0.65;
-                let v;
-                if (Math.random() < acc) v = rd.correct;
-                else {
-                    const wrong = rd.options.filter((o) => o !== rd.correct);
-                    v = wrong[Math.floor(Math.random() * wrong.length)];
-                }
-                applyAction({ type: "answer", value: v }, 1);
-            }, delay);
-        } else if (cheats.auto) {
-            scheduleTimer("auto", () => {
-                if (blocked() || !state || state.phase !== "playing" || state.turn !== 0) return;
-                applyAction({ type: "answer", value: currentRound().correct }, 0);
-            }, 700);
-        }
-    }
-
-    function afterStateChange() { publish(); scheduleActors(); }
+    function afterStateChange() { publish(); }
 
     function advance() {
-        if (destroyed) return;
+        if (destroyed || !state) return;
         if (state.roundNo >= ROUNDS) {
             state.phase = "over";
-            const [a, b] = state.stars;
-            state.winner = a === b ? -1 : a > b ? 0 : 1;
         } else {
             state.roundNo++;
-            state.turn = 1 - state.turn;
             state.seed = (Math.random() * 0x7fffffff) | 0;
             state.lastPick = null;
             state.phase = "playing";
@@ -732,47 +713,44 @@ export function mount(root, context = {}) {
         afterStateChange();
     }
 
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (!state || destroyed || !action) return;
         if (action.type === "restart") {
             clearTimers();
             state = freshState();
-            state.turn = state.starting;
             afterStateChange();
             return;
         }
         if (action.type === "answer") {
-            if (state.phase !== "playing" || actor !== state.turn) return;
+            if (state.phase !== "playing") return;
             const rd = currentRound();
             const v = Number(action.value);
-            if (!rd.options.includes(v)) return;
+            if (!rd.options.includes(v) || v === fiftyHidden) return;
             const correct = v === rd.correct;
-            if (correct) state.stars[actor]++;
-            state.lastPick = { seat: actor, value: v, correct };
+            if (correct) state.stars++;
+            state.lastPick = { value: v, correct };
             state.phase = "reveal";
             afterStateChange();
             scheduleTimer("advance", advance, 1500);
             return;
         }
-        /* Cheat yang mengubah state hanya boleh di mode solo (divalidasi di sini) */
-        if (!online && action.type === "cheat-star") { state.stars[0]++; afterStateChange(); return; }
-        if (!online && action.type === "cheat-skip" && state.phase === "playing") {
+        if (action.type === "cheat-star") {
+            state.stars = Math.min(ROUNDS, state.stars + 1);
+            afterStateChange();
+        } else if (action.type === "cheat-skip" && state.phase === "playing") {
             clearTimers();
-            state.lastPick = { seat: state.turn, value: null, correct: false, skipped: true };
+            state.lastPick = { value: null, correct: false, skipped: true };
             state.phase = "reveal";
             afterStateChange();
             scheduleTimer("advance", advance, 900);
         }
     }
 
-    function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, mySeat());
-    }
+    function submitAction(action) { applyAction(action); }
 
     /* ---------------- input: mouse / keyboard / virtual button ---------------- */
     function pick(v) {
-        if (blocked() || !state || state.phase !== "playing" || state.turn !== mySeat()) return;
+        if (blocked() || !state || state.phase !== "playing") return;
         if (v === fiftyHidden) return;
         const rd = currentRound();
         if (!rd.options.includes(v)) return;
@@ -796,7 +774,7 @@ export function mount(root, context = {}) {
         if (paused || helpOpen) return;
         if (name === "reveal") { cheats.reveal = !cheats.reveal; updateRoundUi(); return; }
         if (name === "fifty") {
-            if (state && state.phase === "playing" && state.turn === mySeat() && !fiftyHidden) {
+            if (state && state.phase === "playing" && !fiftyHidden) {
                 const rd = currentRound();
                 const wrong = rd.options.filter((v) => v !== rd.correct);
                 fiftyHidden = wrong[Math.floor(Math.random() * wrong.length)];
@@ -805,10 +783,7 @@ export function mount(root, context = {}) {
             }
             return;
         }
-        if (online) return; // cheat state-changing ditolak di multiplayer
-        if (name === "auto") { cheats.auto = !cheats.auto; scheduleActors(); updateRoundUi(); }
-        else if (name === "weak") { cheats.weakBot = !cheats.weakBot; scheduleActors(); updateRoundUi(); }
-        else if (name === "star") submitAction({ type: "cheat-star" });
+        if (name === "star") submitAction({ type: "cheat-star" });
         else if (name === "skip") submitAction({ type: "cheat-skip" });
     }
 
@@ -840,7 +815,7 @@ export function mount(root, context = {}) {
 
     function handleHover(event) {
         const b = event.target.closest(".cfm-opt");
-        if (!b || b.disabled || blocked() || !state || state.phase !== "playing" || state.turn !== mySeat()) return;
+        if (!b || b.disabled || blocked() || !state || state.phase !== "playing") return;
         sel = parseInt(b.dataset.i, 10);
         updateSel();
     }
@@ -897,26 +872,9 @@ export function mount(root, context = {}) {
     document.addEventListener("keydown", handleKey);
     syncUI();
 
-    /* ---------------- boot: langsung main, panduan internal sekali ---------------- */
-    if (online) {
-        track(room.onRoom((nextRoom) => { roomData = nextRoom; if (state && !destroyed) updateRoundUi(); }));
-        if (room.isHost) {
-            state = freshState();
-            state.turn = state.starting;
-            afterStateChange();
-            track(room.onAction((action) => applyAction(action, 1 - state.hostSeat)));
-        } else {
-            track(room.onState((nextState) => {
-                if (destroyed || !nextState) return;
-                state = nextState;
-                render();
-            }));
-        }
-    } else {
-        state = freshState();
-        state.turn = state.starting; // acak: kamu atau bot yang jalan duluan
-        afterStateChange();
-    }
+    /* ---------------- boot: panduan dulu, lalu permainan solo ---------------- */
+    state = freshState();
+    afterStateChange();
 
     return {
         destroy() {
@@ -925,7 +883,6 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("mouseover", handleHover);
             document.removeEventListener("keydown", handleKey);
-            subs.forEach((u) => { try { u(); } catch (_) { } });
             root.replaceChildren();
         },
     };

@@ -1,8 +1,8 @@
 import { createRoom, joinRoom } from "./room-client.js";
 import { iconSVG, hydrateIcons } from "./icons.js";
 import { GAMES as GENERATED_GAMES } from "./games-manifest.js";
-import { GAMES_WITH_INTERNAL_HELP, resolveGameInfo } from "./game-info.js";
-import { gameModeCategories, launchModeInfo, MODE_LABELS, MODE_OPTIONS } from "./game-modes.js";
+import { resolveGameInfo } from "./game-info.js";
+import { gameCategories, gamePlayModes, LAUNCH_MODE_INFO, MODE_LABELS, MODE_OPTIONS } from "./game-modes.js";
 import { applyGameTheme, restoreGameTheme, watchGameTheme } from "./game-theme.js";
 import {
   rawPlayerName as sharedRawPlayerName,
@@ -321,7 +321,7 @@ async function launchGame(gameId, mode, room = null) {
   $("#gameDialogTitle").dataset.gameId = game.id;
   $("#gameDialogMeta").textContent = mode === "room"
     ? (room?.isHost ? "Room host · 2 players" : "Room guest · 2 players")
-    : "Solo session · vs AI";
+    : ({ ai: "Solo session · vs AI", local: "Local multiplayer" }[mode] || "Solo session");
   $("#shareRoomButton").hidden = mode !== "room";
   $("#shareRoomButton").textContent = room ? `Room ${room.code} · Copy` : "Copy room code";
   $("#gameHost").innerHTML = '<div class="game-loading"><span class="loading-spinner"></span><p>Loading game…</p></div>';
@@ -374,14 +374,15 @@ async function launchGame(gameId, mode, room = null) {
     }
     activeWatcher?.();
     activeWatcher = attachResultWatcher($("#gameHost"), game.id);
-    /* Game tanpa bantuan internal tetap dapat panduan sekali saat pertama dibuka. */
-    if (!GAMES_WITH_INTERNAL_HELP.includes(game.id)) {
-      let seenGuide = true;
-      try { seenGuide = localStorage.getItem(`mgp-help-seen:${game.id}`) === "1"; } catch (_) { seenGuide = true; }
-      if (!seenGuide) {
-        try { localStorage.setItem(`mgp-help-seen:${game.id}`, "1"); } catch (_) { /* storage blocked */ }
-        showGameHowTo();
-      }
+    /* Selalu tampilkan How to play saat masuk game. */
+    const host = $("#gameHost");
+    const internalHelpBtn = host.querySelector('[data-ui-action="help"], [data-help]');
+    const internalHelpOv = host.querySelector('[data-ov="help"]');
+    if (internalHelpBtn || internalHelpOv) {
+      if (internalHelpBtn) internalHelpBtn.click();
+      else internalHelpOv.hidden = false;
+    } else {
+      showGameHowTo();
     }
   } catch (error) {
     console.error(error);
@@ -482,9 +483,9 @@ async function copyRoomCode() {
 function renderLaunchModes(game) {
   const host = $("#launchModes");
   if (!host) return;
-  const flags = resolveGameInfo(game).modes;
-  host.innerHTML = flags.map((mode) => {
-    const info = launchModeInfo(mode, flags);
+  const modes = gamePlayModes(game);
+  host.innerHTML = modes.map((mode) => {
+    const info = LAUNCH_MODE_INFO[mode];
     if (!info) return "";
     return `<button class="mode-option" data-launch-mode="${info.value}" type="button">
       <span class="mode-icon mode-icon-${mode} icon">${iconSVG(info.icon)}</span>
@@ -496,7 +497,7 @@ function renderLaunchModes(game) {
     </button>`;
   }).join("");
   const footnote = $("#launchFootnote");
-  if (footnote) footnote.hidden = !flags.some((mode) => mode === "online" || mode === "coop");
+  if (footnote) footnote.hidden = !modes.some((mode) => mode === "coopBot" || mode === "versusOnline" || mode === "team2v2");
 }
 
 function selectGame(gameId) {
@@ -504,7 +505,7 @@ function selectGame(gameId) {
   selectedGameId = game ? gameId : (GAMES[0]?.id || "");
   const selected = gameById(selectedGameId);
   if (!selected) return;
-  const modes = gameModeCategories(selected).map((mode) => MODE_LABELS[mode] || mode);
+  const modes = gameCategories(selected).map((mode) => MODE_LABELS[mode] || mode);
   $("#launchTitle").textContent = `Play ${selected.name}`;
   $("#launchSubtitle").textContent = selected.kind === "esm"
     ? `Mode tersedia: ${modes.join(" · ")}.`
@@ -539,7 +540,7 @@ function gameCardHTML(game, favorites) {
   const artA = safeColor(game.bg?.[0], "#253a50");
   const artB = safeColor(game.bg?.[1], "#536f91");
   const index = gameIndex(game);
-  const modeTags = gameModeCategories(game)
+  const modeTags = gameCategories(game)
     .map((mode) => `<span class="game-tag game-tag-mode">${escapeHTML(MODE_LABELS[mode] || mode)}</span>`)
     .join("");
   const best = bestTag(game);
@@ -583,7 +584,7 @@ function pickerCardHTML(game) {
 function filterGames(query) {
   const favorites = favoriteSet();
   return GAMES.filter((game) => {
-    const categories = gameModeCategories(game);
+    const categories = gameCategories(game);
     const modeLabels = categories.map((mode) => MODE_LABELS[mode] || mode);
     const haystack = `${game.name} ${game.description} ${game.catLabel} ${game.category} ${modeLabels.join(" ")}`.toLowerCase();
     const textMatch = !query || haystack.includes(query);
@@ -619,7 +620,7 @@ function renderModeFilter() {
   select.innerHTML = MODE_OPTIONS.map((option) => {
     const count = option.value === "all"
       ? GAME_TOTAL
-      : GAMES.filter((game) => gameModeCategories(game).includes(option.value)).length;
+      : GAMES.filter((game) => gameCategories(game).includes(option.value)).length;
     return `<option value="${option.value}">${escapeHTML(option.label)} (${count})</option>`;
   }).join("");
   select.value = activeMode;
@@ -836,7 +837,7 @@ function renderGameInfo(id) {
     `<div class="info-badges"><span class="game-tag">${escapeHTML(game.catLabel || game.category)}</span>${best > 0 ? `<span class="game-tag">Best ${best.toLocaleString("en-US")}</span>` : ""}</div>`,
     `<h3 class="info-section-title">Deskripsi lengkap</h3><p>${escapeHTML(detail.overview)}</p>`,
     infoSection("Musuh / rintangan", detail.obstacles),
-    infoSection("Mode", gameModeCategories(game).map((mode) => MODE_LABELS[mode] || mode)),
+    infoSection("Mode", gameCategories(game).map((mode) => MODE_LABELS[mode] || mode)),
     `<h3 class="info-section-title">Kontrol</h3><p>${escapeHTML(detail.controls)}</p>`,
     `<p class="info-footnote">Detail ini tersimpan lokal di browser ini.</p>`,
   ].join("");
@@ -854,7 +855,7 @@ function showGameHowTo() {
     infoSection("Aturan utama", detail.obstacles),
     infoSection("Kontrol", [detail.controls]),
     infoSection("Menang / kalah", [detail.win]),
-    infoSection("Mode", gameModeCategories(game).map((mode) => MODE_LABELS[mode] || mode)),
+    infoSection("Mode", gameCategories(game).map((mode) => MODE_LABELS[mode] || mode)),
   ].join("");
   openDialog("howToDialog");
 }

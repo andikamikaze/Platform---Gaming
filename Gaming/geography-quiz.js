@@ -181,6 +181,44 @@ export const META = {
     bg: ["#bae6fd", "#0ea5e9"],
 };
 
+/* Gaya papan hilang saat migrasi ke UI kit. Disimpan di modul ini agar game
+   tetap mandiri (cakupannya hanya .gq) dan memakai token --gui-* supaya
+   tampil konsisten di tema light/dark. */
+const GQ_STYLE = `
+.gq{min-width:0;color:var(--gui-ink)}
+.gq [hidden]{display:none!important}
+.gq.game-fill > .gq-board[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;width:100%;padding:clamp(10px,2vh,18px);border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.gq.game-fill > .gq-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.gq .gq-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(8px,1.6vh,14px);width:100%;max-width:560px;min-width:0;max-height:100%;overflow:auto;scrollbar-width:none}
+.gq .gq-wrap::-webkit-scrollbar{display:none}
+.gq .gq-prompt{flex:none;display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 8px;font-size:clamp(16px,2.6vh,21px);font-weight:800;line-height:1.35;color:var(--gui-ink);text-align:center;overflow-wrap:anywhere}
+.gq .gq-flag{flex:none;max-width:100%;border:1px solid var(--gui-line);border-radius:10px;overflow:hidden;line-height:0}
+.gq .gq-flag svg{display:block;width:100%;height:auto;max-width:180px}
+.gq .gq-opts{flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,190px));gap:8px;justify-content:center;width:100%}
+.gq .gq-opt{min-width:0;min-height:56px;padding:12px 10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 clamp(14px,2vh,16.5px)/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;touch-action:manipulation;overflow-wrap:anywhere;-webkit-tap-highlight-color:transparent;transition:border-color .16s,background .16s,transform .16s}
+.gq .gq-opt:not(:disabled):hover{border-color:var(--gui-accent);background:var(--gui-surface-soft);transform:translateY(-1px)}
+.gq .gq-opt.good{border-color:var(--gui-green);background:color-mix(in srgb,var(--gui-green) 18%,var(--gui-surface))}
+.gq .gq-opt.bad{border-color:var(--gui-red);background:color-mix(in srgb,var(--gui-red) 14%,var(--gui-surface));color:var(--gui-red)}
+.gq .gq-opt:disabled{cursor:default;opacity:.9;transform:none}
+.gq .gq-feedback{flex:none;min-height:24px;text-align:center;font:800 clamp(12px,1.8vh,14.5px)/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.gq .gq-feedback.good{color:var(--gui-green)}
+.gq .gq-feedback.bad{color:var(--gui-red)}
+.gq .gq-timebar{display:inline-block;width:54px;height:4px;border-radius:2px;background:var(--gui-line);overflow:hidden;vertical-align:middle}
+.gq .gq-timebar i{display:block;height:100%;width:100%;background:var(--gui-green);transition:width .2s linear,background .2s}
+.gq .gq-timebar i.warn{background:var(--gui-amber)}
+.gq .gq-timebar i.danger{background:var(--gui-red)}
+.gq .gq-status{gap:7px}
+.gq .gui-head .gq-win{color:var(--gui-green)}
+.gq .gui-head .gq-lose{color:var(--gui-red)}
+@media (pointer:coarse){.gq button:not(:disabled){min-height:44px}}
+@media (max-width:640px){
+  .gq.game-fill > .gq-board[data-board]:not(:has(.gui-ov:not([hidden]))){flex:0 0 auto;min-height:0;aspect-ratio:4/3}
+  .gq .gq-wrap{gap:8px}
+  .gq .gq-opt{min-height:52px;padding:10px 8px}
+}
+@media (prefers-reduced-motion:reduce){.gq *{animation:none!important;transition-duration:.01ms!important}}
+`;
+
 export function mount(root, context = {}) {
     const { onExit = () => {} } = context;
 
@@ -266,6 +304,7 @@ export function mount(root, context = {}) {
         },
       },
     });
+    ui.app.insertAdjacentHTML("afterbegin", `<style>${GQ_STYLE}</style>`);
 
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
@@ -308,16 +347,9 @@ export function mount(root, context = {}) {
         correct = 0,
         tLeft = TIME_LIMIT,
         lock = false;
-    let helpOpen = false,
+    /* "How to play" selalu tampil lebih dulu setiap kali masuk game. */
+    let helpOpen = true,
         cheatsOpen = false;
-
-    /* first-run internal help (the global dialog must be disabled in game-info) */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("geography-quiz-help-seen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("geography-quiz-help-seen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     /* ---------------- pause-aware timers ---------------- */
     /* Wall-clock anchors shift on resume: the countdown and the short

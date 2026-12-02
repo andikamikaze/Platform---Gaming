@@ -12,7 +12,7 @@ export const META = {
     name: "Dice Roller",
     category: "casino",
     catLabel: "Casino",
-    desc: "Dice duel vs bot or online — chase combos, first to 250 wins.",
+    desc: "Dice duel vs bot or online — chase combos, first to a random 150–350 target wins.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6C2 13 2 27 8 34"/><path d="M40 6c6 7 6 21 0 28"/><rect x="14" y="11" width="24" height="26" rx="6"/><circle cx="21" cy="18" r="2.2" fill="currentColor" stroke="none"/><circle cx="27" cy="24" r="2.2" fill="currentColor" stroke="none"/><circle cx="33" cy="30" r="2.2" fill="currentColor" stroke="none"/></svg>',
     bg: ["#c7d2fe", "#6366f1"],
 };
@@ -24,7 +24,9 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
 
     /* ---------------- pure rules ---------------- */
-    const TARGET = 250;
+    const TARGETS = [150, 175, 200, 225, 250, 275, 300, 325, 350];
+    const randomTarget = () => TARGETS[(Math.random() * TARGETS.length) | 0];
+    let target = randomTarget(); /* nilai awal untuk markup shell; state memakai state.target */
     const MAX_ROLLS = 15;
 
     const PIP = {
@@ -73,17 +75,16 @@ export function mount(root, context = {}) {
 
     /* ---------------- local UI state ---------------- */
     let cheatOpen = false;
-    let helpOpen = false;
+    let helpOpen = true; /* panduan internal otomatis setiap kali masuk game */
+    let rollOpen = false; /* panel dadu otomatis muncul pada giliran pemain */
     let paused = false;
     let destroyed = false;
 
-    /* panduan internal sekali per game (global how-to tidak dipakai) */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("diceRollerHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("diceRollerHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
+    /* pilihan jumlah dadu dipakai oleh panel roll di dalam overlay */
+    const diceChoices = [1, 2, 3, 4, 5, 6].map((n) =>
+      '<button class="gui-btn dd-num" type="button" data-n="' + n + '"' +
+      ` aria-label="${n} ${n === 1 ? "die" : "dice"}">${n}</button>`
+    ).join("");
 
     /* ---------------- shell: shared HUD, board and overlays ---------------- */
     const ui = createGameShell(root, {
@@ -94,23 +95,14 @@ export function mount(root, context = {}) {
       hud: {
         keys: { score: "you", turn: "first" },
         hiddenChips: ["bet", "best"],
-        values: { you: "0/" + TARGET, first: "" },
+        values: { you: "0/" + target, first: "" },
       },
       info: [
         { raw: '<span class="gui-chip" data-status>Ready</span>' },
-        { raw: '<span class="gui-chip"><span data-hud="rival-label">BOT</span> <b data-hud="rival">0/' + TARGET + '</b></span>' },
+        { raw: '<span class="gui-chip"><span data-hud="rival-label">BOT</span> <b data-hud="rival">0/' + target + '</b></span>' },
         { raw: '<span class="gui-chip">LEFT <b data-hud="left">' + MAX_ROLLS + '</b></span>' },
         { raw: '<span class="gui-chip" data-hud="mode">vs Bot</span>' },
         { raw: '<span class="gui-chip" data-hud="flags" hidden></span>' },
-      ],
-      controls: [
-        { label: "1", attrs: ' data-n="1" aria-label="1 die"' },
-        { label: "2", attrs: ' data-n="2" aria-label="2 dice"' },
-        { label: "3", attrs: ' data-n="3" aria-label="3 dice"' },
-        { label: "4", attrs: ' data-n="4" aria-label="4 dice"' },
-        { label: "5", attrs: ' data-n="5" aria-label="5 dice"' },
-        { label: "6", attrs: ' data-n="6" aria-label="6 dice"' },
-        { label: "Roll", attrs: ' data-act="roll"' },
       ],
       board: {
         type: "builder",
@@ -123,7 +115,7 @@ export function mount(root, context = {}) {
             mk("span", { class: "dd-seat-left", "data-left": "" }, top);
             const big = mk("div", { class: "dd-seat-score" }, seat);
             mk("span", { "data-score": "" }, big);
-            mk("small", { text: " / " + TARGET }, big);
+            mk("small", { class: "dd-goal", "data-goal": "" }, big);
             const bar = mk("div", { class: "dd-bar" }, seat);
             mk("i", { "data-bar": "" }, bar);
           }
@@ -135,6 +127,14 @@ export function mount(root, context = {}) {
         },
       },
       overlays: {
+        roll: {
+          title: "Roll your dice",
+          body: '<p>Choose how many dice to roll.</p>' +
+            '<div class="dd-picks" data-picks role="group" aria-label="Choose dice count">' +
+            diceChoices + '</div>',
+          note: "1–6 pick dice · Space / Enter roll",
+          primary: "Roll", primaryAction: "roll",
+        },
         over: {
           title: '<span data-ovtitle></span>',
           body: '<p><span data-ovsub></span></p>',
@@ -166,10 +166,10 @@ export function mount(root, context = {}) {
               '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> / <span class="gui-kbd">Esc</span> pause.',
             ] },
             { title: "Mobile", items: [
-              "Tap a number in the controls, then tap Roll.",
+              "The roll panel opens on your turn. Tap a number, then tap Roll.",
             ] },
             { title: "Rules", items: [
-              "First to 250 points wins; each player gets 15 rolls.",
+              "First to the randomized target (150–350) wins; each player gets 15 rolls.",
               "Bonuses: N of a kind = 50 × N, straight 1–N = 40, three pairs = 30.",
               "A coin flip decides who starts; turns alternate.",
               "Cheats are available in solo mode only.",
@@ -181,9 +181,8 @@ export function mount(root, context = {}) {
       },
     });
 
-    /* alias legacy conventions onto kit-generated controls */
+    /* alias legacy conventions onto kit-generated buttons */
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
-    root.querySelectorAll("[data-n]").forEach((b) => { b.classList.add("dd-num"); });
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
     /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
@@ -197,7 +196,7 @@ export function mount(root, context = {}) {
         }
         if (icon) {
             const svg = b.querySelector("svg");
-            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+            if (svg) svg.outerHTML = iconSVG(icon, { size: 14 });
         }
         if (active !== undefined) b.classList.toggle("on", active);
         if (disabled !== undefined) b.disabled = disabled;
@@ -209,7 +208,8 @@ export function mount(root, context = {}) {
     const resultBox = $("[data-result]");
     const totalEl = $("[data-total]");
     const bonusEl = $("[data-bonus]");
-    const rollBtn = $('[data-act="roll"]');
+    const rollBtn = $('[data-ov="roll"] [data-act="roll"]');
+    const rollOv = $('[data-ov="roll"]');
     const overOv = $('[data-ov="over"]');
     const cheatOv = $('[data-ov="cheat"]');
     const pauseOv = $('[data-ov="pause"]');
@@ -231,6 +231,7 @@ export function mount(root, context = {}) {
         el,
         name: el.querySelector("[data-name]"),
         score: el.querySelector("[data-score]"),
+        goal: el.querySelector("[data-goal]"),
         left: el.querySelector("[data-left]"),
         bar: el.querySelector("[data-bar]"),
     }));
@@ -316,12 +317,12 @@ export function mount(root, context = {}) {
         else thawTimers();
     }
 
-    /* Giliran pertama acak tiap game; posisi host (Player 1 / Player 2) acak per sesi. */
+    /* Giliran pertama dan target skor diacak tiap game; posisi host acak per sesi. */
     function freshState(hostSeat) {
         const first = Math.random() < 0.5 ? 0 : 1;
         return {
             hostSeat, first, turn: first,
-            phase: "play", winner: null,
+            phase: "play", winner: null, target: randomTarget(),
             scores: [0, 0], left: [MAX_ROLLS, MAX_ROLLS], counts: [5, 5],
             last: null, rollId: 0,
             lucky: false, skipBot: false, // cheat flags (mode AI saja)
@@ -344,7 +345,7 @@ export function mount(root, context = {}) {
 
     /* ---------------- rules engine (host / lokal saja yang menghitung) ---------------- */
     function checkEnd(actor) {
-        if (state.scores[actor] >= TARGET) {
+        if (state.scores[actor] >= state.target) {
             state.phase = "over"; state.winner = actor; return true;
         }
         if (state.left[0] <= 0 && state.left[1] <= 0) {
@@ -369,6 +370,7 @@ export function mount(root, context = {}) {
         const t = action.type;
         if (t === "restart") {
             state = freshState(state.hostSeat);
+            target = state.target;
             publish();
             return;
         }
@@ -446,9 +448,10 @@ export function mount(root, context = {}) {
     function render() {
         const st = state;
         const me = localSeat();
+        const goal = st ? st.target : target;
 
-        hud.you.textContent = (st ? st.scores[0] : 0) + "/" + TARGET;
-        hud.rival.textContent = (st ? st.scores[1] : 0) + "/" + TARGET;
+        hud.you.textContent = (st ? st.scores[0] : 0) + "/" + goal;
+        hud.rival.textContent = (st ? st.scores[1] : 0) + "/" + goal;
         hud.rivalLabel.textContent = online ? "P" + (me === 0 ? 2 : 1) : "BOT";
         hud.left.textContent = st && me != null ? String(st.left[me]) : "";
         hud.first.textContent = st && me != null
@@ -465,8 +468,9 @@ export function mount(root, context = {}) {
             const r = seatEls[s];
             r.name.textContent = seatName(s) + (online && s === me ? " · you" : "");
             r.score.textContent = st ? String(st.scores[s]) : "0";
+            r.goal.textContent = " / " + goal;
             r.left.textContent = st ? st.left[s] + " left" : "–";
-            r.bar.style.width = st ? Math.min(100, (st.scores[s] / TARGET) * 100) + "%" : "0%";
+            r.bar.style.width = st ? Math.min(100, (st.scores[s] / goal) * 100) + "%" : "0%";
             r.el.classList.toggle("on", !!st && st.phase === "play" && st.turn === s);
         }
 
@@ -488,6 +492,12 @@ export function mount(root, context = {}) {
 
         const myCount = st && me != null ? st.counts[me] : 5;
         const ok = canAct();
+        /* panel dadu mengikuti giliran: muncul otomatis saat pemain bisa roll,
+           langsung tertutup setelah roll / saat overlay lain aktif. */
+        const showRoll = ok && !helpOpen && !cheatOpen && !paused;
+        if (showRoll && !rollOpen) rollOpen = true;
+        else if (!showRoll && rollOpen) rollOpen = false;
+        rollOv.hidden = !rollOpen || helpOpen || cheatOpen || paused;
         chipEls.forEach((c) => {
             const n = +c.dataset.n;
             c.classList.toggle("on", n === myCount);
@@ -678,13 +688,19 @@ export function mount(root, context = {}) {
         if (isHost) {
             // Posisi host diacak: bisa jadi Player 1 atau Player 2.
             state = freshState(Math.random() < 0.5 ? 0 : 1);
+            target = state.target;
             publish();
             offs.push(room.onAction((action) => applyAction(action, 1 - state.hostSeat)));
         } else {
-            offs.push(room.onState((nextState) => { state = nextState; syncView(); }));
+            offs.push(room.onState((nextState) => {
+                state = nextState;
+                if (nextState?.target) target = nextState.target;
+                syncView();
+            }));
         }
     } else {
         state = freshState(0);
+        target = state.target;
         syncView();
     }
 

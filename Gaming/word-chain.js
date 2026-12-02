@@ -3,30 +3,28 @@
 import { createGameShell } from "../JS/game-ui.js";
 
 /*
-  WORD CHAIN — turn-based word linking game.
+  WORD CHAIN — singleplayer word linking game.
   - Format template baru: export META + export mount(root, context).
-  - Mode "ai"  : vs Bot (lokal, tanpa room).
-  - Mode "room": 2 pemain, host-authoritative (hanya host menulis state).
+  - Pemain membangun rantai 8 kata; tiap kata harus nyambung huruf terakhir->pertama.
   - Level acak DIJAMIN punya solusi 8 kata (DFS saat generate).
-  - Giliran & posisi pemain diacak (coin toss + seat shuffle).
 */
 
 export const META = {
-    id: "word-chain", // harus sama dengan nama file (tanpa .js)
+    id: "word-chain",
     name: "Word Chain",
     category: "words",
     catLabel: "Word",
-    desc: "Take turns linking words head-to-tail. Complete the 8-word chain and outscore your rival.",
+    desc: "Link words head-to-tail and complete the 8-word chain before time or links run out.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="17" width="12" height="15" rx="3"/><rect x="32" y="17" width="12" height="15" rx="3"/><path d="M16 24.5h3.4"/><circle cx="23" cy="24.5" r="2.1"/><circle cx="28.6" cy="24.5" r="2.1"/><path d="M31.9 24.5h.1"/></svg>',
     bg: ["#e0e7ff", "#a5b4fc"],
     bestKey: "wordChainBest",
 };
 
-/* ================= pure logic (module scope, dibagikan antar instance) ================= */
+/* ================= pure logic ================= */
 
-const CHAIN_TARGET = 8;   // total kata dalam rantai (termasuk kata awal)
-const TURN_MS = 20000;    // waktu per giliran (menggantikan timer global 60s)
-const SKIPS = 2;          // skip per pemain per ronde
+const CHAIN_TARGET = 8;
+const TURN_MS = 20000;
+const SKIPS = 2;
 const MIN_LEN = 3;
 const MAX_LEN = 12;
 
@@ -44,7 +42,6 @@ for (const w of DICT) {
 const lastLetter = (w) => w.charAt(w.length - 1);
 const linkOk = (prev, next) => lastLetter(prev) === next.charAt(0);
 const sanitize = (s) => String(s || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, MAX_LEN);
-const cleanName = (s) => String(s || "").replace(/\s+/g, " ").trim().slice(0, 16);
 const randOf = (a) => a[Math.floor(Math.random() * a.length)];
 
 function shuffle(arr) {
@@ -56,7 +53,6 @@ function shuffle(arr) {
     return a;
 }
 
-/* kandidat kata valid untuk lanjutan rantai (belum dipakai, huruf nyambung) */
 function candidates(chain) {
     if (!chain.length) return [];
     const used = new Set(chain);
@@ -80,7 +76,6 @@ function missText(chain, word, reason) {
     return '"' + word + '" is already in the chain.';
 }
 
-/* DFS dengan budget node: cari rantai penuh dari kata awal (generator level) */
 function findPath(start, target) {
     const path = [start];
     const used = new Set(path);
@@ -100,7 +95,6 @@ function findPath(start, target) {
     return dfs() ? path : null;
 }
 
-/* apakah rantai saat ini masih bisa diselesaikan sampai target? (hint & bot) */
 function canFinish(chain, target) {
     target = target || CHAIN_TARGET;
     if (chain.length >= target) return true;
@@ -122,7 +116,6 @@ function canFinish(chain, target) {
     return dfs();
 }
 
-/* kata terbaik berikutnya: deterministik (alfabetis) + dijamin tidak menemui jalan buntu */
 function bestNext(chain) {
     const cands = candidates(chain);
     if (!cands.length) return null;
@@ -130,15 +123,13 @@ function bestNext(chain) {
     return cands[0];
 }
 
-/* RANDOM LEVEL GENERATOR — hanya menerima kata awal yang terbukti punya solusi penuh */
 function generateLevel() {
     const id = 1000 + Math.floor(Math.random() * 9000);
     for (const s of shuffle(STARTS)) if (findPath(s, CHAIN_TARGET)) return { id, start: s };
     for (const s of shuffle(DICT)) if (findPath(s, CHAIN_TARGET)) return { id, start: s };
-    return { id, start: "APPLE" }; // fallback yang sudah terbukti solvable
+    return { id, start: "APPLE" };
 }
 
-/* hint progresif: salah 2x -> 2 huruf terbuka, salah 3x -> 3 huruf, dst. */
 function hintFor(chain, misses) {
     const w = bestNext(chain);
     if (!w) return "No valid link exists from here.";
@@ -149,145 +140,184 @@ function hintFor(chain, misses) {
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
     let destroyed = false;
 
-    /* Ikon gameplay inline (bukan emoji): pemisah rantai & tombol backspace. */
     const CHEVRON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.5l5 4.5-5 4.5"/></svg>';
     const BACK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9L3 12l6-7z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg>';
 
-    /* Posisi pemain TIDAK fixed: di room, host mengacak seat (state.seats),
-       lalu tiap client menurunkan indeksnya sendiri dari state. */
-    function myIndex() {
-        if (!online) return 0;
-        if (!state || !state.seats) return room.isHost ? 0 : 1;
-        return room.isHost ? state.seats.host : state.seats.guest;
-    }
-
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-    let kbOpen = coarse;          // keyboard virtual otomatis aktif di perangkat sentuh
-    let helpOpen = false, cheatsOpen = false, paused = false;
-    let frozenAt = 0;             // penanda waktu saat panel lokal membekukan giliran
-    let reveal = null;            // cheat reveal lokal: { round, len, word }
+    let kbOpen = coarse;
+    let helpOpen = true; // How to play muncul terlebih dahulu saat masuk game
+    let cheatsOpen = false, paused = false;
+    let frozenAt = 0;
+    let reveal = null;
     let hintCache = { key: "", text: "" };
-    let prevYourTurn = false;
-    let botTimer = null, botToken = "";
     let best = 0;
     try { best = parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { /* abaikan */ }
 
-    /* ---------- internal How to play (first run only) ---------- */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("wordChainHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("wordChainHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
+    /* ---------- scoped styles ---------- */
+    const styleEl = document.createElement("style");
+    styleEl.textContent = `
+.wc .wc-board{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:0;padding:14px;background:var(--gui-surface-soft);border:1px solid var(--gui-line);border-radius:14px;overflow:hidden}
+.wc.game-fill>.wc-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.wc.game-fill>.wc-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.wc .wc-play{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;max-width:720px;max-height:100%;margin:auto;overflow:auto;padding:2px}
+.wc .wc-chain{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;min-height:44px;width:100%}
+.wc .wc-empty{font-size:13px;color:var(--gui-muted)}
+.wc .wc-tile{padding:8px 12px;border-radius:8px;background:var(--gui-surface);border:1px solid var(--gui-line);font:inherit;font-size:14px;font-weight:700;letter-spacing:.12em;color:var(--gui-ink)}
+.wc .wc-tile.first{background:var(--gui-accent-soft);border-color:color-mix(in srgb,var(--gui-accent) 35%,var(--gui-line));color:var(--gui-accent)}
+.wc .wc-tile.last{border-color:var(--gui-accent)}
+.wc .wc-tile.last b{color:var(--gui-accent);text-decoration:underline;text-underline-offset:3px}
+.wc button.wc-tile{cursor:pointer;min-height:44px}
+.wc button.wc-tile:hover{background:var(--gui-accent-soft)}
+.wc .wc-sep{display:grid;place-items:center;width:14px;height:14px;color:color-mix(in srgb,var(--gui-muted) 55%,transparent)}
+.wc .wc-sep svg{width:12px;height:12px}
+.wc .wc-next{align-self:center;font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--gui-accent);background:var(--gui-accent-soft);border-radius:999px;padding:6px 12px}
+.wc .wc-form{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:100%}
+.wc .wc-in{flex:0 1 240px;min-width:0;background:var(--gui-surface);border:1px solid var(--gui-line);border-radius:8px;color:var(--gui-ink);font:inherit;font-size:16px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;text-align:center;padding:10px 14px;min-height:44px;transition:border-color .15s,box-shadow .15s}
+.wc .wc-in::placeholder{letter-spacing:normal;font-weight:500;text-transform:none;color:var(--gui-muted)}
+.wc .wc-in:focus{outline:none;border-color:var(--gui-accent);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.wc .wc-in:disabled{opacity:.55}
+.wc .wc-msg{min-height:18px;text-align:center;font-size:13px;font-weight:600;color:var(--gui-muted)}
+.wc .wc-msg.good{color:var(--gui-green)}
+.wc .wc-msg.bad{color:var(--gui-red)}
+.wc .wc-msg.cheat{color:var(--gui-amber)}
+.wc .wc-hint{align-self:center;font-size:13px;font-weight:700;letter-spacing:.08em;color:var(--gui-amber);background:color-mix(in srgb,var(--gui-amber) 12%,var(--gui-surface));border:1px solid color-mix(in srgb,var(--gui-amber) 35%,var(--gui-line));border-radius:8px;padding:8px 12px}
+.wc .wc-kb{display:flex;flex-direction:column;gap:8px;width:min(480px,100%);margin:0 auto}
+.wc .wc-kbrow{display:flex;gap:8px}
+.wc .wc-key{flex:1;min-width:0;height:clamp(40px,9vw,46px);display:grid;place-items:center;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;font-size:14px;font-weight:700;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+.wc .wc-key:active:not(:disabled){background:var(--gui-accent-soft);border-color:color-mix(in srgb,var(--gui-accent) 35%,var(--gui-line))}
+.wc .wc-key:disabled{opacity:.4;cursor:default}
+.wc .wc-key.wc-wide{flex:1.7}
+.wc .wc-key.wc-go{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.wc .wc-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-muted);flex:none}
+.wc .wc-dot.live{background:var(--gui-green);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.wc .wc-dot.warn{background:var(--gui-amber)}
+.wc .wc-tag{font-size:9px;font-weight:800;letter-spacing:.06em;color:var(--gui-accent);font-style:normal}
+.wc .wc-sub{font-weight:600;color:var(--gui-muted)}
+.wc .wc-clock{gap:8px}
+.wc .wc-track{width:54px;height:4px;border-radius:999px;background:var(--gui-line);overflow:hidden;display:inline-block}
+.wc .wc-track i{display:block;height:100%;width:100%;border-radius:999px;background:var(--gui-accent);transition:width .1s linear}
+.wc .wc-clock.low .wc-track i{background:var(--gui-red)}
+.wc .wc-clock.low b{color:var(--gui-red)}
+.wc .wc-clock.paused .wc-track i{background:var(--gui-amber)}
+.wc .wc-clock b{min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
+.wc .wc-ovsub{margin:0 0 12px;font-size:13.5px;line-height:1.55;color:var(--gui-muted)}
+.wc .wc-rules{margin:0 0 12px;padding-left:18px;display:grid;gap:8px;font-size:13px;line-height:1.5;color:var(--gui-muted)}
+.wc .wc-note{font-size:11px;line-height:1.5;color:var(--gui-muted)}
+.wc .wc-recap{font-size:12.5px;font-weight:700;letter-spacing:.06em;line-height:1.7;color:var(--gui-ink);background:var(--gui-surface-soft);border:1px solid var(--gui-line);border-radius:8px;padding:10px 12px;word-break:break-word;margin-bottom:12px}
+.wc .wc-win{color:var(--gui-green)}
+.wc .wc-lose{color:var(--gui-red)}
+@media (pointer:coarse){.wc .wc-key{min-height:44px}}
+@media (max-width:560px){.wc .wc-tile{font-size:12.5px;padding:6px 9px}.wc .wc-board{padding:10px}}
+`;
+    root.appendChild(styleEl);
 
-    /* ---------- shell (UI kit bersama) ---------- */
+    /* ---------- shell ---------- */
     const ui = createGameShell(root, {
-      prefix: "wc",
-      category: context.category || META.category,
-      hud: { keys: { score: "progress" }, hiddenChips: ["time"] },
-      info: [
-        { raw: '<span class="gui-chip"><i class="wc-dot" data-dot></i><b data-hud="status">Ready</b></span>' },
-        { raw: '<span class="gui-chip wc-chip" data-pchip="0"><i class="wc-dot" data-pdot="0"></i><b data-pname="0">Player 1</b><em class="wc-tag" data-ptag="0"></em><b data-pscore="0">0</b><span class="wc-sub" data-pskips="0">2 skips</span></span>' },
-        { raw: '<span class="gui-chip wc-chip" data-pchip="1"><i class="wc-dot" data-pdot="1"></i><b data-pname="1">Player 2</b><em class="wc-tag" data-ptag="1"></em><b data-pscore="1">0</b><span class="wc-sub" data-pskips="1">2 skips</span></span>' },
-        { raw: '<span class="gui-chip wc-clock" data-clock><span class="wc-track"><i data-bar></i></span><b data-time>20s</b></span>' },
-      ],
-      controls: [
-        { label: "Keys", icon: "keyboard", attrs: ' data-act="kb" aria-label="Toggle on-screen keys" title="Toggle on-screen keys" aria-pressed="false"' },
-      ],
-      board: {
-        type: "builder",
-        build(board, { mk }) {
-          const play = mk("div", { class: "wc-play" }, board);
-          mk("div", { class: "wc-chain", "data-chain": "" }, play);
-          mk("span", { class: "wc-next", "data-next": "", hidden: "" }, play);
-          const form = mk("div", { class: "wc-form" }, play);
-          mk("input", { class: "wc-in", "data-in": "", maxlength: "12", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", placeholder: "Type a word", "aria-label": "Next word" }, form);
-          mk("button", { class: "wc-btn wc-primary", type: "button", "data-act": "add", text: "Add" }, form);
-          mk("button", { class: "wc-btn", type: "button", "data-act": "skip", text: "Skip (2)" }, form);
-          mk("div", { class: "wc-msg", "data-msg": "", "aria-live": "polite" }, play);
-          mk("div", { class: "wc-hint", "data-hint": "", hidden: "" }, play);
-          const kbd = mk("div", { class: "wc-kb", "data-kb": "", hidden: "" }, play);
-          ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"].forEach((row, i) => {
-            const r = mk("div", { class: "wc-kbrow" }, kbd);
-            if (i === 2) {
-              const back = mk("button", { type: "button", class: "wc-key wc-wide", "data-key": "back", "aria-label": "Backspace" }, r);
-              back.innerHTML = BACK_ICON;
-            }
-            for (const ch of row) mk("button", { type: "button", class: "wc-key", "data-key": ch, text: ch }, r);
-            if (i === 2) mk("button", { type: "button", class: "wc-key wc-wide wc-go", "data-key": "enter", text: "Add" }, r);
-          });
-          return {};
+        prefix: "wc",
+        category: context.category || META.category,
+        hud: { hiddenChips: ["time", "score"] },
+        info: [
+            { raw: '<span class="gui-chip"><i class="wc-dot" data-dot></i><b data-hud="status">Ready</b></span>' },
+            { raw: '<span class="gui-chip" data-chip="progress"><span class="gui-chip-label">CHAIN</span> <b data-hud="progress">0/8</b></span>' },
+            { raw: '<span class="gui-chip" data-chip="score"><span class="gui-chip-label">SCORE</span> <b data-hud="score">0</b></span>' },
+            { raw: '<span class="gui-chip" data-chip="skips"><span class="gui-chip-label">SKIPS</span> <b data-hud="skips">2</b></span>' },
+            { raw: '<span class="gui-chip wc-clock" data-clock><span class="wc-track"><i data-bar></i></span><b data-time>20s</b></span>' },
+        ],
+        controls: [
+            { label: "Keys", icon: "keyboard", attrs: ' data-act="kb" aria-label="Toggle on-screen keys" title="Toggle on-screen keys" aria-pressed="false"' },
+        ],
+        board: {
+            type: "builder",
+            build(board, { mk }) {
+                const play = mk("div", { class: "wc-play" }, board);
+                mk("div", { class: "wc-chain", "data-chain": "" }, play);
+                mk("span", { class: "wc-next", "data-next": "", hidden: "" }, play);
+                const form = mk("div", { class: "wc-form" }, play);
+                mk("input", { class: "wc-in", "data-in": "", maxlength: "12", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", placeholder: "Type a word", "aria-label": "Next word" }, form);
+                mk("button", { class: "gui-btn gui-btn-small gui-primary", type: "button", "data-act": "add", text: "Add" }, form);
+                mk("button", { class: "gui-btn gui-btn-small", type: "button", "data-act": "skip", text: "Skip (2)" }, form);
+                mk("div", { class: "wc-msg", "data-msg": "", "aria-live": "polite" }, play);
+                mk("div", { class: "wc-hint", "data-hint": "", hidden: "" }, play);
+                const kbd = mk("div", { class: "wc-kb", "data-kb": "", hidden: "" }, play);
+                ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"].forEach((row, i) => {
+                    const r = mk("div", { class: "wc-kbrow" }, kbd);
+                    if (i === 2) {
+                        const back = mk("button", { type: "button", class: "wc-key wc-wide", "data-key": "back", "aria-label": "Backspace" }, r);
+                        back.innerHTML = BACK_ICON;
+                    }
+                    for (const ch of row) mk("button", { type: "button", class: "wc-key", "data-key": ch, text: ch }, r);
+                    if (i === 2) mk("button", { type: "button", class: "wc-key wc-wide wc-go", "data-key": "enter", text: "Add" }, r);
+                });
+                return {};
+            },
         },
-      },
-      overlays: {
-        start: {
-          title: "Word Chain",
-          headExtra: '<span class="gui-note">LV <span data-startlevel>—</span></span>',
-          body: '<p class="wc-ovsub">Take turns with your rival. Every word must start with the last letter of the previous one — APPLE leads to ECHO, then OLIVE, and so on.</p>' +
-            '<ul class="wc-rules"><li>Grow the shared chain to 8 words; the higher score wins.</li>' +
-            '<li>10 points per letter. A skip auto-plays a word for +5 (2 skips each).</li>' +
-            '<li>20 seconds per turn. Run out of time or valid links and you lose.</li>' +
-            '<li>Stuck? Two wrong tries reveal a letter hint.</li></ul>',
-          primary: "Start game", primaryAction: "start",
-          actions: [{ label: "Full guide", attrs: ' data-act="help"' }],
+        overlays: {
+            start: {
+                title: "Word Chain",
+                headExtra: '<span class="gui-note">LV <span data-startlevel>—</span></span>',
+                body: '<p class="wc-ovsub">Link words head-to-tail. Every word must start with the last letter of the previous one — APPLE leads to ECHO, then OLIVE, and so on.</p>' +
+                    '<ul class="wc-rules"><li>Grow the chain to 8 words before time or valid links run out.</li>' +
+                    '<li>10 points per letter. A skip auto-plays a word for +5 (2 skips per round).</li>' +
+                    '<li>20 seconds per turn. Run out of time or valid links and the round ends.</li>' +
+                    '<li>Stuck? Two wrong tries reveal a letter hint.</li></ul>',
+                primary: "Start game", primaryAction: "start",
+                actions: [{ label: "Full guide", attrs: ' data-act="help"' }],
+            },
+            over: {
+                title: '<span data-result-title>Round over</span>',
+                body: '<p class="wc-ovsub" data-result-sub></p><div class="wc-recap" data-recap></div><p class="wc-note" data-overbest></p>',
+                primary: "Play again", primaryAction: "start",
+                actions: [{ label: "How to play", attrs: ' data-act="help"' }],
+            },
+            pause: {
+                title: "Paused",
+                primary: "Resume", primaryAction: "resume",
+            },
+            help: {
+                title: "How to play",
+                closeLabel: "Close", closeAction: "helpclose",
+                sections: [
+                    { title: "Goal", items: [
+                        "Build the chain to 8 words to win the round.",
+                        "Your word starts with the last letter of the previous word: APPLE → ECHO → OLIVE.",
+                        "Built-in list of 359 words, at least 3 letters, no repeats.",
+                        "You have 20 seconds per word. 10 points per letter.",
+                        "Skip auto-plays a valid word for +5 and spends one of your 2 skips.",
+                        "Run out of time, or face a link with no valid word, and the round ends.",
+                        "Miss twice on a turn and letters of a safe word start to reveal.",
+                    ] },
+                    { title: "Controls", items: [
+                        'Desktop: just type — letters go to the input. <span class="gui-kbd">Enter</span> adds the word, <span class="gui-kbd">Backspace</span> deletes, <span class="gui-kbd">Esc</span> closes panels. Click the last tile to seed its final letter.',
+                        'Shortcuts: <span class="gui-kbd">H</span> help, <span class="gui-kbd">C</span> cheats, <span class="gui-kbd">P</span> pause, <span class="gui-kbd">R</span> new round, <span class="gui-kbd">Esc</span> closes the top panel.',
+                        "Mobile: tap the on-screen keys; toggle them with the Keys button.",
+                    ] },
+                ],
+                note: "Press H to reopen this guide",
+                primary: "Got it", primaryAction: "helpclose",
+            },
+            cheats: {
+                title: "Cheats",
+                closeLabel: "Close", closeAction: "cheatclose",
+                paragraphs: ['<p class="wc-note">Cheats are for practice. Using one flags the round and stops best-score saving.</p>'],
+                cardActions: [
+                    { key: "cheat", value: "reveal", label: "Reveal a word", hint: "RUN" },
+                    { key: "cheat", value: "autoplay", label: "Auto-play", hint: "RUN" },
+                    { key: "cheat", value: "time", label: "+15 seconds", hint: "RUN" },
+                    { key: "cheat", value: "freeze", label: "Freeze timer", hint: "OFF" },
+                    { key: "cheat", value: "skips", label: "+2 skips", hint: "RUN" },
+                ],
+            },
         },
-        over: {
-          title: '<span data-result-title>Round over</span>',
-          body: '<p class="wc-ovsub" data-result-sub></p><div class="wc-recap" data-recap></div><p class="wc-note" data-overbest></p>',
-          primary: "Play again", primaryAction: "start",
-          actions: [{ label: "How to play", attrs: ' data-act="help"' }],
-        },
-        pause: {
-          title: "Paused",
-          primary: "Resume", primaryAction: "resume",
-        },
-        help: {
-          title: "How to play",
-          closeLabel: "Close", closeAction: "helpclose",
-          sections: [
-            { title: "Goal", items: [
-              "Build the chain to 8 words together, but finish with more points than your rival.",
-              "Your word starts with the last letter of the previous word: APPLE → ECHO → OLIVE.",
-              "Built-in list of 359 words, at least 3 letters, no repeats.",
-              "Players alternate, 20 seconds each. A coin toss picks who starts; seats are shuffled in multiplayer.",
-              "10 points per letter. Skip auto-plays a valid word for +5 and spends one of your 2 skips.",
-              "Run out of time, or face a link with no valid word — your rival wins. If the chain completes, the higher score wins.",
-              "Miss twice on your turn and letters of a safe word start to reveal.",
-            ] },
-            { title: "Controls", items: [
-              'Desktop: just type — letters go to the input. <span class="gui-kbd">Enter</span> adds the word, <span class="gui-kbd">Backspace</span> deletes, <span class="gui-kbd">Esc</span> closes panels. Click the last tile to seed its final letter.',
-              'Shortcuts: hold <span class="gui-kbd">Shift</span> for <span class="gui-kbd">H</span> help, <span class="gui-kbd">C</span> cheats, <span class="gui-kbd">P</span> pause, <span class="gui-kbd">R</span> new round while it is your turn; plain keys work otherwise. <span class="gui-kbd">Esc</span> closes the top panel.',
-              "Mobile: tap the on-screen keys; toggle them with the Keys button.",
-            ] },
-          ],
-          note: "Press H to reopen this guide",
-          primary: "Got it", primaryAction: "helpclose",
-        },
-        cheats: {
-          title: "Cheats",
-          closeLabel: "Close", closeAction: "cheatclose",
-          paragraphs: ['<p class="wc-note">Cheats are for practice. Using one flags the round for both players and stops best-score saving. Solo rounds pause while this panel is open.</p>'],
-          cardActions: [
-            { key: "cheat", value: "reveal", label: "Reveal a word", hint: "RUN" },
-            { key: "cheat", value: "autoplay", label: "Auto-play", hint: "RUN" },
-            { key: "cheat", value: "time", label: "+15 seconds", hint: "RUN" },
-            { key: "cheat", value: "freeze", label: "Freeze timer", hint: "OFF" },
-            { key: "cheat", value: "skips", label: "+2 skips", hint: "RUN" },
-          ],
-        },
-      },
     });
 
     /* UI-kit alias: tombol overlay & pause memakai data-act lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => {
-      const a = b.dataset.uiAction;
-      if (["start", "resume", "helpclose", "cheatclose"].includes(a)) b.dataset.act = a;
+        const a = b.dataset.uiAction;
+        if (["start", "resume", "helpclose", "cheatclose"].includes(a)) b.dataset.act = a;
     });
 
     /* ---------- refs ---------- */
@@ -296,13 +326,10 @@ export function mount(root, context = {}) {
     const hud = {
         level: $('[data-hud="level"]'), levelChip: $('[data-chip="level"]'),
         progress: $('[data-hud="progress"]'),
+        score: $('[data-hud="score"]'),
+        skips: $('[data-hud="skips"]'),
         bestChip: $('[data-chip="best"]'), best: $('[data-hud="best"]'),
         clock: $("[data-clock]"), bar: $("[data-bar]"), time: $("[data-time]"),
-        players: [0, 1].map((i) => ({
-            chip: $('[data-pchip="' + i + '"]'), dot: $('[data-pdot="' + i + '"]'),
-            name: $('[data-pname="' + i + '"]'), tag: $('[data-ptag="' + i + '"]'),
-            score: $('[data-pscore="' + i + '"]'), skips: $('[data-pskips="' + i + '"]'),
-        })),
     };
     const chainEl = $("[data-chain]"), nextEl = $("[data-next]");
     const inEl = $("[data-in]"), addBtn = $('[data-act="add"]'), skipBtn = $('[data-act="skip"]');
@@ -314,131 +341,112 @@ export function mount(root, context = {}) {
     const resultTitle = $("[data-result-title]"), resultSub = $("[data-result-sub]"), recapEl = $("[data-recap]"), overBest = $("[data-overbest]");
     const freezeBtn = $('[data-cheat="freeze"]');
     const cheatBtns = root.querySelectorAll("[data-cheat]");
-    const helpBtn = $("[data-help]"), cheatsBtn = $("[data-cheats]"), pauseBtn = $("[data-pause]");
+    const helpBtn = $("[data-help]");
 
     /* ---------- state ---------- */
     function freshState() {
-        // ACAK POSISI: host mengacak seat host/guest -> Player 1 / Player 2.
-        const seats = online
-            ? (Math.random() < 0.5 ? { host: 0, guest: 1 } : { host: 1, guest: 0 })
-            : { host: 0, guest: 1 };
-        const names = online ? ["Player 1", "Player 2"] : [cleanName(playerName) || "You", "Bot"];
-        if (online) names[seats.host] = cleanName(playerName) || "Host";
         return {
             phase: "intro", round: 0, level: null,
-            chain: [], turn: 0, deadline: 0, frozen: false, frozenLeft: TURN_MS,
-            scores: [0, 0], skips: [SKIPS, SKIPS], misses: 0,
-            names, seats, cheated: false, winner: null, endReason: "",
-            event: { kind: "info", text: online ? "Either player can start the round." : "Press Start game to begin." },
+            chain: [], deadline: 0, frozen: false, frozenLeft: TURN_MS,
+            score: 0, skips: SKIPS, misses: 0,
+            cheated: false, won: false, endReason: "",
+            event: { kind: "info", text: "Press Start game to begin." },
         };
     }
 
     function startRound() {
-        stopBot();
         const level = generateLevel();
         state.round += 1;
         state.level = level;
         state.chain = [level.start];
-        state.turn = Math.random() < 0.5 ? 0 : 1; // ACAK GILIRAN PERTAMA (coin toss, vs bot & multiplayer)
-        state.scores = [0, 0];
-        state.skips = [SKIPS, SKIPS];
+        state.score = 0;
+        state.skips = SKIPS;
         state.misses = 0;
         state.frozen = false;
         state.frozenLeft = TURN_MS;
         state.deadline = Date.now() + TURN_MS;
         state.phase = "playing";
-        state.winner = null;
+        state.won = false;
         state.endReason = "";
         state.cheated = false;
-        state.event = { kind: "info", text: "Level LV-" + level.id + " — coin toss: " + state.names[state.turn] + " goes first." };
+        state.event = { kind: "info", text: "Level LV-" + level.id + " — build the chain to " + CHAIN_TARGET + " words." };
         reveal = null;
         hintCache = { key: "", text: "" };
+        inEl.value = "";
     }
 
     function afterMove() {
         if (state.chain.length >= CHAIN_TARGET) { finish("complete"); return; }
-        state.turn = 1 - state.turn;
         state.misses = 0;
         if (state.frozen) state.frozenLeft = TURN_MS;
         else state.deadline = Date.now() + TURN_MS;
-        if (!candidates(state.chain).length) finish("stuck"); // pemain berikutnya buntu -> kalah
+        if (!candidates(state.chain).length) finish("stuck");
     }
 
     function finish(reason) {
         state.phase = "over";
         state.endReason = reason;
         state.frozen = false;
-        stopBot();
-        if (reason === "complete") {
-            state.winner = state.scores[0] === state.scores[1] ? -1 : (state.scores[0] > state.scores[1] ? 0 : 1);
-        } else {
-            state.winner = 1 - state.turn;
-        }
-        const stuckName = state.names[state.turn];
-        const winName = state.winner === -1 ? "" : state.names[state.winner];
+        state.won = reason === "complete";
         let text;
         if (reason === "complete") {
-            text = state.winner === -1
-                ? "Chain complete — a draw at " + state.scores[0] + " points."
-                : "Chain complete — " + winName + " wins " + Math.max(state.scores[0], state.scores[1]) + "\u2013" + Math.min(state.scores[0], state.scores[1]) + ".";
+            text = "Chain complete! You scored " + state.score + " points.";
         } else if (reason === "timeout") {
-            text = stuckName + " ran out of time — " + winName + " wins.";
+            text = "Time's up — the round ended at " + state.score + " points.";
         } else {
-            text = stuckName + " has no valid link left — " + winName + " wins.";
+            text = "No valid link left — the round ended at " + state.score + " points.";
         }
-        state.event = { kind: state.winner === -1 ? "info" : "good", text };
-        if (!online && state.winner === 0 && !state.cheated && state.scores[0] > best) {
-            best = state.scores[0];
+        state.event = { kind: state.won ? "good" : "bad", text };
+        if (state.won && !state.cheated && state.score > best) {
+            best = state.score;
             try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* abaikan */ }
         }
     }
 
-    function applyCheat(kind, me) {
+    function applyCheat(kind) {
         if (state.phase !== "playing") return;
         state.cheated = true;
-        const name = state.names[me];
         if (kind === "reveal") {
-            state.event = { kind: "cheat", text: name + " used a cheat: Reveal word." };
-        } else if (kind === "autoplay") {
-            if (me !== state.turn) { state.event = { kind: "bad", text: "Auto-play only works on your turn." }; return; }
             const w = bestNext(state.chain);
-            if (!w) return;
+            reveal = w ? { round: state.round, len: state.chain.length, word: w } : null;
+            state.event = { kind: "cheat", text: w ? "Cheat used: a word was revealed." : "No valid word to reveal." };
+        } else if (kind === "autoplay") {
+            const w = bestNext(state.chain);
+            if (!w) { state.event = { kind: "bad", text: "No valid word to auto-play." }; return; }
             state.chain.push(w);
-            state.event = { kind: "cheat", text: name + " auto-played " + w + " (+0)." };
+            state.event = { kind: "cheat", text: "Cheat used: auto-played " + w + " (+0)." };
             afterMove();
         } else if (kind === "time") {
             if (state.frozen) state.frozenLeft += 15000;
             else state.deadline += 15000;
-            state.event = { kind: "cheat", text: name + " added 15 seconds." };
+            state.event = { kind: "cheat", text: "Cheat used: +15 seconds." };
         } else if (kind === "freeze") {
             if (!state.frozen) {
                 state.frozen = true;
                 state.frozenLeft = Math.max(0, state.deadline - Date.now());
-                state.event = { kind: "cheat", text: "Timer frozen by " + name + "." };
+                state.event = { kind: "cheat", text: "Cheat used: timer frozen." };
             } else {
                 state.frozen = false;
                 state.deadline = Date.now() + Math.max(500, state.frozenLeft);
-                state.event = { kind: "cheat", text: "Timer resumed by " + name + "." };
+                state.event = { kind: "cheat", text: "Cheat used: timer resumed." };
             }
         } else if (kind === "skips") {
-            state.skips[me] += 2;
-            state.event = { kind: "cheat", text: name + " gained 2 extra skips." };
+            state.skips += 2;
+            state.event = { kind: "cheat", text: "Cheat used: +2 skips." };
         }
     }
 
-    /* ---------- local pause / freeze (solo only, online stays live) ---------- */
-    const localFrozen = () => !online && (paused || helpOpen || cheatsOpen);
+    /* ---------- local pause / freeze ---------- */
+    const localFrozen = () => paused || helpOpen || cheatsOpen;
     function freezeLocal() {
         if (frozenAt || !state) return;
         frozenAt = Date.now();
-        stopBot();
     }
     function thawLocal() {
         if (!frozenAt) return;
         const shift = Date.now() - frozenAt;
         frozenAt = 0;
         if (state && state.phase === "playing" && !state.frozen) state.deadline += shift;
-        botToken = ""; // jam robot dijadwalkan ulang oleh clockTick
     }
     const syncFreeze = () => { if (localFrozen()) freezeLocal(); else thawLocal(); };
 
@@ -449,14 +457,12 @@ export function mount(root, context = {}) {
         render();
     }
     function toggleCheats(on) {
-        if (online) return;
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         if (cheatsOpen) { helpOpen = false; paused = false; }
         syncFreeze();
         render();
     }
     function setPaused(on) {
-        if (online) return;
         paused = typeof on === "boolean" ? on : !paused;
         if (paused) { helpOpen = false; cheatsOpen = false; }
         syncFreeze();
@@ -465,10 +471,8 @@ export function mount(root, context = {}) {
 
     /* ---------- rendering ---------- */
     function syncHudButtons() {
-        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", disabled: online });
-        cheatsBtn.disabled = online;
-        cheatsBtn.title = online ? "Cheats are disabled in online rooms" : "Cheats (C)";
-        helpBtn.setAttribute("aria-expanded", String(helpOpen));
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
+        if (helpBtn) helpBtn.setAttribute("aria-expanded", String(helpOpen));
         const kbLabel = kbBtn.querySelector(".gui-btn-label");
         if (kbLabel) kbLabel.textContent = kbOpen ? "Keys on" : "Keys off";
     }
@@ -489,40 +493,18 @@ export function mount(root, context = {}) {
     function render() {
         if (destroyed) return;
         syncHudButtons();
-        if (!state) { // guest menunggu state pertama dari host
-            statusEl.textContent = "Connecting…";
-            msgEl.textContent = "Waiting for the host to publish the first state…";
-            inEl.disabled = addBtn.disabled = skipBtn.disabled = true;
-            ovStart.hidden = ovOver.hidden = ovPause.hidden = ovHelp.hidden = ovCheats.hidden = true;
-            updateClock();
-            return;
-        }
-        const me = myIndex();
         const playing = state.phase === "playing";
-        const yourTurn = playing && state.turn === me;
 
-        statusEl.textContent = !playing
-            ? (state.phase === "intro" ? "Ready" : "Round over")
-            : yourTurn ? "Your turn" : online ? state.names[state.turn] + "'s turn" : "Bot is thinking…";
-        statusDot.classList.toggle("wc-you", yourTurn);
-        statusDot.classList.toggle("wc-wait", playing && !yourTurn);
+        statusEl.textContent = !playing ? (state.phase === "intro" ? "Ready" : "Round over") : "Your turn";
+        statusDot.className = "wc-dot" + (playing ? " live" : "");
 
-        hud.level.textContent = state.level ? String(state.level.id) : "—";
-        hud.levelChip.hidden = !state.level;
+        if (hud.level) hud.level.textContent = state.level ? String(state.level.id) : "—";
+        if (hud.levelChip) hud.levelChip.hidden = !state.level;
         hud.progress.textContent = state.chain.length + "/" + CHAIN_TARGET;
-        hud.bestChip.hidden = online;
-        hud.best.textContent = String(best);
-
-        hud.players.forEach((p, i) => {
-            p.name.textContent = state.names[i];
-            p.tag.textContent = i === me ? "YOU" : (!online && i === 1 ? "BOT" : "");
-            p.tag.hidden = !p.tag.textContent;
-            p.score.textContent = String(state.scores[i]);
-            p.skips.textContent = state.skips[i] + " skips";
-            p.chip.classList.toggle("wc-active", playing && state.turn === i);
-            p.chip.classList.toggle("wc-turn", playing && state.turn === i);
-            p.dot.classList.toggle("wc-you", playing && state.turn === i);
-        });
+        hud.score.textContent = String(state.score);
+        hud.skips.textContent = String(state.skips);
+        if (hud.bestChip) hud.bestChip.hidden = false;
+        if (hud.best) hud.best.textContent = String(best);
 
         chainEl.textContent = "";
         if (!state.chain.length) {
@@ -562,20 +544,20 @@ export function mount(root, context = {}) {
         nextEl.hidden = !state.chain.length;
         if (state.chain.length) nextEl.textContent = 'Next word starts with "' + lastLetter(state.chain[state.chain.length - 1]) + '"';
 
-        inEl.disabled = !yourTurn;
-        addBtn.disabled = !yourTurn;
-        skipBtn.disabled = !yourTurn || state.skips[me] <= 0;
-        skipBtn.textContent = "Skip (" + state.skips[me] + ")";
-        inEl.placeholder = yourTurn ? "Type a word…" : playing ? "Waiting…" : "—";
+        inEl.disabled = !playing;
+        addBtn.disabled = !playing;
+        skipBtn.disabled = !playing || state.skips <= 0;
+        skipBtn.textContent = "Skip (" + state.skips + ")";
+        inEl.placeholder = playing ? "Type a word…" : "—";
 
         const ev = state.event || { kind: "info", text: "" };
         msgEl.textContent = ev.text;
         msgEl.className = "wc-msg " + ev.kind;
 
         let hintText = "";
-        if (yourTurn && reveal && reveal.round === state.round && reveal.len === state.chain.length) {
+        if (playing && reveal && reveal.round === state.round && reveal.len === state.chain.length) {
             hintText = "Cheat word: " + reveal.word;
-        } else if (yourTurn && state.misses >= 2) {
+        } else if (playing && state.misses >= 2) {
             const key = state.chain.join(",") + "|" + state.misses;
             if (hintCache.key !== key) hintCache = { key, text: hintFor(state.chain, state.misses) };
             hintText = hintCache.text;
@@ -585,7 +567,7 @@ export function mount(root, context = {}) {
 
         kbEl.hidden = !kbOpen;
         kbBtn.setAttribute("aria-pressed", String(kbOpen));
-        kbEl.querySelectorAll("button").forEach((b) => { b.disabled = !yourTurn; });
+        kbEl.querySelectorAll("button").forEach((b) => { b.disabled = !playing; });
         inEl.setAttribute("inputmode", kbOpen && coarse ? "none" : "text");
 
         const blocked = helpOpen || cheatsOpen || paused;
@@ -600,150 +582,63 @@ export function mount(root, context = {}) {
         freezeBtn.classList.toggle("on", Boolean(state.frozen));
 
         if (state.phase === "over") {
-            resultTitle.textContent = state.winner === -1 ? "Draw" : state.winner === me ? "You win" : state.names[state.winner] + " wins";
-            resultTitle.className = state.winner === me ? "wc-win" : state.winner === -1 ? "" : "wc-lose";
+            resultTitle.textContent = state.won ? "Chain complete" : "Round over";
+            resultTitle.className = state.won ? "wc-win" : "wc-lose";
             resultSub.textContent = ev.text + (state.cheated ? " (cheats were used)" : "");
             recapEl.textContent = state.chain.join(" \u2192 ");
             overBest.textContent = best > 0 ? "Best on this device: " + best : "";
-            startLevel.textContent = state.level ? String(state.level.id) : "—";
-        } else if (state.phase === "intro") {
-            startLevel.textContent = state.level ? String(state.level.id) : "—";
         }
+        if (state.level) startLevel.textContent = String(state.level.id);
 
         updateClock();
-        if (yourTurn && !prevYourTurn && !localFrozen() && !coarse) inEl.focus();
-        prevYourTurn = yourTurn;
     }
 
-    function publish() {
-        render();
-        // Hanya host yang menulis state kanonik ke Firebase.
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
-
-    /* ---------- aksi (validasi terpusat di otoritas: host / lokal) ---------- */
-    function applyAction(action, actor) {
-        if (!state || !action || typeof action.type !== "string") return;
-        const me = actor === 1 ? 1 : 0;
-        switch (action.type) {
-            case "hello": {
-                if (online) state.names[me] = cleanName(action.name) || state.names[me];
-                break;
-            }
-            case "start": {
-                startRound();
-                break;
-            }
-            case "word": {
-                if (state.phase !== "playing" || me !== state.turn) return;
-                const word = sanitize(action.word);
-                if (!word) return;
-                const v = canPlay(state.chain, word);
-                if (!v.ok) {
-                    state.misses += 1; // salah beruntun -> hint muncul di client pemain tsb.
-                    state.event = { kind: "bad", text: state.names[me] + ": " + missText(state.chain, word, v.reason) };
-                    break;
-                }
-                state.chain.push(word);
-                state.scores[me] += word.length * 10;
-                state.misses = 0;
-                state.event = { kind: "good", text: state.names[me] + " played " + word + " (+" + word.length * 10 + ")." };
-                afterMove();
-                break;
-            }
-            case "skip": {
-                if (state.phase !== "playing" || me !== state.turn || state.skips[me] <= 0) return;
-                const cands = candidates(state.chain);
-                if (!cands.length) { state.event = { kind: "bad", text: "No link available to skip to." }; break; }
-                const w = randOf(cands);
-                state.skips[me] -= 1;
-                state.chain.push(w);
-                state.scores[me] += 5;
-                state.misses = 0;
-                state.event = { kind: "good", text: state.names[me] + " skipped to " + w + " (+5)." };
-                afterMove();
-                break;
-            }
-            case "cheat": {
-                applyCheat(String(action.cheat || ""), me);
-                break;
-            }
-            case "timeout": { // hanya dipanggil oleh jam otoritas, difilter dari jaringan
-                if (state.phase !== "playing") return;
-                finish("timeout");
-                break;
-            }
-            default: return;
-        }
-        publish();
-    }
-
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, myIndex());
-    }
-
-    /* ---------- bot (mode ai) ---------- */
-    function stopBot() {
-        if (botTimer) { clearTimeout(botTimer); botTimer = null; }
-        botToken = "";
-    }
-    function maybeBot() {
-        if (online || !state || state.phase !== "playing" || state.turn !== 1) return;
-        const token = state.round + ":" + state.chain.length;
-        if (botToken === token) return;
-        botToken = token;
-        botTimer = setTimeout(() => {
-            botTimer = null;
-            if (destroyed || !state || state.phase !== "playing" || state.turn !== 1 || botToken !== token) return;
-            const cands = candidates(state.chain);
-            if (!cands.length) { applyAction({ type: "timeout" }, 1); return; }
-            // 80% bot memilih kata yang menjaga rantai tetap solvable; 20% sembrono -> bisa dikalahkan.
-            const safe = cands.filter((w) => canFinish(state.chain.concat(w)));
-            const pool = safe.length && Math.random() < 0.8 ? safe : cands;
-            applyAction({ type: "word", word: randOf(pool) }, 1);
-        }, 1400 + Math.random() * 1800);
-    }
-
-    /* ---------- jam: render countdown utk semua, timeout hanya di otoritas ---------- */
-    function clockTick() {
-        if (destroyed) return;
-        updateClock();
-        if (!state || state.phase !== "playing" || localFrozen()) return;
-        const authority = !online || room.isHost;
-        if (authority && !state.frozen && Date.now() >= state.deadline) {
-            applyAction({ type: "timeout" }, state.turn);
-            return;
-        }
-        if (!online) maybeBot();
-    }
-
-    /* ---------- input: mouse, keyboard fisik, keyboard virtual ---------- */
+    /* ---------- actions ---------- */
     function submitWord() {
-        if (!state || state.phase !== "playing" || state.turn !== myIndex()) return;
+        if (state.phase !== "playing") return;
         const word = sanitize(inEl.value);
         if (!word) return;
         const v = canPlay(state.chain, word);
-        submitAction({ type: "word", word });
-        if (v.ok) inEl.value = "";
-        else { inEl.value = word; inEl.select(); }
+        if (!v.ok) {
+            state.misses += 1;
+            state.event = { kind: "bad", text: missText(state.chain, word, v.reason) };
+            inEl.value = word;
+            inEl.select();
+            render();
+            return;
+        }
+        state.chain.push(word);
+        state.score += word.length * 10;
+        state.misses = 0;
+        state.event = { kind: "good", text: "Played " + word + " (+" + word.length * 10 + ")." };
+        inEl.value = "";
+        afterMove();
+        render();
+    }
+
+    function doSkip() {
+        if (state.phase !== "playing" || state.skips <= 0) return;
+        const cands = candidates(state.chain);
+        if (!cands.length) { state.event = { kind: "bad", text: "No link available to skip to." }; render(); return; }
+        const w = randOf(cands);
+        state.skips -= 1;
+        state.chain.push(w);
+        state.score += 5;
+        state.misses = 0;
+        state.event = { kind: "good", text: "Skipped to " + w + " (+5)." };
+        inEl.value = "";
+        afterMove();
+        render();
     }
 
     function useCheat(kind) {
-        if (!state || state.phase !== "playing") return;
-        if (kind === "reveal") {
-            const w = bestNext(state.chain);
-            reveal = w ? { round: state.round, len: state.chain.length, word: w } : null;
-        }
-        submitAction({ type: "cheat", cheat: kind });
+        if (state.phase !== "playing") return;
+        applyCheat(kind);
         render();
     }
 
     function pressKey(k) {
-        if (!state || state.phase !== "playing" || state.turn !== myIndex()) return;
+        if (state.phase !== "playing") return;
         if (k === "enter") { submitWord(); return; }
         if (k === "back") inEl.value = inEl.value.slice(0, -1);
         else if (inEl.value.length < MAX_LEN) inEl.value += k;
@@ -761,7 +656,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
         if (t.closest("[data-pause]")) { setPaused(); return; }
-        if (t.closest("[data-restart]")) { closeAllPanels(); submitAction({ type: "start" }); return; }
+        if (t.closest("[data-restart]")) { closeAllPanels(); startRound(); render(); return; }
         const cheatBtn = t.closest("[data-cheat]");
         if (cheatBtn) { useCheat(cheatBtn.dataset.cheat); return; }
         const keyBtn = t.closest("[data-key]");
@@ -769,9 +664,9 @@ export function mount(root, context = {}) {
         const actBtn = t.closest("[data-act]");
         if (actBtn) {
             const act = actBtn.dataset.act;
-            if (act === "start") { closeAllPanels(); submitAction({ type: "start" }); }
+            if (act === "start") { closeAllPanels(); startRound(); render(); }
             else if (act === "add") submitWord();
-            else if (act === "skip") submitAction({ type: "skip" });
+            else if (act === "skip") doSkip();
             else if (act === "help") toggleHelp();
             else if (act === "helpclose") toggleHelp(false);
             else if (act === "cheats") toggleCheats();
@@ -779,15 +674,14 @@ export function mount(root, context = {}) {
             else if (act === "resume") setPaused(false);
             else if (act === "kb") { kbOpen = !kbOpen; render(); }
             else if (act === "seed") {
-                if (state && state.phase === "playing" && state.turn === myIndex()) {
+                if (state.phase === "playing") {
                     inEl.value = lastLetter(state.chain[state.chain.length - 1]);
                     inEl.focus();
                 }
             }
             return;
         }
-        // klik backdrop overlay menutup panel help/cheats/pause
-        if (t.classList && t.classList.contains("wc-ov") && !t.hidden) {
+        if (t.classList && t.classList.contains("gui-ov") && !t.hidden) {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
             else if (paused) setPaused(false);
@@ -798,9 +692,8 @@ export function mount(root, context = {}) {
         if (destroyed) return;
         const onInput = e.target === inEl;
         const onButton = e.target && e.target.closest && e.target.closest("button");
-        const typing = onInput || Boolean(state && state.phase === "playing" && state.turn === myIndex() && !localFrozen());
+        const typing = onInput || Boolean(state.phase === "playing" && !localFrozen());
         const shortcut = () => e.shiftKey || !typing;
-        // prioritas: help → cheats → pause / Escape → restart → aksi game
         if (e.code === "KeyH" || e.key === "?") {
             if (e.key === "?" || shortcut()) { toggleHelp(); e.preventDefault(); return; }
         }
@@ -819,10 +712,10 @@ export function mount(root, context = {}) {
         }
         if (e.code === "KeyR" && shortcut()) {
             closeAllPanels();
-            submitAction({ type: "start" });
+            startRound();
+            render();
             e.preventDefault(); return;
         }
-        if (!state) return;
         if (helpOpen || cheatsOpen || paused) {
             if (e.key === "Enter" || e.key === " ") {
                 if (helpOpen) toggleHelp(false);
@@ -836,14 +729,13 @@ export function mount(root, context = {}) {
             if (onInput) { e.preventDefault(); submitWord(); return; }
             if (!onButton) {
                 e.preventDefault();
-                if (state.phase === "playing" && state.turn === myIndex()) submitWord();
-                else if (state.phase !== "playing") { closeAllPanels(); submitAction({ type: "start" }); }
+                if (state.phase === "playing") submitWord();
+                else { closeAllPanels(); startRound(); render(); }
             }
             return;
         }
-        if (state.phase !== "playing" || state.turn !== myIndex()) return;
+        if (state.phase !== "playing") return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
-        // ketik di mana saja -> huruf otomatis masuk ke input (desktop)
         if (/^[a-zA-Z]$/.test(e.key)) {
             if (!onInput) {
                 e.preventDefault();
@@ -863,43 +755,35 @@ export function mount(root, context = {}) {
         if (e.target === inEl) inEl.value = sanitize(inEl.value);
     }
 
+    /* ---------- clock ---------- */
+    function clockTick() {
+        if (destroyed) return;
+        updateClock();
+        if (state.phase !== "playing" || localFrozen()) return;
+        if (!state.frozen && Date.now() >= state.deadline) {
+            finish("timeout");
+            render();
+        }
+    }
+
     /* ---------- wiring ---------- */
     root.addEventListener("click", handleClick);
     root.addEventListener("keydown", handleKeydown);
     root.addEventListener("input", handleInput);
     const clockTimer = setInterval(clockTick, 100);
-    const unsubs = [];
-    const track = (u) => { if (typeof u === "function") unsubs.push(u); };
 
-    if (online) {
-        track(room.onRoom((nextRoom) => { roomData = nextRoom; if (!destroyed) render(); }));
-        if (room.isHost) {
-            state = freshState();
-            publish();
-            // aksi guest dipetakan ke seat guest yang sudah diacak; "timeout" dari jaringan ditolak.
-            track(room.onAction((action) => {
-                if (destroyed || !state || !action || action.type === "timeout") return;
-                applyAction(action, state.seats.guest);
-            }));
-        } else {
-            track(room.onState((nextState) => { if (destroyed) return; state = nextState; render(); }));
-            submitAction({ type: "hello", name: playerName });
-        }
-    } else {
-        state = freshState();
-        publish();
-    }
+    state = freshState();
     syncFreeze();
+    render();
 
     return {
         destroy() {
             destroyed = true;
             clearInterval(clockTimer);
-            stopBot();
             root.removeEventListener("click", handleClick);
             root.removeEventListener("keydown", handleKeydown);
             root.removeEventListener("input", handleInput);
-            unsubs.forEach((u) => { try { u(); } catch (e) { /* abaikan */ } });
+            if (styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
             root.replaceChildren();
         },
     };

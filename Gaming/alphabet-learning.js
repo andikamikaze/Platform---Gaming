@@ -225,22 +225,17 @@ function isCorrect(q, choice) { return choice === q.options[q.answerIndex]; }
 
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0; /* seat dasar; posisi final diacak via state.seatSwap */
-    let roomData = room?.room || null;
+    const online = false;
+    const playerIndex = 0;
+    let roomData = null;
     let state = null;
 
     const unsubs = [];
     let tickTimer = null, advanceTimer = null, botTimer = null, autoTimer = null;
-    let renderKey = "", menuKey = "", overKey = "", focusIdx = 0;
+    let renderKey = "", overKey = "", focusIdx = 0;
     let cheatOpen = false, writeOpen = false, soundOn = true, guideLetter = "A";
-    let helpOpen = false, paused = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("alphabetLearningHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("alphabetLearningHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
+    /* Panduan selalu muncul lebih dulu setiap kali game dibuka. */
+    let helpOpen = true, paused = false;
     const cheats = { reveal: false, auto: false, freeze: false, botweak: false };
 
     const seatOf = (base) => (state && state.seatSwap ? 1 - base : base);
@@ -269,7 +264,7 @@ export function mount(root, context = {}) {
         { raw: '<span class="alx-chips" data-chips></span>' },
       ],
       controls: [
-        { label: "Menu", icon: "menu", attrs: ' data-act="menu" data-menu-btn' },
+        { label: "Restart", icon: "refresh", attrs: ' data-act="restart"' },
         { label: "Write", icon: "pencil", attrs: ' data-act="write"' },
         { label: "Sound", icon: "volume", attrs: ' data-act="sound" data-sound-btn' },
       ],
@@ -289,7 +284,6 @@ export function mount(root, context = {}) {
         },
       },
       overlays: {
-        menu: { title: "Alphabet Learning", body: '<div data-el="menuBody"></div>' },
         over: {
           title: '<span data-el="overTitle">Game over</span>',
           body: '<div data-el="overBody"></div>',
@@ -332,7 +326,7 @@ export function mount(root, context = {}) {
             ] },
             { title: "Desktop", items: [
               '<span class="gui-kbd">1</span>–<span class="gui-kbd">4</span> pick an answer; arrow keys move focus.',
-              '<span class="gui-kbd">M</span> menu · <span class="gui-kbd">W</span> write · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">S</span> sound · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">H</span> help.',
+              '<span class="gui-kbd">R</span> restart · <span class="gui-kbd">W</span> write · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">S</span> sound · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">H</span> help.',
             ] },
             { title: "Mobile", items: [
               "Tap an answer card directly; use Skip to pass a question.",
@@ -363,12 +357,12 @@ export function mount(root, context = {}) {
     const chipsEl = $("[data-chips]"), displayEl = $("[data-display]"), tagEl = $("[data-tag]");
     const promptEl = $("[data-prompt]"), optsEl = $("[data-opts]"), traceEl = $("[data-trace]");
     const fbEl = $("[data-fb]"), vpadEl = $("[data-vpad]");
-    const ovMenu = $('[data-ov="menu"]'), ovOver = $('[data-ov="over"]');
+    const ovOver = $('[data-ov="over"]');
     const ovCheat = $('[data-ov="cheat"]'), ovWrite = $('[data-ov="write"]');
     const ovHelp = $('[data-ov="help"]'), ovPause = $('[data-ov="pause"]');
-    const menuBox = $('[data-el="menuBody"]'), overBox = $('[data-el="overBody"]');
+    const overBox = $('[data-el="overBody"]');
     const guideBox = $('[data-el="guide"]'), practiceBox = $('[data-el="practice"]'), wLetterEl = $('[data-el="wletter"]');
-    const soundBtn = $("[data-sound-btn]"), menuBtn = $("[data-menu-btn]");
+    const soundBtn = $("[data-sound-btn]");
 
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
@@ -531,29 +525,6 @@ export function mount(root, context = {}) {
     const pill = (html, cls) => '<span class="alx-chip' + (cls ? " " + cls : "") + '">' + html + "</span>";
     const seatTag = (s) => "P" + (s + 1) + (s === mySeat() ? " · you" : state.mode === "bot" ? " · bot" : "");
 
-    function buildMenu() {
-        const key = (online ? "o" : "l") + (room && room.isHost ? "h" : "g");
-        if (menuKey === key) return;
-        menuKey = key;
-        menuBox.innerHTML = "";
-        const h = document.createElement("h3"); h.textContent = "Alphabet Learning"; menuBox.appendChild(h);
-        const add = (label, m, primary) => {
-            const b = document.createElement("button");
-            b.type = "button"; b.className = "alx-btn" + (primary ? " primary" : "");
-            b.dataset.mode = m; b.textContent = label;
-            menuBox.appendChild(b);
-        };
-        if (online && !room.isHost) {
-            const p = document.createElement("p"); p.textContent = "Waiting for host to start…"; menuBox.appendChild(p);
-        } else if (online) {
-            add("Start versus", "versus", true);
-        } else {
-            add("Learn mode", "learn", true);
-            add("Challenge mode", "challenge");
-            add("VS Bot", "bot");
-        }
-    }
-
     function buildOver() {
         const key = state.winner + "|" + state.reason + "|" + state.mode;
         if (overKey === key) return;
@@ -570,10 +541,7 @@ export function mount(root, context = {}) {
             const again = document.createElement("button");
             again.type = "button"; again.className = "alx-btn primary";
             again.dataset.act = "again"; again.textContent = "Play again";
-            const menu = document.createElement("button");
-            menu.type = "button"; menu.className = "alx-btn";
-            menu.dataset.act = "menu"; menu.textContent = "Menu";
-            overBox.append(again, menu);
+            overBox.append(again);
         } else {
             const w = document.createElement("p"); w.textContent = "Waiting for host…"; overBox.appendChild(w);
         }
@@ -642,7 +610,6 @@ export function mount(root, context = {}) {
                     status = s.locked ? "…" : live ? "Your turn" : s.mode === "bot" ? "Bot thinking" : "P" + (s.turn + 1) + " turn";
                 }
             } else if (s.mode === "learn") {
-                chips = pill("Learn") + pill("Learned <b>" + n + "</b>/26");
                 sub = "Learn mode"; status = "Learned " + n + "/26"; live = s.phase === "play";
             } else {
                 chips = pill("Challenge") + pill("Score <b>" + s.scores[0] + "</b>/" + CHALLENGE_TARGET) + pill("Time <b>" + Math.max(0, Math.ceil(s.timeLeft)) + "</b>");
@@ -684,13 +651,11 @@ export function mount(root, context = {}) {
         } else { fbEl.textContent = ""; fbEl.className = "alx-fb"; }
 
         const panelHidden = helpOpen || paused;
-        ovMenu.hidden = panelHidden || !(!s || s.phase === "menu");
         ovOver.hidden = panelHidden || !(s && s.phase === "over");
         ovCheat.hidden = panelHidden || !cheatOpen;
         ovWrite.hidden = panelHidden || !writeOpen;
         ovHelp.hidden = !helpOpen;
         ovPause.hidden = !paused;
-        if (!ovMenu.hidden) buildMenu();
         if (!ovOver.hidden) buildOver();
 
         if (soundBtn.dataset.iconState !== String(soundOn)) {
@@ -698,7 +663,7 @@ export function mount(root, context = {}) {
             const label = soundBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = soundOn ? "Sound" : "Muted";
             const ico = soundBtn.querySelector("svg");
-            if (ico) ico.replaceWith(iconSVG(soundOn ? "volume" : "volumeX", { size: 14 }));
+            if (ico) ico.outerHTML = iconSVG(soundOn ? "volume" : "volumeX", { size: 14 });
         }
         soundBtn.classList.toggle("on", soundOn);
         const pauseBtn = $("[data-pause-btn]");
@@ -709,7 +674,6 @@ export function mount(root, context = {}) {
                 kit.setButton("pause", { label: paused ? "Resume" : "Pause", icon: want });
             }
         }
-        menuBtn.hidden = online && !room.isHost;
         root.querySelectorAll("[data-cheat]").forEach((b) => {
             const on = cheats[b.dataset.cheat];
             const em = b.querySelector("em");
@@ -737,7 +701,7 @@ export function mount(root, context = {}) {
 
     function publish() {
         render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
+        if (online && room.isHost) Promise.resolve(state).catch(console.warn);
     }
 
     /* ---------- timers & bot ---------- */
@@ -860,17 +824,7 @@ export function mount(root, context = {}) {
         if (!state || !action) return;
         const hostOnly = online && actor !== seatOf(0);
         switch (action.type) {
-            case "start": {
-                if (hostOnly) return;
-                const m = online ? "versus" : action.mode;
-                if (!["learn", "challenge", "bot", "versus"].includes(m)) return;
-                doStart(m); return;
-            }
             case "again": if (!hostOnly) doStart(state.mode); return;
-            case "menu":
-                if (hostOnly) return;
-                stopAllTimers(); state = initialState(online ? "versus" : "learn");
-                menuKey = ""; publish(); return;
             case "pick": {
                 if (state.phase !== "play" || state.locked || actor !== state.turn) return;
                 if (action.seq !== state.seq || !state.q || state.q.type === "write") return;
@@ -910,7 +864,7 @@ export function mount(root, context = {}) {
     }
 
     function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
+        if (online && !room.isHost) { Promise.resolve(action).catch(console.warn); return; }
         applyAction(action, mySeat());
     }
 
@@ -933,14 +887,11 @@ export function mount(root, context = {}) {
         if (event.target.closest("[data-exit]")) { stopAllTimers(); onExit(); return; }
         const pick = event.target.closest("[data-pick],[data-vpick]");
         if (pick) { pickByIndex(Number(pick.dataset.pick ?? pick.dataset.vpick)); return; }
-        const md = event.target.closest("[data-mode]");
-        if (md) { submitAction({ type: "start", mode: md.dataset.mode }); return; }
         const ch = event.target.closest("[data-cheat]");
         if (ch) { toggleCheat(ch.dataset.cheat); return; }
         const act = event.target.closest("[data-act]");
         if (!act) return;
         switch (act.dataset.act) {
-            case "menu": if (!online || room.isHost) submitAction({ type: "menu" }); break;
             case "again": submitAction({ type: "again" }); break;
             case "restart": submitAction({ type: "again" }); break;
             case "help-close": toggleHelp(false); break;
@@ -993,7 +944,7 @@ export function mount(root, context = {}) {
             return;
         }
         if (e.repeat) return;
-        if (k === "m" || k === "M" || k === "Escape") { if (!online || room.isHost) submitAction({ type: "menu" }); }
+        if (k === "r" || k === "R") { submitAction({ type: "again" }); }
         else if (k === "c" || k === "C") { cheatOpen = true; render(); }
         else if (k === "w" || k === "W") openWrite();
         else if (k === "s" || k === "S") { soundOn = !soundOn; render(); }
@@ -1005,20 +956,8 @@ export function mount(root, context = {}) {
     document.addEventListener("keydown", handleKey);
 
     /* ---------- wiring room / lokal ---------- */
-    if (online) {
-        const offRoom = room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        unsubs.push(offRoom);
-        if (room.isHost) {
-            state = initialState("versus");
-            publish();
-            unsubs.push(room.onAction((action) => applyAction(action, seatOf(1))));
-        } else {
-            unsubs.push(room.onState((nextState) => { state = nextState; render(); scheduleAuto(); }));
-        }
-    } else {
-        state = initialState("learn");
-        render();
-    }
+    /* Panduan tampil lebih dulu; setelah ditutup, game Learn langsung berjalan. */
+    doStart("learn");
 
     return {
         destroy() {

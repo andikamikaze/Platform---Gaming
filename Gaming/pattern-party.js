@@ -1,5 +1,5 @@
-/*
- * pattern-party.js — Pattern Party (kids)
+﻿/*
+ * pattern-party.js â€” Pattern Party (kids)
  * ---------------------------------------------------------------
  * Mengikuti template game baru:
  *   1. META di bawah (id harus sama dengan nama file tanpa .js).
@@ -7,8 +7,7 @@
  *   3. Setelah edit, jalankan: node tools/build-games-manifest.mjs
  *
  * Mode:
- *   - "ai"   : lokal, pilih Solo practice atau vs Bot (bot jalan lokal).
- *   - "room" : duel online 2 pemain, host = authoritative.
+ *   - Singleplayer: temukan aturan pola dan pilih ubin berikutnya.
  * Random per match (di-generate host lalu di-publish ke semua klien):
  *   - seed level  -> soal acak tapi DIJAMIN bisa diselesaikan.
  *   - giliran pertama (siapa jalan duluan).
@@ -23,14 +22,14 @@ export const META = {
     name: "Pattern Party",
     category: "kids",
     catLabel: "Kids",
-    desc: "Spot the rule and tap the tile that comes next. Solo, vs bot, or an online duel.",
+    desc: "Spot the rule and tap the tile that comes next in this singleplayer pattern puzzle.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="17" width="12" height="14" rx="3"/><circle cx="9" cy="24" r="4.5"/><rect x="18" y="17" width="12" height="14" rx="3"/><rect x="21.5" y="21.5" width="5" height="5" rx="1"/><rect x="33" y="17" width="12" height="14" rx="3" stroke-dasharray="4 3"/><path d="M36.5 21.2c0-2.7 5-3.3 5 .3 0 2-2.4 2-2.4 4.2"/><path d="M39.1 28.9v.01"/></svg>',
     bg: ["#c4b5fd", "#a78bfa"],
     bestKey: "patternPartyBest",
 };
 
 /* ================================================================
- * PURE LOGIC — deterministik & bisa di-unit-test (lihat _test).
+ * PURE LOGIC â€” deterministik & bisa di-unit-test (lihat _test).
  * Semua soal dibentuk dari aturan yang valid, jadi jawaban selalu
  * ada dan unik di antara 3 opsi (random tapi pasti bisa diselesaikan).
  * ================================================================ */
@@ -240,17 +239,12 @@ export function mount(root, context = {}) {
     const $ = (s) => root.querySelector(s);
     const $$ = (s) => Array.from(root.querySelectorAll(s));
     const isAuthority = () => !online || room.isHost;
-    const mySeat = () => (online && state ? state.seats[playerIndex] : 0);
-    const seatOf = (actor) => (online && state ? state.seats[actor] : actor);
-    const myTurn = () => Boolean(state && state.phase === "playing" && (state.mode === "solo" || state.turn === mySeat()));
+    const mySeat = () => 0;
+    const seatOf = () => 0;
+    const myTurn = () => Boolean(state && state.phase === "playing");
     const patNow = () => (state && state.phase !== "lobby" ? makePattern(state.round, state.seed) : makePattern(1, 20261118));
     const cutIdx = () => (myTurn() && cheats.fifty ? (patNow().answerIdx + 1) % 3 : -1);
-    const nameOf = (seat, st = state) => {
-        if (!st) return seat === 0 ? "You" : "Rival";
-        if (st.mode === "solo") return seat === 0 ? playerName || "You" : "Target";
-        if (seat === mySeat()) return playerName || "You";
-        return st.mode === "bot" ? "Bot" : "Rival";
-    };
+    const nameOf = (seat) => (seat === 0 ? (playerName || "You") : "Target");
 
     const demoRow =
         [["circle", "blue"], ["square", "blue"], ["circle", "blue"], ["square", "blue"]]
@@ -270,7 +264,7 @@ export function mount(root, context = {}) {
       info: [
         { raw: '<span class="gui-chip pp-status"><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>' },
         { raw: '<span class="gui-chip" data-card="0"><b data-name="0">You</b> <b data-score="0">0</b></span>' },
-        { raw: '<span class="gui-chip" data-card="1"><b data-name="1">Bot</b> <b data-score="1">0</b></span>' },
+        { raw: '<span class="gui-chip" data-card="1"><b data-name="1">Target</b> <b data-score="1">8</b></span>' },
         { raw: '<span class="gui-chip pp-dots" data-dots></span>' },
         { raw: '<span class="gui-chip">RULE <b data-tag></b></span>' },
       ],
@@ -290,18 +284,9 @@ export function mount(root, context = {}) {
       overlays: {
         start: {
           title: "Pattern Party",
-          body: `<p>Look at the row of tiles, find the repeating rule, and pick the tile that finishes it. ${ROUNDS} rounds, one pick each — choose carefully!</p>
+          body: `<p>Look at the row of tiles, find the repeating rule, and pick the tile that finishes it. ${ROUNDS} rounds, one pick each â€” choose carefully!</p>
             <div class="pp-ov-actions" data-start-local>
-              <button type="button" class="gui-btn gui-primary" data-act="start" data-opp="bot">Play vs Bot</button>
-              <button type="button" class="gui-btn" data-act="start" data-opp="solo">Solo practice (score ${NEED}+)</button>
-            </div>
-            <div class="pp-ov-actions" data-start-host hidden>
-              <button type="button" class="gui-btn gui-primary" data-act="start" data-opp="duel">Start match</button>
-              <p class="pp-note">Seats and the first turn are randomized every match.</p>
-            </div>
-            <div data-start-wait hidden>
-              <p><b>Waiting for the host to start…</b></p>
-              <p class="pp-note">Seats and the first turn are random — you might go first!</p>
+              <button type="button" class="gui-btn gui-primary" data-act="start" data-opp="solo">Play</button>
             </div>
             <p class="pp-note" data-best-line hidden></p>`,
           actions: [{ label: "How to play", attrs: ' data-act="help"' }],
@@ -311,15 +296,15 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Find the rule", paragraphs: [
-              "Four tiles follow a secret rule — shapes, colors, or both. The dashed box is the missing tile.",
-              "Find the rule. Example: circle, square, circle, square… the next tile is a circle.",
+              "Four tiles follow a secret rule â€” shapes, colors, or both. The dashed box is the missing tile.",
+              "Find the rule. Example: circle, square, circle, squareâ€¦ the next tile is a circle.",
               demoRow,
-              `Tap the matching tile below, or press <span class="gui-kbd">1</span>–<span class="gui-kbd">3</span>. One pick per round — no second try!`,
-              `${ROUNDS} rounds. Solo: score ${NEED}+ to win. Vs Bot / online duel: turns alternate (who starts is random) — most points wins.`,
+              `Tap the matching tile below, or press <span class="gui-kbd">1</span>â€“<span class="gui-kbd">3</span>. One pick per round â€” no second try!`,
+              `${ROUNDS} rounds. Score ${NEED}+ correct answers to win.`,
             ] },
             { title: "Desktop", items: [
-              '<span class="gui-kbd">1</span> <span class="gui-kbd">2</span> <span class="gui-kbd">3</span> pick a tile · <span class="gui-kbd">←</span> <span class="gui-kbd">→</span> move the selection · <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> confirm',
-              '<span class="gui-kbd">R</span> restart · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheat lab · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause or close',
+              '<span class="gui-kbd">1</span> <span class="gui-kbd">2</span> <span class="gui-kbd">3</span> pick a tile Â· <span class="gui-kbd">â†</span> <span class="gui-kbd">â†’</span> move the selection Â· <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> confirm',
+              '<span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheat lab Â· <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause or close',
             ] },
             { title: "Mobile", items: [
               "Tap tiles directly or use the PICK pad under the board.",
@@ -331,28 +316,26 @@ export function mount(root, context = {}) {
         cheat: {
           title: "Cheat lab",
           closeLabel: "Close", closeAction: "cheats-close",
-          paragraphs: ['<p class="pp-note">Hint, 50/50 and Auto only change your own screen. “+1 point” changes the real score — your rival will see it in an online duel.</p>'],
+          paragraphs: ['<p class="pp-note">Hint, 50/50 and Auto only change your own screen. â€œ+1 pointâ€ changes your score.</p>'],
           toggles: [
             { key: "cheat", value: "hint", label: "Answer hint" },
             { key: "cheat", value: "fifty", label: "50 / 50" },
             { key: "cheat", value: "auto", label: "Auto answer" },
-            { key: "cheat", value: "weak", label: "Clumsy bot", attrs: " data-weak-row" },
           ],
           cardActions: [{ key: "cheatact", value: "cheat-point", label: "+1 point for me" }],
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         over: {
           title: '<span data-over-title>Party time!</span>',
-          body: '<p data-over-scores></p><p data-over-sub></p><p class="pp-note" data-over-best hidden></p><p class="pp-note">Seats and the first turn are re-randomized every match.</p>',
+          body: '<p data-over-scores></p><p data-over-sub></p><p class="pp-note" data-over-best hidden></p>',
           primary: "Rematch", primaryAction: "restart",
-          actions: [{ label: "Change mode", attrs: ' data-act="lobby" data-lobby-btn' }],
         },
       },
       pad: {
         build(padEl, { mk }) {
-          mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "left", "aria-label": "Select previous tile", text: "◀" }, padEl);
+          mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "left", "aria-label": "Select previous tile", text: "â—€" }, padEl);
           mk("button", { type: "button", class: "pp-pad-btn pp-pad-ok", "data-pad": "ok", "aria-label": "Pick selected tile", text: "PICK" }, padEl);
-          mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "right", "aria-label": "Select next tile", text: "▶" }, padEl);
+          mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "right", "aria-label": "Select next tile", text: "â–¶" }, padEl);
         },
       },
     });
@@ -390,32 +373,24 @@ export function mount(root, context = {}) {
     const cheatsBtn = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
     const startLocal = $("[data-start-local]");
-    const startHost = $("[data-start-host]");
-    const startWait = $("[data-start-wait]");
     const overTitle = $("[data-over-title]");
     const overScores = $("[data-over-scores]");
     const overSub = $("[data-over-sub]");
     const overBest = $("[data-over-best]");
     const bestLine = $("[data-best-line]");
     const restartBtn = $("[data-restart]");
-    const lobbyBtn = $("[data-lobby-btn]");
     const padBtns = $$("[data-pad]");
     const cheatInputs = $$("[data-cheat]");
 
     /* ---------------- local (tidak di-sync) ---------------- */
     let destroyed = false;
-    let helpOpen = false, cheatOpen = false, paused = false;
+    let helpOpen = true, cheatOpen = false, paused = false;
     let clockShift = 0, perfShift = 0, pauseAt = 0, perfPauseAt = 0;
     const shiftedNow = () => Date.now() - clockShift;
     const shiftedPerf = () => performance.now() - perfShift;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("patternPartyHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("patternPartyHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
+    try { localStorage.setItem("patternPartyHelpSeen", "1"); } catch (e) { /* storage blocked */ }
     let sel = 0, selVisible = false;
-    const cheats = { hint: false, fifty: false, auto: false, weak: false };
+    const cheats = { hint: false, fifty: false, auto: false };
     let nextTimer = null, actorTimer = null, burstTimer = null, actorKey = "";
     let lastFx = "", lastGid = 0, lastRoundKey = "";
     let best = 0;
@@ -474,25 +449,22 @@ export function mount(root, context = {}) {
 
     /* ---------------- state factory ---------------- */
     function lobbyState() {
-        return { v: 1, gid: 0, phase: "lobby", mode: online ? "duel" : "bot", seed: 0, first: 0, turn: 0, seats: [0, 1], round: 1, scores: [0, 0], log: [], picked: null, ok: null };
+        return { v: 1, gid: 0, phase: "lobby", mode: "solo", seed: 0, first: 0, turn: 0, seats: [0, 1], round: 1, scores: [0, 0], log: [], picked: null, ok: null };
     }
 
-    /* Match baru: seed soal, giliran pertama, dan kursi pemain diacak.
-     * Hanya authority (host / lokal) yang memanggil ini; hasilnya di-publish. */
-    function newGame(opp) {
+    /* Match baru: seed soal diacak per game. */
+    function newGame() {
         clearRoundTimers();
         const seed = (Math.random() * 4294967296) >>> 0;
-        const first = Math.random() < 0.5 ? 0 : 1;
-        const seats = online && Math.random() < 0.5 ? [1, 0] : [0, 1]; // seats[koneksi] = kursi
         state = {
             v: 1,
             gid: (Math.random() * 0x7fffffff) | 0,
             phase: "playing",
-            mode: opp,
+            mode: "solo",
             seed,
-            first,
-            turn: opp === "solo" ? 0 : first,
-            seats,
+            first: 0,
+            turn: 0,
+            seats: [0, 1],
             round: 1,
             scores: [0, 0],
             log: [],
@@ -517,14 +489,11 @@ export function mount(root, context = {}) {
         const rk = st ? st.gid + ":" + st.round : "";
         if (rk !== lastRoundKey) { lastRoundKey = rk; sel = 0; selVisible = false; }
 
-        /* Weak-bot hanya berlaku lokal vs bot. */
-        if (cheats.weak && (online || !st || st.mode !== "bot")) cheats.weak = false;
-
         /* status chip */
         let status = "Ready";
-        if (!st) status = "Waiting for host…";
-        else if (st.phase === "lobby") status = online && !room.isHost ? "Waiting for host…" : "Ready";
-        else if (playing) status = solo || mine ? "Your turn" : st.mode === "bot" ? "Bot is thinking…" : "Rival's turn";
+        if (!st) status = "Ready";
+        else if (st.phase === "lobby") status = "Ready";
+        else if (playing) status = "Your turn";
         else if (st.phase === "reveal") status = st.ok ? "Correct!" : "Not quite";
         else status = "Match over";
         if (paused) status = "Paused";
@@ -591,14 +560,14 @@ export function mount(root, context = {}) {
                 fbEl.textContent = st.ok ? PRAISE[(st.round - 1) % PRAISE.length] : "Oops! The green tile was next.";
             } else if (playing && !mine) {
                 fbEl.classList.add("wait");
-                fbEl.textContent = st.mode === "bot" ? "Watch the bot pick…" : "Watch your rival pick…";
+                fbEl.textContent = "Watch the pattern...";
             }
         }
 
         /* pad + HUD controls */
         padBtns.forEach((b) => { b.disabled = !mine || paused; });
         restartBtn.hidden = !st || st.phase === "lobby";
-        cheatDot.hidden = !(cheats.hint || cheats.fifty || cheats.auto || cheats.weak);
+        cheatDot.hidden = !(cheats.hint || cheats.fifty || cheats.auto);
         const pauseLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pauseLabel) pauseLabel.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
@@ -611,23 +580,19 @@ export function mount(root, context = {}) {
         /* overlays: help > cheats > pause > phase */
         ovStart.hidden = Boolean(st && st.phase !== "lobby") || paused || helpOpen || cheatOpen;
         startLocal.hidden = online;
-        startHost.hidden = !online || !room.isHost;
-        startWait.hidden = !online || room.isHost;
         ovOver.hidden = !st || st.phase !== "over" || paused || helpOpen || cheatOpen;
         ovPause.hidden = !paused || helpOpen || cheatOpen;
         ovHelp.hidden = !helpOpen;
         ovCheat.hidden = !cheatOpen || helpOpen;
-        lobbyBtn.hidden = online;
 
         /* cheat controls */
         cheatInputs.forEach((inp) => {
             const k = inp.dataset.cheat;
-            const off = k === "weak" && (online || !st || st.mode !== "bot");
             const em = inp.querySelector("em");
             if (em) em.textContent = cheats[k] ? "ON" : "OFF";
             inp.classList.toggle("on", Boolean(cheats[k]));
             inp.setAttribute("aria-pressed", String(Boolean(cheats[k])));
-            inp.disabled = off;
+            inp.disabled = false;
         });
 
         bestLine.hidden = best <= 0;
@@ -640,17 +605,17 @@ export function mount(root, context = {}) {
             if (st.mode === "solo") {
                 const win = s0 >= NEED;
                 title = win ? "Party time!" : "Keep practicing!";
-                sub = win ? "You solved " + s0 + " of " + ROUNDS + " — the party is on!" : "You solved " + s0 + " of " + ROUNDS + ". Reach " + NEED + " to win.";
+                sub = win ? "You solved " + s0 + " of " + ROUNDS + " â€” the party is on!" : "You solved " + s0 + " of " + ROUNDS + ". Reach " + NEED + " to win.";
                 if (s0 > best) { best = s0; saveBest(); }
             } else {
                 const me = st.scores[my], op = st.scores[1 - my];
-                title = me > op ? "You win!" : me < op ? (st.mode === "bot" ? "Bot wins!" : "Rival wins!") : "It's a tie!";
-                sub = me > op ? "Pattern champion — nice eyes!" : me < op ? "Rematch and flip the table!" : "Evenly matched. One more match?";
+                title = me > op ? "You win!" : me < op ? "You lose!" : "It's a tie!";
+                sub = me > op ? "Pattern champion â€” nice eyes!" : me < op ? "Rematch and flip the table!" : "Evenly matched. One more match?";
             }
             overTitle.textContent = title;
             overScores.textContent = st.mode === "solo"
-                ? nameOf(0, st) + " " + s0 + " · Target " + NEED
-                : nameOf(0, st) + " " + s0 + " — " + s1 + " " + nameOf(1, st);
+                ? nameOf(0, st) + " " + s0 + " Â· Target " + NEED
+                : nameOf(0, st) + " " + s0 + " â€” " + s1 + " " + nameOf(1, st);
             overSub.textContent = sub;
             overBest.hidden = !(st.mode === "solo" && best > 0);
             overBest.textContent = "Best solo score: " + best + " / " + ROUNDS;
@@ -659,7 +624,7 @@ export function mount(root, context = {}) {
         /* toast match baru: siapa jalan duluan */
         if (st && st.phase === "playing" && st.gid && st.gid !== lastGid) {
             lastGid = st.gid;
-            announce(solo ? "Solo practice — good luck!" : st.turn === my ? "You go first!" : nameOf(st.turn, st) + " goes first!");
+            announce(solo ? "Solo practice â€” good luck!" : st.turn === my ? "You go first!" : nameOf(st.turn, st) + " goes first!");
         }
 
         /* efek hanya sekali per transisi */
@@ -702,29 +667,14 @@ export function mount(root, context = {}) {
         burstTimer = setGameTimer(() => { burstTimer = null; burstEl.innerHTML = ""; }, 950);
     }
 
-    /* ---------------- bot & auto-answer ---------------- */
+    /* ---------------- auto-answer ---------------- */
     function scheduleActors() {
         if (destroyed) return;
         let key = "", fn = null, delay = 0;
-        if (state && state.phase === "playing") {
-            if (isAuthority() && state.mode === "bot" && state.turn === 1) {
-                key = "bot:" + state.gid + ":" + state.round + ":" + cheats.weak;
-                delay = 900 + Math.random() * 1300;
-                fn = () => {
-                    const pat = makePattern(state.round, state.seed);
-                    const acc = cheats.weak ? 0 : state.round <= 6 ? 0.75 : 0.6;
-                    let i = pat.answerIdx;
-                    if (Math.random() >= acc) {
-                        const wrong = [0, 1, 2].filter((x) => x !== pat.answerIdx);
-                        i = wrong[(Math.random() * wrong.length) | 0];
-                    }
-                    applyAction({ type: "pick", i, round: state.round }, 1);
-                };
-            } else if (myTurn() && cheats.auto) {
-                key = "auto:" + state.gid + ":" + state.round;
-                delay = 650;
-                fn = () => submitAction({ type: "pick", i: makePattern(state.round, state.seed).answerIdx, round: state.round });
-            }
+        if (state && state.phase === "playing" && myTurn() && cheats.auto) {
+            key = "auto:" + state.gid + ":" + state.round;
+            delay = 650;
+            fn = () => submitAction({ type: "pick", i: makePattern(state.round, state.seed).answerIdx, round: state.round });
         }
         if (key !== actorKey) {
             clearGameTimer(actorTimer);
@@ -757,18 +707,16 @@ export function mount(root, context = {}) {
         if (!state || !action || typeof action.type !== "string") return;
         const seat = seatOf(actor);
         if (action.type === "start") {
-            if (online && actor !== 0) return; /* host only */
             if (state.phase !== "lobby" && state.phase !== "over") return;
-            newGame(online ? "duel" : action.opp === "solo" ? "solo" : "bot");
+            newGame();
             return;
         }
         if (action.type === "restart") {
             if (state.phase === "lobby") return;
-            newGame(state.mode);
+            newGame();
             return;
         }
         if (action.type === "lobby") {
-            if (online && actor !== 0) return;
             clearRoundTimers();
             state = { ...state, phase: "lobby" };
             publish();
@@ -873,7 +821,7 @@ export function mount(root, context = {}) {
         }
         if (el.dataset.act) {
             const a = el.dataset.act;
-            if (a === "start") { helpOpen = false; cheatOpen = false; paused = false; submitAction({ type: "start", opp: el.dataset.opp || "bot" }); }
+            if (a === "start") { helpOpen = false; cheatOpen = false; paused = false; submitAction({ type: "start" }); }
             else if (a === "restart") { helpOpen = false; cheatOpen = false; paused = false; submitAction({ type: "restart" }); }
             else if (a === "lobby") submitAction({ type: "lobby" });
             else if (a === "help") toggleHelp(true);
@@ -895,7 +843,7 @@ export function mount(root, context = {}) {
         const t = e.target;
         if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !root.contains(t)) return;
         const k = e.key;
-        /* prioritas: help → cheats → pause → Escape → aksi game (H/C/P/R) */
+        /* prioritas: help â†’ cheats â†’ pause â†’ Escape â†’ aksi game (H/C/P/R) */
         if (k === "h" || k === "H" || k === "?") { toggleHelp(); e.preventDefault(); return; }
         if (k === "c" || k === "C") { toggleCheats(); e.preventDefault(); return; }
         if (k === "p" || k === "P") {
@@ -919,7 +867,7 @@ export function mount(root, context = {}) {
         /* Enter/Space pada tombol yang ter-focus dibiarkan native (klik). */
         const nativeBtn = (k === "Enter" || k === " ") && t && t.tagName === "BUTTON" && root.contains(t);
         if (state.phase === "lobby") {
-            if (k === "Enter" && !nativeBtn && (!online || room.isHost)) { submitAction({ type: "start", opp: online ? "duel" : "bot" }); e.preventDefault(); }
+            if (k === "Enter" && !nativeBtn && (!online || room.isHost)) { submitAction({ type: "start" }); e.preventDefault(); }
             return;
         }
         if (state.phase === "over") {

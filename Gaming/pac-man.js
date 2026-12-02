@@ -3,9 +3,8 @@ import { createGameShell } from "../JS/game-ui.js";
 
 /* ==== GAME: pac-man.js ==== */
 /* Pac Man — mengikuti template game (export META + mount).
- * Fitur: maze acak yang dijamin bisa diselesaikan, mode Solo / VS Bot / VS online,
- * overlay cheat, tutorial, D-pad mobile + keyboard & mouse, coin-flip giliran pertama,
- * posisi spawn acak saat multiplayer, animasi makan, mekanik makan hantu (power pellet).
+ * Fitur: maze acak yang dijamin bisa diselesaikan, singleplayer, overlay cheat,
+ * tutorial, D-pad mobile + keyboard & mouse, animasi makan, mekanik makan hantu (power pellet).
  */
 
 export const META = {
@@ -13,7 +12,7 @@ export const META = {
     name: "Pac Man",
     category: "arcade",
     catLabel: "Arcade",
-    desc: "Eat every dot in a freshly generated maze. Dodge four ghosts, grab power pellets to hunt them back. Solo, vs bot, or 2-player online.",
+    desc: "Eat every dot in a freshly generated maze. Dodge four ghosts and grab power pellets to hunt them back in a singleplayer arcade run.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 24L36 15a16 16 0 1 0 0 18z"/><circle cx="33" cy="24" r="1.6" fill="currentColor" stroke="none"/><circle cx="40" cy="24" r="1.6" fill="currentColor" stroke="none"/></svg>',
     bg: ["#1e3a8a", "#312e81"],
     bestKey: "pacManBest",
@@ -184,34 +183,21 @@ function genMaze(seed) {
 /* ============================ mount ============================ */
 export function mount(root, context) {
     context = context || {};
-    const mode = context.mode || "ai";
-    const room = context.room || null;
-    const playerName = context.playerName || "Player";
     const onExit = context.onExit || function () { };
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    const authority = !online || room.isHost; // host = sumber kebenaran simulasi
-    let roomData = (room && room.room) || null;
+    const playerIndex = 0;
+    const authority = true;
+    const online = false;
     let state = null;
     let destroyed = false;
-    const ui = { paused: false, help: false, cheats: false, modeChoice: "solo" };
-    const offs = [];
-    let dirty = false, lastPub = 0;
+    const ui = { paused: false, help: true, cheats: false };
     let builtLevel = -1, builtDots = -1;
     const fx = [];
     const chomp = [0, 0];
     let best = 0;
     try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("pacManHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        ui.help = true;
-        try { localStorage.setItem("pacManHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
     let pauseAt = 0; // penanda wall-clock saat jeda, digeser saat lanjut
     let raf = 0, last = performance.now();
 
-    /* ---------- DOM + gaya (ter-scope .pm-app, layout HUD + board) ---------- */
     /* ---------- shell (UI kit) ---------- */
     const shell = createGameShell(root, {
       prefix: "pm",
@@ -225,7 +211,6 @@ export function mount(root, context) {
       },
       info: [
         { raw: '<span class="pm-chip"><i class="pm-dot" data-you-dot></i><span data-you-label>You</span></span>' },
-        { raw: '<span class="pm-chip" data-rival-chip hidden><i class="pm-dot" data-rival-dot></i><span data-rival-label>Bot</span>&nbsp;<b data-hud="rival">0</b></span>' },
         { raw: '<span class="pm-chip">DOTS <b data-hud="dots">0</b></span>' },
         { raw: '<span class="pm-chip">LIVES <span class="pm-lives" data-hud="lives"></span></span>' },
         { raw: '<span class="pm-chip">MODE <b data-hud="mode">Solo</b></span>' },
@@ -244,7 +229,6 @@ export function mount(root, context) {
           title: "Pac Man",
           tag: "ARCADE",
           body: `<p data-lobby-sub>Makan semua dot untuk naik level. Pellet membuat hantu biru selama beberapa detik — makan mereka untuk poin bonus.</p>
-            <div class="pm-row" data-mode-row><button class="gui-btn" type="button" data-act="solo">Solo</button><button class="gui-btn" type="button" data-act="bot">VS Bot</button></div>
             <div class="pm-row"><button class="gui-btn gui-primary" type="button" data-act="start" data-start-btn>Start game</button><button class="gui-btn" type="button" data-act="help">How to play</button></div>`,
           note: "Arrow / WASD · klik papan untuk belok · D-pad di layar sentuh",
         },
@@ -279,10 +263,6 @@ export function mount(root, context) {
               "Dot = 10 poin. Power pellet = 50 poin.",
               "Pellet membuat hantu biru (7 detik, makin singkat tiap level). Makan hantu biru: 200 / 400 / 800 / 1600 poin berantai.",
               "Hantu yang dimakan kembali ke rumah sebagai mata, lalu hidup lagi.",
-            ] },
-            { title: "Mode", items: [
-              "Solo: kejar skor terbaik (tersimpan di perangkat).",
-              "VS Bot / VS Player: rebutan dot. Lawan kehilangan semua nyawa = kamu menang. Coin-flip menentukan siapa jalan duluan, dan posisi spawn diacak.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -359,13 +339,12 @@ export function mount(root, context) {
         return { g: g, path: path };
     });
 
-    const hudYou = $('[data-hud="you"]'), hudRival = $('[data-hud="rival"]'),
+    const hudYou = $('[data-hud="you"]'),
         hudDots = $('[data-hud="dots"]'), hudLevel = $('[data-hud="level"]'),
         hudBest = $('[data-hud="best"]'), hudLives = $('[data-hud="lives"]'),
         hudMode = $('[data-hud="mode"]');
-    const youLabel = $("[data-you-label]"), rivalLabel = $("[data-rival-label]"),
-        youDot = $("[data-you-dot]"), rivalDot = $("[data-rival-dot]"),
-        rivalChip = $("[data-rival-chip]");
+    const youLabel = $("[data-you-label]"),
+        youDot = $("[data-you-dot]");
     const statusEl = $("[data-status]"), statusDot = $("[data-status-dot]");
     const msgEl = $("[data-msg]");
     const ov = {
@@ -373,7 +352,7 @@ export function mount(root, context) {
         clear: $('[data-ov="clear"]'), over: $('[data-ov="over"]'),
         help: $('[data-ov="help"]'), cheats: $('[data-ov="cheats"]'),
     };
-    const lobbySub = $("[data-lobby-sub]"), modeRow = $("[data-mode-row]"), startBtn = $("[data-start-btn]");
+    const lobbySub = $("[data-lobby-sub]"), startBtn = $("[data-start-btn]");
     const clearTitle = $("[data-clear-title]"), clearSub = $("[data-clear-sub]"), nextBtn = $("[data-next-btn]");
     const overTitle = $("[data-over-title]"), overSub = $("[data-over-sub]"), menuBtn = $("[data-menu-btn]");
     const pauseBtn = $("[data-pause-btn]"), cheatsBtn = $("[data-cheats-btn]"), restartBtn = $("[data-restart-btn]");
@@ -389,11 +368,10 @@ export function mount(root, context) {
         return { i: i, x: d.home[0], y: d.home[1], fx: d.home[0], fy: d.home[1], prog: 1, dir: "left", state: d.exit === 0 ? "out" : "house", exitT: d.exit, fright: false };
     }
     function placeActors(s) {
-        s.players.forEach(function (p, i) {
-            const sp = s.spawns[(i + (s.spawnSwap ? 1 : 0)) % 2]; // posisi spawn acak utk multiplayer
-            p.x = sp[0]; p.y = sp[1]; p.fx = sp[0]; p.fy = sp[1];
-            p.prog = 1; p.dir = "left"; p.next = "left"; p.frozenT = 0;
-        });
+        const sp = s.spawns[0];
+        const p = s.players[0];
+        p.x = sp[0]; p.y = sp[1]; p.fx = sp[0]; p.fy = sp[1];
+        p.prog = 1; p.dir = "left"; p.next = "left"; p.frozenT = 0;
         s.ghosts.forEach(function (g, i) {
             const d = GHOST_DEFS[i];
             g.x = d.home[0]; g.y = d.home[1]; g.fx = g.x; g.fy = g.y;
@@ -404,7 +382,7 @@ export function mount(root, context) {
         });
         s.frightT = 0; s.chain = 0; s.modeIdx = 0; s.modeT = 0;
     }
-    function createMatch(m) {
+    function createMatch() {
         const prev = state;
         const seed = (Math.random() * 1e9) | 0;
         const mz = genMaze(seed);
@@ -412,39 +390,22 @@ export function mount(root, context) {
             seq: 0,
             levelSeq: prev ? prev.levelSeq + 1 : 1,
             dotsVersion: prev ? prev.dotsVersion + 1 : 1,
-            mode: m, phase: "lobby", level: 1, seed: seed,
+            mode: "solo", phase: "lobby", level: 1, seed: seed,
             tiles: mz.tiles, dotsLeft: mz.dots, spawns: mz.spawns,
-            spawnSwap: m !== "solo" && Math.random() < 0.5,
-            firstMover: 0,
-            players: [], ghosts: GHOST_DEFS.map(makeGhost),
+            players: [makePlayer(0)], ghosts: GHOST_DEFS.map(makeGhost),
             frightT: 0, chain: 0, modeIdx: 0, modeT: 0,
             readyT: 0, deadT: 0, deadIdx: 0, clearT: 0, winner: -1,
             cheats: { god: false, speed: false, freeze: false, fright: false },
             msg: { text: "", t: 0 },
         };
-        const n = m === "solo" ? 1 : 2;
-        for (let i = 0; i < n; i++) s.players.push(makePlayer(i));
         placeActors(s);
         return s;
     }
     function say(text) { state.msg = { text: text, t: 1.8 }; }
-    function labelOf(i) {
-        if (state.mode === "bot") return i === 0 ? "You" : "Bot";
-        if (state.mode === "versus") return i === playerIndex ? "You" : "Rival";
-        return "You";
-    }
-    function rollFirst() {
-        if (state.mode === "solo") { state.firstMover = 0; return; }
-        state.firstMover = Math.random() < 0.5 ? 0 : 1; // coin-flip giliran pertama
-        state.players.forEach(function (p) { p.frozenT = p.i === state.firstMover ? 0 : 2.2; });
-        say(labelOf(state.firstMover) + " move" + (labelOf(state.firstMover) === "You" ? "" : "s") + " first!");
-    }
-    function startMatch(m) {
-        state = createMatch(m);
+    function startMatch() {
+        state = createMatch();
         state.phase = "ready"; state.readyT = 2.2;
-        rollFirst();
         setPaused(false);
-        publish(true);
     }
     function nextLevel() {
         state.level++;
@@ -452,48 +413,32 @@ export function mount(root, context) {
         const mz = genMaze(state.seed + state.level * 7919);
         state.tiles = mz.tiles; state.spawns = mz.spawns; state.dotsLeft = mz.dots;
         state.levelSeq++; state.dotsVersion++;
-        if (state.mode !== "solo") state.spawnSwap = Math.random() < 0.5;
         placeActors(state);
         state.phase = "ready"; state.readyT = 2;
-        rollFirst();
         say("Level " + state.level + " — maze baru!");
-        publish(true);
     }
     function respawn() {
         placeActors(state);
         state.phase = "ready"; state.readyT = 1.5;
-        rollFirst();
-        publish(true);
     }
     function updateBest() {
-        const me = state.players[playerIndex] || state.players[0];
+        const me = state.players[0];
         if (me && me.score > best) {
             best = me.score;
             try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { }
         }
     }
-    function finish(winner) {
-        state.phase = "over"; state.winner = winner;
+    function finish() {
+        state.phase = "over"; state.winner = -1;
         updateBest();
-        publish(true);
     }
     function afterDeath() {
-        if (state.mode === "solo") {
-            if (!state.players[0].alive) finish(-1); else respawn();
-            return;
-        }
-        const a = state.players[0].alive, b = state.players[1].alive;
-        if (!a || !b) {
-            if (a && !b) finish(0);
-            else if (b && !a) finish(1);
-            else finish(state.players[0].score === state.players[1].score ? -2 : (state.players[0].score > state.players[1].score ? 0 : 1));
-        } else respawn();
+        if (!state.players[0].alive) finish(); else respawn();
     }
     function doClear() {
         state.phase = "clear"; state.clearT = 6;
         state.players.forEach(function (p) { if (p.alive) p.score += 500; });
         say("Level " + state.level + " clear! +500");
-        publish(true);
     }
 
     /* ---------- gerak: satu langkah per kedatangan di tengah sel ----------
@@ -569,50 +514,11 @@ export function mount(root, context) {
         if (state.dotsLeft <= 0) doClear();
     }
     function decidePac(p) {
-        if (p.i === 1 && state.mode === "bot") return botDir(p);
         const tryD = function (d) {
             const v = DIRS[d];
             return passTile(state.tiles, p.x + v[0], p.y + v[1], "pac") ? d : null;
         };
         return tryD(p.next) || tryD(p.dir);
-    }
-
-    /* Bot rival: BFS ke dot/pellet terdekat + hindari hantu; saat fright, buru hantu. */
-    function botDir(p) {
-        const opts = DIR_KEYS.filter(function (k) {
-            const v = DIRS[k];
-            return passTile(state.tiles, p.x + v[0], p.y + v[1], "pac");
-        });
-        if (!opts.length) return null;
-        const src = [];
-        if (state.frightT > 0) state.ghosts.forEach(function (g) { if (g.state === "out" && g.fright) src.push([g.x, g.y]); });
-        if (!src.length) {
-            for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-                const c = state.tiles[y][x];
-                if (c === "." || c === "o") src.push([x, y]);
-            }
-        }
-        const field = bfsField(state.tiles, src, "pac");
-        const danger = function (x, y) {
-            let s = 0;
-            for (let i = 0; i < state.ghosts.length; i++) {
-                const g = state.ghosts[i];
-                if (g.state !== "out" || g.fright) continue;
-                const d = Math.max(Math.abs(g.x - x), Math.abs(g.y - y));
-                if (d <= 2) s += (3 - d) * 6;
-                const gp = floatPos(g);
-                if (Math.hypot(gp.x - x, gp.y - y) < 1.6) s += 30;
-            }
-            return s;
-        };
-        let bestScore = 1e9, pick = opts[0];
-        for (let i = 0; i < opts.length; i++) {
-            const k = opts[i], v = DIRS[k], nx = p.x + v[0], ny = p.y + v[1];
-            const f = field[ny * COLS + nx];
-            const score = (f < 0 ? 500 : f) + danger(nx, ny) + (k === OPP[p.dir] ? 1.2 : 0) + Math.random() * 0.4;
-            if (score < bestScore) { bestScore = score; pick = k; }
-        }
-        return pick;
     }
 
     function anchorPlayer(g) {
@@ -693,7 +599,6 @@ export function mount(root, context) {
         p.lives--;
         if (p.lives <= 0) { p.lives = 0; p.alive = false; }
         state.phase = "dead"; state.deadT = 1.35; state.deadIdx = p.i;
-        publish(true);
     }
     function collide() {
         for (let i = 0; i < state.players.length; i++) {
@@ -711,8 +616,7 @@ export function mount(root, context) {
                     p.score += pts;
                     g.state = "eyes"; g.fright = false;
                     floatText(gp.x, gp.y, "+" + pts);
-                    say("+" + pts + " — " + labelOf(p.i) + " ate a ghost!");
-                    dirty = true;
+                    say("+" + pts + " — Kamu makan hantu!");
                 } else if (!(state.cheats.god && p.i === 0)) {
                     killPac(p);
                     return;
@@ -727,7 +631,7 @@ export function mount(root, context) {
         if (state.msg.t > 0) state.msg.t -= dt;
         if (state.phase === "ready") {
             state.readyT -= dt;
-            if (state.readyT <= 0) { state.phase = "playing"; say("Go!"); publish(true); }
+            if (state.readyT <= 0) { state.phase = "playing"; say("Go!"); }
             return;
         }
         if (state.phase === "dead") {
@@ -777,36 +681,17 @@ export function mount(root, context) {
             }
         }
         if (state.phase === "playing") collide();
-        dirty = true;
     }
 
-    /* Guest: interpolasi ringan di antara snapshot (dead-reckoning prog). */
-    function guestAdvance(dt) {
-        if (!state) return;
-        if (state.msg.t > 0) state.msg.t -= dt;
-        if (state.phase === "ready") { state.readyT = Math.max(0, state.readyT - dt); return; }
-        if (state.phase === "dead") { state.deadT = Math.max(0, state.deadT - dt); return; }
-        if (state.phase === "clear") { state.clearT = Math.max(0, state.clearT - dt); return; }
-        if (state.phase !== "playing") return;
-        if (state.frightT > 0) state.frightT = Math.max(0, state.frightT - dt);
-        state.players.forEach(function (p) {
-            if (!p.alive) return;
-            if (p.frozenT > 0) { p.frozenT = Math.max(0, p.frozenT - dt); return; }
-            p.prog = Math.min(1, p.prog + (dt * 1000) / pacMs(p));
-        });
-        if (!state.cheats.freeze) state.ghosts.forEach(function (g) {
-            if (g.state === "house" && g.exitT > 0) g.exitT = Math.max(0, g.exitT - dt);
-            g.prog = Math.min(1, g.prog + (dt * 1000) / ghostMs(g));
-        });
-    }
-
-    /* ---------- aksi & sinkronisasi room ---------- */
+    /* ---------- aksi ---------- */
     function applyCheat(key, value) {
         const c = state.cheats;
-        if (key === "god" || key === "speed" || key === "freeze") c[key] = !!value;
-        else if (key === "fright") {
-            c.fright = !!value;
-            if (!value) { state.frightT = 0; state.ghosts.forEach(function (g) { g.fright = false; }); }
+        if (key === "god" || key === "speed" || key === "freeze") {
+            c[key] = value === undefined ? !c[key] : !!value;
+        } else if (key === "fright") {
+            const on = value === undefined ? !c.fright : !!value;
+            c.fright = on;
+            if (!on) { state.frightT = 0; state.ghosts.forEach(function (g) { g.fright = false; }); }
         } else if (key === "score") { state.players[0].score += 1000; say("+1000 (cheat)"); }
         else if (key === "life") {
             const p = state.players[0];
@@ -823,48 +708,27 @@ export function mount(root, context) {
                 doClear();
             }
         }
-        publish(true);
     }
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (!state || !action || typeof action !== "object") return;
         const t = action.type;
         if (t === "dir") {
-            const p = state.players[actor];
+            const p = state.players[0];
             if (p && p.alive && (state.phase === "playing" || state.phase === "ready")) setDir(p, action.dir);
         } else if (t === "start") {
-            if (actor !== 0) return;
-            if (state.phase === "lobby" || state.phase === "over")
-                startMatch(online ? "versus" : (action.mode === "bot" ? "bot" : "solo"));
+            if (state.phase === "lobby" || state.phase === "over") startMatch();
         } else if (t === "next") {
-            if (actor !== 0) return;
             if (state.phase === "clear") nextLevel();
         } else if (t === "again") {
-            if (state.phase === "over" && (actor === 0 || !online)) startMatch(state.mode);
+            if (state.phase === "over") startMatch();
         } else if (t === "menu") {
-            if (actor !== 0) return;
-            if (state.phase === "over") { state = createMatch(state.mode); publish(true); }
+            if (state.phase === "over") { state = createMatch(); }
         } else if (t === "cheat") {
-            if (actor !== 0) return; // cheat hanya untuk host / pemain lokal
             applyCheat(action.key, action.value);
         }
-        dirty = true;
     }
     function submitAction(action) {
-        if (online && !room.isHost) {
-            if (action.type === "dir" && state && state.players[playerIndex])
-                setDir(state.players[playerIndex], action.dir); // prediksi lokal agar responsif
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, playerIndex);
-    }
-    function publish(force) {
-        dirty = true;
-        if (!online || !room.isHost || !state) return;
-        const now = performance.now();
-        if (!force && now - lastPub < 120) return; // ~8 snapshot/detik
-        lastPub = now; dirty = false; state.seq++;
-        room.publishState(JSON.parse(JSON.stringify(state))).catch(console.warn);
+        applyAction(action);
     }
 
     /* ---------- efek visual lokal ---------- */
@@ -993,12 +857,10 @@ export function mount(root, context) {
     function render(dt) {
         dt = dt || 1 / 60;
         if (!state) {
-            setText(statusEl, "status", "Connecting…");
+            setText(statusEl, "status", "Ready");
             ov.lobby.hidden = ui.help || ui.cheats;
             ov.pause.hidden = true; ov.clear.hidden = true; ov.over.hidden = true;
             ov.cheats.hidden = true; ov.help.hidden = !ui.help;
-            lobbySub.textContent = "Menunggu host menyiapkan pertandingan…";
-            modeRow.hidden = true; startBtn.hidden = true;
             return;
         }
         if (builtLevel !== state.levelSeq) { buildStatic(); builtLevel = state.levelSeq; builtDots = -1; }
@@ -1006,29 +868,22 @@ export function mount(root, context) {
         renderActors(dt, performance.now() / 1000);
         renderFx();
 
-        const me = state.players[playerIndex] || state.players[0];
-        const rival = state.players.length > 1 ? state.players[1 - playerIndex] : null;
+        const me = state.players[0];
         setText(hudYou, "you", me.score);
         setText(hudDots, "dots", state.dotsLeft);
         setText(hudLevel, "level", state.level);
         setText(hudBest, "best", best);
-        setText(hudMode, "mode", online ? "Online" : (state.mode === "bot" ? "VS Bot" : "Solo"));
-        const livesKey = "lives" + me.lives + "_" + playerIndex;
+        setText(hudMode, "mode", "Solo");
+        const livesKey = "lives" + me.lives;
         if (hudCache.lives !== livesKey) {
             hudCache.lives = livesKey;
             hudLives.innerHTML = pacIcon.repeat(Math.max(0, me.lives));
         }
-        youDot.style.background = PAC_COLORS[playerIndex];
-        rivalChip.hidden = !rival;
-        if (rival) {
-            setText(hudRival, "rival", rival.score);
-            rivalDot.style.background = PAC_COLORS[1 - playerIndex];
-            setText(rivalLabel, "rlabel", state.mode === "bot" ? "Bot" : "Rival (P" + (2 - playerIndex) + ")");
-        }
-        setText(youLabel, "ylabel", state.mode === "versus" ? "You (P" + (playerIndex + 1) + ")" : "You");
+        youDot.style.background = PAC_COLORS[0];
+        setText(youLabel, "ylabel", "You");
 
         let status = "Ready", dotColor = "#64748b";
-        if (state.phase === "playing") { status = online ? "Online · Level " + state.level : "Level " + state.level; dotColor = "#34d399"; }
+        if (state.phase === "playing") { status = "Level " + state.level; dotColor = "#34d399"; }
         else if (state.phase === "ready") { status = "Get ready…"; dotColor = "#fbbf24"; }
         else if (state.phase === "dead") { status = "Ouch!"; dotColor = "#f87171"; }
         else if (state.phase === "clear") { status = "Level clear"; dotColor = "#34d399"; }
@@ -1043,43 +898,28 @@ export function mount(root, context) {
 
         ov.lobby.hidden = state.phase !== "lobby" || ui.help || ui.cheats;
         if (state.phase === "lobby") {
-            modeRow.hidden = online;
-            startBtn.hidden = online && !room.isHost;
-            lobbySub.textContent = online
-                ? (room.isHost
-                    ? "Match 2 pemain. Posisi spawn dan giliran pertama diacak. Kamu: " + playerName + " (P1). Mulai jika kedua pemain sudah masuk."
-                    : "Menunggu host memulai pertandingan… Kamu: " + playerName + " (P2).")
-                : "Makan semua dot untuk naik level. Pellet membuat hantu biru — makan mereka untuk poin bonus. Lawan bot? Pilih VS Bot.";
-            const soloBtn = root.querySelector('[data-act="solo"]'), botBtn = root.querySelector('[data-act="bot"]');
-            soloBtn.classList.toggle("active", ui.modeChoice === "solo");
-            botBtn.classList.toggle("active", ui.modeChoice === "bot");
-            startBtn.textContent = online ? "Start match" : "Start game";
+            startBtn.hidden = false;
+            lobbySub.textContent = "Makan semua dot untuk naik level. Pellet membuat hantu biru — makan mereka untuk poin bonus.";
+            startBtn.textContent = "Start game";
         }
-        ov.pause.hidden = !(ui.paused && !online) || ui.help || ui.cheats;
+        ov.pause.hidden = !ui.paused || ui.help || ui.cheats;
         ov.clear.hidden = state.phase !== "clear" || ui.help || ui.cheats;
         if (state.phase === "clear") {
             clearTitle.textContent = "Level " + state.level + " clear!";
             clearSub.textContent = "+500 bonus. Maze baru dalam " + Math.max(0, Math.ceil(state.clearT)) + "s…";
-            nextBtn.hidden = !authority;
+            nextBtn.hidden = false;
         }
         ov.over.hidden = state.phase !== "over" || ui.help || ui.cheats;
         if (state.phase === "over") {
-            let title;
-            if (state.mode === "solo") title = "Game over";
-            else if (state.winner === -2) title = "Draw!";
-            else if (state.winner === playerIndex) title = "You win!";
-            else title = state.mode === "bot" ? "Bot wins!" : "Rival wins!";
-            overTitle.textContent = title;
-            overSub.textContent = rival
-                ? "You " + me.score + " · " + (state.mode === "bot" ? "Bot" : "Rival") + " " + rival.score + " · Best " + best
-                : "Score " + me.score + " · Best " + best + " · Level " + state.level;
-            menuBtn.hidden = !authority;
+            overTitle.textContent = "Game over";
+            overSub.textContent = "Score " + me.score + " · Best " + best + " · Level " + state.level;
+            menuBtn.hidden = false;
         }
         ov.help.hidden = !ui.help;
-        ov.cheats.hidden = !ui.cheats || !authority || ui.help;
-        pauseBtn.hidden = online;
-        restartBtn.hidden = !authority;
-        cheatsBtn.hidden = !authority;
+        ov.cheats.hidden = !ui.cheats || ui.help;
+        pauseBtn.hidden = false;
+        restartBtn.hidden = false;
+        cheatsBtn.hidden = false;
         const pauseLabel = pauseBtn.querySelector(".gui-btn-label");
         if (pauseLabel) pauseLabel.textContent = ui.paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", ui.paused ? "Resume" : "Pause");
@@ -1087,7 +927,6 @@ export function mount(root, context) {
         cheatsBtn.classList.toggle("on", activeCheats > 0);
         const cheatsLabel = cheatsBtn.querySelector(".gui-btn-label");
         if (cheatsLabel) cheatsLabel.textContent = activeCheats ? "Cheats " + activeCheats : "Cheats";
-        if (online) cheatNote.textContent = "Hanya host yang bisa memakai cheat (berlaku untuk semua pemain).";
         const boxes = root.querySelectorAll("[data-cheat]");
         for (let i = 0; i < boxes.length; i++) {
             const on = !!state.cheats[boxes[i].dataset.cheat];
@@ -1099,7 +938,7 @@ export function mount(root, context) {
 
     /* ---------- input: keyboard, mouse, sentuh ---------- */
     function setPaused(v) {
-        if (online || !state) return;
+        if (!state) return;
         if (state.phase !== "playing" && state.phase !== "ready") return;
         if (v === ui.paused) return;
         ui.paused = v;
@@ -1107,9 +946,7 @@ export function mount(root, context) {
         if (v) {
             pauseAt = now;
         } else if (pauseAt) {
-            // set ulang anchor dt/snapshot setelah jeda agar tidak ada loncatan waktu
             last = now;
-            lastPub = Math.max(0, now - 120);
             pauseAt = 0;
         }
         render();
@@ -1126,16 +963,15 @@ export function mount(root, context) {
         if (!b) return;
         const act = b.dataset.act;
         if (act === "exit") { onExit(); return; }
-        if (act === "solo" || act === "bot") { ui.modeChoice = act; render(); return; }
-        if (act === "start") { submitAction({ type: "start", mode: online ? "versus" : ui.modeChoice }); return; }
+        if (act === "start") { submitAction({ type: "start" }); return; }
         if (act === "next") { submitAction({ type: "next" }); return; }
         if (act === "again") { submitAction({ type: "again" }); return; }
         if (act === "menu") { submitAction({ type: "menu" }); return; }
         if (act === "resume") { setPaused(false); return; }
         if (act === "pause") { setPaused(!ui.paused); return; }
-        if (act === "restart") { if (authority && state) startMatch(state.mode); return; }
+        if (act === "restart") { if (state) startMatch(); return; }
         if (act === "help") { toggleHelp(); return; }
-        if (act === "cheats") { if (authority) { ui.cheats = !ui.cheats; ui.help = false; render(); } return; }
+        if (act === "cheats") { ui.cheats = !ui.cheats; ui.help = false; render(); return; }
         if (act === "close-help") { toggleHelp(false); return; }
         if (act === "close-cheats") { ui.cheats = false; render(); return; }
         if (act === "cheat-score") { submitAction({ type: "cheat", key: "score" }); return; }
@@ -1191,7 +1027,7 @@ export function mount(root, context) {
         /* prioritas: help → cheats → pause → Escape → aksi game */
         if (k === "h" || k === "H") { toggleHelp(); e.preventDefault(); return; }
         if (k === "c" || k === "C") {
-            if (!ui.help && authority) { ui.cheats = !ui.cheats; render(); }
+            if (!ui.help) { ui.cheats = !ui.cheats; render(); }
             e.preventDefault(); return;
         }
         if (k === "p" || k === "P") {
@@ -1207,7 +1043,7 @@ export function mount(root, context) {
             e.preventDefault(); return;
         }
         if (k === "r" || k === "R") {
-            if (authority && state && !ui.help && !ui.cheats) startMatch(state.mode);
+            if (state && !ui.help && !ui.cheats) startMatch();
             e.preventDefault(); return;
         }
         if (ui.help || ui.cheats) return;
@@ -1216,8 +1052,8 @@ export function mount(root, context) {
             if (!state) return;
             e.preventDefault();
             if (ui.paused) { setPaused(false); return; }
-            if (state.phase === "lobby" && authority) submitAction({ type: "start", mode: online ? "versus" : ui.modeChoice });
-            else if (state.phase === "clear" && authority) submitAction({ type: "next" });
+            if (state.phase === "lobby") submitAction({ type: "start" });
+            else if (state.phase === "clear") submitAction({ type: "next" });
             else if (state.phase === "over") submitAction({ type: "again" });
             return;
         }
@@ -1230,44 +1066,20 @@ export function mount(root, context) {
     svg.addEventListener("pointercancel", handlePointerUp);
     document.addEventListener("keydown", onKey);
 
-    /* ---------- loop utama (raf/last dideklarasikan di atas untuk anchor jeda) ---------- */
+    /* ---------- loop utama ---------- */
     function frame(ts) {
         if (destroyed) return;
         const dt = Math.min(0.05, (ts - last) / 1000 || 0);
         last = ts;
         const frozen = ui.paused || ui.help || ui.cheats;
-        if (state) {
-            if (authority) { if (!frozen) sim(dt); }
-            else if (!frozen) guestAdvance(dt);
-        }
+        if (state && !frozen) sim(dt);
         if (!frozen) updateFx(dt);
         render(dt);
-        if (authority && online && !frozen && dirty) publish(false);
         raf = requestAnimationFrame(frame);
     }
 
-    /* ---------- inisialisasi sesuai template ---------- */
-    if (online) {
-        const offRoom = room.onRoom(function (nextRoom) { roomData = nextRoom; });
-        if (typeof offRoom === "function") offs.push(offRoom);
-        if (room.isHost) {
-            state = createMatch("versus");
-            publish(true);
-            const offAction = room.onAction(function (action) { applyAction(action, 1); });
-            if (typeof offAction === "function") offs.push(offAction);
-        } else {
-            const offState = room.onState(function (nextState) {
-                if (!nextState) return;
-                const prev = state;
-                state = nextState;
-                if (prev && prev.levelSeq === state.levelSeq) diffPops(prev.tiles, state.tiles);
-                if (prev && prev.phase !== "over" && state.phase === "over") updateBest();
-            });
-            if (typeof offState === "function") offs.push(offState);
-        }
-    } else {
-        state = createMatch("solo"); // preview maze di belakang overlay lobby
-    }
+    /* ---------- inisialisasi ---------- */
+    state = createMatch(); // preview maze di belakang overlay lobby
     render();
     raf = requestAnimationFrame(frame);
 
@@ -1282,7 +1094,6 @@ export function mount(root, context) {
             svg.removeEventListener("pointermove", handlePointerMove);
             svg.removeEventListener("pointerup", handlePointerUp);
             svg.removeEventListener("pointercancel", handlePointerUp);
-            for (let i = 0; i < offs.length; i++) { try { offs[i](); } catch (e) { } }
             root.replaceChildren();
         },
     };

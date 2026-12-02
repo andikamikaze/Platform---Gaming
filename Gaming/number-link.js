@@ -132,13 +132,10 @@ export function mount(root, context = {}) {
     if (!progress.levels) progress.levels = {};
     let settings = load(STORE_SETTINGS, { sound: true, haptics: true, theme: "dark" });
 
-    /* ---------- bantuan internal sekali per game ---------- */
+    /* ---------- overlay kit ---------- */
     const HELP_FLAG = "numberLinkHelpSeen";
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem(HELP_FLAG) === "1"; } catch (_) { seenHelp = true; }
-    let helpOpen = !seenHelp;
-    if (!seenHelp) { try { localStorage.setItem(HELP_FLAG, "1"); } catch (_) { /* storage blocked */ } }
-    let cheatsOpen = false;
+    try { localStorage.setItem(HELP_FLAG, "1"); } catch (_) { /* storage blocked */ }
+    const ui = kitUI;
 
     const starsOf = (id) => progress.levels[id]?.stars || 0;
     const totalStars = () => LEVELS.reduce((s, l) => s + starsOf(l.id), 0);
@@ -176,7 +173,7 @@ export function mount(root, context = {}) {
 
     /* ---------- state game ---------- */
     const S = {
-        screen: "home",            // home | levels | game
+        screen: "levels",          // levels | game
         li: 0,                     // index level aktif
         size: 5, blocked: new Set(), pairs: [], ends: {},
         paths: {},                 // { nomor: [[r,c],...] }  (FR: path model)
@@ -244,8 +241,17 @@ export function mount(root, context = {}) {
     ],
     board: {
       type: "builder",
-      build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<div class=\"nl-controls\" data-controls=\"\">\r\n    <button class=\"nl-btn nl-ghost\" type=\"button\" data-action=\"undo\" data-undo=\"\">↩ Undo</button>\r\n    <button class=\"nl-btn nl-ghost\" type=\"button\" data-action=\"reset\">⟳ Reset</button>\r\n    <button class=\"nl-btn\" type=\"button\" data-action=\"hint\">💡 Petunjuk</button>\r\n    <button class=\"nl-linkbtn\" type=\"button\" data-action=\"show-solution\" data-solbtn=\"\" hidden=\"\">Lihat Solusi</button>\r\n  </div>\n<div data-solbanner=\"\"></div>\n<div class=\"nl-overlay\" data-overlay=\"\" hidden=\"\"></div>");
+      build(board) {
+        board.insertAdjacentHTML("beforeend",
+          '<div class="nl-stage" data-stage></div>' +
+          '<div class="nl-controls" data-controls>' +
+            '<button class="gui-btn gui-btn-small" type="button" data-action="undo" data-undo>↩ Undo</button>' +
+            '<button class="gui-btn gui-btn-small" type="button" data-action="reset">⟳ Reset</button>' +
+            '<button class="gui-btn gui-btn-small gui-primary" type="button" data-action="hint">💡 Petunjuk</button>' +
+            '<button class="gui-btn gui-btn-small" type="button" data-action="show-solution" data-solbtn hidden>Lihat Solusi</button>' +
+          '</div>' +
+          '<div class="nl-solwrap" data-solbanner></div>' +
+          '<div class="nl-overlay" data-overlay hidden></div>');
       },
     },
     overlays: {
@@ -253,15 +259,28 @@ export function mount(root, context = {}) {
         title: "How to play",
         closeLabel: "Close", closeAction: "help-close",
         sections: [
-      { title: "How to play", items: ["Follow the on-screen instructions to play."], paragraphs: [] }
+          { title: "Goal", items: ["Connect each pair of matching numbers with a continuous path.", "Fill the board by solving all pairs."] },
+          { title: "Rules", items: ["Paths move up, down, left, or right only.", "Paths cannot cross, overlap, or pass through blocked cells.", "Drawing over a path cuts or replaces it."] },
+          { title: "Controls", items: ["Drag from one number to its matching pair.", "Tap a number to clear its path. Use Undo, Reset, or Hint when needed."] },
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
       },
+      cheats: {
+        title: "Cheats",
+        closeLabel: "Close", closeAction: "cheat-close",
+        paragraphs: ["Any cheat makes the current run worth 1 star."],
+        cardActions: [
+          { key: "cheat", value: "hint", label: "Hint", hint: "RUN" },
+          { key: "cheat", value: "reveal", label: "Reveal one path", hint: "RUN" },
+          { key: "cheat", value: "solution", label: "Show solution", hint: "RUN" },
+          { key: "cheat", value: "reset-progress", label: "Reset progress", hint: "RUN" },
+        ],
+      },
       pause: {
         title: "Paused",
         primary: "Resume", primaryAction: "resume",
-      }
+      },
     },
   });
 
@@ -287,6 +306,7 @@ export function mount(root, context = {}) {
 
     const app = root.querySelector(".nl-app");
     const panel = root.querySelector("[data-board]");
+    const stage = root.querySelector("[data-stage]");
     const overlayEl = root.querySelector("[data-overlay]");
     const controlsEl = root.querySelector("[data-controls]");
 
@@ -364,11 +384,15 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
     // SVG langsung di dalam panel; ukurannya mengikuti sisi terpendek panel
     // supaya pemetaan koordinat drag tetap 1:1.
     function fitBoard() {
-        const svg = panel.querySelector("svg[data-nl-board]"); if (!svg) return;
-        const cs = getComputedStyle(panel);
+        const svg = stage.querySelector("svg[data-nl-board]") || panel.querySelector("svg[data-nl-board]");
+        if (!svg) return;
+        const rect = stage.getBoundingClientRect();
+        const cs = getComputedStyle(stage);
         const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
         const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-        const side = Math.max(80, Math.min(panel.clientWidth - padX, panel.clientHeight - padY));
+        const availW = Math.max(80, rect.width - padX);
+        const availH = Math.max(80, rect.height - padY);
+        const side = Math.max(80, Math.min(availW, availH));
         svg.style.width = side + "px";
         svg.style.height = side + "px";
     }
@@ -376,12 +400,14 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
     function render() {
         const playing = S.screen === "game";
         panel.classList.toggle("nl-menu", !playing);
+        stage.classList.toggle("nl-stage-menu", !playing);
+        stage.classList.toggle("nl-stage-game", playing);
         controlsEl.hidden = !playing;
         const banner = root.querySelector("[data-solbanner]"); if (banner) banner.hidden = !playing;
-        if (S.screen === "home") panel.innerHTML = homeHTML();
-        else if (S.screen === "levels") panel.innerHTML = levelsHTML();
+        if (S.screen === "home") stage.innerHTML = homeHTML();
+        else if (S.screen === "levels") stage.innerHTML = levelsHTML();
         else {
-            panel.innerHTML = gameHTML();
+            stage.innerHTML = gameHTML();
             fitBoard();
             updateBoard();
         }
@@ -444,16 +470,17 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
     const boardDirty = () => { updateBoard(); syncUI(); };
 
     /* ---------- overlay / modal ---------- */
-    function currentOverlay() {
-        if (helpOpen) return "help";
-        if (cheatsOpen) return "cheats";
-        if (S.overlay) return S.overlay;      // settings | tutorial | win
-        if (S.screen === "game" && S.paused) return "pause";
+    const kitOpen = (name) => { const el = ui.overlay(name); return !!(el && !el.hidden); };
+    const showKit = (name) => { ui.show(name); syncUI(); };
+    const hideKit = (name) => { ui.hide(name); syncUI(); };
+
+    function currentCustomOverlay() {
+        if (S.overlay) return S.overlay; // settings | tutorial | win
         return null;
     }
 
     function syncOverlays(force = false) {
-        const name = currentOverlay();
+        const name = currentCustomOverlay();
         if (!name) {
             overlayEl.hidden = true; overlayEl.innerHTML = "";
             delete overlayEl.dataset.kind;
@@ -466,9 +493,6 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
     }
 
     function overlayHTML(name) {
-        if (name === "help") return helpHTML();
-        if (name === "cheats") return cheatsHTML();
-        if (name === "pause") return pauseHTML();
         if (name === "settings") return settingsHTML();
         if (name === "tutorial") return tutorialHTML();
         if (name === "win") return winHTML();
@@ -487,24 +511,28 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
             pbtn.title = S.paused ? "Resume (P)" : "Pause (P)";
         }
         const cbtn = app.querySelector("[data-cheats]");
-        if (cbtn) cbtn.classList.toggle("on", cheatsOpen || S.cheated);
+        if (cbtn) cbtn.classList.toggle("on", kitOpen("cheats") || S.cheated);
+        if (S.paused && S.screen === "game" && !S.won && !S.solutionShown && !kitOpen("help") && !kitOpen("cheats") && !S.overlay) ui.show("pause");
+        else ui.hide("pause");
         syncOverlays();
     }
 
     function toggleHelp(on) {
-        helpOpen = typeof on === "boolean" ? on : !helpOpen;
-        if (helpOpen) cheatsOpen = false;
+        const next = typeof on === "boolean" ? on : !kitOpen("help");
+        if (next) { ui.hide("cheats"); ui.show("help"); }
+        else ui.hide("help");
         syncUI();
     }
 
     function toggleCheats(on) {
-        cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
-        if (cheatsOpen) helpOpen = false;
+        const next = typeof on === "boolean" ? on : !kitOpen("cheats");
+        if (next) { ui.hide("help"); ui.show("cheats"); }
+        else ui.hide("cheats");
         syncUI();
     }
 
     function togglePause() {
-        if (S.screen !== "game" || S.won || S.solutionShown || helpOpen || cheatsOpen || S.overlay) return;
+        if (S.screen !== "game" || S.won || S.solutionShown || kitOpen("help") || kitOpen("cheats") || S.overlay) return;
         if (S.paused) {
             S.startAt += performance.now() - S.pauseStartedAt;
             S.paused = false;
@@ -618,7 +646,7 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
         progress = { levels: {}, tutorialSeen: false };
         save(STORE_PROGRESS, progress);
         try { localStorage.setItem(META.bestKey, "0"); } catch (_) { /* blocked */ }
-        S.confirmReset = false; helpOpen = false; cheatsOpen = false;
+        S.confirmReset = false; ui.hide("help"); ui.hide("cheats");
         closeOverlay(); S.screen = "home"; render(); snd.click();
     }
 
@@ -646,7 +674,7 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
         S.elapsedFinal = null; S.paused = false; S.pauseStartedAt = 0;
         S.startAt = performance.now();
         S.screen = "game";
-        helpOpen = false; cheatsOpen = false;
+        ui.hide("help"); ui.hide("cheats");
         closeOverlay(); render();
         if (l.id === 1 && !progress.tutorialSeen) openTutorial();
     }
@@ -659,7 +687,7 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
         S.elapsedFinal = null; S.paused = false; S.pauseStartedAt = 0;
         S.dragging = false; S.activeNum = null;
         S.startAt = performance.now();
-        helpOpen = false; cheatsOpen = false;
+        ui.hide("help"); ui.hide("cheats");
         closeOverlay();
         const sb = root.querySelector("[data-solbanner]"); if (sb) sb.innerHTML = "";
         snd.click(); render();
@@ -731,7 +759,7 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
         if (S.screen !== "game" || S.won || S.solutionShown) return;
         S.solutionShown = true; S.cheated = true; S.elapsedFinal = elapsed();
         S.dragging = false; S.activeNum = null;
-        cheatsOpen = false; S.overlay = null;
+        ui.hide("cheats"); S.overlay = null;
         S.paths = clone(level().solution);
         snd.click(); boardDirty();
         const sb = root.querySelector("[data-solbanner]");
@@ -814,7 +842,7 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
         }
     }
     function onPointerDown(e) {
-        if (S.screen !== "game" || S.won || S.solutionShown || S.paused || helpOpen || cheatsOpen || S.overlay || !overlayEl.hidden) return;
+        if (S.screen !== "game" || S.won || S.solutionShown || S.paused || kitOpen("help") || kitOpen("cheats") || S.overlay || !overlayEl.hidden) return;
         if (!e.target.closest("svg[data-nl-board]")) return;
         const c = cellFromEvent(e); if (!c) return;
         e.preventDefault();
@@ -854,9 +882,10 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
-        if (t.closest("[data-cheats-close]")) { toggleCheats(false); return; }
+        if (t.closest("[data-cheat-close]") || t.closest("[data-cheats-close]")) { toggleCheats(false); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
         if (t.closest("[data-pause]")) { togglePause(); return; }
+        if (t.closest("[data-resume]")) { togglePause(); return; }
         if (t.closest("[data-restart]")) { resetLevel(); return; }
         const cheat = t.closest("[data-cheat]");
         if (cheat) { handleCheat(cheat.dataset.cheat); return; }
@@ -866,9 +895,9 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
         switch (a) {
             case "nav-home":
             case "nav-levels":
-                S.screen = a === "nav-home" ? "home" : "levels";
+                S.screen = "levels";
                 S.paused = false; S.pauseStartedAt = 0;
-                helpOpen = false; cheatsOpen = false;
+                ui.hide("help"); ui.hide("cheats"); ui.hide("pause");
                 closeOverlay(); render(); snd.click(); break;
             case "play-continue": startLevel(continueIndex()); snd.click(); break;
             case "start-level": {
@@ -916,21 +945,21 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
         const c = e.code;
         if (c === "KeyH") { toggleHelp(); e.preventDefault(); return; }
-        if (c === "KeyC") { if (!helpOpen) toggleCheats(); e.preventDefault(); return; }
+        if (c === "KeyC") { if (!kitOpen("help")) toggleCheats(); e.preventDefault(); return; }
         if (c === "KeyP" || c === "Escape") {
-            if (helpOpen) toggleHelp(false);
-            else if (cheatsOpen) toggleCheats(false);
+            if (kitOpen("help")) toggleHelp(false);
+            else if (kitOpen("cheats")) toggleCheats(false);
             else if (S.overlay) closeOverlay();
             else togglePause();
             e.preventDefault(); return;
         }
         if (c === "KeyR") {
-            if (!helpOpen && !cheatsOpen && !S.overlay && S.screen === "game") { resetLevel(); e.preventDefault(); }
+            if (!kitOpen("help") && !kitOpen("cheats") && !S.overlay && S.screen === "game") { resetLevel(); e.preventDefault(); }
             return;
         }
         if (c === "Enter") {
-            if (helpOpen) toggleHelp(false);
-            else if (cheatsOpen) toggleCheats(false);
+            if (kitOpen("help")) toggleHelp(false);
+            else if (kitOpen("cheats")) toggleCheats(false);
             else if (S.overlay) closeOverlay();
             else if (S.paused) togglePause();
             e.preventDefault(); return;
@@ -958,6 +987,7 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
     panel.addEventListener("contextmenu", onContextMenu);
     try { localStorage.setItem(META.bestKey, String(totalStars())); } catch { }
     render();
+    ui.show("help");
 
     return {
         destroy() {

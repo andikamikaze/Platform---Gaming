@@ -1,5 +1,6 @@
-﻿/* ==== battleship.js â€” ES module (mount/destroy template) ==== */
+﻿/* ==== battleship.js — ES module (mount/destroy template) ==== */
 import { createGameShell } from "../JS/game-ui.js";
+import { iconSVG } from "../JS/icons.js";
 
 export const META = {
   id: "battleship",
@@ -21,7 +22,7 @@ export function mount(root, context = {}) {
     const N = 10, CS = 32, VB = N * CS;
     const FLEET = [["Carrier", 5], ["Battleship", 4], ["Cruiser", 3], ["Submarine", 3], ["Destroyer", 2]];
     const ORTH = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    const COST = { mine: 20, radar: 30, strike: 50, repair: 35 };
+    const COST = { mine: 20, radar: 30, strike: 50, repair: 35, torpedo: 40, aircraft: 65, submarine: 55, nuclear: 100, emp: 45 };
     const START_MONEY = 60, HIT_PAY = 12, SINK_PAY = 25, INCOME = 5;
     const AI_SIDE = 1;
     const NS = "http://www.w3.org/2000/svg";
@@ -30,9 +31,10 @@ export function mount(root, context = {}) {
     let sel = 0, orient = "H";
     let cursor = { r: 4, c: 4 }, cursorOn = false;
     let hover = { you: null, foe: null };
-    let aim = null;            // "mine" | "radar" | "strike"
+    let aim = null;            // "mine" | "radar" | "strike" | "torpedo" | "aircraft" | "submarine" | "nuclear"
     let cheatOpen = false;
-    let helpOpen = false;
+    let helpOpen = true;   // "How to play" is shown first every time the game opens
+    let autoConfirmOpen = false;
     let paused = false;
     const cheats = { reveal: false, mines: false, freeze: false };
     let seenEv = 0, destroyed = false, aiTimer = null;
@@ -40,13 +42,6 @@ export function mount(root, context = {}) {
     const timerRec = new Map();
     let deferredTimers = [];
     const subs = [];
-
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("battleship-help-seen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("battleship-help-seen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     const $ = (s) => root.querySelector(s);
     const rand = (n) => (Math.random() * n) | 0;
@@ -137,6 +132,23 @@ export function mount(root, context = {}) {
             if (inb(r + dr, c + dc)) out.push([r + dr, c + dc]);
         return out;
     }
+    /* 3 columns × 2 rows bombing footprint, centred on the picked cell. */
+    function area32(r, c) {
+        const out = [];
+        for (let dr = 0; dr < 2; dr++) for (let dc = -1; dc <= 1; dc++)
+            if (inb(r + dr, c + dc)) out.push([r + dr, c + dc]);
+        return out;
+    }
+    /* Full ray from the launch cell to the board edge along one axis. */
+    function rayCells(r, c, h) {
+        const out = [];
+        for (let i = 0; i < N; i++) {
+            const rc = h ? [r, c + i] : [r + i, c];
+            if (!inb(rc[0], rc[1])) break;
+            out.push(rc);
+        }
+        return out;
+    }
     function autoFleet(p) {
         const grid = gridOf(p);
         for (const s of p.ships) {
@@ -161,7 +173,7 @@ export function mount(root, context = {}) {
                                 done = true; break outer;
                             }
             }
-            if (!done) { toast("No room left â€” clear and retry", "bad"); return; }
+            if (!done) { toast("No room left — clear and retry", "bad"); return; }
         }
     }
     function mineOk(side, r, c) {
@@ -208,6 +220,21 @@ export function mount(root, context = {}) {
             return { res: "mine" };
         }
         const idx = grid[r][c];
+        if (idx < 0) { p.shots[k] = "miss"; return { res: "miss" }; }
+        const s = d.ships[idx];
+        s.hits++; p.shots[k] = "hit"; p.money += HIT_PAY;
+        if (s.hits >= s.len) {
+            s.sunk = true; p.money += SINK_PAY;
+            s.cells.forEach((rc) => { p.shots[key(rc[0], rc[1])] = "sunk"; });
+            return { res: "sunk", ship: s };
+        }
+        return { res: "hit", ship: s };
+    }
+    /* Special weapons hit ships directly: no mines, no stun, no double damage. */
+    function forceHit(a, r, c) {
+        const p = state.players[a], d = state.players[1 - a], k = key(r, c);
+        if (p.shots[k]) return null;
+        const idx = gridOf(d)[r][c];
         if (idx < 0) { p.shots[k] = "miss"; return { res: "miss" }; }
         const s = d.ships[idx];
         s.hits++; p.shots[k] = "hit"; p.money += HIT_PAY;
@@ -272,6 +299,114 @@ export function mount(root, context = {}) {
         });
         setEv("radar", 1 - a, [{ r, c, res: "scan" }], { actor: a });
         passTurn(a);
+        return true;
+    }
+    /* Torpedo: runs along one full row/column, marking water as it goes and
+     * stopping on the first ship (hit) or enemy mine (detonation + stun). */
+    function doTorpedo(a, r, c, h) {
+        if (!inb(r, c)) return false;
+        const p = state.players[a], d = state.players[1 - a], grid = gridOf(d);
+        p.money -= COST.torpedo;
+        const cells = [], path = rayCells(r, c, h).map((rc) => ({ r: rc[0], c: rc[1] }));
+        let detonated = false;
+        for (const rc of path) {
+            const k = key(rc.r, rc.c);
+            if (p.shots[k]) continue;                    // already marked: fly past it
+            const mi = d.mines.findIndex((m) => m[0] === rc.r && m[1] === rc.c);
+            const idx = grid[rc.r][rc.c];
+            if (mi >= 0 && idx < 0) {                    // mine counters the torpedo
+                d.mines.splice(mi, 1); p.shots[k] = "mine"; p.stun = true;
+                cells.push({ r: rc.r, c: rc.c, res: "mine" }); detonated = true;
+                break;
+            }
+            if (idx >= 0) {                              // first ship cell stops the run
+                const s = d.ships[idx];
+                s.hits++; p.shots[k] = "hit"; p.money += HIT_PAY;
+                if (s.hits >= s.len) {
+                    s.sunk = true; p.money += SINK_PAY;
+                    s.cells.forEach((cc) => { p.shots[key(cc[0], cc[1])] = "sunk"; });
+                }
+                cells.push({ r: rc.r, c: rc.c, res: s.sunk ? "sunk" : "hit" });
+                break;
+            }
+            p.shots[k] = "miss";
+            cells.push({ r: rc.r, c: rc.c, res: "miss" });
+        }
+        const n = cells.filter((f) => f.res === "hit" || f.res === "sunk").length;
+        setEv("torpedo", 1 - a, cells, { actor: a, n, path, horiz: h, detonated });
+        if (checkWin(a)) return true;
+        if (!n) passTurn(a);                             // mine detonation also ends the run
+        return true;
+    }
+    /* Aircraft: bombs a 3×2 footprint instead of picking ship cells directly. */
+    function doAircraft(a, r, c) {
+        if (!inb(r, c)) return false;
+        const p = state.players[a], area = area32(r, c);
+        p.money -= COST.aircraft;
+        const cells = [];
+        area.forEach((rc) => {
+            const k = key(rc[0], rc[1]);
+            if (!p.shots[k]) {
+                const o = forceHit(a, rc[0], rc[1]);
+                if (o) cells.push({ r: rc[0], c: rc[1], res: o.res });
+            }
+        });
+        const n = cells.filter((f) => f.res === "hit" || f.res === "sunk").length;
+        setEv("aircraft", 1 - a, cells, { actor: a, n });
+        if (checkWin(a)) return true;
+        if (!n) passTurn(a);
+        return true;
+    }
+    /* Submarine: guaranteed single strike on an intact, unhit enemy ship cell,
+     * plus a 3×3 sonar sweep around the contact. */
+    function doSubmarine(a) {
+        const p = state.players[a], d = state.players[1 - a], grid = gridOf(d), opts = [];
+        d.ships.forEach((s) => {
+            if (s.cells && !s.sunk) s.cells.forEach((rc) => { if (!p.shots[key(rc[0], rc[1])]) opts.push(rc); });
+        });
+        if (!opts.length) return false;
+        p.money -= COST.submarine;
+        const rc = opts[rand(opts.length)], r = rc[0], c = rc[1];
+        area3(r, c).forEach((pt) => {
+            p.scans[key(pt[0], pt[1])] = grid[pt[0]][pt[1]] >= 0 ? 1
+                : (d.mines.some((m) => m[0] === pt[0] && m[1] === pt[1]) ? 2 : 0);
+        });
+        const o = forceHit(a, r, c);
+        const cells = [{ r, c, res: "scan" }];
+        if (o) cells.push({ r, c, res: o.res });
+        setEv("submarine", 1 - a, cells, { actor: a, n: o ? 1 : 0 });
+        if (checkWin(a)) return true;
+        return true;                                     // guaranteed hit: keep the turn
+    }
+    /* Nuclear bomb: instantly sinks every ship caught in the 3×3 blast. */
+    function doNuclear(a, r, c) {
+        if (!inb(r, c)) return false;
+        const p = state.players[a], d = state.players[1 - a], grid = gridOf(d), area = area3(r, c);
+        if (!area.some((rc) => grid[rc[0]][rc[1]] >= 0 && !d.ships[grid[rc[0]][rc[1]]].sunk)) return false;
+        p.money -= COST.nuclear;
+        const sunk = new Set(), cells = [];
+        area.forEach((rc) => {
+            const idx = grid[rc[0]][rc[1]], k = key(rc[0], rc[1]);
+            if (idx >= 0) {
+                const s = d.ships[idx];
+                if (!s.sunk) { s.sunk = true; s.hits = s.len; sunk.add(s.name); p.money += SINK_PAY; }
+                s.cells.forEach((cc) => { p.shots[key(cc[0], cc[1])] = "sunk"; });
+                cells.push({ r: rc[0], c: rc[1], res: "sunk" });
+            } else {
+                p.shots[k] = "miss";
+                cells.push({ r: rc[0], c: rc[1], res: "miss" });
+            }
+        });
+        cells.push({ r, c, res: "nuclear" });
+        setEv("nuclear", 1 - a, cells, { actor: a, n: sunk.size });
+        checkWin(a);
+        return true;
+    }
+    function doEmp(a) {
+        const p = state.players[a], d = state.players[1 - a];
+        if (state.phase !== "battle" || state.turn !== a || d.stun || p.money < COST.emp) return false;
+        p.money -= COST.emp; d.stun = true;
+        setEv("emp", null, null, { actor: a });
         return true;
     }
     function doRepair(a) {
@@ -351,6 +486,25 @@ export function mount(root, context = {}) {
             case "strike":
                 if (state.phase !== "battle" || state.turn !== actor || p.money < COST.strike) return;
                 if (!doStrike(actor, action.r | 0, action.c | 0)) return;
+                break;
+            case "torpedo":
+                if (state.phase !== "battle" || state.turn !== actor || p.money < COST.torpedo) return;
+                if (!doTorpedo(actor, action.r | 0, action.c | 0, !!action.horiz)) return;
+                break;
+            case "aircraft":
+                if (state.phase !== "battle" || state.turn !== actor || p.money < COST.aircraft) return;
+                if (!doAircraft(actor, action.r | 0, action.c | 0)) return;
+                break;
+            case "submarine":
+                if (state.phase !== "battle" || state.turn !== actor || p.money < COST.submarine) return;
+                if (!doSubmarine(actor)) return;
+                break;
+            case "nuclear":
+                if (state.phase !== "battle" || state.turn !== actor || p.money < COST.nuclear) return;
+                if (!doNuclear(actor, action.r | 0, action.c | 0)) return;
+                break;
+            case "emp":
+                if (!doEmp(actor)) return;
                 break;
             case "repair":
                 if (state.phase !== "battle" || state.turn !== actor) return;
@@ -435,13 +589,17 @@ export function mount(root, context = {}) {
     function aiTurn() {
         if (online || !state || destroyed || paused) return;
         if (state.phase !== "battle" || state.turn !== AI_SIDE || state.winner != null || cheats.freeze) return;
-        const p = state.players[AI_SIDE];
+        const p = state.players[AI_SIDE], d = state.players[1 - AI_SIDE];
         const dmg = p.ships.some((s) => s.cells && !s.sunk && s.hits > 0);
         if (dmg && p.money >= COST.repair && Math.random() < 0.45) doRepair(AI_SIDE);
         if (p.money >= COST.mine && p.mines.length < 4 && Math.random() < 0.15) {
             const sp = mineSpot(AI_SIDE); if (sp) doMine(AI_SIDE, sp[0], sp[1]);
         }
         const ctr = strikeCenter(AI_SIDE);
+        if (ctr && p.money >= COST.nuclear && Math.random() < 0.12 && doNuclear(AI_SIDE, ctr[0], ctr[1])) { publish(); return; }
+        if (ctr && p.money >= COST.aircraft && Math.random() < 0.18 && doAircraft(AI_SIDE, ctr[0], ctr[1])) { publish(); return; }
+        if (p.money >= COST.submarine && Math.random() < 0.18 && doSubmarine(AI_SIDE)) { publish(); return; }
+        if (p.money >= COST.emp && !d.stun && Math.random() < 0.12 && doEmp(AI_SIDE)) { publish(); return; }
         if (ctr && p.money >= COST.strike && Math.random() < 0.5 && doStrike(AI_SIDE, ctr[0], ctr[1])) { publish(); return; }
         if (p.money >= COST.radar && Math.random() < 0.2) { doRadar(AI_SIDE, rand(N), rand(N)); publish(); return; }
         const pick = aiPick(AI_SIDE);
@@ -477,16 +635,21 @@ export function mount(root, context = {}) {
           const setup = mk("div", { class: "bs-bar", "data-setupbar": "" }, board);
           mk("div", { class: "bs-ships", "data-ships": "" }, setup);
           const row = mk("div", { class: "bs-row" }, setup);
-          for (const [act, label] of [["rotate", "Rotate Â· T"], ["auto", "Auto"], ["clear", "Clear"], ["ready", "Start battle"]]) {
-            const attrs = { class: act === "ready" ? "bs-b pri" : "bs-b", type: "button", "data-act": act };
-            if (act === "rotate") attrs["data-rotate"] = "";
+          for (const [act, label] of [["rotate", "Rotate"], ["auto", "Auto deploy"], ["clear", "Clear"], ["ready", "Start battle"]]) {
+            const attrs = { class: act === "rotate" ? "bs-b icon" : act === "ready" ? "bs-b pri" : "bs-b", type: "button", "data-act": act };
+            if (act === "rotate") { attrs["data-rotate"] = ""; attrs["aria-label"] = "Rotate (R)"; attrs.title = "Rotate (R)"; }
             if (act === "ready") { attrs["data-ready"] = ""; attrs.disabled = ""; }
             const b = mk("button", attrs, row);
-            mk("span", { class: "gui-btn-label", text: label }, b);
+            if (act === "rotate") b.innerHTML = iconSVG("rotateCw", { size: 15 });
+            else mk("span", { class: "gui-btn-label", text: label }, b);
           }
           const shop = mk("div", { class: "bs-bar bs-shop", "data-shopbar": "" }, board);
-          for (const [buy, label, price] of [["mine", "Mine", "$20"], ["radar", "Radar", "$30"], ["strike", "Airstrike", "$50"], ["repair", "Repair", "$35"]]) {
-            const b = mk("button", { class: "bs-b", type: "button", "data-buy": buy }, shop);
+          for (const [buy, label, price] of [
+            ["mine", "Mine", "$20"], ["radar", "Radar", "$30"], ["strike", "Airstrike", "$50"],
+            ["torpedo", "Torpedo", "$40"], ["aircraft", "Aircraft", "$65"], ["submarine", "Submarine", "$55"],
+            ["nuclear", "Nuclear", "$100"], ["emp", "EMP", "$45"], ["repair", "Repair", "$35"],
+          ]) {
+            const b = mk("button", { class: buy === "nuclear" ? "bs-b danger" : "bs-b", type: "button", "data-buy": buy }, shop);
             b.append(document.createTextNode(label));
             mk("em", { text: price }, b);
           }
@@ -513,7 +676,7 @@ export function mount(root, context = {}) {
             { key: "cheat", value: "freeze", label: "Freeze AI" },
             { key: "cheat", value: "snipe", label: "Guaranteed hit" },
             { key: "cheat", value: "stun", label: "Disable enemy" },
-            { key: "cheat", value: "win", label: "Sink all Â· win", variant: "danger" },
+            { key: "cheat", value: "win", label: "Sink all · win", variant: "danger" },
           ],
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
@@ -529,10 +692,10 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Desktop", items: [
               "Select a ship, then click your grid to deploy it. Ships need a 1-cell gap.",
-              '<span class="gui-kbd">T</span> rotate Â· <span class="gui-kbd">1â€“5</span> select ship Â· <span class="gui-kbd">Auto</span> deploys the fleet.',
-              "Arrow keys / <span class=\"gui-kbd\">WASD</span> move the cursor Â· <span class=\"gui-kbd\">Enter</span> or click to fire.",
+              '<span class="gui-kbd">R</span> rotate · <span class="gui-kbd">1–5</span> select ship · <span class="gui-kbd">Auto deploy</span> asks for confirmation.',
+              "Arrow keys / <span class=\"gui-kbd\">WASD</span> move the cursor · <span class=\"gui-kbd\">Enter</span> or click to fire.",
               "Right-click cancels targeting or rotates the selected ship.",
-              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">Shift+R</span> restart.',
             ] },
             { title: "Mobile", items: [
               "Tap a ship, then tap your grid to deploy. Tap enemy waters to fire.",
@@ -541,13 +704,23 @@ export function mount(root, context = {}) {
             { title: "Rules", items: [
               "Hits earn credits; sinking a ship pays a bonus and reveals it.",
               "A miss passes the turn; a hit lets you fire again.",
-              "Mines skip the enemy's next turn, radar scans 3Ã—3 and airstrike hits a plus.",
+              "Mines can be laid during deployment and skip the enemy's next turn; radar scans 3×3 and airstrike hits a plus.",
+              "Torpedo runs along a full row/column until it hits a ship (R flips the axis) — an enemy mine stops it and stuns you.",
+              "Aircraft bombs a 3×2 area; submarine guarantees one hit on an intact ship cell plus a 3×3 sonar sweep.",
+              "Nuclear bomb sinks every ship in a 3×3 blast; EMP disables the enemy's next turn.",
               "Sink all five enemy ships before your own fleet is destroyed.",
               "Cheats, pause and restart are unavailable in multiplayer rooms.",
             ] },
           ],
           note: "Press H to reopen this guide",
           primary: "Got it", primaryAction: "help-close",
+        },
+        autodeploy: {
+          title: "Auto deploy?",
+          body: '<p>Your current ship placements will be replaced with a randomly generated fleet.</p>',
+          note: "Ask again every time",
+          closeLabel: "Cancel", closeAction: "autodeploy-cancel",
+          primary: "Deploy fleet", primaryAction: "autodeploy-confirm",
         },
       },
     });
@@ -675,11 +848,17 @@ export function mount(root, context = {}) {
         } else if (aim === "mine") {
             const cell = hover.you || (cursorOn ? cursor : null);
             if (cell) mk("rect", { x: cell.c * CS + 3, y: cell.r * CS + 3, width: CS - 6, height: CS - 6, rx: 5, class: mineOk(mySide(), cell.r, cell.c) ? "bs-g-ok" : "bs-g-bad" }, boards.you.ghost);
-        } else if (aim === "radar" || aim === "strike") {
+        } else if (aim === "radar" || aim === "strike" || aim === "torpedo" || aim === "aircraft" || aim === "nuclear") {
             const cell = hover.foe || (cursorOn ? cursor : null);
             if (cell) {
-                const list = aim === "radar" ? area3(cell.r, cell.c) : plusCells(cell.r, cell.c);
-                list.forEach((rc) => mk("rect", { x: rc[1] * CS + 3, y: rc[0] * CS + 3, width: CS - 6, height: CS - 6, rx: 5, class: "bs-g-aim" }, boards.foe.ghost));
+                const list = aim === "strike" ? plusCells(cell.r, cell.c)
+                    : aim === "torpedo" ? rayCells(cell.r, cell.c, orient === "H")
+                        : aim === "aircraft" ? area32(cell.r, cell.c)
+                            : area3(cell.r, cell.c);
+                list.forEach((rc) => mk("rect", {
+                    x: rc[1] * CS + 3, y: rc[0] * CS + 3, width: CS - 6, height: CS - 6, rx: 5,
+                    class: aim === "nuclear" ? "bs-g-nuke" : "bs-g-aim",
+                }, boards.foe.ghost));
             }
         }
     }
@@ -719,9 +898,13 @@ export function mount(root, context = {}) {
         let text, tone;
         if (state.phase === "setup") { text = p.ready ? "Waiting for opponent" : "Deploy your fleet"; tone = "idle"; }
         else if (state.phase === "over") { text = state.winner === mySide() ? "Victory" : "Defeat"; tone = state.winner === mySide() ? "you" : "foe"; }
-        else if (aim) { text = { mine: "Place mine on your waters", radar: "Pick radar center (3Ã—3)", strike: "Pick airstrike center (+)" }[aim]; tone = "you"; }
-        else if (state.turn === mySide()) { text = "Your turn â€” fire"; tone = "you"; }
-        else { text = state.players[state.turn].name + " is aimingâ€¦"; tone = "foe"; }
+        else if (aim) { text = {
+            mine: "Place mine on your waters", radar: "Pick radar center (3×3)", strike: "Pick airstrike center (+)",
+            torpedo: "Pick torpedo origin (" + orient + ") · R flips axis", aircraft: "Pick aircraft bomb area (3×2)",
+            nuclear: "Pick nuclear blast center (3×3)",
+        }[aim]; tone = "you"; }
+        else if (state.turn === mySide()) { text = "Your turn — fire"; tone = "you"; }
+        else { text = state.players[state.turn].name + " is aiming…"; tone = "foe"; }
         const statusChip = $("[data-status]");
         statusChip.textContent = text;
         statusChip.dataset.tone = tone;
@@ -740,18 +923,23 @@ export function mount(root, context = {}) {
             b.className = "bs-ship" + (i === sel && !s.cells ? " sel" : "") + (s.cells ? " done" : "");
             b.dataset.ship = i;
             b.disabled = Boolean(s.cells) || p.ready;
-            b.textContent = s.name + " Â· " + s.len;
+            b.textContent = s.name + " · " + s.len;
             boxEl.appendChild(b);
         });
-        const rotateLabel = $("[data-rotate] .gui-btn-label");
-        if (rotateLabel) rotateLabel.textContent = "Rotate · " + orient + " (T)";
+        const rotateBtn = $("[data-rotate]");
+        if (rotateBtn) {
+          const tip = "Rotate · " + orient + " (R)";
+          rotateBtn.title = tip;
+          rotateBtn.setAttribute("aria-label", tip);
+          rotateBtn.dataset.vert = orient === "V" ? "1" : "";
+        }
         ["rotate", "auto", "clear"].forEach((a) => {
             const b = root.querySelector('[data-act="' + a + '"]');
             if (b) b.disabled = p.ready;
         });
         const rd = $("[data-ready]");
         rd.disabled = !allPlaced(p) || p.ready;
-        rd.textContent = p.ready ? "Waitingâ€¦" : online ? "Ready" : "Start battle";
+        rd.textContent = p.ready ? "Waiting…" : online ? "Ready" : "Start battle";
     }
     function renderShop() {
         const bar = $("[data-shopbar]");
@@ -761,11 +949,14 @@ export function mount(root, context = {}) {
         const myTurn = state.phase === "battle" && state.turn === mySide();
         const canMine = ((state.phase === "setup" && !p.ready) || myTurn) && p.money >= COST.mine;
         const dmg = p.ships.some((s) => s.cells && !s.sunk && s.hits > 0);
+        const targetLeft = foe().ships.some((s) => s.cells && !s.sunk && s.cells.some((rc) => !p.shots[key(rc[0], rc[1])]));
         bar.querySelectorAll("[data-buy]").forEach((b) => {
             const it = b.dataset.buy;
             const ok = it === "mine" ? canMine
                 : it === "repair" ? (myTurn && p.money >= COST.repair && dmg)
-                    : (myTurn && p.money >= COST[it]);
+                    : it === "emp" ? (myTurn && p.money >= COST.emp && !foe().stun)
+                        : it === "aircraft" ? (myTurn && p.money >= COST.aircraft && targetLeft)
+                            : (myTurn && p.money >= COST[it]);
             b.disabled = !ok;
             b.classList.toggle("on", aim === it);
         });
@@ -781,10 +972,11 @@ export function mount(root, context = {}) {
     }
     function syncOverlays() {
         const over = Boolean(state && state.phase === "over");
-        $('[data-ov="help"]').hidden = !helpOpen;
-        $('[data-ov="cheat"]').hidden = online || !cheatOpen || helpOpen;
-        $('[data-ov="pause"]').hidden = online || !paused || helpOpen || cheatOpen;
-        $('[data-ov="over"]').hidden = !over || helpOpen || cheatOpen || paused;
+        $('[data-ov="help"]').hidden = !helpOpen || autoConfirmOpen;
+        $('[data-ov="autodeploy"]').hidden = !autoConfirmOpen;
+        $('[data-ov="cheat"]').hidden = online || !cheatOpen || helpOpen || autoConfirmOpen;
+        $('[data-ov="pause"]').hidden = online || !paused || helpOpen || cheatOpen || autoConfirmOpen;
+        $('[data-ov="over"]').hidden = !over || helpOpen || cheatOpen || paused || autoConfirmOpen;
         ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
         $("[data-pause]").setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         const cbtn = $("[data-cheats]");
@@ -800,7 +992,7 @@ export function mount(root, context = {}) {
         const shots = Object.keys(p.shots).length;
         const hits = Object.keys(p.shots).filter((k) => p.shots[k] !== "miss").length;
         $('[data-el="overStats"]').textContent = "Shots " + shots + " · Hits " + hits + " · Accuracy " +
-            (shots ? Math.round(hits / shots * 100) : 0) + "% Â· Credits $" + p.money;
+            (shots ? Math.round(hits / shots * 100) : 0) + "% · Credits $" + p.money;
         $("[data-again]").hidden = online;
     }
     function evText(ev) {
@@ -808,24 +1000,32 @@ export function mount(root, context = {}) {
         const an = ev.actor != null ? state.players[ev.actor].name : "";
         let text = "", kind = "info";
         switch (ev.type) {
-            case "hit": text = mine ? "Hit â€” fire again!" : an + " hit your fleet"; kind = mine ? "good" : "bad"; break;
+            case "hit": text = mine ? "Hit — fire again!" : an + " hit your fleet"; kind = mine ? "good" : "bad"; break;
             case "miss": text = mine ? "Miss" : an + " missed"; break;
-            case "mine": text = mine ? "You triggered a mine â€” next turn lost" : an + " triggered your mine!"; kind = mine ? "bad" : "good"; break;
+            case "mine": text = mine ? "You triggered a mine — next turn lost" : an + " triggered your mine!"; kind = mine ? "bad" : "good"; break;
             case "sunk": text = (mine ? "You sank the enemy " : an + " sank your ") + ev.ship + "!"; kind = mine ? "good" : "bad"; break;
-            case "strike": text = (mine ? "Airstrike â€” " : an + " airstrike â€” ") + ev.n + " hit" + (ev.n === 1 ? "" : "s"); kind = (ev.n > 0) === mine ? "good" : "bad"; break;
+            case "strike": text = (mine ? "Airstrike — " : an + " airstrike — ") + ev.n + " hit" + (ev.n === 1 ? "" : "s"); kind = (ev.n > 0) === mine ? "good" : "bad"; break;
+            case "torpedo": text = ev.detonated
+                ? (mine ? "Torpedo hit a mine — next turn lost" : an + "'s torpedo hit your mine!")
+                : (mine ? "Torpedo — " : an + " torpedo — ") + ev.n + " hit" + (ev.n === 1 ? "" : "s");
+                kind = ev.detonated ? (mine ? "bad" : "good") : (ev.n > 0) === mine ? "good" : "bad"; break;
+            case "aircraft": text = (mine ? "Aircraft raid — " : an + " aircraft raid — ") + ev.n + " hit" + (ev.n === 1 ? "" : "s"); kind = mine ? "good" : "bad"; break;
+            case "submarine": text = mine ? "Submarine — guaranteed hit + sonar sweep" : an + " launched a submarine strike"; kind = mine ? "good" : "bad"; break;
+            case "nuclear": text = (mine ? "Nuclear blast — " : an + " nuclear blast — ") + ev.n + " ship" + (ev.n === 1 ? "" : "s") + " sunk"; kind = mine ? "good" : "bad"; break;
+            case "emp": text = mine ? "EMP — enemy disabled next turn" : an + " launched an EMP"; kind = mine ? "good" : "bad"; break;
             case "radar": text = mine ? "Radar sweep complete" : an + " used radar"; break;
             case "repair": text = (mine ? "You repaired your " : an + " repaired its ") + ev.ship; kind = mine ? "good" : "bad"; break;
             case "mineplace": text = mine ? "Mine deployed" : an + " deployed a mine"; break;
             case "ready": text = ev.name + " is ready"; break;
             case "start": text = ev.name + " fires first"; break;
-            case "over": text = ev.winner === mySide() ? "Victory â€” enemy fleet destroyed" : "Defeat â€” your fleet was destroyed"; kind = ev.winner === mySide() ? "good" : "bad"; break;
+            case "over": text = ev.winner === mySide() ? "Victory — enemy fleet destroyed" : "Defeat — your fleet was destroyed"; kind = ev.winner === mySide() ? "good" : "bad"; break;
             case "cheat": text = ev.text || ""; kind = ev.kind || "good"; break;
         }
-        if (ev.stunned) text += " Â· " + ev.stunned + " is disabled";
+        if (ev.stunned) text += " · " + ev.stunned + " is disabled";
         return { text, kind };
     }
     function render() {
-        if (!state) { $("[data-status]").textContent = "Connectingâ€¦"; syncOverlays(); return; }
+        if (!state) { $("[data-status]").textContent = "Connecting…"; syncOverlays(); return; }
         const p = me();
         if (state.phase === "setup" && p.ships[sel] && p.ships[sel].cells) {
             const n = p.ships.findIndex((s) => !s.cells);
@@ -873,10 +1073,38 @@ export function mount(root, context = {}) {
         } else if (cell.res === "mine") {
             mk("circle", { r: 12, class: "flash" }, g);
             mk("circle", { r: 11, class: "ring r1" }, g);
+        } else if (cell.res === "nuclear") {
+            mk("circle", { r: 30, class: "nuke-blast" }, g);
+            mk("circle", { r: 18, class: "nuke-ring r1" }, g);
+            mk("circle", { r: 24, class: "nuke-ring r2" }, g);
         }
         later(1700, () => g.remove());
     }
+    /* Torpedo travels cell-by-cell before its impact FX is shown. */
+    function torpedoFx(ev) {
+        const path = ev.path || [];
+        if (!path.length) return;
+        const screen = ev.board === mySide() ? "you" : "foe";
+        const g = mk("g", { class: "bs-torpedo" }, boards[screen].fx);
+        const tip = mk("g", { class: "tip" + (ev.horiz ? "" : " vert") }, g);
+        mk("path", { d: "M-11 0 L0 0", class: "wake" }, tip);
+        mk("circle", { r: 4, class: "body" }, tip);
+        const place = (cell) => {
+            g.style.transform = "translate(" + (cell.c * CS + CS / 2) + "px," + (cell.r * CS + CS / 2) + "px)";
+        };
+        place(path[0]);
+        path.forEach((cell, i) => later(i * 110, () => {
+            if (destroyed) return;
+            place(cell);
+            if (i === path.length - 1) {
+                g.remove();
+                const last = ev.cells && ev.cells[ev.cells.length - 1];
+                if (last) fxAt(screen, last);
+            }
+        }));
+    }
     function spawnFx(ev) {
+        if (ev.type === "torpedo") { torpedoFx(ev); return; }
         if (ev.type === "repair") {
             if (ev.actor === mySide()) {
                 const s = me().ships.find((x) => x.name === ev.ship);
@@ -941,21 +1169,21 @@ export function mount(root, context = {}) {
         return inb(r, c) ? { r, c } : null;
     }
     function activateCell(screen, r, c) {
-        if (!state || helpOpen || cheatOpen || paused) return;
+        if (!state || helpOpen || cheatOpen || paused || autoConfirmOpen) return;
         const side = mySide(), p = state.players[side];
         if (screen === "you") {
+            /* Mines may be laid at any point during deployment, before any ship is placed. */
+            if (aim === "mine") {
+                if (!mineOk(side, r, c)) { toast("Invalid mine spot", "bad"); return; }
+                submitAction({ type: "mine", r, c });
+                render();
+                return;
+            }
             if (state.phase === "setup" && !p.ready) {
                 const s = p.ships[sel];
                 if (!s || s.cells) return;
-                if (!canPlace(gridOf(p), r, c, s.len, orient === "H")) { toast("Cannot place there â€” keep a 1-cell gap", "bad"); return; }
+                if (!canPlace(gridOf(p), r, c, s.len, orient === "H")) { toast("Cannot place there — keep a 1-cell gap", "bad"); return; }
                 submitAction({ type: "place", ship: sel, r, c, horiz: orient === "H" });
-                return;
-            }
-            if (aim === "mine") {
-                if (!mineOk(side, r, c)) { toast("Invalid mine spot", "bad"); return; }
-                aim = null;
-                submitAction({ type: "mine", r, c });
-                render();
                 return;
             }
             return;
@@ -963,16 +1191,27 @@ export function mount(root, context = {}) {
         if (state.phase !== "battle" || state.turn !== side || state.winner != null) return;
         if (aim === "radar") { aim = null; submitAction({ type: "radar", r, c }); render(); return; }
         if (aim === "strike") { aim = null; submitAction({ type: "strike", r, c }); render(); return; }
+        if (aim === "torpedo") { aim = null; submitAction({ type: "torpedo", r, c, horiz: orient === "H" }); render(); return; }
+        if (aim === "aircraft") { aim = null; submitAction({ type: "aircraft", r, c }); render(); return; }
+        if (aim === "nuclear") { aim = null; submitAction({ type: "nuclear", r, c }); render(); return; }
         if (p.shots[key(r, c)]) { toast("Already fired there"); return; }
         submitAction({ type: "fire", r, c });
     }
     function buy(item) {
-        if (!state || helpOpen || cheatOpen || paused) return;
+        if (!state || helpOpen || cheatOpen || paused || autoConfirmOpen) return;
         const p = me();
         if (p.money < COST[item]) { toast("Not enough credits", "bad"); return; }
         if (item === "repair") { submitAction({ type: "repair" }); return; }
+        if (item === "emp") { submitAction({ type: "emp" }); return; }
+        if (item === "submarine") { submitAction({ type: "submarine" }); return; }
         if (item !== "mine" && (state.phase !== "battle" || state.turn !== mySide())) { toast("Only on your battle turn", "bad"); return; }
         aim = aim === item ? null : item;
+        render();
+    }
+    function toggleAutoConfirm(on, confirm = false) {
+        autoConfirmOpen = typeof on === "boolean" ? on : !autoConfirmOpen;
+        if (autoConfirmOpen) { helpOpen = false; cheatOpen = false; aim = null; }
+        else if (confirm && state && state.phase === "setup") submitAction({ type: "auto" });
         render();
     }
     function toggleHelp(on) {
@@ -993,9 +1232,9 @@ export function mount(root, context = {}) {
     function handleAct(act) {
         if (act === "restart") { restart(); return; }
         if (act === "cheats") { if (!online) { cheatOpen = !cheatOpen; renderCheats(); syncOverlays(); } return; }
-        if (!state || helpOpen || cheatOpen || paused) return;
+        if (!state || helpOpen || cheatOpen || paused || autoConfirmOpen) return;
         if (act === "rotate") { if (state.phase === "setup") { orient = orient === "H" ? "V" : "H"; renderSetup(); renderGhost(); } return; }
-        if (act === "auto") { if (state.phase === "setup") submitAction({ type: "auto" }); return; }
+        if (act === "auto") { if (state.phase === "setup" && !me().ready) toggleAutoConfirm(true); return; }
         if (act === "clear") { if (state.phase === "setup") submitAction({ type: "clear" }); return; }
         if (act === "ready") { if (state.phase === "setup" && allPlaced(me())) submitAction({ type: "ready" }); return; }
     }
@@ -1004,13 +1243,17 @@ export function mount(root, context = {}) {
         if (!el || !el.closest) return;
         if (el.closest("[data-help]")) { toggleHelp(); return; }
         if (el.closest("[data-help-close]")) { toggleHelp(false); return; }
+        if (el.closest("[data-autodeploy-confirm]")) { toggleAutoConfirm(false, true); return; }
+        if (el.closest("[data-autodeploy-cancel]")) { toggleAutoConfirm(false); return; }
         if (el.closest("[data-exit]")) { onExit(); return; }
         if (el.closest("[data-cheats]")) { if (!online) { cheatOpen = !cheatOpen; render(); } return; }
         if (el.closest("[data-close]")) { cheatOpen = false; render(); return; }
         if (el.closest("[data-pause]")) { setPaused(); return; }
         if (el.closest("[data-resume]")) { setPaused(false); return; }
         if (el.closest("[data-restart]") || el.closest("[data-again]")) { restart(); return; }
-        if (helpOpen || cheatOpen || paused) return;
+        const cheatBtn = el.closest("[data-cheat]");
+        if (cheatBtn) { runCheat(cheatBtn.dataset.cheat); return; }
+        if (helpOpen || cheatOpen || paused || autoConfirmOpen) return;
         const btn = el.closest("button");
         if (btn) {
             if (btn.dataset.act) { handleAct(btn.dataset.act); return; }
@@ -1020,7 +1263,6 @@ export function mount(root, context = {}) {
                 return;
             }
             if (btn.dataset.buy) { buy(btn.dataset.buy); return; }
-            if (btn.dataset.cheat) { runCheat(btn.dataset.cheat); return; }
             return;
         }
         const bw = el.closest(".bs-board");
@@ -1033,7 +1275,7 @@ export function mount(root, context = {}) {
         const bw = e.target.closest ? e.target.closest(".bs-board") : null;
         if (!bw) return;
         e.preventDefault();                      // right mouse button = rotate / cancel targeting
-        if (!state || helpOpen || cheatOpen || paused) return;
+        if (!state || helpOpen || cheatOpen || paused || autoConfirmOpen) return;
         if (aim) { aim = null; render(); return; }
         if (state.phase === "setup" && bw.dataset.boardSide === "you") {
             orient = orient === "H" ? "V" : "H";
@@ -1041,7 +1283,7 @@ export function mount(root, context = {}) {
         }
     }
     function handleMove(e) {
-        if (!state || helpOpen || cheatOpen || paused) return;
+        if (!state || helpOpen || cheatOpen || paused || autoConfirmOpen) return;
         const bw = e.target.closest ? e.target.closest(".bs-board") : null;
         hover.you = null; hover.foe = null;
         if (bw) {
@@ -1056,11 +1298,16 @@ export function mount(root, context = {}) {
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
         const k = e.key, c = e.code || "";
         const hit = (code, letter) => c === code || k === letter || k === letter.toUpperCase();
-        /* HUD shortcut priority: help â†’ cheats â†’ pause â†’ Escape â†’ game actions. */
-        if (hit("KeyH", "h")) { toggleHelp(); e.preventDefault(); return; }
-        if (hit("KeyC", "c")) { if (!online && !helpOpen) { cheatOpen = !cheatOpen; aim = null; render(); } e.preventDefault(); return; }
-        if (hit("KeyP", "p")) { if (!helpOpen) setPaused(); e.preventDefault(); return; }
-        if (hit("KeyR", "r")) { if (!helpOpen && !cheatOpen) restart(); e.preventDefault(); return; }
+        /* HUD shortcut priority: help → cheats → pause → Escape → game actions. */
+        if (hit("KeyH", "h")) { if (!autoConfirmOpen) toggleHelp(); e.preventDefault(); return; }
+        if (hit("KeyC", "c")) { if (!online && !helpOpen && !autoConfirmOpen) { cheatOpen = !cheatOpen; aim = null; render(); } e.preventDefault(); return; }
+        if (hit("KeyP", "p")) { if (!helpOpen && !autoConfirmOpen) setPaused(); e.preventDefault(); return; }
+        if (hit("KeyR", "r") && e.shiftKey) { if (!helpOpen && !cheatOpen && !autoConfirmOpen) restart(); e.preventDefault(); return; }
+        if (autoConfirmOpen) {
+            if (k === "Escape") { toggleAutoConfirm(false); e.preventDefault(); }
+            else if (k === "Enter" || k === " ") { toggleAutoConfirm(false, true); e.preventDefault(); }
+            return;
+        }
         if (helpOpen || cheatOpen || paused) {
             if (k === "Escape") {
                 if (helpOpen) toggleHelp(false);
@@ -1080,8 +1327,10 @@ export function mount(root, context = {}) {
         if (k === "ArrowDown" || k === "s" || k === "S") return move(1, 0);
         if (k === "ArrowLeft" || k === "a" || k === "A") return move(0, -1);
         if (k === "ArrowRight" || k === "d" || k === "D") return move(0, 1);
-        if (k === "t" || k === "T") {
-            if (state.phase === "setup") { orient = orient === "H" ? "V" : "H"; renderSetup(); renderGhost(); e.preventDefault(); }
+        if (hit("KeyR", "r") || k === "t" || k === "T") {
+            if (state.phase === "setup" || aim === "torpedo") {
+                orient = orient === "H" ? "V" : "H"; render(); e.preventDefault();
+            }
             return;
         }
         if (k === "Enter" || k === " ") { cursorOn = true; activateCell(activeScreen(), cursor.r, cursor.c); renderGhost(); e.preventDefault(); return; }
@@ -1096,7 +1345,7 @@ export function mount(root, context = {}) {
         if (online) return;
         clearTimers();
         if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
-        paused = false; cheatOpen = false; helpOpen = false;
+        paused = false; cheatOpen = false; helpOpen = false; autoConfirmOpen = false;
         aim = null; sel = 0; orient = "H"; seenEv = 0; cursorOn = false;
         boards.you.fx.innerHTML = ""; boards.foe.fx.innerHTML = "";
         $("[data-toasts]").innerHTML = "";

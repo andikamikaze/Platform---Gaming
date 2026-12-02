@@ -393,13 +393,9 @@ export function mount(root, context = {}) {
     let guestHero = "ted";        // pilihan hero tamu (room)
     let paused = false, infoOpen = false, cheatsOpen = false, helpOpen = false, pauseStart = 0;
     const frozen = () => paused || helpOpen || cheatsOpen || infoOpen;
-    // Internal first-run help: H reopens. Info (i) stays separate for zone/settings.
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("miniBattleRoyaleHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("miniBattleRoyaleHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
+    // Show How to play on every game entry; H reopens. Info (i) stays separate for zone/settings.
+    helpOpen = true;
+    try { localStorage.setItem("miniBattleRoyaleHelpSeen", "1"); } catch (e) { /* storage blocked */ }
     const fx = { floaters: [], parts: [], shake: 0, flash: 0 };
     const cam = { x: 600, y: 600 };
     const input = { joy: { x: 0, y: 0 }, keys: {}, fire: false, aim: null };

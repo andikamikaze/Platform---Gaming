@@ -630,13 +630,8 @@ export function mount(root, context = {}) {
 
     /* UI shell state â€” kept outside the authoritative, serializable game state. */
     let selected = null, portOpen = false;
-    let helpOpen = false, cheatOpen = false, paused = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("monopolyHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("monopolyHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
+    let helpOpen = true, cheatOpen = false, paused = false;
+    try { localStorage.setItem("monopolyHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     const uiBlocked = () => helpOpen || cheatOpen || paused;
 
     /* ---------- shell (UI kit) ---------- */
@@ -661,11 +656,21 @@ export function mount(root, context = {}) {
       board: {
         type: "builder",
         build(board, { mk }) {
-          const wrap = mk("div", { class: "mo-boardwrap" }, board);
+          const layout = mk("div", { class: "mo-layout" }, board);
+          const wrap = mk("div", { class: "mo-boardwrap" }, layout);
           mk("svg", { "data-svg": "", viewBox: "0 0 760 760", role: "img", "aria-label": "Monopoly board" }, wrap);
           mk("div", { class: "mo-fx", "data-fxlayer": "" }, wrap);
           mk("div", { class: "mo-cardov", "data-cardov": "", hidden: "" }, wrap);
           mk("div", { class: "mo-toasts", "data-toasts": "" }, wrap);
+          const side = mk("aside", { class: "mo-side", "data-side": "" }, layout);
+          mk("div", { class: "mo-box", "data-players": "" }, side);
+          const actBox = mk("div", { class: "mo-box" }, side);
+          mk("div", { class: "mo-status", "data-actstatus": "", "aria-live": "polite" }, actBox);
+          mk("div", { class: "mo-actbtns", "data-actbtns": "" }, actBox);
+          mk("div", { class: "mo-box", "data-deed": "" }, side);
+          mk("div", { class: "mo-box", "data-wallet": "" }, side);
+          mk("div", { class: "mo-box mo-port", "data-port": "", hidden: "" }, side);
+          mk("div", { class: "mo-box mo-log", "data-log": "" }, side);
           return {};
         },
       },
@@ -737,15 +742,6 @@ export function mount(root, context = {}) {
       },
       pad: {
         build(padEl, { mk }) {
-          const side = mk("aside", { class: "mo-side", "data-side": "" }, padEl);
-          mk("div", { class: "mo-box", "data-players": "" }, side);
-          const actBox = mk("div", { class: "mo-box" }, side);
-          mk("div", { class: "mo-status", "data-actstatus": "", "aria-live": "polite" }, actBox);
-          mk("div", { class: "mo-actbtns", "data-actbtns": "" }, actBox);
-          mk("div", { class: "mo-box", "data-deed": "" }, side);
-          mk("div", { class: "mo-box", "data-wallet": "" }, side);
-          mk("div", { class: "mo-box mo-port", "data-port": "", hidden: "" }, side);
-          mk("div", { class: "mo-box mo-log", "data-log": "" }, side);
           mk("div", { class: "mo-vbar", "data-vbar": "" }, padEl);
         },
       },

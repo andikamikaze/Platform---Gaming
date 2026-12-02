@@ -1,15 +1,16 @@
 /* ==== GAME: escape-room.js ==== */
-/* Escape Room — balapan keluar ruangan (solo vs bot / online 2 pemain).
-   Level dibangkitkan acak & divalidasi selalu bisa diselesaikan.        */
+/* Escape Room — petualangan singleplayer: kumpulkan petunjuk, buka pintu.
+   Level dibangkitkan acak & divalidasi selalu bisa diselesaikan.        
+   ✨ Improved: 3D design, detailed furniture, visual effects, bottom inventory bar */
 
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
-    id: "escape-room", // harus sama dengan nama file (tanpa .js)
+    id: "escape-room",
     name: "Escape Room",
     category: "adventure",
     catLabel: "Adventure",
-    desc: "Ruang terkunci dengan kode acak — balapan melawan bot atau teman untuk keluar lebih dulu.",
+    desc: "Ruang terkunci dengan kode acak — kumpulkan petunjuk dan keluar sebelum giliran habis.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="26" y="8" width="16" height="32" rx="2"/><circle cx="38" cy="26" r="1.6"/><path d="M26 14H8M6 14v-4h2v4"/><circle cx="16" cy="28" r="8"/><path d="M16 24v4l3 2"/></svg>',
     bg: ["#99f6e4", "#2dd4bf"],
     bestKey: "escapeRoomBest",
@@ -21,9 +22,10 @@ const MAX_ROUNDS = 30;
 const LEVELS = 5;
 const LEVEL_NAME = ["Ruang Belajar", "Kantor", "Arsip", "Galeri", "Brankas Bawah Tanah"];
 const CARRIER_LABEL = { clock: "Jam", books: "Buku merah", blooms: "Bunga", desk: "Laci meja", vent: "Ventilasi", safe: "Brankas", poster: "Poster" };
-const CARRIER_ICON = { clock: "◷", books: "▤", blooms: "✿", desk: "▭", vent: "▦", safe: "▣", poster: "▧" };
+const CARRIER_ICON = { clock: "🕰️", books: "📚", blooms: "🌸", desk: "🗄️", vent: "🔲", safe: "🔐", poster: "🖼️" };
 const OBJ_LABEL = { door: "pintu", painting: "lukisan", poster: "poster", clock: "jam", books: "rak buku", blooms: "tanaman", desk: "laci meja", vent: "ventilasi", safe: "brankas", rug: "karpet", sofa: "sofa", bin: "tempat sampah" };
 const ITEM_LABEL = { key: "Kunci", screwdriver: "Obeng", crowbar: "Linggis", uv: "Senter UV" };
+const ITEM_ICON = { key: "🔑", screwdriver: "🪛", crowbar: "🪝", uv: "🔦" };
 const CONTAINER_REQ = { desk: "key", vent: "screwdriver", safe: "crowbar" };
 const FREE_SOURCES = ["rug", "sofa", "bin"];
 const FREE_CARRIERS = ["clock", "books", "blooms"];
@@ -35,7 +37,7 @@ function mulberry32(a) {
         a |= 0; a = (a + 0x6d2b79f5) | 0;
         let t = Math.imul(a ^ (a >>> 15), 1 | a);
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        return ((t ^ (t ^ 14)) >>> 0) / 4294967296;
     };
 }
 const ri = (rng, n) => Math.floor(rng() * n);
@@ -46,7 +48,6 @@ function shuffle(rng, arr) {
     return a;
 }
 
-/* Teks petunjuk: level tinggi memakai sandi aritmetika, bukan angka langsung. */
 function clueFor(rng, carrier, digit, level) {
     if (carrier === "clock") return { digit, text: "Jam berhenti tepat di angka " + digit + "." };
     if (carrier === "books") return { digit, text: digit + " punggung buku berwarna merah." };
@@ -63,7 +64,6 @@ function clueFor(rng, carrier, digit, level) {
     return { digit, text: "Catatan: 'setengah dari " + digit * 2 + "'." };
 }
 
-/* Generator level: rantai item dibangun mundur sehingga pasti solvable. */
 function genLayout(level, seed) {
     const rng = mulberry32(seed);
     const containers = ["desk"];
@@ -76,7 +76,7 @@ function genLayout(level, seed) {
     if (poster) contents.safe.item = "uv";
     const lockedPool = containers.concat(poster ? ["poster"] : []);
     let carriers = poster ? ["poster"] : [];
-    carriers.push(pick(rng, containers)); // minimal satu digit di dalam wadah
+    carriers.push(pick(rng, containers));
     const rest = shuffle(rng, FREE_CARRIERS.concat(lockedPool.filter((c) => !carriers.includes(c))));
     for (const c of rest) { if (carriers.length >= 4) break; carriers.push(c); }
     carriers = shuffle(rng, carriers);
@@ -92,7 +92,6 @@ function genLayout(level, seed) {
     return { level, seed, containers, poster, contents, carriers, order, clues, code, orderLoc, keySource: pick(rng, FREE_SOURCES) };
 }
 
-/* Validator: simulasi ambil item & buka wadah; semua petunjuk + urutan wajib terjangkau. */
 function validateLayout(L) {
     const items = new Set(["key"]);
     const open = {};
@@ -111,39 +110,33 @@ function validateLayout(L) {
     return L.carriers.every(acc) && acc(L.orderLoc);
 }
 
-function makeState(level, seatMap) {
+function makeState(level) {
     let seed = 0, layout = null, tries = 0;
     do { seed = (Math.random() * 0xffffffff) >>> 0; layout = genLayout(level, seed); }
     while (!validateLayout(layout) && ++tries < 25);
-    const turn = Math.random() < 0.5 ? 0 : 1; // lempar koin: siapa jalan duluan
     return {
-        phase: "play", level, seatMap, layout, turn,
-        ap: AP_TURN, halfTurns: 0, turnsTaken: [0, 0],
-        known: [{}, {}], orderKnown: [false, false],
+        phase: "play", level, layout,
+        ap: AP_TURN, turnsTaken: 0,
+        known: {}, orderKnown: false,
         items: { key: false, screwdriver: false, crowbar: false, uv: false },
         keyFound: false,
         open: { desk: false, vent: false, safe: false },
         looted: { rug: false, sofa: false, bin: false },
         revealed: { poster: false },
-        botMem: {},
-        winner: null, cheated: false, cheatFreeze: false,
+        winner: null, cheated: false,
         startedAt: Date.now(),
-        fx: { n: 1, kind: "coin", id: null, actor: -1, pub: "Lempar koin: P" + (turn + 1) + " jalan duluan.", priv: "" },
+        fx: { n: 0 },
     };
 }
 
 /* ================================================================ */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    let roomData = room?.room || null;
+    const { category = META.category, onExit = () => { } } = context;
     let state = null;
 
-    /* UI lokal (tidak disinkronkan) */
-    let uiOverlay = null;      // null | "keypad" | "notes"
+    let uiOverlay = null;
     let cheatsOpen = false;
-    let helpOpen = false;
+    let helpOpen = true;
     let paused = false;
     let uiLevel = 1;
     let padVal = "";
@@ -153,9 +146,279 @@ export function mount(root, context = {}) {
     let cheatCodeShown = false;
     let destroyed = false;
     let best = readBest();
-    const offs = [];
 
-    /* Timer yang ikut dibekukan saat jeda: bot, toast dan efek sementara. */
+    /* Inject enhanced CSS for 3D effects, animations, and bottom bar */
+    const styleEl = document.createElement('style');
+    styleEl.id = 'escape-room-styles';
+    if (!document.getElementById('escape-room-styles')) {
+        styleEl.textContent = `
+        .er-scene-wrapper {
+            perspective: 1400px;
+            transform-style: preserve-3d;
+            position: relative;
+            width: 100%;
+            padding-bottom: 8px;
+        }
+        .er-scene {
+            transform: rotateX(3deg) rotateY(0deg);
+            transform-origin: center bottom;
+            transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            filter: drop-shadow(0 15px 35px rgba(0,0,0,0.5));
+            background: radial-gradient(ellipse at center, #1a2235 0%, #0a0f16 100%);
+            border-radius: 12px;
+        }
+        .er-obj {
+            transition: filter 0.25s ease, transform 0.25s ease;
+            cursor: pointer;
+            transform-origin: center;
+        }
+        .er-obj:hover {
+            filter: brightness(1.15) drop-shadow(0 0 12px rgba(94, 234, 212, 0.6));
+        }
+        .er-obj.er-sel {
+            filter: brightness(1.25) drop-shadow(0 0 18px rgba(94, 234, 212, 0.8)) drop-shadow(0 0 4px #5eead4);
+        }
+        .er-obj.er-fx-clue {
+            animation: cluePulse 0.8s ease-out;
+        }
+        .er-obj.er-fx-item {
+            animation: itemBounce 0.6s ease-out;
+        }
+        .er-obj.er-fx-unlock {
+            animation: unlockFlash 0.8s ease-out;
+        }
+        .er-obj.er-fx-deny {
+            animation: denyShake 0.4s ease-out;
+        }
+        @keyframes cluePulse {
+            0% { filter: brightness(1); }
+            40% { filter: brightness(2.5) drop-shadow(0 0 30px #5eead4) drop-shadow(0 0 60px #5eead4); }
+            100% { filter: brightness(1.25) drop-shadow(0 0 18px rgba(94, 234, 212, 0.8)); }
+        }
+        @keyframes itemBounce {
+            0%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-8px); }
+            60% { transform: translateY(-3px); }
+        }
+        @keyframes unlockFlash {
+            0% { filter: brightness(1); }
+            50% { filter: brightness(3) drop-shadow(0 0 20px #fbbf24); }
+            100% { filter: brightness(1.15); }
+        }
+        @keyframes denyShake {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-6px); }
+            40% { transform: translateX(6px); }
+            60% { transform: translateX(-4px); }
+            80% { transform: translateX(4px); }
+        }
+        .er-particle {
+            pointer-events: none;
+            animation: particleFly var(--duration, 1s) cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+        }
+        @keyframes particleFly {
+            0% { 
+                opacity: 1; 
+                transform: translate(0, 0) scale(1) rotate(0deg); 
+            }
+            100% { 
+                opacity: 0; 
+                transform: translate(var(--dx, 0px), var(--dy, -100px)) scale(0.3) rotate(var(--rot, 180deg)); 
+            }
+        }
+        .er-bottom-bar {
+            position: relative;
+            width: 100%;
+            background: linear-gradient(180deg, rgba(16, 21, 29, 0.85) 0%, rgba(10, 15, 22, 0.98) 100%);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid #2a3140;
+            border-top: 1px solid rgba(94, 234, 212, 0.15);
+            border-radius: 12px;
+            padding: 10px 14px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-top: 8px;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.05);
+            flex-wrap: wrap;
+        }
+        .er-bottom-section {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .er-bottom-label {
+            font-size: 10px;
+            color: #667089;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-weight: 600;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .er-clue-progress {
+            display: flex;
+            gap: 5px;
+            align-items: center;
+        }
+        .er-clue-dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #161c28;
+            border: 2px solid #2a3140;
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+        }
+        .er-clue-dot.found {
+            background: #5eead4;
+            border-color: #5eead4;
+            box-shadow: 0 0 12px #5eead4, 0 0 4px #5eead4;
+            animation: dotPop 0.5s ease-out;
+        }
+        @keyframes dotPop {
+            0% { transform: scale(0); }
+            50% { transform: scale(1.4); }
+            100% { transform: scale(1); }
+        }
+        .er-inv-slot {
+            width: 48px;
+            height: 48px;
+            border: 2px solid #2a3140;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #161c28 0%, #0f1520 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.4);
+        }
+        .er-inv-slot.empty {
+            opacity: 0.4;
+            cursor: default;
+        }
+        .er-inv-slot.armed {
+            border-color: #5eead4;
+            box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.3), 0 0 15px rgba(94, 234, 212, 0.5), inset 0 0 10px rgba(94, 234, 212, 0.1);
+            transform: translateY(-3px) scale(1.05);
+            background: linear-gradient(135deg, #1a2a35 0%, #0f1a25 100%);
+        }
+        .er-inv-slot.armed::after {
+            content: '✓';
+            position: absolute;
+            bottom: -4px;
+            right: -4px;
+            background: #5eead4;
+            color: #0a0f16;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            font-size: 11px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            border: 2px solid #0a0f16;
+        }
+        .er-inv-slot:not(.empty):hover {
+            border-color: #5eead4;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(94, 234, 212, 0.2);
+        }
+        .er-inv-slot .er-inv-label {
+            position: absolute;
+            bottom: -22px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 9px;
+            color: #8b93a7;
+            white-space: nowrap;
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+        }
+        .er-inv-slot:hover .er-inv-label {
+            opacity: 1;
+        }
+        .er-action-btn {
+            width: 40px;
+            height: 40px;
+            border: 1px solid #2a3140;
+            border-radius: 8px;
+            background: #161c28;
+            color: #8b93a7;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            font-size: 16px;
+        }
+        .er-action-btn:hover {
+            border-color: #5eead4;
+            color: #5eead4;
+            background: #1b2130;
+        }
+        .er-divider {
+            width: 1px;
+            height: 32px;
+            background: linear-gradient(180deg, transparent, #2a3140, transparent);
+        }
+        .er-toast {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+        .er-toast.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+        .er-uv-beam {
+            animation: uvSweep 1.2s ease-out;
+            pointer-events: none;
+        }
+        @keyframes uvSweep {
+            0% { opacity: 0; transform: scale(0.5); }
+            50% { opacity: 0.8; }
+            100% { opacity: 0; transform: scale(1.5); }
+        }
+        .er-win-overlay {
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle, rgba(94, 234, 212, 0.3) 0%, transparent 70%);
+            animation: winFlash 2s ease-out;
+            pointer-events: none;
+            border-radius: 12px;
+        }
+        @keyframes winFlash {
+            0% { opacity: 0; }
+            30% { opacity: 1; }
+            100% { opacity: 0; }
+        }
+        .er-fx-badcode {
+            animation: badcodeShake 0.4s ease-out;
+        }
+        @keyframes badcodeShake {
+            0%, 100% { transform: translateX(0); }
+            10%, 50%, 90% { transform: translateX(-4px); }
+            30%, 70% { transform: translateX(4px); }
+        }
+        .er-ambient-glow {
+            animation: ambientPulse 4s ease-in-out infinite;
+        }
+        @keyframes ambientPulse {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 0.5; }
+        }
+        `;
+        document.head.appendChild(styleEl);
+    }
+
     const timers = new Map();
     let deferredTimers = [];
     let pauseStart = 0;
@@ -193,146 +456,149 @@ export function mount(root, context = {}) {
         for (const t of queue) later(t.key, t.fn, t.wait);
     }
 
-    /* Panduan internal sekali per instalasi. */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("escapeRoomHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("escapeRoomHelpSeen", "1"); } catch (_) { /* storage diblokir */ }
-    }
-
-    const mySeat = () => (online && state && state.seatMap ? state.seatMap[playerIndex] : 0);
-    const seatLabel = (s) => (s === mySeat() ? (online ? playerName : "Kamu") : online ? "Lawan" : "Bot");
-
-    /* ---------------- shell (minimalis) ---------------- */
-    /* ---------------- shell (UI kit bersama) ---------------- */
-    const shell = createGameShell(root, {
-      prefix: "er",
-      boardClass: "er-panel",
-      category: context.category || META.category,
-      hud: {
-        hiddenChips: ["score", "hp", "items"],
-        keys: { time: "time" },
-      },
-      info: [
-        { raw: '<span class="gui-chip">RONDE <b data-hud="round">–</b>/${MAX_ROUNDS}</span>' },
-        { raw: '<span class="gui-chip">GILIRAN <b data-hud="turn">–</b><span class="er-ap" data-hud="ap"></span></span>' },
-        { raw: '<span class="gui-chip" data-el="bestChip">BEST <b data-hud="best">–</b></span>' },
-        { raw: '<span class="gui-chip" data-el="statusChip"><b data-sub>—</b> · <span data-status>Siap</span></span>' },
-        { raw: '<span class="gui-chip" data-el="items"></span>' },
-      ],
-      controls: [
-        { label: "Catatan", icon: "notebook", attrs: ' data-act="notes"' },
-        { label: "Akhiri", icon: "next", attrs: ' data-act="end" data-el="endBtn"' },
-      ],
-      board: {
-        type: "builder",
-        build(board, { mk }) {
-          const svg = mk("svg", {
-            class: "er-scene", viewBox: "0 0 720 440",
-            preserveAspectRatio: "xMidYMid meet",
-            "aria-label": "Ruang escape room", "data-el": "scene",
-          }, board);
-          mk("g", { "data-el": "world" }, svg);
-          mk("div", { class: "er-toast", "data-el": "toast" }, board);
-          return { svg };
+    createGameShell(root, {
+        prefix: "er",
+        boardClass: "er-panel",
+        category,
+        hud: {
+            hiddenChips: ["score", "hp", "items"],
+            keys: { time: "time" },
         },
-      },
-      overlays: {
-        start: {
-          title: "Escape Room",
-          body: '<p data-el="startInfo"></p><div class="er-lvrow" data-el="levels"><button class="er-lv" type="button" data-level="1">1</button><button class="er-lv" type="button" data-level="2">2</button><button class="er-lv" type="button" data-level="3">3</button><button class="er-lv" type="button" data-level="4">4</button><button class="er-lv" type="button" data-level="5">5</button></div>',
-          primary: "Mulai", primaryAction: "start",
-          primaryAttrs: ' data-el="startBtn" data-act="start"',
+        info: [
+            { raw: '<span class="gui-chip">RONDE <b data-hud="round">–</b>/' + MAX_ROUNDS + '</span>' },
+            { raw: '<span class="gui-chip">AP <span class="er-ap" data-hud="ap"></span></span>' },
+            { raw: '<span class="gui-chip" data-el="bestChip">BEST <b data-hud="best">–</b></span>' },
+            { raw: '<span class="gui-chip" data-el="statusChip"><b data-sub>—</b> · <span data-status>Siap</span></span>' },
+            { raw: '<span class="gui-chip" data-el="items"></span>' },
+        ],
+        controls: [
+            { label: "Catatan", icon: "notebook", attrs: ' data-act="notes"' },
+            { label: "Akhiri", icon: "next", attrs: ' data-act="end" data-el="endBtn"' },
+        ],
+        board: {
+            type: "builder",
+            build(board, { mk }) {
+                const wrapper = mk("div", { class: "er-scene-wrapper", "data-el": "sceneWrapper" }, board);
+                const svg = mk("svg", {
+                    class: "er-scene", viewBox: "0 0 720 440",
+                    preserveAspectRatio: "xMidYMid meet",
+                    "aria-label": "Ruang escape room", "data-el": "scene",
+                }, wrapper);
+                mk("g", { "data-el": "world" }, svg);
+                mk("g", { "data-el": "particles" }, svg);
+                mk("div", { class: "er-toast", "data-el": "toast" }, board);
+                mk("div", { class: "er-bottom-bar", "data-el": "bottomBar" }, board);
+                return { svg };
+            },
         },
-        over: {
-          title: '<span data-el="ovTitle"></span>',
-          body: '<p data-el="ovSub"></p>',
-          actions: [
-            { label: "Level berikutnya", attrs: ' data-act="next" data-el="nextBtn"' },
-            { label: "Ulangi level", attrs: ' data-act="replay"' },
-          ],
+        overlays: {
+            start: {
+                title: "Escape Room",
+                body: '<p data-el="startInfo"></p><div class="er-lvrow" data-el="levels"><button class="er-lv" type="button" data-level="1">1</button><button class="er-lv" type="button" data-level="2">2</button><button class="er-lv" type="button" data-level="3">3</button><button class="er-lv" type="button" data-level="4">4</button><button class="er-lv" type="button" data-level="5">5</button></div>',
+                primary: "Mulai", primaryAction: "start",
+                primaryAttrs: ' data-el="startBtn" data-act="start"',
+            },
+            over: {
+                title: '<span data-el="ovTitle"></span>',
+                body: '<p data-el="ovSub"></p>',
+                actions: [
+                    { label: "Level berikutnya", attrs: ' data-act="next" data-el="nextBtn"' },
+                    { label: "Ulangi level", attrs: ' data-act="replay"' },
+                ],
+            },
+            keypad: {
+                title: "Keypad pintu",
+                closeLabel: "Tutup", closeAction: "close",
+                body: '<p data-el="padMsg">Masukkan 4 digit.</p>' +
+                    '<div class="er-digitbar"><span data-d="0"></span><span data-d="1"></span><span data-d="2"></span><span data-d="3"></span></div>' +
+                    '<div class="er-padgrid" data-el="pad"><button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button><button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button><button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button><button type="button" data-k="clr">clr</button><button type="button" data-k="0">0</button><button type="button" data-k="ok">ok</button></div>',
+            },
+            notes: {
+                title: "Catatan",
+                closeLabel: "Tutup", closeAction: "close",
+                body: '<ul class="er-list" data-el="noteList"></ul>',
+            },
+            cheats: {
+                title: "Cheat",
+                closeLabel: "Tutup", closeAction: "close",
+                paragraphs: ["Bantuan saat terjebak — kecuali kode, semua tetap memakai AP."],
+                cardActions: [{ key: "cheat", value: "clues", label: "Semua petunjuk" }, { key: "cheat", value: "order", label: "Buka urutan" }, { key: "cheat", value: "items", label: "Semua item" }, { key: "cheat", value: "unlock", label: "Buka semua wadah" }, { key: "cheat", value: "code", label: "Lihat kode" }, { key: "cheat", value: "autofill", label: "Isi keypad otomatis" }, { key: "cheat", value: "ap", label: "AP penuh" }, { key: "cheat", value: "win", label: "Menang instan" }],
+                footHTML: '<div class="gui-foot"><div class="er-code" data-el="cheatCode" hidden></div></div>',
+            },
+            pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+            help: {
+                title: "How to play",
+                closeLabel: "Close", closeAction: "help-close",
+                sections: [
+                    {
+                        title: "Desktop", items: [
+                            'Klik objek atau <span class="gui-kbd">←</span> <span class="gui-kbd">→</span> untuk memilih, <span class="gui-kbd">Enter</span> memeriksa.',
+                            '<span class="gui-kbd">I</span> paksa periksa · <span class="gui-kbd">U</span> pakai item · <span class="gui-kbd">K</span> keypad.',
+                            '<span class="gui-kbd">N</span> catatan · <span class="gui-kbd">E</span> akhir giliran · <span class="gui-kbd">R</span> ulang.',
+                            '<span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">Esc</span> tutup.',
+                        ]
+                    },
+                    {
+                        title: "Sentuhan", items: [
+                            "Gunakan tombol di bawah papan: prev / aksi / next / item / pad / catatan / giliran.",
+                            "Semua informasi ada di bar atas; ketuk ikon untuk Help, Cheats, Pause, Restart, Exit.",
+                            "Gunakan bottom bar untuk melihat inventaris dan progress petunjuk.",
+                        ]
+                    },
+                    {
+                        title: "Aturan", items: [
+                            "Kumpulkan empat digit petunjuk, lalu buka pintu lewat keypad sebelum giliran habis.",
+                            "Petunjuk tersembunyi di jam, buku, bunga, poster dan wadah terkunci; baca di Catatan.",
+                            "Kunci ada di karpet/sofa/sampah. Obeng, linggis dan senter UV dari wadah.",
+                            "Urutan petunjuk tersimpan di lukisan atau wadah tertentu.",
+                            "Setiap aksi memakai 1 AP; salah kode −2 AP. Tombol Akhiri memulihkan AP.",
+                        ]
+                    },
+                ],
+                note: "Tekan H untuk membuka panduan ini",
+                primary: "Got it", primaryAction: "help-close",
+            },
         },
-        keypad: {
-          title: "Keypad pintu",
-          closeLabel: "Tutup", closeAction: "close",
-          body: '<p data-el="padMsg">Masukkan 4 digit.</p>' +
-            '<div class="er-digitbar"><span data-d="0"></span><span data-d="1"></span><span data-d="2"></span><span data-d="3"></span></div>' +
-            '<div class="er-padgrid" data-el="pad"><button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button><button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button><button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button><button type="button" data-k="clr">clr</button><button type="button" data-k="0">0</button><button type="button" data-k="ok">ok</button></div>',
+        pad: {
+            build(padEl, { mk }) {
+                const row = mk("div", { class: "gui-actions" }, padEl);
+                for (const [virt, label] of [
+                    ["prev", "PREV"], ["act", "AKSI"], ["next", "NEXT"], ["item", "ITEM"],
+                    ["pad", "PAD"], ["notes", "CAT"], ["end", "GILIRAN"], ["cheat", "CHEAT"],
+                ]) {
+                    const attrs = { class: "gui-key", type: "button", "data-virt": virt, "aria-label": label };
+                    if (virt === "cheat") attrs["data-el"] = "touchCheat";
+                    const b = mk("button", attrs, row);
+                    b.textContent = label;
+                }
+            },
         },
-        notes: {
-          title: "Catatan",
-          closeLabel: "Tutup", closeAction: "close",
-          body: '<ul class="er-list" data-el="noteList"></ul>',
-        },
-        cheats: {
-          title: "Cheat",
-          closeLabel: "Tutup", closeAction: "close",
-          paragraphs: ["Hanya tersedia saat bermain melawan bot."],
-          cardActions: [{ key: "cheat", value: "clues", label: "Semua petunjuk"}, { key: "cheat", value: "order", label: "Buka urutan"}, { key: "cheat", value: "items", label: "Semua item"}, { key: "cheat", value: "unlock", label: "Buka semua wadah"}, { key: "cheat", value: "code", label: "Lihat kode"}, { key: "cheat", value: "autofill", label: "Isi keypad otomatis"}, { key: "cheat", value: "ap", label: "AP penuh"}, { key: "cheat", value: "freeze", label: "Bekukan bot", attrs: ' data-el="freezeBtn"' }, { key: "cheat", value: "win", label: "Menang instan"}],
-          footHTML: '<div class="gui-foot"><div class="er-code" data-el="cheatCode" hidden></div></div>',
-        },
-        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
-        help: {
-          title: "Cara bermain",
-          closeLabel: "Tutup", closeAction: "help-close",
-          sections: [
-            { title: "Desktop", items: [
-              'Klik objek atau <span class="gui-kbd">←</span> <span class="gui-kbd">→</span> untuk memilih, <span class="gui-kbd">Enter</span> memeriksa.',
-              '<span class="gui-kbd">I</span> paksa periksa · <span class="gui-kbd">U</span> pakai item · <span class="gui-kbd">K</span> keypad.',
-              '<span class="gui-kbd">N</span> catatan · <span class="gui-kbd">E</span> akhir giliran · <span class="gui-kbd">R</span> ulang.',
-              '<span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">Esc</span> tutup.',
-            ] },
-            { title: "Sentuhan", items: [
-              "Gunakan tombol di bawah papan: prev / aksi / next / item / pad / catatan / giliran.",
-              "Semua informasi ada di bar atas; ketuk ikon untuk Help, Cheats, Pause, Restart, Exit.",
-            ] },
-            { title: "Aturan", items: [
-              "Kumpulkan empat digit petunjuk, lalu buka pintu lewat keypad sebelum bot.",
-              "Petunjuk tersembunyi di jam, buku, bunga, poster dan wadah terkunci; baca di Catatan.",
-              "Kunci ada di karpet/sofa/sampah. Obeng, linggis dan senter UV dari wadah.",
-              "Urutan petunjuk tersimpan di lukisan atau wadah tertentu.",
-              "Setiap aksi memakai 1 AP; salah kode −2 AP. Pemenang memakai giliran paling sedikit.",
-            ] },
-          ],
-          note: "Tekan H untuk membuka panduan ini",
-          primary: "Mengerti", primaryAction: "help-close",
-        },
-      },
-      pad: {
-        build(padEl, { mk }) {
-          const row = mk("div", { class: "gui-actions" }, padEl);
-          for (const [virt, label] of [
-            ["prev", "PREV"], ["act", "AKSI"], ["next", "NEXT"], ["item", "ITEM"],
-            ["pad", "PAD"], ["notes", "CAT"], ["end", "GILIRAN"], ["cheat", "CHEAT"],
-          ]) {
-            const attrs = { class: "gui-key", type: "button", "data-virt": virt, "aria-label": label };
-            if (virt === "cheat") attrs["data-el"] = "touchCheat";
-            const b = mk("button", attrs, row);
-            b.textContent = label;
-          }
-        },
-      },
     });
 
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+        root.querySelector(".game-app")?.classList.add("touch");
+    }
+
     root.querySelectorAll("[data-ui-action]").forEach((b) => {
-      const elMap = { cheats: "cheatBtn", pause: "pauseBtn", restart: "restartBtn" };
-      const elName = elMap[b.dataset.uiAction];
-      if (elName) b.dataset.el = elName;
-      if (b.dataset.uiAction === "restart" && !b.dataset.act) b.dataset.act = "restart";
+        const elMap = { cheats: "cheatBtn", pause: "pauseBtn", restart: "restartBtn" };
+        const elName = elMap[b.dataset.uiAction];
+        if (elName) b.dataset.el = elName;
+        if ((b.dataset.uiAction === "restart" || b.dataset.uiAction === "cheats") && !b.dataset.act) {
+            b.dataset.act = b.dataset.uiAction;
+        }
     });
     root.querySelectorAll("[data-close]").forEach((b) => { b.dataset.act = "close"; });
 
-    /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
     const world = $('[data-el="world"]');
+    const particles = $('[data-el="particles"]');
     const sceneSvg = $('[data-el="scene"]');
     const toast = $('[data-el="toast"]');
     const statusEl = $("[data-status]");
     const subEl = $("[data-sub]");
     const hud = {
         level: $('[data-hud="level"]'), round: $('[data-hud="round"]'), time: $('[data-hud="time"]'),
-        turn: $('[data-hud="turn"]'), ap: $('[data-hud="ap"]'), best: $('[data-hud="best"]'),
+        ap: $('[data-hud="ap"]'), best: $('[data-hud="best"]'),
     };
     const itemsEl = $('[data-el="items"]');
     const ov = {
@@ -346,10 +612,10 @@ export function mount(root, context = {}) {
     const padCardEl = ov.keypad?.querySelector(".gui-card");
     if (padCardEl) padCardEl.dataset.el = "padCard";
     const setToggleLabel = (node, text) => {
-      if (!node) return;
-      const first = node.firstChild;
-      if (first && first.nodeType === 3) first.nodeValue = text;
-      else node.textContent = text;
+        if (!node) return;
+        const first = node.firstChild;
+        if (first && first.nodeType === 3) first.nodeValue = text;
+        else node.textContent = text;
     };
     const show = (el) => el.removeAttribute("hidden");
     const hide = (el) => el.setAttribute("hidden", "");
@@ -364,7 +630,6 @@ export function mount(root, context = {}) {
         render();
     }
     function toggleCheats(on) {
-        if (online) return;
         const next = typeof on === "boolean" ? on : !cheatsOpen;
         if (next === cheatsOpen) return;
         cheatsOpen = next;
@@ -372,7 +637,7 @@ export function mount(root, context = {}) {
         render();
     }
     function togglePause(on) {
-        if (online || !state || state.phase !== "play") return;
+        if (!state || state.phase !== "play") return;
         const next = typeof on === "boolean" ? on : !paused;
         if (next === paused) return;
         paused = next;
@@ -382,7 +647,6 @@ export function mount(root, context = {}) {
             uiOverlay = null;
             pauseTimers();
         } else {
-            /* Geser anchor waktu agar durasi jeda tidak ikut terhitung. */
             if (pauseStart && state.startedAt) state.startedAt += Date.now() - pauseStart;
             pauseStart = 0;
             resumeTimers();
@@ -390,7 +654,6 @@ export function mount(root, context = {}) {
         render();
     }
     function restartGame() {
-        if (online && !room.isHost) return;
         helpOpen = false;
         cheatsOpen = false;
         uiOverlay = null;
@@ -401,80 +664,120 @@ export function mount(root, context = {}) {
         submitAction({ type: "start", level });
     }
 
-    /* ---------------- best score ---------------- */
     function readBest() { try { return parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch { return 0; } }
-    function saveBest(n) { try { if (!best || n < best) { best = n; localStorage.setItem(META.bestKey, String(n)); } } catch { /* abaikan */ } }
+    function saveBest(n) { try { if (!best || n < best) { best = n; localStorage.setItem(META.bestKey, String(n)); } } catch { } }
 
     const fmtTime = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
     const orderText = () => "Urutan: " + state.layout.order.map((c) => CARRIER_LABEL[c]).join(" → ") + ".";
 
-    function setFx(kind, id, actor, pub, priv) {
-        state.fx = { n: (state.fx?.n || 0) + 1, kind, id, actor, pub: pub || "", priv: priv || "" };
+    function setFx(kind, id, pub, priv) {
+        state.fx = { n: (state.fx?.n || 0) + 1, kind, id, pub: pub || "", priv: priv || "" };
     }
-    function revealContainer(actor, c) {
+    function revealContainer(c) {
         const k = state.layout.contents[c]; const bits = [];
-        if (k.clue) { state.known[actor][c] = true; bits.push(state.layout.clues[c].text); }
-        if (k.order) { state.orderKnown[actor] = true; bits.push(orderText()); }
+        if (k.clue) { state.known[c] = true; bits.push(state.layout.clues[c].text); }
+        if (k.order) { state.orderKnown = true; bits.push(orderText()); }
         return bits.join(" ");
     }
-    function passTurn(actor) {
-        state.turnsTaken[actor]++;
-        state.halfTurns++;
-        if (state.halfTurns >= MAX_ROUNDS * 2) {
+    function passTurn() {
+        state.turnsTaken++;
+        if (state.turnsTaken >= MAX_ROUNDS) {
             state.phase = "over"; state.winner = -1;
-            setFx("look", null, -1, "Mekanisme kunci macet — permainan seri.", "");
+            setFx("look", null, "Giliran habis — kunci macet. Coba level ini lagi.", "");
             return;
         }
-        state.turn = 1 - state.turn;
         state.ap = AP_TURN;
     }
 
-    /* ---------------- cheat (solo saja) ---------------- */
-    function applyCheat(key) {
-        const L = state.layout;
-        switch (key) {
-            case "clues": L.carriers.forEach((c) => { state.known[0][c] = true; }); setFx("clue", null, 0, "Cheat: semua petunjuk terbuka.", ""); break;
-            case "order": state.orderKnown[0] = true; setFx("clue", null, 0, "Cheat: urutan terbuka.", orderText()); break;
-            case "items": Object.keys(state.items).forEach((k) => { state.items[k] = true; }); state.keyFound = true; setFx("item", null, 0, "Cheat: semua item didapatkan.", ""); break;
-            case "unlock":
-                L.containers.forEach((c) => { state.open[c] = true; const it = L.contents[c].item; if (it) state.items[it] = true; });
-                setFx("unlock", null, 0, "Cheat: semua wadah terbuka.", ""); break;
-            case "code": cheatCodeShown = true; setFx("look", null, 0, "Cheat: kode ditampilkan.", "Kode: " + L.code); break;
-            case "autofill": padVal = L.code; cheatsOpen = false; uiOverlay = "keypad"; setFx("look", null, 0, "Cheat: keypad diisi otomatis.", ""); break;
-            case "ap": state.ap = 9; setFx("look", null, 0, "Cheat: AP diisi penuh.", ""); break;
-            case "freeze": state.cheatFreeze = !state.cheatFreeze; setFx("look", null, 0, state.cheatFreeze ? "Cheat: bot dibekukan." : "Cheat: bot aktif kembali.", ""); break;
-            case "win": state.winner = 0; state.phase = "over"; setFx("win", "door", 0, "Cheat: pintu terbuka paksa.", ""); break;
+    /* ---- Particle system for visual effects ---- */
+    function spawnParticles(x, y, color, count = 12) {
+        if (!particles) return;
+        for (let i = 0; i < count; i++) {
+            const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+            const distance = 40 + Math.random() * 60;
+            const dx = Math.cos(angle) * distance;
+            const dy = Math.sin(angle) * distance;
+            const duration = 0.6 + Math.random() * 0.4;
+            const rot = (Math.random() - 0.5) * 720;
+            const size = 3 + Math.random() * 4;
+            const shape = Math.random() > 0.5 ? 'circle' : 'rect';
+
+            let el;
+            if (shape === 'circle') {
+                el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                el.setAttribute('cx', x);
+                el.setAttribute('cy', y);
+                el.setAttribute('r', size / 2);
+            } else {
+                el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                el.setAttribute('x', x - size / 2);
+                el.setAttribute('y', y - size / 2);
+                el.setAttribute('width', size);
+                el.setAttribute('height', size);
+                el.setAttribute('rx', 1);
+            }
+            el.setAttribute('fill', color);
+            el.classList.add('er-particle');
+            el.style.setProperty('--dx', dx + 'px');
+            el.style.setProperty('--dy', dy + 'px');
+            el.style.setProperty('--duration', duration + 's');
+            el.style.setProperty('--rot', rot + 'deg');
+            el.style.transformOrigin = x + 'px ' + y + 'px';
+
+            particles.appendChild(el);
+            setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, duration * 1000 + 50);
         }
     }
 
-    /* ---------------- aksi kanonik (host / solo) ---------------- */
-    function applyAction(action, actor) {
+    function getObjCenter(id) {
+        const positions = {
+            door: [654, 221], painting: [128, 107], poster: [251, 116],
+            clock: [332, 112], books: [518, 118], vent: [108, 223],
+            desk: [245, 268], safe: [510, 330], blooms: [560, 300],
+            sofa: [115, 345], rug: [320, 402], bin: [418, 363]
+        };
+        return positions[id] || [360, 220];
+    }
+
+    function applyCheat(key) {
+        const L = state.layout;
+        switch (key) {
+            case "clues": L.carriers.forEach((c) => { state.known[c] = true; }); setFx("clue", null, "Cheat: semua petunjuk terbuka.", ""); break;
+            case "order": state.orderKnown = true; setFx("clue", null, "Cheat: urutan terbuka.", orderText()); break;
+            case "items": Object.keys(state.items).forEach((k) => { state.items[k] = true; }); state.keyFound = true; setFx("item", null, "Cheat: semua item didapatkan.", ""); break;
+            case "unlock":
+                L.containers.forEach((c) => { state.open[c] = true; const it = L.contents[c].item; if (it) state.items[it] = true; });
+                setFx("unlock", null, "Cheat: semua wadah terbuka.", ""); break;
+            case "code": cheatCodeShown = true; setFx("look", null, "Cheat: kode ditampilkan.", "Kode: " + L.code); break;
+            case "autofill": padVal = L.code; cheatsOpen = false; uiOverlay = "keypad"; setFx("look", null, "Cheat: keypad diisi otomatis.", ""); break;
+            case "ap": state.ap = 9; setFx("look", null, "Cheat: AP diisi penuh.", ""); break;
+            case "win": state.winner = 0; state.phase = "over"; setFx("win", "door", "Cheat: pintu terbuka paksa.", ""); break;
+        }
+    }
+
+    function applyAction(action) {
         if (!state || !action || typeof action !== "object") return;
         const t = action.type;
 
         if (t === "start") {
             if (state.phase === "play") return;
-            if (online && actor !== state.seatMap[0] && state.phase !== "over") return;
             const lv = Math.min(LEVELS, Math.max(1, parseInt(action.level, 10) || 1));
-            // posisi pemain diacak tiap game: host tidak selalu P1
-            const seatMap = online ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1];
-            state = makeState(lv, seatMap);
+            state = makeState(lv);
             uiOverlay = null; padVal = ""; armedItem = null; cheatCodeShown = false; sel = 0;
-            publish(); scheduleBot(); return;
+            publish(); return;
         }
         if (t === "cheat") {
-            if (online || actor !== 0 || state.phase !== "play") return;
+            if (state.phase !== "play") return;
             applyCheat(String(action.key || "")); state.cheated = true;
             publish(); return;
         }
         if (state.phase !== "play") return;
         if (t === "end") {
-            if (actor !== state.turn) return;
-            passTurn(actor);
-            if (state.phase === "play") setFx("look", null, actor, seatLabel(actor) + " mengakhiri giliran.", "");
-            publish(); scheduleBot(); return;
+            passTurn();
+            if (state.phase === "play") setFx("look", null, "Kamu mengakhiri giliran.", "");
+            publish(); return;
         }
-        if (actor !== state.turn || state.ap <= 0) return;
+        if (state.ap <= 0) return;
 
         const L = state.layout;
         const id = String(action.id || "");
@@ -482,115 +785,71 @@ export function mount(root, context = {}) {
         if (t === "inspect") {
             if (!NAV_ORDER.includes(id) || id === "door") return;
             state.ap--;
-            if (actor === 1) state.botMem[id] = true;
             if (FREE_SOURCES.includes(id)) {
                 state.looted[id] = true;
                 if (L.keySource === id && !state.keyFound) {
                     state.keyFound = true; state.items.key = true;
-                    setFx("item", id, actor, seatLabel(actor) + " menemukan kunci kecil di " + OBJ_LABEL[id] + "!", "Kunci kuningan masuk inventaris bersama.");
-                } else setFx("look", id, actor, seatLabel(actor) + " memeriksa " + OBJ_LABEL[id] + " — kosong.", "");
+                    setFx("item", id, "Kamu menemukan kunci kecil di " + OBJ_LABEL[id] + "!", "Kunci kuningan masuk inventaris.");
+                } else setFx("look", id, "Kamu memeriksa " + OBJ_LABEL[id] + " — kosong.", "");
             } else if (FREE_CARRIERS.includes(id)) {
                 if (L.carriers.includes(id)) {
-                    state.known[actor][id] = true;
-                    setFx("clue", id, actor, seatLabel(actor) + " mencatat sesuatu dari " + OBJ_LABEL[id] + ".", L.clues[id].text);
-                } else setFx("look", id, actor, "Tidak ada yang istimewa di " + OBJ_LABEL[id] + ".", "");
+                    state.known[id] = true;
+                    setFx("clue", id, "Kamu mencatat sesuatu dari " + OBJ_LABEL[id] + ".", L.clues[id].text);
+                } else setFx("look", id, "Tidak ada yang istimewa di " + OBJ_LABEL[id] + ".", "");
             } else if (L.containers.includes(id)) {
                 if (state.open[id]) {
-                    const txt = revealContainer(actor, id);
-                    setFx("clue", id, actor, seatLabel(actor) + " membaca isi " + OBJ_LABEL[id] + ".", txt || "Wadah itu kosong.");
-                } else setFx("look", id, actor, OBJ_LABEL[id] + " terkunci.", "");
+                    const txt = revealContainer(id);
+                    setFx("clue", id, "Kamu membaca isi " + OBJ_LABEL[id] + ".", txt || "Wadah itu kosong.");
+                } else setFx("look", id, OBJ_LABEL[id] + " terkunci.", "");
             } else if (id === "poster" && L.poster) {
                 if (state.revealed.poster) {
-                    state.known[actor].poster = true;
-                    setFx("clue", id, actor, seatLabel(actor) + " membaca poster.", L.clues.poster.text);
-                } else setFx("look", id, actor, "Poster itu tampak kosong.", "");
+                    state.known.poster = true;
+                    setFx("clue", id, "Kamu membaca poster.", L.clues.poster.text);
+                } else setFx("look", id, "Poster itu tampak kosong.", "");
             } else if (id === "painting") {
                 if (L.orderLoc === "painting") {
-                    state.orderKnown[actor] = true;
-                    setFx("clue", id, actor, seatLabel(actor) + " menemukan goresan di balik lukisan.", orderText());
-                } else setFx("look", id, actor, "Hanya lukisan pantai biasa.", "");
+                    state.orderKnown = true;
+                    setFx("clue", id, "Kamu menemukan goresan di balik lukisan.", orderText());
+                } else setFx("look", id, "Hanya lukisan pantai biasa.", "");
             } else return;
         } else if (t === "use") {
             const item = String(action.item || "");
             if (!ITEM_LABEL[item] || !state.items[item] || !NAV_ORDER.includes(id)) return;
             state.ap--;
             if (id === "poster" && item === "uv" && L.poster && !state.revealed.poster) {
-                state.revealed.poster = true; state.known[actor].poster = true;
-                setFx("uv", id, actor, "Sinar UV menyapu poster — tulisan tersembunyi muncul!", L.clues.poster.text);
+                state.revealed.poster = true; state.known.poster = true;
+                setFx("uv", id, "Sinar UV menyapu poster — tulisan tersembunyi muncul!", L.clues.poster.text);
             } else if (L.containers.includes(id) && CONTAINER_REQ[id] === item && !state.open[id]) {
                 state.open[id] = true; state.items[item] = false;
                 const c = L.contents[id];
                 if (c.item) state.items[c.item] = true;
-                const txt = revealContainer(actor, id);
-                setFx("unlock", id, actor,
-                    seatLabel(actor) + " membuka " + OBJ_LABEL[id] + (c.item ? " — ada " + ITEM_LABEL[c.item] + " di dalam!" : "!"),
-                    txt || (c.item ? ITEM_LABEL[c.item] + " masuk inventaris bersama." : ""));
+                const txt = revealContainer(id);
+                setFx("unlock", id,
+                    "Kamu membuka " + OBJ_LABEL[id] + (c.item ? " — ada " + ITEM_LABEL[c.item] + " di dalam!" : "!"),
+                    txt || (c.item ? ITEM_LABEL[c.item] + " masuk inventaris." : ""));
             } else {
-                setFx("deny", id, actor, ITEM_LABEL[item] + " tidak cocok dengan " + (OBJ_LABEL[id] || "itu") + ".", "");
+                setFx("deny", id, ITEM_LABEL[item] + " tidak cocok dengan " + (OBJ_LABEL[id] || "itu") + ".", "");
             }
         } else if (t === "code") {
             const v = String(action.value || "");
             if (!/^\d{4}$/.test(v)) return;
             if (v === L.code) {
-                state.winner = actor; state.phase = "over"; state.turnsTaken[actor]++;
-                setFx("win", "door", actor, "Kode benar — kunci terbuka. " + seatLabel(actor) + " lolos!", "");
-                if (!online && actor === 0 && !state.cheated) saveBest(state.turnsTaken[0]);
+                state.winner = 0; state.phase = "over"; state.turnsTaken++;
+                setFx("win", "door", "Kode benar — kunci terbuka. Kamu lolos!", "");
+                if (!state.cheated) saveBest(state.turnsTaken);
             } else {
                 state.ap = Math.max(0, state.ap - 2);
-                setFx("badcode", null, actor, "Kode salah. Keypad menolak (−2 AP).", "");
+                setFx("badcode", null, "Kode salah. Keypad menolak (−2 AP).", "");
             }
         } else return;
 
-        if (state.phase === "play" && state.ap <= 0) passTurn(actor);
-        publish(); scheduleBot();
+        if (state.phase === "play" && state.ap <= 0) passTurn();
+        publish();
     }
 
-    function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, mySeat());
-    }
+    function submitAction(action) { applyAction(action); }
 
-    /* ---------------- bot (mode ai, dijalankan host lokal) ---------------- */
-    function botChoose() {
-        const L = state.layout, k = state.known[1];
-        if (L.carriers.every((c) => k[c]) && state.orderKnown[1]) return { type: "code", value: L.code };
-        if (state.cheatFreeze) return { type: "end" };
-        for (const c of L.containers) if (!state.open[c] && state.items[CONTAINER_REQ[c]]) return { type: "use", item: CONTAINER_REQ[c], id: c };
-        if (L.poster && !state.revealed.poster && state.items.uv) return { type: "use", item: "uv", id: "poster" };
-        if (!state.keyFound) {
-            const s = FREE_SOURCES.filter((x) => !state.botMem[x]);
-            if (s.length) return { type: "inspect", id: s[Math.floor(Math.random() * s.length)] };
-        }
-        const free = FREE_CARRIERS.filter((c) => !state.botMem[c]);
-        if (free.length) return { type: "inspect", id: free[Math.floor(Math.random() * free.length)] };
-        for (const c of L.containers) {
-            if (state.open[c] && ((L.contents[c].clue && !k[c]) || (L.contents[c].order && !state.orderKnown[1]))) return { type: "inspect", id: c };
-        }
-        if (L.poster && state.revealed.poster && !k.poster) return { type: "inspect", id: "poster" };
-        if (!state.orderKnown[1]) {
-            const loc = L.orderLoc;
-            if (loc === "painting" && !state.botMem.painting) return { type: "inspect", id: "painting" };
-            if (state.open[loc]) return { type: "inspect", id: loc };
-        }
-        return { type: "end" };
-    }
-    function botStep() {
-        if (destroyed || paused || online || !state || state.phase !== "play" || state.turn !== 1) return;
-        const hesitate = state.level <= 2 ? 0.25 : 0.15; // bot kadang ragu → bisa dikalahkan
-        const a = Math.random() < hesitate ? { type: "end" } : botChoose();
-        applyAction(a, 1);
-    }
-    function scheduleBot() {
-        clearTimer("bot");
-        if (!online && state && state.phase === "play" && state.turn === 1)
-            later("bot", botStep, 650 + Math.random() * 700);
-    }
-
-    /* ---------------- render ---------------- */
-    function publish() {
-        render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
+    function publish() { render(); }
 
     function presentIds() {
         if (!state || !state.layout) return ["door"];
@@ -600,107 +859,604 @@ export function mount(root, context = {}) {
     }
 
     function lockIcon(x, y) {
-        return '<path class="er-locki" d="M' + x + " " + y + " h10 v8 h-10 z M" + (x + 2) + " " + y + " v-3 a3 3 0 0 1 6 0 v3\"/>";
+        return '<path class="er-locki" d="M' + x + " " + y + " h10 v8 h-10 z M" + (x + 2) + " " + y + " v-3 a3 3 0 0 1 6 0 v3" + '"/>';
     }
-    function knownDot(x, y) { return '<circle class="er-dot" cx="' + x + '" cy="' + y + '" r="3"/>'; }
+
+    /* ---- Enhanced 3D SVG scene with detailed furniture ---- */
+    function svgDefs() {
+        return `
+        <defs>
+            <linearGradient id="er-wallGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#1e293b"/>
+                <stop offset="50%" stop-color="#141c2b"/>
+                <stop offset="100%" stop-color="#0c1220"/>
+            </linearGradient>
+            <linearGradient id="er-floorGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#1a2332"/>
+                <stop offset="100%" stop-color="#0a0f16"/>
+            </linearGradient>
+            <linearGradient id="er-woodGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#5c4a3a"/>
+                <stop offset="30%" stop-color="#4a3a2a"/>
+                <stop offset="70%" stop-color="#3d2f22"/>
+                <stop offset="100%" stop-color="#2d2218"/>
+            </linearGradient>
+            <linearGradient id="er-woodDark" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#3d2f22"/>
+                <stop offset="100%" stop-color="#251a12"/>
+            </linearGradient>
+            <linearGradient id="er-metalGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#4a5568"/>
+                <stop offset="50%" stop-color="#2d3748"/>
+                <stop offset="100%" stop-color="#1a202c"/>
+            </linearGradient>
+            <linearGradient id="er-goldGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#fcd34d"/>
+                <stop offset="50%" stop-color="#d97706"/>
+                <stop offset="100%" stop-color="#92400e"/>
+            </linearGradient>
+            <linearGradient id="er-doorPanel" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#2d3748"/>
+                <stop offset="50%" stop-color="#1f2937"/>
+                <stop offset="100%" stop-color="#111827"/>
+            </linearGradient>
+            <linearGradient id="er-cushionGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#4a5568"/>
+                <stop offset="100%" stop-color="#2d3748"/>
+            </linearGradient>
+            <linearGradient id="er-potGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#92400e"/>
+                <stop offset="100%" stop-color="#78350f"/>
+            </linearGradient>
+            <radialGradient id="er-lampGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#fde68a" stop-opacity="0.8"/>
+                <stop offset="60%" stop-color="#f59e0b" stop-opacity="0.3"/>
+                <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="er-uvGrad" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#a855f7" stop-opacity="0.9"/>
+                <stop offset="40%" stop-color="#7c3aed" stop-opacity="0.5"/>
+                <stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="er-ambientLight" cx="50%" cy="20%" r="70%">
+                <stop offset="0%" stop-color="#5eead4" stop-opacity="0.08"/>
+                <stop offset="100%" stop-color="#5eead4" stop-opacity="0"/>
+            </radialGradient>
+            <pattern id="er-woodPattern" patternUnits="userSpaceOnUse" width="40" height="12" patternTransform="rotate(5)">
+                <rect width="40" height="12" fill="#3d2f22"/>
+                <path d="M0 4 Q10 2 20 5 T40 4" stroke="#4a3a2a" stroke-width="0.8" fill="none" opacity="0.6"/>
+                <path d="M0 8 Q15 6 30 9 T40 8" stroke="#2d2218" stroke-width="0.5" fill="none" opacity="0.4"/>
+            </pattern>
+            <filter id="er-shadow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur in="SourceAlpha" stdDeviation="3"/>
+                <feOffset dx="2" dy="4" result="offsetblur"/>
+                <feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>
+                <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+            <filter id="er-glow">
+                <feGaussianBlur stdDeviation="2.5" result="coloredBlur"/>
+                <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+            <filter id="er-innerShadow">
+                <feOffset dx="0" dy="2"/>
+                <feGaussianBlur stdDeviation="2" result="offset-blur"/>
+                <feComposite operator="out" in="SourceGraphic" in2="offset-blur" result="inverse"/>
+                <feFlood flood-color="#000" flood-opacity="0.4" result="color"/>
+                <feComposite operator="in" in="color" in2="inverse" result="shadow"/>
+                <feComposite operator="over" in="shadow" in2="SourceGraphic"/>
+            </filter>
+        </defs>
+        `;
+    }
 
     function sceneSVG() {
         if (!state || !state.layout)
-            return '<rect x="2" y="2" width="716" height="436" rx="14" fill="#10151d" stroke="#2a3140"/><text x="360" y="220" fill="#667089" font-size="14" text-anchor="middle">Menghubungkan…</text>';
-        const L = state.layout, me = mySeat(), k = state.known[me];
+            return '<rect x="2" y="2" width="716" height="436" rx="14" fill="#10151d" stroke="#2a3140"/><text x="360" y="220" fill="#667089" font-size="14" text-anchor="middle">Menyiapkan ruangan…</text>';
+        const L = state.layout, k = state.known;
         const ids = presentIds();
         if (sel >= ids.length) sel = 0;
         const selId = ids[sel];
         const cls = (id, extra) => "er-obj" + (id === selId ? " er-sel" : "") + (extra ? " " + extra : "");
         const p = [];
-        p.push('<rect x="2" y="2" width="716" height="436" rx="14" fill="#10151d" stroke="#2a3140" stroke-width="2"/>');
-        p.push('<path d="M2 352 H718" stroke="#1c2333" stroke-width="2"/>');
 
-        /* pintu */
-        p.push('<g data-obj="door" class="' + cls("door") + '"><rect x="606" y="90" width="96" height="262" rx="8" fill="#161c28" stroke="#2a3140" stroke-width="2"/><rect class="er-doorpanel" x="614" y="98" width="80" height="246" rx="6" fill="#1b2130" stroke="#2a3140" stroke-width="2"/><rect x="628" y="120" width="52" height="26" rx="4" fill="#0b0f16" stroke="#5eead4" stroke-width="1.5"/><text x="654" y="138" class="er-tiny" text-anchor="middle">••••</text><circle cx="682" cy="230" r="4" fill="#8b93a7"/><text x="654" y="368" class="er-lab" text-anchor="middle">pintu</text></g>');
+        p.push(svgDefs());
 
-        /* lukisan */
-        p.push('<g data-obj="painting" class="' + cls("painting") + '"><rect x="64" y="64" width="128" height="86" rx="6" fill="#161c28" stroke="#2a3140" stroke-width="2"/><path d="M76 128 q26 -26 52 -6 q22 16 52 -14" fill="none" stroke="#3b4a63" stroke-width="3" stroke-linecap="round"/>' +
-            (state.orderKnown[me] && L.orderLoc === "painting" ? '<text x="128" y="98" class="er-tiny" text-anchor="middle">' + L.order.map((c) => CARRIER_ICON[c]).join(" ") + "</text>" : "") +
-            '<text x="128" y="166" class="er-lab" text-anchor="middle">lukisan</text></g>');
+        // Room background - wall
+        p.push('<rect x="0" y="0" width="720" height="440" rx="12" fill="url(#er-wallGrad)"/>');
 
-        /* poster (level 4+) */
+        // Ambient ceiling light glow
+        p.push('<rect class="er-ambient-glow" x="0" y="0" width="720" height="250" fill="url(#er-ambientLight)" pointer-events="none"/>');
+
+        // Wall texture/pattern lines
+        for (let i = 0; i < 8; i++) {
+            p.push('<line x1="0" y1="' + (i * 55 + 30) + '" x2="720" y2="' + (i * 55 + 30) + '" stroke="#1a2332" stroke-width="0.5" opacity="0.3"/>');
+        }
+
+        // Floor with perspective grid
+        p.push('<path d="M0 340 L720 340 L720 440 L0 440 Z" fill="url(#er-floorGrad)"/>');
+        // Floor planks
+        for (let i = 0; i < 12; i++) {
+            const x = i * 60;
+            p.push('<line x1="' + x + '" y1="340" x2="' + (x - 20) + '" y2="440" stroke="#0f1520" stroke-width="1" opacity="0.4"/>');
+        }
+        p.push('<line x1="0" y1="340" x2="720" y2="340" stroke="#2a3140" stroke-width="2"/>');
+        p.push('<line x1="0" y1="380" x2="720" y2="380" stroke="#0a0f16" stroke-width="0.5" opacity="0.3"/>');
+        p.push('<line x1="0" y1="410" x2="720" y2="410" stroke="#0a0f16" stroke-width="0.5" opacity="0.3"/>');
+
+        // ===== DOOR (detailed 3D wooden door) =====
+        p.push('<g data-obj="door" class="' + cls("door") + '" filter="url(#er-shadow)">');
+        // Door frame
+        p.push('<rect x="600" y="80" width="110" height="280" rx="4" fill="url(#er-woodDark)"/>');
+        p.push('<rect x="604" y="84" width="102" height="272" rx="3" fill="url(#er-woodGrad)"/>');
+        // Door panels with 3D effect
+        p.push('<rect x="612" y="92" width="86" height="100" rx="4" fill="url(#er-doorPanel)" stroke="#0a0f16" stroke-width="1"/>');
+        p.push('<rect x="614" y="94" width="82" height="2" fill="#4a5568" opacity="0.3"/>');
+        p.push('<rect x="612" y="210" width="86" height="100" rx="4" fill="url(#er-doorPanel)" stroke="#0a0f16" stroke-width="1"/>');
+        p.push('<rect x="614" y="212" width="82" height="2" fill="#4a5568" opacity="0.3"/>');
+        // Door handle (gold)
+        p.push('<circle cx="685" cy="220" r="7" fill="url(#er-goldGrad)" filter="url(#er-glow)"/>');
+        p.push('<circle cx="685" cy="220" r="3" fill="#92400e"/>');
+        p.push('<rect x="681" y="220" width="8" height="14" rx="2" fill="url(#er-goldGrad)"/>');
+        // Keypad with LED glow
+        p.push('<rect x="616" y="110" width="50" height="28" rx="3" fill="#0a0f16" stroke="#5eead4" stroke-width="1"/>');
+        p.push('<text x="641" y="128" class="er-tiny" text-anchor="middle" fill="#5eead4" filter="url(#er-glow)">••••</text>');
+        // Keypad indicator LED
+        p.push('<circle cx="672" cy="124" r="2" fill="#5eead4" filter="url(#er-glow)"/>');
+        p.push('<text x="655" y="370" class="er-lab" text-anchor="middle">pintu</text>');
+        p.push('</g>');
+
+        // ===== PAINTING (framed landscape) =====
+        p.push('<g data-obj="painting" class="' + cls("painting") + '" filter="url(#er-shadow)">');
+        // Ornate gold frame
+        p.push('<rect x="58" y="58" width="140" height="98" rx="4" fill="url(#er-goldGrad)"/>');
+        p.push('<rect x="62" y="62" width="132" height="90" rx="2" fill="#1a202c"/>');
+        // Canvas with landscape
+        p.push('<rect x="66" y="66" width="124" height="82" rx="2" fill="#2d3748"/>');
+        // Sky gradient
+        p.push('<rect x="66" y="66" width="124" height="40" fill="#4a5568"/>');
+        // Mountains
+        p.push('<path d="M66 106 L100 75 L130 95 L160 70 L190 100 L190 148 L66 148 Z" fill="#374151"/>');
+        // Sun/moon
+        p.push('<circle cx="165" cy="82" r="8" fill="#fcd34d" opacity="0.8"/>');
+        // Sea
+        p.push('<path d="M66 120 Q100 115 130 120 T190 120 L190 148 L66 148 Z" fill="#1e3a5f"/>');
+        // Order icons on painting if known
+        if (state.orderKnown && L.orderLoc === "painting") {
+            p.push('<rect x="75" y="82" width="106" height="20" rx="4" fill="rgba(94,234,212,0.15)"/>');
+            p.push('<text x="128" y="96" class="er-tiny" text-anchor="middle" fill="#5eead4" font-size="14">' + L.order.map((c) => CARRIER_ICON[c]).join(" ") + "</text>");
+        }
+        p.push('<text x="128" y="168" class="er-lab" text-anchor="middle">lukisan</text>');
+        p.push('</g>');
+
+        // ===== POSTER (with UV reveal animation) =====
         if (L.poster) {
-            p.push('<g data-obj="poster" class="' + cls("poster") + '"><rect x="214" y="66" width="74" height="100" rx="4" fill="#161c28" stroke="#2a3140" stroke-width="2"/>' +
-                (state.revealed.poster ? '<path d="M226 100 h50 M226 116 h38 M226 132 h46" stroke="#5eead4" stroke-width="2" stroke-linecap="round" opacity=".8"/><text x="251" y="156" class="er-tiny" text-anchor="middle">✶</text>' : (!state.items.uv ? lockIcon(246, 108) : "")) +
-                (k.poster ? knownDot(282, 72) : "") +
-                '<text x="251" y="182" class="er-lab" text-anchor="middle">poster</text></g>');
+            p.push('<g data-obj="poster" class="' + cls("poster") + '" filter="url(#er-shadow)">');
+            // Poster paper
+            p.push('<rect x="210" y="60" width="80" height="110" rx="3" fill="#e5e7eb"/>');
+            p.push('<rect x="210" y="60" width="80" height="110" rx="3" fill="#f3f4f6" opacity="0.5"/>');
+            // Tape strips
+            p.push('<rect x="220" y="55" width="20" height="8" fill="#fbbf24" opacity="0.6" transform="rotate(-5 230 59)"/>');
+            p.push('<rect x="258" y="55" width="20" height="8" fill="#fbbf24" opacity="0.6" transform="rotate(5 268 59)"/>');
+            // Poster content
+            if (state.revealed.poster) {
+                // UV revealed text with glow
+                p.push('<g filter="url(#er-glow)">');
+                p.push('<path d="M222 85 h56" stroke="#a855f7" stroke-width="2" stroke-linecap="round" opacity="0.9"/>');
+                p.push('<path d="M222 100 h42" stroke="#a855f7" stroke-width="2" stroke-linecap="round" opacity="0.9"/>');
+                p.push('<path d="M222 115 h50" stroke="#a855f7" stroke-width="2" stroke-linecap="round" opacity="0.9"/>');
+                p.push('<text x="250" y="145" text-anchor="middle" fill="#a855f7" font-size="18">✶</text>');
+                p.push('</g>');
+                // UV beam effect
+                p.push('<ellipse class="er-uv-beam" cx="250" cy="110" rx="50" ry="60" fill="url(#er-uvGrad)" opacity="0.4"/>');
+            } else {
+                // Blank poster with slight texture
+                p.push('<rect x="218" y="75" width="64" height="3" fill="#d1d5db" rx="1"/>');
+                p.push('<rect x="218" y="90" width="50" height="3" fill="#d1d5db" rx="1"/>');
+                p.push('<rect x="218" y="105" width="58" height="3" fill="#d1d5db" rx="1"/>');
+                if (!state.items.uv) {
+                    p.push(lockIcon(242, 108));
+                } else {
+                    // Hint that UV is needed
+                    p.push('<text x="250" y="115" text-anchor="middle" fill="#9ca3af" font-size="10" font-style="italic">???</text>');
+                }
+            }
+            if (k.poster) p.push('<circle cx="284" cy="68" r="4" fill="#5eead4" filter="url(#er-glow)"/>');
+            p.push('<text x="250" y="186" class="er-lab" text-anchor="middle">poster</text>');
+            p.push('</g>');
         }
 
-        /* jam — jarum hanya menunjukkan digit bagi yang sudah memeriksa */
+        // ===== CLOCK (ornate wall clock with pendulum style) =====
         const cd = k.clock ? L.clues.clock.digit : null;
-        p.push('<g data-obj="clock" class="' + cls("clock") + '"><circle cx="332" cy="112" r="36" fill="#161c28" stroke="#2a3140" stroke-width="2"/><circle cx="332" cy="82" r="1.5" fill="#3b4a63"/><circle cx="362" cy="112" r="1.5" fill="#3b4a63"/><circle cx="332" cy="142" r="1.5" fill="#3b4a63"/><circle cx="302" cy="112" r="1.5" fill="#3b4a63"/><path d="M332 112 L332 86" stroke="' + (cd ? "#5eead4" : "#8b93a7") + '" stroke-width="3" stroke-linecap="round" transform="rotate(' + (cd ? cd * 30 : 0) + ' 332 112)"/><circle cx="332" cy="112" r="3" fill="#8b93a7"/>' +
-            (cd ? "" : '<text x="332" y="128" class="er-lab" text-anchor="middle">?</text>') +
-            (cd ? knownDot(362, 84) : "") +
-            '<text x="332" y="166" class="er-lab" text-anchor="middle">jam</text></g>');
-
-        /* rak buku — jumlah spine merah hanya tampak bagi penemunya */
-        const bd = k.books ? L.clues.books.digit : 0;
-        let spines = "";
-        for (let i = 0; i < 9; i++) spines += '<rect x="' + (440 + i * 18) + '" y="72" width="13" height="92" rx="2" fill="' + (i < bd ? "#f87171" : "#232b3d") + '"/>';
-        p.push('<g data-obj="books" class="' + cls("books") + '"><rect x="430" y="64" width="176" height="108" rx="6" fill="#161c28" stroke="#2a3140" stroke-width="2"/>' + spines +
-            (k.books ? knownDot(600, 70) : "") +
-            '<text x="518" y="188" class="er-lab" text-anchor="middle">rak buku</text></g>');
-
-        /* ventilasi (level 2+) */
-        if (L.containers.includes("vent")) {
-            p.push('<g data-obj="vent" class="' + cls("vent", state.open.vent ? "er-open" : "") + '"><rect x="64" y="196" width="88" height="54" rx="6" fill="' + (state.open.vent ? "#0b0f16" : "#161c28") + '" stroke="#2a3140" stroke-width="2"/><g class="er-ventgrid"><path d="M74 208 h68 M74 220 h68 M74 232 h68 M74 244 h68" stroke="#3b4a63" stroke-width="3" stroke-linecap="round"/></g>' +
-                (state.open.vent ? "" : lockIcon(140, 190)) +
-                (k.vent ? knownDot(146, 202) : "") +
-                '<text x="108" y="266" class="er-lab" text-anchor="middle">ventilasi</text></g>');
-        }
-
-        /* meja + laci */
-        p.push('<g data-obj="desk" class="' + cls("desk", state.open.desk ? "er-open" : "") + '"><rect x="150" y="268" width="190" height="14" rx="4" fill="#232b3d"/><path d="M162 282 v62 M328 282 v62" stroke="#232b3d" stroke-width="8" stroke-linecap="round"/><rect class="er-drawer" x="196" y="230" width="100" height="38" rx="6" fill="' + (state.open.desk ? "#0b0f16" : "#1b2130") + '" stroke="#2a3140" stroke-width="2"/><circle class="er-drawer" cx="246" cy="249" r="4" fill="' + (state.open.desk ? "#5eead4" : "#8b93a7") + '"/>' +
-            (state.open.desk ? "" : lockIcon(276, 240)) +
-            (k.desk ? knownDot(290, 236) : "") +
-            '<text x="245" y="360" class="er-lab" text-anchor="middle">meja &amp; laci</text></g>');
-
-        /* brankas (level 3+) */
-        if (L.containers.includes("safe")) {
-            p.push('<g data-obj="safe" class="' + cls("safe", state.open.safe ? "er-open" : "") + '"><rect x="468" y="292" width="84" height="76" rx="8" fill="#161c28" stroke="#2a3140" stroke-width="2"/><rect x="478" y="302" width="64" height="56" rx="4" fill="' + (state.open.safe ? "#0b0f16" : "#1b2130") + '" stroke="#2a3140" stroke-width="1.5"/><circle cx="510" cy="330" r="11" fill="none" stroke="#3b4a63" stroke-width="2.5"/><path d="M510 330 L510 321" stroke="#8b93a7" stroke-width="2.5" stroke-linecap="round"/>' +
-                (state.open.safe ? "" : lockIcon(534, 286)) +
-                (k.safe ? knownDot(546, 298) : "") +
-                '<text x="510" y="384" class="er-lab" text-anchor="middle">brankas</text></g>');
-        }
-
-        /* tanaman — bunga mekar hanya bagi penemunya */
-        const fd = k.blooms ? L.clues.blooms.digit : 0;
-        let blooms = "";
-        BLOOM_POS.forEach((pos, i) => {
-            blooms += '<circle cx="' + pos[0] + '" cy="' + pos[1] + '" r="' + (i < fd ? 7 : 3.5) + '" fill="' + (i < fd ? "#f472b6" : "#232b3d") + '"/>';
+        const handAngle = cd ? cd * 30 : 0;
+        p.push('<g data-obj="clock" class="' + cls("clock") + '" filter="url(#er-shadow)">');
+        // Clock body (wooden frame)
+        p.push('<circle cx="332" cy="112" r="44" fill="url(#er-woodGrad)"/>');
+        p.push('<circle cx="332" cy="112" r="40" fill="#1a202c" stroke="url(#er-goldGrad)" stroke-width="3"/>');
+        p.push('<circle cx="332" cy="112" r="36" fill="#f5f5f4"/>');
+        // Roman numerals
+        const numerals = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+        numerals.forEach((num, i) => {
+            const angle = (i * 30 - 90) * Math.PI / 180;
+            const nx = 332 + Math.cos(angle) * 28;
+            const ny = 112 + Math.sin(angle) * 28;
+            p.push('<text x="' + nx + '" y="' + (ny + 4) + '" text-anchor="middle" fill="#1a202c" font-size="7" font-weight="bold">' + num + '</text>');
         });
-        p.push('<g data-obj="blooms" class="' + cls("blooms") + '"><path d="M560 330 q-6 -50 -30 -64 M560 330 q0 -58 6 -70 M560 330 q8 -48 32 -60" fill="none" stroke="#2f4a3a" stroke-width="4" stroke-linecap="round"/>' + blooms +
-            '<path d="M534 330 h52 l-7 30 h-38 z" fill="#232b3d" stroke="#2a3140" stroke-width="1.5"/>' +
-            (k.blooms ? knownDot(602, 232) : "") +
-            '<text x="560" y="384" class="er-lab" text-anchor="middle">tanaman</text></g>');
+        // Clock hands
+        p.push('<line x1="332" y1="112" x2="332" y2="88" stroke="#1a202c" stroke-width="3" stroke-linecap="round" transform="rotate(' + handAngle + ' 332 112)"/>');
+        p.push('<line x1="332" y1="112" x2="332" y2="82" stroke="#dc2626" stroke-width="2" stroke-linecap="round" transform="rotate(' + (cd ? cd * 30 + 180 : 90) + ' 332 112)"/>');
+        p.push('<circle cx="332" cy="112" r="4" fill="#1a202c"/>');
+        p.push('<circle cx="332" cy="112" r="2" fill="url(#er-goldGrad)"/>');
+        // Digital display if clue found
+        if (cd) {
+            p.push('<rect x="320" y="132" width="24" height="12" rx="2" fill="#0a0f16"/>');
+            p.push('<text x="332" y="142" text-anchor="middle" fill="#5eead4" font-size="9" font-family="monospace" filter="url(#er-glow)">' + cd + '</text>');
+            p.push('<circle cx="360" cy="84" r="4" fill="#5eead4" filter="url(#er-glow)"/>');
+        }
+        p.push('<text x="332" y="170" class="er-lab" text-anchor="middle">jam</text>');
+        p.push('</g>');
 
-        /* sofa */
-        p.push('<g data-obj="sofa" class="' + cls("sofa", state.looted.sofa ? "er-looted" : "") + '"><rect x="40" y="312" width="150" height="24" rx="8" fill="#1b2130" stroke="#2a3140" stroke-width="2"/><rect x="40" y="330" width="150" height="44" rx="8" fill="#161c28" stroke="#2a3140" stroke-width="2"/><rect class="er-cushion" x="52" y="336" width="60" height="18" rx="6" fill="#232b3d"/><rect x="118" y="336" width="60" height="18" rx="6" fill="#232b3d"/><text x="115" y="392" class="er-lab" text-anchor="middle">sofa</text></g>');
+        // ===== BOOKSHELF (detailed with varied books) =====
+        const bd = k.books ? L.clues.books.digit : 0;
+        p.push('<g data-obj="books" class="' + cls("books") + '" filter="url(#er-shadow)">');
+        // Shelf frame
+        p.push('<rect x="424" y="58" width="188" height="118" rx="4" fill="url(#er-woodDark)"/>');
+        p.push('<rect x="428" y="62" width="180" height="110" rx="2" fill="url(#er-woodGrad)"/>');
+        // Shelves
+        p.push('<rect x="428" y="95" width="180" height="4" fill="#2d2218"/>');
+        p.push('<rect x="428" y="130" width="180" height="4" fill="#2d2218"/>');
+        // Top shelf books
+        const bookColors = ['#dc2626', '#2563eb', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#4f46e5', '#db2777', '#ca8a04', '#059669', '#7c3aed', '#be123c'];
+        let bx = 432;
+        for (let i = 0; i < 11; i++) {
+            const bw = 10 + (i % 3) * 2;
+            const bh = 26 + (i % 4) * 2;
+            const by = 95 - bh;
+            const color = i < bd ? '#dc2626' : bookColors[i % bookColors.length];
+            const pulled = i < bd && i === bd - 1 ? ' transform="rotate(-5 ' + (bx + bw / 2) + ' ' + (by + bh / 2) + ')"' : '';
+            p.push('<rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" rx="1" fill="' + color + '" stroke="#0a0f16" stroke-width="0.5"' + pulled + '/>');
+            // Book spine detail
+            p.push('<line x1="' + (bx + 2) + '" y1="' + (by + 4) + '" x2="' + (bx + 2) + '" y2="' + (by + bh - 4) + '" stroke="rgba(0,0,0,0.3)" stroke-width="1"/>');
+            p.push('<line x1="' + (bx + bw - 2) + '" y1="' + (by + 4) + '" x2="' + (bx + bw - 2) + '" y2="' + (by + bh - 4) + '" stroke="rgba(255,255,255,0.1)" stroke-width="0.5"/>');
+            bx += bw + 2;
+        }
+        // Middle shelf books (fewer)
+        bx = 434;
+        for (let i = 0; i < 7; i++) {
+            const bw = 12 + (i % 2) * 3;
+            const bh = 28;
+            const by = 130 - bh;
+            const color = bookColors[(i + 5) % bookColors.length];
+            p.push('<rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" rx="1" fill="' + color + '" stroke="#0a0f16" stroke-width="0.5"/>');
+            bx += bw + 3;
+        }
+        // Bottom shelf - decorative items
+        p.push('<circle cx="445" cy="158" r="8" fill="#92400e"/>'); // globe
+        p.push('<rect x="470" y="148" width="20" height="18" fill="#1e40af"/>'); // book stack
+        p.push('<rect x="472" y="150" width="20" height="18" fill="#1e3a8a"/>');
+        if (k.books) p.push('<circle cx="606" cy="64" r="4" fill="#5eead4" filter="url(#er-glow)"/>');
+        p.push('<text x="518" y="190" class="er-lab" text-anchor="middle">rak buku</text>');
+        p.push('</g>');
 
-        /* tempat sampah */
-        p.push('<g data-obj="bin" class="' + cls("bin", state.looted.bin ? "er-looted" : "") + '"><path d="M400 340 h36 l-5 46 h-26 z" fill="#161c28" stroke="#2a3140" stroke-width="2"/><path d="M396 340 h44" stroke="#2a3140" stroke-width="3" stroke-linecap="round"' + (state.looted.bin ? ' transform="rotate(14 418 340)"' : "") + "/>" +
-            (state.looted.bin ? '<path d="M400 340 h36 l-5 46 h-26 z" fill="none" stroke="#2a3140" stroke-width="1" opacity=".4" transform="rotate(10 418 386)"/>' : "") +
-            '<text x="418" y="402" class="er-lab" text-anchor="middle">sampah</text></g>');
+        // ===== VENT (metal grille with depth) =====
+        if (L.containers.includes("vent")) {
+            p.push('<g data-obj="vent" class="' + cls("vent", state.open.vent ? "er-open" : "") + '" filter="url(#er-shadow)">');
+            // Vent frame
+            p.push('<rect x="58" y="190" width="100" height="66" rx="4" fill="url(#er-metalGrad)" stroke="#1a202c" stroke-width="1.5"/>');
+            p.push('<rect x="64" y="196" width="88" height="54" rx="2" fill="' + (state.open.vent ? "#0a0f16" : "#1a202c") + '"/>');
+            // Grille slats with 3D effect
+            for (let i = 0; i < 5; i++) {
+                const sy = 200 + i * 10;
+                p.push('<rect x="68" y="' + sy + '" width="80" height="3" rx="1" fill="' + (state.open.vent ? '#2d3748' : '#4a5568') + '"/>');
+                p.push('<rect x="68" y="' + (sy + 3) + '" width="80" height="2" rx="1" fill="' + (state.open.vent ? '#1a202c' : '#2d3748') + '"/>');
+            }
+            // Screws
+            p.push('<circle cx="66" cy="198" r="2" fill="#718096"/>');
+            p.push('<circle cx="150" cy="198" r="2" fill="#718096"/>');
+            p.push('<circle cx="66" cy="248" r="2" fill="#718096"/>');
+            p.push('<circle cx="150" cy="248" r="2" fill="#718096"/>');
+            if (!state.open.vent) p.push(lockIcon(146, 184));
+            if (k.vent) p.push('<circle cx="152" cy="200" r="4" fill="#5eead4" filter="url(#er-glow)"/>');
+            p.push('<text x="108" y="272" class="er-lab" text-anchor="middle">ventilasi</text>');
+            p.push('</g>');
+        }
 
-        /* karpet */
-        p.push('<g data-obj="rug" class="' + cls("rug") + '">' +
-            (state.looted.rug
-                ? '<ellipse cx="320" cy="402" rx="112" ry="20" fill="none" stroke="#2a3140" stroke-width="1.5" stroke-dasharray="4 5"/><ellipse cx="352" cy="400" rx="78" ry="15" fill="#1b2130" stroke="#2a3140" stroke-width="2"/>'
-                : '<ellipse cx="320" cy="402" rx="112" ry="20" fill="#1b2130" stroke="#2a3140" stroke-width="2"/><ellipse cx="320" cy="402" rx="80" ry="13" fill="none" stroke="#232b3d" stroke-width="2"/>') +
-            '<text x="320" y="432" class="er-lab" text-anchor="middle">karpet</text></g>');
+        // ===== DESK (detailed wooden desk with lamp and drawers) =====
+        p.push('<g data-obj="desk" class="' + cls("desk", state.open.desk ? "er-open" : "") + '" filter="url(#er-shadow)">');
+        // Desk shadow on floor
+        p.push('<ellipse cx="245" cy="385" rx="100" ry="12" fill="#0a0f16" opacity="0.5"/>');
+        // Desk legs
+        p.push('<rect x="160" y="285" width="10" height="95" fill="url(#er-woodDark)"/>');
+        p.push('<rect x="320" y="285" width="10" height="95" fill="url(#er-woodDark)"/>');
+        p.push('<rect x="168" y="340" width="154" height="6" fill="url(#er-woodDark)"/>');
+        // Desk top
+        p.push('<rect x="150" y="272" width="190" height="16" rx="3" fill="url(#er-woodGrad)"/>');
+        p.push('<rect x="150" y="272" width="190" height="3" fill="#5c4a3a" opacity="0.4"/>');
+        // Wood grain
+        p.push('<rect x="150" y="272" width="190" height="16" rx="3" fill="url(#er-woodPattern)" opacity="0.3"/>');
+        // Desk lamp (turned on with glow)
+        p.push('<rect x="295" y="250" width="4" height="22" fill="#4a5568"/>');
+        p.push('<path d="M285 240 L315 240 L305 250 L295 250 Z" fill="#1a202c"/>');
+        p.push('<ellipse cx="300" cy="270" rx="25" ry="8" fill="url(#er-lampGlow)" class="er-ambient-glow"/>');
+        // Items on desk
+        p.push('<rect x="175" y="260" width="30" height="12" rx="1" fill="#e5e7eb"/>'); // paper
+        p.push('<rect x="178" y="263" width="24" height="1" fill="#9ca3af"/>');
+        p.push('<rect x="178" y="266" width="18" height="1" fill="#9ca3af"/>');
+        p.push('<circle cx="230" cy="266" r="5" fill="#dc2626"/>'); // red pen holder
+        p.push('<line x1="230" y1="255" x2="230" y2="265" stroke="#1a202c" stroke-width="2"/>');
+        // Drawer
+        p.push('<rect class="er-drawer" x="190" y="230" width="110" height="42" rx="4" fill="' + (state.open.desk ? "#0a0f16" : "#2d3748") + '" stroke="#1a202c" stroke-width="2"/>');
+        if (state.open.desk) {
+            // Open drawer showing contents
+            p.push('<rect x="195" y="235" width="100" height="32" fill="#1a202c"/>');
+            p.push('<circle cx="245" cy="251" r="6" fill="url(#er-goldGrad)"/>'); // key/item inside
+        } else {
+            p.push('<rect x="195" y="235" width="100" height="32" rx="2" fill="url(#er-woodGrad)"/>');
+            p.push('<circle class="er-drawer" cx="245" cy="251" r="5" fill="url(#er-goldGrad)"/>');
+            p.push(lockIcon(280, 240));
+        }
+        if (k.desk) p.push('<circle cx="294" cy="236" r="4" fill="#5eead4" filter="url(#er-glow)"/>');
+        p.push('<text x="245" y="398" class="er-lab" text-anchor="middle">meja &amp; laci</text>');
+        p.push('</g>');
+
+        // ===== SAFE (heavy metal safe with dial) =====
+        if (L.containers.includes("safe")) {
+            p.push('<g data-obj="safe" class="' + cls("safe", state.open.safe ? "er-open" : "") + '" filter="url(#er-shadow)">');
+            // Safe shadow
+            p.push('<ellipse cx="510" cy="378" rx="48" ry="8" fill="#0a0f16" opacity="0.5"/>');
+            // Safe body
+            p.push('<rect x="462" y="286" width="96" height="86" rx="6" fill="url(#er-metalGrad)" stroke="#0a0f16" stroke-width="2"/>');
+            p.push('<rect x="462" y="286" width="96" height="4" fill="#4a5568" opacity="0.4"/>');
+            // Safe door
+            p.push('<rect x="470" y="294" width="80" height="70" rx="3" fill="' + (state.open.safe ? "#0a0f16" : "#1f2937") + '" stroke="#0a0f16" stroke-width="1.5"/>');
+            if (state.open.safe) {
+                // Open safe showing interior
+                p.push('<rect x="474" y="298" width="72" height="62" fill="#111827"/>');
+                p.push('<rect x="480" y="310" width="60" height="4" fill="#4a5568"/>');
+                p.push('<circle cx="510" cy="330" r="8" fill="url(#er-goldGrad)" filter="url(#er-glow)"/>');
+            } else {
+                // Combination dial
+                p.push('<circle cx="510" cy="325" r="16" fill="#1a202c" stroke="#4a5568" stroke-width="2"/>');
+                p.push('<circle cx="510" cy="325" r="12" fill="#2d3748"/>');
+                // Dial numbers
+                for (let i = 0; i < 12; i++) {
+                    const angle = (i * 30 - 90) * Math.PI / 180;
+                    const nx = 510 + Math.cos(angle) * 14;
+                    const ny = 325 + Math.sin(angle) * 14;
+                    p.push('<line x1="' + nx + '" y1="' + ny + '" x2="' + (510 + Math.cos(angle) * 10) + '" y2="' + (325 + Math.sin(angle) * 10) + '" stroke="#718096" stroke-width="1"/>');
+                }
+                p.push('<line x1="510" y1="325" x2="510" y2="315" stroke="#dc2626" stroke-width="2" stroke-linecap="round"/>');
+                p.push('<circle cx="510" cy="325" r="3" fill="#dc2626"/>');
+                // Handle
+                p.push('<rect x="480" y="352" width="60" height="8" rx="4" fill="url(#er-goldGrad)"/>');
+                p.push('<circle cx="480" cy="356" r="5" fill="url(#er-goldGrad)"/>');
+                p.push('<circle cx="540" cy="356" r="5" fill="url(#er-goldGrad)"/>');
+                p.push(lockIcon(540, 280));
+            }
+            // Rivets
+            p.push('<circle cx="468" cy="292" r="2" fill="#718096"/>');
+            p.push('<circle cx="552" cy="292" r="2" fill="#718096"/>');
+            p.push('<circle cx="468" cy="366" r="2" fill="#718096"/>');
+            p.push('<circle cx="552" cy="366" r="2" fill="#718096"/>');
+            if (k.safe) p.push('<circle cx="554" cy="298" r="4" fill="#5eead4" filter="url(#er-glow)"/>');
+            p.push('<text x="510" y="386" class="er-lab" text-anchor="middle">brankas</text>');
+            p.push('</g>');
+        }
+
+        // ===== PLANT/BLOOMS (ceramic pot with flowers) =====
+        const fd = k.blooms ? L.clues.blooms.digit : 0;
+        p.push('<g data-obj="blooms" class="' + cls("blooms") + '" filter="url(#er-shadow)">');
+        // Plant shadow
+        p.push('<ellipse cx="560" cy="385" rx="35" ry="6" fill="#0a0f16" opacity="0.4"/>');
+        // Ceramic pot
+        p.push('<path d="M530 330 L535 380 L585 380 L590 330 Z" fill="url(#er-potGrad)" stroke="#451a03" stroke-width="1.5"/>');
+        p.push('<rect x="525" y="324" width="70" height="10" rx="3" fill="#78350f"/>');
+        p.push('<rect x="525" y="324" width="70" height="3" fill="#92400e" opacity="0.5"/>');
+        // Pot rim detail
+        p.push('<ellipse cx="560" cy="328" rx="32" ry="3" fill="#451a03" opacity="0.3"/>');
+        // Soil
+        p.push('<ellipse cx="560" cy="328" rx="28" ry="4" fill="#2d1810"/>');
+        // Leaves and stems
+        p.push('<path d="M560 326 Q552 280 538 255" fill="none" stroke="#166534" stroke-width="4" stroke-linecap="round"/>');
+        p.push('<path d="M560 326 Q560 270 565 240" fill="none" stroke="#15803d" stroke-width="4" stroke-linecap="round"/>');
+        p.push('<path d="M560 326 Q572 275 590 252" fill="none" stroke="#166534" stroke-width="4" stroke-linecap="round"/>');
+        // Leaf shapes
+        p.push('<ellipse cx="540" cy="260" rx="10" ry="5" fill="#15803d" transform="rotate(-25 540 260)"/>');
+        p.push('<ellipse cx="566" cy="245" rx="9" ry="5" fill="#166534" transform="rotate(5 566 245)"/>');
+        p.push('<ellipse cx="588" cy="258" rx="10" ry="5" fill="#15803d" transform="rotate(30 588 258)"/>');
+        // Flowers (bloom when clue found)
+        BLOOM_POS.forEach((pos, i) => {
+            if (i < fd) {
+                // Full bloomed flower with petals
+                const [fx, fy] = pos;
+                const colors = ['#f472b6', '#ec4899', '#db2777', '#f9a8d4'];
+                const color = colors[i % colors.length];
+                // Petals
+                for (let p2 = 0; p2 < 5; p2++) {
+                    const angle = (p2 * 72) * Math.PI / 180;
+                    const px = fx + Math.cos(angle) * 5;
+                    const py = fy + Math.sin(angle) * 5;
+                    p.push('<circle cx="' + px + '" cy="' + py + '" r="4" fill="' + color + '" opacity="0.9"/>');
+                }
+                p.push('<circle cx="' + fx + '" cy="' + fy + '" r="3" fill="#fbbf24"/>');
+            } else {
+                // Bud
+                p.push('<circle cx="' + pos[0] + '" cy="' + pos[1] + '" r="3.5" fill="#2d3748"/>');
+            }
+        });
+        if (k.blooms) p.push('<circle cx="602" cy="232" r="4" fill="#5eead4" filter="url(#er-glow)"/>');
+        p.push('<text x="560" y="398" class="er-lab" text-anchor="middle">tanaman</text>');
+        p.push('</g>');
+
+        // ===== SOFA (detailed 3D sofa with cushions) =====
+        p.push('<g data-obj="sofa" class="' + cls("sofa", state.looted.sofa ? "er-looted" : "") + '" filter="url(#er-shadow)">');
+        // Sofa shadow
+        p.push('<ellipse cx="115" cy="382" rx="80" ry="10" fill="#0a0f16" opacity="0.5"/>');
+        // Sofa base
+        p.push('<rect x="34" y="336" width="160" height="40" rx="10" fill="#1f2937" stroke="#111827" stroke-width="1.5"/>');
+        // Back rest
+        p.push('<rect x="34" y="308" width="160" height="32" rx="10" fill="#374151" stroke="#1f2937" stroke-width="1"/>');
+        p.push('<rect x="36" y="310" width="156" height="4" fill="#4b5563" opacity="0.4"/>');
+        // Arm rests
+        p.push('<rect x="28" y="315" width="20" height="55" rx="8" fill="#374151" stroke="#1f2937" stroke-width="1"/>');
+        p.push('<rect x="180" y="315" width="20" height="55" rx="8" fill="#374151" stroke="#1f2937" stroke-width="1"/>');
+        // Seat cushions
+        p.push('<rect x="44" y="340" width="65" height="22" rx="8" fill="url(#er-cushionGrad)" stroke="#1f2937" stroke-width="0.5"/>');
+        p.push('<rect x="119" y="340" width="65" height="22" rx="8" fill="url(#er-cushionGrad)" stroke="#1f2937" stroke-width="0.5"/>');
+        // Cushion details (stitching)
+        p.push('<line x1="76" y1="342" x2="76" y2="360" stroke="#1f2937" stroke-width="1" opacity="0.4"/>');
+        p.push('<line x1="152" y1="342" x2="152" y2="360" stroke="#1f2937" stroke-width="1" opacity="0.4"/>');
+        // Throw pillows
+        p.push('<rect x="50" y="318" width="22" height="16" rx="4" fill="#7c3aed" opacity="0.9"/>');
+        p.push('<rect x="156" y="318" width="22" height="16" rx="4" fill="#0891b2" opacity="0.9"/>');
+        // Legs
+        p.push('<rect x="48" y="372" width="6" height="10" fill="#1a202c"/>');
+        p.push('<rect x="174" y="372" width="6" height="10" fill="#1a202c"/>');
+        if (state.looted.sofa) {
+            p.push('<text x="115" y="352" text-anchor="middle" fill="#6b7280" font-size="9">✓</text>');
+        }
+        p.push('<text x="115" y="396" class="er-lab" text-anchor="middle">sofa</text>');
+        p.push('</g>');
+
+        // ===== RUG (patterned rug on floor) =====
+        p.push('<g data-obj="rug" class="' + cls("rug") + '">');
+        if (state.looted.rug) {
+            // Rolled up rug
+            p.push('<ellipse cx="380" cy="410" rx="70" ry="15" fill="#1f2937" stroke="#111827" stroke-width="1.5"/>');
+            p.push('<ellipse cx="380" cy="408" rx="65" ry="12" fill="none" stroke="#374151" stroke-width="1"/>');
+            p.push('<rect x="315" y="405" width="130" height="10" rx="5" fill="url(#er-woodGrad)"/>');
+            // Pattern on rolled rug
+            for (let i = 0; i < 5; i++) {
+                p.push('<line x1="' + (330 + i * 25) + '" y1="408" x2="' + (330 + i * 25) + '" y2="412" stroke="#dc2626" stroke-width="1" opacity="0.5"/>');
+            }
+        } else {
+            // Flat rug with pattern
+            p.push('<ellipse cx="320" cy="405" rx="120" ry="22" fill="#1f2937" stroke="#111827" stroke-width="2"/>');
+            p.push('<ellipse cx="320" cy="405" rx="105" ry="18" fill="none" stroke="#4b5563" stroke-width="1"/>');
+            p.push('<ellipse cx="320" cy="405" rx="85" ry="14" fill="none" stroke="#6b7280" stroke-width="0.5"/>');
+            // Pattern details
+            for (let i = 0; i < 8; i++) {
+                const angle = (i * 45) * Math.PI / 180;
+                const x1 = 320 + Math.cos(angle) * 40;
+                const y1 = 405 + Math.sin(angle) * 8;
+                const x2 = 320 + Math.cos(angle) * 70;
+                const y2 = 405 + Math.sin(angle) * 14;
+                p.push('<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#dc2626" stroke-width="1.5" opacity="0.6"/>');
+            }
+            // Center medallion
+            p.push('<circle cx="320" cy="405" r="8" fill="#dc2626" opacity="0.7"/>');
+            p.push('<circle cx="320" cy="405" r="4" fill="#fbbf24" opacity="0.8"/>');
+        }
+        p.push('<text x="320" y="438" class="er-lab" text-anchor="middle">karpet</text>');
+        p.push('</g>');
+
+        // ===== BIN (metal trash can) =====
+        p.push('<g data-obj="bin" class="' + cls("bin", state.looted.bin ? "er-looted" : "") + '" filter="url(#er-shadow)">');
+        // Bin shadow
+        p.push('<ellipse cx="418" cy="395" rx="22" ry="5" fill="#0a0f16" opacity="0.4"/>');
+        if (state.looted.bin) {
+            // Tipped over bin
+            p.push('<g transform="rotate(25 418 375)">');
+            p.push('<path d="M398 340 L404 386 L432 386 L438 340 Z" fill="url(#er-metalGrad)" stroke="#111827" stroke-width="1.5"/>');
+            p.push('<ellipse cx="418" cy="340" rx="20" ry="5" fill="#1a202c" stroke="#111827" stroke-width="1"/>');
+            p.push('<rect x="395" y="336" width="46" height="4" fill="#4a5568"/>');
+            p.push('</g>');
+            // Scattered trash
+            p.push('<rect x="440" y="378" width="15" height="10" rx="2" fill="#e5e7eb" transform="rotate(15 447 383)"/>');
+            p.push('<circle cx="452" cy="388" r="4" fill="#dc2626" opacity="0.7"/>');
+        } else {
+            // Upright bin
+            p.push('<path d="M398 340 L404 386 L432 386 L438 340 Z" fill="url(#er-metalGrad)" stroke="#111827" stroke-width="1.5"/>');
+            p.push('<ellipse cx="418" cy="340" rx="20" ry="5" fill="#1a202c" stroke="#111827" stroke-width="1"/>');
+            p.push('<ellipse cx="418" cy="342" rx="16" ry="3" fill="#0a0f16"/>');
+            // Rim
+            p.push('<rect x="395" y="336" width="46" height="4" fill="#4a5568"/>');
+            p.push('<rect x="395" y="336" width="46" height="1" fill="#718096" opacity="0.5"/>');
+            // Vertical ridges
+            for (let i = 0; i < 6; i++) {
+                const rx = 402 + i * 6;
+                p.push('<line x1="' + rx + '" y1="342" x2="' + (rx + 2) + '" y2="384" stroke="#111827" stroke-width="0.5" opacity="0.4"/>');
+            }
+        }
+        p.push('<text x="418" y="406" class="er-lab" text-anchor="middle">sampah</text>');
+        p.push('</g>');
 
         return p.join("");
     }
 
+    /* ---- Bottom bar rendering with inventory and clue progress ---- */
+    function renderBottomBar() {
+        const bar = $('[data-el="bottomBar"]');
+        if (!bar || !state || !state.layout) { bar && (bar.innerHTML = ''); return; }
+
+        const L = state.layout;
+        const totalClues = L.carriers.length;
+        const foundClues = L.carriers.filter(c => state.known[c]).length;
+        const orderStatus = state.orderKnown ? 1 : 0;
+        const totalProgress = totalClues + 1;
+        const currentProgress = foundClues + orderStatus;
+
+        const html = [];
+
+        // Left section: Clue progress
+        html.push('<div class="er-bottom-section">');
+        html.push('<div class="er-bottom-label">');
+        html.push('<span>🔍 Petunjuk</span>');
+        html.push('<div class="er-clue-progress" title="' + foundClues + '/' + totalClues + ' petunjuk ditemukan">');
+        for (let i = 0; i < totalClues; i++) {
+            const carrier = L.carriers[i];
+            html.push('<div class="er-clue-dot' + (state.known[carrier] ? ' found' : '') + '" title="' + CARRIER_LABEL[carrier] + '"></div>');
+        }
+        html.push('</div>');
+        html.push('</div>');
+        html.push('<div class="er-clue-dot' + (state.orderKnown ? ' found' : '') + '" title="Urutan" style="background:' + (state.orderKnown ? '#fbbf24' : '#161c28') + ';border-color:' + (state.orderKnown ? '#fbbf24' : '#2a3140') + '"></div>');
+        html.push('</div>');
+
+        // Divider
+        html.push('<div class="er-divider"></div>');
+
+        // Middle section: Inventory items
+        html.push('<div class="er-bottom-section" style="flex:1;overflow-x:auto">');
+        html.push('<div class="er-bottom-label">');
+        html.push('<span>🎒 Inventaris</span>');
+        html.push('<div style="display:flex;gap:6px">');
+        const allItems = Object.keys(state.items);
+        allItems.forEach(i => {
+            const hasItem = state.items[i];
+            const isArmed = armedItem === i;
+            html.push('<div class="er-inv-slot' + (hasItem ? '' : ' empty') + (isArmed ? ' armed' : '') + '" data-item="' + i + '" title="' + ITEM_LABEL[i] + (hasItem ? ' (klik untuk equip)' : ' (belum ditemukan)') + '">');
+            if (hasItem) {
+                html.push('<span>' + (ITEM_ICON[i] || '•') + '</span>');
+                html.push('<span class="er-inv-label">' + ITEM_LABEL[i] + '</span>');
+            } else {
+                html.push('<span style="color:#4a5568;font-size:20px">+</span>');
+            }
+            html.push('</div>');
+        });
+        html.push('</div>');
+        html.push('</div>');
+        html.push('</div>');
+
+        // Divider
+        html.push('<div class="er-divider"></div>');
+
+        // Right section: Quick actions
+        html.push('<div class="er-bottom-section">');
+        html.push('<div class="er-bottom-label">');
+        html.push('<span>⚡ Aksi</span>');
+        html.push('<div style="display:flex;gap:6px">');
+        html.push('<button class="er-action-btn" data-virt="notes" title="Buka catatan (N)">📋</button>');
+        html.push('<button class="er-action-btn" data-virt="pad" title="Keypad pintu (K)">🔢</button>');
+        html.push('<button class="er-action-btn" data-virt="end" title="Akhiri giliran (E)">⏭️</button>');
+        html.push('</div>');
+        html.push('</div>');
+        html.push('</div>');
+
+        bar.innerHTML = html.join('');
+    }
+
     function renderNotes() {
         if (!state || !state.layout) return;
-        const L = state.layout, me = mySeat(), k = state.known[me];
+        const L = state.layout, k = state.known;
         const rows = [];
         ["clock", "books", "blooms", "desk", "vent", "safe", "poster"].forEach((c) => {
             if (!L.carriers.includes(c)) return;
@@ -708,11 +1464,11 @@ export function mount(root, context = {}) {
                 ? "<li>" + CARRIER_LABEL[c] + " — <b>" + L.clues[c].text + "</b></li>"
                 : '<li class="dim">' + CARRIER_LABEL[c] + " — belum ditemukan</li>");
         });
-        rows.push(state.orderKnown[me]
+        rows.push(state.orderKnown
             ? "<li>Urutan: <b>" + L.order.map((c) => CARRIER_LABEL[c]).join(" → ") + "</b></li>"
             : '<li class="dim">Urutan: belum diketahui</li>');
         const its = Object.keys(state.items).filter((i) => state.items[i]).map((i) => ITEM_LABEL[i]);
-        rows.push('<li class="dim">Inventaris bersama: ' + (its.length ? its.join(", ") : "kosong") + "</li>");
+        rows.push('<li class="dim">Inventaris: ' + (its.length ? its.join(", ") : "kosong") + "</li>");
         $('[data-el="noteList"]').innerHTML = rows.join("");
     }
 
@@ -722,40 +1478,36 @@ export function mount(root, context = {}) {
 
     function render() {
         if (destroyed) return;
-        const me = mySeat();
         const phase = state ? state.phase : "ready";
         if (phase !== "play") { uiOverlay = null; cheatsOpen = false; }
         if (helpOpen || paused) uiOverlay = null;
 
         subEl.textContent = state && state.layout
-            ? LEVEL_NAME[state.level - 1] + " · Kamu P" + (me + 1) + (online ? "" : " · vs Bot")
+            ? LEVEL_NAME[state.level - 1] + " · Pemain tunggal"
             : "Pilih level";
-        statusEl.textContent = !state ? "Menghubungkan…"
+        statusEl.textContent = !state ? "Menyiapkan…"
             : phase === "ready" ? "Siap"
-                : phase === "over" ? (state.winner === me ? "Kamu lolos!" : state.winner < 0 ? "Seri" : "Kalah")
-                    : state.turn === me ? "Giliranmu" : "Giliran " + seatLabel(state.turn);
+                : phase === "over" ? (state.winner === 0 ? "Kamu lolos!" : "Giliran habis")
+                    : "Bermain";
 
         hud.level.textContent = state ? String(state.level) : "–";
-        hud.round.textContent = state && state.layout ? String(Math.min(MAX_ROUNDS, Math.floor(state.halfTurns / 2) + 1)) : "–";
-        hud.turn.textContent = state && phase === "play" ? "P" + (state.turn + 1) : "–";
+        hud.round.textContent = state && state.layout ? String(Math.min(MAX_ROUNDS, state.turnsTaken + 1)) : "–";
         hud.best.textContent = best ? best + " giliran" : "–";
-        if (online) hide($('[data-el="bestChip"]'));
         const ap = state && phase === "play" ? state.ap : 0;
         hud.ap.innerHTML = [0, 1, 2].map((i) => '<i class="' + (i < ap ? "on" : "") + '"></i>').join("");
 
-        /* inventaris */
         if (state && state.layout) {
+            show(itemsEl);
             const its = Object.keys(state.items).filter((i) => state.items[i]);
             itemsEl.innerHTML = its.length
-                ? its.map((i) => '<button type="button" class="er-item' + (armedItem === i ? " armed" : "") + '" data-item="' + i + '">' + ITEM_LABEL[i] + "</button>").join("")
+                ? its.map((i) => '<button type="button" class="er-item' + (armedItem === i ? " armed" : "") + '" data-item="' + i + '">' + ITEM_ICON[i] + ' ' + ITEM_LABEL[i] + "</button>").join("")
                 : '<span class="er-none">inventaris kosong</span>';
             if (armedItem && !state.items[armedItem]) armedItem = null;
-        } else itemsEl.innerHTML = "";
+        } else { itemsEl.innerHTML = ""; hide(itemsEl); }
 
-        /* scene */
         world.innerHTML = sceneSVG();
+        renderBottomBar();
 
-        /* overlay — help > cheats > pause > result/keypad/notes */
         const mainModal = helpOpen || cheatsOpen || paused;
         ((phase === "ready" || !state) && !mainModal) ? show(ov.start) : hide(ov.start);
         (phase === "over" && !mainModal) ? show(ov.over) : hide(ov.over);
@@ -766,69 +1518,85 @@ export function mount(root, context = {}) {
         helpOpen ? show(ov.help) : hide(ov.help);
 
         if (phase === "ready" || !state) {
-            const guestWaiting = online && !room.isHost;
-            $('[data-el="startInfo"]').textContent = guestWaiting ? "Menunggu host memulai…" : "Level " + uiLevel + " — " + LEVEL_NAME[uiLevel - 1];
-            guestWaiting ? hide($('[data-el="startBtn"]')) : show($('[data-el="startBtn"]'));
-            root.querySelectorAll("[data-level]").forEach((b) => {
-                b.classList.toggle("on", +b.dataset.level === uiLevel);
-                b.disabled = guestWaiting;
-            });
+            $('[data-el="startInfo"]').textContent = "Level " + uiLevel + " — " + LEVEL_NAME[uiLevel - 1];
+            show($('[data-el="startBtn"]'));
+            root.querySelectorAll("[data-level]").forEach((b) => { b.classList.toggle("on", +b.dataset.level === uiLevel); });
         }
         if (phase === "over") {
-            const win = state.winner === me;
+            const win = state.winner === 0;
             const title = $('[data-el="ovTitle"]');
-            title.textContent = state.winner < 0 ? "Seri — kunci macet" : win ? "Kamu lolos!" : seatLabel(state.winner) + " lolos duluan";
-            title.className = state.winner < 0 ? "" : win ? "er-win" : "er-lose";
+            title.textContent = win ? "Kamu lolos!" : "Giliran habis";
+            title.className = win ? "er-win" : "er-lose";
             const secs = Math.max(0, (Date.now() - state.startedAt) / 1000);
-            $('[data-el="ovSub"]').textContent = "Giliranmu: " + state.turnsTaken[me] + " · Waktu: " + fmtTime(secs) + (state.cheated ? " · (cheat aktif)" : "");
+            $('[data-el="ovSub"]').textContent = "Giliran: " + state.turnsTaken + " · Waktu: " + fmtTime(secs) + (state.cheated ? " · (cheat aktif)" : "");
             $('[data-el="nextBtn"]').disabled = state.level >= LEVELS;
         }
         if (cheatsOpen) {
-            setToggleLabel($('[data-el="freezeBtn"]'), state && state.cheatFreeze ? "Aktifkan bot" : "Bekukan bot");
             const cc = $('[data-el="cheatCode"]');
             cheatCodeShown && state && state.layout ? (cc.textContent = state.layout.code, show(cc)) : hide(cc);
         }
         updatePad();
 
-        /* tombol — label diubah lewat span agar ikon tidak hilang */
-        endBtn.disabled = !state || phase !== "play" || state.turn !== me || Boolean(mainModal);
-        online ? hide(cheatBtn) : show(cheatBtn);
+        endBtn.disabled = !state || phase !== "play" || Boolean(mainModal);
+        show(cheatBtn);
         cheatBtn.classList.toggle("on", cheatsOpen);
-        online ? hide($('[data-el="touchCheat"]')) : show($('[data-el="touchCheat"]'));
-        online && !room.isHost ? hide(restartBtn) : show(restartBtn);
+        show($('[data-el="touchCheat"]'));
+        show(restartBtn);
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".er-btn-label");
+            const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pauseBtn.disabled = online || phase !== "play";
+            pauseBtn.disabled = phase !== "play";
         }
 
-        /* fx + toast (sekali per event) */
         const fx = state && state.fx;
         if (fx && fx.n !== lastFxN) {
             lastFxN = fx.n;
             if (fx.id) {
                 const g = world.querySelector('[data-obj="' + fx.id + '"]');
                 if (g) g.classList.add("er-fx-" + fx.kind);
+
+                // Spawn particles based on effect type
+                const center = getObjCenter(fx.id);
+                if (fx.kind === "clue") {
+                    spawnParticles(center[0], center[1], "#5eead4", 16);
+                } else if (fx.kind === "item") {
+                    spawnParticles(center[0], center[1], "#fbbf24", 20);
+                } else if (fx.kind === "unlock") {
+                    spawnParticles(center[0], center[1], "#a855f7", 18);
+                } else if (fx.kind === "uv") {
+                    spawnParticles(center[0], center[1], "#c084fc", 24);
+                } else if (fx.kind === "deny") {
+                    spawnParticles(center[0], center[1], "#ef4444", 8);
+                }
+            }
+
+            if (fx.kind === "win") {
+                // Victory celebration - multiple particle bursts
+                const door = getObjCenter("door");
+                for (let i = 0; i < 3; i++) {
+                    setTimeout(() => {
+                        spawnParticles(door[0] + (Math.random() - 0.5) * 60, door[1] + (Math.random() - 0.5) * 80, "#5eead4", 15);
+                        spawnParticles(door[0] + (Math.random() - 0.5) * 60, door[1] + (Math.random() - 0.5) * 80, "#fbbf24", 12);
+                    }, i * 200);
+                }
+                padVal = ""; updatePad();
             }
             if (fx.kind === "badcode") {
-                $('[data-el="padCard"]').classList.add("er-fx-badcode");
+                $('[data-el="padCard"]')?.classList.add("er-fx-badcode");
                 later("fx-badcode", () => $('[data-el="padCard"]')?.classList.remove("er-fx-badcode"), 450);
                 padVal = ""; updatePad();
                 $('[data-el="padMsg"]').textContent = "Kode salah. Coba lagi.";
             }
-            if (fx.kind === "win") { padVal = ""; updatePad(); }
-            if (fx.kind === "coin") { statusEl.classList.add("er-fx-coin"); later("fx-coin", () => statusEl?.classList.remove("er-fx-coin"), 650); }
-            const text = fx.actor === me && fx.priv ? fx.priv : fx.pub;
+            const text = fx.priv || fx.pub;
             if (text) {
                 toast.textContent = text;
                 toast.classList.add("show");
-                later("toast", () => toast.classList.remove("show"), 2800);
+                later("toast", () => toast.classList.remove("show"), 3200);
             }
         }
     }
 
-    /* ---------------- input ---------------- */
     function padPress(k) {
         if (paused || helpOpen || cheatsOpen) return;
         if (k === "clr") padVal = "";
@@ -845,7 +1613,6 @@ export function mount(root, context = {}) {
         if (paused || helpOpen || cheatsOpen) return;
         if (!state || state.phase !== "play") return;
         if (id === "door") { uiOverlay = "keypad"; padVal = ""; $('[data-el="padMsg"]').textContent = "Masukkan 4 digit."; render(); return; }
-        if (state.turn !== mySeat()) return;
         if (armedItem && !forceInspect) { submitAction({ type: "use", item: armedItem, id }); armedItem = null; }
         else submitAction({ type: "inspect", id });
     }
@@ -857,7 +1624,7 @@ export function mount(root, context = {}) {
             case "next": submitAction({ type: "start", level: Math.min(LEVELS, (state ? state.level : uiLevel) + 1) }); break;
             case "restart": restartGame(); break;
             case "resume": togglePause(false); break;
-            case "end": if (!paused && !helpOpen && !cheatsOpen && state && state.phase === "play" && state.turn === mySeat()) submitAction({ type: "end" }); break;
+            case "end": if (!paused && !helpOpen && !cheatsOpen && state && state.phase === "play") submitAction({ type: "end" }); break;
             case "notes": if (!paused && !helpOpen && !cheatsOpen) { uiOverlay = uiOverlay === "notes" ? null : "notes"; render(); } break;
             case "cheats": toggleCheats(); break;
             case "close": uiOverlay = null; cheatsOpen = false; render(); break;
@@ -892,9 +1659,17 @@ export function mount(root, context = {}) {
         if (el.hasAttribute("data-help-close")) { toggleHelp(false); return; }
         if (el.hasAttribute("data-pause")) { togglePause(); return; }
         if (el.dataset.act) { handleAct(el.dataset.act); return; }
-        if (el.dataset.level) { if (!online || room.isHost) { uiLevel = +el.dataset.level; render(); } return; }
+        if (el.dataset.level) { uiLevel = +el.dataset.level; render(); return; }
         if (el.dataset.k) { padPress(el.dataset.k); return; }
-        if (el.dataset.item) { if (paused || helpOpen || cheatsOpen) return; armedItem = armedItem === el.dataset.item ? null : el.dataset.item; render(); return; }
+        if (el.dataset.item) {
+            if (paused || helpOpen || cheatsOpen) return;
+            // In bottom bar, toggle equip; in top HUD, same
+            if (state && state.items[el.dataset.item]) {
+                armedItem = armedItem === el.dataset.item ? null : el.dataset.item;
+            }
+            render();
+            return;
+        }
         if (el.dataset.cheat) { submitAction({ type: "cheat", key: el.dataset.cheat }); return; }
         if (el.dataset.virt) { handleVirt(el.dataset.virt); return; }
         if (el.dataset.obj) {
@@ -911,9 +1686,8 @@ export function mount(root, context = {}) {
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) return;
         const code = e.code || "";
         const k = e.key;
-        /* prioritas: help → cheats → pause → Escape → restart → aksi game */
         if (code === "KeyH" || k === "?") { if (!e.repeat) toggleHelp(); e.preventDefault(); return; }
-        if (code === "KeyC") { if (!e.repeat && !online && !helpOpen) toggleCheats(); e.preventDefault(); return; }
+        if (code === "KeyC") { if (!e.repeat && !helpOpen) toggleCheats(); e.preventDefault(); return; }
         if (code === "KeyP") { if (!e.repeat && !helpOpen && !cheatsOpen) togglePause(); e.preventDefault(); return; }
         if (k === "Escape") {
             if (helpOpen) toggleHelp(false);
@@ -932,11 +1706,8 @@ export function mount(root, context = {}) {
             else if (k === "Backspace") { e.preventDefault(); padPress("clr"); }
             return;
         }
-        if (tag === "BUTTON") return; /* biarkan Enter/Space native pada tombol HUD */
-        if (state.phase === "ready" && (k === "Enter" || k === " ")) {
-            if (!online || room.isHost) { e.preventDefault(); submitAction({ type: "start", level: uiLevel }); }
-            return;
-        }
+        if (tag === "BUTTON") return;
+        if (state.phase === "ready" && (k === "Enter" || k === " ")) { e.preventDefault(); submitAction({ type: "start", level: uiLevel }); return; }
         if (state.phase !== "play") return;
         const ids = presentIds();
         if (k === "ArrowLeft" || k === "ArrowRight") {
@@ -973,29 +1744,13 @@ export function mount(root, context = {}) {
     sceneSvg.addEventListener("wheel", onWheel, { passive: false });
     sceneSvg.addEventListener("pointerover", onHover);
 
-    /* jam kosmetik (tidak memengaruhi state) */
     const clockTimer = setInterval(() => {
         if (paused || !state || state.phase !== "play") return;
         hud.time.textContent = fmtTime((Date.now() - state.startedAt) / 1000);
     }, 500);
 
-    /* ---------------- inisialisasi mode ---------------- */
-    if (online) {
-        const offRoom = room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (typeof offRoom === "function") offs.push(offRoom);
-        if (room.isHost) {
-            state = { phase: "ready", level: 1, seatMap: [0, 1], fx: { n: 0 } };
-            publish();
-            const offAction = room.onAction((action) => applyAction(action, state.seatMap ? state.seatMap[1] : 1));
-            if (typeof offAction === "function") offs.push(offAction);
-        } else {
-            const offState = room.onState((nextState) => { state = nextState; render(); });
-            if (typeof offState === "function") offs.push(offState);
-        }
-    } else {
-        state = { phase: "ready", level: 1, seatMap: [0, 1], fx: { n: 0 } };
-        render();
-    }
+    state = { phase: "ready", level: 1, fx: { n: 0 } };
+    render();
 
     return {
         destroy() {
@@ -1005,7 +1760,8 @@ export function mount(root, context = {}) {
             sceneSvg.removeEventListener("wheel", onWheel);
             sceneSvg.removeEventListener("pointerover", onHover);
             clearTimers(); clearInterval(clockTimer);
-            offs.forEach((off) => { try { off(); } catch { /* abaikan */ } });
+            const existingStyle = document.getElementById('escape-room-styles');
+            if (existingStyle) existingStyle.remove();
             root.replaceChildren();
         },
     };

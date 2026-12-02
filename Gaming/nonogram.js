@@ -82,10 +82,14 @@ export function mount(root, context = {}) {
         title: "Paused",
         primary: "Resume", primaryAction: "resume",
       },
-    over: {
-      title: "<span data-ov=\"title\">Picture complete</span>",
-      body: "<div ></div> <div class=\"nono-body\"><p data-ov=\"reason\">...</p></div> <div > <span >R restarts · Esc closes</span> <span> <button class=\"gui-btn\" type=\"button\" data-act=\"again\">Play again</button> <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"next\" data-next=\"\">Next level</button> </span> </div>",
-    }
+      over: {
+        title: "Game Over",
+        body: '<div class="nono-over"><p class="nono-over-title" data-ov="title">Picture complete</p><p class="nono-over-reason" data-ov="reason">...</p><p class="nono-over-hint">Press R to restart or Esc to close</p></div>',
+        actions: [
+          { label: "Play again", attrs: 'type="button" data-act="again"' },
+          { label: "Next level", variant: "primary", attrs: 'type="button" data-act="next" data-next=""' }
+        ]
+      }
     },
   });
 
@@ -820,13 +824,8 @@ export function mount(root, context = {}) {
     gCells.addEventListener("contextmenu", handleContext);
     document.addEventListener("keydown", handleKey);
 
-    /* ---------- first-run internal help ---------- */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem(HELP_KEY) === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem(HELP_KEY, "1"); } catch (_) { /* storage blocked */ }
-    }
+    /* ---------- show How to play first on every enter ---------- */
+    helpOpen = true;
 
     /* ---------- boot ---------- */
     newLevel(1);

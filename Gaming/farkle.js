@@ -5,7 +5,6 @@
  * Setelah menyalin file ini, jalankan: node tools/build-games-manifest.mjs
  */
 
-import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
@@ -40,6 +39,30 @@ const PIP = {
     5: [[20, 20], [40, 20], [30, 30], [20, 40], [40, 40]],
     6: [[20, 20], [40, 20], [20, 30], [40, 30], [20, 40], [40, 40]],
 };
+
+/* ringkasan skor di panel samping board (sumber aturan tetap kode di atas) */
+const COMBOS = [
+    { faces: [1], label: "Single 1", pts: "100" },
+    { faces: [5], label: "Single 5", pts: "50" },
+    { faces: [1, 1, 1], label: "Three 1s", pts: "1,000" },
+    { faces: [2, 2, 2], label: "Three 2s", pts: "200" },
+    { faces: [3, 3, 3], label: "Three 3s", pts: "300" },
+    { faces: [4, 4, 4], label: "Three 4s", pts: "400" },
+    { faces: [5, 5, 5], label: "Three 5s", pts: "500" },
+    { faces: [6, 6, 6], label: "Three 6s", pts: "600" },
+    { faces: [1, 2, 3], label: "Straight", pts: "1,500" },
+    { faces: [2, 2, 3], label: "3 pairs", pts: "1,500" },
+    { faces: [1, 1, 6], label: "2 triplets", pts: "2,500" },
+];
+
+/* mini die untuk kartu skor — dibuat lewat mk(), bukan string HTML */
+function appendMiniDie(mk, parent, face) {
+    const svg = mk("svg", { viewBox: "0 0 60 60", class: "fk-mini-die", "aria-hidden": "true" }, parent);
+    mk("rect", { class: "fk-mini-bg", x: 3, y: 3, width: 54, height: 54, rx: 12 }, svg);
+    const g = mk("g", { class: "fk-mini-pips" }, svg);
+    (PIP[face] || []).forEach((p) =>
+        mk("circle", { class: "fk-mini-pip", cx: p[0], cy: p[1], r: 6 }, g));
+}
 
 function rollDice(n) {
     const a = [];
@@ -198,16 +221,11 @@ export function mount(root, context = {}) {
     const mySeat = () =>
         online ? (room.isHost ? (state ? state.hostSeat : 0) : state ? 1 - state.hostSeat : 1) : 0;
 
-    /* UI overlay state: help outranks cheats, cheats outranks pause */
-    let helpOpen = false;
+    /* UI overlay state: help outranks cheats, cheats outranks pause.
+     * Panduan internal selalu tampil lebih dulu setiap kali masuk game. */
+    let helpOpen = true;
     let cheatsOpen = false;
     let paused = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("farkleHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("farkleHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
 
     /* ---------------- shell: shared HUD, board and overlays ---------------- */
     const ui = createGameShell(root, {
@@ -237,8 +255,26 @@ export function mount(root, context = {}) {
       board: {
         type: "builder",
         build(board, { mk }) {
-          mk("div", { class: "fk-dice", "data-dice": "" }, board);
-          mk("div", { class: "fk-note", "data-note": "" }, board);
+          const layout = mk("div", { class: "fk-layout" }, board);
+
+          /* kartu skor ringkas di sisi board */
+          const side = mk("aside", { class: "fk-side", "aria-label": "Scoring guide" }, layout);
+          mk("div", { class: "fk-side-head", text: "SCORING" }, side);
+          const list = mk("div", { class: "fk-combo-list" }, side);
+          COMBOS.forEach((combo) => {
+            const row = mk("div", { class: "fk-combo" }, list);
+            const faces = mk("span", { class: "fk-combo-dice", "aria-hidden": "true" }, row);
+            combo.faces.forEach((face) => appendMiniDie(mk, faces, face));
+            mk("span", { class: "fk-combo-label", text: combo.label }, row);
+            mk("b", { class: "fk-combo-pts", text: combo.pts }, row);
+          });
+          mk("div", { class: "fk-side-foot", text: "First to 10,000 · 3 farkles = −1,000" }, side);
+
+          /* nampan dadu di tengah board */
+          const main = mk("div", { class: "fk-main" }, layout);
+          const tray = mk("div", { class: "fk-tray" }, main);
+          mk("div", { class: "fk-dice", "data-dice": "" }, tray);
+          mk("div", { class: "fk-note", "data-note": "" }, main);
         },
       },
       overlays: {
@@ -291,22 +327,6 @@ export function mount(root, context = {}) {
     });
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
-    /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
-    const setHudButton = (action, { label, icon, active, disabled } = {}) => {
-        const b = root.querySelector('[data-ui-action="' + action + '"]');
-        if (!b) return;
-        if (label !== undefined) {
-            const span = b.querySelector(".gui-btn-label");
-            if (span) span.textContent = label;
-            b.setAttribute("aria-label", label);
-        }
-        if (icon) {
-            const svg = b.querySelector("svg");
-            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
-        }
-        if (active !== undefined) b.classList.toggle("on", active);
-        if (disabled !== undefined) b.disabled = disabled;
-    };
 
     const statusEl = $("[data-status]");
     const diceBox = $("[data-dice]");
@@ -333,7 +353,6 @@ export function mount(root, context = {}) {
         streak: [0, 1].map((i) => $('[data-hud="streak' + i + '"]')),
         lucky: [0, 1].map((i) => $('[data-hud="lucky' + i + '"]')),
     };
-    const pauseBtn = $("[data-pause]");
     const cheatsBtn = $("[data-cheats]");
     const show = (el) => el.removeAttribute("hidden");
     const hide = (el) => el.setAttribute("hidden", "");
@@ -347,7 +366,10 @@ export function mount(root, context = {}) {
         b.dataset.die = String(i);
         b.setAttribute("aria-label", "Die " + (i + 1));
         b.innerHTML =
-            '<svg viewBox="0 0 60 60" aria-hidden="true"><rect class="fk-die-bg" x="3" y="3" width="54" height="54" rx="12"></rect><g class="fk-pips"></g></svg>';
+            '<svg viewBox="0 0 60 68" aria-hidden="true">' +
+            '<rect class="fk-die-side" x="3" y="10" width="54" height="54" rx="12"></rect>' +
+            '<rect class="fk-die-bg" x="3" y="2" width="54" height="54" rx="12"></rect>' +
+            '<g class="fk-pips"></g></svg>';
         diceBox.appendChild(b);
         dieEls.push(b);
     }
@@ -767,7 +789,9 @@ export function mount(root, context = {}) {
         ov.pause.hidden = !paused || helpOpen || cheatsOpen;
         ov.over.hidden = !over || helpOpen || cheatsOpen || paused;
 
-        setHudButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
+        /* ui.setButton uses outerHTML so the SVG is parsed as an element,
+           not injected as raw text (Element.replaceWith(string) is a Text node). */
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         cheatsBtn.classList.toggle("on", Boolean(state && (state.lucky[0] || state.lucky[1])));
     }
 

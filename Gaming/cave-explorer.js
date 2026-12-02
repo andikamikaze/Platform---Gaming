@@ -7,7 +7,7 @@ import { createGameShell } from "../JS/game-ui.js";
 - Level dibangkitkan prosedural dari seed & DIJAMIN bisa diselesaikan:
   semua gap/tanjakan dibatasi jangkauan lompat fisika, lalu divalidasi
   ulang dengan BFS reachability (start -> exit) sebelum dipakai.
-- Mode "ai": balapan lawan bot (siapa jalan duluan diacak).
+- Mode "ai": balapan lawan bot (keduanya start bersama setelah countdown).
 - Mode "room": host = server fisika; slot P1/P2 diacak untuk host & guest.
 - Kontrol: keyboard + mouse (klik = lompat) di desktop; zona sentuh
   tak-terlihat (kiri/kanan/lompat) di mobile -- tanpa tombol virtual.
@@ -33,7 +33,7 @@ const HP0 = 3, INVULN = 1.2, GEM_SCORE = 25;
 const GY = 470;
 const CR_SHAKE = 0.5, CR_RESPAWN = 2.5;         // trap: platform runtuh
 const ST_SHAKE = 0.32, ST_LEN = 26, ST_Y0 = 26; // trap: stalaktit jatuh
-const READY_T = 0.8, HEAD_START = 1.0;          // jeda start & head-start acak
+const READY_T = 3;                              // countdown 3 detik, start bersama
 const BOT_SPEED = 0.93;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -261,7 +261,7 @@ function newRace(seed, slotHost, first, mode) {
     const lvl = buildLevel(seed);
     const S = {
         seed: lvl.seed, mode, phase: "play", t: 0, first, slotHost,
-        rel: [READY_T + (first === 0 ? 0 : HEAD_START), READY_T + (first === 1 ? 0 : HEAD_START)],
+        rel: [READY_T, READY_T],                    // kedua racer dilepas bersamaan
         racers: [makeRacer(50, lvl.gems.length), makeRacer(92, lvl.gems.length)],
         cr: Array.from({ length: lvl.ncr }, () => ({ s: 0, t: 0 })),
         st: lvl.stals.map(() => ({ s: 0, t: 0, y: ST_Y0, v: 0 })),
@@ -470,7 +470,7 @@ export function mount(root, context = {}) {
             { title: "Rules", items: [
               "A level is generated from a seed and verified reachable before you play.",
               "Collect gems for points and reach the exit before your rival. You have three hearts.",
-              "You start head-to-head with a bot in AI mode, or a second player in room mode.",
+              "Both racers start together after a 3-second countdown: against a bot in AI mode, or a second player in room mode.",
               '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span> pause &middot; <span class="gui-kbd">R</span> restart.',
             ] },
           ],
@@ -515,11 +515,18 @@ export function mount(root, context = {}) {
         return el;
     };
 
+    /* Countdown besar di tengah board (di luar layer world/fx agar tidak ikut kamera). */
+    const countEl = mk("text", { class: "ce-count", x: VIEW_W / 2, y: 236, visibility: "hidden" });
+    const countHint = mk("text", { class: "ce-count-hint", x: VIEW_W / 2, y: 278, visibility: "hidden" });
+    countHint.textContent = "GET READY";
+    svg.appendChild(countEl);
+    svg.appendChild(countHint);
+
     /* ---------- state runtime ---------- */
     let S = null, lvl = null, builtSeed = -1, mySlot = 0;
     let raf = 0, lastT = 0, netAcc = 0, inputAcc = 0, localT = 0;
     let overHandled = false, cheatOpen = false, cheatUsed = false;
-    let helpOpen = false, paused = false, frozen = false, freezeAt = 0;
+    let helpOpen = true, paused = false, frozen = false, freezeAt = 0; /* "How to play" muncul lebih dulu setiap kali masuk game */
     let camX = 0, dispInit = false;
     const disp = [{ x: 50, y: GY - PH }, { x: 92, y: GY - PH }];
     const held = { l: false, r: false, j: false };
@@ -532,13 +539,6 @@ export function mount(root, context = {}) {
     const offs = [];
     let best = readBest();
     let lastHudHp = -1, lastRivalHp = -1, lastStatus = "";
-
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("caveExplorerHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("caveExplorerHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
 
     const SLOT = [
         { main: "#38bdf8", dark: "#0c4a6e" },
@@ -807,6 +807,19 @@ export function mount(root, context = {}) {
         const denom = Math.max(1, lvl.worldW - 80);
         dotEls[0].style.left = clamp((S.racers[0].x / denom) * 100, 0, 100).toFixed(1) + "%";
         dotEls[1].style.left = clamp((S.racers[1].x / denom) * 100, 0, 100).toFixed(1) + "%";
+        const startAt = Math.min(S.rel?.[0] ?? READY_T, S.rel?.[1] ?? READY_T);
+        const left = startAt - S.t;
+        const counting = S.phase === "play" && left > 0;
+        const justGo = S.phase === "play" && left <= 0 && left > -0.7;
+        countEl.setAttribute("visibility", counting || justGo ? "visible" : "hidden");
+        countHint.setAttribute("visibility", counting ? "visible" : "hidden");
+        if (counting) {
+            countEl.setAttribute("class", "ce-count");
+            countEl.textContent = String(Math.max(1, Math.ceil(left)));
+        } else if (justGo) {
+            countEl.setAttribute("class", "ce-count go");
+            countEl.textContent = "GO!";
+        }
         if (S.phase === "play" && !frozen)
             setStatus(!me.go ? "Get ready…" : me.dead ? "Spectating" : "Racing");
     }
@@ -894,7 +907,7 @@ export function mount(root, context = {}) {
         if (online && playersCount() < 2) { setStatus("Waiting for player"); return; }
         const seed = (Math.random() * 0x7fffffff) | 0;
         const slotHost = online ? (Math.random() < 0.5 ? 0 : 1) : 0; // posisi P1/P2 diacak
-        const first = Math.random() < 0.5 ? 0 : 1;                   // siapa jalan duluan diacak
+        const first = 0;                                            // start bersama, tanpa undian duluan
         const race = newRace(seed, slotHost, first, online ? "room" : "ai");
         S = race.S; lvl = race.lvl; builtSeed = S.seed;
         mySlot = online ? slotHost : 0;

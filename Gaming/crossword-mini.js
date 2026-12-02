@@ -11,7 +11,7 @@ export const META = {
     name: "Crossword Mini",
     category: "words",
     catLabel: "Word",
-    desc: "Race a bot or a friend to fill a randomly generated 5x5 mini crossword, one letter per turn.",
+    desc: "Solve a randomly generated 5x5 mini crossword at your own pace, one letter at a time.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="36" height="36" rx="3"/><path d="M18 6v36M30 6v36M6 18h36M6 30h36"/><rect x="18" y="18" width="12" height="12" fill="currentColor" stroke="none" opacity=".85"/><rect x="30" y="6" width="12" height="12" fill="currentColor" stroke="none" opacity=".85"/></svg>',
     bg: ["#e0e7ff", "#a5b4fc"],
 };
@@ -298,45 +298,31 @@ function generatePuzzle(rng) {
 export const _test = { generatePuzzle, buildPuzzle, crisscross, WORDS, FALLBACKS };
 
 /* =============================================================
-   MOUNT - UI minimalis, mode vs bot (ai) & multiplayer (room).
-   Aturan: isi kotak kosong bergantian, satu huruf per giliran.
-   Huruf benar = +1 poin & terkunci; salah = giliran pindah.
-   Semua kotak terisi -> skor tertinggi menang.
+   MOUNT - singleplayer. Isi semua kotak putih pada grid 5x5.
+   Huruf benar terkunci (+1 poin); huruf salah ditandai dan bisa
+   dicoba lagi (tanpa giliran bot). Selesai saat semua kotak terisi.
    ============================================================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = (room && room.room) || null;
+    const { onExit = () => { } } = context;
     let state = null;
 
-    /* Posisi pemain (P1/P2) di multiplayer diacak host lewat state.seats;
-       giliran pertama juga diacak. Di mode ai, pemain = P1, bot = P2. */
     let sel = 0;
     let dir = "across";
     let builtId = null;
     let announcedRound = 0;
     let cheatOpen = false;
-    let helpOpen = false;
+    /* Panduan internal tampil lebih dulu setiap kali game dibuka. */
+    let helpOpen = true;
     let paused = false;
     let pauseStart = 0;
     let pauseOffset = 0;
     let peekUntil = 0;
     let peekTimer = null;
     let flashTimer = null;
-    let botTimer = null;
     let destroyed = false;
     let waitToastAt = 0;
     const coarse = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
     let showKeys = Boolean(coarse);
-    const offs = [];
-
-    /* First-run guide: internal modal, shown once per browser. */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("crosswordMiniHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("crosswordMiniHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
 
     /* Game clock excludes paused time: no timer/flash/peek jump on resume. */
     const clockNow = () => Date.now() - pauseOffset;
@@ -377,12 +363,11 @@ export function mount(root, context = {}) {
     const ui = createGameShell(root, {
       prefix: "cw",
       category: context.category || META.category,
-      hud: { keys: { level: "round" }, hiddenChips: ["score", "best", "time"] },
+      hud: { chips: [{ key: "round", label: "ROUND", value: "R1" }] },
       info: [
-        { raw: '<span class="gui-chip cw-chip" data-chip="0"><i class="cw-dot d0"></i><span data-hud="p0name">You</span> <b data-hud="p0">0</b></span>' },
-        { raw: '<span class="gui-chip cw-vs">vs</span>' },
-        { raw: '<span class="gui-chip cw-chip" data-chip="1"><i class="cw-dot d1"></i><span data-hud="p1name">Bot</span> <b data-hud="p1">0</b></span>' },
         { raw: '<span class="gui-chip" data-hud="status">Ready</span>' },
+        { raw: '<span class="gui-chip cw-chip"><b data-hud="score">0</b> letters</span>' },
+        { raw: '<span class="gui-chip cw-chip">MISS <b data-hud="misses">0</b></span>' },
         { raw: '<span class="gui-chip" data-hud="left">LEFT 0</span>' },
       ],
       controls: [
@@ -409,10 +394,10 @@ export function mount(root, context = {}) {
       },
       overlays: {
         result: {
-          title: '<span data-result-title>You win</span>',
-          body: '<p class="cw-result-sub" data-result-sub>0 - 0</p>',
-          note: "Press Enter to play again",
-          primary: "Play again", primaryAction: "restart",
+          title: '<span data-result-title>Puzzle complete</span>',
+          body: '<p class="cw-result-sub" data-result-sub>0 letters · 0 misses</p>',
+          note: "Press Enter for a new puzzle",
+          primary: "New puzzle", primaryAction: "restart",
         },
         pause: {
           title: "Paused",
@@ -444,11 +429,11 @@ export function mount(root, context = {}) {
               "Use the Across / Down button to switch direction",
             ] },
             { title: "Rules", items: [
-              "Fill every white cell; a correct letter scores one point and locks in.",
-              "A wrong letter passes the turn to the other player.",
-              "In AI mode you are P1 and the bot is P2; turns are random.",
-              "In rooms the seats and first turn are shuffled by the host.",
-              "Most filled letters wins when the grid is complete.",
+              "This is a singleplayer puzzle — no bot and no turns to wait for.",
+              "Fill every white cell using the Across / Down clues.",
+              "A correct letter locks in and scores one point.",
+              "A wrong letter is marked briefly; try again in the same cell.",
+              "The puzzle is complete when every white cell is filled.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -474,10 +459,9 @@ export function mount(root, context = {}) {
     const hud = {
         status: $('[data-hud="status"]'),
         round: $('[data-hud="round"]'),
+        score: $('[data-hud="score"]'),
+        misses: $('[data-hud="misses"]'),
         left: $('[data-hud="left"]'),
-        chips: [$('[data-chip="0"]'), $('[data-chip="1"]')],
-        names: [$('[data-hud="p0name"]'), $('[data-hud="p1name"]')],
-        pts: [$('[data-hud="p0"]'), $('[data-hud="p1"]')],
     };
     const ov = {
         result: $('[data-ov="result"]'),
@@ -520,8 +504,6 @@ export function mount(root, context = {}) {
     /* ---------- state & aturan main ---------- */
     const cellSlots = { across: new Array(N * N).fill(-1), down: new Array(N * N).fill(-1) };
     const otherDir = (d) => (d === "across" ? "down" : "across");
-    const mySlot = () => (online ? (state ? state.seats[room.isHost ? 0 : 1] : (room.isHost ? 0 : 1)) : 0);
-    const slotName = (s) => (s === mySlot() ? (playerName || "You") : (online ? "Opponent" : "Bot"));
     const emptyCells = () => {
         const out = [];
         for (let i = 0; i < N * N; i++) if (state.puzzle.solution[i] !== null && !state.filled[i]) out.push(i);
@@ -533,45 +515,27 @@ export function mount(root, context = {}) {
         return {
             puzzle: generatePuzzle(),
             filled: new Array(N * N).fill(""),
-            owners: new Array(N * N).fill(-1),
-            scores: [0, 0],
-            seats: online ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1],
-            turn: Math.random() < 0.5 ? 0 : 1,
+            score: 0,
+            misses: 0,
             over: false,
-            winner: null,
             last: null,
             round: state ? state.round + 1 : 1,
         };
     }
 
-    function finish() {
-        state.over = true;
-        state.winner = state.scores[0] > state.scores[1] ? 0 : state.scores[1] > state.scores[0] ? 1 : null;
-    }
+    function finish() { state.over = true; }
 
-    function outcome() {
-        const me = mySlot();
-        return state.winner === null ? "Draw" : state.winner === me ? "You win" : online ? "Opponent wins" : "Bot wins";
-    }
-
-    /* HUD + overlays: one place keeps labels and visibility in sync. */
+    /* HUD + overlays: satu tempat menjaga label dan visibilitas. */
     function syncUI() {
         const s = state;
-        const me = mySlot();
         const ready = Boolean(s && s.puzzle);
-        hud.status.textContent = ready
-            ? (s.over ? outcome() : (s.turn === me ? "Your turn" : online ? slotName(s.turn) + "'s turn" : "Bot is thinking..."))
-            : (online ? "Waiting for host..." : "Ready");
+        hud.status.textContent = ready ? (s.over ? "Complete" : "Solving") : "Ready";
         hud.round.textContent = "R" + (s ? s.round : 1);
-        hud.left.textContent = "LEFT " + (ready ? emptyCells().length : 0);
         if (ready) {
-            for (const i of [0, 1]) {
-                hud.names[i].textContent = slotName(i);
-                hud.pts[i].textContent = String(s.scores[i]);
-                hud.chips[i].classList.toggle("turn0", !s.over && !blocked() && s.turn === i && i === 0);
-                hud.chips[i].classList.toggle("turn1", !s.over && !blocked() && s.turn === i && i === 1);
-            }
+            hud.score.textContent = String(s.score);
+            hud.misses.textContent = String(s.misses);
         }
+        hud.left.textContent = "LEFT " + (ready ? emptyCells().length : 0);
         ov.result.hidden = !ready || !s.over || paused || cheatOpen || helpOpen;
         ov.pause.hidden = !paused || cheatOpen || helpOpen;
         ov.cheat.hidden = !cheatOpen || helpOpen;
@@ -588,26 +552,24 @@ export function mount(root, context = {}) {
     function render() {
         if (!state || !state.puzzle) { syncUI(); return; }
         if (state.puzzle.id !== builtId) rebuildPuzzleDom();
-        const myTurn = !state.over && state.turn === mySlot();
         const slot = currentSlot();
         const wordSet = new Set(slot ? slot.cells : []);
         const peeking = clockNow() < peekUntil;
         const last = state.last;
         const flash = last && !last.ok && clockNow() - last.ts < 700;
+        const playable = !state.over && !blocked();
 
         for (let i = 0; i < N * N; i++) {
             const d = cellEls[i], L = letterEls[i];
             const black = state.puzzle.solution[i] === null;
             d.classList.toggle("black", black);
-            if (black) { L.textContent = ""; d.classList.remove("sel", "word", "own0", "own1", "bad", "ghost"); continue; }
+            if (black) { L.textContent = ""; d.classList.remove("sel", "word", "bad", "ghost"); continue; }
             const v = state.filled[i];
             const ghost = !v && peeking;
             L.textContent = v || (ghost ? state.puzzle.solution[i] : "");
             d.classList.toggle("ghost", ghost);
-            d.classList.toggle("sel", i === sel && !state.over && !blocked());
+            d.classList.toggle("sel", i === sel && playable);
             d.classList.toggle("word", wordSet.has(i) && i !== sel && !state.over);
-            d.classList.toggle("own0", state.owners[i] === 0);
-            d.classList.toggle("own1", state.owners[i] === 1);
             d.classList.toggle("bad", Boolean(flash) && last.i === i);
         }
         for (const d of ["across", "down"]) {
@@ -624,17 +586,15 @@ export function mount(root, context = {}) {
         keysEl.hidden = !showKeys;
         const keysLabel = keysBtn.querySelector(".gui-btn-label");
         if (keysLabel) keysLabel.textContent = showKeys ? "Hide keys" : "Keys";
-        keysEl.querySelectorAll("button").forEach((b) => { b.disabled = !myTurn || blocked(); });
+        keysEl.querySelectorAll("button").forEach((b) => { b.disabled = !playable; });
         if (state.over) {
-            resultTitle.textContent = outcome();
-            resultSub.textContent = state.scores[0] + " - " + state.scores[1];
+            resultTitle.textContent = "Puzzle complete";
+            resultSub.textContent = state.score + " letters · " + state.misses + " misses";
         }
         syncUI();
         if (state.round !== announcedRound) {
             announcedRound = state.round;
-            const me = mySlot();
-            const starter = state.turn === me ? "you start" : online ? "P" + (state.turn + 1) + " starts" : "bot starts";
-            toast("You are P" + (me + 1) + " - " + starter);
+            toast("Round " + state.round + " - solve the 5x5 grid");
         }
         if (flash && !flashTimer) {
             flashTimer = later(() => { flashTimer = null; if (state && state.last === last) state.last = null; render(); }, 720);
@@ -642,7 +602,6 @@ export function mount(root, context = {}) {
         if (peeking && !peekTimer) {
             peekTimer = later(() => { peekTimer = null; render(); }, Math.max(30, peekUntil - clockNow() + 30));
         }
-        scheduleBot();
     }
 
     function rebuildPuzzleDom() {
@@ -675,25 +634,26 @@ export function mount(root, context = {}) {
         builtId = p.id;
     }
 
-    function publish() {
-        render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
+    function publish() { render(); }
 
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (!state || !action || typeof action !== "object") return;
         if (action.type === "restart") { state = newRound(); publish(); return; }
-        if (state.over || (actor !== 0 && actor !== 1)) return;
+        if (state.over) return;
         if (action.type === "place") {
-            if (actor !== state.turn) return;
             const i = action.i, ch = action.ch;
             if (!Number.isInteger(i) || i < 0 || i >= N * N) return;
             if (state.puzzle.solution[i] === null || state.filled[i]) return;
             if (typeof ch !== "string" || !/^[A-Z]$/.test(ch)) return;
             const ok = state.puzzle.solution[i] === ch;
-            state.last = { i, ok, by: actor, ch, ts: clockNow() };
-            if (ok) { state.filled[i] = ch; state.owners[i] = actor; state.scores[actor]++; }
-            if (isComplete()) finish(); else state.turn = 1 - state.turn;
+            state.last = { i, ok, ch, ts: clockNow() };
+            if (ok) {
+                state.filled[i] = ch;
+                state.score++;
+                if (isComplete()) finish();
+            } else {
+                state.misses++;
+            }
             publish();
         } else if (action.type === "cheat") {
             let targets = [];
@@ -711,17 +671,12 @@ export function mount(root, context = {}) {
                 targets = emptyCells();
             } else return;
             if (!targets.length) return;
-            for (const i of targets) { state.filled[i] = state.puzzle.solution[i]; state.owners[i] = actor; state.scores[actor]++; }
+            for (const i of targets) state.filled[i] = state.puzzle.solution[i];
             const li = targets[targets.length - 1];
-            state.last = { i: li, ok: true, by: actor, ch: state.filled[li], ts: clockNow(), cheat: true };
+            state.last = { i: li, ok: true, ch: state.filled[li], ts: clockNow(), cheat: true };
             if (isComplete()) finish();
             publish();
         }
-    }
-
-    function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, mySlot());
     }
 
     /* ---------- navigasi pilihan ---------- */
@@ -778,51 +733,25 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- input huruf ---------- */
-    function flashWait() {
-        const n = clockNow();
-        if (n - waitToastAt > 1500) { waitToastAt = n; toast(online ? "Wait for your turn" : "Bot is playing..."); }
-    }
     function tryPlace(ch) {
-        if (!state || state.over) return;
-        if (state.turn !== mySlot()) { flashWait(); return; }
+        if (!state || state.over || blocked()) return;
         if (state.puzzle.solution[sel] === null) return;
         if (state.filled[sel]) {
             advance();
             if (state.filled[sel]) { const e = emptyCells(); if (!e.length) return; sel = e[0]; }
         }
         const i = sel;
-        submitAction({ type: "place", i, ch });
-        advance();
-        render();
-    }
-
-    /* ---------- bot (mode ai) ---------- */
-    function scheduleBot() {
-        if (online || !state || state.over || state.turn !== 1 || botTimer || destroyed || blocked()) return;
-        botTimer = later(() => { botTimer = null; botMove(); }, 800 + Math.random() * 900);
-    }
-    function botMove() {
-        if (destroyed || !state || state.over || state.turn !== 1) return;
-        const empt = emptyCells();
-        if (!empt.length) return;
-        const weights = empt.map((i) => {
-            let wgt = 1;
-            for (const d of ["across", "down"]) {
-                const si = cellSlots[d][i];
-                if (si >= 0) for (const j of state.puzzle[d][si].cells) if (state.filled[j]) wgt++;
-            }
-            return wgt;
-        });
-        let tot = 0; for (const w of weights) tot += w;
-        let x = Math.random() * tot, chosen = empt[0];
-        for (let k = 0; k < empt.length; k++) { x -= weights[k]; if (x <= 0) { chosen = empt[k]; break; } }
-        const sol = state.puzzle.solution[chosen];
-        let ch = sol;
-        if (Math.random() > 0.72) {
-            const opts = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".replace(sol, "");
-            ch = opts[Math.floor(Math.random() * opts.length)];
+        const ok = state.puzzle.solution[i] === ch;
+        applyAction({ type: "place", i, ch });
+        if (ok) {
+            advance();
+            const n = clockNow();
+            if (n - waitToastAt > 2500) { waitToastAt = n; toast("Correct - keep going"); }
+        } else {
+            const n = clockNow();
+            if (n - waitToastAt > 2500) { waitToastAt = n; toast("Not quite - try another letter"); }
         }
-        applyAction({ type: "place", i: chosen, ch }, 1);
+        render();
     }
 
     /* ---------- toast ---------- */
@@ -841,7 +770,7 @@ export function mount(root, context = {}) {
         render();
     }
     function togglePause(on) {
-        if (online || destroyed) return;
+        if (destroyed) return;
         const next = typeof on === "boolean" ? on : !paused;
         if (next === paused) return;
         if (next) {
@@ -862,7 +791,7 @@ export function mount(root, context = {}) {
         if (paused) togglePause(false);
         helpOpen = false;
         cheatOpen = false;
-        submitAction({ type: "restart" });
+        applyAction({ type: "restart" });
     }
 
     /* ---------- event: mouse / sentuh (delegasi) ---------- */
@@ -891,7 +820,7 @@ export function mount(root, context = {}) {
             const kind = cheat.dataset.cheat;
             cheatOpen = false;
             if (kind === "peek") { peekUntil = clockNow() + 2000; render(); return; }
-            submitAction({ type: "cheat", kind, i: sel, dir });
+            applyAction({ type: "cheat", kind, i: sel, dir });
             render();
             return;
         }
@@ -928,9 +857,9 @@ export function mount(root, context = {}) {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         const c = e.code;
         const k = e.key;
-        /* Letters are gameplay input on the player's turn; Shift (or any
+        /* Letters are gameplay input while solving; Shift (or any
            non-typing context) turns H/C/P/R into HUD shortcuts. */
-        const typing = Boolean(state && state.puzzle && !state.over && !blocked() && state.turn === mySlot());
+        const typing = Boolean(state && state.puzzle && !state.over && !blocked());
         const shortcut = () => e.shiftKey || !typing;
         if (c === "KeyH" && shortcut()) { toggleHelp(); e.preventDefault(); return; }
         if (c === "KeyC" && shortcut()) {
@@ -974,32 +903,17 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", handleKey);
 
-    /* ---------- wiring mode ---------- */
-    const sub = (fn) => { const off = fn(); if (typeof off === "function") offs.push(off); };
-    if (online) {
-        sub(() => room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
-        if (room.isHost) {
-            state = newRound();
-            publish();
-            sub(() => room.onAction((action) => applyAction(action, state ? state.seats[1] : 1)));
-        } else {
-            sub(() => room.onState((nextState) => { if (nextState) { state = nextState; render(); } }));
-            render();
-        }
-    } else {
-        state = newRound();
-        render();
-    }
+    /* ---------- wiring: selalu sesi solo ---------- */
+    state = newRound();
+    render();
 
     return {
         destroy() {
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);
-            botTimer = null;
             for (const rec of timers.values()) { if (rec.t) clearTimeout(rec.t); }
             timers.clear();
-            offs.forEach((f) => { try { f(); } catch (err) { /* noop */ } });
             root.replaceChildren();
         },
     };

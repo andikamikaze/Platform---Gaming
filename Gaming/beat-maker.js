@@ -1,6 +1,6 @@
 /* ==== GAME: beat-maker.js ==== */
-/* Beat Maker - turn-based memory duel on a 16-step drum grid.
-   Modes: "ai" (vs bot, fully local) and "room" (online, host-authoritative).
+/* Beat Maker - 16-step drum sequencer (solo) + memory duel (online).
+   Modes: "solo" (tap pads, loop the bar) and "room" (online duel, host-authoritative).
    Register its metadata + module path in GAMES inside app.js. */
 
 import { iconSVG } from "../JS/icons.js";
@@ -11,13 +11,13 @@ export const META = {
   name: "Beat Maker",
   category: "music",
   catLabel: "Music",
-  desc: "Build beats on a 16-step grid, or recreate target patterns to win.",
+  desc: "Build and loop beats on a 16-step drum grid, or duel a friend online.",
   art: `<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="24" r="19"/><circle cx="24" cy="24" r="4" fill="currentColor" stroke="none"/><path d="M24 5v6M24 37v6M5 24h6M37 24h6M10.6 10.6l4.2 4.2M33.2 33.2l4.2 4.2M37.4 10.6l-4.2 4.2M14.8 33.2l-4.2 4.2"/></svg>`,
   bg: ["#c7d2fe", "#6366f1"],
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    const { mode = "solo", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0; // connection index (host = 0)
     let roomData = room?.room || null;
@@ -25,6 +25,7 @@ export function mount(root, context = {}) {
 
     /* ---------------- rules ---------------- */
     const ROWS = 8, STEPS = 16, START_LIVES = 3, MAX_LIVES = 5, MAX_CHAIN = 64;
+    const DEFAULT_BPM = 120;
     const TRACKS = [
         { name: "Kick", hue: "#e2635c" },
         { name: "Snare", hue: "#e89a5b" },
@@ -39,7 +40,7 @@ export function mount(root, context = {}) {
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     const cellKey = (r, s) => r * STEPS + s;
 
-    /* Random seat shuffle (multiplayer) + random first move (every mode). */
+    /* Random seat shuffle + random first move (online duel only). */
     function initState(prev = null) {
         return {
             v: 1,
@@ -55,12 +56,27 @@ export function mount(root, context = {}) {
             lastPick: null,
         };
     }
+    /* Solo sequencer: taps toggle pads; playback loops a 16-step bar. */
+    function initSoloState() {
+        return {
+            v: 1,
+            turn: 0,
+            phase: "edit",
+            seq: [],                 // active pads { r, s }
+            progress: 0,
+            lives: [START_LIVES, 0],
+            winner: null,
+            previewToken: 0,
+            pickN: 0,
+            lastPick: null,
+        };
+    }
     const mySeat = () => {
         if (!online || !state) return 0;
         return playerIndex === 0 ? state.hostSeat : 1 - state.hostSeat;
     };
     function seatLabel(seat) {
-        if (!online) return seat === 0 ? (playerName || "You") : "Bot";
+        if (!online) return seat === 0 ? (playerName || "You") : "Target";
         const conn = state && seat === state.hostSeat ? 0 : 1;
         const p = roomData?.players?.[conn];
         return p?.name || p?.playerName || "Player " + (seat + 1);
@@ -154,7 +170,7 @@ export function mount(root, context = {}) {
         autoId = later(() => { autoId = 0; fn(); }, ms);
     }
     function syncFreeze() {
-        if (paused || helpOpen || cheatsOpen) freezeTimers();
+        if (paused || helpOpen || cheatsOpen) { freezeTimers(); stopSeq(); }
         else thawTimers();
     }
 
@@ -171,16 +187,11 @@ export function mount(root, context = {}) {
     const badBuzz = () => tone(120, 0.2, "sawtooth", 0.18, 65);
 
     /* ---------------- local (non-synced) UI state ---------------- */
-    const cheats = { hint: false, auto: false, mark: false, slow: false, blunder: false };
+    const cheats = { hint: false, auto: false, mark: false, slow: false };
     let previewing = false, lastToken = -1, lastPickN = 0;
+    let bpm = DEFAULT_BPM, playing = false, playStep = 0, seqTimer = null;
     let cursor = { r: 0, s: 0 }, kbMode = false;
-    let cheatsOpen = false, helpOpen = false, paused = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("beat-maker-help-seen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("beat-maker-help-seen", "1"); } catch (e) { /* storage blocked */ }
-    }
+    let cheatsOpen = false, helpOpen = true, paused = false; // "How to play" is shown first every time the game opens
 
     /* ---------------- shell (UI kit) ---------------- */
     createGameShell(root, {
@@ -193,12 +204,16 @@ export function mount(root, context = {}) {
         { key: "seat", label: "YOU", value: "P1" },
         { key: "turn", label: "TURN", value: "Ready" },
         { raw: '<span class="gui-chip" data-chip="p0">P1 <b data-plives="0"></b></span>' },
-        { raw: '<span class="gui-chip" data-chip="p1">P2 <b data-plives="1"></b></span>' },
+        { raw: '<span class="gui-chip" data-chip="p1">RIVAL <b data-plives="1"></b></span>' },
+        { raw: '<span class="gui-chip" data-chip="bmscore">TEMPO <b data-hud="bmscore">120</b></span>' },
         { key: "chain", label: "CHAIN", value: "0/" + MAX_CHAIN },
         { raw: '<span class="gui-chip bm-note" data-chip="note"><span data-hud="note">Add one hit</span></span>' },
       ],
       controls: [
-        { label: "Listen", icon: "playCircle", attrs: ' data-listen aria-label="Listen" title="Listen (L)"' },
+        { label: "Play", icon: "play", attrs: ' data-listen aria-label="Play" title="Play / Stop (L)"' },
+        { label: "Clear", icon: "trash", attrs: ' data-clear aria-label="Clear pattern" title="Clear pattern"' },
+        { label: "Slower", icon: "minus", attrs: ' data-bpm="-10" aria-label="Tempo down" title="Tempo down"' },
+        { label: "Faster", icon: "plus", attrs: ' data-bpm="10" aria-label="Tempo up" title="Tempo up"' },
         { label: "Mute", icon: "volume1", attrs: ' data-ui-action="mute" data-mute aria-pressed="false" aria-label="Mute" title="Mute (M)"' },
       ],
       board: {
@@ -219,6 +234,9 @@ export function mount(root, context = {}) {
               }, grid);
             }
           }
+          const track = mk("div", { class: "bm-track", "data-track": "" }, board);
+          mk("span", { class: "bm-track-label", text: "PLAY" }, track);
+          for (let s = 0; s < STEPS; s++) mk("i", { class: "bm-beat", "data-beat": s }, track);
           return {};
         },
       },
@@ -240,10 +258,9 @@ export function mount(root, context = {}) {
             { key: "cheat", value: "auto", label: "Auto-repeat my turn" },
             { key: "cheat", value: "mark", label: "Mark used cells" },
             { key: "cheat", value: "slow", label: "Slow preview" },
-            { key: "cheat", value: "blunder", label: "Bot blunder x3", attrs: " data-ai" },
           ],
           cardActions: [
-            { key: "life", value: "1", label: "+1 life", attrs: " data-ai" },
+            { key: "life", value: "1", label: "+1 life" },
           ],
         },
         help: {
@@ -251,19 +268,25 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Desktop", items: [
-              "Click a grid cell to place your hit.",
-              '<span class="gui-kbd">1</span>-<span class="gui-kbd">8</span> pick a track; arrows move; <span class="gui-kbd">Space</span> or <span class="gui-kbd">Enter</span> places a hit.',
-              '<span class="gui-kbd">L</span> listen · <span class="gui-kbd">M</span> mute · <span class="gui-kbd">R</span> restart',
-              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause',
+              "Click a pad to switch it on or off; lit pads play their sound.",
+              '<span class="gui-kbd">1</span>-<span class="gui-kbd">8</span> pick a track; arrows move; <span class="gui-kbd">Space</span> or <span class="gui-kbd">Enter</span> toggles a pad.',
+              '<span class="gui-kbd">L</span> play / stop · <span class="gui-kbd">M</span> mute · <span class="gui-kbd">R</span> clear',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats (online) · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause',
             ] },
             { title: "Mobile", items: [
-              "Tap a cell to place your hit; use the icons above the board for the rest.",
+              "Tap pads to build a beat, then tap Play. The track under the grid follows the current step.",
             ] },
-            { title: "Rules", items: [
+            { title: "Solo rules", items: [
+              "Build a beat by lighting pads across the 16 steps and 8 tracks.",
+              "Press Play to loop the bar; the playhead below the grid shows the current step.",
+              "Every lit pad fires its sound when the playhead reaches that column.",
+              "Adjust tempo with the +/− buttons. No lives, no score — just make music.",
+            ] },
+            { title: "Online rules", items: [
               "Players alternate adding one hit to the shared beat.",
               "On your replay turn, repeat the whole chain in order.",
-              "A wrong hit costs one life; you start with three.",
-              "First player to run out lives loses, or chain " + MAX_CHAIN + " ends the duel.",
+              "A wrong hit costs one life; running out loses the duel.",
+              "Chain limit " + MAX_CHAIN + " ends the duel; most lives wins.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -282,10 +305,13 @@ export function mount(root, context = {}) {
         chain: q('[data-hud="chain"]'),
         step: q('[data-hud="step"]'),
         note: q('[data-hud="note"]'),
+        bpm: q('[data-hud="bmscore"]'),
+        tempoChip: q('[data-chip="bmscore"]'),
         lives: [q('[data-plives="0"]'), q('[data-plives="1"]')],
         chips: [q('[data-chip="p0"]'), q('[data-chip="p1"]')],
     };
     const listenBtn = q("[data-listen]");
+    const clearBtn = q("[data-clear]");
     const muteBtn = q("[data-mute]");
     const cheatsBtn = q("[data-cheats]");
     const pauseBtn = q("[data-pause]");
@@ -300,8 +326,17 @@ export function mount(root, context = {}) {
     const overTitle = q("[data-overtitle]");
     const overSub = q("[data-oversub]");
     const cellEls = Array.from(root.querySelectorAll(".bm-cell"));
+    const beatEls = Array.from(root.querySelectorAll(".bm-beat"));
 
     /* ---------------- rendering ---------------- */
+    function swapIcon(btn, name) {
+      const svg = btn?.querySelector("svg");
+      if (!svg) return;
+      const holder = document.createElement("span");
+      holder.innerHTML = iconSVG(name, { size: 14 });
+      const next = holder.firstElementChild;
+      if (next) svg.replaceWith(next);
+    }
     function flashCell(r, s, cls, ms) {
         const el = cellEls[cellKey(r, s)];
         if (!el) return;
@@ -318,8 +353,7 @@ export function mount(root, context = {}) {
         const icon = paused ? "play" : "pause";
         if (icon !== pauseIconState) {
             pauseIconState = icon;
-            const svg = pauseBtn.querySelector("svg");
-            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+            swapIcon(pauseBtn, icon);
         }
     }
 
@@ -348,20 +382,29 @@ export function mount(root, context = {}) {
         const mine = state.turn === me;
         const over = state.phase === "over";
 
-        hud.mode.textContent = online ? "Online" : "vs Bot";
+        const solo = !online;
+        hud.mode.textContent = solo ? "Solo" : "Online";
         hud.seat.textContent = "P" + (me + 1);
-        hud.turn.textContent = over ? "Finished"
-            : paused ? "Paused"
-                : previewing ? "Listen"
-                    : mine ? (state.phase === "add" ? "Your turn" : "Repeat")
-                        : (online ? "Rival" : "Bot");
-        hud.note.textContent = over ? ""
-            : previewing ? "\u2026"
+        hud.turn.textContent = solo
+            ? (over ? "Finished" : paused ? "Paused" : playing ? "Playing" : "Ready")
+            : over ? "Finished" : paused ? "Paused" : previewing ? "Listen"
+                : mine ? (state.phase === "add" ? "Your turn" : "Repeat") : "Rival";
+        hud.note.textContent = solo
+            ? (playing ? "Step " + (playStep + 1) + "/" + STEPS + " \u00b7 " + state.seq.length + " hits"
+                : state.seq.length ? "Tap pads to edit \u00b7 Play to loop" : "Tap pads to build a beat")
+            : over ? "" : previewing ? "\u2026"
                 : mine ? (state.phase === "add" ? "Add one hit" : "Repeat " + state.progress + "/" + state.seq.length)
                     : seatLabel(state.turn) + " is playing";
+        if (hud.tempoChip) hud.tempoChip.hidden = !solo;
         hud.chain.textContent = state.seq.length + "/" + MAX_CHAIN;
-        hud.step.textContent = state.progress + "/" + state.seq.length;
+        const chainChip = hud.chain.closest?.(".gui-chip");
+        const chainLabel = chainChip?.querySelector(".gui-chip-label");
+        if (chainLabel) chainLabel.textContent = solo ? "HITS" : "CHAIN";
+        hud.step.textContent = solo ? (playing ? (playStep + 1) + "/" + STEPS : "--/--")
+            : state.progress + "/" + state.seq.length;
         for (let seat = 0; seat < 2; seat++) {
+            hud.chips[seat].hidden = solo;
+            if (solo) continue;
             const total = Math.max(START_LIVES, state.lives[seat]);
             let hearts = "";
             for (let i = 0; i < total; i++) hearts += i < state.lives[seat] ? "\u2665" : "\u2661";
@@ -371,18 +414,26 @@ export function mount(root, context = {}) {
         }
 
         gridEl.classList.toggle("locked", over || previewing || !mine || paused || helpOpen || cheatsOpen);
-        const used = new Set(cheats.mark ? state.seq.map((c) => cellKey(c.r, c.s)) : []);
-        const hint = cheats.hint && mine && state.phase === "replay" && !previewing ? state.seq[state.progress] : null;
+        const active = new Set(state.seq.map((c) => cellKey(c.r, c.s)));
+        const used = cheats.mark && !solo ? active : new Set();
+        const hint = !solo && cheats.hint && mine && state.phase === "replay" && !previewing ? state.seq[state.progress] : null;
         cellEls.forEach((el) => {
             const r = Number(el.dataset.r), s = Number(el.dataset.s), k = cellKey(r, s);
+            const on = solo && active.has(k);
+            el.classList.toggle("on", on);
+            el.setAttribute("aria-pressed", String(on));
             el.classList.toggle("used", used.has(k));
             el.classList.toggle("hint", !!hint && hint.r === r && hint.s === s);
             el.classList.toggle("cursor", kbMode && cursor.r === r && cursor.s === s);
         });
 
-        listenBtn.disabled = !state.seq.length || previewing || over || paused || helpOpen || cheatsOpen;
-        lifeBtn.disabled = online || state.lives[0] >= MAX_LIVES;
-        root.querySelectorAll("[data-ai]").forEach((el) => { el.hidden = online; });
+        listenBtn.disabled = solo
+            ? (paused || helpOpen || cheatsOpen)
+            : (!state.seq.length || previewing || over || paused || helpOpen || cheatsOpen);
+        if (clearBtn) clearBtn.hidden = !solo;
+        if (cheatsBtn) cheatsBtn.hidden = solo;
+        for (const b of root.querySelectorAll("[data-bpm]")) b.hidden = !solo;
+        lifeBtn.disabled = !solo || state.lives[0] >= MAX_LIVES;
         for (const k of Object.keys(cheats)) {
             const sw = q('[data-cheat="' + k + '"]');
             if (sw) {
@@ -394,11 +445,10 @@ export function mount(root, context = {}) {
         }
         syncPauseBtn();
         syncCheatBtn();
+        syncTransport();
 
-        if (over) {
-            overTitle.textContent = online
-                ? (state.winner === me ? "You win" : "You lose")
-                : (state.winner === 0 ? "You win" : "Bot wins");
+        if (over && !solo) {
+            overTitle.textContent = state.winner === me ? "You win" : "You lose";
             overSub.textContent = state.seq.length >= MAX_CHAIN
                 ? "Chain limit \u00b7 most lives wins"
                 : seatLabel(1 - state.winner) + " ran out of lives \u00b7 chain " + state.seq.length;
@@ -419,12 +469,13 @@ export function mount(root, context = {}) {
         syncFreeze();
         if (!state) {
             hud.turn.textContent = online && !room.isHost ? "Waiting" : "Ready";
-            hud.note.textContent = online && !room.isHost ? "Waiting for host" : "Add one hit";
+            hud.note.textContent = online && !room.isHost ? "Waiting for host" : online ? "Add one hit" : "Tap pads to build a beat";
             syncPauseBtn();
             syncOverlays();
             return;
         }
         updateTurnUI();
+        if (!online) { syncOverlays(); return; }
         pickSideEffects();
         refresh();
         syncOverlays();
@@ -436,6 +487,74 @@ export function mount(root, context = {}) {
         const seq = state.seq;
         seq.forEach((c, i) => later(() => { flashCell(c.r, c.s, "flash", 200); SOUNDS[c.r](); }, 120 + i * gap));
         later(done, 120 + seq.length * gap + 160);
+    }
+
+    /* ---------------- solo step sequencer (Groovepad-style loop) ---------------- */
+    function stepMs() { return 60000 / bpm / 4; }
+    function updatePlayhead() {
+        const s = playing ? playStep : -1;
+        cellEls.forEach((el) => el.classList.toggle("playcol", Number(el.dataset.s) === s));
+        beatEls.forEach((el, i) => el.classList.toggle("on", i === s));
+    }
+    function syncTransport() {
+        if (!listenBtn) return;
+        const label = listenBtn.querySelector(".gui-btn-label");
+        if (label) label.textContent = playing ? "Stop" : "Play";
+        listenBtn.setAttribute("aria-label", playing ? "Stop" : "Play");
+        const icon = playing ? "square" : "play";
+        if (listenBtn.dataset.iconState !== icon) {
+            listenBtn.dataset.iconState = icon;
+            swapIcon(listenBtn, icon);
+        }
+        if (hud.bpm) hud.bpm.textContent = String(bpm);
+    }
+    function playTick() {
+        if (!state || !playing) return;
+        const s = playStep;
+        updatePlayhead();
+        for (const c of state.seq) {
+            if (c.s !== s) continue;
+            SOUNDS[c.r]();
+            flashCell(c.r, s, "flash", Math.min(180, stepMs()));
+        }
+        playStep = (s + 1) % STEPS;
+    }
+    function startSeq() {
+        if (playing || !state || helpOpen || cheatsOpen || paused) return;
+        actx();
+        playing = true;
+        playStep = 0;
+        seqTimer = setInterval(playTick, stepMs());
+        playTick();
+        syncTransport();
+        updateTurnUI();
+    }
+    function stopSeq() {
+        if (seqTimer) { clearInterval(seqTimer); seqTimer = null; }
+        playing = false;
+        playStep = 0;
+        updatePlayhead();
+        syncTransport();
+        updateTurnUI();
+    }
+    function setBpm(delta) {
+        bpm = clamp(bpm + delta, 60, 200);
+        syncTransport();
+        if (playing) { clearInterval(seqTimer); seqTimer = setInterval(playTick, stepMs()); }
+        updateTurnUI();
+    }
+    function clearPattern() {
+        if (!state || online) return;
+        stopSeq();
+        state.seq = [];
+        render();
+    }
+    function togglePad(r, s) {
+        if (!state || online || helpOpen || cheatsOpen || paused || state.phase === "over") return;
+        const k = cellKey(r, s), i = state.seq.findIndex((c) => cellKey(c.r, c.s) === k);
+        if (i >= 0) state.seq.splice(i, 1);
+        else { state.seq.push({ r, s }); SOUNDS[r](); flashCell(r, s, "pop", 260); }
+        render();
     }
 
     function refresh() {
@@ -460,36 +579,12 @@ export function mount(root, context = {}) {
     function afterPreview() {
         updateTurnUI();
         if (!state || state.phase === "over" || previewing || timersFrozen) return;
-        if (!online && state.turn === 1) {
-            scheduleAuto(botStep, state.phase === "add" ? 650 : 400);
-        } else if (state.turn === mySeat() && state.phase === "replay" && cheats.auto) {
+        if (state.turn === mySeat() && state.phase === "replay" && cheats.auto) {
             scheduleAuto(() => {
                 const c = state.seq[state.progress];
                 if (c) submitAction({ type: "pick", r: c.r, s: c.s });
             }, 240);
         }
-    }
-
-    /* ---------------- bot (AI mode only) ---------------- */
-    function botPick() {
-        if (state.phase === "replay") {
-            const want = state.seq[state.progress];
-            const p = clamp((0.05 + state.seq.length * 0.011) * (cheats.blunder ? 3 : 1), 0, 0.85);
-            if (Math.random() >= p) return { r: want.r, s: want.s };
-            let r = rnd(ROWS), s = rnd(STEPS);
-            if (r === want.r && s === want.s) s = (s + 1) % STEPS;
-            return { r, s };
-        }
-        const w = [22, 17, 11, 17, 7, 10, 8, 8];
-        let t = rnd(100), r = 0;
-        while (t >= w[r]) { t -= w[r]; r++; }
-        const s = Math.random() < 0.55 ? rnd(4) * 4 + (Math.random() < 0.3 ? rnd(4) : 0) : rnd(STEPS);
-        return { r, s };
-    }
-    function botStep() {
-        if (!state || online || state.phase === "over" || state.turn !== 1 || previewing || timersFrozen) return;
-        const p = botPick();
-        applyAction({ type: "pick", r: p.r, s: p.s }, 1);
     }
 
     /* ---------------- state sync ---------------- */
@@ -503,11 +598,11 @@ export function mount(root, context = {}) {
         if (!state || !action) return;
         if (action.type === "restart") {
             if (state.phase !== "over") return;
-            state = initState(state);
+            state = online ? initState(state) : initSoloState(state);
             publish();
             return;
         }
-        if (action.type === "life") { // local cheat, AI mode only
+        if (action.type === "life") { // local cheat, solo only
             if (online || actor !== 0) return;
             if (state.lives[0] < MAX_LIVES) { state.lives[0]++; publish(); }
             return;
@@ -576,15 +671,18 @@ export function mount(root, context = {}) {
         paused = false;
         cheatsOpen = false;
         render();
+        if (!online) { clearPattern(); return; }
         submitAction({ type: "restart" });
     }
     function tryPick(r, s) {
         if (!state || previewing || state.phase === "over" || state.turn !== mySeat()) return;
         if (paused || helpOpen || cheatsOpen || timersFrozen) return;
+        if (!online) { togglePad(r, s); return; }
         submitAction({ type: "pick", r, s });
     }
 
     function listen() {
+        if (!online) { playing ? stopSeq() : startSeq(); return; }
         if (!state || !state.seq.length || previewing || state.phase === "over") return;
         if (paused || helpOpen || cheatsOpen || timersFrozen) return;
         clearTimers();
@@ -602,8 +700,7 @@ export function mount(root, context = {}) {
         const icon = muted ? "volumeX" : "volume1";
         if (icon !== muteIconState) {
             muteIconState = icon;
-            const svg = muteBtn.querySelector("svg");
-            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+            swapIcon(muteBtn, icon);
         }
     }
 
@@ -613,11 +710,14 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
-        if (t.closest("[data-cheats]")) { if (!helpOpen) { cheatsOpen = !cheatsOpen; render(); } return; }
+        if (t.closest("[data-cheats]")) { if (!helpOpen && online) { cheatsOpen = !cheatsOpen; render(); } return; }
         if (t.closest("[data-cheat-close]")) { cheatsOpen = false; render(); return; }
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) { restartGame(); return; }
+        if (t.closest("[data-clear]")) { clearPattern(); return; }
+        const bpmBtn = t.closest("[data-bpm]");
+        if (bpmBtn) { setBpm(Number(bpmBtn.dataset.bpm) || 0); return; }
         if (t.closest("[data-listen]")) { listen(); return; }
         if (t.closest("[data-mute]")) { muted = !muted; syncMuteBtn(); return; }
         const sw = t.closest("[data-cheat]");
@@ -651,7 +751,7 @@ export function mount(root, context = {}) {
         const code = e.code || "";
         /* priority: help -> cheats -> pause/escape -> restart -> game actions */
         if (code === "KeyH") { toggleHelp(); e.preventDefault(); return; }
-        if (code === "KeyC") { if (!helpOpen) { cheatsOpen = !cheatsOpen; render(); } e.preventDefault(); return; }
+        if (code === "KeyC") { if (!helpOpen && online) { cheatsOpen = !cheatsOpen; render(); } e.preventDefault(); return; }
         if (code === "KeyP" || e.key === "Escape") {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) { cheatsOpen = false; render(); }
@@ -706,13 +806,15 @@ export function mount(root, context = {}) {
             sub(room.onState((nextState) => { state = nextState; render(); }));
         }
     } else {
-        state = initState();
+        state = initSoloState();
         render();
     }
 
     return {
         destroy() {
             clearTimers();
+            if (seqTimer) { clearInterval(seqTimer); seqTimer = null; }
+            playing = false;
             root.removeEventListener("click", handleClick);
             root.removeEventListener("pointerdown", handlePointer);
             document.removeEventListener("keydown", handleKey);

@@ -145,9 +145,9 @@
 #music-memory-app .mm-btn.on{border-color:var(--warn);color:var(--warn)}
 #music-memory-app .mm-icon-btn{display:inline-flex;align-items:center;gap:6px}
 #music-memory-app .mm-icon-btn svg{flex:none;display:block}
-#music-memory-app .mm-board{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:4/3;border:1px solid var(--line);border-radius:12px;background:var(--court);overflow:hidden;padding:0;display:flex;align-items:center;justify-content:center}
-#music-memory-app .mm-wrap{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:14px}
-#music-memory-app .mm-grid{width:min(100%,min(360px,48vh));aspect-ratio:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:12px}
+#music-memory-app .mm-board{position:relative;width:100%;flex:1 1 auto;min-height:0;border:1px solid var(--line);border-radius:12px;background:var(--court);overflow:hidden;padding:0;display:flex;align-items:stretch;justify-content:center}
+#music-memory-app .mm-wrap{display:flex;align-items:center;justify-content:center;flex:1 1 auto;width:100%;min-height:0;padding:14px}
+#music-memory-app .mm-grid{width:min(100%,min(420px,52vh));max-height:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:12px}
 #music-memory-app .mm-pad{border:0;border-radius:16px;cursor:pointer;position:relative;min-height:0;transition:transform .15s,filter .15s;box-shadow:inset 0 -6px 0 #00000040}
 #music-memory-app .mm-pad:active{transform:scale(.97)}
 #music-memory-app .mm-pad.lit{filter:brightness(1.75);transform:scale(1.04)}
@@ -175,9 +175,9 @@
 #music-memory-app .mm-switch[aria-pressed="true"]:after{left:20px;background:var(--acc)}
 @media (prefers-reduced-motion:reduce){#music-memory-app .mm-pad{transition:none}}
 /* --- layout redesign overrides (keep last) --- */
-#music-memory-app.mm.game-fill > .mm-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+#music-memory-app.mm.game-fill > .mm-board{flex:1 1 auto;min-height:0}
 @media (max-width:640px){
-#music-memory-app.mm.game-fill > .mm-board:not(:has(.mm-ov:not([hidden]))){aspect-ratio:4/3;flex:0 0 auto}
+#music-memory-app.mm.game-fill > .mm-board:not(:has(.mm-ov:not([hidden]))){flex:1 1 auto;min-height:240px;aspect-ratio:auto}
 #music-memory-app.mm.game-fill > .mm-board:has(.mm-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
 #music-memory-app .mm-hud{gap:5px;flex-direction:column;align-items:stretch}
 #music-memory-app .mm-info{gap:5px}
@@ -187,7 +187,7 @@
 #music-memory-app .mm-btn{min-height:32px;padding:5px 6px;font-size:9px}
 #music-memory-app .mm-icon-btn .mm-label{display:none}
 #music-memory-app .mm-wrap{padding:10px}
-#music-memory-app .mm-grid{width:min(100%,46vh);gap:8px}
+#music-memory-app .mm-grid{width:min(100%,44vh,320px);gap:8px}
 #music-memory-app .mm-ov{padding:8px}
 #music-memory-app .mm-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
 #music-memory-app .mm-cheats,#music-memory-app .mm-help{scrollbar-width:none}
@@ -383,12 +383,8 @@
                 else resumeTimers();
             }
 
-            let seenHelp = true;
-            try { seenHelp = localStorage.getItem("musicMemoryHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-            if (!seenHelp) {
-                helpOpen = true;
-                try { localStorage.setItem("musicMemoryHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-            }
+            // Show How to Play on every game entry so instructions are visible first.
+            helpOpen = true;
 
             /* ---------------- rendering ---------------- */
             function renderCheats() {
@@ -686,7 +682,14 @@
             /* ---------------- open / close ---------------- */
             function open() {
                 active = true;
+                if (!started || over) {
+                    helpOpen = true;
+                    cheatsOpen = false;
+                    paused = false;
+                }
+                syncFreeze();
                 silence(false);
+                hud();
             }
             function close() {
                 active = false;

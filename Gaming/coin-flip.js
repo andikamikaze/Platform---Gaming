@@ -56,8 +56,8 @@ export function mount(root, context = {}) {
     try { record = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
 
     /* panduan internal sekali per game (global how-to tidak dipakai) */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("coinFlipHelpSeen") === "1"; } catch (e) { seenHelp = true; }
+    let seenHelp = false;
+    try { seenHelp = localStorage.getItem("coinFlipHelpSeen") === "1"; } catch (e) { seenHelp = false; }
     if (!seenHelp) {
         helpOpen = true;
         try { localStorage.setItem("coinFlipHelpSeen", "1"); } catch (e) { /* storage blocked */ }
@@ -165,11 +165,8 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip" data-hud="streak" hidden>STREAK 0</span>' },
         { raw: '<span class="gui-chip" data-chip>vs Bot</span>' },
       ],
-      controls: [
-        { label: "Heads", attrs: ' data-call="heads" aria-label="Call heads (1)"' },
-        { label: "Tails", attrs: ' data-call="tails" aria-label="Call tails (2)"' },
-        { label: "Flip", attrs: ' data-act="flip" aria-label="Flip the coin"' },
-      ],
+      // Pilihan heads/tails dipindahkan ke modal `call`, bukan baris kontrol.
+      controls: [],
       board: {
         type: "builder",
         build(board, { mk }) {
@@ -199,6 +196,17 @@ export function mount(root, context = {}) {
         },
       },
       overlays: {
+        call: {
+          title: "Call it",
+          body:
+            '<p class="cf-pick-hint" data-call-hint>Pick heads or tails, then flip.</p>' +
+            '<div class="cf-pick" role="group" aria-label="Choose heads or tails">' +
+            '<button class="gui-btn cf-pick-btn" type="button" data-call="heads" aria-label="Call heads (1)"><span class="gui-btn-label">Heads</span></button>' +
+            '<button class="gui-btn cf-pick-btn" type="button" data-call="tails" aria-label="Call tails (2)"><span class="gui-btn-label">Tails</span></button>' +
+            "</div>",
+          note: "1 / 2 to choose · Space to flip",
+          primary: "Flip", primaryAction: "flip", primaryAttrs: ' data-flip-primary',
+        },
         over: {
           title: '<span data-over-title></span>',
           body: '<p><span data-over-sub></span></p>',
@@ -228,12 +236,12 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Desktop", items: [
-              '<span class="gui-kbd">1</span> heads · <span class="gui-kbd">2</span> tails · click the coin to flip.',
+              'The <b>Call it</b> modal opens on your turn · <span class="gui-kbd">1</span> heads · <span class="gui-kbd">2</span> tails.',
               '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> flip · <span class="gui-kbd">R</span> restart.',
               '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> / <span class="gui-kbd">Esc</span> pause.',
             ] },
             { title: "Mobile", items: [
-              "Tap Heads or Tails in the controls, then Flip (or tap the coin).",
+              "Tap Heads or Tails in the Call it modal, then tap Flip.",
             ] },
             { title: "Rules", items: [
               "Race to 8 correct calls within 12 flips each; a toss decides who starts.",
@@ -284,7 +292,9 @@ export function mount(root, context = {}) {
         }
         if (icon) {
             const svg = b.querySelector("svg");
-            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+            // iconSVG mengembalikan markup: outerHTML mengurai sebagai elemen,
+            // replaceWith(string) akan menyisipkan teks SVG mentah.
+            if (svg) svg.outerHTML = iconSVG(icon, { size: 14 });
         }
         if (active !== undefined) b.classList.toggle("on", active);
         if (disabled !== undefined) b.disabled = disabled;
@@ -297,6 +307,8 @@ export function mount(root, context = {}) {
     const faceEl = $('[data-el="face"]');
     const peekEl = $('[data-el="peek"]');
     const bannerEl = $('[data-el="banner"]');
+    const callEl = $('[data-el="call"]');
+    const callHint = $("[data-call-hint]");
     const overEl = $('[data-el="over"]');
     const overTitle = $("[data-over-title]");
     const overSub = $("[data-over-sub]");
@@ -313,7 +325,7 @@ export function mount(root, context = {}) {
         streak: $('[data-hud="streak"]'),
         record: $('[data-hud="record"]'),
     };
-    const flipBtn = $('[data-act="flip"]');
+    const flipBtn = $("[data-flip-primary]");
     const callBtns = Array.prototype.slice.call(root.querySelectorAll(".cf-call"));
     const cheatBtns = Array.prototype.slice.call(root.querySelectorAll("[data-cheat]"));
     const restartBtns = Array.prototype.slice.call(root.querySelectorAll("[data-restart-label]"));
@@ -559,6 +571,7 @@ export function mount(root, context = {}) {
             hud.record.textContent = String(record);
             callBtns.forEach((b) => { b.disabled = true; });
             flipBtn.disabled = true;
+            callEl.hidden = true;
             overEl.hidden = true;
             cheatsEl.hidden = !cheatOpen || helpOpen;
             pauseEl.hidden = !paused || helpOpen || cheatOpen;
@@ -646,8 +659,13 @@ export function mount(root, context = {}) {
         peekEl.hidden = !showPeek;
         if (showPeek) peekEl.textContent = "NEXT: " + myS.next.toUpperCase();
 
-        // kontrol (virtual buttons mobile + mouse desktop)
+        // modal pilihan heads/tails: tampil hanya saat giliran player dan belum flip
         const ok = canAct();
+        callEl.hidden = !ok;
+        if (callHint) {
+            callHint.textContent = myCall ? "You called " + myCall.toUpperCase() + " — hit Flip." : "Pick heads or tails, then flip.";
+            callHint.classList.remove("bad");
+        }
         callBtns.forEach((b) => {
             b.disabled = !ok;
             b.classList.toggle("sel", b.dataset.call === myCall);
@@ -708,12 +726,18 @@ export function mount(root, context = {}) {
         if (!canAct()) return;
         myCall = c;
         render();
+        // Pindahkan fokus ke Flip agar Space/Enter langsung menekan tombol itu.
+        if (document.activeElement && document.activeElement.classList.contains("cf-call")) {
+            flipBtn.focus();
+        }
     }
     function tryFlip() {
         if (!canAct()) return;
         if (!myCall) {
-            bannerEl.textContent = "Pick a side first";
-            bannerEl.className = "cf-banner bad";
+            if (callHint) {
+                callHint.textContent = "Pick heads or tails first.";
+                callHint.classList.add("bad");
+            }
             return;
         }
         if (online && !room.isHost) { awaiting = true; render(); }

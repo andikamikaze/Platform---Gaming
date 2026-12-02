@@ -11,14 +11,14 @@ export const META = {
     catLabel: "Music",
     desc: "Jam on synth pads, record loops, and battle a bot or a friend by echoing beat patterns.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="6" width="17" height="16" rx="4"/><rect x="26" y="6" width="17" height="16" rx="4"/><rect x="5" y="26" width="17" height="16" rx="4"/><rect x="26" y="26" width="17" height="16" rx="4"/><circle cx="13.5" cy="14" r="2.6" fill="currentColor" stroke="none"/><circle cx="34.5" cy="34" r="2.6" fill="currentColor" stroke="none"/></svg>',
-    bg: ["#fbcfe8", "#d946ef"],
+    bg: ["#0a0a12", "#1a1a2e"], // Dark Neon Theme
     bestKey: "edmPadBest",
 };
 
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0; // actor index: host=0, guest=1
+    const playerIndex = online && !room.isHost ? 1 : 0; 
     const isHost = !online || room.isHost;
     let roomData = room?.room || null;
     let destroyed = false;
@@ -27,10 +27,242 @@ export function mount(root, context = {}) {
     const PADS = 8, STEPS = 16, BASE_STEP = 150, LIVES = 3, TOL = 1;
     const CYCLES = { lead: 2, preview: 2, input: 2, bot: 1 };
     const PAD_DEFS = [
-        { label: "Kick" }, { label: "Snare" }, { label: "Hat" }, { label: "Clap" },
-        { label: "Bass C" }, { label: "Bass F" }, { label: "Stab" }, { label: "Lead" },
+        { label: "Kick", type: "kick", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>' },
+        { label: "Snare", type: "snare", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8" stroke-width="1.5"/></svg>' },
+        { label: "Hat", type: "hat", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 16l4-8 4 8 4-8 4 8"/><line x1="2" y1="18" x2="22" y2="18" stroke-width="3"/></svg>' },
+        { label: "Clap", type: "clap", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h20M5 5l14 14M19 5l-14 14"/></svg>' },
+        { label: "Bass C", type: "bass", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="8" rx="3"/><circle cx="7" cy="12" r="1.5" fill="currentColor"/></svg>' },
+        { label: "Bass F", type: "bass", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="8" width="18" height="8" rx="3"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>' },
+        { label: "Stab", type: "stab", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12,2 22,20 2,20"/></svg>' },
+        { label: "Lead", type: "lead", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5-6.5 4.5 2-7.5-5.5-4.5h7z" fill="currentColor" fill-opacity="0.2"/></svg>' },
     ];
     const HUES = ["#f472b6", "#fb923c", "#facc15", "#4ade80", "#38bdf8", "#a78bfa", "#f87171", "#2dd4bf"];
+
+    // INJECT NEON 3D CSS
+    const style = document.createElement('style');
+    style.textContent = `
+      .ep-board {
+        perspective: 1200px;
+        max-width: 900px;
+        margin: 0 auto;
+        padding-bottom: 40px;
+      }
+      .ep-pads {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 16px;
+        padding: 24px;
+        background: linear-gradient(145deg, #1a1a2e, #0f0f1a);
+        border-radius: 24px;
+        box-shadow: 
+          0 25px 50px -12px rgba(0, 0, 0, 0.8),
+          inset 0 2px 10px rgba(255, 255, 255, 0.05),
+          inset 0 -5px 15px rgba(0, 0, 0, 0.5);
+        transform: rotateX(4deg) translateZ(0);
+        transform-style: preserve-3d;
+        border: 1px solid rgba(255, 255, 255, 0.05);
+        margin-bottom: 20px;
+      }
+      .ep-pad {
+        position: relative;
+        height: 100px;
+        border: none;
+        border-radius: 20px;
+        background: linear-gradient(145deg, var(--pad-bg), var(--pad-bg-dark));
+        box-shadow: 
+          8px 8px 16px rgba(0,0,0,0.6),
+          -4px -4px 12px rgba(255,255,255,0.03),
+          inset 0 -6px 10px rgba(0,0,0,0.4),
+          inset 0 6px 10px rgba(255,255,255,0.1);
+        transform: translateZ(20px);
+        transition: all 0.1s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        overflow: hidden;
+        cursor: pointer;
+        outline: none;
+        text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        user-select: none;
+      }
+      .ep-pad:hover { filter: brightness(1.1); transform: translateZ(25px) scale(1.02); }
+      .ep-pad i {
+        margin-bottom: 6px;
+        filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .ep-pad .ep-keys {
+        position: absolute;
+        top: 6px; right: 8px;
+        font-size: 11px;
+        opacity: 0.6;
+        font-weight: 600;
+        text-transform: none;
+      }
+      
+      /* 3D Press & Glow */
+      .ep-pad:active, .ep-pad.lit {
+        transform: translateZ(5px) scale(0.95);
+        box-shadow: 
+          2px 2px 5px rgba(0,0,0,0.6),
+          inset 0 4px 10px rgba(0,0,0,0.6),
+          0 0 40px var(--h);
+        filter: brightness(1.3) saturate(1.2);
+      }
+      
+      /* Ripple */
+      .ep-pad .ripple {
+        position: absolute;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 70%);
+        transform: scale(0);
+        animation: ep-ripple 0.6s ease-out forwards;
+        pointer-events: none;
+        mix-blend-mode: screen;
+      }
+      @keyframes ep-ripple {
+        0% { transform: scale(0); opacity: 1; }
+        100% { transform: scale(3); opacity: 0; }
+      }
+
+      /* Pad Variations */
+      .ep-pad.type-kick { border-radius: 50%; height: 120px; box-shadow: 8px 8px 20px rgba(0,0,0,0.8), inset 0 -10px 20px rgba(0,0,0,0.6); }
+      .ep-pad.type-snare { border-radius: 30%; background: linear-gradient(145deg, #5a5a5a, #2a2a2a); }
+      .ep-pad.type-hat { border-radius: 10px; height: 80px; }
+      .ep-pad.type-clap { border-radius: 40% 60% 60% 40% / 60% 30% 70% 40%; }
+      .ep-pad.type-bass { border-radius: 16px; }
+      .ep-pad.type-stab { clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%); height: 120px; box-shadow: none; filter: drop-shadow(0 10px 15px rgba(0,0,0,0.6)); }
+      .ep-pad.type-stab:active, .ep-pad.type-stab.lit { filter: drop-shadow(0 2px 5px rgba(0,0,0,0.5)) brightness(1.3) saturate(1.2); transform: scale(0.9); }
+      .ep-pad.type-lead { border-radius: 50% 20% 50% 20%; }
+
+      /* Visualizer */
+      .ep-visualizer {
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 3px;
+        height: 60px;
+        margin-bottom: 16px;
+        padding: 10px;
+        background: rgba(0,0,0,0.4);
+        border-radius: 12px;
+        box-shadow: inset 0 2px 5px rgba(0,0,0,0.8);
+        overflow: hidden;
+      }
+      .ep-viz-bar {
+        width: 6px;
+        background: linear-gradient(to top, #ff0055, #fff);
+        border-radius: 3px;
+        transition: height 0.08s ease-out;
+        box-shadow: 0 0 8px #ff0055;
+        height: 2px;
+      }
+
+      /* Step Sequencer 3D */
+      .ep-steps {
+        display: flex;
+        gap: 6px;
+        padding: 16px;
+        background: #0a0a12;
+        border-radius: 16px;
+        box-shadow: 
+          inset 0 8px 16px rgba(0,0,0,0.9),
+          0 4px 8px rgba(255,255,255,0.02);
+        margin-top: 24px;
+        transform: rotateX(6deg) translateZ(0);
+        transform-style: preserve-3d;
+      }
+      .ep-bar {
+        flex: 1;
+        height: 40px;
+        background: #1f1f2e;
+        border-radius: 8px;
+        box-shadow: 
+          inset 0 4px 8px rgba(0,0,0,0.8),
+          0 2px 4px rgba(255,255,255,0.03);
+        position: relative;
+        transition: all 0.15s;
+        min-width: 20px;
+      }
+      .ep-bar.cur {
+        background: #fff;
+        box-shadow: 0 0 20px #fff, inset 0 0 10px rgba(255,255,255,0.8);
+      }
+      .ep-bar.rec {
+        background: var(--rec-color, #ff0055);
+        box-shadow: 0 0 20px var(--rec-color, #ff0055), inset 0 0 10px rgba(255,255,255,0.4);
+      }
+      .ep-bar.hint {
+        background: #38bdf8;
+        box-shadow: 0 0 20px #38bdf8;
+      }
+
+      /* Transport Buttons */
+      .ep-transport {
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-top: 16px;
+      }
+      .ep-btn {
+        padding: 10px 18px;
+        background: linear-gradient(145deg, #2d2d44, #1a1a2e);
+        border: 1px solid rgba(255,255,255,0.1);
+        border-radius: 10px;
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.3), inset 0 1px 2px rgba(255,255,255,0.1);
+        text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+      }
+      .ep-btn:active { transform: translateY(2px); box-shadow: 0 2px 4px rgba(0,0,0,0.3); }
+      .ep-btn.primary { background: linear-gradient(145deg, #ff416c, #ff4b2b); border-color: #ff416c; }
+      .ep-btn.on { background: linear-gradient(145deg, #00c6ff, #0072ff); border-color: #00c6ff; box-shadow: 0 0 15px rgba(0, 198, 255, 0.5); }
+
+      /* Status Chips & HUD tweaks */
+      .ep-chip {
+        background: rgba(0,0,0,0.4) !important;
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255,255,255,0.1) !important;
+      }
+      .ep-chip.good { border-color: #4ade80 !important; box-shadow: 0 0 15px rgba(74, 222, 128, 0.4); }
+      .ep-chip.bad { border-color: #f87171 !important; box-shadow: 0 0 15px rgba(248, 113, 113, 0.4); }
+      
+      .ep-life {
+        display: inline-block;
+        width: 10px; height: 10px;
+        background: #ff416c;
+        border-radius: 50%;
+        margin: 0 2px;
+        box-shadow: 0 0 8px #ff416c;
+      }
+      .ep-life.off { background: #333; box-shadow: none; }
+      
+      .ep-loop-item {
+        display: flex; align-items: center; gap: 10px; padding: 10px;
+        background: rgba(255,255,255,0.05); border-radius: 8px; margin-bottom: 8px;
+      }
+      .ep-loop-item .name { flex: 1; font-weight: 600; }
+      .ep-loop-item .meta { opacity: 0.7; font-size: 0.9em; }
+      
+      @media (max-width: 600px) {
+        .ep-pads { grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 16px; }
+        .ep-pad { height: 80px; }
+        .ep-pad.type-kick { height: 100px; }
+        .ep-pad.type-stab { height: 100px; }
+      }
+    `;
+    root.appendChild(style);
 
     function circDiff(a, b) {
         const d = Math.abs(a - b) % STEPS;
@@ -139,7 +371,8 @@ export function mount(root, context = {}) {
     let best = loadJSON(META.bestKey, 0);
     const cheats = { reveal: false, auto: false }; // purely local assists
     let cheatsUsed = false;
-    let helpOpen = false, cheatsOpen = false, loopsOpen = false, paused = false;
+    // "How to play" tampil lebih dulu setiap kali game dibuka (sama seperti beat-maker).
+    let helpOpen = true, cheatsOpen = false, loopsOpen = false, paused = false;
     let frozen = false, pauseStart = 0;
     let lastAbs = -1, lastLoopAbs = -1, prevT0 = 0, prevHitsLen = 0;
     const isFrozen = () => paused || helpOpen || cheatsOpen || loopsOpen;
@@ -176,14 +409,6 @@ export function mount(root, context = {}) {
     }
     const phaseDur = (p) => (CYCLES[p] || 0) * STEPS * state.stepMs;
 
-    /* ---------------- DOM ---------------- */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("edmPadHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("edmPadHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
-
     /* ---------------- shell (UI kit) ---------------- */
     createGameShell(root, {
       prefix: "ep",
@@ -205,15 +430,28 @@ export function mount(root, context = {}) {
       board: {
         type: "builder",
         build(board, { mk }) {
+          board.classList.add('ep-board');
+          
+          const viz = mk("div", { class: "ep-visualizer", "data-el": "viz" }, board);
+          for (let i = 0; i < 32; i++) mk("div", { class: "ep-viz-bar" }, viz);
+
           const pads = mk("div", { class: "ep-pads", "data-el": "pads" }, board);
           PAD_DEFS.forEach((p, i) => {
-            const btn = mk("button", { type: "button", class: "ep-pad", "data-pad": i, style: "--h:" + HUES[i] + ";--hs:" + HUES[i] + "33" }, pads);
-            mk("i", {}, btn);
+            const btn = mk("button", { 
+              type: "button", 
+              class: `ep-pad type-${p.type}`, 
+              "data-pad": i, 
+              style: `--h:${HUES[i]}; --pad-bg:${HUES[i]}cc; --pad-bg-dark:${HUES[i]}88; --rec-color:${HUES[i]}` 
+            }, pads);
+            
+            const iconWrap = mk("i", {}, btn);
+            iconWrap.innerHTML = p.icon;
+            
             btn.appendChild(document.createTextNode(p.label));
             mk("small", { class: "ep-keys", text: String(i + 1) }, btn);
           });
           const steps = mk("div", { class: "ep-steps", "data-el": "steps" }, board);
-          for (let i = 0; i < STEPS; i++) mk("span", { class: "ep-bar", "data-step": i }, steps);
+          for (let i = 0; i < STEPS; i++) mk("span", { class: "ep-bar", "data-step": i, style: `--rec-color:${HUES[0]}` }, steps);
           const transport = mk("div", { class: "ep-transport", "data-el": "transport", hidden: "" }, board);
           mk("button", { type: "button", class: "ep-btn primary", "data-act": "play", "data-el": "play", text: "Play" }, transport);
           mk("button", { type: "button", class: "ep-btn", "data-act": "stop", text: "Stop" }, transport);
@@ -282,6 +520,39 @@ export function mount(root, context = {}) {
     const padsEl = $('[data-el="pads"]'), stepsEl = $('[data-el="steps"]');
     const statusEl = $('[data-status]'), statusChip = $('[data-el="status"]');
     const pauseBtn = $('[data-pause]');
+    
+    let vizBars = [];
+    function initViz() {
+        vizBars = Array.from(root.querySelectorAll(".ep-viz-bar"));
+    }
+    function triggerViz(intensity = 1, color = '#ff0055') {
+        if (!vizBars.length) return;
+        const center = Math.floor(vizBars.length / 2);
+        vizBars.forEach((bar, i) => {
+            const dist = Math.abs(center - i);
+            const maxH = Math.max(5, 50 - dist * 2.5) * intensity;
+            const h = Math.random() * maxH;
+            bar.style.height = `${h}px`;
+            bar.style.background = `linear-gradient(to top, ${color}, #fff)`;
+            bar.style.boxShadow = `0 0 8px ${color}`;
+            setTimeout(() => {
+                if (!destroyed) bar.style.height = "2px";
+            }, 100 + dist * 15);
+        });
+    }
+    function screenShake() {
+        const board = root.querySelector('.ep-board');
+        if (!board) return;
+        board.style.transition = 'transform 0.05s';
+        board.style.transform = `translate(${(Math.random()-0.5)*8}px, ${(Math.random()-0.5)*8}px)`;
+        setTimeout(() => {
+            if (!destroyed) {
+                board.style.transform = 'translate(0,0)';
+            }
+        }, 50);
+    }
+    initViz();
+
     let pauseIconState = "pause";
     const ov = {
         lobby: $('[data-ov="lobby"]'), over: $('[data-ov="over"]'), pause: $('[data-ov="pause"]'),
@@ -293,7 +564,29 @@ export function mount(root, context = {}) {
         const el = padsEl.children[i];
         if (!el) return;
         el.classList.add("lit");
-        setTimeout(() => { if (!destroyed) el.classList.remove("lit"); }, 130);
+        
+        // Ripple effect
+        const rect = el.getBoundingClientRect();
+        const ripple = document.createElement("span");
+        ripple.className = "ripple";
+        const size = Math.max(rect.width, rect.height);
+        ripple.style.width = ripple.style.height = `${size}px`;
+        ripple.style.left = `50%`;
+        ripple.style.top = `50%`;
+        ripple.style.marginLeft = `-${size/2}px`;
+        ripple.style.marginTop = `-${size/2}px`;
+        el.appendChild(ripple);
+        setTimeout(() => {
+            if (!destroyed) {
+                el.classList.remove("lit");
+                ripple.remove();
+            }
+        }, 600);
+        
+        triggerViz(0.8 + Math.random() * 0.4, HUES[i]);
+        
+        // Screen shake for Kick (index 0) and Snare (index 1)
+        if (i === 0 || i === 1) screenShake();
     }
 
     /* ---------------- render ---------------- */
@@ -328,10 +621,21 @@ export function mount(root, context = {}) {
             : (uiMode === "battle" && (state.phase === "lead" || state.phase === "input")) ? state.hits : [];
         const hints = uiMode === "battle" && cheats.reveal && (state.phase === "preview" || state.phase === "input") ? state.events : [];
         for (let i = 0; i < STEPS; i++) {
-            stepsEl.children[i].className = "ep-bar"
-                + (marks.some((h) => h.step === i) ? " rec" : "")
-                + (hints.some((h) => h.step === i) ? " hint" : "")
+            const el = stepsEl.children[i];
+            const markHit = marks.find((h) => h.step === i);
+            const isRec = Boolean(markHit);
+            const isHint = hints.some((h) => h.step === i);
+            
+            el.className = "ep-bar"
+                + (isRec ? " rec" : "")
+                + (isHint ? " hint" : "")
                 + (i === cur ? " cur" : "");
+                
+            if (isRec) {
+                el.style.setProperty('--rec-color', HUES[markHit.pad]);
+            } else {
+                el.style.removeProperty('--rec-color');
+            }
         }
     }
     function renderLoopList() {
@@ -685,6 +989,7 @@ export function mount(root, context = {}) {
             return;
         }
         if (t.closest("[data-restart]")) { restartGame(); return; }
+        if (t.closest("[data-start]")) { submitAction({ type: "start" }); return; }
         if (t.closest("[data-cheats]")) { toggleCheatsPanel(); return; }
         const cheatBtn = t.closest("[data-cheat]");
         if (cheatBtn) { toggleCheat(cheatBtn.dataset.cheat); return; }

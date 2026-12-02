@@ -360,6 +360,15 @@ Dashboard membaca daftar game dari satu registry statis. Registry tidak perlu me
 Contoh struktur metadata:
 
 ```ts
+export type GamePlayMode =
+  | "solo"
+  | "soloBot"
+  | "coopBot"
+  | "versusLocal"
+  | "versusOnline"
+  | "team2v2"
+  | "party";
+
 export type GameMeta = {
   id: string;
   title: string;
@@ -370,7 +379,7 @@ export type GameMeta = {
     min: number;
     max: number;
   };
-  modes: Array<"solo" | "private-room">;
+  modes: GamePlayMode[];
   controls: Array<"keyboard" | "mouse" | "touch">;
   load: () => Promise<GameModule>;
 };
@@ -391,7 +400,7 @@ export const games: GameMeta[] = [
     category: ["Board & Card", "Strategy"],
     thumbnail: "/assets/games/tic-tac-toe.webp",
     players: { min: 1, max: 2 },
-    modes: ["solo", "private-room"],
+    modes: ["soloBot", "versusOnline"],
     controls: ["mouse", "touch"],
     load: () => import("./games/tic-tac-toe/index.js"),
   },
@@ -401,6 +410,8 @@ export const games: GameMeta[] = [
 Catatan:
 
 - `load()` harus memakai dynamic import agar game dimuat hanya ketika dibutuhkan.
+- Daftar mode bersifat **terkurasi per game** di `JS/game-modes.js`. Kode AI/bot atau room di dalam modul game tidak otomatis menambah opsi di modal.
+- Kategori filter (Solo, Solo VS Bot, Coop VS Bot, 2–4 Player Versus, 2vs2 Team, Party Games) diturunkan dari token mode terkurasi.
 - Registry hanya menyimpan metadata ringan dan loader.
 - Validasi ID game harus dilakukan sebelum memuat modul.
 - Jangan mengandalkan teks metadata sebagai sumber otorisasi multiplayer.
@@ -416,7 +427,7 @@ Setiap game diekspor sebagai modul ES module (ESM) dan menyediakan fungsi `mount
 
 ```ts
 export type GameContext = {
-  mode: "solo" | "private-room";
+  mode: "solo" | "ai" | "local" | "room";
   player: {
     id: string;
     displayName: string;

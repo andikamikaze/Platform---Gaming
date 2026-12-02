@@ -560,28 +560,28 @@ function ico(name, s = 14) {
     return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + "</svg>";
 }
 const COL = {
-    [T.WATER]: "#dde8f1", [T.BEACH]: "#f2e8d5", [T.GRASS]: "#eef2e6", [T.FOREST]: "#e3ecda",
-    [T.ROCK]: "#e2e5e9", [T.RIVER]: "#d3e4ee", [T.SWAMP]: "#e8e6cf", [T.PASS]: "#efe0d3",
-    [T.HELI]: "#f1f5f9", [T.BRIDGE]: "#ead9bd", [T.OPEN]: "#ecefe4", [T.GATE]: "#e9e2f0",
-    [T.CLIMB]: "#e0e9ef", [T.SCREE]: "#e9ebe4", [T.CRATE]: "#f0e7db", [T.VINE]: "#e0ecd9",
+    [T.WATER]: "var(--li-t-water)", [T.BEACH]: "var(--li-t-beach)", [T.GRASS]: "var(--li-t-grass)", [T.FOREST]: "var(--li-t-forest)",
+    [T.ROCK]: "var(--li-t-rock)", [T.RIVER]: "var(--li-t-river)", [T.SWAMP]: "var(--li-t-swamp)", [T.PASS]: "var(--li-t-pass)",
+    [T.HELI]: "var(--li-t-heli)", [T.BRIDGE]: "var(--li-t-bridge)", [T.OPEN]: "var(--li-t-open)", [T.GATE]: "var(--li-t-gate)",
+    [T.CLIMB]: "var(--li-t-climb)", [T.SCREE]: "var(--li-t-scree)", [T.CRATE]: "var(--li-t-crate)", [T.VINE]: "var(--li-t-vine)",
 };
 function glyph(t, px, py, x, y) {
     const cx = px + TS / 2, cy = py + TS / 2;
     switch (t) {
-        case T.FOREST: return '<circle cx="' + cx + '" cy="' + (cy - 3) + '" r="6.5" fill="#bcd3a8"/><rect x="' + (cx - 1.5) + '" y="' + (cy + 2) + '" width="3" height="6" rx="1.5" fill="#a98f6f"/>';
-        case T.VINE: return '<path d="M' + (cx - 6) + ' ' + (cy + 7) + ' q0 -9 6 -9 q6 0 6 -6" fill="none" stroke="#8fae72" stroke-width="2" stroke-linecap="round"/>';
-        case T.SCREE: return '<circle cx="' + (cx - 5) + '" cy="' + (cy + 3) + '" r="2.4" fill="#b6bdb2"/><circle cx="' + (cx + 4) + '" cy="' + (cy + 5) + '" r="1.8" fill="#b6bdb2"/><circle cx="' + (cx + 1) + '" cy="' + (cy - 4) + '" r="2" fill="#c2c9be"/>';
-        case T.SWAMP: return '<path d="M' + (cx - 8) + ' ' + (cy - 1) + ' q4 -3 8 0 q4 3 8 0 M' + (cx - 8) + ' ' + (cy + 5) + ' q4 -3 8 0 q4 3 8 0" fill="none" stroke="#b3ac74" stroke-width="1.8" stroke-linecap="round"/>';
-        case T.ROCK: return '<path d="M' + (cx - 8) + ' ' + (cy + 7) + ' l5 -9 l4 4 l4 -7 l5 12 z" fill="#d3d8de" stroke="#b6bec8" stroke-width="1.2"/>';
-        case T.RIVER: return '<path d="M' + (cx - 9) + ' ' + cy + ' q4.5 -4 9 0 q4.5 4 9 0" fill="none" stroke="#9fc3d8" stroke-width="1.8" stroke-linecap="round"/>';
-        case T.WATER: return (x + y) % 3 === 0 ? '<path d="M' + (cx - 8) + ' ' + cy + ' q4 -3.5 8 0 q4 3.5 8 0" fill="none" stroke="#c9d8e6" stroke-width="1.5" stroke-linecap="round"/>' : "";
-        case T.PASS: return '<path d="M' + (cx - 7) + ' ' + (cy + 8) + ' l6 -8 l-4 -4 l7 -9" fill="none" stroke="#c99b76" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
-        case T.GATE: return '<path d="M' + (cx - 7) + ' ' + (cy + 8) + ' v-8 a7 7 0 0 1 14 0 v8" fill="none" stroke="#a58fc0" stroke-width="2.2" stroke-linecap="round"/>';
-        case T.CLIMB: return '<path d="M' + (cx - 5) + ' ' + (cy - 8) + ' v16 M' + (cx + 5) + ' ' + (cy - 8) + ' v16 M' + (cx - 5) + ' ' + (cy - 3) + ' h10 M' + (cx - 5) + ' ' + (cy + 3) + ' h10" fill="none" stroke="#8fa9bd" stroke-width="2" stroke-linecap="round"/>';
-        case T.HELI: return '<circle cx="' + cx + '" cy="' + cy + '" r="11" fill="none" stroke="#94a3b8" stroke-width="1.6"/><text x="' + cx + '" y="' + (cy + 4.5) + '" text-anchor="middle" font-size="12" font-weight="700" fill="#64748b" font-family="inherit">H</text>';
-        case T.BRIDGE: return [0, 1, 2].map((i) => '<rect x="' + (px + 6) + '" y="' + (py + 8 + i * 8) + '" width="' + (TS - 12) + '" height="4.5" rx="2" fill="#d2b078"/>').join("");
-        case T.OPEN: return '<path d="M' + (cx - 8) + ' ' + cy + ' h16" stroke="#b9c2ad" stroke-width="2.4" stroke-dasharray="3 3" stroke-linecap="round"/>';
-        case T.CRATE: return '<rect x="' + (cx - 6.5) + '" y="' + (cy - 6.5) + '" width="13" height="13" rx="2" fill="none" stroke="#b09a76" stroke-width="1.8"/><path d="M' + (cx - 6.5) + ' ' + cy + ' h13 M' + cx + ' ' + (cy - 6.5) + ' v13" stroke="#b09a76" stroke-width="1.2"/>';
+        case T.FOREST: return '<circle cx="' + cx + '" cy="' + (cy - 3) + '" r="6.5" fill="var(--li-g-forest-leaf)"/><rect x="' + (cx - 1.5) + '" y="' + (cy + 2) + '" width="3" height="6" rx="1.5" fill="var(--li-g-forest-trunk)"/>';
+        case T.VINE: return '<path d="M' + (cx - 6) + ' ' + (cy + 7) + ' q0 -9 6 -9 q6 0 6 -6" fill="none" stroke="var(--li-g-vine)" stroke-width="2" stroke-linecap="round"/>';
+        case T.SCREE: return '<circle cx="' + (cx - 5) + '" cy="' + (cy + 3) + '" r="2.4" fill="var(--li-g-scree-a)"/><circle cx="' + (cx + 4) + '" cy="' + (cy + 5) + '" r="1.8" fill="var(--li-g-scree-a)"/><circle cx="' + (cx + 1) + '" cy="' + (cy - 4) + '" r="2" fill="var(--li-g-scree-b)"/>';
+        case T.SWAMP: return '<path d="M' + (cx - 8) + ' ' + (cy - 1) + ' q4 -3 8 0 q4 3 8 0 M' + (cx - 8) + ' ' + (cy + 5) + ' q4 -3 8 0 q4 3 8 0" fill="none" stroke="var(--li-g-swamp)" stroke-width="1.8" stroke-linecap="round"/>';
+        case T.ROCK: return '<path d="M' + (cx - 8) + ' ' + (cy + 7) + ' l5 -9 l4 4 l4 -7 l5 12 z" fill="var(--li-g-rock-fill)" stroke="var(--li-g-rock-stroke)" stroke-width="1.2"/>';
+        case T.RIVER: return '<path d="M' + (cx - 9) + ' ' + cy + ' q4.5 -4 9 0 q4.5 4 9 0" fill="none" stroke="var(--li-g-river)" stroke-width="1.8" stroke-linecap="round"/>';
+        case T.WATER: return (x + y) % 3 === 0 ? '<path d="M' + (cx - 8) + ' ' + cy + ' q4 -3.5 8 0 q4 3.5 8 0" fill="none" stroke="var(--li-g-water)" stroke-width="1.5" stroke-linecap="round"/>' : "";
+        case T.PASS: return '<path d="M' + (cx - 7) + ' ' + (cy + 8) + ' l6 -8 l-4 -4 l7 -9" fill="none" stroke="var(--li-g-pass)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+        case T.GATE: return '<path d="M' + (cx - 7) + ' ' + (cy + 8) + ' v-8 a7 7 0 0 1 14 0 v8" fill="none" stroke="var(--li-g-gate)" stroke-width="2.2" stroke-linecap="round"/>';
+        case T.CLIMB: return '<path d="M' + (cx - 5) + ' ' + (cy - 8) + ' v16 M' + (cx + 5) + ' ' + (cy - 8) + ' v16 M' + (cx - 5) + ' ' + (cy - 3) + ' h10 M' + (cx - 5) + ' ' + (cy + 3) + ' h10" fill="none" stroke="var(--li-g-climb)" stroke-width="2" stroke-linecap="round"/>';
+        case T.HELI: return '<circle cx="' + cx + '" cy="' + cy + '" r="11" fill="none" stroke="var(--li-g-heli)" stroke-width="1.6"/><text x="' + cx + '" y="' + (cy + 4.5) + '" text-anchor="middle" font-size="12" font-weight="700" fill="var(--li-g-heli-text)" font-family="inherit">H</text>';
+        case T.BRIDGE: return [0, 1, 2].map((i) => '<rect x="' + (px + 6) + '" y="' + (py + 8 + i * 8) + '" width="' + (TS - 12) + '" height="4.5" rx="2" fill="var(--li-g-bridge)"/>').join("");
+        case T.OPEN: return '<path d="M' + (cx - 8) + ' ' + cy + ' h16" stroke="var(--li-g-open)" stroke-width="2.4" stroke-dasharray="3 3" stroke-linecap="round"/>';
+        case T.CRATE: return '<rect x="' + (cx - 6.5) + '" y="' + (cy - 6.5) + '" width="13" height="13" rx="2" fill="none" stroke="var(--li-g-crate)" stroke-width="1.8"/><path d="M' + (cx - 6.5) + ' ' + cy + ' h13 M' + cx + ' ' + (cy - 6.5) + ' v13" stroke="var(--li-g-crate)" stroke-width="1.2"/>';
         default: return "";
     }
 }
@@ -599,12 +599,8 @@ export function mount(root, context = {}) {
     const ui = { craft: false, bag: false, cheat: false, pause: false, help: false };
     let pauseAt = 0, pauseShift = 0, lastTickAt = 0;
 
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("lostIslandHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        ui.help = true;
-        try { localStorage.setItem("lostIslandHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
+    // Show How to play first when entering the game.
+    ui.help = true;
 
     const SEAT = ["#3b82f6", "#f59e0b"];
     const oppName = () => (online ? "Rival" : "Bot");
@@ -769,8 +765,8 @@ export function mount(root, context = {}) {
             '" data-res="' + r + '" title="' + LABEL[r] + (r === "herb" ? " — use to heal" : "") + '">' +
             ico(r, 15) + "<b>" + p.inv[r] + "</b></button>").join("");
         return slots + '<span class="li-barsp"></span>' +
-            '<button type="button" class="li-btn sm" data-act="craft-open">' + ico("bridge", 13) + " Craft</button>" +
-            '<button type="button" class="li-btn sm" data-act="bag-open">' + ico("cloth", 13) + " Bag</button>";
+            '<button type="button" class="gui-btn gui-btn-small" data-act="craft-open">' + ico("bridge", 13) + " Craft</button>" +
+            '<button type="button" class="gui-btn gui-btn-small" data-act="bag-open">' + ico("cloth", 13) + " Bag</button>";
     }
     const blockingModal = () => ui.help || ui.pause || ui.cheat;
     const gameNow = () => Date.now() - pauseShift;
@@ -838,7 +834,7 @@ export function mount(root, context = {}) {
                 '<span class="li-cost' + (p.inv[r] >= rec[r] ? " ok" : "") + '">' + LABEL[r] + " " + p.inv[r] + "/" + rec[r] + "</span>").join("");
             const ok = myTurn() && canCraft(p, item);
             return '<div class="li-row"><span class="li-rowico">' + ico(item, 16) + '</span><span class="li-rowname">' +
-                LABEL[item] + '</span><span class="li-costs">' + costs + '</span><button type="button" class="li-btn sm primary" data-craft="' +
+                LABEL[item] + '</span><span class="li-costs">' + costs + '</span><button type="button" class="gui-btn gui-btn-small gui-primary" data-craft="' +
                 item + '"' + (ok ? "" : " disabled") + ">Craft</button></div>";
         }).join("");
         bagList.innerHTML = RES.concat(TOOLS).map((it) => {
@@ -846,7 +842,7 @@ export function mount(root, context = {}) {
             const use = it === "herb" && cnt > 0 && myTurn() && p.hp < MAX_HP;
             return '<div class="li-row"><span class="li-rowico">' + ico(it, 16) + '</span><span class="li-rowname">' +
                 LABEL[it] + '</span><span class="li-count">&times;' + cnt + "</span>" +
-                (it === "herb" ? '<button type="button" class="li-btn sm" data-act="use-herb"' + (use ? "" : " disabled") + ">Use</button>" : "") +
+                (it === "herb" ? '<button type="button" class="gui-btn gui-btn-small" data-act="use-herb"' + (use ? "" : " disabled") + ">Use</button>" : "") +
                 "</div>";
         }).join("");
         root.querySelectorAll("[data-cheat]").forEach((b) => {
@@ -978,6 +974,8 @@ export function mount(root, context = {}) {
         if (t.closest("[data-exit]")) { onExit(); return; }
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
+        if (t.closest("[data-close]")) { ui.craft = ui.bag = ui.cheat = false; render(); return; }
+        if (t.closest("[data-cheat-close]")) { ui.cheat = false; render(); return; }
         if (t.closest("[data-cheats]")) {
             if (ui.help || ui.pause) return;
             ui.cheat = !ui.cheat; ui.craft = ui.bag = false;

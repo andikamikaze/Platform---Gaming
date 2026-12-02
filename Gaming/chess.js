@@ -10,7 +10,7 @@ export const META = {
     name: "Chess",
     category: "board",
     catLabel: "Board",
-    desc: "Classic chess with shaped pieces, Elo-rated bot, move analysis and online rooms.",
+    desc: "Classic chess with cat-bot opponents at five Elo levels, local two-player mode and move analysis.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 38.5c0-7 2-11 7-15-1-1-2-2-2-4l-4 2c-1-2 0-4 2-6l6-6 1-4 3 3c7 1 11 7 11 14v16z"/><path d="M11 42.5h26"/></svg>',
     bg: ["#eef2f7", "#c9d4e0"],
 };
@@ -281,27 +281,34 @@ function analyzeScores(st, depth, ms, useQ) {
     return out;
 }
 
-const ELOS = [
-    { elo: 400, depth: 1, q: false, noise: 150, rand: 0.35 },
-    { elo: 800, depth: 1, q: false, noise: 70, rand: 0.12 },
-    { elo: 1200, depth: 2, q: true, noise: 30, rand: 0.03 },
-    { elo: 1600, depth: 2, q: true, noise: 10, rand: 0 },
-    { elo: 2000, depth: 3, q: true, noise: 4, rand: 0 },
-    { elo: 2400, depth: 3, q: true, noise: 0, rand: 0 },
+/* ---------- cat-bot opponents ----------
+ * Elo labels follow Chess.com's cat bots: the four real strengths plus the
+ * "1 Elo" Mittens joke (actually full strength). Instead of picking a random
+ * move, the bot scores every legal move like Stockfish's Skill Level: it only
+ * considers candidates within an Elo-scaled loss ceiling, then gives weaker
+ * moves a weakness-scaled push so mistakes look human, not random. */
+const CAT_BOTS = [
+    { elo: 800, name: "Scaredy Cat", depth: 1, q: false, maxLoss: 380, weakness: 116, noise: 90 },
+    { elo: 1000, name: "Angry Cat", depth: 2, q: true, maxLoss: 230, weakness: 110, noise: 50 },
+    { elo: 1200, name: "Mr. Grumpers", depth: 2, q: true, maxLoss: 140, weakness: 102, noise: 22 },
+    { elo: 1400, name: "Catspurrov", depth: 3, q: true, maxLoss: 85, weakness: 92, noise: 8 },
+    { elo: 1, name: "Mittens (?)", depth: 4, q: true, maxLoss: 0, weakness: 0, noise: 0 },
 ];
 
-function aiPick(st, cfg) {
-    const ms = legalMoves(st.b, st.cast, st.ep, st.turn);
-    if (!ms.length) return null;
-    if (cfg.rand && Math.random() < cfg.rand) return ms[(Math.random() * ms.length) | 0];
-    orderMoves(st.b, ms);
-    let best = -INF, pick = ms[0];
-    for (const m of ms) {
-        const ch = cloneLite(st);
-        applyM(ch, m);
-        let v = -negamax(ch, cfg.depth - 1, -INF, INF, 1, opp(st.turn), cfg.q);
-        if (cfg.noise) v += (Math.random() * 2 - 1) * cfg.noise;
-        if (v > best) { best = v; pick = m; }
+function catPick(st, cfg) {
+    const scored = analyzeScores(st, cfg.depth, legalMoves(st.b, st.cast, st.ep, st.turn), cfg.q);
+    if (!scored.length) return null;
+    const best = scored[0].v;
+    const pool = scored.filter((s) => best - s.v <= cfg.maxLoss);
+    const cands = pool.slice(0, 4);
+    const delta = Math.min(best - cands[cands.length - 1].v, VAL.p);
+    let pick = scored[0].m, top = -INF;
+    for (const s of cands) {
+        const push = cfg.weakness
+            ? (cfg.weakness * (best - s.v) + delta * ((Math.random() * cfg.weakness) | 0)) / 128
+            : 0;
+        const value = s.v + push + (Math.random() * 2 - 1) * cfg.noise;
+        if (value >= top) { top = value; pick = s.m; }
     }
     return pick;
 }
@@ -449,10 +456,7 @@ const posKey = (st) =>
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
 
     const ANALYZE_DEPTH = 2;
@@ -473,20 +477,12 @@ export function mount(root, context = {}) {
     let U = [], LM = [], sel = -1, cursor = 52, kbd = false, flip = false;
     let hint = null, armed = null, cheatsOpen = false, aiFrozen = false;
     let aiTimer = 0, aiThinking = false, destroyed = false, seatKey = "";
-    let helpOpen = false, paused = false;
-    /* Pause-aware AI timer: keep the Date.now() due anchor and replay the
+    /* Show the guide every time the game is opened. */
+    let helpOpen = true, paused = false;
+    /* Pause-aware bot timer: keep the Date.now() due anchor and replay the
        remaining delay on resume so the bot never jumps ahead after a pause. */
     let pauseStart = 0, aiDue = 0, aiFn = null;
-    const unsubs = [];
 
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("chessHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("chessHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
-
-    /* ---------- markup ---------- */
     /* ---------- shell (UI kit) ---------- */
     const ui = createGameShell(root, {
       prefix: "cx",
@@ -495,7 +491,6 @@ export function mount(root, context = {}) {
       hud: { hiddenChips: ["turn", "round", "score", "best"] },
       info: [
         { raw: '<span class="gui-chip"><i class="cx-dot w" data-turn-dot></i><b data-status>Ready</b></span>' },
-        { raw: '<span class="gui-chip" data-you hidden>You: White</span>' },
         { raw: '<span class="gui-chip">Eval <b data-evalnum>0.0</b></span>' },
         { raw: '<span class="gui-chip cx-chip-last" data-last></span>' },
         { raw: '<span class="gui-chip cx-eloselect"><select data-elo title="Bot strength"></select></span>' },
@@ -533,7 +528,7 @@ export function mount(root, context = {}) {
         cheat: {
           title: "Cheats",
           closeLabel: "Close", closeAction: "cheat-close",
-          note: "Offline games only",
+          note: "Local games only",
           toggles: [{ key: "cheat", value: "freeze", label: "Freeze bot" }],
           cardActions: [
             { key: "cheat", value: "hint", label: "Best move hint" },
@@ -548,10 +543,10 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Desktop", items: [
-              "Click a piece, then a highlighted square to move it.",
-              '<span class="gui-kbd">â† â†‘ â†’ â†“</span> move the cursor, <span class="gui-kbd">Enter</span> select / place.',
-              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart',
-              '<span class="gui-kbd">U</span> undo Â· <span class="gui-kbd">F</span> flip board Â· <span class="gui-kbd">Esc</span> close',
+              "Play a cat bot or two players on one device. Click a piece, then a highlighted square to move it.",
+              '<span class="gui-kbd">← ↑ → ↓</span> move the cursor, <span class="gui-kbd">Enter</span> select / place.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart',
+              '<span class="gui-kbd">U</span> undo · <span class="gui-kbd">F</span> flip board · <span class="gui-kbd">Esc</span> close',
             ] },
             { title: "Mobile", items: [
               "Tap a piece then a highlighted destination; tap again to deselect.",
@@ -561,8 +556,9 @@ export function mount(root, context = {}) {
               "White moves first; pieces move by their own rules and cannot leave your king in check.",
               "Checkmate wins the game. Stalemate, insufficient material, the 50-move rule and threefold repetition are draws.",
               "Pawns promote to a queen on the back rank; castling and en passant are supported.",
-              "The bot has an Elo rating and analyses every move; pick its strength in the HUD.",
-              "Cheats (offline only): hint, undo, skip a turn, remove a piece, promote or freeze the bot.",
+              "Bots: Scaredy Cat (800), Angry Cat (1000), Mr. Grumpers (1200), Catspurrov (1400) and the mysterious Mittens. Pick a strength in the HUD, or switch to 2 Players.",
+              "Every move is analysed and rated; its badge appears in the move list.",
+              "Cheats: hint, undo, skip a turn, remove a piece, promote or freeze the bot.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -573,7 +569,7 @@ export function mount(root, context = {}) {
 
     const $ = (s) => root.querySelector(s);
     const gSq = $('[data-g="sq"]'), gMk = $('[data-g="mk"]'), gPc = $('[data-g="pc"]'), gCo = $('[data-g="co"]');
-    const elStatus = $("[data-status]"), elTurnDot = $("[data-turn-dot]"), elYou = $("[data-you]");
+    const elStatus = $("[data-status]"), elTurnDot = $("[data-turn-dot]");
     const elEvalNum = $("[data-evalnum]"), elEval = $("[data-eval]");
     const elMoves = $("[data-moves]"), elTrayW = $("[data-trayw]"), elTrayB = $("[data-trayb]"), elLast = $("[data-last]");
     const ov = {
@@ -583,9 +579,10 @@ export function mount(root, context = {}) {
     const elOvTtl = $('[data-el="ovTtl"]'), elOvWhy = $('[data-el="ovWhy"]');
     const elFreeze = $('[data-cheat="freeze"]');
     const btnMode = $('[data-act="mode"]'), btnUndo = $('[data-act="undo"]'), btnCheat = $("[data-cheats]");
-    const pauseBtn = $("[data-pause]"), selElo = $("[data-elo]"), svg = $("[data-svg]");
+    const selElo = $("[data-elo]"), svg = $("[data-svg]");
 
-    selElo.innerHTML = ELOS.map((e, i) => '<option value="' + i + '">Bot ' + e.elo + "</option>").join("");
+    selElo.innerHTML = CAT_BOTS.map((bot, i) =>
+        '<option value="' + i + '">' + bot.elo + " · " + bot.name + "</option>").join("");
     selElo.value = String(eloIdx);
     root.tabIndex = 0;
 
@@ -656,23 +653,11 @@ export function mount(root, context = {}) {
 
     /* ---------- small helpers ---------- */
     const colorName = (c) => (c === W ? "White" : "Black");
-    const myColor = () => {
-        if (!state) return W;
-        if (online) return state.seats[playerIndex] || W;
-        return oppMode === "ai" ? state.seats[0] : state.turn;
-    };
-    const playersCount = () => {
-        const p = roomData?.players;
-        if (Array.isArray(p)) return p.length;
-        if (p && typeof p === "object") return Object.keys(p).length;
-        return 2;
-    };
     const refreshLM = () => { LM = state ? legalMoves(state.b, state.cast, state.ep, state.turn) : []; };
     const snapshot = () => { U.push(cloneState(state)); };
     const canPlayNow = () =>
         Boolean(state) && !state.over && !paused && !aiThinking &&
-        (!online || playersCount() >= 2) &&
-        (online ? state.turn === myColor() : oppMode !== "ai" || state.turn === state.seats[0]);
+        (oppMode !== "ai" || state.turn === state.seats[0]);
 
     function overTexts() {
         const o = state.over;
@@ -681,20 +666,18 @@ export function mount(root, context = {}) {
             const why = { stale: "Stalemate", material: "Insufficient material", fifty: "50-move rule", repeat: "Threefold repetition" }[o.kind] || "Draw";
             return ["Draw", why];
         }
-        let ttl;
-        if (online) ttl = o.win === myColor() ? "You win" : "You lose";
-        else if (oppMode === "ai") ttl = o.win === state.seats[0] ? "You win" : "Bot wins";
-        else ttl = colorName(o.win) + " wins";
+        const ttl = oppMode === "ai"
+            ? (o.win === state.seats[0] ? "You win" : CAT_BOTS[eloIdx].name + " wins")
+            : colorName(o.win) + " wins";
         return [ttl, "Checkmate"];
     }
 
     function statusText() {
-        if (!state) return "Waiting for host...";
+        if (!state) return "Ready";
         if (paused) return "Paused";
         if (state.over) { const [t, w] = overTexts(); return t + " - " + w; }
-        if (online && playersCount() < 2) return "Waiting for opponent...";
         if (armed) return armed === "remove" ? "Cheat: pick an enemy piece" : "Cheat: pick your pawn";
-        if (aiThinking) return "Bot thinking...";
+        if (aiThinking) return CAT_BOTS[eloIdx].name + " thinking...";
         const t = colorName(state.turn);
         return inChk(state.b, state.turn) ? t + " in check" : t + " to move";
     }
@@ -704,7 +687,7 @@ export function mount(root, context = {}) {
         const sk = state.seats.join("");
         if (sk !== seatKey) {
             seatKey = sk;
-            flip = (online ? state.seats[playerIndex] : oppMode === "ai" ? state.seats[0] : W) === B;
+            flip = (oppMode === "ai" ? state.seats[0] : W) === B;
             buildStatic();
         }
     }
@@ -737,17 +720,16 @@ export function mount(root, context = {}) {
         if (destroyed) return;
         elStatus.textContent = statusText();
         elTurnDot.className = "cx-dot " + (state && state.turn === B ? "b" : "w");
+        elLast.hidden = true;
         const modeLabel = btnMode.querySelector(".gui-btn-label");
         if (modeLabel) modeLabel.textContent = oppMode === "ai" ? "vs Bot" : "2 Players";
-        btnMode.hidden = online;
-        selElo.hidden = online || oppMode !== "ai";
-        btnCheat.hidden = online;
-        btnUndo.hidden = online;
-        btnUndo.disabled = !U.length || paused;
+        selElo.hidden = oppMode !== "ai";
+        selElo.value = String(eloIdx);
+        elFreeze.hidden = oppMode !== "ai";
         elFreeze.classList.toggle("on", aiFrozen);
         const freezeEm = elFreeze.querySelector("em");
         if (freezeEm) freezeEm.textContent = aiFrozen ? "ON" : "OFF";
-        elFreeze.hidden = oppMode !== "ai";
+        btnUndo.disabled = !U.length || paused;
 
         if (!state) {
             gMk.innerHTML = ""; gPc.innerHTML = "";
@@ -755,9 +737,6 @@ export function mount(root, context = {}) {
             syncUI();
             return;
         }
-
-        elYou.hidden = !online && oppMode !== "ai";
-        elYou.innerHTML = "You: <b>" + colorName(myColor()) + "</b>";
 
         let mk = "";
         if (state.last) mk += rectMk(state.last.f, "cx-last") + rectMk(state.last.t, "cx-last");
@@ -800,6 +779,7 @@ export function mount(root, context = {}) {
         const lastMv = state.moves[state.moves.length - 1];
         if (lastMv && CLS[lastMv.cls]) {
             const c = CLS[lastMv.cls];
+            elLast.hidden = false;
             elLast.innerHTML = '<i style="background:' + c.c + '"></i><span>' +
                 Math.ceil(state.moves.length / 2) + (state.moves.length % 2 ? ". " : "... ") +
                 lastMv.san + ' &middot; <b style="color:' + c.c + '">' + c.label + "</b></span>";
@@ -818,21 +798,22 @@ export function mount(root, context = {}) {
     function syncUI() {
         const resultOpen = Boolean(state && state.over);
         ov.help.hidden = !helpOpen;
-        ov.cheat.hidden = online || !cheatsOpen || helpOpen;
+        ov.cheat.hidden = !cheatsOpen || helpOpen;
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
         ov.over.hidden = !resultOpen || cheatsOpen || helpOpen || paused;
+        elFreeze.hidden = oppMode !== "ai";
         btnCheat.classList.toggle("on", cheatsOpen);
-        ui.setButton("pause", { label: paused ? "Resume" : "Pause", disabled: online });
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause" });
     }
 
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;
         render();
+        if (!helpOpen) maybeAI();
     }
 
     function togglePause(on) {
-        if (online) return;
         const next = typeof on === "boolean" ? on : !paused;
         if (next === paused) return;
         if (next) { helpOpen = false; cheatsOpen = false; }
@@ -843,7 +824,6 @@ export function mount(root, context = {}) {
 
     function publish() {
         render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
     }
 
     /* ---------- game flow ---------- */
@@ -870,7 +850,7 @@ export function mount(root, context = {}) {
         const scores = analyzeScores(state, ANALYZE_DEPTH, legal, true);
         const { cls, ev } = classifyMove(state, m, legal, scores);
         const dis = sanDis(m, p, legal, state.b);
-        if (!online) snapshot();
+        snapshot();
         const cap = applyM(state, m);
         if (cap) (mover === W ? state.capW : state.capB).push(cap);
         state.last = { f: m.f, t: m.t };
@@ -911,7 +891,7 @@ export function mount(root, context = {}) {
     }
     function resumeTimers() {
         if (pauseStart) {
-            if (aiDue) aiDue += Date.now() - pauseStart; /* shift the Date.now() anchor */
+            if (aiDue) aiDue += Date.now() - pauseStart;
             pauseStart = 0;
         }
         if (aiFn && !aiTimer && !destroyed)
@@ -919,7 +899,7 @@ export function mount(root, context = {}) {
     }
 
     function maybeAI() {
-        if (destroyed || paused || online || oppMode !== "ai" || !state || state.over || aiFrozen) return;
+        if (destroyed || paused || helpOpen || oppMode !== "ai" || !state || state.over || aiFrozen) return;
         if (state.turn === state.seats[1]) scheduleAI();
     }
 
@@ -927,13 +907,13 @@ export function mount(root, context = {}) {
         aiThinking = true;
         render();
         armAITimer(() => {
-            if (destroyed || !state || state.over || online || oppMode !== "ai" ||
-                aiFrozen || state.turn !== state.seats[1]) {
+            if (destroyed || !state || state.over || oppMode !== "ai" ||
+                helpOpen || aiFrozen || state.turn !== state.seats[1]) {
                 aiThinking = false;
                 render();
                 return;
             }
-            const m = aiPick(state, ELOS[eloIdx]);
+            const m = catPick(state, CAT_BOTS[eloIdx]);
             aiThinking = false;
             if (m) doMove(m);
             else render();
@@ -945,8 +925,9 @@ export function mount(root, context = {}) {
         clearAITimer();
         aiThinking = false;
         state = initState();
-        const shuffled = Math.random() < 0.5 ? [W, B] : [B, W];
-        state.seats = online || oppMode === "ai" ? shuffled : [W, B];
+        state.seats = oppMode === "ai"
+            ? (Math.random() < 0.5 ? [W, B] : [B, W])
+            : [W, B];
         state.keys = [posKey(state)];
         U = []; sel = -1; hint = null; armed = null; kbd = false;
         seatKey = "";
@@ -957,10 +938,13 @@ export function mount(root, context = {}) {
     }
 
     function undo() {
-        if (online || !U.length || !state) return;
+        if (!U.length || !state) return;
         clearAITimer();
         aiThinking = false;
         let s = U.pop();
+        /* Snapshots are taken for every move. Against the bot, step back over
+           its replies so the player always gets their own last move undone,
+           no matter which colour they are playing. */
         if (oppMode === "ai") while (s.turn !== state.seats[0] && U.length) s = U.pop();
         state = s;
         sel = -1; hint = null; armed = null;
@@ -969,30 +953,18 @@ export function mount(root, context = {}) {
         maybeAI();
     }
 
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (!action || typeof action !== "object") return;
-        if (action.type === "new") {
-            if (online && !room.isHost) return;
-            newGame();
-            return;
-        }
-        if (action.type !== "move") return;
-        if (!state || state.over) return;
-        if (online) {
-            if (!room.isHost || playersCount() < 2) return;
-            if (state.seats[actor] !== state.turn) return;
-        } else if (oppMode === "ai" && state.turn !== state.seats[0]) return;
+        if (action.type === "new") { newGame(); return; }
+        if (action.type !== "move" || !state || state.over) return;
+        if (oppMode === "ai" && state.turn !== state.seats[0]) return;
         const f = action.f | 0, t = action.t | 0;
         const m = LM.find((x) => x.f === f && x.t === t);
         if (m) doMove(m);
     }
 
     function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, playerIndex);
+        applyAction(action);
     }
 
     /* ---------- cheats (local only) ---------- */
@@ -1035,7 +1007,7 @@ export function mount(root, context = {}) {
     }
 
     function handleCheat(kind) {
-        if (online || !state) return;
+        if (!state) return;
         if (kind === "close") { cheatsOpen = false; render(); return; }
         if (kind === "hint") { cheatsOpen = false; cheatHint(); return; }
         if (kind === "undo") { cheatsOpen = false; undo(); return; }
@@ -1048,6 +1020,7 @@ export function mount(root, context = {}) {
             return;
         }
         if (kind === "freeze") {
+            if (oppMode !== "ai") return;
             aiFrozen = !aiFrozen;
             if (aiFrozen) {
                 clearAITimer();
@@ -1080,7 +1053,9 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-cheats]")) {
-            if (!online) { cheatsOpen = !cheatsOpen; if (cheatsOpen) helpOpen = false; render(); }
+            cheatsOpen = !cheatsOpen;
+            if (cheatsOpen) helpOpen = false;
+            render();
             root.focus({ preventScroll: true }); return;
         }
         if (t.closest("[data-cheat-close]")) { cheatsOpen = false; render(); root.focus({ preventScroll: true }); return; }
@@ -1095,7 +1070,7 @@ export function mount(root, context = {}) {
             if (a === "new") submitAction({ type: "new" });
             else if (a === "undo") undo();
             else if (a === "flip") { flip = !flip; buildStatic(); render(); }
-            else if (a === "mode" && !online) {
+            else if (a === "mode") {
                 oppMode = oppMode === "ai" ? "2p" : "ai";
                 aiFrozen = false;
                 newGame();
@@ -1114,7 +1089,7 @@ export function mount(root, context = {}) {
 
     function handleChange(event) {
         if (event.target === selElo) {
-            eloIdx = Math.max(0, Math.min(ELOS.length - 1, parseInt(selElo.value, 10) || 0));
+            eloIdx = Math.max(0, Math.min(CAT_BOTS.length - 1, parseInt(selElo.value, 10) || 0));
             render();
         }
     }
@@ -1130,7 +1105,7 @@ export function mount(root, context = {}) {
         if (hit("H") || k === "?") {
             if (!event.repeat) toggleHelp();
         } else if (hit("C")) {
-            if (!event.repeat && !online && !helpOpen) {
+            if (!event.repeat && !helpOpen) {
                 cheatsOpen = !cheatsOpen;
                 if (cheatsOpen) helpOpen = false;
                 render();
@@ -1162,7 +1137,7 @@ export function mount(root, context = {}) {
             kbd = true;
             onSq(cursor);
         } else if (hit("U")) {
-            if (!online) undo();
+            undo();
         } else if (hit("N")) {
             submitAction({ type: "new" });
         } else if (hit("F")) {
@@ -1185,24 +1160,7 @@ export function mount(root, context = {}) {
 
     /* ---------- boot ---------- */
     buildStatic();
-    if (online) {
-        unsubs.push(room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
-        if (room.isHost) {
-            unsubs.push(room.onAction((action) => applyAction(action, 1)));
-            newGame();
-        } else {
-            unsubs.push(room.onState((nextState) => {
-                state = nextState;
-                sel = -1; hint = null; armed = null;
-                syncOrientation();
-                refreshLM();
-                render();
-            }));
-            render();
-        }
-    } else {
-        newGame();
-    }
+    newGame();
     root.focus({ preventScroll: true });
 
     return {
@@ -1213,7 +1171,6 @@ export function mount(root, context = {}) {
             root.removeEventListener("change", handleChange);
             root.removeEventListener("keydown", handleKey);
             svg.removeEventListener("contextmenu", handleCtx);
-            for (const u of unsubs) if (typeof u === "function") u();
             root.replaceChildren();
         },
     };

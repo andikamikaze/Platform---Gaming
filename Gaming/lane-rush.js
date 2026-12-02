@@ -159,7 +159,7 @@ export function mount(root, context = {}) {
     let gens = [null, null];        /* generator baris per track (host/lokal saja) */
     let botCd = [0, 0];
     let raf = 0, last = 0, lastPub = 0, goT = 0;
-    let paused = false, cheatOpen = false, helpOpen = false;
+    let paused = false, cheatOpen = false, helpOpen = true; /* "How to play" muncul lebih dulu setiap kali masuk game */
     let pausedAt = 0, clockShift = 0; /* penanda waktu digeser saat resume dari jeda */
     const cheats = { god: false, ghost: false, slow: false, auto: false };
     const fx = [
@@ -172,12 +172,6 @@ export function mount(root, context = {}) {
     let refs = [], carEls = [], builtKey = "";
     let best = null;
     try { best = Number(localStorage.getItem(META.bestKey)) || null; } catch (e) { }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("laneRushHelpSeen") === "1"; } catch (e) { }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("laneRushHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
     const clockNow = () => performance.now() - clockShift;
 
     /* ---------------- UI (UI kit) ---------------- */
@@ -209,6 +203,7 @@ export function mount(root, context = {}) {
       overlays: {
         setup: {
           title: "Pilih kendaraan",
+          wide: true,
           body: '<div data-moderow>' +
                 '<div class="lr-label">Mode</div>' +
                 '<div class="lr-seg">' +
@@ -637,6 +632,10 @@ ${scenerySvg(state.twoWay)}
     function buildBoard() {
         const s = state, n = s.duel ? 2 : 1;
         svgEl.setAttribute("viewBox", `0 0 ${n * TRACK_W} ${BOARD_H}`);
+        if (ui.board) {
+            ui.board.dataset.tracks = String(n);
+            ui.board.style.aspectRatio = n === 2 ? "960 / 640" : "480 / 640";
+        }
         let html = "";
         for (let i = 0; i < n; i++) html += trackHtml(i);
         if (n === 2) html += `<rect x="478" y="0" width="4" height="640" fill="#1e293b"/>`;

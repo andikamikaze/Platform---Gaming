@@ -18,7 +18,7 @@ export const META = {
     name: "Periodic Quiz",
     category: "educational",
     catLabel: "Educational",
-    desc: "A turn-based duel on the full periodic table: find elements, match symbols, names and numbers. Beat the bot or a friend.",
+    desc: "A single-player quiz on the full periodic table: find elements, match symbols, names and numbers.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="14" height="14" rx="3"/><rect x="24" y="6" width="14" height="14" rx="3"/><rect x="6" y="24" width="14" height="14" rx="3"/><rect x="24" y="24" width="14" height="14" rx="3"/><path d="M11 13h4M13 11v4M29 13h4M11 31h4m8 0h1m-9 8h1"/></svg>',
     bg: ["#fbcfe8", "#ec4899"],
     bestKey: "periodicQuizBest",
@@ -178,13 +178,13 @@ const KIND_LABEL = {
 };
 const FAMOUS = new Set(["Ag", "Sn", "I", "Au", "Hg", "Pb", "Pt", "W", "U"]);
 const LEVELS = [
-    { id: 1, name: "Foundations", rounds: 10, bot: 0.55, desc: "45 familiar elements", filter: (el) => el[2] <= 36 || FAMOUS.has(el[0]) },
-    { id: 2, name: "Main table", rounds: 12, bot: 0.72, desc: "71 elements, periods 1-6", filter: (el) => el[4] <= 6 && el[5] !== "ln" && el[5] !== "ac" },
-    { id: 3, name: "Full table", rounds: 14, bot: 0.85, desc: "All 118 elements", filter: () => true },
+    { id: 1, name: "Foundations", rounds: 10, desc: "45 familiar elements", filter: (el) => el[2] <= 36 || FAMOUS.has(el[0]) },
+    { id: 2, name: "Main table", rounds: 12, desc: "71 elements, periods 1-6", filter: (el) => el[4] <= 6 && el[5] !== "ln" && el[5] !== "ac" },
+    { id: 3, name: "Full table", rounds: 14, desc: "All 118 elements", filter: () => true },
 ];
 
 /* =============================================================== */
-/* Pure logic (no DOM) - shared by local play, bot and host referee */
+/* Pure logic (no DOM) - single-player quiz                        */
 /* =============================================================== */
 
 /* Deterministic PRNG so a seed always yields the same match. */
@@ -212,7 +212,7 @@ function distractors(pool, el, rnd, get) {
 }
 
 /* Random level generator. Guarantees a solvable match:
-   - distinct elements, even round count => equal turns for both seats
+   - distinct elements
    - every kind appears (cycled with a random offset)
    - MCQ: 4 unique options, exactly one correct
    - "find": target is always a rendered cell
@@ -269,21 +269,8 @@ function answerText(q) {
     if (q.kind === "symbol") return q.answer + " - " + q.name;
     return "#" + q.answer;
 }
-/* Bot: level-based accuracy; "blunder" cheat forces a wrong pick. */
-function botPick(q, accuracy, blunder) {
-    const good = !blunder && Math.random() < accuracy;
-    if (q.kind === "find") {
-        if (good) return q.answer;
-        const others = E.filter((e) => e[0] !== q.answer);
-        return others[Math.floor(Math.random() * others.length)][0];
-    }
-    const ci = q.options.indexOf(q.answer);
-    if (good) return ci;
-    const wrong = [0, 1, 2, 3].filter((i) => i !== ci);
-    return wrong[Math.floor(Math.random() * wrong.length)];
-}
 
-function initialState(hostName = "Player", guestName = "Bot") {
+function initialState() {
     return {
         phase: "menu", // menu | playing | reveal | over
         level: 1,
@@ -291,83 +278,58 @@ function initialState(hostName = "Player", guestName = "Bot") {
         rounds: [],
         total: 0,
         idx: 0,
-        first: 0,
-        turn: 0,
-        hostSeat: 0,
-        names: { host: hostName, guest: guestName },
-        players: [
-            { name: hostName, correct: 0, lives: LIVES, answered: 0 },
-            { name: guestName, correct: 0, lives: LIVES, answered: 0 },
-        ],
+        player: { correct: 0, lives: LIVES, answered: 0 },
         last: null,
-        winner: null, // 0 | 1 | "draw"
         reason: null, // "lives" | "rounds"
         cheated: false,
-        botBlunder: false,
         deadline: 0,
     };
 }
 function cloneState(s) {
     return {
         ...s,
-        names: { ...s.names },
-        players: s.players.map((p) => ({ ...p })),
+        player: { ...s.player },
         last: s.last ? { ...s.last } : null,
     };
 }
-function applyAnswer(s, actor, pick, cheat, online) {
+function applyAnswer(s, pick, cheat) {
     const q = s.rounds[s.idx];
     const good = judge(q, pick);
-    const p = s.players[actor];
+    const p = s.player;
     p.answered += 1;
     if (good) p.correct += 1;
     else p.lives = Math.max(0, p.lives - 1);
     if (cheat) s.cheated = true;
-    if (!online && actor === 1) s.botBlunder = false;
-    s.last = { seat: actor, pick, good, skipped: false, timeout: false };
+    s.last = { pick, good, skipped: false, timeout: false };
     s.phase = "reveal";
     s.deadline = 0;
     return s;
 }
 
-/* Authoritative reducer. Returns the SAME reference when an action is
-   invalid, so callers can skip publishing. actor -1 = system (host only). */
-function reduce(state, action, actor, online) {
+/* Authoritative reducer. Returns the SAME reference when an action is invalid. */
+function reduce(state, action) {
     if (!state || !action || typeof action.type !== "string") return state;
     const s = cloneState(state);
-    const hostActor = online ? actor === state.hostSeat : actor === 0;
     switch (action.type) {
         case "start": {
             if (state.phase !== "menu" && state.phase !== "over") return state;
-            if (!hostActor) return state;
             const level = Math.min(3, Math.max(1, Math.round(action.level || state.level || 1)));
             const seed = Math.floor(Math.random() * 0x7fffffff);
-            /* randomness: seats shuffled online, coin toss for first turn */
-            const hostSeat = online ? (Math.random() < 0.5 ? 0 : 1) : 0;
-            const first = Math.random() < 0.5 ? 0 : 1;
             const rounds = generateMatch(seed, level);
-            if (online && typeof action.guestName === "string" && action.guestName) {
-                s.names.guest = action.guestName;
-            }
-            s.players = [0, 1].map((i) => ({
-                name: i === hostSeat ? s.names.host : s.names.guest,
-                correct: 0,
-                lives: LIVES,
-                answered: 0,
-            }));
             Object.assign(s, {
                 level, seed, rounds,
                 total: rounds.length,
-                idx: 0, first, turn: first, hostSeat,
+                idx: 0,
+                player: { correct: 0, lives: LIVES, answered: 0 },
                 phase: "playing",
-                last: null, winner: null, reason: null,
-                cheated: false, botBlunder: false,
+                last: null, reason: null,
+                cheated: false,
                 deadline: Date.now() + TURN_MS,
             });
             return s;
         }
         case "answer": {
-            if (state.phase !== "playing" || actor !== state.turn || action.idx !== state.idx) return state;
+            if (state.phase !== "playing" || action.idx !== state.idx) return state;
             const q = state.rounds[state.idx];
             const pick = action.pick;
             if (q.kind === "find") {
@@ -375,73 +337,62 @@ function reduce(state, action, actor, online) {
             } else if (!Number.isInteger(pick) || pick < 0 || pick >= q.options.length) {
                 return state;
             }
-            return applyAnswer(s, actor, pick, Boolean(action.cheat), online);
+            return applyAnswer(s, pick, Boolean(action.cheat));
         }
         case "timeout": {
-            if (actor !== -1 || state.phase !== "playing" || action.idx !== state.idx) return state;
-            const p = s.players[s.turn];
+            if (state.phase !== "playing" || action.idx !== state.idx) return state;
+            const p = s.player;
             p.answered += 1;
             p.lives = Math.max(0, p.lives - 1);
-            s.last = { seat: s.turn, pick: null, good: false, skipped: false, timeout: true };
+            s.last = { pick: null, good: false, skipped: false, timeout: true };
             s.phase = "reveal";
             s.deadline = 0;
             return s;
         }
         case "advance": {
-            if (actor !== -1 || state.phase !== "reveal" || action.idx !== state.idx) return state;
-            if (s.players[s.turn].lives <= 0) {
+            if (state.phase !== "reveal" || action.idx !== state.idx) return state;
+            if (s.player.lives <= 0) {
                 s.phase = "over";
-                s.winner = 1 - s.turn;
                 s.reason = "lives";
                 return s;
             }
             if (s.idx + 1 >= s.total) {
-                const a = s.players[0].correct;
-                const b = s.players[1].correct;
                 s.phase = "over";
-                s.winner = a === b ? "draw" : a > b ? 0 : 1;
                 s.reason = "rounds";
                 return s;
             }
             s.idx += 1;
-            s.turn = 1 - s.turn;
             s.phase = "playing";
             s.last = null;
             s.deadline = Date.now() + TURN_MS;
             return s;
         }
         case "menu": {
-            if (!hostActor || state.phase !== "over") return state;
+            if (state.phase !== "over") return state;
             s.phase = "menu";
             return s;
         }
-        /* ---- cheats: offline (vs bot) only, human is always seat 0 ---- */
+        /* ---- cheats: single-player only ---- */
         case "cheat-life": {
-            if (online || actor !== 0 || state.phase !== "playing" || state.players[0].lives >= MAX_LIVES) return state;
-            s.players[0].lives += 1;
+            if (state.phase !== "playing" || state.player.lives >= MAX_LIVES) return state;
+            s.player.lives += 1;
             s.cheated = true;
             return s;
         }
         case "cheat-skip": {
-            if (online || actor !== 0 || state.phase !== "playing" || state.turn !== 0) return state;
-            s.last = { seat: 0, pick: null, good: false, skipped: true, timeout: false };
+            if (state.phase !== "playing") return state;
+            s.last = { pick: null, good: false, skipped: true, timeout: false };
             s.phase = "reveal";
             s.deadline = 0;
             s.cheated = true;
             return s;
         }
-        case "cheat-blunder": {
-            if (online || actor !== 0 || (state.phase !== "playing" && state.phase !== "reveal")) return state;
-            s.botBlunder = true;
-            s.cheated = true;
-            return s;
-        }
         case "cheat-solve": {
-            if (online || actor !== 0 || state.phase !== "playing" || state.turn !== 0) return state;
-            return applyAnswer(s, 0, correctPick(state.rounds[state.idx]), true, online);
+            if (state.phase !== "playing") return state;
+            return applyAnswer(s, correctPick(state.rounds[state.idx]), true);
         }
         case "cheat-mark": {
-            if (online || actor !== 0 || state.phase === "menu" || state.phase === "over") return state;
+            if (state.phase === "menu" || state.phase === "over") return state;
             s.cheated = true;
             return s;
         }
@@ -454,20 +405,17 @@ function reduce(state, action, actor, online) {
 /* mount() - UI + input + networking wiring (template contract)     */
 /* =============================================================== */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
-    /* With shuffled seats my index comes from state.hostSeat, not isHost. */
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
-    /* Local-only UI state (never synced). */
+    /* Local-only UI state. */
     const ui = {
         cursor: "H",      // table cursor symbol
         reveal: false,    // cheat: highlight answer
         fifty: null,      // cheat: {hide:[i,j]} for MCQ or {row} for find
         qKey: "",         // resets per-question cheats
-        help: false,
+        help: true,       // show How to play on game entry
         cheats: false,
         pad: coarse,      // virtual D-pad (auto-on for touch devices)
         level: 1,
@@ -476,18 +424,12 @@ export function mount(root, context = {}) {
     let paused = false;
     let best = 0;
     try { best = parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { /* private mode */ }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("periodicQuizHelpSeen") === "1"; } catch (e) { /* private mode */ }
-    if (!seenHelp) {
-        ui.help = true;
-        try { localStorage.setItem("periodicQuizHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
 
     /* Named timers can be frozen as one group; their Date.now() due anchors
        are replayed on resume so the clock never jumps past a paused overlay. */
     let frozen = false, frozenAt = 0;
     const timers = new Map(), deferred = new Map();
-    const TK = { timeout: "timeout", bot: "bot", advance: "advance" };
+    const TK = { timeout: "timeout", advance: "advance" };
     let tickI = 0;
     function clearTimer(name) {
         const r = timers.get(name);
@@ -508,7 +450,7 @@ export function mount(root, context = {}) {
         timers.set(name, { id, due: Date.now() + Math.max(0, ms), fn });
     }
     function freezeTimers() {
-        if (online || frozen) return;
+        if (frozen) return;
         frozen = true;
         frozenAt = Date.now();
         for (const [name, r] of timers) {
@@ -518,7 +460,7 @@ export function mount(root, context = {}) {
         timers.clear();
     }
     function thawTimers() {
-        if (online || !frozen) return;
+        if (!frozen) return;
         const away = Date.now() - frozenAt;
         frozen = false;
         if (state && state.phase === "playing") state.deadline += away;
@@ -527,7 +469,6 @@ export function mount(root, context = {}) {
         for (const [name, r] of queue) later(name, r.wait, r.fn);
     }
     function syncOverlayPause() {
-        if (online) return;
         const want = paused || ui.help || ui.cheats;
         if (want && !frozen) freezeTimers();
         else if (!want && frozen) thawTimers();
@@ -540,14 +481,11 @@ export function mount(root, context = {}) {
       prefix: "pq",
       boardClass: "pq-panel",
       category: context.category || META.category,
-      hud: { keys: { round: "q" }, values: { q: "1/10", score: 0 }, hiddenChips: ["lives", "time"] },
+      hud: { keys: { round: "q" }, values: { q: "—", score: 0 }, hiddenChips: ["lives", "time"] },
       info: [
-        { raw: '<span class="gui-chip" data-hud="p0">YOU 0✓ 3♥</span>' },
-        { raw: '<span class="gui-chip" data-hud="p1">BOT 0✓ 3♥</span>' },
         { raw: '<span class="gui-chip">LV <b data-hud="lv">1</b></span>' },
-        { raw: '<span class="gui-chip">TURN <b data-hud="turn">—</b></span>' },
-        { raw: '<span class="gui-chip"' + (online ? " hidden" : "") + '>BEST <b data-hud="best">0</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="toss"></span>' },
+        { raw: '<span class="gui-chip">LIVES <b data-hud="lives">3</b></span>' },
+        { raw: '<span class="gui-chip">BEST <b data-hud="best">0</b></span>' },
         { raw: '<span class="gui-chip pq-clock" data-clock hidden>TIME <b data-hud="time">0s</b><span class="pq-bar"><i data-hud="timerbar"></i></span></span>' },
         { raw: '<span class="gui-chip" data-hud="status">Ready</span>' },
       ],
@@ -573,20 +511,19 @@ export function mount(root, context = {}) {
           body: '<div data-el="menuBody"></div>',
         },
         over: {
-          title: "Match over",
+          title: "Quiz over",
           body: '<div data-el="overBody"></div>',
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         cheats: {
           title: "Cheat console",
           closeLabel: "Close", closeAction: "cheats-close",
-          paragraphs: ["Offline only. Anything you use here marks the match as cheated."],
+          paragraphs: ["Cheats are for single-player practice only. Using any cheat marks this run as cheated and disables personal-best saving."],
           cardActions: [
             { key: "cheat", value: "reveal", label: "Reveal answer" },
             { key: "cheat", value: "fifty", label: "50:50" },
             { key: "cheat", value: "life", label: "+1 life" },
             { key: "cheat", value: "skip", label: "Skip question" },
-            { key: "cheat", value: "blunder", label: "Bot blunder" },
             { key: "cheat", value: "solve", label: "Auto-solve" },
           ],
           note: "Press C to toggle this console, Esc to close.",
@@ -596,16 +533,13 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Goal", paragraphs: [
-              "You and a rival (bot or friend) take turns answering. Each side has " + LIVES + " lives; a wrong answer or a " + (TURN_MS / 1000) + "-second timeout costs one. The match ends when all questions are done or someone runs out of lives - most correct answers wins, equal scores is a draw.",
+              "Answer periodic-table questions before time runs out. You have " + LIVES + " lives; a wrong answer or a " + (TURN_MS / 1000) + "-second timeout costs one. Clear all questions or get the highest score before you run out of lives.",
             ] },
             { title: "Question types", items: [
               "<b>Find on table</b> - tap the cell matching the given name + symbol.",
               "<b>Name</b> - pick the element with the given atomic number.",
               "<b>Symbol</b> - pick the symbol belonging to the element.",
               "<b>Atomic number</b> - pick the number of the given element.",
-            ] },
-            { title: "Turns & luck", paragraphs: [
-              "A coin toss decides who answers first and turns alternate. In multiplayer, seats (Player 1 / Player 2) are re-shuffled at every start - the host is not always Player 1. Only the host runs the clock and referees the match.",
             ] },
             { title: "Desktop controls", items: [
               "Mouse: click cells, options and buttons. Hovering a cell shows its info.",
@@ -617,10 +551,10 @@ export function mount(root, context = {}) {
               "Tap cells or options directly, or steer the cursor with the on-screen D-pad and confirm with Pick. Toggle the pad with the D-pad button in the HUD. The table scrolls sideways on narrow screens and follows the cursor.",
             ] },
             { title: "Levels", paragraphs: [
-              "Foundations: 10 questions, 45 familiar elements, bot 55%. Main table: 12 questions, periods 1-6, bot 72%. Full table: 14 questions, all 118 elements, bot 85%. Every match is randomly generated and always solvable: unique options with exactly one correct answer, real table targets and equal turns.",
+              "Foundations: 10 questions, 45 familiar elements. Main table: 12 questions, periods 1-6. Full table: 14 questions, all 118 elements. Every match is randomly generated and always solvable: unique options with exactly one correct answer and real table targets.",
             ] },
             { title: "Cheats", paragraphs: [
-              "Offline (vs bot) only: reveal, 50:50, +1 life, skip, bot blunder and auto-solve. Using any cheat disables personal-best saving for that match.",
+              "Single-player only: reveal, 50:50, +1 life, skip, and auto-solve. Using any cheat disables personal-best saving for that run.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -645,23 +579,11 @@ export function mount(root, context = {}) {
     const overBody = $('[data-el="overBody"]');
 
     /* ---------------- helpers ---------------- */
-    const seatOfMe = () => (online ? (state ? (room.isHost ? state.hostSeat : 1 - state.hostSeat) : -1) : 0);
-    const canStart = () => !online || room.isHost;
     const currentQ = () => (state && state.rounds.length ? state.rounds[state.idx] : null);
-    const myTurn = () => Boolean(state && state.phase === "playing" && state.turn === seatOfMe());
+    const canAnswer = () => Boolean(state && state.phase === "playing");
     const setStatus = (t) => { statusEl.textContent = t; };
-    function guessGuestName() {
-        const p = roomData?.players;
-        if (Array.isArray(p)) {
-            const g = p.find((x) => x && (x.isHost === false || x.role === "guest"));
-            if (g?.name) return String(g.name);
-        }
-        return roomData?.guestName || roomData?.names?.guest || "Guest";
-    }
     function startAction(level) {
-        const a = { type: "start", level };
-        if (online && room.isHost) a.guestName = guessGuestName();
-        return a;
+        return { type: "start", level };
     }
     function focusHTML() {
         const el = BY_SYM[ui.cursor] || E[0];
@@ -704,7 +626,7 @@ export function mount(root, context = {}) {
         return '<div class="pq-legend">' + Object.keys(FAM).map((k) => '<span><i style="background:' + FAM[k][0] + '"></i>' + FAM[k][1] + "</span>").join("") + "</div>";
     }
     function tableHTML(q) {
-        const mine = myTurn();
+        const mine = canAnswer();
         const reveal = state.phase === "reveal";
         const last = state.last;
         const find = q.kind === "find";
@@ -725,16 +647,8 @@ export function mount(root, context = {}) {
         h += '<div class="pq-spacer" style="grid-column:1/-1;grid-row:8"></div>';
         return h + "</div></div>";
     }
-    function playerCardHTML(i) {
-        const p = state.players[i];
-        const on = state.phase === "playing" && state.turn === i;
-        const me = seatOfMe();
-        const tag = online ? (i === me ? "You" : i === state.hostSeat ? "Host" : "Guest") : i === 0 ? "You" : "Bot";
-        const hearts = "♥".repeat(p.lives) + "♡".repeat(Math.max(0, LIVES - p.lives));
-        return '<div class="pq-player s' + i + (on ? " on" : "") + '"><div class="pq-pname">' + esc(p.name) + '<span class="pq-tag">' + tag + '</span></div><div class="pq-pstats"><b>' + p.correct + '</b> correct <span class="pq-hearts">' + hearts + "</span></div></div>";
-    }
     function optionsHTML(q) {
-        const mine = myTurn();
+        const mine = canAnswer();
         const reveal = state.phase === "reveal";
         const last = state.last;
         return '<div class="pq-opts">' + q.options.map((o, i) => {
@@ -749,7 +663,7 @@ export function mount(root, context = {}) {
         }).join("") + "</div>";
     }
     function padHTML() {
-        const dis = myTurn() ? "" : " disabled";
+        const dis = canAnswer() ? "" : " disabled";
         return '<div class="pq-pad">' +
             '<span></span><button type="button" data-dir="0,-1" aria-label="Up"' + dis + ">▲</button><span></span>" +
             '<button type="button" data-dir="-1,0" aria-label="Left"' + dis + '>◀</button><button type="button" class="pq-pick" data-act="pick"' + dis + '>✓ Pick</button><button type="button" data-dir="1,0" aria-label="Right"' + dis + ">▶</button>" +
@@ -759,22 +673,19 @@ export function mount(root, context = {}) {
     function feedbackHTML(q) {
         const last = state.last;
         if (state.phase === "reveal" && last) {
-            const who = esc(state.players[last.seat].name);
-            if (last.skipped) return '<div class="pq-fb" aria-live="polite">' + who + " skipped - no penalty, no point.</div>";
-            if (last.timeout) return '<div class="pq-fb bad" aria-live="polite">Time is up for ' + who + " - it was " + esc(answerText(q)) + ".</div>";
-            if (last.good) return '<div class="pq-fb good" aria-live="polite">' + who + " scores!</div>";
+            if (last.skipped) return '<div class="pq-fb" aria-live="polite">Skipped - no penalty, no point.</div>';
+            if (last.timeout) return '<div class="pq-fb bad" aria-live="polite">Time is up - it was ' + esc(answerText(q)) + ".</div>";
+            if (last.good) return '<div class="pq-fb good" aria-live="polite">Correct!</div>';
             return '<div class="pq-fb bad" aria-live="polite">Wrong - it was ' + esc(answerText(q)) + ".</div>";
         }
-        if (myTurn()) {
-            const hint = q.kind === "find" ? "Your turn - tap a cell, or steer with arrows / D-pad and press Enter." : "Your turn - pick an option (keys 1-4).";
+        if (canAnswer()) {
+            const hint = q.kind === "find" ? "Tap a cell, or steer with arrows / D-pad and press Enter." : "Pick an option (keys 1-4).";
             return '<div class="pq-fb" aria-live="polite">' + hint + "</div>";
         }
-        const who = esc(state.players[state.turn].name);
-        return '<div class="pq-fb" aria-live="polite">' + who + (online ? " is answering…" : " is thinking…") + "</div>";
+        return '<div class="pq-fb" aria-live="polite">Ready.</div>';
     }
     function gameHTML() {
         const q = currentQ();
-        /* Match info now lives in the HUD; the board is just the arena. */
         let h = '<div class="pq-card pq-prompt"><span class="pq-kind">' + KIND_LABEL[q.kind] + '</span><div class="pq-q">' + esc(q.prompt) + "</div></div>";
         h += tableHTML(q);
         h += legendHTML();
@@ -787,49 +698,37 @@ export function mount(root, context = {}) {
         return h;
     }
     function menuHTML() {
-        const startable = canStart();
-        let h = '<div class="pq-card pq-menu"><h3>Choose a level</h3><p class="pq-sub">Every match is freshly generated and always solvable: unique options, real table targets, equal turns. The coin toss and (in multiplayer) the seats are rolled when the match starts.</p><div class="pq-levels">';
-        h += LEVELS.map((L) => '<button type="button" class="pq-level' + (ui.level === L.id ? " sel" : "") + '" data-level="' + L.id + '"' + (startable ? "" : " disabled") + "><b>" + L.id + ". " + L.name + "</b><span>" + L.rounds + " questions · " + L.desc + "</span><span>Bot accuracy " + Math.round(L.bot * 100) + "%</span></button>").join("");
-        h += '</div><ul class="pq-facts"><li>A coin toss decides who answers first.</li><li>' +
-            (online ? "Seats are shuffled at every start - the host is not always Player 1." : "You face the bot; it answers with level-based accuracy.") +
-            "</li><li>♥ " + LIVES + " lives each · wrong or late answers cost one.</li></ul>";
-        if (!online && best > 0) h += '<p class="pq-best">Personal best (no cheats): <b>' + best + "</b> correct in one match</p>";
-        h += startable
-            ? '<div class="pq-row"><button type="button" class="pq-cta" data-act="start">Start match</button><button type="button" class="pq-mini" data-help>How to play</button></div>'
-            : '<p class="pq-wait">Waiting for the host to start…</p>';
+        let h = '<div class="pq-card pq-menu"><h3>Choose a level</h3><p class="pq-sub">Every run is freshly generated and always solvable: unique options, real table targets, and a fair mix of question types.</p><div class="pq-levels">';
+        h += LEVELS.map((L) => '<button type="button" class="pq-level' + (ui.level === L.id ? " sel" : "") + '" data-level="' + L.id + '"><b>' + L.id + ". " + L.name + "</b><span>" + L.rounds + " questions · " + L.desc + "</span></button>").join("");
+        h += '</div><ul class="pq-facts"><li>You have ' + LIVES + ' lives - wrong or late answers cost one.</li><li>Answer all questions before running out of lives to finish the run.</li></ul>';
+        if (best > 0) h += '<p class="pq-best">Personal best (no cheats): <b>' + best + "</b> correct</p>";
+        h += '<div class="pq-row"><button type="button" class="pq-cta" data-act="start">Start quiz</button><button type="button" class="pq-mini" data-help>How to play</button></div>';
         return h + "</div>";
     }
     function overHTML() {
-        const me = seatOfMe();
-        const w = state.winner;
-        const winName = w === "draw" ? null : esc(state.players[w].name);
-        const title = w === "draw" ? "It is a draw" : w === me ? (online ? "You win!" : "You beat the bot!") : online ? winName + " wins" : "The bot wins";
-        const sub = state.reason === "lives"
-            ? esc(state.players[1 - w].name) + " ran out of lives."
-            : "All " + state.total + " questions answered.";
+        const p = state.player;
+        const cleared = state.reason === "rounds" && p.lives > 0;
+        const title = cleared ? "Quiz complete!" : "Out of lives";
+        const sub = cleared
+            ? "You answered all " + state.total + " questions."
+            : "You ran out of lives after " + p.answered + " questions.";
+        const acc = p.answered ? Math.round((p.correct / p.answered) * 100) : 0;
         let h = '<div class="pq-card pq-over pq-center"><h3>' + title + '</h3><p class="pq-sub">' + sub + "</p>";
         if (state.cheated) h += '<span class="pq-badge">cheats used - best score not saved</span>';
-        h += '<div class="pq-stats">' + state.players.map((p, i) => {
-            const acc = p.answered ? Math.round((p.correct / p.answered) * 100) : 0;
-            return '<div class="pq-stat"><b>' + esc(p.name) + (i === me ? " (you)" : "") + "</b><span>" + p.correct + " correct / " + p.answered + " answered · " + acc + "%</span><span>" + p.lives + " lives left</span></div>";
-        }).join("") + "</div>";
-        if (!online && best > 0) h += '<p class="pq-best">Personal best (no cheats): <b>' + best + "</b> correct</p>";
-        h += canStart()
-            ? '<div class="pq-row"><button type="button" class="pq-cta" data-act="rematch">Rematch</button><button type="button" class="pq-cta alt" data-act="menu">Change level</button><button type="button" class="pq-mini" data-help>How to play</button></div>'
-            : '<p class="pq-wait">Waiting for the host to rematch…</p>';
+        h += '<div class="pq-stats"><div class="pq-stat"><b>Your run</b><span>' + p.correct + " correct / " + p.answered + " answered · " + acc + "%</span><span>" + p.lives + " lives left</span></div></div>";
+        if (best > 0) h += '<p class="pq-best">Personal best (no cheats): <b>' + best + "</b> correct</p>";
+        h += '<div class="pq-row"><button type="button" class="pq-cta" data-act="rematch">Play again</button><button type="button" class="pq-cta alt" data-act="menu">Change level</button><button type="button" class="pq-mini" data-help>How to play</button></div>';
         return h + "</div>";
     }
     function updateCheats() {
-        if (online || !ui.cheats || ui.help || paused) return;
+        if (!ui.cheats || ui.help || paused) return;
         const playing = Boolean(state && state.phase === "playing");
-        const revealOk = Boolean(state && state.phase === "reveal");
-        const mine = myTurn();
+        const mine = canAnswer();
         const rows = [
             { id: "reveal", t: "Reveal answer", d: "Highlight the correct cell / option for this question.", label: ui.reveal ? "On" : "Off", dis: !mine },
             { id: "fifty", t: "50:50", d: "MCQ: hide two wrong options. Find: highlight the right period.", label: ui.fifty ? "Used" : "Use", dis: !mine || Boolean(ui.fifty) },
-            { id: "life", t: "+1 life", d: "Add a life, up to " + MAX_LIVES + ".", label: "Use", dis: !playing || state.players[0].lives >= MAX_LIVES },
+            { id: "life", t: "+1 life", d: "Add a life, up to " + MAX_LIVES + ".", label: "Use", dis: !playing || state.player.lives >= MAX_LIVES },
             { id: "skip", t: "Skip question", d: "Move on with no penalty and no point.", label: "Use", dis: !mine },
-            { id: "blunder", t: "Bot blunder", d: "Force the bot's next answer to be wrong.", label: state && state.botBlunder ? "Armed" : "Use", dis: !(playing || revealOk) || Boolean(state && state.botBlunder) },
             { id: "solve", t: "Auto-solve", d: "Instantly answer the current question correctly.", label: "Use", dis: !mine },
         ];
         root.querySelectorAll("[data-cheat]").forEach((btn) => {
@@ -842,7 +741,7 @@ export function mount(root, context = {}) {
     }
     function render() {
         if (!state) {
-            content.innerHTML = '<div class="pq-card pq-center"><h3>Connecting…</h3><p class="pq-sub">Waiting for the host’s first snapshot.</p></div>';
+            content.innerHTML = '<div class="pq-card pq-center"><h3>Loading…</h3><p class="pq-sub">Preparing quiz.</p></div>';
             syncUI();
             return;
         }
@@ -865,58 +764,48 @@ export function mount(root, context = {}) {
         const el = $(sel);
         if (el) el.textContent = text;
     }
-    /* Single source of truth for HUD labels, overlays and clock freezing. */
     function syncUI() {
         const s = state;
-        const hudP0 = $('[data-hud="p0"]'), hudP1 = $('[data-hud="p1"]');
-        if (s && s.players) {
-            const p0 = s.players[0], p1 = s.players[1];
-            hudP0.textContent = (online ? (s.hostSeat === 0 ? "P1 " : "P2 ") : "YOU ") + p0.correct + "✓ " + p0.lives + "♥";
-            hudP1.textContent = (online ? (s.hostSeat === 1 ? "P1 " : "P2 ") : "BOT ") + p1.correct + "✓ " + p1.lives + "♥";
-            hudP0.classList.toggle("on", s.phase === "playing" && s.turn === 0);
-            hudP1.classList.toggle("on", s.phase === "playing" && s.turn === 1);
-        }
+        const p = s ? s.player : null;
         setText('[data-hud="lv"]', s ? String(s.level) : "—");
         setText('[data-hud="q"]', s && s.phase !== "menu" && s.phase !== "over" ? Math.min(s.idx + 1, s.total) + "/" + s.total : "—");
-        setText('[data-hud="turn"]', s && s.phase === "playing"
-            ? (s.turn === seatOfMe() ? "YOU" : s.players[s.turn].name)
-            : "—");
-        const bestChip = $('[data-hud="best"]');
-        if (bestChip) { bestChip.textContent = String(best); bestChip.hidden = online; }
-        kit.setChip("score", s && s.players ? s.players[seatOfMe() < 0 ? 0 : seatOfMe()].correct : 0);
-        setText('[data-hud="toss"]', s && (s.phase === "playing" || s.phase === "reveal")
-            ? s.players[s.first].name + (online ? " · you are P" + (seatOfMe() + 1) : "")
-            : "");
+        setText('[data-hud="lives"]', p ? String(p.lives) : String(LIVES));
+        setText('[data-hud="best"]', String(best));
+        kit.setChip("score", p ? p.correct : 0);
         clockChip.hidden = !s || s.phase !== "playing";
         if (!clockChip.hidden) {
             const remain = Math.max(0, s.deadline - Date.now());
             setText('[data-hud="time"]', Math.ceil(remain / 1000) + "s");
             paintClock(remain);
         }
-        if (!s) setStatus("Connecting");
-        else if (s.phase === "menu") setStatus(canStart() ? "Pick a level" : "Waiting for host");
-        else if (s.phase === "over") setStatus("Match over");
+        if (!s) setStatus("Ready");
+        else if (s.phase === "menu") setStatus("Pick a level");
+        else if (s.phase === "over") setStatus("Quiz over");
         else if (paused) setStatus("Paused");
-        else if (myTurn()) setStatus("Your turn");
-        else setStatus(s.players[s.turn].name + (online ? " is answering…" : " is thinking…"));
+        else if (s.phase === "playing") setStatus("Answer the question");
+        else setStatus("Check the answer");
 
-        cheatsBtn.hidden = online;
         const pbtn = $("[data-pause]");
-        pbtn.hidden = online;
-        const plabel = pbtn.querySelector(".gui-btn-label");
-        if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
-        kit.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
-        pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-        pbtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
+        if (pbtn) {
+            pbtn.hidden = false;
+            const plabel = pbtn.querySelector(".gui-btn-label");
+            if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
+            kit.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
+            pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+            pbtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
+        }
         const padbtn = $("[data-pad-toggle]");
-        padbtn.classList.toggle("on", ui.pad);
-        const padlabel = padbtn.querySelector(".gui-btn-label");
-        if (padlabel) padlabel.textContent = "D-pad " + (ui.pad ? "on" : "off");
-        padbtn.setAttribute("aria-label", "D-pad " + (ui.pad ? "on" : "off"));
+        if (padbtn) {
+            padbtn.classList.toggle("on", ui.pad);
+            const padlabel = padbtn.querySelector(".gui-btn-label");
+            if (padlabel) padlabel.textContent = "D-pad " + (ui.pad ? "on" : "off");
+            padbtn.setAttribute("aria-label", "D-pad " + (ui.pad ? "on" : "off"));
+        }
+        if (cheatsBtn) cheatsBtn.hidden = false;
 
         helpOv.hidden = !ui.help;
-        cheatOv.hidden = online || !ui.cheats || ui.help || paused;
-        pauseOv.hidden = online || !paused || ui.help || ui.cheats;
+        cheatOv.hidden = !ui.cheats || ui.help || paused;
+        pauseOv.hidden = !paused || ui.help || ui.cheats;
         menuOv.hidden = !s || s.phase !== "menu" || ui.help || ui.cheats || paused;
         overOv.hidden = !s || s.phase !== "over" || ui.help || ui.cheats || paused;
         syncOverlayPause();
@@ -933,18 +822,16 @@ export function mount(root, context = {}) {
         render();
     }
     function toggleCheats(on) {
-        if (online) return;
         ui.cheats = typeof on === "boolean" ? on : !ui.cheats;
         if (ui.cheats) ui.help = false;
         render();
     }
     function setPaused(on) {
-        if (online || !state) return;
+        if (!state) return;
         paused = typeof on === "boolean" ? on : !paused;
         render();
     }
     function restart() {
-        if (online) return;
         clearAllTimers();
         paused = false;
         ui.help = false;
@@ -953,60 +840,37 @@ export function mount(root, context = {}) {
         ui.reveal = false;
         ui.fifty = null;
         const level = state ? state.level : ui.level;
-        state = initialState(playerName, "Bot");
-        applyAction(startAction(level), 0);
+        state = initialState();
+        applyAction(startAction(level));
     }
 
-    /* ---------------- state flow (template contract) ---------------- */
-    function publish() {
-        render();
-        // Only the host writes canonical state to Firebase.
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-        syncHostTimers();
-    }
-    /* Host (or local play) owns the clock, the reveal pause and the bot. */
-    function syncHostTimers() {
+    /* ---------------- state flow ---------------- */
+    function syncTimers() {
         clearTimer(TK.timeout);
-        clearTimer(TK.bot);
         clearTimer(TK.advance);
-        if (online && !room.isHost) return;
         if (!state) return;
         const idx = state.idx;
         if (state.phase === "playing") {
-            const remain = Math.max(0, state.deadline - Date.now()) + 400; // latency grace
-            later(TK.timeout, remain, () => applyAction({ type: "timeout", idx }, -1));
-            if (!online && state.turn === 1) later(TK.bot, 1000 + Math.random() * 1500, botMove);
+            const remain = Math.max(0, state.deadline - Date.now()) + 250;
+            later(TK.timeout, remain, () => applyAction({ type: "timeout", idx }));
         } else if (state.phase === "reveal") {
-            const delay = state.last && state.last.good ? 1400 : 2000;
-            later(TK.advance, delay, () => applyAction({ type: "advance", idx }, -1));
+            const delay = state.last && state.last.good ? 1200 : 1700;
+            later(TK.advance, delay, () => applyAction({ type: "advance", idx }));
         }
     }
-    function botMove() {
-        if (online || !state || state.phase !== "playing" || state.turn !== 1) return;
-        const q = state.rounds[state.idx];
-        const pick = botPick(q, LEVELS[state.level - 1].bot, state.botBlunder);
-        applyAction({ type: "answer", idx: state.idx, pick }, 1);
-    }
-    function applyAction(action, actor) {
-        // reduce() validates actor + action; unchanged reference = rejected.
-        const next = reduce(state, action, actor, online);
+    function applyAction(action) {
+        const next = reduce(state, action);
         if (next === state) return;
         state = next;
-        publish();
+        render();
+        syncTimers();
         maybeSaveBest();
     }
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, seatOfMe());
-    }
     function maybeSaveBest() {
-        if (online || !state || state.phase !== "over" || state.cheated) return;
+        if (!state || state.phase !== "over" || state.cheated) return;
         if (ui.savedSeed === state.seed) return;
         ui.savedSeed = state.seed;
-        const score = state.players[0].correct;
+        const score = state.player.correct;
         if (score > best) {
             best = score;
             try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ }
@@ -1017,40 +881,39 @@ export function mount(root, context = {}) {
     /* ---------------- inputs ---------------- */
     function submitCell(sym) {
         const q = currentQ();
-        if (!myTurn() || !q || q.kind !== "find") return;
-        submitAction({ type: "answer", idx: state.idx, pick: sym, cheat: Boolean(ui.reveal || ui.fifty) });
+        if (!canAnswer() || !q || q.kind !== "find") return;
+        applyAction({ type: "answer", idx: state.idx, pick: sym, cheat: Boolean(ui.reveal || ui.fifty) });
     }
     function submitOption(i) {
         const q = currentQ();
-        if (!myTurn() || !q || q.kind === "find") return;
+        if (!canAnswer() || !q || q.kind === "find") return;
         if (ui.fifty && ui.fifty.hide && ui.fifty.hide.includes(i)) return;
-        submitAction({ type: "answer", idx: state.idx, pick: i, cheat: Boolean(ui.reveal || ui.fifty) });
+        applyAction({ type: "answer", idx: state.idx, pick: i, cheat: Boolean(ui.reveal || ui.fifty) });
     }
     function useCheat(id) {
-        if (online || !state) return;
+        if (!state) return;
         const q = currentQ();
         if (id === "reveal") {
-            if (!myTurn()) return;
+            if (!canAnswer()) return;
             ui.reveal = !ui.reveal;
-            if (ui.reveal) submitAction({ type: "cheat-mark" });
+            if (ui.reveal) applyAction({ type: "cheat-mark" });
             else render();
             return;
         }
         if (id === "fifty") {
-            if (!myTurn() || ui.fifty || !q) return;
+            if (!canAnswer() || ui.fifty || !q) return;
             if (q.kind === "find") {
                 ui.fifty = { row: q.row };
             } else {
                 const wrong = q.options.map((o, i) => i).filter((i) => q.options[i] !== q.answer);
                 ui.fifty = { hide: shuffle(wrong).slice(0, 2) };
             }
-            submitAction({ type: "cheat-mark" });
+            applyAction({ type: "cheat-mark" });
             return;
         }
-        if (id === "life") submitAction({ type: "cheat-life" });
-        else if (id === "skip") submitAction({ type: "cheat-skip" });
-        else if (id === "blunder") submitAction({ type: "cheat-blunder" });
-        else if (id === "solve") submitAction({ type: "cheat-solve" });
+        if (id === "life") applyAction({ type: "cheat-life" });
+        else if (id === "skip") applyAction({ type: "cheat-skip" });
+        else if (id === "solve") applyAction({ type: "cheat-solve" });
     }
     function handleClick(event) {
         const t = event.target;
@@ -1074,14 +937,14 @@ export function mount(root, context = {}) {
         const el = t.closest("[data-act],[data-sym],[data-opt],[data-dir],[data-cheat],[data-level]");
         if (!el || el.disabled) return;
         if (el.dataset.cheat) { useCheat(el.dataset.cheat); return; }
-        if (el.dataset.level) { if (canStart()) { ui.level = Number(el.dataset.level); render(); } return; }
+        if (el.dataset.level) { ui.level = Number(el.dataset.level); render(); return; }
         if (el.dataset.opt !== undefined) { submitOption(Number(el.dataset.opt)); return; }
         if (el.dataset.sym) { submitCell(el.dataset.sym); return; }
         if (el.dataset.dir) { const d = el.dataset.dir.split(",").map(Number); moveCursor(d[0], d[1]); return; }
         const act = el.dataset.act;
-        if (act === "start") { if (canStart()) submitAction(startAction(ui.level)); }
-        else if (act === "rematch") { if (canStart() && state) submitAction(startAction(state.level)); }
-        else if (act === "menu") { if (canStart()) submitAction({ type: "menu" }); }
+        if (act === "start") applyAction(startAction(ui.level));
+        else if (act === "rematch") applyAction(startAction(state ? state.level : ui.level));
+        else if (act === "menu") applyAction({ type: "menu" });
         else if (act === "pad-toggle") { ui.pad = !ui.pad; render(); }
         else if (act === "pick") submitCell(ui.cursor);
     }
@@ -1100,9 +963,8 @@ export function mount(root, context = {}) {
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
         const k = e.key, code = e.code || "";
         const hit = (c, letter) => code === c || k === letter || k === letter.toUpperCase();
-        /* HUD shortcut priority: help → cheats → pause → restart → Escape → game actions. */
         if (hit("KeyH", "h")) { e.preventDefault(); toggleHelp(); return; }
-        if (hit("KeyC", "c")) { e.preventDefault(); if (!online && !ui.help) toggleCheats(); return; }
+        if (hit("KeyC", "c")) { e.preventDefault(); if (!ui.help) toggleCheats(); return; }
         if (hit("KeyP", "p")) { e.preventDefault(); if (!ui.help) setPaused(); return; }
         if (hit("KeyR", "r")) { e.preventDefault(); if (!ui.help && !ui.cheats) restart(); return; }
         if (ui.help || ui.cheats || paused) {
@@ -1116,15 +978,14 @@ export function mount(root, context = {}) {
         }
         if (!state) return;
         if (state.phase === "menu" || state.phase === "over") {
-            if (!canStart()) return;
             if (state.phase === "menu" && k >= "1" && k <= "3") { e.preventDefault(); ui.level = Number(k); render(); return; }
             if (k === " " || k === "Enter") {
                 e.preventDefault();
-                submitAction(startAction(state.phase === "over" ? state.level : ui.level));
+                applyAction(startAction(state.phase === "over" ? state.level : ui.level));
             }
             return;
         }
-        if (!myTurn()) return;
+        if (!canAnswer()) return;
         const q = currentQ();
         if (q.kind === "find") {
             const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -1136,7 +997,7 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* lightweight HUD clock repaint (no state mutation; frozen with overlays) */
+    /* lightweight HUD clock repaint */
     tickI = setInterval(() => {
         if (!state || state.phase !== "playing" || frozen || paused || ui.help || ui.cheats) return;
         const remain = Math.max(0, state.deadline - Date.now());
@@ -1148,25 +1009,10 @@ export function mount(root, context = {}) {
     root.addEventListener("pointerover", handleOver);
     document.addEventListener("keydown", onKey);
 
-    /* ---------------- boot (template contract) ---------------- */
-    if (online) {
-        room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (room.isHost) {
-            state = initialState(playerName, guessGuestName());
-            publish();
-            // guest seat is whatever the shuffled hostSeat is NOT
-            room.onAction((action) => applyAction(action, state ? 1 - state.hostSeat : 1));
-        } else {
-            room.onState((nextState) => {
-                state = nextState;
-                if (state && state.level) ui.level = state.level;
-                render();
-            });
-        }
-    } else {
-        state = initialState(playerName, "Bot");
-        publish();
-    }
+    /* ---------------- boot ---------------- */
+    state = initialState();
+    render();
+    syncTimers();
 
     return {
         destroy() {
@@ -1181,4 +1027,4 @@ export function mount(root, context = {}) {
 }
 
 /* exposed for unit tests / manifest tooling (pure, DOM-free) */
-export const __test = { E, FAM, LEVELS, mulberry32, shuffle, generateMatch, initialState, reduce, judge, correctPick, botPick, answerText, TURN_MS, LIVES };
+export const __test = { E, FAM, LEVELS, mulberry32, shuffle, generateMatch, initialState, reduce, judge, correctPick, answerText, TURN_MS, LIVES };

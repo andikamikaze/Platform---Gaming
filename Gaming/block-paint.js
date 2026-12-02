@@ -1,20 +1,16 @@
 /* ==== GAME: block-paint.js ==== */
 
-import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 /*
- * BLOCK PAINT - puzzle kompetitif (vs bot / multiplayer room).
- * Dua puck bergiliran meluncur sampai menabrak dinding / tepi arena /
- * puck lawan, mengecat setiap sel yang dilewati. Pemenang = sel terbanyak
- * saat lantai penuh atau kedua pemain tidak bisa mengecat lagi.
+ * BLOCK PAINT - puzzle singleplayer.
+ * Satu puck meluncur sampai menabrak dinding / tepi arena, mengecat setiap sel
+ * yang dilewati. Menang jika seluruh sel terbuka berhasil dicat.
  *
  * - Level random selalu diverifikasi solvable lewat BFS (pos, paint-mask),
  *   dengan fallback koridor boustrophedon yang dijamin solvable.
- * - Deteksi "stuck" memakai BFS reachability posisi (multi-langkah),
- *   bukan sekadar cek satu luncuran -> memperbaiki bug stuck palsu.
- * - Giliran pertama diacak; seat host/guest diacak saat multiplayer.
- * - Tanpa tutorial, tanpa canvas, tanpa emoji, tanpa asset.
+ * - Deteksi "stuck" memakai BFS reachability posisi (multi-langkah).
+ * - Tanpa bot, tanpa multiplayer, tanpa canvas, tanpa emoji, tanpa asset.
  */
 
 export const META = {
@@ -22,7 +18,7 @@ export const META = {
     name: "Block Paint",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Slide your puck, paint the floor, and outscore your rival on a tiny grid.",
+    desc: "Slide your puck and paint every cell to clear the level in as few moves as possible.",
     art:
         '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
         '<rect x="4" y="4" width="40" height="40" rx="4" stroke-opacity=".4" stroke-width="2"/>' +
@@ -40,8 +36,11 @@ export const META = {
 
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const DIR_LIST = ["up", "down", "left", "right"];
+const ARROW_CHAR = { up: "↑", down: "↓", left: "←", right: "→" };
+const ARROW_ROT = { up: "0deg", right: "90deg", down: "180deg", left: "270deg" };
+const ARROW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg>';
 
-/* Luncuran: berhenti di dinding / tepi / block (puck lawan). */
+/* Luncuran: berhenti di dinding / tepi arena. */
 function slide(cells, pos, dir, block) {
     const h = cells.length, w = cells[0].length;
     const d = DIRS[dir];
@@ -58,7 +57,7 @@ function slide(cells, pos, dir, block) {
     return { stop: { x, y }, path, moved: path.length > 1 };
 }
 
-/* BFS (posisi, bitmask cat) untuk membuktikan level solvable satu puck. */
+/* BFS (posisi, bitmask cat) untuk membuktikan level solvable. */
 function solveBFS(level, budget) {
     const { w, h, cells } = level;
     const bit = new Int32Array(w * h).fill(-1);
@@ -160,28 +159,15 @@ function levelCfg(n) {
     return { w: 5, h: 5, walls: 5 };
 }
 
-function farthestOpen(level, from) {
-    let best = [], bestD = -1;
-    for (let y = 0; y < level.h; y++) for (let x = 0; x < level.w; x++) {
-        if (level.cells[y][x] || (x === from.x && y === from.y)) continue;
-        const d = Math.abs(x - from.x) + Math.abs(y - from.y);
-        if (d > bestD) { bestD = d; best = [{ x, y }]; }
-        else if (d === bestD) best.push({ x, y });
-    }
-    return best[(Math.random() * best.length) | 0] || { x: from.x, y: from.y };
-}
-
-/* FIX BUG STUCK: cek semua posisi yang bisa dicapai (multi-luncuran),
-   bukan hanya satu luncuran dari posisi sekarang. */
-function canPaint(st, idx) {
+/* Cek semua posisi yang bisa dicapai (multi-luncuran), bukan hanya satu luncuran. */
+function canPaint(st) {
     const { cells, w } = st.level;
-    const pos = st.pucks[idx], block = st.pucks[1 - idx];
-    const seen = new Set([pos.y * w + pos.x]);
-    const stack = [pos];
+    const seen = new Set([st.puck.y * w + st.puck.x]);
+    const stack = [st.puck];
     while (stack.length) {
         const p = stack.pop();
         for (const dir of DIR_LIST) {
-            const r = slide(cells, p, dir, block);
+            const r = slide(cells, p, dir);
             for (const c of r.path) if (st.painted[c.y * w + c.x] === 0) return true;
             if (r.moved) {
                 const k = r.stop.y * w + r.stop.x;
@@ -193,13 +179,13 @@ function canPaint(st, idx) {
 }
 
 /* Langkah terbaik: greedy cat terbanyak; jika nol, cari jalur terpendek
-   menuju luncuran yang mengecat (dipakai bot, hint, dan cheat). */
-function bestMove(st, idx) {
+   menuju luncuran yang mengecat (dipakai hint dan cheat). */
+function bestMove(st) {
     const { cells, w } = st.level;
-    const pos = st.pucks[idx], block = st.pucks[1 - idx];
+    const pos = st.puck;
     let best = null, bestGain = 0;
     for (const dir of DIR_LIST) {
-        const r = slide(cells, pos, dir, block);
+        const r = slide(cells, pos, dir);
         if (!r.moved) continue;
         let g = 0;
         for (const c of r.path) if (st.painted[c.y * w + c.x] === 0) g++;
@@ -213,7 +199,7 @@ function bestMove(st, idx) {
     while (head < q.length) {
         const p = q[head++];
         for (const dir of DIR_LIST) {
-            const r = slide(cells, p, dir, block);
+            const r = slide(cells, p, dir);
             if (!r.moved) continue;
             let g = 0;
             for (const c of r.path) if (st.painted[c.y * w + c.x] === 0) g++;
@@ -229,131 +215,164 @@ function bestMove(st, idx) {
     return null;
 }
 
-function paintCounts(st) {
-    let a = 0, b = 0;
-    for (const v of st.painted) { if (v === 1) a++; else if (v === 2) b++; }
-    return [a, b];
+/* Rute lengkap dari posisi + cat saat ini sampai semua sel tercat.
+   BFS (posisi, bitmask cat) — sama seperti verify level, tapi mengembalikan
+   urutan luncuran beserta posisi awal tiap luncuran untuk digambar di board. */
+function solveRoute(st) {
+    const { cells, w, h } = st.level;
+    const bit = new Int32Array(w * h).fill(-1);
+    let n = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!cells[y][x]) bit[y * w + x] = n++;
+    const full = (1 << n) - 1, span = full + 1;
+    let mask = 0;
+    for (let k = 0; k < st.painted.length; k++) {
+        if (st.painted[k] === 1 && bit[k] >= 0) mask |= 1 << bit[k];
+    }
+    if (mask === full) return [];
+    const sx = st.puck.x, sy = st.puck.y;
+    if (cells[sy][sx]) return null;
+    const startK = sy * w + sx;
+    const nodes = new Map([[startK * span + mask, null]]);
+    const q = [{ p: startK, m: mask }];
+    let head = 0, cap = 200000;
+    while (head < q.length && cap-- > 0) {
+        const cur = q[head++];
+        const x = cur.p % w, y = (cur.p / w) | 0;
+        for (const dir of DIR_LIST) {
+            const r = slide(cells, { x, y }, dir);
+            if (!r.moved) continue;
+            let nm = cur.m;
+            for (const c of r.path) nm |= 1 << bit[c.y * w + c.x];
+            const np = r.stop.y * w + r.stop.x;
+            const nk = np * span + nm;
+            if (nm === full) {
+                const steps = [{ dir, x, y }];
+                let k = cur.p * span + cur.m;
+                while (nodes.get(k)) { const e = nodes.get(k); steps.push({ dir: e.dir, x: e.x, y: e.y }); k = e.k; }
+                return steps.reverse();
+            }
+            if (nodes.has(nk)) continue;
+            nodes.set(nk, { k: cur.p * span + cur.m, dir, x, y });
+            q.push({ p: np, m: nm });
+        }
+    }
+    return null; // posisi sekarang sudah tidak punya rute solvable
 }
 
-const randFirst = () => (Math.random() < 0.5 ? 0 : 1);
+function paintedCount(st) {
+    let n = 0;
+    for (const v of st.painted) if (v === 1) n++;
+    return n;
+}
 
-function makeState(levelNo, seats, first) {
+function makeState(levelNo) {
     const cfg = levelCfg(levelNo);
     const level = genLevel(cfg.w, cfg.h, cfg.walls);
-    const a = level.start;
-    const b = farthestOpen(level, a);
+    const start = { x: level.start.x, y: level.start.y };
     const painted = new Array(level.w * level.h).fill(0);
-    painted[a.y * level.w + a.x] = 1;
-    painted[b.y * level.w + b.x] = 2;
+    painted[start.y * level.w + start.x] = 1;
     return {
-        v: 1, levelNo,
+        v: 2, levelNo,
         level: { w: level.w, h: level.h, cells: level.cells, walls: level.walls, free: level.free },
-        starts: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }],
-        pucks: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }],
-        painted, moves: [0, 0],
-        turn: first, first, seats,
-        status: "playing", winner: null, passed: null, lastPath: [],
+        start, puck: { x: start.x, y: start.y }, painted, moves: 0,
+        status: "playing", won: null, lastPath: [],
     };
 }
 
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { onExit = () => { } , category = META.category } = context;
     let state = null;
-    let helpOpen = false, cheatsOpen = false, paused = false;
+    let helpOpen = true, cheatsOpen = false, paused = false, routeOpen = false, routeShown = false;
 
-    /* Bantuan internal: tampil sekali saat game pertama dibuka. */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("blockPaintHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("blockPaintHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
-
-    /* ---------- shell: HUD + board + overlays ---------- */  const kitUI = createGameShell(root, {
-    prefix: "bp",
-    boardClass: "bp-panel",
-    category: context.category || META.category,
-    hud: { keys: { level: "level" }, },
-    info: [
-    { raw: "<span class=\"bp-chip gui-chip\"><i class=\"bp-sw bp-sw0\"></i><b data-hud=\"s0\">0</b><span class=\"bp-colon\">:</span><b data-hud=\"s1\">0</b><i class=\"bp-sw bp-sw1\"></i></span>" },
-    { raw: "<span class=\"bp-chip gui-chip\"><i class=\"bp-turn\" data-turn=\"\"></i><span data-hud=\"turn\">-</span></span>" },
-    { raw: "<span class=\"bp-chip bp-statuschip gui-chip\"><i class=\"bp-turn\" data-dot=\"\"></i><span data-status=\"\">Waiting for host</span></span>" }
-    ],
-    controls: [
-    { label: "New", attrs: "type=\"button\" data-shuffle=\"\"" }
-    ],
-    board: {
-      type: "builder",
-      build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<div class=\"bp-grid\" data-grid=\"\"></div>");
-      },
-    },
-    overlays: {
-      help: {
-        title: "How to play",
-        closeLabel: "Close", closeAction: "help-close",
-        sections: [
-      { title: "Goal", items: ["Slide your puck until it hits a wall or the rival puck; every cell you cross is painted.","Most painted cells when the floor is full wins. First turn is random."], paragraphs: [] },
-      { title: "Desktop", items: ["<span class=\"gui-kbd\">Arrows</span> / <span class=\"gui-kbd\">W A S D</span> — slide in a direction.","Click any cell to slide toward it.","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart · <span class=\"gui-kbd\">N</span> new level."], paragraphs: [] },
-      { title: "Mobile", items: ["Use the direction pad below the board, or swipe across the board.","Tap a cell to slide toward it."], paragraphs: [] },
-      { title: "Rules", items: ["A rival with no painting option passes automatically.","Levels are verified solvable; a corridor layout is the fallback."], paragraphs: [] }
+    /* ---------- shell: HUD + board + overlays ---------- */
+    const kitUI = createGameShell(root, {
+        prefix: "bp",
+        boardClass: "bp-panel",
+        category: category || META.category,
+        hud: { keys: { level: "level" }, hiddenChips: ["score", "best", "time", "moves"] },
+        info: [
+        { raw: "<span class=\"bp-chip gui-chip\"><i class=\"bp-sw bp-sw0\"></i><b data-hud=\"painted\">0</b><span class=\"bp-colon\">/</span><span data-hud=\"total\">0</span></span>" },
+        { raw: "<span class=\"bp-chip gui-chip\"><b data-hud=\"moves\">0</b><span> moves</span></span>" },
+        { raw: "<span class=\"bp-chip gui-chip\"><i class=\"bp-turn\" data-turn=\"\"></i><span data-hud=\"turn\">Your turn</span></span>" },
+        { raw: "<span class=\"bp-chip bp-statuschip gui-chip\"><i class=\"bp-turn\" data-dot=\"\"></i><span data-status=\"\">Slide to paint</span></span>" }
         ],
-        note: "Press H to reopen this guide",
-        primary: "Got it", primaryAction: "help-close",
-      },
-      cheat: {
-        title: "Cheats",
-        closeLabel: "Close", closeAction: "cheat-close",
-        cardActions: [
-      { key: "cheat", value: "hint", label: "Hint" },
-      { key: "cheat", value: "auto", label: "Best move" },
-      { key: "cheat", value: "paint", label: "Paint +5" },
-      { key: "cheat", value: "turn", label: "Extra turn" },
-      { key: "cheat", value: "clear", label: "Paint all" },
-      { key: "cheat", value: "level", label: "Skip level" }
+        controls: [
+        { label: "New", attrs: "type=\"button\" data-shuffle=\"\"" }
         ],
+        board: {
+          type: "builder",
+          build(board, { mk }) {
+            board.insertAdjacentHTML("beforeend", "<div class=\"bp-grid\" data-grid=\"\"></div>");
+          },
+        },
+        overlays: {
+          help: {
+            title: "How to play",
+            closeLabel: "Close", closeAction: "help-close",
+            sections: [
+          { title: "Goal", items: ["Slide your puck until it hits a wall or the edge; every cell you cross is painted.","Paint every open cell to clear the level. Each level is verified solvable."], paragraphs: [] },
+          { title: "Desktop", items: ["<span class=\"gui-kbd\">Arrows</span> / <span class=\"gui-kbd\">W A S D</span> — slide in a direction.","Click any cell to slide toward it.","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart · <span class=\"gui-kbd\">N</span> new level."], paragraphs: [] },
+          { title: "Mobile", items: ["Use the direction pad below the board, or swipe across the board.","Tap a cell to slide toward it."], paragraphs: [] },
+          { title: "Rules", items: ["Every slide counts as one move, even if it paints nothing new.","If no unpainted cell can be reached, the level ends as unsolved.","Cheats → Show solution reveals the full route from your current position."], paragraphs: [] }
+            ],
+            note: "Press H to reopen this guide",
+            primary: "Got it", primaryAction: "help-close",
+          },
+          cheat: {
+            title: "Cheats",
+            closeLabel: "Close", closeAction: "cheat-close",
+            cardActions: [
+          { key: "cheat", value: "route", label: "Show solution" },
+          { key: "cheat", value: "auto", label: "Best move" },
+          { key: "cheat", value: "paint", label: "Paint +5" },
+          { key: "cheat", value: "clear", label: "Paint all" },
+          { key: "cheat", value: "level", label: "Skip level" }
+            ],
+          },
+          route: {
+            title: "Solution route",
+            closeLabel: "Close", closeAction: "route-close",
+            body: "<p class=\"bp-route-note\" data-route-note=\"\"></p><div class=\"bp-route-steps\" data-route-steps></div>",
+            primary: "Close", primaryAction: "route-close",
+          },
+          pause: {
+            title: "Paused",
+            primary: "Resume", primaryAction: "resume",
+          },
+        result: {
+          title: "<span data-result-title>Done</span>",
+          body: "<div ></div> <div class=\"bp-stats\"><p data-result-sub=\"\"></p></div> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"new\">Next level</button> <button class=\"gui-btn\" type=\"button\" data-act=\"restart\">Restart</button> </div>",
+        }
+        },
+      pad: {
+        build(padEl, { mk }) {
+          padEl.setAttribute("aria-label", "Direction pad");
+          padEl.insertAdjacentHTML("beforeend", "<button class=\"bp-dbtn\" type=\"button\" data-dir=\"up\" style=\"grid-column:2;grid-row:1\" aria-label=\"Up\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"left\" style=\"grid-column:1;grid-row:2\" aria-label=\"Left\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 6l-6 6 6 6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"down\" style=\"grid-column:2;grid-row:2\" aria-label=\"Down\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 10l6 6 6-6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"right\" style=\"grid-column:3;grid-row:2\" aria-label=\"Right\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 6l6 6-6 6\"></path></svg></button>");
+        },
       },
-      pause: {
-        title: "Paused",
-        primary: "Resume", primaryAction: "resume",
-      },
-    result: {
-      title: "<span data-result-title>Done</span>",
-      body: "<div ></div> <div class=\"bp-stats\"><p data-result-sub=\"\"></p></div> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"new\">Next level</button> <button class=\"gui-btn\" type=\"button\" data-act=\"restart\">Rematch</button> </div>",
-    }
-    },
-  pad: {
-    build(padEl, { mk }) {
-      padEl.setAttribute("aria-label", "Direction pad");
-      padEl.insertAdjacentHTML("beforeend", "<button class=\"bp-dbtn\" type=\"button\" data-dir=\"up\" style=\"grid-column:2;grid-row:1\" aria-label=\"Up\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"left\" style=\"grid-column:1;grid-row:2\" aria-label=\"Left\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 6l-6 6 6 6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"down\" style=\"grid-column:2;grid-row:2\" aria-label=\"Down\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 10l6 6 6-6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"right\" style=\"grid-column:3;grid-row:2\" aria-label=\"Right\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 6l6 6-6 6\"></path></svg></button>");
-    },
-  },
-  });
+    });
 
-  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
-  (() => { const c = root.querySelector('[data-ov="cheat"]'); if (c) { c.classList.add("bp-ov"); c.setAttribute("data-cheats", ""); } })();
-  root.querySelectorAll("[data-ui-action]").forEach((b) => {
-    const a = b.dataset.uiAction;
-    b.dataset.act = a;
-    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
-    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
-    if (a === "cheats") b.dataset.cheatOpen = "";
-  });
-  (() => {
-    const pb = root.querySelector('[data-ui-action="pause"]');
-    if (pb && !root.querySelector('[data-pause-icon]')) {
-      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
-      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
-      pb.prepend(w);
-    }
-  })();
-  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("bp-btn-label"));
-  root.querySelector('[data-ov="result"]')?.setAttribute("data-result", "");
-
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+    (() => { const c = root.querySelector('[data-ov="cheat"]'); if (c) { c.classList.add("bp-ov"); c.setAttribute("data-cheats", ""); } })();
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+        const a = b.dataset.uiAction;
+        b.dataset.act = a;
+        if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+        if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+        if (a === "cheats") b.dataset.cheatOpen = "";
+    });
+    (() => {
+        const pb = root.querySelector('[data-ui-action="pause"]');
+        if (pb && !root.querySelector('[data-pause-icon]')) {
+            const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+            const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+            pb.prepend(w);
+        }
+    })();
+    root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("bp-btn-label"));
+    root.querySelector('[data-ov="result"]')?.setAttribute("data-result", "");
 
     /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
@@ -361,13 +380,22 @@ export function mount(root, context = {}) {
     const statusEl = $("[data-status]");
     const dotEl = $("[data-dot]");
     const turnDot = $("[data-turn]");
-    const hud = { level: $('[data-hud="level"]'), s0: $('[data-hud="s0"]'), s1: $('[data-hud="s1"]'), turn: $('[data-hud="turn"]') };
+    const hud = {
+        level: $('[data-hud="level"]'),
+        painted: $('[data-hud="painted"]'),
+        total: $('[data-hud="total"]'),
+        moves: $('[data-hud="moves"]'),
+        turn: $('[data-hud="turn"]'),
+    };
     const ov = {
         result: $("[data-result]"),
         pause: $('[data-ov="pause"]'),
         cheat: $(".bp-ov[data-cheats]"),
+        route: $('[data-ov="route"]'),
         help: $('[data-ov="help"]'),
     };
+    const routeNote = $("[data-route-note]");
+    const routeSteps = $("[data-route-steps]");
     const resultTitle = $("[data-result-title]");
     const resultSub = $("[data-result-sub]");
     const pauseBtn = $("[data-pause]");
@@ -383,61 +411,44 @@ export function mount(root, context = {}) {
         return t;
     };
     const flushQueued = () => { while (queued.length) { const q = queued.shift(); later(q.fn, q.ms); } };
-    let botTimer = null, hintTimer = null;
     const clearTimers = () => {
         timers.forEach(clearTimeout); timers = [];
         queued.length = 0;
-        if (botTimer) { clearTimeout(botTimer); botTimer = null; }
-        if (hintTimer) { clearTimeout(hintTimer); hintTimer = null; }
     };
 
-    /* ---------- seats & identitas ---------- */
-    // Multiplayer: seat host diacak oleh host saat init, disimpan di state.
-    const myIndex = () => (online ? (room.isHost ? state.seats.host : 1 - state.seats.host) : 0);
-    const nameFor = (i) => (online ? (i === myIndex() ? "You" : "Opponent") : i === 0 ? "You" : "Bot");
-
-    /* ---------- aturan main (host-authoritative) ---------- */
-    function finish() {
-        const [a, b] = paintCounts(state);
+    /* ---------- aturan main ---------- */
+    function finish(won) {
         state.status = "over";
-        state.winner = a === b ? -1 : a > b ? 0 : 1;
+        state.won = won;
     }
 
-    function settleTurn(mover) {
-        const [a, b] = paintCounts(state);
-        if (a + b >= state.level.free) { finish(); return; }
-        const next = 1 - mover;
-        const nCan = canPaint(state, next);
-        const cCan = canPaint(state, mover);
-        if (!nCan && !cCan) { finish(); return; }
-        if (nCan) { state.turn = next; state.passed = null; }
-        else { state.turn = mover; state.passed = next; } // lawan buntu -> otomatis pass
+    function checkEnd() {
+        if (paintedCount(state) >= state.level.free) { finish(true); return; }
+        if (!canPaint(state)) finish(false);
     }
 
-    function performMove(idx, dir) {
+    function performMove(dir) {
         const st = state;
-        const r = slide(st.level.cells, st.pucks[idx], dir, st.pucks[1 - idx]);
+        const r = slide(st.level.cells, st.puck, dir);
         if (!r.moved) return false;
-        st.moves[idx]++;
-        st.pucks[idx] = { x: r.stop.x, y: r.stop.y };
+        st.moves++;
+        st.puck = { x: r.stop.x, y: r.stop.y };
         st.lastPath = r.path.map((c) => c.y * st.level.w + c.x);
-        for (const k of st.lastPath) if (st.painted[k] === 0) st.painted[k] = idx + 1;
-        settleTurn(idx);
+        for (const k of st.lastPath) if (st.painted[k] === 0) st.painted[k] = 1;
+        checkEnd();
         return true;
     }
 
     function restartLevel() {
         const st = state, { w, h } = st.level;
-        st.pucks = st.starts.map((s) => ({ x: s.x, y: s.y }));
+        st.puck = { x: st.start.x, y: st.start.y };
         st.painted = new Array(w * h).fill(0);
-        st.painted[st.starts[0].y * w + st.starts[0].x] = 1;
-        st.painted[st.starts[1].y * w + st.starts[1].x] = 2;
-        st.moves = [0, 0];
-        st.turn = st.first;
-        st.status = "playing"; st.winner = null; st.passed = null; st.lastPath = [];
+        st.painted[st.start.y * w + st.start.x] = 1;
+        st.moves = 0;
+        st.status = "playing"; st.won = null; st.lastPath = [];
     }
 
-    function applyCheat(actor, kind) {
+    function applyCheat(kind) {
         const st = state;
         if (!st) return;
         const { cells, w } = st.level;
@@ -445,10 +456,8 @@ export function mount(root, context = {}) {
         switch (kind) {
             case "auto": {
                 if (st.status !== "playing") return;
-                st.turn = actor;
-                const mv = bestMove(st, actor);
-                if (mv) performMove(actor, mv.dir);
-                else settleTurn(1 - actor);
+                const mv = bestMove(st);
+                if (mv) performMove(mv.dir); else checkEnd();
                 break;
             }
             case "paint": {
@@ -460,60 +469,41 @@ export function mount(root, context = {}) {
                     [empty[i], empty[j]] = [empty[j], empty[i]];
                 }
                 const take = empty.slice(0, 5);
-                for (const k of take) st.painted[k] = actor + 1;
+                for (const k of take) st.painted[k] = 1;
                 st.lastPath = take;
-                settleTurn(actor);
+                checkEnd();
                 break;
             }
-            case "turn":
-                if (st.status === "playing") { st.turn = actor; st.passed = null; }
-                break;
             case "clear":
                 if (st.status !== "playing") return;
-                st.painted = st.painted.map((v, k) => (v === 0 && isFree(k) ? actor + 1 : v));
-                finish();
+                st.painted = st.painted.map((v, k) => (v === 0 && isFree(k) ? 1 : v));
+                finish(true);
                 break;
             case "level":
-                state = makeState(st.levelNo + 1, st.seats, randFirst());
+                state = makeState(st.levelNo + 1);
                 break;
         }
     }
 
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (!state || !action) return;
+        if (routeOpen) routeOpen = false;
+        if (routeShown && action.type !== "move") clearRouteMarkers();
         switch (action.type) {
             case "move":
-                if (state.status !== "playing" || actor !== state.turn || !DIRS[action.dir]) return;
-                if (performMove(actor, action.dir)) publish();
+                if (state.status !== "playing" || !DIRS[action.dir]) return;
+                if (performMove(action.dir)) publish();
                 return;
-            case "cheat": applyCheat(actor, action.kind); publish(); return;
+            case "cheat": applyCheat(action.kind); publish(); return;
             case "restart": restartLevel(); publish(); return;
-            case "new": state = makeState(state.levelNo + 1, state.seats, randFirst()); publish(); return;
-            case "reshuffle": state = makeState(state.levelNo, state.seats, randFirst()); publish(); return;
+            case "new": state = makeState(state.levelNo + 1); publish(); return;
+            case "reshuffle": state = makeState(state.levelNo); publish(); return;
         }
-    }
-
-    function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, myIndex());
-    }
-
-    /* ---------- bot (mode ai) ---------- */
-    function scheduleBot() {
-        if (botTimer) { clearTimeout(botTimer); botTimer = null; }
-        if (online || paused || helpOpen || cheatsOpen || !state || state.status !== "playing" || state.turn !== 1) return;
-        botTimer = setTimeout(() => {
-            botTimer = null;
-            if (paused || !state || state.status !== "playing" || state.turn !== 1) return;
-            const mv = bestMove(state, 1);
-            if (mv) applyAction({ type: "move", dir: mv.dir }, 1);
-            else if (canPaint(state, 0)) { state.turn = 0; state.passed = 1; publish(); }
-            else { finish(); publish(); }
-        }, 550 + Math.random() * 450);
     }
 
     /* ---------- rendering ---------- */
-    let builtKey = "", cellEls = [], puckEls = [], hintEl = null, prevPainted = null;
+    let builtKey = "", cellEls = [], puckEl = null, prevPainted = null;
+    let routeEls = [];
 
     function ensureBoard() {
         const { w, h, walls } = state.level;
@@ -531,38 +521,76 @@ export function mount(root, context = {}) {
             grid.appendChild(div);
             cellEls.push(div);
         }
-        puckEls = [0, 1].map((i) => {
-            const p = document.createElement("div");
-            p.className = "bp-puck bp-puck" + i + " bp-noanim";
-            const d = document.createElement("div");
-            d.className = "bp-dot";
-            p.appendChild(d);
-            grid.appendChild(p);
-            return p;
-        });
-        hintEl = document.createElement("div");
-        hintEl.className = "bp-hint";
-        hintEl.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg>';
-        grid.appendChild(hintEl);
+        puckEl = document.createElement("div");
+        puckEl.className = "bp-puck bp-puck0 bp-noanim";
+        const d = document.createElement("div");
+        d.className = "bp-dot";
+        puckEl.appendChild(d);
+        grid.appendChild(puckEl);
         prevPainted = null;
         return true;
     }
 
-    function placePucks(anim) {
-        puckEls.forEach((el, i) => {
-            if (!anim) el.classList.add("bp-noanim");
-            el.style.setProperty("--px", state.pucks[i].x);
-            el.style.setProperty("--py", state.pucks[i].y);
-            if (!anim) { void el.offsetWidth; el.classList.remove("bp-noanim"); }
+    function placePuck(anim) {
+        if (!puckEl) return;
+        if (!anim) puckEl.classList.add("bp-noanim");
+        puckEl.style.setProperty("--px", state.puck.x);
+        puckEl.style.setProperty("--py", state.puck.y);
+        if (!anim) { void puckEl.offsetWidth; puckEl.classList.remove("bp-noanim"); }
+    }
+
+    function clearRouteMarkers() {
+        routeEls.forEach((el) => el.remove());
+        routeEls = [];
+        routeShown = false;
+    }
+
+    function drawRoute(steps) {
+        clearRouteMarkers();
+        steps.forEach((step, i) => {
+            const el = document.createElement("div");
+            el.className = "bp-route-mark" + (i === 0 ? " bp-route-next" : "");
+            el.style.setProperty("--px", step.x);
+            el.style.setProperty("--py", step.y);
+            el.style.setProperty("--rot", ARROW_ROT[step.dir]);
+            el.innerHTML = "<i>" + ARROW_SVG + "</i>";
+            grid.appendChild(el);
+            routeEls.push(el);
         });
+        routeShown = true;
+    }
+
+    function toggleRoute(on) {
+        routeOpen = typeof on === "boolean" ? on : !routeOpen;
+        render();
+    }
+
+    /* Cheat "Show solution": rute lengkap dari posisi/cat sekarang. */
+    function showRoute() {
+        if (!state || helpOpen || paused) return;
+        const steps = solveRoute(state);
+        cheatsOpen = false;
+        routeOpen = true;
+        if (!steps) {
+            if (routeNote) routeNote.textContent = "No solvable route from this position. Restart or reshuffle the level.";
+            if (routeSteps) routeSteps.innerHTML = "";
+            clearRouteMarkers();
+        } else {
+            if (routeNote) routeNote.textContent = steps.length + (steps.length === 1 ? " move" : " moves") + " to clear the level. Follow the blinking arrow on the board:";
+            if (routeSteps) routeSteps.innerHTML = steps.map((s, i) =>
+                '<span class="bp-route-step"><b>' + (i + 1) + '</b><span class="gui-kbd">' + ARROW_CHAR[s.dir] + "</span></span>").join("");
+            drawRoute(steps);
+        }
+        render();
     }
 
     /* Overlay prioritas: help > cheats > pause > result. */
     function syncOverlays() {
         ov.help.hidden = !helpOpen;
-        ov.cheat.hidden = !cheatsOpen || helpOpen;
-        ov.pause.hidden = !paused || cheatsOpen || helpOpen;
-        ov.result.hidden = !state || state.status !== "over" || paused || cheatsOpen || helpOpen;
+        ov.cheat.hidden = !cheatsOpen || helpOpen || routeOpen;
+        ov.route.hidden = !routeOpen || helpOpen;
+        ov.pause.hidden = !paused || cheatsOpen || routeOpen || helpOpen;
+        ov.result.hidden = !state || state.status !== "over" || paused || cheatsOpen || routeOpen || helpOpen;
         if (cheatsBtn) {
             cheatsBtn.classList.toggle("on", cheatsOpen);
             const label = cheatsBtn.querySelector(".bp-btn-label");
@@ -581,14 +609,15 @@ export function mount(root, context = {}) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;
         render();
-        if (!helpOpen && !paused) scheduleBot();
     }
 
     function toggleCheats(on) {
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
-        if (cheatsOpen) helpOpen = false;
+        if (cheatsOpen) {
+            helpOpen = false;
+            if (routeOpen) { routeOpen = false; clearRouteMarkers(); }
+        }
         render();
-        if (!cheatsOpen && !helpOpen && !paused) scheduleBot();
     }
 
     function setPaused(on) {
@@ -596,29 +625,23 @@ export function mount(root, context = {}) {
         if (next === paused) { render(); return; }
         paused = next;
         if (paused) {
-            helpOpen = false; cheatsOpen = false;
-            if (hintTimer) { clearTimeout(hintTimer); hintTimer = null; }
-            if (hintEl) hintEl.classList.remove("bp-show");
+            helpOpen = false; cheatsOpen = false; routeOpen = false; clearRouteMarkers();
             root.querySelectorAll(".bp-dbtn.bp-flash").forEach((b) => b.classList.remove("bp-flash"));
-            if (botTimer) { clearTimeout(botTimer); botTimer = null; }
         } else {
             flushQueued();
-            scheduleBot();
         }
         render();
     }
 
     function render() {
-        if (!state) { statusEl.textContent = "Waiting for host"; syncOverlays(); return; }
+        if (!state) { statusEl.textContent = "Loading"; syncOverlays(); return; }
         const rebuilt = ensureBoard();
-        const { w } = state.level;
 
         // sel + stagger cat untuk sel yang baru diwarnai
         const newly = [];
         for (let k = 0; k < cellEls.length; k++) {
             const v = state.painted[k];
             cellEls[k].classList.toggle("bp-p0", v === 1);
-            cellEls[k].classList.toggle("bp-p1", v === 2);
             if (!rebuilt && prevPainted && v > 0 && prevPainted[k] === 0) newly.push(k);
         }
         if (newly.length) {
@@ -631,68 +654,51 @@ export function mount(root, context = {}) {
             });
         }
         prevPainted = state.painted.slice();
-        placePucks(!rebuilt);
+        placePuck(!rebuilt);
 
         // HUD
-        const [a, b] = paintCounts(state);
+        const done = paintedCount(state);
         hud.level.textContent = String(state.levelNo);
-        hud.s0.textContent = String(a);
-        hud.s1.textContent = String(b);
+        hud.painted.textContent = String(done);
+        hud.total.textContent = String(state.level.free);
+        hud.moves.textContent = String(state.moves);
 
-        const me = myIndex();
-        const p0Color = "#4f46e5", p1Color = "#d97706";
         if (state.status === "over") {
-            hud.turn.textContent = "Finished";
-            statusEl.textContent = "Game over";
-            dotEl.style.background = "#a1a1aa";
-            turnDot.style.background = "#a1a1aa";
-            resultTitle.textContent =
-                state.winner === -1 ? "Draw" : state.winner === me ? "You win" : nameFor(state.winner) + " wins";
-            resultSub.textContent = a + " : " + b + " cells - Level " + state.levelNo;
-        } else {
-            const yours = state.turn === me;
-            const label = yours ? "Your turn" : nameFor(state.turn) + "'s turn";
-            const passNote = state.passed != null ? " - " + nameFor(state.passed) + " passes" : "";
-            hud.turn.textContent = label;
-            statusEl.textContent = label + passNote;
-            const c = state.turn === 0 ? p0Color : p1Color;
+            hud.turn.textContent = state.won ? "Cleared" : "Stuck";
+            statusEl.textContent = state.won ? "Level cleared" : "No more paint";
+            const c = state.won ? "#22c55e" : "#a1a1aa";
             dotEl.style.background = c;
             turnDot.style.background = c;
+            resultTitle.textContent = state.won ? "Level cleared" : "Stuck";
+            resultSub.textContent = done + "/" + state.level.free + " cells in " + state.moves + " moves - Level " + state.levelNo;
+        } else {
+            hud.turn.textContent = "Your turn";
+            statusEl.textContent = "Slide to paint every cell";
+            dotEl.style.background = "#4f46e5";
+            turnDot.style.background = "#4f46e5";
         }
         syncOverlays();
     }
 
     function publish() {
+        /* Rute tetap aktif setelah langkah: hitung ulang dari posisi baru supaya
+           panah berkedip selalu menunjukkan langkah berikutnya. */
+        if (routeShown) {
+            if (state && state.status === "playing") {
+                const steps = solveRoute(state);
+                if (steps && steps.length) drawRoute(steps); else clearRouteMarkers();
+            } else {
+                clearRouteMarkers();
+            }
+        }
         render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-        scheduleBot();
-    }
-
-    /* ---------- hint (lokal, tidak mengubah state) ---------- */
-    function showHint() {
-        if (!state || state.status !== "playing" || paused || helpOpen || cheatsOpen) return;
-        const mv = bestMove(state, myIndex());
-        if (!mv || !hintEl) return;
-        const rot = { up: "0deg", right: "90deg", down: "180deg", left: "270deg" }[mv.dir];
-        hintEl.style.setProperty("--px", state.pucks[myIndex()].x);
-        hintEl.style.setProperty("--py", state.pucks[myIndex()].y);
-        hintEl.style.setProperty("--rot", rot);
-        hintEl.classList.add("bp-show");
-        const btn = root.querySelector('.bp-dbtn[data-dir="' + mv.dir + '"]');
-        if (btn) btn.classList.add("bp-flash");
-        if (hintTimer) clearTimeout(hintTimer);
-        hintTimer = setTimeout(() => {
-            hintTimer = null;
-            hintEl.classList.remove("bp-show");
-            if (btn) btn.classList.remove("bp-flash");
-        }, 1500);
     }
 
     /* ---------- input: klik / swipe / keyboard / dpad ---------- */
     function tryMove(dir) {
-        if (!state || state.status !== "playing" || state.turn !== myIndex()) return;
-        if (paused || helpOpen || cheatsOpen) return;
-        submitAction({ type: "move", dir });
+        if (!state || state.status !== "playing") return;
+        if (paused || helpOpen || cheatsOpen || routeOpen) return;
+        applyAction({ type: "move", dir });
     }
 
     function handleClick(event) {
@@ -701,34 +707,38 @@ export function mount(root, context = {}) {
         if (t.closest("[data-exit]")) { onExit(); return; }
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
+        if (t.closest("[data-cheat-close]")) { toggleCheats(false); return; }
+        if (t.closest("[data-route-close]")) { toggleRoute(false); return; }
         if (t.closest("[data-pause]")) { setPaused(); return; }
         if (t.closest("[data-resume]")) { setPaused(false); return; }
-        if (t.closest("[data-shuffle]")) { if (!helpOpen && !paused) submitAction({ type: "reshuffle" }); return; }
-        if (t.closest("[data-restart]")) { if (!helpOpen && !paused) submitAction({ type: "restart" }); return; }
+        if (t.closest("[data-shuffle]")) { if (!helpOpen && !paused) applyAction({ type: "reshuffle" }); return; }
+        if (t.closest("[data-restart]")) { if (!helpOpen && !paused) applyAction({ type: "restart" }); return; }
         if (t.closest("button[data-cheats]")) { toggleCheats(); return; }
         const dirBtn = t.closest("[data-dir]");
         if (dirBtn) { tryMove(dirBtn.dataset.dir); return; }
         const cheatBtn = t.closest("[data-cheat]");
         if (cheatBtn) {
             const kind = cheatBtn.dataset.cheat;
-            if (kind === "hint") showHint();
-            else if (!helpOpen && !paused) submitAction({ type: "cheat", kind });
+            if (kind === "route" || kind === "hint") { showRoute(); return; }
+            if (!helpOpen && !paused) applyAction({ type: "cheat", kind });
             return;
         }
         const act = t.closest("[data-act]");
         if (act) {
             const a = act.dataset.act;
+            if (a === "help") { toggleHelp(); return; }
+            if (a === "help-close") { toggleHelp(false); return; }
             if (a === "cheats") { toggleCheats(); return; }
-            if (a === "close-cheats") { toggleCheats(false); return; }
-            if ((a === "restart" || a === "new" || a === "reshuffle") && !helpOpen && !paused) submitAction({ type: a });
+            if (a === "cheat-close" || a === "close-cheats") { toggleCheats(false); return; }
+            if ((a === "restart" || a === "new" || a === "reshuffle") && !helpOpen && !paused) applyAction({ type: a });
             return;
         }
         // klik sel board (desktop): arah = sumbu dominan dari puck ke sel
         const cell = t.closest(".bp-cell");
         if (cell && grid.contains(cell) && state && state.status === "playing" && !paused && !helpOpen && !cheatsOpen) {
             const k = +cell.dataset.k, w = state.level.w;
-            const dx = (k % w) - state.pucks[myIndex()].x;
-            const dy = ((k / w) | 0) - state.pucks[myIndex()].y;
+            const dx = (k % w) - state.puck.x;
+            const dy = ((k / w) | 0) - state.puck.y;
             if (!dx && !dy) return;
             tryMove(Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "right" : "left") : dy > 0 ? "down" : "up");
         }
@@ -751,6 +761,10 @@ export function mount(root, context = {}) {
     const onKey = (e) => {
         if (!state) return;
         const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        if (routeOpen) {
+            if (key === "Escape" || key === "h" || key === "c" || key === "p") { toggleRoute(false); e.preventDefault(); }
+            return;
+        }
         // Prioritas: help > cheats > pause/Escape > aksi game.
         if (key === "h") { toggleHelp(); e.preventDefault(); return; }
         if (key === "c") { if (!helpOpen) toggleCheats(); e.preventDefault(); return; }
@@ -764,12 +778,13 @@ export function mount(root, context = {}) {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
             else if (paused) setPaused(false);
+            else if (routeEls.length) clearRouteMarkers();
             e.preventDefault(); return;
         }
         if (key === "r" || key === "n") {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
-            else if (!paused) submitAction({ type: key === "r" ? "restart" : "reshuffle" });
+            else if (!paused) applyAction({ type: key === "r" ? "restart" : "reshuffle" });
             e.preventDefault(); return;
         }
         const dir = KEYMAP[key];
@@ -783,24 +798,9 @@ export function mount(root, context = {}) {
     grid.addEventListener("click", onBoardClickCapture, true);
     document.addEventListener("keydown", onKey);
 
-    /* ---------- init: online (host/guest) vs ai ---------- */
-    const offs = [];
-    const keep = (fn) => { if (typeof fn === "function") offs.push(fn); };
-
-    if (online) {
-        keep(room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
-        if (room.isHost) {
-            // seat host diacak -> host bisa jadi P1 atau P2; giliran pertama diacak
-            state = makeState(1, { host: Math.random() < 0.5 ? 0 : 1 }, randFirst());
-            publish();
-            keep(room.onAction((action) => applyAction(action, 1 - state.seats.host)));
-        } else {
-            keep(room.onState((nextState) => { state = nextState; render(); }));
-        }
-    } else {
-        state = makeState(1, { host: 0 }, randFirst()); // vs bot: siapa duluan diacak
-        publish();
-    }
+    /* ---------- init: selalu singleplayer ---------- */
+    state = makeState(1);
+    publish();
 
     return {
         destroy() {
@@ -811,7 +811,6 @@ export function mount(root, context = {}) {
             grid.removeEventListener("pointercancel", onPointerCancel);
             grid.removeEventListener("click", onBoardClickCapture, true);
             document.removeEventListener("keydown", onKey);
-            offs.forEach((fn) => { try { fn(); } catch (_) { } });
         },
     };
 }

@@ -13,7 +13,7 @@ export const META = {
     name: "Wordle",
     category: "words",
     catLabel: "Kata",
-    desc: "Tebak kata 5 huruf dalam 6 kesempatan. Hijau = tepat, kuning = ada di posisi lain, abu = tidak ada. Adu cepat melawan bot atau teman.",
+    desc: "Tebak kata 5 huruf dalam 6 kesempatan. Hijau = tepat, kuning = ada di posisi lain, abu = tidak ada.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2.5" fill="#16a34a" stroke="none"/><rect x="19" y="6" width="10" height="10" rx="2.5" fill="#d97706" stroke="none"/><rect x="32" y="6" width="10" height="10" rx="2.5" fill="#a8a29e" stroke="none"/><rect x="6" y="19" width="10" height="10" rx="2.5"/><rect x="19" y="19" width="10" height="10" rx="2.5" fill="#16a34a" stroke="none"/><rect x="32" y="19" width="10" height="10" rx="2.5"/><rect x="6" y="32" width="10" height="10" rx="2.5"/><rect x="19" y="32" width="10" height="10" rx="2.5"/><rect x="32" y="32" width="10" height="10" rx="2.5" fill="#d97706" stroke="none"/></svg>',
     bg: ["#d1fae5", "#6ee7b7"],
     bestKey: "wordleBest",
@@ -52,17 +52,6 @@ const BASE_TRIES = 6;
 const MAX_TRIES = 10; // batas atas setelah cheat tambah kesempatan
 
 /* ---------- util murni (mudah diuji) ---------- */
-function rng(seed) {
-    let a = seed >>> 0;
-    return function () {
-        a |= 0;
-        a = (a + 0x6d2b79f5) | 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
 /* Skor tebakan: "ok" hijau, "near" kuning, "no" abu.
    Dua lintasan agar huruf duplikat ditangani benar. */
 function scoreGuess(g, answer) {
@@ -81,64 +70,14 @@ function scoreGuess(g, answer) {
     return res;
 }
 
-function sameScore(a, b) {
-    for (let i = 0; i < LEN; i++) if (a[i] !== b[i]) return false;
-    return true;
-}
-
-/* Semua kata yang masih konsisten dengan riwayat tebakan + skornya.
-   Jawaban asli dijamin selalu ada di daftar ini. */
-function candidatesFor(rows) {
-    return WORDS.filter((w) =>
-        rows.every((r) => sameScore(scoreGuess(r.word, w), r.score)),
-    );
-}
-
-/* Bot bermain adil: hanya memakai umpan warna dari tebakannya sendiri. */
-function botPick(rows, rnd) {
-    const c = candidatesFor(rows);
-    if (!c.length) return WORDS[Math.floor(rnd() * WORDS.length)];
-    return c[Math.floor(rnd() * c.length)];
-}
-
-/* Jaminan level bisa diselesaikan: simulasikan solver acak-konsisten;
-   level diterima hanya jika ada jalur penyelesaian <= BASE_TRIES tebakan. */
-function solvableIn(answer, rnd, tries) {
-    const rows = [];
-    for (let i = 0; i < tries; i++) {
-        const w = botPick(rows, rnd);
-        if (w === answer) return true;
-        rows.push({ word: w, score: scoreGuess(w, answer) });
-    }
-    return false;
-}
-
-/* Generator level acak: kata baru (tidak sama dengan ronde sebelumnya),
-   lolos uji solvable, posisi Pemain 1/2 diacak, giliran pertama diacak. */
+/* Pilih kata acak yang berbeda dari ronde sebelumnya. */
 function makeLevel(prevAnswer, rand) {
     const r = rand || Math.random;
-    for (let attempt = 0; attempt < 40; attempt++) {
-        const seed = (r() * 4294967296) >>> 0;
-        const rr = rng(seed);
-        const answer = WORDS[Math.floor(rr() * WORDS.length)];
-        if (answer === prevAnswer) continue;
-        if (!solvableIn(answer, rng((seed ^ 0x9e3779b9) >>> 0), BASE_TRIES)) continue;
-        return {
-            seed,
-            answer,
-            seats: rr() < 0.5 ? [0, 1] : [1, 0],
-            first: rr() < 0.5 ? 0 : 1,
-        };
+    for (let attempt = 0; attempt < 80; attempt++) {
+        const answer = WORDS[Math.floor(r() * WORDS.length)];
+        if (answer !== prevAnswer) return { answer };
     }
-    // fallback sangat jarang: tetap ambil kata valid dari kamus
-    const seed = (r() * 4294967296) >>> 0;
-    const rr = rng(seed);
-    return {
-        seed,
-        answer: WORDS[Math.floor(rr() * WORDS.length)],
-        seats: [0, 1],
-        first: 0,
-    };
+    return { answer: WORDS[Math.floor(r() * WORDS.length)] };
 }
 
 function countVowels(w) {
@@ -158,35 +97,27 @@ function hintText(answer, wrong) {
 }
 
 /* =============================================================
-   MOUNT - sesuai template (mode "ai" = vs bot, mode "room" = online)
-   Indeks transport: 0 = host / manusia, 1 = guest / bot.
-   state.seats memetakan indeks transport -> label Pemain 1 / Pemain 2
-   (diacak tiap ronde). state.turn / state.first = indeks transport.
+   MOUNT - singleplayer Wordle.
    ============================================================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const me = online && !room.isHost ? 1 : 0;
-    const opp = 1 - me;
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
     let state = null;
 
-    /* state lokal (tidak perlu disinkronkan) */
+    /* state lokal */
     let cur = "";
     let lastLevel = -1;
     let resultClosed = -1;
     let bestSaved = -1;
     let peeked = false;
     let deadMarked = false;
-    let showHelp = false, showCheats = false, paused = false;
-    const unsubs = [];
+    let showHelp = true, showCheats = false, paused = false;
 
     /* Timer virtual: help/cheat/pause/result membekukan bot + pesan, lalu
        semua due time digeser sepanjang masa jeda agar tidak ada loncatan. */
     let timers = [], timerTick = null, frozenAt = 0;
     const virtualNow = () => frozenAt || Date.now();
     const uiLocked = () => showHelp || showCheats || paused || !resultOv.hidden;
-    const frozen = () => !online && uiLocked();
+    const frozen = () => uiLocked();
 
     function ensureTimer() {
         if (timerTick || frozen() || !timers.length) return;
@@ -247,13 +178,7 @@ export function mount(root, context = {}) {
     }
     let best = readBest();
 
-    /* ---------- internal How to play (sekali per perangkat) ---------- */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("wordleHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        showHelp = true;
-        try { localStorage.setItem("wordleHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
+    /* "How to play" selalu tampil lebih dulu setiap kali masuk game. */
 
     /* ---------- shell (UI kit bersama) ---------- */
     const ui = createGameShell(root, {
@@ -265,8 +190,6 @@ export function mount(root, context = {}) {
       },
       info: [
         { raw: '<span class="gui-chip wl-status"><i class="wl-status-dot"></i><b data-hud="status">Siap</b></span>' },
-        { raw: '<span class="gui-chip">POSISI <b data-hud="seat">P1</b></span>' },
-        { raw: '<span class="gui-chip">MODE <b data-hud="mode">Solo</b></span>' },
       ],
       board: {
         type: "builder",
@@ -276,24 +199,10 @@ export function mount(root, context = {}) {
           const left = mk("div", { class: "wl-left" }, main);
           mk("div", { class: "wl-grid", "data-grid": "" }, left);
           mk("div", { class: "wl-msg", "data-msg": "", role: "status", "aria-live": "polite" }, left);
-          const side = mk("aside", { class: "wl-side" }, main);
-          const mini = mk("div", { class: "wl-mini" }, side);
-          const miniHead = mk("div", { class: "wl-card-t" }, mini);
-          mk("span", { text: "Lawan", "data-oppname": "" }, miniHead);
-          mk("span", { class: "wl-tag", text: "P2", "data-opptag": "" }, miniHead);
-          mk("div", { class: "wl-mini-grid", "data-mini": "" }, mini);
-          const hintCard = mk("div", { class: "wl-hintcard", "data-hintcard": "", hidden: "" }, side);
+          const hintCard = mk("div", { class: "wl-hintcard", "data-hintcard": "", hidden: "" }, left);
           mk("div", { class: "wl-card-t", text: "Petunjuk" }, hintCard);
           mk("p", { class: "wl-hint", "data-hinttext": "" }, hintCard);
           mk("div", { class: "wl-pattern", "data-hintpattern": "", hidden: "" }, hintCard);
-          const leg = mk("div", { class: "wl-leg" }, side);
-          mk("div", { class: "wl-card-t", text: "Legenda" }, leg);
-          [["ok", "huruf dan posisi benar"], ["near", "ada, posisi salah"], ["no", "tidak ada di kata"]]
-            .forEach(([tone, text]) => {
-              const row = mk("div", { class: "wl-legrow" }, leg);
-              mk("i", { class: "wl-dot " + tone }, row);
-              mk("span", { text }, row);
-            });
           const kbd = mk("div", { class: "wl-kb", "data-kb": "" }, play);
           for (let i = 0; i < 3; i++) mk("div", { class: "wl-krow", "data-krow": String(i) }, kbd);
           return {};
@@ -307,7 +216,6 @@ export function mount(root, context = {}) {
             { title: "Aturan", items: [
               "Tebak kata bahasa Inggris 5 huruf yang tersembunyi. Kamu punya 6 kesempatan.",
               "Hijau = huruf dan posisi benar. Kuning = huruf ada tapi posisinya salah. Abu = huruf tidak ada di kata.",
-              "Kamu bermain bergantian dengan lawan (bot atau pemain lain). Yang menebak benar lebih dulu menang. Giliran pertama dan posisi Pemain 1 / Pemain 2 diacak setiap ronde.",
               "Setelah 2 tebakan salah, petunjuk tentang kata muncul otomatis (huruf awal dan jumlah vokal; huruf akhir setelah 4 salah).",
               "Tombol Cheat membuka bantuan ekstra. Ronde yang memakai cheat tidak dicatat sebagai rekor.",
             ] },
@@ -316,7 +224,7 @@ export function mount(root, context = {}) {
               "Contoh: jawaban CABIN, tebakan CRANE. C hijau (tepat), A dan N kuning (ada tapi pindah posisi), R dan E abu (tidak ada).",
             ] },
             { title: "Kontrol", paragraphs: [
-              'Ketik huruf di keyboard fisik atau tap keyboard virtual. <span class="gui-kbd">Enter</span> = kirim, <span class="gui-kbd">Backspace</span> = hapus. Tombol ? atau <span class="gui-kbd">H</span> membuka panduan ini; <span class="gui-kbd">Shift+H/C/P/R</span> membuka pintasan HUD saat giliranmu.',
+              'Ketik huruf di keyboard fisik atau tap keyboard virtual. <span class="gui-kbd">Enter</span> = kirim, <span class="gui-kbd">Backspace</span> = hapus. Tombol ? atau <span class="gui-kbd">H</span> membuka panduan ini.',
             ] },
           ],
           note: "Tekan H untuk membuka panduan",
@@ -368,13 +276,8 @@ export function mount(root, context = {}) {
     const statusEl = $('[data-hud="status"]');
     const gridEl = $("[data-grid]");
     const msgEl = $("[data-msg]");
-    const miniEl = $("[data-mini]");
-    const oppNameEl = $("[data-oppname]");
-    const oppTagEl = $("[data-opptag]");
     const hudLevel = $('[data-hud="level"]');
     const hudTry = $('[data-hud="try"]');
-    const hudSeat = $('[data-hud="seat"]');
-    const hudMode = $('[data-hud="mode"]');
     const hintCard = $("[data-hintcard]");
     const hintTextEl = $("[data-hinttext]");
     const hintPattern = $("[data-hintpattern]");
@@ -457,7 +360,6 @@ export function mount(root, context = {}) {
         syncFreeze(); render();
     }
     function setPaused(on) {
-        if (online) return;
         paused = typeof on === "boolean" ? on : !paused;
         if (paused) { showHelp = false; showCheats = false; }
         syncFreeze(); render();
@@ -467,12 +369,12 @@ export function mount(root, context = {}) {
         showCheats = false;
         paused = false;
         cur = "";
-        submitAction({ type: "restart" });
+        state = createRound(state ? state.level + 1 : 1, state ? state.answer : null);
         render();
     }
 
     function shake() {
-        const row = tileEls[state.rows[me].length];
+        const row = tileEls[state.rows.length];
         if (!row) return;
         row.forEach((t) => {
             t.classList.remove("wl-shake");
@@ -491,48 +393,34 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- state & aksi (pola template) ---------- */
-    function createRound(level, names, prevAnswer) {
+    function createRound(level, prevAnswer) {
         const lv = makeLevel(prevAnswer);
         return {
             level,
-            seed: lv.seed,
             answer: lv.answer,
-            seats: lv.seats,
-            names: names.slice(),
-            first: lv.first,
-            turn: lv.first,
-            rows: [[], []],
-            tries: [BASE_TRIES, BASE_TRIES],
-            reveals: [[], []],
-            cheated: [false, false],
-            status: "playing",
-            winner: null,
+            rows: [],
+            tries: BASE_TRIES,
+            reveals: [],
+            cheated: false,
+            status: "playing", // playing | won | lost
         };
     }
 
     function render() {
-        if (!state) {
-            setStatus("Menunggu host...", false);
-            renderOverlays();
-            return;
-        }
+        if (!state) return;
         const playing = state.status === "playing";
         const uiFrozen = uiLocked();
-        const myRows = state.rows[me];
-        const opRows = state.rows[opp];
-        const myTries = state.tries[me];
+        const myRows = state.rows;
+        const myTries = state.tries;
 
-        /* ronde baru: reset tampilan lokal + umumkan hasil acak */
         if (state.level !== lastLevel) {
             lastLevel = state.level;
             cur = "";
             peeked = false;
             deadMarked = false;
-            const firstName = state.names[state.first] || "Lawan";
-            setMsg("Ronde " + state.level + ": kamu " + (state.seats[me] === 0 ? "Pemain 1" : "Pemain 2") + ", " + firstName + " jalan duluan.");
+            setMsg("Ronde " + state.level + ": tebak kata 5 huruf.");
         }
 
-        /* papan sendiri */
         ensureBoard(myTries);
         for (let r = 0; r < myTries; r++) {
             const done = r < myRows.length;
@@ -544,7 +432,6 @@ export function mount(root, context = {}) {
             }
         }
 
-        /* warna keyboard: ok > near > no, lalu overlay cheat huruf mati */
         const keyState = {};
         myRows.forEach((row) => {
             row.word.split("").forEach((ch, i) => {
@@ -563,49 +450,33 @@ export function mount(root, context = {}) {
             keyEls[k].className = cls;
         });
 
-        /* papan mini lawan */
-        oppNameEl.textContent = state.names[opp] || (online ? "Pemain lain" : "Bot");
-        oppTagEl.textContent = "P" + (state.seats[opp] + 1);
-        miniEl.innerHTML = opRows.length
-            ? opRows.map((row) =>
-                '<div class="wl-mrow">' + row.word.split("").map((ch, i) =>
-                    '<span class="wl-mt ' + row.score[i] + '">' + ch + "</span>").join("") + "</div>").join("")
-            : '<span class="wl-mempty">Belum menebak.</span>';
-
-        /* HUD */
         hudLevel.textContent = state.level;
         hudTry.textContent = (playing ? Math.min(myRows.length + 1, myTries) : myRows.length) + "/" + myTries;
-        hudSeat.textContent = "P" + (state.seats[me] + 1);
-        hudMode.textContent = online ? "Online" : "Solo";
-        /* Label di-update lewat ui.setButton, ikon tidak boleh ditimpa textContent. */
-        ui.setChip("best", best ? best + " tebakan" : "-", { hidden: online });
+        ui.setChip("best", best ? best + " tebakan" : "-");
         ui.setButton("cheats", {
-            active: state.cheated[me],
-            label: state.cheated[me] ? "Cheat aktif" : "Cheat",
+            active: state.cheated,
+            label: state.cheated ? "Cheat aktif" : "Cheat",
         });
         ui.setButton("pause", {
             label: paused ? "Lanjut" : "Jeda",
             icon: paused ? "play" : "pause",
-            disabled: online, // ronde online tidak bisa dijeda
         });
 
-        /* petunjuk setelah 2 salah + pola huruf hasil cheat */
         const wrong = myRows.length;
         const showHint = playing && wrong >= 2;
-        const hasReveal = state.reveals[me].length > 0;
+        const hasReveal = state.reveals.length > 0;
         hintCard.hidden = !showHint && !hasReveal;
         hintTextEl.hidden = !showHint;
         hintTextEl.textContent = showHint ? hintText(state.answer, wrong) : "";
         hintPattern.hidden = !hasReveal;
-        hintPattern.innerHTML = patternHtml(state.reveals[me], state.answer);
-        cheatPattern.innerHTML = patternHtml(state.reveals[me], state.answer);
+        hintPattern.innerHTML = patternHtml(state.reveals, state.answer);
+        cheatPattern.innerHTML = patternHtml(state.reveals, state.answer);
         peekEl.hidden = !peeked;
         peekEl.textContent = peeked ? state.answer.toUpperCase() : "";
 
-        /* status giliran / hasil akhir */
         if (!playing) {
-            setStatus("Ronde selesai", false);
-            if (!online && state.winner === me && !state.cheated[me] && bestSaved !== state.level) {
+            setStatus(state.status === "won" ? "Menang" : "Kalah", false);
+            if (state.status === "won" && !state.cheated && bestSaved !== state.level) {
                 bestSaved = state.level;
                 const used = myRows.length;
                 if (!best || used < best) {
@@ -616,29 +487,21 @@ export function mount(root, context = {}) {
             }
             if (resultClosed !== state.level) {
                 const ans = state.answer.toUpperCase();
-                if (state.winner === -1) {
-                    resTitle.textContent = "Seri";
-                    resTitle.className = "wl-res-title";
-                    resSub.textContent = "Keduanya kehabisan kesempatan. Jawabannya: " + ans + ".";
-                } else if (state.winner === me) {
+                if (state.status === "won") {
                     resTitle.textContent = "Kamu menang!";
                     resTitle.className = "wl-res-title win";
-                    resSub.textContent = "Kata " + ans + " ditemukan dalam " + myRows.length + " tebakan." + (state.cheated[me] ? " Ronde ini memakai cheat, jadi tidak dicatat sebagai rekor." : "");
+                    resSub.textContent = "Kata " + ans + " ditemukan dalam " + myRows.length + " tebakan." + (state.cheated ? " Ronde ini memakai cheat, jadi tidak dicatat sebagai rekor." : "");
                 } else {
-                    resTitle.textContent = (state.names[state.winner] || "Lawan") + " menang";
+                    resTitle.textContent = "Belum berhasil";
                     resTitle.className = "wl-res-title lose";
-                    resSub.textContent = "Lawan menemukan " + ans + " dalam " + state.rows[state.winner].length + " tebakan. Coba lagi di ronde berikutnya.";
+                    resSub.textContent = "Kesempatan habis. Jawabannya: " + ans + ". Coba lagi di ronde berikutnya.";
                 }
             }
-        } else if (state.turn === me) {
-            const exhausted = myRows.length >= myTries;
-            setStatus(exhausted ? "Kesempatan habis - menunggu lawan" : "Giliranmu", exhausted);
         } else {
-            setStatus(online ? "Giliran " + (state.names[opp] || "lawan") : "Bot berpikir...", true);
+            setStatus("Giliranmu", false);
         }
 
         renderOverlays();
-        scheduleBot();
     }
 
     /* Overlay saling menimpa: help > pause > cheats > result. Semua panel
@@ -652,113 +515,24 @@ export function mount(root, context = {}) {
         syncFreeze();
     }
 
-    function publish() {
-        render();
-        // Hanya host yang menulis state kanonik ke Firebase.
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
 
-    function applyAction(action, actor) {
-        if (!state || !action || typeof action !== "object") return;
-        if (actor !== 0 && actor !== 1) return;
-
-        if (action.type === "hello") {
-            if (!online) return;
-            const n = String(action.name || "").trim().slice(0, 16);
-            if (n && n !== state.names[actor]) {
-                state.names[actor] = n;
-                publish();
-            }
-            return;
-        }
-
-        if (action.type === "guess") {
-            if (state.status !== "playing" || state.turn !== actor) return;
-            const w = String(action.word || "").toLowerCase();
-            if (!/^[a-z]{5}$/.test(w) || WORDS.indexOf(w) < 0) return;
-            if (state.rows[actor].length >= state.tries[actor]) return;
-            state.rows[actor].push({ word: w, score: scoreGuess(w, state.answer) });
-            if (w === state.answer) {
-                state.status = "over";
-                state.winner = actor;
-            } else {
-                const other = 1 - actor;
-                const otherLeft = state.rows[other].length < state.tries[other];
-                const actorLeft = state.rows[actor].length < state.tries[actor];
-                if (!otherLeft && !actorLeft) {
-                    state.status = "over";
-                    state.winner = -1; // seri
-                } else {
-                    state.turn = otherLeft ? other : actor;
-                }
-            }
-            publish();
-            return;
-        }
-
-        if (action.type === "restart") {
-            state = createRound(state.level + 1, state.names, state.answer);
-            publish();
-            return;
-        }
-
-        if (action.type === "cheat") {
-            if (state.status !== "playing") return;
-            state.cheated[actor] = true;
-            if (action.kind === "reveal") {
-                const left = [];
-                for (let i = 0; i < LEN; i++) if (state.reveals[actor].indexOf(i) < 0) left.push(i);
-                if (left.length) {
-                    const rr = rng((state.seed + state.level * 101 + state.reveals[actor].length * 7) >>> 0);
-                    state.reveals[actor].push(left[Math.floor(rr() * left.length)]);
-                }
-            } else if (action.kind === "tries") {
-                state.tries[actor] = Math.min(MAX_TRIES, state.tries[actor] + 2);
-            }
-            publish();
-            return;
-        }
-    }
-
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, me);
-    }
-
-    /* ---------- bot lokal (mode ai) ---------- */
-    function scheduleBot() {
-        if (online || !state || state.status !== "playing" || state.turn !== 1) return;
-        if (frozen() || timers.some((t) => t.bot)) return;
-        const lv = state.level;
-        const t = later(() => {
-            if (!state || state.level !== lv || state.status !== "playing" || state.turn !== 1) return;
-            if (frozen()) { scheduleBot(); return; } // tunda selama panel terbuka
-            const w = botPick(state.rows[1], Math.random);
-            applyAction({ type: "guess", word: w }, 1);
-        }, 1000 + Math.random() * 900);
-        t.bot = true;
-    }
 
     /* ---------- input ---------- */
     function press(k) {
         if (!state || state.status !== "playing" || uiLocked()) return;
         if (k === "enter") {
-            if (state.turn !== me) { setMsg("Tunggu giliranmu."); return; }
-            if (state.rows[me].length >= state.tries[me]) { setMsg("Kesempatanmu sudah habis."); return; }
+            if (state.rows.length >= state.tries) { setMsg("Kesempatanmu sudah habis."); return; }
             if (cur.length < LEN) { setMsg("Kurang " + (LEN - cur.length) + " huruf lagi."); shake(); return; }
             if (WORDS.indexOf(cur) < 0) { setMsg("Kata tidak ada di kamus."); shake(); return; }
             const w = cur;
             cur = "";
             setMsg("");
-            submitAction({ type: "guess", word: w });
+            state.rows.push({ word: w, score: scoreGuess(w, state.answer) });
+            if (w === state.answer) state.status = "won";
+            else if (state.rows.length >= state.tries) state.status = "lost";
             render();
             return;
         }
-        if (state.turn !== me) { setMsg("Tunggu giliranmu."); return; }
-        if (state.rows[me].length >= state.tries[me]) { setMsg("Kesempatanmu sudah habis - tunggu lawan."); return; }
         if (k === "back") {
             cur = cur.slice(0, -1);
             render();
@@ -767,7 +541,7 @@ export function mount(root, context = {}) {
         if (/^[a-z]$/.test(k) && cur.length < LEN) {
             cur += k;
             render();
-            const row = tileEls[state.rows[me].length];
+            const row = tileEls[state.rows.length];
             const t = row && row[cur.length - 1];
             if (t) {
                 t.classList.remove("wl-pop");
@@ -782,31 +556,36 @@ export function mount(root, context = {}) {
         const playing = state.status === "playing";
         if (kind === "peek") {
             peeked = !peeked;
-            if (peeked && playing) submitAction({ type: "cheat", kind: "flag" });
+            if (peeked && playing) state.cheated = true;
             render();
             return;
         }
         if (!playing) { setMsg("Cheat hanya aktif selama ronde berjalan."); return; }
+        state.cheated = true;
         if (kind === "dead") {
             deadMarked = true;
-            submitAction({ type: "cheat", kind: "flag" });
             render();
             setMsg("Huruf yang tidak ada ditandai di keyboard.");
             return;
         }
         if (kind === "fill") {
-            if (state.turn !== me || state.rows[me].length >= state.tries[me]) {
-                setMsg("Isi otomatis hanya bisa saat giliranmu.");
-                return;
-            }
+            if (state.rows.length >= state.tries) { setMsg("Kesempatan sudah habis."); return; }
             cur = state.answer;
-            submitAction({ type: "cheat", kind: "flag" });
             render();
             setMsg("Jawaban diisi ke baris aktif - tekan ENTER.");
             return;
         }
-        if (kind === "reveal" || kind === "tries") {
-            submitAction({ type: "cheat", kind });
+        if (kind === "reveal") {
+            const left = [];
+            for (let i = 0; i < LEN; i++) if (state.reveals.indexOf(i) < 0) left.push(i);
+            if (left.length) {
+                state.reveals.push(left[Math.floor(Math.random() * left.length)]);
+            }
+            render();
+            return;
+        }
+        if (kind === "tries") {
+            state.tries = Math.min(MAX_TRIES, state.tries + 2);
             render();
         }
     }
@@ -848,9 +627,8 @@ export function mount(root, context = {}) {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if ((e.key === "Enter" || e.key === " ") && tgt && tgt.closest && tgt.closest("button")) return;
         const k = e.key, c = e.code;
-        /* Huruf adalah input tebakan saat giliranmu; Shift mengubah H/C/P/R
-           jadi pintasan HUD. Di luar giliran, pintasan langsung aktif. */
-        const typing = Boolean(state && state.status === "playing" && state.turn === me && !uiLocked());
+        /* Huruf adalah input tebakan; Shift mengubah H/C/P/R jadi pintasan HUD. */
+        const typing = Boolean(state && state.status === "playing" && !uiLocked());
         const shortcut = () => e.shiftKey || !typing;
 
         /* prioritas: help → cheats → pause/Escape → restart → aksi game */
@@ -882,31 +660,13 @@ export function mount(root, context = {}) {
         else if (/^[a-zA-Z]$/.test(k)) press(k.toLowerCase());
     }
 
-    /* ---------- init sesuai template ---------- */
+    /* ---------- init ---------- */
     buildKb();
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", onKey);
 
-    if (online) {
-        const offRoom = room.onRoom && room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (typeof offRoom === "function") unsubs.push(offRoom);
-        if (room.isHost) {
-            state = createRound(1, [String(playerName || "Pemain 1").slice(0, 16), "Pemain 2"], null);
-            publish();
-            const offAct = room.onAction && room.onAction((action) => applyAction(action, 1));
-            if (typeof offAct === "function") unsubs.push(offAct);
-        } else {
-            const offState = room.onState && room.onState((nextState) => { state = nextState; render(); });
-            if (typeof offState === "function") unsubs.push(offState);
-            if (room.sendAction) room.sendAction({ type: "hello", name: String(playerName || "Pemain 2").slice(0, 16) }).catch(console.warn);
-            render(); // tampilan menunggu sampai state host tiba
-        }
-    } else {
-        state = createRound(1, ["Kamu", "Bot"], null);
-        render();
-    }
-    /* render() di atas sudah membuka panduan otomatis pada run pertama;
-       bot ikut menunggu karena semua overlay membekukan timer virtual. */
+    state = createRound(1, null);
+    render(); // showHelp true -> modal How to play muncul terlebih dahulu
 
     return {
         destroy() {
@@ -914,8 +674,6 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKey);
             clearTimers();
             msgTimer = null;
-            unsubs.forEach((off) => { try { off(); } catch (err) { console.warn(err); } });
-            unsubs.length = 0;
             root.replaceChildren();
         },
     };

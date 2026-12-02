@@ -44,7 +44,7 @@ export const GAME_INFO = Object.freeze({
     overview:
       "Jelajahi rumah gelap, kumpulkan empat petunjuk kode, dan keluar sebelum hantu menangkapmu. Cahayamu terus menipis sehingga pintu harus ditemukan dengan cepat.",
     enemies: ["Hantu penjaga rumah", "Kegelapan"],
-    modes: ["Solo", "Lawan bot atau teman"],
+    modes: ["Solo"],
     controls: "Gunakan panah/WASD atau tombol layar untuk berjalan. Dekati petunjuk atau pintu lalu klik/tap untuk berinteraksi.",
   },
   "mini-dungeon": {
@@ -90,19 +90,40 @@ export const GAME_INFO = Object.freeze({
     modes: ["Solo vs bot", "Multiplayer"],
     controls: "Pilih pemain dengan klik/tap, lalu gunakan tombol arah untuk bergerak dan tombol aksi untuk tackle, oper, atau tendang.",
   },
+  "farming-mini": {
+    overview:
+      "Jelajahi kebun open-world 2D secara singleplayer: olah tanah, tanam benih, siram, panen, lalu jual di bin sebelum musim berakhir.",
+    challenges: ["Tanaman layu bila tanah kering terlalu lama", "Teko harus diisi ulang di kolam", "Target koin sebelum musim habis"],
+    modes: ["Solo"],
+    controls: "Gunakan WASD/panah atau stik di layar untuk berjalan. Klik/tap petak atau tombol AKSI untuk memakai alat; pilih alat dan benih di panel atas.",
+  },
+  "crossword-mini": {
+    overview:
+      "Isi teka-teki silang mini 5x5 yang dibuat acak. Setiap huruf yang benar terkunci, sampai semua kotak putih terisi.",
+    challenges: ["Petunjuk Across dan Down", "Kotak hitam yang membatasi panjang kata"],
+    modes: ["Solo"],
+    controls: "Klik/tap sel lalu ketik huruf A–Z, atau pakai keyboard di layar. Panah berpindah sel, Enter mengganti arah kata, Tab berpindah kata.",
+  },
+  "guess-who": {
+    overview:
+      "Tebak hewan tersembunyi dari petunjuk yang diberikan satu per satu. Dimainkan sendiri — tanpa lawan AI, bot, atau mode versus.",
+    challenges: ["Empat nama hewan sebagai pilihan setiap babak", "Hanya tiga nyawa", "Salah tebak mengurangi nyawa dan membuka petunjuk tambahan"],
+    modes: ["Solo"],
+    controls: "Klik/tap nama hewan atau tekan 1–4 untuk menebak. Tombol More clues membuka petunjuk berikutnya dengan biaya satu nyawa.",
+  },
 });
 
 /* Game yang sudah punya tombol bantuan di dalam game-nya sendiri.
  * Tombol "How to play" global disembunyikan untuk game-game ini. */
 export const GAMES_WITH_INTERNAL_HELP = Object.freeze([
-  "alien-siege", "airport-manager", "alphabet-learning", "alphabet-match", "arrow-maze", "atom-merge", "badminton", "balloon-pop", "basketball-shot", "battleship", "beat-maker", "blackjack", "block-fill", "block-paint", "block-shift", "border-desk",
-  "bowling", "boat-slalom", "bubble-shooter", "bunker-prepper", "carrom", "cat-crash", "cat-vs-dog", "cave-explorer", "checkers", "chess", "circuit-sprint", "city-take-over", "clash-village", "coin-flip", "color-block", "color-sort", "connect-four", "cooking-simulator", "count-master", "count-the-cube", "counting-farm", "crossword-mini", "dice-roller", "domino", "dont-blink", "dots-and-boxes", "drag-strip", "emoji-guess", "escape-room", "farkle", "freecell", "fruit-slice", "geography-quiz", "golf-mini", "guess-who", "hill-climb", "hole-io", "jigsaw-puzzle", "knife-throw", "lane-rush", "lost-island", "lucky-wheel", "ludo", "mahjong", "marble-blast", "math-challenge", "maze-escape", "minesweeper", "mini-dungeon", "music-memory", "nonogram", "cats-wars", "edm-pad", "farming-mini", "food-match-swipe",
+  "alien-siege", "airplane-combat", "airport-manager", "alphabet-learning", "alphabet-match", "arrow-maze", "atom-merge", "badminton", "balloon-pop", "basketball-shot", "battleship", "beat-maker", "blackjack", "block-fill", "block-paint", "block-shift", "border-desk",
+  "bowling", "boat-slalom", "bubble-shooter", "bunker-prepper", "carrom", "cat-crash", "cat-vs-dog", "cave-explorer", "checkers", "chess", "circuit-sprint", "city-take-over", "clash-village", "coin-flip", "color-block", "color-sort", "connect-four", "count-master", "count-the-cube", "counting-farm", "crossword-mini", "dice-roller", "domino", "dont-blink", "dots-and-boxes", "drag-strip", "emoji-guess", "escape-room", "farkle", "freecell", "fruit-slice", "geography-quiz", "golf-mini", "guess-who", "hill-climb", "hole-io", "jigsaw-puzzle", "knife-throw", "lane-rush", "lost-island", "lucky-wheel", "ludo", "mahjong", "marble-blast", "math-challenge", "maze-escape", "minesweeper", "mini-dungeon", "music-memory", "nonogram", "cats-wars", "edm-pad", "farming-mini", "food-match-swipe",
   "haunted-house", "hexa-polis", "little-detective", "mini-city-builder", "mini-gta",
   "mini-soccer", "mob-control", "monopoly", "number-connect", "number-hunt", "number-learning", "one-page-quest", "pairs-memory", "paper-io", "reversi", "rock-paper-scissors", "sliding-puzzle", "sprout-defense", "stickman-war", "sword-master", "target-24", "tic-tac-toe", "virtual-piano", "arena-battle", "mini-battle-royale", "number-link", "pesta-bintang", "who-is-it",
   "number-merge", "odd-one-out", "pac-man", "parking-jam", "pattern-party",
   "pemimpin-nusantara", "periodic-quiz", "petdoku", "piano-tiles", "pipe-connect",
   "poker", "poly-tribes", "pong", "pool", "rally-racer", "remember-where",
-  "rise-of-empires", "road-crossing", "roulette", "screw-out", "shape-sorter",
+  "rise-of-empires", "road-crossing", "roulette", "screw-out", "shape-sorter", "selling-simulator",
   "shikaku", "ship-combat", "sling-puck", "slot-machine", "snake",
   "snakes-and-ladders", "snakes-io", "solitaire", "sorry", "space-invaders",
   "space-shooter", "stack-tower", "star-catcher", "stickman-beat-em-up",
@@ -117,7 +138,7 @@ export const GAMES_WITH_INTERNAL_HELP = Object.freeze([
 const GAME_GOALS = Object.freeze({
   "alien-siege": { goal: "Lindungi HQ dan selesaikan misi yang ditampilkan di atas layar.", win: "Misi selesai sambil HQ tetap berdiri; HQ hancur berarti kalah." },
   "cave-explorer": { goal: "Kumpulkan permata lalu capai pintu keluar gua.", win: "Keluar lebih cepat dari lawan; tertangkap jebakan atau makhluk berarti kalah." },
-  "count-master": { goal: "Arahkan kerumunan melewati gerbang terbaik dan kalahkan bos.", win: "Bos dikalahkan dengan sisa angka lebih banyak dari lawan; kerumunan habis berarti kalah." },
+  "count-master": { goal: "Arahkan kerumunan melewati gerbang terbaik dan kalahkan bos.", win: "Bos dikalahkan dengan sisa angka lebih banyak dari angka bos; kerumunan habis berarti kalah." },
   "fruit-slice": { goal: "Iris buah sebanyak mungkin tanpa menyentuh bom.", win: "Skor target tercapai sebelum nyawa habis; bom yang terkena mengakhiri sesi." },
   "knife-throw": { goal: "Tancapkan semua pisau ke balok berputar.", win: "Semua pisau berhasil tertancap tanpa bertabrakan; tabrakan berarti kalah." },
   "haunted-house": { goal: "Temukan empat petunjuk kode dan buka pintu keluar.", win: "Keluar dari rumah sebelum hantu menangkapmu atau cahaya habis." },

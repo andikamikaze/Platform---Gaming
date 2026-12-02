@@ -123,17 +123,12 @@ export function mount(root, context = {}) {
     let inputs = [{ gas: false, brake: false }, { gas: false, brake: false }];
     let gas = false, brake = false;
     let botSkill = 0.85;
-    let cam = 0, viewW = 960, markBucket = -1;
+    let cam = 0, viewW = 960, viewH = VH, viewShift = 0, markBucket = -1;
     let raf = null, lastT = 0, netAcc = 0, lastCdInt = null, overlayKey = "";
     let destroyed = false, ro = null, toastTimer = null;
-    let helpOpen = false, cheatsOpen = false, paused = false;
+    /* Panduan selalu tampil lebih dulu setiap kali game dibuka. */
+    let helpOpen = true, cheatsOpen = false, paused = false;
     const timers = new Set(), timerFns = new Map(), frozenTimers = [], bound = [], subs = [];
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("hillClimbHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("hillClimbHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
     const uid = Math.random().toString(36).slice(2, 8);
 
     /* ---------- shell UI (UI kit) ---------- */
@@ -156,15 +151,16 @@ export function mount(root, context = {}) {
       board: {
         type: "builder",
         build(board, { mk }) {
-          const svg = mk("svg", { "data-svg": "", viewBox: "0 0 960 420", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Hill Climb race" }, board);
+          const svg = mk("svg", { class: "hc-svg", "data-svg": "", viewBox: "0 0 960 420", preserveAspectRatio: "xMidYMid meet", role: "img", "aria-label": "Hill Climb race" }, board);
           const defs = mk("defs", {}, svg);
           const grad = mk("linearGradient", { id: `hc-sky-${uid}`, x1: "0", y1: "0", x2: "0", y2: "1" }, defs);
           mk("stop", { offset: "0", "stop-color": "#f7fbff" }, grad);
           mk("stop", { offset: "1", "stop-color": "#e3eef9" }, grad);
-          mk("g", { "data-sky": "" }, svg);
-          mk("g", { "data-par": "0" }, svg);
-          mk("g", { "data-par": "1" }, svg);
-          const cam = mk("g", { "data-cam": "" }, svg);
+          const world = mk("g", { "data-world": "" }, svg);
+          mk("g", { "data-sky": "" }, world);
+          mk("g", { "data-par": "0" }, world);
+          mk("g", { "data-par": "1" }, world);
+          const cam = mk("g", { "data-cam": "" }, world);
           mk("path", { "data-ground": "", fill: "#3f6212", stroke: "#65a30d", "stroke-width": "3" }, cam);
           mk("g", { "data-marks": "" }, cam);
           mk("g", { "data-flag": "" }, cam);
@@ -237,7 +233,7 @@ export function mount(root, context = {}) {
     /* ---------- referensi DOM & util ---------- */
     const $ = (s) => root.querySelector(s);
     const svg = $("[data-svg]"), board = $("[data-board]");
-    const skyG = $("[data-sky]"), camG = $("[data-cam]");
+    const worldG = $("[data-world]"), skyG = $("[data-sky]"), camG = $("[data-cam]");
     const parG = [$('[data-par="0"]'), $('[data-par="1"]')];
     const groundEl = $("[data-ground]"), marksG = $("[data-marks]"), flagG = $("[data-flag]");
     const itemsG = $("[data-items]"), fxG = $("[data-fx]"), tagG = $("[data-tag]");
@@ -565,10 +561,13 @@ export function mount(root, context = {}) {
 <g transform="translate(12 3)"><circle r="7.5" fill="#0f172a" stroke="#94a3b8" stroke-width="2.5"/><line class="hc-spoke" x1="-5" y1="0" x2="5" y2="0" stroke="#94a3b8" stroke-width="2"/></g>`;
     }
     function buildSky() {
-        let s = `<rect x="0" y="0" width="${viewW}" height="${VH}" fill="url(#hc-sky-${uid})"/><circle cx="${viewW - 84}" cy="64" r="24" fill="#fde68a"/>`;
+        /* Langit mengikuti tinggi board; dunia digeser ke bawah agar garis
+           tanah tetap berada pada posisi relatif yang sama (lihat fit()). */
+        const skyY = -viewShift;
+        let s = `<rect x="0" y="${skyY}" width="${viewW}" height="${viewH}" fill="url(#hc-sky-${uid})"/><circle cx="${viewW - 84}" cy="${64 + skyY}" r="24" fill="#fde68a"/>`;
         for (const [fxr, cy, r] of [[0.16, 70, 24], [0.42, 104, 18], [0.68, 52, 14]]) {
-            const cx = fxr * viewW;
-            s += `<g opacity="0.85"><ellipse cx="${cx}" cy="${cy}" rx="${r * 1.8}" ry="${r * 0.7}" fill="#fff"/><ellipse cx="${cx + r}" cy="${cy + 4}" rx="${r * 1.3}" ry="${r * 0.6}" fill="#fff"/></g>`;
+            const cx = fxr * viewW, y = cy + skyY;
+            s += `<g opacity="0.85"><ellipse cx="${cx}" cy="${y}" rx="${r * 1.8}" ry="${r * 0.7}" fill="#fff"/><ellipse cx="${cx + r}" cy="${y + 4}" rx="${r * 1.3}" ry="${r * 0.6}" fill="#fff"/></g>`;
         }
         skyG.innerHTML = s;
     }
@@ -578,12 +577,12 @@ export function mount(root, context = {}) {
         for (let i = 0; i < 2; i++) {
             const [f, by, amp, fr, col] = defs[i];
             const w = (track.len + 600) * f + viewW + 240;
-            let d = `M0 ${VH + 90}L`;
+            let d = `M0 ${viewH + 90}L`;
             for (let x = 0; x <= w; x += 26) {
                 const y = by - amp * Math.sin(x * fr + i * 2.1 + (track.seed % 7)) - amp * 0.4 * Math.sin(x * fr * 2.7 + i);
                 d += `${x} ${y.toFixed(1)} `;
             }
-            parG[i].innerHTML = `<path d="${d}L${w.toFixed(0)} ${VH + 90}Z" fill="${col}"/>`;
+            parG[i].innerHTML = `<path d="${d}L${w.toFixed(0)} ${viewH + 90}Z" fill="${col}"/>`;
         }
     }
     function rebuildWorld() {
@@ -662,9 +661,9 @@ export function mount(root, context = {}) {
         parG[0].setAttribute("transform", `translate(${(-cam * 0.3).toFixed(1)} 0)`);
         parG[1].setAttribute("transform", `translate(${(-cam * 0.55).toFixed(1)} 0)`);
         const x0 = cam - 60, x1 = cam + viewW + 60;
-        let d = `M${x0.toFixed(1)} ${VH + 90}L`;
+        let d = `M${x0.toFixed(1)} ${viewH + 90}L`;
         for (let x = x0; x <= x1; x += 10) d += `${x.toFixed(1)} ${track.groundY(x).toFixed(1)} `;
-        groundEl.setAttribute("d", d + `L${x1.toFixed(1)} ${VH + 90}Z`);
+        groundEl.setAttribute("d", d + `L${x1.toFixed(1)} ${viewH + 90}Z`);
         const bucket = Math.floor(cam / 250);
         if (bucket !== markBucket) { markBucket = bucket; buildMarks(); }
         for (let seat = 0; seat < 2; seat++) {
@@ -999,13 +998,19 @@ ${!online ? `<button class="gui-btn" type="button" data-act="garage"><span class
     /* ---------- ukuran responsif (area gameplay luas) ---------- */
     function fit() {
         const w = board.clientWidth || 960;
+        const h = board.clientHeight || Math.round(w * VH / 960);
         viewW = clamp(Math.round(w), 560, 1160);
-        svg.setAttribute("viewBox", `0 0 ${viewW} ${VH}`);
+        /* Rasio viewBox mengikuti board agar tidak ada letterbox/celah gelap. */
+        viewH = Math.max(VH, Math.round(viewW * h / Math.max(1, w)));
+        viewShift = viewH - VH;
+        worldG.setAttribute("transform", `translate(0 ${viewShift})`);
+        svg.setAttribute("viewBox", `0 0 ${viewW} ${viewH}`);
         buildSky(); buildPar(); markBucket = -1;
     }
 
     /* ---------- init ---------- */
     if (online) root.querySelectorAll("[data-solo]").forEach((el) => { el.hidden = true; });
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ui.app.classList.add("touch");
     fit();
     root.addEventListener("click", handleClick);
     on(document, "keydown", onKeyDown);

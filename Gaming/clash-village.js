@@ -1,1039 +1,1113 @@
-/* =============================================================== */
-/* CLASH VILLAGE — minimalist CoC-inspired base builder & raider    */
-/* Template: export META + mount(root, context).                    */
-/* =============================================================== */
-
-import { createGameShell } from "../JS/game-ui.js";
+﻿import { createGameShell } from "../JS/game-ui.js";
+import {
+  CATS, DEF, DISTRICTS, ARCH, METRICS, DEFAULT_WEIGHTS, GRADE, GRID, LVLMAX, LVLNAME,
+  clamp, deepCopy, uid, hashStr, mulberry32, modeKeyOf,
+  collides, countOf, getDef, maxAt, findFree, layoutKey, normalizeLayout,
+  analyze, generateLayout, scoreLayout, mutateOnce, optimizeLayout,
+  battleConfidence, battleStatus, recordAutoBattle, defaultGbisState, loadGbisState, saveGbisState,
+} from "./clash-village-gbis.js";
 
 export const META = {
-    id: "clash-village",
-    name: "Clash Village",
-    category: "strategy",
-    catLabel: "Strategy",
-    desc: "Build a village, train troops and a hero, then raid. A coin toss decides who strikes first.",
-    art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 42V26l7-6 7 6v16"/><path d="M20 42V18l10-9 10 9v24"/><path d="M4 42h40"/><path d="M40 6L22 24"/><path d="M17 19l9 9"/><path d="M21 25l-7 7"/></svg>',
-    bg: ["#f59e0b", "#78350f"],
-    bestKey: "clashVillageBest",
+  id: "clash-village",
+  name: "Clash Village",
+  category: "strategy",
+  catLabel: "Strategy",
+  desc: "Campaign Clash Village + GBIS: bangun base HV/BB/CC, analisis, generate/optimize layout, raid, dan pertahankan desa. Confidence Verified dihitung dari battle campaign otomatis.",
+  art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 42V26l7-6 7 6v16"/><path d="M20 42V18l10-9 10 9v24"/><path d="M4 42h40"/><path d="M40 6L22 24"/><path d="M17 19l9 9"/><path d="M21 25l-7 7"/></svg>',
+  bg: ["#f59e0b", "#78350f"],
+  bestKey: "clashVillageBest",
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const isHost = !online || room.isHost;
-    let roomData = room?.room || null;
+  const { onExit = () => {} } = context;
+  const NS = "http://www.w3.org/2000/svg";
+  const ATK_TIME = 90, DEF_TIME = 75;
+  const CAMPAIGN_STORE = "cv_campaign_v2";
 
-    /* ---------------- constants & catalogs ---------------- */
-    const GRID = 8, CELL = 40, MARGIN = 20, TIME = 60, CAP = 3000, NS = "http://www.w3.org/2000/svg";
-    const BLD = {
-        th: { label: "Town Hall", cost: 400, cur: "gold", hp: 380, w: 3 },
-        mine: { label: "Gold Mine", cost: 100, cur: "elixir", hp: 110, w: 1, prod: "gold", rate: 3 },
-        pump: { label: "Elixir Pump", cost: 100, cur: "gold", hp: 110, w: 1, prod: "elixir", rate: 3 },
-        cannon: { label: "Cannon", cost: 150, cur: "gold", hp: [170, 220, 270], dps: [13, 17, 21], range: 4, def: true, w: 2 },
-        tower: { label: "Archer Tower", cost: 200, cur: "gold", hp: [140, 180, 220], dps: [10, 13, 16], range: 5.5, def: true, w: 2 },
-        barracks: { label: "Barracks", cost: 150, cur: "elixir", hp: 160, w: 1 },
-    };
-    const SHOP = ["mine", "pump", "cannon", "tower", "barracks"];
-    const TROOPS = {
-        barb: { label: "Barbarian", hp: 70, dps: 14, spd: 1.5, cost: 25, range: 0.8, rate: 0.8 },
-        arch: { label: "Archer", hp: 45, dps: 12, spd: 1.3, cost: 40, range: 3.2, rate: 0.9 },
-        giant: { label: "Giant", hp: 330, dps: 18, spd: 0.9, cost: 120, range: 0.85, rate: 1.0, pref: "def" },
-        hero: { label: "Hero", hp: 650, dps: 26, spd: 1.4, cost: 0, range: 0.9, rate: 0.8 },
-    };
-    const KINDS = ["barb", "arch", "giant"];
-    const px = (x) => MARGIN + x * CELL + CELL / 2;
-    const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
-    const tr = (x, y) => `translate(${px(x).toFixed(1)}px,${px(y).toFixed(1)}px)`;
-    const ring = (x, y) => x === 0 || y === 0 || x === GRID - 1 || y === GRID - 1;
-    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  /* ---------------- helpers ---------------- */
+  const $ = (s) => root.querySelector(s);
+  const px = (x) => MARGIN + x * CELL + CELL / 2;
+  const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+  const tr = (x, y) => `translate(${px(x).toFixed(2)}px,${px(y).toFixed(2)}px)`;
+  const ringCell = (x, y, W, H) => x === 0 || y === 0 || x === W - 1 || y === H - 1;
+  const hallIds = { hv:"townhall", bb:"builderhall", cc:"capitalhall" };
+  const hallIdForMode = (m, district) => m === "cc" ? (district === "peak" ? "capitalhall" : "districthall") : hallIds[m];
+  const curMode = () => state.mode;
+  const dims = () => GRID[curMode()];
+  const curLevel = () => state.levels[curMode()];
+  const curDistrict = () => curMode() === "cc" ? state.district : "peak";
+  const curKey = () => layoutKey(curMode(), curLevel(), curDistrict());
+  const L = () => { const k = curKey(); if (!state.layouts[k]) state.layouts[k] = { buildings: [] }; return state.layouts[k]; };
+  const bs = () => L().buildings;
+  const curWkey = () => modeKeyOf(curMode(), gbis.profile);
+  const weightsFor = () => gbis.weights[curWkey()] || DEFAULT_WEIGHTS[curWkey()];
 
-    const maxCount = (t, th) => t === "th" || t === "barracks" ? 1 : t === "cannon" ? th : t === "tower" ? Math.max(0, th - 1) : th + 1;
-    const upCost = (t, l) => BLD[t].cost * l;
-    const armyTotal = (a) => KINDS.reduce((s, k) => s + (a?.[k] || 0), 0);
-    const bldHp = (t, l) => Array.isArray(BLD[t].hp) ? BLD[t].hp[l - 1] : BLD[t].hp;
-    const bldDps = (t, l) => BLD[t].def ? BLD[t].dps[l - 1] : 0;
-
-    function eachB(v, fn) { for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++) { const b = v.grid[y][x]; if (b) fn(b, x, y); } }
-    const countT = (v, t) => { let n = 0; eachB(v, b => { if (b.t === t) n++; }); return n; };
-    const thLvl = (v) => { let l = 1; eachB(v, b => { if (b.t === "th") l = b.l; }); return l; };
-    const barLvl = (v) => { let l = 0; eachB(v, b => { if (b.t === "barracks") l = b.l; }); return l; };
-    const armyCap = (v) => 4 + 4 * barLvl(v);
-
-    function freshVillage() {
-        const grid = Array.from({ length: GRID }, () => Array(GRID).fill(null));
-        grid[3][3] = { t: "th", l: 1 };
-        return { grid, gold: 500, elixir: 500, army: { barb: 0, arch: 0, giant: 0 } };
-    }
-    function canPlace(v, t, x, y) {
-        if (x < 0 || y < 0 || x >= GRID || y >= GRID || v.grid[y][x]) return false;
-        if (countT(v, t) >= maxCount(t, thLvl(v))) return false;
-        return (BLD[t].cur === "gold" ? v.gold : v.elixir) >= BLD[t].cost;
-    }
-    function produce(v) {
-        let g = 0, e = 0;
-        eachB(v, b => { if (b.t === "mine") g += b.l * BLD.mine.rate; else if (b.t === "pump") e += b.l * BLD.pump.rate; });
-        v.gold = Math.min(CAP, v.gold + g); v.elixir = Math.min(CAP, v.elixir + e);
-    }
-    function armyStats(army) {
-        let hp = TROOPS.hero.hp, dps = TROOPS.hero.dps;
-        for (const k of KINDS) { hp += (army[k] || 0) * TROOPS[k].hp; dps += (army[k] || 0) * TROOPS[k].dps; }
-        return { hp, dps };
-    }
-
-    /* -------- random enemy base, guaranteed beatable -------- */
-    function genEnemy(tier, army) {
-        const A = armyStats(army);
-        const cells = [];
-        for (let y = 1; y < GRID - 1; y++) for (let x = 1; x < GRID - 1; x++) cells.push({ x, y });
-        cells.sort(() => Math.random() - 0.5);
-        const list = []; let nid = 1, totalHP = 0, defHP = 0, defDPS = 0;
-        const put = (t, x, y, hp, dps, range) => { list.push({ id: nid++, t, l: 1, x, y, hp, maxHp: hp, dps: dps || 0, range: range || 0, w: BLD[t].w, dead: false, cd: Math.random() * 0.6 }); totalHP += hp; };
-        const thp = { x: 3 + (Math.random() < .5 ? 0 : 1), y: 3 + (Math.random() < .5 ? 0 : 1) };
-        put("th", thp.x, thp.y, 300 + 70 * tier);
-        const spot = () => { while (cells.length) { const c = cells.pop(); if (!list.some(b => b.x === c.x && b.y === c.y)) return c; } return null; };
-        const eco = 2 + Math.floor(Math.random() * 3);
-        for (let i = 0; i < eco; i++) { const s = spot(); if (s) put(Math.random() < .5 ? "mine" : "pump", s.x, s.y, 90 + 30 * tier); }
-        const defs = [
-            { t: "cannon", hp: 140 + 35 * tier, dps: 11 + 2.5 * tier, range: 4 },
-            { t: "tower", hp: 110 + 30 * tier, dps: 8 + 2 * tier, range: 5.5 },
-        ];
-        let defCount = 0;
-        for (let i = 0; i < 8 && defCount < 6; i++) {
-            const d = defs[Math.random() < .6 ? 0 : 1];
-            const taken = ((defHP + d.hp) / A.dps) * (defDPS + d.dps);
-            if (taken <= 0.7 * A.hp && totalHP + d.hp <= A.dps * TIME * 0.6) {
-                const s = spot(); if (!s) break;
-                put(d.t, s.x, s.y, d.hp, d.dps, d.range); defHP += d.hp; defDPS += d.dps; defCount++;
-            } else if (defCount === 0 && armyTotal(army) >= 3) {
-                const s = spot(); if (s) { put("cannon", s.x, s.y, defs[0].hp * .7, defs[0].dps * .7, 4); defCount++; }
-            }
-        }
-        const maxHP = A.dps * TIME * 0.6;
-        if (totalHP > maxHP) { const f = Math.max(0.5, maxHP / totalHP); for (const b of list) { b.hp = Math.round(b.hp * f); b.maxHp = b.hp; } }
-        return { buildings: list, pool: { gold: 150 + 110 * tier, elixir: 150 + 110 * tier } };
-    }
-
-    function genBotArmy(v, tier) {
-        let defP = 150;
-        eachB(v, b => { defP += BLD[b.t].def ? bldDps(b.t, b.l) * 10 + bldHp(b.t, b.l) * .35 : bldHp(b.t, b.l) * .12; });
-        let budget = defP * (0.5 + 0.08 * Math.min(tier, 6) + Math.random() * 0.25);
-        const army = { barb: 0, arch: 0, giant: 0 }; let hero = false;
-        if (tier >= 3 && budget > 350 && Math.random() < .6) { hero = true; budget -= 320; }
-        const price = { barb: 45, arch: 65, giant: 170 };
-        let total = 0;
-        while (budget > 45 && total < 16) {
-            const k = KINDS[Math.floor(Math.random() * 3)];
-            if (budget >= price[k]) { army[k]++; budget -= price[k]; total++; }
-        }
-        army.barb += 2;
-        return { army, hero };
-    }
-
-    /* ---------------- battle engine ---------------- */
-    function battleFromVillage(v) {
-        const list = []; let nid = 1;
-        eachB(v, (b, x, y) => list.push({ id: nid++, t: b.t, l: b.l, x, y, hp: bldHp(b.t, b.l), maxHp: bldHp(b.t, b.l), dps: bldDps(b.t, b.l), range: BLD[b.t].range || 0, w: BLD[b.t].w, dead: false, cd: Math.random() * .6 }));
-        return list;
-    }
-    function makeBattle(attacker, buildings, army, bot) {
-        return {
-            attacker, buildings: buildings.map(b => ({ ...b })),
-            troops: [], fx: [], nid: 1000, clock: 0, time: TIME,
-            army: { barb: army.barb || 0, arch: army.arch || 0, giant: army.giant || 0, hero: army.hero ? 1 : 0 },
-            totalW: buildings.reduce((s, b) => s + b.w, 0), deadW: 0, thDown: false,
-            rage: 0, rageUsed: false, bot: bot ? { next: 1.0 } : null,
-            done: false, pct: 0, stars: 0,
-        };
-    }
-    const addFx = (b, f) => { b.fx.push({ id: b.nid++, born: b.clock, ...f }); if (b.fx.length > 60) b.fx.shift(); };
-    function freeRing(b) {
-        const out = [];
-        for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++)
-            if (ring(x, y) && !b.buildings.some(d => !d.dead && d.x === x && d.y === y)) out.push({ x, y });
-        return out.sort(() => Math.random() - .5);
-    }
-    function deploy(b, k, x, y) {
-        if (b.done || !ring(x, y) || (b.army[k] || 0) <= 0) return false;
-        if (b.buildings.some(d => !d.dead && d.x === x && d.y === y)) return false;
-        const s = TROOPS[k];
-        b.troops.push({ id: b.nid++, k, x, y, hp: s.hp, maxHp: s.hp, dps: s.dps, spd: s.spd, range: s.range, rate: s.rate, cd: .3, tgt: 0 });
-        b.army[k]--;
-        addFx(b, { type: "dep", x, y, ttl: .5 });
-        return true;
-    }
-    function deployAll(b) {
-        const cells = freeRing(b); if (!cells.length) return;
-        const order = ["hero", "giant", "arch", "barb"]; let i = 0;
-        for (const k of order) while ((b.army[k] || 0) > 0 && i < 40) { const c = cells[i % cells.length]; deploy(b, k, c.x, c.y); i++; }
-    }
-    function killB(b, d) {
-        d.hp = 0; d.dead = true; b.deadW += d.w; if (d.t === "th") b.thDown = true;
-        addFx(b, { type: "boom", x: d.x, y: d.y, r: 18, ttl: .45 });
-    }
-    const starsFor = (pct, th) => (pct >= 50 ? 1 : 0) + (th ? 1 : 0) + (pct >= 100 ? 1 : 0);
-    const heroOf = (b) => b.troops.find(t => t.k === "hero");
-    const rageOn = (b, t) => b.rage > b.clock && (() => { const h = heroOf(b); return h && dist(h.x, h.y, t.x, t.y) <= 2.6; })();
-
-    function tickBattle(b, dt, flags, mySeat) {
-        b.clock += dt;
-        if (!(flags.freeze && b.attacker === mySeat)) b.time -= dt;
-        if (b.bot && b.clock >= b.bot.next) {
-            b.bot.next = b.clock + 1.1;
-            const cells = freeRing(b);
-            if (cells.length) {
-                const k = b.army.hero > 0 ? "hero" : KINDS.find(k => b.army[k] > 0);
-                if (k) deploy(b, k, cells[0].x, cells[0].y);
-            }
-            const h = heroOf(b);
-            if (h && !b.rageUsed && (h.hp < h.maxHp * .6 || b.clock > 12)) { b.rage = b.clock + 6; b.rageUsed = true; addFx(b, { type: "rage", x: h.x, y: h.y, ttl: .8 }); }
-        }
-        for (const t of b.troops) {
-            let tg = b.buildings.find(d => d.id === t.tgt && !d.dead);
-            if (!tg) {
-                let pool = b.buildings.filter(d => !d.dead);
-                if (t.k === "giant") { const defs = pool.filter(d => BLD[d.t].def); if (defs.length) pool = defs; }
-                let bd = Infinity;
-                for (const d of pool) { const dd = dist(t.x, t.y, d.x, d.y); if (dd < bd) { bd = dd; tg = d; } }
-                t.tgt = tg ? tg.id : 0;
-            }
-            if (!tg) continue;
-            const d = dist(t.x, t.y, tg.x, tg.y), reach = t.range;
-            const boost = rageOn(b, t);
-            if (d <= reach) {
-                t.cd -= dt;
-                if (t.cd <= 0) {
-                    t.cd = t.rate;
-                    const dmg = (flags.onehit && b.attacker === mySeat) ? 99999 : t.dps * t.rate * (boost ? 2 : 1);
-                    tg.hp -= dmg;
-                    if (t.k === "arch") addFx(b, { type: "shot", kind: "arrow", x0: t.x, y0: t.y, x1: tg.x, y1: tg.y, ttl: Math.max(.12, d * CELL / 380) });
-                    else addFx(b, { type: "slash", x: tg.x, y: tg.y, ang: Math.atan2(tg.y - t.y, tg.x - t.x) * 180 / Math.PI, tid: t.id, ttl: .3 });
-                    if (tg.hp <= 0) killB(b, tg);
-                }
-            } else {
-                const mv = Math.min(t.spd * (boost ? 1.3 : 1) * dt, d - reach * .9);
-                t.x += (tg.x - t.x) / d * mv; t.y += (tg.y - t.y) / d * mv;
-            }
-        }
-        for (const d of b.buildings) {
-            if (d.dead || !BLD[d.t].def) continue;
-            d.cd -= dt;
-            if (d.cd > 0) continue;
-            let best = null, bd = d.range;
-            for (const t of b.troops) { const dd = dist(d.x, d.y, t.x, t.y); if (dd <= bd) { bd = dd; best = t; } }
-            if (best) {
-                d.cd = 1.0;
-                if (!(flags.god && b.attacker === mySeat)) best.hp -= d.dps;
-                addFx(b, { type: "shot", kind: d.t === "cannon" ? "ball" : "bolt", x0: d.x, y0: d.y, x1: best.x, y1: best.y, ttl: Math.max(.15, bd * CELL / (d.t === "cannon" ? 240 : 380)) });
-                addFx(b, { type: "ring", x: d.x, y: d.y, r: d.range, ttl: .5 });
-                if (d.t === "cannon") addFx(b, { type: "splash", x: best.x, y: best.y, ttl: .4 });
-                addFx(b, { type: "lunge", tid: "b" + d.id, ttl: .2 });
-            }
-        }
-        for (let i = b.troops.length - 1; i >= 0; i--) {
-            const t = b.troops[i];
-            if (t.hp <= 0) { addFx(b, { type: "boom", x: t.x, y: t.y, r: 10, ttl: .4 }); b.troops.splice(i, 1); }
-        }
-        b.fx = b.fx.filter(f => f.born + f.ttl > b.clock);
-        const left = armyTotal(b.army) + b.army.hero;
-        if (b.buildings.every(d => d.dead) || b.time <= 0 || (b.troops.length === 0 && left === 0)) finishBattle(b);
-    }
-    function finishBattle(b) {
-        if (b.done) return;
-        b.done = true;
-        b.pct = b.totalW ? Math.round(100 * b.deadW / b.totalW) : 0;
-        b.stars = starsFor(b.pct, b.thDown);
-    }
-
-    /* ---------------- state ---------------- */
-    let state = null;
+  function hallLevel(mode) {
+    const hid = hallIds[mode];
     let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { }
-    function initState() {
-        return {
-            phase: "build", tier: 1, match: 0, raidNo: 0,
-            seatHost: Math.random() < .5 ? 0 : 1, first: 0, coinT: 0,
-            villages: [freshVillage(), freshVillage()],
-            ready: [false, false], results: [null, null], winner: null,
-            battle: null, enemy: null, botArmy: null,
-        };
+    for (const k of Object.keys(state.layouts)) {
+      if (!k.startsWith(mode === "cc" ? "cc-" : mode + "-")) continue;
+      for (const b of (state.layouts[k].buildings || [])) if (b.def === hid) best = Math.max(best, b.lvl || 1);
     }
-    const mySeat = () => !online ? 0 : (isHost ? (state ? state.seatHost : 0) : (state ? 1 - state.seatHost : 0));
-    const flags = { god: false, onehit: false, freeze: false };
-    let cheated = false;
+    return best || (mode === "hv" ? 1 : 0);
+  }
+  const thLvl = () => Math.max(1, hallLevel("hv"));
+  const bhLvl = () => hallLevel("bb");
+  const chLvl = () => hallLevel("cc");
+  const goalReached = () => thLvl() >= LVLMAX.hv && bhLvl() >= LVLMAX.bb && chLvl() >= LVLMAX.cc;
 
-    /* ---------------- local UI ---------------- */
-    let buildType = null, sel = null, moveFrom = null, selTroop = "barb";
-    let cursor = { x: 3, y: 3 }, padOn = false, cheatOpen = false;
-    let helpOpen = false, paused = false;
-    try { padOn = matchMedia("(pointer:coarse)").matches; } catch (_) { }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("clashVillageHelpSeen") === "1"; } catch (_) { }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("clashVillageHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
+  function resCap() { return 4000 + 3000 * thLvl() + 2000 * bhLvl() + 2000 * chLvl(); }
+  function armyCap() { const b = bs().find(x=>x.def==="barracks"||x.def==="camp"); const barr = bs().filter(x=>x.def==="barracks").length; const camps = bs().filter(x=>x.def==="camp").length; return 8 + 6*barr + 4*camps; }
 
-    /* Pause-aware cosmetic timers (notes + fx). The simulation tick is frozen
-       via its interval; these Date.now() due anchors are shifted on resume. */
-    const liveTimers = new Map();
-    let deferredTimers = [];
-    function setT(fn, ms) {
-        const token = {};
-        const arm = (wait) => {
-            const id = setTimeout(() => { liveTimers.delete(token); fn(); }, wait);
-            liveTimers.set(token, { fn, due: Date.now() + wait, id });
-        };
-        token.arm = arm;
-        if (paused) deferredTimers.push({ token, fn, wait: Math.max(0, ms) });
-        else arm(ms);
-        return token;
-    }
-    function clearT(token) {
-        if (!token) return;
-        const rec = liveTimers.get(token);
-        if (rec) { clearTimeout(rec.id); liveTimers.delete(token); }
-        deferredTimers = deferredTimers.filter((d) => d.token !== token);
-    }
-    function pauseTimers() {
-        const now = Date.now();
-        for (const [token, rec] of liveTimers) {
-            clearTimeout(rec.id);
-            deferredTimers.push({ token, fn: rec.fn, wait: Math.max(0, rec.due - now) });
-        }
-        liveTimers.clear();
-    }
-    function resumeTimers() {
-        const q = deferredTimers; deferredTimers = [];
-        for (const d of q) d.token.arm(d.wait);
-    }
+  /* ---------------- state ---------------- */
+  let state = null;
+  let gbis = loadGbisState();
+  let best = 0; try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch {}
+  let cheated = false;
+  const flags = { god:false, onehit:false, freeze:false };
 
-    /* ---------------- actions (host authoritative) ---------------- */
-    function startMatch() {
-        state.match++; state.results = [null, null]; state.winner = null; state.raidNo = 0;
-        state.first = Math.random() < .5 ? 0 : 1;
-        if (!online) {
-            const e = genEnemy(state.tier, state.villages[0].army);
-            state.enemy = e; state.botArmy = genBotArmy(state.villages[0], state.tier);
-        }
-        state.phase = "coin"; state.coinT = 2.2;
-    }
-    function startRaid(no) {
-        state.raidNo = no;
-        const attacker = no === 1 ? state.first : 1 - state.first;
-        const defender = 1 - attacker;
-        let buildings, army, bot = false;
-        if (!online && defender === 1) buildings = state.enemy.buildings;
-        else buildings = battleFromVillage(state.villages[defender]);
-        if (!online && attacker === 1) { army = { ...state.botArmy.army, hero: state.botArmy.hero }; bot = true; }
-        else army = { ...state.villages[attacker].army, hero: true };
-        state.battle = makeBattle(attacker, buildings, army, bot);
-        state.phase = "raid";
-    }
-    function settleRaid() {
-        const b = state.battle, atk = b.attacker, def = 1 - atk;
-        state.results[atk] = { pct: b.pct, stars: b.stars };
-        if (!online) {
-            const v = state.villages[0];
-            if (atk === 0) {
-                const f = b.pct / 100;
-                v.gold = Math.min(CAP, v.gold + Math.round(state.enemy.pool.gold * f));
-                v.elixir = Math.min(CAP, v.elixir + Math.round(state.enemy.pool.elixir * f));
-                v.army = { barb: b.army.barb, arch: b.army.arch, giant: b.army.giant };
-            } else {
-                v.gold -= Math.floor(v.gold * .25 * b.pct / 100);
-                v.elixir -= Math.floor(v.elixir * .25 * b.pct / 100);
-            }
-        } else {
-            const a = state.villages[atk], d = state.villages[def];
-            const g = Math.floor(d.gold * .25 * b.pct / 100), e = Math.floor(d.elixir * .25 * b.pct / 100);
-            d.gold -= g; d.elixir -= e; a.gold = Math.min(CAP, a.gold + g); a.elixir = Math.min(CAP, a.elixir + e);
-            a.army = { barb: b.army.barb, arch: b.army.arch, giant: b.army.giant };
-        }
-        if (state.raidNo === 1) state.phase = "between";
-        else {
-            const [r0, r1] = state.results;
-            state.winner = r0.pct !== r1.pct ? (r0.pct > r1.pct ? 0 : 1) : r0.stars !== r1.stars ? (r0.stars > r1.stars ? 0 : 1) : 2;
-            if (!online && state.winner === 0) {
-                const v = state.villages[0], bonus = 100 + 50 * state.tier;
-                v.gold = Math.min(CAP, v.gold + bonus); v.elixir = Math.min(CAP, v.elixir + bonus);
-                state.tier++;
-                if (!cheated && state.tier - 1 > best) { best = state.tier - 1; try { localStorage.setItem(META.bestKey, String(best)); } catch (_) { } }
-            }
-            state.phase = "final";
-        }
-    }
-    function toBuild() {
-        state.battle = null; state.phase = "build"; state.ready = [false, false];
-        if (online) for (const v of state.villages) { v.gold = Math.min(CAP, v.gold + 200); v.elixir = Math.min(CAP, v.elixir + 200); }
-    }
-
-    function applyAction(a, actor) {
-        if (!state || !a || actor == null) return;
-        const v = state.villages[actor], b = state.battle;
-        const mine = () => b && b.attacker === actor && !b.done;
-        switch (a.t) {
-            case "build": if (state.phase === "build" && canPlace(v, a.b, a.x, a.y)) { v.grid[a.y][a.x] = { t: a.b, l: 1 }; const s = BLD[a.b]; if (s.cur === "gold") v.gold -= s.cost; else v.elixir -= s.cost; } break;
-            case "upgrade": { if (state.phase !== "build") break; const bd = v.grid[a.y]?.[a.x]; if (!bd || bd.l >= 3) break; const c = upCost(bd.t, bd.l), cur = BLD[bd.t].cur; if ((cur === "gold" ? v.gold : v.elixir) >= c) { if (cur === "gold") v.gold -= c; else v.elixir -= c; bd.l++; } break; }
-            case "move": if (state.phase === "build" && v.grid[a.y0]?.[a.x0] && !v.grid[a.y1]?.[a.x1] && a.x1 >= 0 && a.y1 >= 0 && a.x1 < GRID && a.y1 < GRID) { v.grid[a.y1][a.x1] = v.grid[a.y0][a.x0]; v.grid[a.y0][a.x0] = null; } break;
-            case "train": { if (state.phase !== "build") break; const s = TROOPS[a.k]; if (!s || a.k === "hero") break; if (armyTotal(v.army) < armyCap(v) && v.elixir >= s.cost) { v.elixir -= s.cost; v.army[a.k]++; } break; }
-            case "quick": { if (state.phase !== "build") break; let guard = 60; while (armyTotal(v.army) < armyCap(v) && v.elixir >= 25 && guard--) { const k = v.elixir >= 120 && v.army.giant < armyCap(v) / 4 ? "giant" : v.elixir >= 40 && v.army.arch <= v.army.barb ? "arch" : "barb"; v.elixir -= TROOPS[k].cost; v.army[k]++; } break; }
-            case "ready": if (online && state.phase === "build") { state.ready[actor] = true; if (state.ready[0] && state.ready[1]) startMatch(); } break;
-            case "attack": if (!online && state.phase === "build") startMatch(); break;
-            case "deploy": if (mine() && state.phase === "raid") deploy(b, a.k, a.x, a.y); break;
-            case "all": if (mine() && state.phase === "raid") deployAll(b); break;
-            case "rage": if (mine() && state.phase === "raid" && !b.rageUsed) { const h = heroOf(b); if (h) { b.rage = b.clock + 6; b.rageUsed = true; addFx(b, { type: "rage", x: h.x, y: h.y, ttl: .8 }); } } break;
-            case "end": if (mine() && state.phase === "raid") finishBattle(b); break;
-            case "continue": if (state.phase === "between") startRaid(2); else if (state.phase === "final") toBuild(); break;
-            default: return;
-        }
-        publish();
-    }
-    function submitAction(a) {
-        if (online && !isHost) { room.sendAction(a).catch(console.warn); return; }
-        applyAction(a, mySeat());
-    }
-
-    /* ---------------- cheats (AI only) ---------------- */
-    function cheat(c) {
-        if (online || !state) return;
-        cheated = true;
-        const v = state.villages[0], b = state.battle;
-        if (c === "res") { v.gold = CAP; v.elixir = CAP; }
-        else if (c === "maxv") { eachB(v, bd => { bd.l = 3; }); const th = thLvl(v); for (const t of ["cannon", "tower", "mine", "pump", "barracks"]) { let guard = 20; while (countT(v, t) < maxCount(t, th) && guard--) { const x = Math.floor(Math.random() * GRID), y = Math.floor(Math.random() * GRID); if (!v.grid[y][x]) v.grid[y][x] = { t, l: 3 }; } } }
-        else if (c === "army") { const cap = armyCap(v); v.army = { giant: Math.floor(cap / 4), arch: Math.floor(cap / 3), barb: 0 }; v.army.barb = cap - v.army.giant - v.army.arch; }
-        else if (c === "god") flags.god = !flags.god;
-        else if (c === "onehit") flags.onehit = !flags.onehit;
-        else if (c === "freeze") flags.freeze = !flags.freeze;
-        else if (c === "win") { if (b && b.attacker === 0 && !b.done) { for (const d of b.buildings) if (!d.dead) killB(b, d); finishBattle(b); } }
-        else if (c === "tier") state.tier++;
-        publish(); renderCheats();
-    }
-
-    /* ---------------- shell (UI kit): HUD + board + side panel + overlays ---------------- */
-    createGameShell(root, {
-      prefix: "cv",
-      dataKey: "cv",
-      category: context.category || META.category,
-      hud: {
-        hiddenChips: ["turn", "score", "best"],
-        values: { gold: "0" },
-      },
-      info: [
-        { raw: '<span class="gui-chip e">ELIXIR <b data-hud="elixir">0</b></span>' },
-        { raw: '<span class="gui-chip">ARMY <b data-hud="army">0</b>/<b data-hud="cap">0</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="meta">TIER <b data-hud="tier">1</b> \u00b7 BEST <b data-hud="best">0</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="time" hidden>TIME <b data-hud="timeval">0s</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="pct" hidden>DEST <b data-hud="pctval">0%</b></span>' },
-        { raw: '<span class="gui-chip"><i class="game-status-dot"></i><span data-status>Ready</span></span>' },
-      ],
-      controls: [
-        { label: "Attack (A)", attrs: ' data-act="primary" data-el="primary" title="Primary action (A)"', variant: "primary" },
-        { label: "Pad", icon: "gamepad2", attrs: ' data-act="pad" data-el="padbtn" title="Virtual pad (V)"' },
-      ],
-      board: {
-        type: "builder",
-        build(board, { mk }) {
-          const svg = mk("svg", {
-            class: "cv-bsvg", viewBox: "0 0 360 360", preserveAspectRatio: "xMidYMid meet",
-            "data-el": "board", role: "img", "aria-label": "Village battlefield",
-          }, board);
-          for (const name of ["cells", "marks", "builds", "troops", "prev", "fx"]) mk("g", { "data-g": name }, svg);
-          return { svg };
-        },
-      },
-      overlays: {
-        status: {
-          title: "Match",
-          body: '<div data-el="ovcard"></div>',
-          footHTML: '<div class="gui-foot" data-el="ovfoot"></div>',
-        },
-        pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
-        cheat: {
-          title: "Cheats",
-          closeLabel: "Close", closeAction: "cheat-close",
-          note: "Offline games only",
-          toggles: [
-            { key: "cheat", value: "god", label: "God mode" },
-            { key: "cheat", value: "onehit", label: "One-hit buildings" },
-            { key: "cheat", value: "freeze", label: "Freeze battle time" },
-          ],
-          cardActions: [
-            { key: "cheat", value: "res", label: "Max resources" },
-            { key: "cheat", value: "maxv", label: "Max village" },
-            { key: "cheat", value: "army", label: "Full army" },
-            { key: "cheat", value: "win", label: "Win current battle" },
-            { key: "cheat", value: "tier", label: "+1 tier" },
-          ],
-        },
-        help: {
-          title: "How to play",
-          closeLabel: "Close", closeAction: "help-close",
-          sections: [
-            { title: "Build phase", items: [
-              "Pick a building from the panel, then click/tap an empty cell to place it.",
-              "Click a building to select it: upgrade (U) or move (M) it.",
-              "Train barbarians, archers and giants with elixir, or use Quick army (F).",
-              "Press A / Attack when ready. A coin toss decides who raids first.",
-            ] },
-            { title: "Mobile", items: [
-              "Tap the panel to build/train and tap the grid to place troops.",
-              "Toggle the D-pad with the Pad button; A confirms, B cancels.",
-            ] },
-            { title: "Raid phase", items: [
-              "Your hero and trained troops deploy on the outer ring of the enemy base.",
-              "Use 1\u20134 to pick a troop, click a ring cell to deploy it.",
-              "G = Rage, D = Auto deploy, X = End raid. Destroy the Town Hall for a star.",
-              '<span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause \u00b7 <span class="gui-kbd">R</span> restart',
-            ] },
-            { title: "Rules", items: [
-              "Two raids decide the match; higher destruction percent wins.",
-              "Winning unlocks the next tier and a bonus. Gold/elixir cap at 3000.",
-              "Cheats are available in offline games only.",
-            ] },
-          ],
-          note: "Press H to reopen this guide",
-          primary: "Got it", primaryAction: "help-close",
-        },
-      },
-      pad: {
-        build(padEl, { mk }) {
-          const arrow = (dir, d) => {
-            const btn = mk("button", { class: "gui-key", type: "button", "data-vk": dir, "aria-label": dir }, padEl);
-            const svg = mk("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" }, btn);
-            mk("path", { d }, svg);
-          };
-          arrow("up", "M12 19V5M6 11l6-6 6 6");
-          arrow("left", "M19 12H5M11 6l-6 6 6 6");
-          arrow("down", "M12 5v14M6 13l6 6 6-6");
-          arrow("right", "M5 12h14M13 6l6 6-6 6");
-          mk("button", { class: "gui-key", type: "button", "data-vk": "ok", "aria-label": "Confirm", text: "A" }, padEl);
-          mk("button", { class: "gui-key", type: "button", "data-vk": "cancel", "aria-label": "Cancel", text: "B" }, padEl);
-        },
-      },
-      onBuild(ui) {
-        const side = ui.mk("div", { class: "cv-side", "data-el": "side" }, ui.app);
-        ui.mk("div", { class: "cv-card", "data-el": "panel" }, side);
-        ui.mk("div", { class: "cv-note", "data-el": "note" }, side);
-      },
-    });
-    /* ekspedisi lama: tombol Close cheat memakai data-cheat="close" */
-    root.querySelectorAll("[data-cheat-close]").forEach((b) => { b.dataset.cheat = "close"; });
-
-    const $ = (s) => root.querySelector(s);
-    const wrap = $(".cv"), board = $('[data-el="board"]');
-    const gCells = $('[data-g="cells"]'), gMarks = $('[data-g="marks"]'), gBuilds = $('[data-g="builds"]'), gTroops = $('[data-g="troops"]'), gPrev = $('[data-g="prev"]'), gFx = $('[data-g="fx"]');
-    const panelEl = $('[data-el="panel"]'), noteEl = $('[data-el="note"]'), statusEl = $("[data-status]");
-    const ovEl = $('[data-ov="status"]'), ovHead = $('[data-ov="status"] .gui-head h3'), ovCard = $('[data-el="ovcard"]'), ovFoot = $('[data-el="ovfoot"]');
-    const cheatsEl = $('[data-ov="cheat"]'), pauseEl = $('[data-ov="pause"]'), helpEl = $('[data-ov="help"]');
-    const primaryBtn = $('[data-el="primary"]'), padBtn = $('[data-el="padbtn"]');
-    const hud = {
-        gold: $('[data-hud="gold"]'), elixir: $('[data-hud="elixir"]'), army: $('[data-hud="army"]'), cap: $('[data-hud="cap"]'),
-        tier: $('[data-hud="tier"]'), best: $('[data-hud="best"]'), meta: $('[data-hud="meta"]'),
-        time: $('[data-hud="time"]'), timeval: $('[data-hud="timeval"]'), pct: $('[data-hud="pct"]'), pctval: $('[data-hud="pctval"]'),
-    };
-
-    /* ---------------- art ---------------- */
-    const ICONS = {
-        th: '<path d="M-17 -3 L0 -15 L17 -3 Z" fill="#b45309" stroke="#fde68a" stroke-width="2"/><rect x="-13" y="-3" width="26" height="13" rx="2" fill="#7c4a21" stroke="#fde68a" stroke-width="2"/><rect x="-3" y="1" width="6" height="9" fill="#3b2214"/>',
-        mine: '<path d="M-14 10 L-5 -7 L5 -7 L14 10 Z" fill="#78350f" stroke="#fbbf24" stroke-width="2"/><circle cx="0" cy="3" r="4.5" fill="#fbbf24"/>',
-        pump: '<rect x="-11" y="-11" width="22" height="19" rx="5" fill="#7e22ce" stroke="#e9d5ff" stroke-width="2"/><circle cx="0" cy="-1.5" r="5" fill="#c084fc"/>',
-        cannon: '<line x1="0" y1="3" x2="11" y2="-11" stroke="#111827" stroke-width="7" stroke-linecap="round"/><line x1="0" y1="3" x2="11" y2="-11" stroke="#9ca3af" stroke-width="3" stroke-linecap="round"/><circle cx="0" cy="4" r="8" fill="#374151" stroke="#9ca3af" stroke-width="2"/>',
-        tower: '<rect x="-8" y="-5" width="16" height="15" fill="#57534e" stroke="#e7e5e4" stroke-width="2"/><path d="M-11 -5 L0 -15 L11 -5 Z" fill="#dc2626" stroke="#fecaca" stroke-width="2"/><circle cx="0" cy="-1" r="2.5" fill="#fde047"/>',
-        barracks: '<path d="M-14 10 L0 -9 L14 10 Z" fill="#166534" stroke="#bbf7d0" stroke-width="2"/><path d="M0 -16 L10 -13.5 L0 -11 Z" fill="#4ade80"/>',
-    };
-    const TSVG = {
-        barb: '<circle r="7" fill="#f97316" stroke="#ffedd5" stroke-width="1.5"/><line x1="5" y1="-5" x2="12" y2="-12" stroke="#e5e7eb" stroke-width="2.5" stroke-linecap="round"/>',
-        arch: '<circle r="6" fill="#ec4899" stroke="#fce7f3" stroke-width="1.5"/><path d="M3 -6 A 8 8 0 0 1 3 6" fill="none" stroke="#fbcfe8" stroke-width="2"/>',
-        giant: '<circle r="12" fill="#6366f1" stroke="#c7d2fe" stroke-width="2"/><circle cy="-5" r="4.5" fill="#c7d2fe"/>',
-        hero: '<circle r="10" fill="#f2b23e" stroke="#fff7e0" stroke-width="2"/><path d="M-6 -8 L-3 -13 L0 -9 L3 -13 L6 -8 Z" fill="#fff7e0"/><line x1="7" y1="-4" x2="15" y2="-12" stroke="#fff7e0" stroke-width="3" stroke-linecap="round"/>',
-    };
-    const RUBBLE = '<rect x="-13" y="-9" width="26" height="17" rx="4" fill="#3f3f46" stroke="#52525b" stroke-width="1.5"/><path d="M-8 -3 l5 6 M3 -4 l5 7" stroke="#52525b" stroke-width="1.5" fill="none"/>';
-    const svgG = (html) => { const g = document.createElementNS(NS, "g"); g.innerHTML = html; return g; };
-    const badge = (l) => `<circle cx="13" cy="-13" r="6.5" fill="#0d1220" stroke="#f2b23e" stroke-width="1.2"/><text x="13" y="-10" font-size="9" text-anchor="middle" fill="#fde68a">${l}</text>`;
-
-    /* ---------------- render ---------------- */
-    const bNodes = new Map(), tNodes = new Map(), fNodes = new Map();
-    const fxTimers = new Set();
-    let boardMode = "", panelSig = "", cellsSig = "", battleKey = "", noteTimer = null;
-
-    function note(msg) {
-        noteEl.textContent = msg;
-        clearT(noteTimer);
-        noteTimer = setT(() => { noteEl.textContent = ""; }, 2500);
-    }
-    function clearBoard() {
-        for (const m of [bNodes, tNodes, fNodes]) { for (const n of m.values()) n.remove(); m.clear(); }
-        for (const t of fxTimers) clearT(t); fxTimers.clear();
-        gBuilds.innerHTML = ""; gTroops.innerHTML = ""; gFx.innerHTML = ""; gPrev.innerHTML = "";
-    }
-    function drawCells() {
-        const b = state.battle, me = mySeat();
-        const myRaid = b && b.attacker === me && !b.done;
-        const sig = [state.phase, buildType, moveFrom ? 1 : 0, myRaid ? 1 : 0, selTroop, state.match].join("|");
-        if (sig === cellsSig) return; cellsSig = sig;
-        let s = `<rect width="360" height="360" rx="12" fill="${b ? "#241a1c" : "#16211c"}"/>`;
-        const v = state.villages[me];
-        for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++) {
-            let cls = "cv-cell", fill = b ? "#2c2123" : "#1e2b24";
-            if (b) { if (ring(x, y)) cls += " dep" + (myRaid ? " on" : ""); }
-            else if (moveFrom) { if (!v.grid[y][x]) cls += " ok"; }
-            else if (buildType && !v.grid[y][x]) cls += canPlace(v, buildType, x, y) ? " ok" : " no";
-            s += `<rect class="${cls}" data-x="${x}" data-y="${y}" x="${MARGIN + x * CELL + 2}" y="${MARGIN + y * CELL + 2}" width="${CELL - 4}" height="${CELL - 4}" rx="6" fill="${fill}" stroke="#ffffff10"/>`;
-        }
-        gCells.innerHTML = s;
-    }
-    function syncBuildings(list, village) {
-        const seen = new Set();
-        for (const d of list) {
-            const id = d.id; seen.add(id);
-            let n = bNodes.get(id);
-            if (!n) {
-                n = svgG((ICONS[d.t] || "") + (village ? badge(d.l) : `<rect x="-16" y="-26" width="32" height="3" rx="1.5" fill="#0d1220"/><rect class="cv-hp" x="-16" y="-26" width="32" height="3" rx="1.5" fill="#41d98d"/>`));
-                n.style.transform = tr(d.x, d.y);
-                gBuilds.appendChild(n); bNodes.set(id, n);
-                n._hp = n.querySelector(".cv-hp"); n._dead = false; n._lvl = d.l;
-            }
-            if (village && d.l !== n._lvl) { n.innerHTML = (ICONS[d.t] || "") + badge(d.l); n._lvl = d.l; }
-            n.style.transform = tr(d.x, d.y);
-            if (!village) {
-                if (d.dead && !n._dead) { n.innerHTML = RUBBLE; n._dead = true; }
-                else if (!d.dead && n._hp) { const f = clamp(d.hp / d.maxHp, 0, 1); n._hp.setAttribute("width", (32 * f).toFixed(1)); n._hp.setAttribute("fill", f > .4 ? "#41d98d" : "#f26d6d"); }
-            }
-        }
-        for (const [id, n] of bNodes) if (!seen.has(id)) { n.remove(); bNodes.delete(id); }
-    }
-    function syncTroops(b) {
-        const seen = new Set();
-        for (const t of b.troops) {
-            seen.add(t.id);
-            let n = tNodes.get(t.id);
-            if (!n) {
-                const by = t.k === "giant" ? -22 : t.k === "hero" ? -19 : -16;
-                n = svgG(TSVG[t.k] + `<rect class="cv-hp" x="-9" y="${by}" width="18" height="3" rx="1.5" fill="#41d98d"/>`);
-                n.setAttribute("class", "cv-troop");
-                n.style.transform = tr(t.x, t.y);
-                gTroops.appendChild(n); tNodes.set(t.id, n);
-                n._hp = n.querySelector(".cv-hp"); n._aura = null;
-            }
-            n.style.transform = tr(t.x, t.y);
-            const f = clamp(t.hp / t.maxHp, 0, 1);
-            n._hp.setAttribute("width", (18 * f).toFixed(1)); n._hp.setAttribute("fill", f > .4 ? "#41d98d" : "#f26d6d");
-            const aura = b.rage > b.clock && t.k === "hero";
-            if (aura && !n._aura) { n._aura = svgG(`<circle class="cv-aura" r="${2.6 * CELL}"/>`); n.insertBefore(n._aura, n.firstChild); }
-            if (!aura && n._aura) { n._aura.remove(); n._aura = null; }
-        }
-        for (const [id, n] of tNodes) if (!seen.has(id)) { n.remove(); tNodes.delete(id); }
-    }
-    function makeFx(f) {
-        if (f.type === "shot") {
-            const ang = Math.atan2(f.y1 - f.y0, f.x1 - f.x0) * 180 / Math.PI;
-            const inner = f.kind === "ball"
-                ? `<circle class="cv-ball" style="--d:${f.ttl}s" r="3.5" fill="#111827" stroke="#d1d5db"/>`
-                : `<line x1="-6" y1="0" x2="6" y2="0" stroke="${f.kind === "bolt" ? "#c084fc" : "#f9a8d4"}" stroke-width="2" transform="rotate(${ang.toFixed(0)})"/>`;
-            return svgG(inner);
-        }
-        if (f.type === "slash") { const n = svgG(`<path class="cv-slash" d="M-9 0 A9 9 0 0 1 9 0" transform="rotate(${(f.ang || 0).toFixed(0)})"/>`); n.style.transform = tr(f.x, f.y); return n; }
-        if (f.type === "boom") { const n = svgG(`<circle class="cv-boom" r="${f.r}"/>`); n.style.transform = tr(f.x, f.y); return n; }
-        if (f.type === "splash") { const n = svgG(`<circle class="cv-splash" r="12"/>`); n.style.transform = tr(f.x, f.y); return n; }
-        if (f.type === "ring") { const n = svgG(`<circle class="cv-ring" r="${f.r * CELL}"/>`); n.style.transform = tr(f.x, f.y); return n; }
-        if (f.type === "dep") { const n = svgG(`<circle class="cv-dep" r="15"/>`); n.style.transform = tr(f.x, f.y); return n; }
-        if (f.type === "rage") { const n = svgG(`<circle class="cv-ragecast" r="${2.6 * CELL}"/>`); n.style.transform = tr(f.x, f.y); return n; }
-        if (f.type === "lunge") {
-            const target = typeof f.tid === "string" ? bNodes.get(Number(f.tid.slice(1))) : tNodes.get(f.tid);
-            if (target) { target.classList.remove("cv-lunge"); requestAnimationFrame(() => target.classList.add("cv-lunge")); }
-            return null;
-        }
-        return null;
-    }
-    function syncFx(b) {
-        for (const f of b.fx) {
-            if (fNodes.has(f.id)) continue;
-            const n = makeFx(f); if (!n) continue;
-            fNodes.set(f.id, n); gFx.appendChild(n);
-            if (f.type === "shot") {
-                n.style.transform = tr(f.x0, f.y0);
-                requestAnimationFrame(() => requestAnimationFrame(() => { n.style.transition = `transform ${f.ttl}s linear`; n.style.transform = tr(f.x1, f.y1); }));
-            }
-            const to = setT(() => { n.remove(); fNodes.delete(f.id); fxTimers.delete(to); }, (f.ttl + .2) * 1000);
-            fxTimers.add(to);
-        }
-    }
-    function drawMarks() {
-        let s = "";
-        if (sel && !state.battle) s += `<rect x="${MARGIN + sel.x * CELL + 1}" y="${MARGIN + sel.y * CELL + 1}" width="${CELL - 2}" height="${CELL - 2}" rx="7" fill="none" stroke="#f2b23e" stroke-width="2"/>`;
-        s += `<rect class="cv-cursor" x="${MARGIN + cursor.x * CELL + 1}" y="${MARGIN + cursor.y * CELL + 1}" width="${CELL - 2}" height="${CELL - 2}" rx="7"/>`;
-        gMarks.innerHTML = s;
-    }
-    function drawPrev() {
-        const me = mySeat(), b = state.battle, v = state.villages[me];
-        let s = "";
-        const { x, y } = cursor;
-        if (b) {
-            if (b.attacker === me && !b.done && ring(x, y) && !b.buildings.some(d => !d.dead && d.x === x && d.y === y) && (b.army[selTroop] || 0) > 0) {
-                const r = TROOPS[selTroop].range * CELL;
-                s += `<circle class="cv-prev" cx="${px(x)}" cy="${px(y)}" r="${r}"/><circle class="cv-ghost" cx="${px(x)}" cy="${px(y)}" r="9"/>`;
-            }
-        } else {
-            const bd = v.grid[y]?.[x];
-            if (bd && BLD[bd.t].def) s += `<circle class="cv-prev" cx="${px(x)}" cy="${px(y)}" r="${BLD[bd.t].range * CELL}"/>`;
-        }
-        gPrev.innerHTML = s;
-    }
-
-    const btn = (act, label, dis, cls = "", extra = "") => `<button class="cv-b ${cls}" data-act="${act}" ${extra} ${dis ? "disabled" : ""}>${label}</button>`;
-    function panelHTML() {
-        const me = mySeat(), v = state.villages[me], b = state.battle;
-        if (state.phase === "raid" && b) {
-            const mine = b.attacker === me;
-            const pct = b.totalW ? Math.round(100 * b.deadW / b.totalW) : 0;
-            let h = `<div class="cv-bar"><i style="width:${pct}%"></i></div>`;
-            h += `<div class="cv-grid2" style="margin-top:8px">`;
-            for (const k of [...KINDS, "hero"]) {
-                const cnt = b.army[k] || 0;
-                h += btn("pick", `${TROOPS[k].label} ×${cnt}`, !mine || cnt <= 0, selTroop === k ? "on" : "", `data-k="${k}"`);
-            }
-            h += `</div>`;
-            if (mine) {
-                const hOn = !!heroOf(b);
-                h += `<div class="cv-row">${btn("rage", b.rageUsed ? "Rage used" : "Rage (G)", b.rageUsed || !hOn, "vio")}${btn("all", "Auto deploy (D)", false, "")}${btn("end", "End (X)", false, "ghost")}</div>`;
-            }
-            return h;
-        }
-        const th = thLvl(v), cap = armyCap(v), tot = armyTotal(v.army);
-        let h = `<div class="cv-grid2">`;
-        for (const t of SHOP) {
-            const s = BLD[t], cnt = countT(v, t), max = maxCount(t, th), full = cnt >= max;
-            const small = max === 0 ? "TH 2" : full ? `${cnt}/${max}` : `${s.cost} ${s.cur}`;
-            h += btn("build", `${s.label}<small>${small}</small>`, full || state.phase !== "build", buildType === t ? "on" : "", `data-b="${t}"`);
-        }
-        h += `</div>`;
-        if (sel && v.grid[sel.y]?.[sel.x]) {
-            const bd = v.grid[sel.y][sel.x], s = BLD[bd.t], c = upCost(bd.t, bd.l);
-            h += `<div class="cv-info" style="margin-top:8px"><b>${s.label}</b> · Lv ${bd.l}/3</div>`;
-            h += `<div class="cv-row">${btn("upgrade", bd.l >= 3 ? "Max level" : `Upgrade ${c} ${s.cur} (U)`, bd.l >= 3 || state.phase !== "build", "")}${btn("move", moveFrom ? "Pick cell (M)" : "Move (M)", state.phase !== "build", "ghost")}${btn("deselect", "Clear", false, "ghost")}</div>`;
-        }
-        h += `<div class="cv-grid3">`;
-        for (const k of KINDS) h += btn("train", `${TROOPS[k].label} ×${v.army[k]}<small>${TROOPS[k].cost} elixir</small>`, state.phase !== "build" || tot >= cap || v.elixir < TROOPS[k].cost, "", `data-k="${k}"`);
-        h += `</div><div class="cv-row">${btn("quick", "Quick army (F)", state.phase !== "build" || tot >= cap || v.elixir < 25, "vio")}</div>`;
-        return h;
-    }
-    function starsSvg(n) {
-        const d = "M0,-10 L2.47,-3.4 L9.51,-3.09 L3.99,1.3 L5.88,8.09 L0,4.2 L-5.88,8.09 L-3.99,1.3 L-9.51,-3.09 L-2.47,-3.4 Z";
-        let s = '<svg viewBox="-14 -12 84 24" width="130" height="36" aria-hidden="true">';
-        for (let i = 0; i < 3; i++) s += `<path class="cv-star${i < n ? " lit" : ""}" transform="translate(${i * 28},0)" d="${d}"/>`;
-        return s + "</svg>";
-    }
-    function renderOverlay() {
-        const me = mySeat(), p = state.phase;
-        const suppress = cheatOpen || helpOpen || paused;
-        let show = false;
-        if (p === "coin") {
-            show = true;
-            const youFirst = state.first === me;
-            ovHead.textContent = youFirst ? "You attack first" : (online ? "Opponent attacks first" : "Enemy attacks first");
-            ovCard.innerHTML = `<div class="cv-coin">VS</div><p>Coin toss \u00b7 raid ${state.raidNo + 1} of 2</p>`;
-            ovFoot.innerHTML = "";
-        } else if (p === "between") {
-            show = true;
-            const r = state.results[state.battle.attacker];
-            const who = state.battle.attacker === me ? "You" : (online ? "Opponent" : "Enemy");
-            ovHead.textContent = `${who} scored ${r.pct}%`;
-            ovCard.innerHTML = `${starsSvg(r.stars)}<p>${state.battle.attacker === me ? "Now defend your village." : "Your turn to raid."}</p>`;
-            ovFoot.innerHTML = `<span class="cv-note">Press A to continue</span><button class="cv-btn primary" type="button" data-act="continue">Continue (A)</button>`;
-        } else if (p === "final") {
-            show = true;
-            const win = state.winner === me, draw = state.winner === 2;
-            const title = draw ? "Draw" : win ? "Victory" : "Defeat";
-            const mineR = state.results[me], oppR = state.results[1 - me];
-            ovHead.textContent = title;
-            ovCard.innerHTML = `${starsSvg(mineR.stars)}<p>You ${mineR.pct}% · ${online ? "Opponent" : "Enemy"} ${oppR.pct}%${!online && win ? ` · Tier ${state.tier}` : ""}</p>`;
-            ovFoot.innerHTML = `<span class="cv-note">Press A to continue</span><button class="cv-btn primary" type="button" data-act="continue">${online ? "Rematch (A)" : "Back to village (A)"}</button>`;
-        }
-        ovEl.hidden = !show || suppress;
-    }
-    function renderCheats() {
-        cheatsEl.hidden = online || !cheatOpen || helpOpen;
-        if (cheatOpen && !online) {
-            cheatsEl.querySelector('[data-cheat="god"]').classList.toggle("on", flags.god);
-            cheatsEl.querySelector('[data-cheat="onehit"]').classList.toggle("on", flags.onehit);
-            cheatsEl.querySelector('[data-cheat="freeze"]').classList.toggle("on", flags.freeze);
-        }
-    }
-    /* Overlays suppress each other; HUD labels are updated on the label span
-       so the icon is never destroyed. */
-    function syncUI() {
-        pauseEl.hidden = !paused || cheatOpen || helpOpen;
-        helpEl.hidden = !helpOpen;
-        const cb = root.querySelector("[data-cheats]");
-        if (cb) { cb.disabled = online; cb.classList.toggle("on", cheatOpen); }
-        const pb = root.querySelector("[data-pause]");
-        if (pb) {
-            const label = pb.querySelector(".gui-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pb.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            pb.disabled = online;
-        }
-        const rb = root.querySelector("[data-restart]");
-        if (rb) rb.disabled = online;
-        padBtn.classList.toggle("on", padOn);
-        wrap.classList.toggle("pad-on", padOn);
-    }
-    function toggleHelp(on) {
-        helpOpen = typeof on === "boolean" ? on : !helpOpen;
-        if (helpOpen) cheatOpen = false;
-        render();
-    }
-    function togglePause(on) {
-        if (online) return;
-        const next = typeof on === "boolean" ? on : !paused;
-        if (next === paused) return;
-        paused = next;
-        if (paused) pauseTimers(); else resumeTimers();
-        render();
-    }
-    function restart() {
-        if (online) return;
-        helpOpen = false; cheatOpen = false; paused = false; resumeTimers();
-        flags.god = flags.onehit = flags.freeze = false;
-        cheated = false;
-        buildType = null; sel = null; moveFrom = null; selTroop = "barb"; cursor = { x: 3, y: 3 };
-        boardMode = ""; panelSig = ""; cellsSig = ""; battleKey = "";
-        state = initState();
-        clearBoard();
-        publish();
-    }
-    function render() {
-        if (!state) { statusEl.textContent = "Waiting for host…"; return; }
-        const me = mySeat(), v = state.villages[me], b = state.battle;
-        hud.gold.textContent = Math.floor(v.gold); hud.elixir.textContent = Math.floor(v.elixir);
-        hud.army.textContent = b && b.attacker === me ? armyTotal(b.army) + b.army.hero : armyTotal(v.army);
-        hud.cap.textContent = armyCap(v);
-        if (online) hud.meta.innerHTML = `You <b>P${me + 1}</b>${cheated ? "" : ""}`;
-        else { hud.tier.textContent = state.tier; hud.best.textContent = best; }
-        hud.time.hidden = !b;
-        hud.timeval.textContent = b ? `${Math.max(0, Math.ceil(b.time))}s` : "0s";
-        hud.pct.hidden = !b;
-        hud.pctval.textContent = `${b && b.totalW ? Math.round(100 * b.deadW / b.totalW) : 0}%`;
-        const phaseTxt = { build: online ? (state.ready[me] ? "Waiting opponent" : "Build · Ready up") : "Build", coin: "Coin toss", raid: b && b.attacker === me ? "Raiding" : "Defending", between: "Intermission", final: "Match over" };
-        statusEl.textContent = phaseTxt[state.phase] || "…";
-        primaryBtn.hidden = state.phase === "raid" || state.phase === "coin";
-        const primaryText = state.phase === "build" ? (online ? (state.ready[me] ? "Ready ✓" : "Ready (A)") : "Attack (A)") : state.phase === "between" ? "Continue (A)" : online ? "Rematch (A)" : "Back to village (A)";
-        const primaryLabel = primaryBtn.querySelector(".gui-btn-label");
-        if (primaryLabel) primaryLabel.textContent = primaryText;
-        primaryBtn.setAttribute("aria-label", primaryText);
-        primaryBtn.disabled = online && state.phase === "build" && state.ready[me];
-        const mode = b ? "battle" : "village";
-        const bk = b ? `${state.match}:${state.raidNo}` : "";
-        if (mode !== boardMode || bk !== battleKey) { boardMode = mode; battleKey = bk; clearBoard(); cellsSig = ""; }
-        drawCells();
-        if (b) {
-            if (b.attacker === me && (b.army[selTroop] || 0) <= 0) selTroop = [...KINDS, "hero"].find(k => b.army[k] > 0) || selTroop;
-            syncBuildings(b.buildings, false); syncTroops(b); syncFx(b);
-        } else {
-            const list = []; eachB(v, (bd, x, y) => list.push({ id: `v${y * GRID + x}`, t: bd.t, l: bd.l, x, y }));
-            syncBuildings(list, true);
-        }
-        drawMarks(); drawPrev();
-        const sig = [state.phase, b ? Math.ceil(b.time) + ":" + b.deadW + ":" + JSON.stringify(b.army) + ":" + b.rageUsed + ":" + (heroOf(b) ? 1 : 0) + ":" + b.attacker : "", Math.floor(v.gold), Math.floor(v.elixir), JSON.stringify(v.army), sel ? sel.x + "," + sel.y : "", buildType, moveFrom ? 1 : 0, selTroop, state.ready.join(""), thLvl(v)].join("|");
-        if (sig !== panelSig) { panelSig = sig; panelEl.innerHTML = panelHTML(); }
-        renderOverlay(); renderCheats(); syncUI();
-    }
-    function publish() {
-        render();
-        if (online && isHost) room.publishState(state).catch(console.warn);
-    }
-
-    /* ---------------- input ---------------- */
-    function cellAction(x, y) {
-        if (helpOpen || cheatOpen || paused) return;
-        const me = mySeat(), v = state.villages[me], b = state.battle;
-        cursor = { x, y };
-        if (state.phase === "raid" && b) {
-            if (b.attacker === me && !b.done) {
-                if (!ring(x, y)) { note("Deploy on the outer ring."); return; }
-                submitAction({ t: "deploy", k: selTroop, x, y });
-            }
-            return;
-        }
-        if (state.phase !== "build") return;
-        if (moveFrom) {
-            if (!v.grid[y][x]) { submitAction({ t: "move", x0: moveFrom.x, y0: moveFrom.y, x1: x, y1: y }); moveFrom = null; sel = { x, y }; }
-            else note("Occupied cell.");
-            publish(); return;
-        }
-        if (v.grid[y][x]) { sel = { x, y }; buildType = null; publish(); return; }
-        if (buildType) {
-            if (canPlace(v, buildType, x, y)) submitAction({ t: "build", b: buildType, x, y });
-            else note(countT(v, buildType) >= maxCount(buildType, thLvl(v)) ? "Limit reached — upgrade Town Hall." : "Not enough resources or blocked.");
-            return;
-        }
-        sel = null; publish();
-    }
-    function primary() {
-        const p = state.phase;
-        if (p === "build") submitAction({ t: online ? "ready" : "attack" });
-        else if (p === "between" || p === "final") submitAction({ t: "continue" });
-    }
-    function virtualKey(k) {
-        if (helpOpen || cheatOpen || paused) return;
-        if (k === "up") cursor.y = clamp(cursor.y - 1, 0, GRID - 1);
-        else if (k === "down") cursor.y = clamp(cursor.y + 1, 0, GRID - 1);
-        else if (k === "left") cursor.x = clamp(cursor.x - 1, 0, GRID - 1);
-        else if (k === "right") cursor.x = clamp(cursor.x + 1, 0, GRID - 1);
-        else if (k === "ok") { cellAction(cursor.x, cursor.y); return; }
-        else if (k === "cancel") { buildType = null; sel = null; moveFrom = null; cheatOpen = false; }
-        publish();
-    }
-    function handleClick(e) {
-        const t = e.target;
-        if (!t || !t.closest) return;
-        if (t.closest("[data-exit]")) { onExit(); return; }
-        if (t.closest("[data-help]")) { toggleHelp(); return; }
-        if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
-        if (t.closest("[data-pause]")) { togglePause(); return; }
-        if (t.closest("[data-resume]")) { togglePause(false); return; }
-        if (t.closest("[data-restart]")) { restart(); return; }
-        if (t.closest("[data-cheats]")) { if (!online) { cheatOpen = !cheatOpen; if (cheatOpen) helpOpen = false; render(); } return; }
-        const vk = t.closest("[data-vk]"); if (vk) { virtualKey(vk.dataset.vk); return; }
-        const ch = t.closest("[data-cheat]"); if (ch) { if (ch.dataset.cheat === "close") { cheatOpen = false; render(); } else cheat(ch.dataset.cheat); return; }
-        if (helpOpen || cheatOpen || paused) return;
-        const el = t.closest("[data-act]"); if (!el || !state) return;
-        const act = el.dataset.act;
-        if (act === "primary") primary();
-        else if (act === "pad") { padOn = !padOn; padBtn.classList.toggle("on", padOn); wrap.classList.toggle("pad-on", padOn); }
-        else if (act === "build") { buildType = el.dataset.b; sel = null; moveFrom = null; publish(); }
-        else if (act === "train") submitAction({ t: "train", k: el.dataset.k });
-        else if (act === "quick") submitAction({ t: "quick" });
-        else if (act === "upgrade" && sel) submitAction({ t: "upgrade", x: sel.x, y: sel.y });
-        else if (act === "move" && sel) { moveFrom = moveFrom ? null : { ...sel }; publish(); }
-        else if (act === "deselect") { sel = null; moveFrom = null; publish(); }
-        else if (act === "pick") { selTroop = el.dataset.k; publish(); }
-        else if (act === "rage") submitAction({ t: "rage" });
-        else if (act === "all") submitAction({ t: "all" });
-        else if (act === "end") submitAction({ t: "end" });
-        else if (act === "continue") submitAction({ t: "continue" });
-    }
-    function handlePointer(e) {
-        if (helpOpen || cheatOpen || paused) return;
-        const c = e.target.closest?.(".cv-cell"); if (!c || !state) return;
-        e.preventDefault();
-        cellAction(Number(c.dataset.x), Number(c.dataset.y));
-    }
-    function handleMove(e) {
-        const c = e.target.closest?.(".cv-cell"); if (!c || !state) return;
-        const x = Number(c.dataset.x), y = Number(c.dataset.y);
-        if (x !== cursor.x || y !== cursor.y) { cursor = { x, y }; drawMarks(); drawPrev(); }
-    }
-    function handleKey(e) {
-        if (!root.isConnected || !state) return;
-        const tag = (e.target && e.target.tagName) || "";
-        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-        const code = e.code || "", k = e.key, low = k.toLowerCase();
-        /* priority: help -> cheats -> pause -> escape -> restart -> game actions */
-        if (code === "KeyH" || k === "?") { if (!e.repeat) toggleHelp(); e.preventDefault(); return; }
-        if (code === "KeyC") {
-            if (!e.repeat && !online && !helpOpen) { cheatOpen = !cheatOpen; render(); }
-            e.preventDefault(); return;
-        }
-        if (code === "KeyP") {
-            if (!e.repeat && !helpOpen && !cheatOpen) togglePause();
-            e.preventDefault(); return;
-        }
-        if (k === "Escape") {
-            if (helpOpen) toggleHelp(false);
-            else if (cheatOpen) { cheatOpen = false; render(); }
-            else if (paused) togglePause(false);
-            else virtualKey("cancel");
-            e.preventDefault(); return;
-        }
-        if (code === "KeyR") {
-            if (!e.repeat && !online && !helpOpen && !cheatOpen) restart();
-            e.preventDefault(); return;
-        }
-        if (tag === "BUTTON") return; /* keep native Enter/Space on HUD buttons */
-        if (helpOpen || cheatOpen || paused) { e.preventDefault(); return; }
-
-        const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", " ": "ok" };
-        if (map[k]) { e.preventDefault(); virtualKey(map[k]); return; }
-        const b = state.battle, raid = state.phase === "raid" && b && b.attacker === mySeat();
-        if (raid) {
-            if (["1", "2", "3", "4"].includes(k)) { selTroop = [...KINDS, "hero"][Number(k) - 1]; publish(); }
-            else if (low === "g") submitAction({ t: "rage" });
-            else if (low === "d") submitAction({ t: "all" });
-            else if (low === "x") submitAction({ t: "end" });
-            return;
-        }
-        if (state.phase === "build") {
-            if (["1", "2", "3", "4", "5"].includes(k)) { buildType = SHOP[Number(k) - 1]; sel = null; moveFrom = null; publish(); }
-            else if (low === "q") submitAction({ t: "train", k: "barb" });
-            else if (low === "w") submitAction({ t: "train", k: "arch" });
-            else if (low === "e") submitAction({ t: "train", k: "giant" });
-            else if (low === "f") submitAction({ t: "quick" });
-            else if (low === "u" && sel) submitAction({ t: "upgrade", x: sel.x, y: sel.y });
-            else if (low === "m" && sel) { moveFrom = moveFrom ? null : { ...sel }; publish(); }
-        }
-        if (low === "a") primary();
-        else if (low === "v") { padOn = !padOn; padBtn.classList.toggle("on", padOn); wrap.classList.toggle("pad-on", padOn); }
-    }
-    root.addEventListener("click", handleClick);
-    board.addEventListener("pointerdown", handlePointer);
-    board.addEventListener("pointermove", handleMove);
-    window.addEventListener("keydown", handleKey);
-
-    /* ---------------- loops (host / AI only) ---------------- */
-    let simId = null, acc = 0, tickN = 0;
-    if (isHost) {
-        simId = setInterval(() => {
-            if (!state || paused || helpOpen || cheatOpen) return;
-            const dt = 0.1; tickN++;
-            acc += dt;
-            if (acc >= 1) {
-                acc -= 1;
-                produce(state.villages[0]);
-                if (online) produce(state.villages[1]);
-                if (state.phase !== "raid") publish();
-            }
-            if (state.phase === "coin") {
-                state.coinT -= dt;
-                if (state.coinT <= 0) { startRaid(1); publish(); }
-            } else if (state.phase === "raid" && state.battle && !state.battle.done) {
-                const b = state.battle;
-                tickBattle(b, dt, flags, mySeat());
-                if (b.done) { settleRaid(); publish(); }
-                else if (!online || tickN % 2 === 0) publish();
-                else render();
-            }
-        }, 100);
-    }
-
-    /* ---------------- room wiring / boot ---------------- */
-    const offs = [];
-    const keep = (fn) => { if (typeof fn === "function") offs.push(fn); };
-    if (online) {
-        keep(room.onRoom((r) => { roomData = r; render(); }));
-        if (isHost) {
-            state = initState(); publish();
-            keep(room.onAction((a) => applyAction(a, state ? 1 - state.seatHost : 1)));
-        } else {
-            keep(room.onState((s) => { if (s) { state = s; render(); } }));
-        }
-    } else {
-        state = initState();
-        render();
-    }
-    padBtn.classList.toggle("on", padOn);
-    wrap.classList.toggle("pad-on", padOn);
-
+  function freshState() {
     return {
-        destroy() {
-            if (simId) clearInterval(simId);
-            clearT(noteTimer);
-            for (const t of fxTimers) clearT(t); fxTimers.clear();
-            root.removeEventListener("click", handleClick);
-            board.removeEventListener("pointerdown", handlePointer);
-            board.removeEventListener("pointermove", handleMove);
-            window.removeEventListener("keydown", handleKey);
-            for (const off of offs) { try { off(); } catch (_) { } }
-            root.replaceChildren();
-        },
+      v: 2, phase: "build", round: 1, mode: "hv", levels: { hv: 6, bb: 6, cc: 2 }, district: "peak", stage: 1,
+      gold: 1200, elixir: 1200, army: { barb: 0, arch: 0, giant: 0 },
+      layouts: {}, battle: null, enemy: null, aiArmy: null, lastResult: null,
+      heat: 0, showRanges: false,
     };
+  }
+  function saveState() { try { localStorage.setItem(CAMPAIGN_STORE, JSON.stringify(state)); saveGbisState(gbis); } catch {} }
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(CAMPAIGN_STORE);
+      if (raw) { const p = JSON.parse(raw); if (p && p.v === 2) { state = { ...freshState(), ...p }; state.layouts = p.layouts || {}; state.levels = { ...freshState().levels, ...(p.levels||{}) }; return; } }
+    } catch {}
+    state = freshState();
+    seedStarter();
+  }
+  function seedStarter() {
+    const hvKey = layoutKey("hv", 6, "peak");
+    if (state.layouts[hvKey]?.buildings?.length) return;
+    const b = generateLayout("hv", 6, "peak", "ring", "cv-starter-hv6");
+    state.layouts[hvKey] = { buildings: b };
+  }
+
+  function updateBest() {
+    const score = thLvl() * 100 + bhLvl() * 10 + chLvl();
+    if (!cheated && score > best) { best = score; try { localStorage.setItem(META.bestKey, String(best)); } catch {} }
+  }
+
+  /* ---------------- dynamic board ---------------- */
+  let W = 44, H = 44, CELL = 10, MARGIN = 10, VIEW_W = 460, VIEW_H = 460;
+  function syncBoardDims() {
+    const d = dims(); const nW=d.w, nH=d.h;
+    const maxPx = 520;
+    let nCell = Math.floor(Math.min(maxPx / nW, maxPx / nH));
+    nCell = clamp(nCell, 6, 24);
+    const nMargin = Math.max(6, Math.round(nCell / 2));
+    const nVW = nW * nCell + nMargin * 2, nVH = nH * nCell + nMargin * 2;
+    const changed = nW!==W || nH!==H || nCell!==CELL;
+    W=nW; H=nH; CELL=nCell; MARGIN=nMargin; VIEW_W=nVW; VIEW_H=nVH;
+    if (board) { board.setAttribute("viewBox", `0 0 ${VIEW_W} ${VIEW_H}`); board.style.aspectRatio = `${VIEW_W}/${VIEW_H}`; }
+    cursor.x=clamp(cursor.x,0,W-1); cursor.y=clamp(cursor.y,0,H-1); if (changed) { for (const m of [bNodes,tNodes,fNodes]) { for (const n of m.values()) n.remove(); m.clear(); } gBuilds.innerHTML=""; gTroops.innerHTML=""; gFx.innerHTML=""; cellsSig=""; }
+  }
+
+  /* ---------------- catalog helpers for campaign ---------------- */
+  const BUILDABLE_CATS = new Set(["def","res","army","trap","wall","spec"]);
+  function shopDefs() {
+    const mode = curMode(), lvl = curLevel(), dist = curDistrict();
+    return Object.values(DEF[mode]).filter(d => BUILDABLE_CATS.has(d.cat) && maxAt(d, lvl, dist) > 0 && d.id !== "wall");
+  }
+  function canPlaceDef(d, x, y) {
+    const mode = curMode(), lvl = curLevel(), dist = curDistrict();
+    const list = bs();
+    if (countOf(list, d.id) >= maxAt(d, lvl, dist)) return { ok:false, reason:"limit" };
+    if (collides(list, x, y, d.w, d.h, W, H, null, mode)) return { ok:false, reason:"blocked" };
+    const cost = buildCost(d);
+    if (cost.gold > state.gold || cost.elixir > state.elixir) return { ok:false, reason:"resource" };
+    return { ok:true };
+  }
+  function buildCost(d) {
+    // Simple campaign cost based on footprint/category/tier
+    const base = d.cat==="wall"?25:d.cat==="trap"?120:d.cat==="def"?180:d.cat==="res"?120:d.cat==="army"?160:220;
+    const size = d.w*d.h;
+    const gold = d.cat==="res" && d.id.includes("collector")?0:Math.round(base*size*0.6);
+    const elixir = d.cat==="res" && d.id.includes("collector")?Math.round(base*size*0.6):(d.cat==="res"?0:Math.round(base*size*0.4));
+    return { gold: d.cat==="wall"?0:gold, elixir: d.cat==="wall"?elixir||Math.round(base*0.4):elixir };
+  }
+  function upCost(d, lvl) { const c = buildCost(d); const m = Math.pow(lvl+1,1.35); return { gold: Math.round(c.gold*m*0.8+50*lvl), elixir: Math.round(c.elixir*m*0.8+40*lvl) }; }
+  function buildingHp(d, lvl) { const base = d.cat==="def"?220:d.cat==="res"?120:d.cat==="army"?140:d.cat==="trap"?60:d.cat==="wall"?80:260; return Math.round(base + base*0.22*(lvl-1) + (d.w*d.h)*18); }
+  function buildingDps(d, lvl) { if (!d.range || d.cat==="trap") return 0; const base = d.dps ? d.dps*8 : 12; return Math.round(base + base*0.18*(lvl-1)); }
+  function buildingRange(d) { return d.range || 0; }
+  function isDefense(d) { return d.cat === "def" || d.id === "townhall" || d.id === "builderhall" || d.id === "capitalhall" || d.id === "districthall"; }
+  function isHall(d) { return ["townhall","builderhall","capitalhall","districthall"].includes(d.def || d.id); }
+
+  /* ---------------- battle sim (large grid, footprints) ---------------- */
+  const TROOPS = {
+    barb:  { label:"Barbarian", hp:70,  dps:14, spd:2.2, cost:25, range:0.8, rate:0.8 },
+    arch:  { label:"Archer",    hp:45,  dps:12, spd:2.0, cost:40, range:3.2, rate:0.9 },
+    giant: { label:"Giant",     hp:330, dps:18, spd:1.3, cost:120,range:0.9, rate:1.0, pref:"def" },
+    hero:  { label:"Hero",      hp:650, dps:26, spd:2.0, cost:0,  range:1.0, rate:0.8 },
+  };
+  const KINDS = ["barb","arch","giant"];
+  const armyTotal = (a) => KINDS.reduce((s,k)=>s+(a?.[k]||0),0);
+  function bCenter(b) { return { x: b.x + b.w/2, y: b.y + b.h/2 }; }
+  function bDist(ax,ay,b) { const c=bCenter(b); return Math.hypot(ax-c.x, ay-c.y); }
+
+  function battleFromLayout(buildings, mode) {
+    const list = []; let nid=1;
+    for (const b of buildings) {
+      const d = getDef(mode,b.def); if (!d) continue;
+      const hp = buildingHp(d,b.lvl||1);
+      list.push({ id:nid++, def:b.def, cat:d.cat, l:b.lvl||1, x:b.x, y:b.y, w:b.w, h:b.h, hp, maxHp:hp, dps:buildingDps(d,b.lvl||1), range:buildingRange(d), dead:false, cd:Math.random()*0.6, hits:d.hits||"g" });
+    }
+    return list;
+  }
+  function makeBattle(buildings, army, auto, time, meta={}) {
+    return {
+      buildings: buildings.map(b=>({...b})), troops:[], fx:[], nid:1000, clock:0, time,
+      army: { barb:army.barb||0, arch:army.arch||0, giant:army.giant||0, hero:army.hero?1:0 },
+      totalW: buildings.reduce((s,b)=>s+b.w*b.h,0), deadW:0, thDown:false,
+      rage:0, rageUsed:false, auto:Boolean(auto), nextDeploy:1.2,
+      done:false, pct:0, stars:0, meta,
+    };
+  }
+  const addFx = (b,f) => { b.fx.push({ id:b.nid++, born:b.clock, ...f }); if (b.fx.length>80) b.fx.shift(); };
+  function freeRing(b) {
+    const out = [];
+    for (let y=0;y<H;y++) for (let x=0;x<W;x++) {
+      if (!ringCell(x,y,W,H)) continue;
+      if (b.buildings.some(d=>!d.dead && x>=d.x && x<d.x+d.w && y>=d.y && y<d.y+d.h)) continue;
+      out.push({x,y});
+    }
+    return out.sort(()=>Math.random()-0.5);
+  }
+  function deploy(b,k,x,y) {
+    if (b.done || !ringCell(x,y,W,H) || (b.army[k]||0)<=0) return false;
+    if (b.buildings.some(d=>!d.dead && x>=d.x && x<d.x+d.w && y>=d.y && y<d.y+d.h)) return false;
+    const s = TROOPS[k];
+    b.troops.push({ id:b.nid++, k, x,y, hp:s.hp, maxHp:s.hp, dps:s.dps, spd:s.spd, range:s.range, rate:s.rate, cd:.3, tgt:0 });
+    b.army[k]--; addFx(b,{type:"dep",x,y,ttl:.5}); return true;
+  }
+  function deployAll(b) {
+    const cells = freeRing(b); if (!cells.length) return;
+    const order=["hero","giant","arch","barb"]; let i=0;
+    for (const k of order) while((b.army[k]||0)>0 && i<120){ const c=cells[i%cells.length]; deploy(b,k,c.x,c.y); i++; }
+  }
+  function killB(b,d) { d.hp=0; d.dead=true; b.deadW += d.w*d.h; if (isHall(d)) b.thDown=true; const c=bCenter(d); addFx(b,{type:"boom",x:c.x,y:c.y,r:Math.max(10,CELL*0.8),ttl:.45}); }
+  const starsFor = (pct, th) => (pct>=50?1:0) + (th?1:0) + (pct>=100?1:0);
+  const heroOf = (b) => b.troops.find(t=>t.k==="hero");
+  const rageOn = (b,t) => b.rage > b.clock && (()=>{ const h=heroOf(b); return h && dist(h.x,h.y,t.x,t.y)<=3.5; })();
+
+  function tickBattle(b, dt) {
+    b.clock += dt;
+    if (!flags.freeze) b.time -= dt;
+    if (b.auto && b.clock >= b.nextDeploy) {
+      b.nextDeploy = b.clock + 0.9;
+      const cells = freeRing(b);
+      if (cells.length) { const k = b.army.hero>0?"hero":KINDS.find(k=>b.army[k]>0); if (k) deploy(b,k,cells[0].x,cells[0].y); }
+      const h = heroOf(b);
+      if (h && !b.rageUsed && (h.hp < h.maxHp*0.6 || b.clock > 15)) { b.rage = b.clock + 6; b.rageUsed = true; addFx(b,{type:"rage",x:h.x,y:h.y,ttl:.8}); }
+    }
+    for (const t of b.troops) {
+      let tg = b.buildings.find(d=>d.id===t.tgt && !d.dead);
+      if (!tg) {
+        let pool = b.buildings.filter(d=>!d.dead);
+        if (t.k === "giant") { const defs = pool.filter(d=>d.cat==="def"||isHall(d)); if (defs.length) pool = defs; }
+        let bd = Infinity;
+        for (const d of pool) { const dd = bDist(t.x,t.y,d); if (dd < bd) { bd=dd; tg=d; } }
+        t.tgt = tg ? tg.id : 0;
+      }
+      if (!tg) continue;
+      const tc = bCenter(tg); const d = dist(t.x,t.y,tc.x,tc.y); const reach = t.range + Math.max(tg.w,tg.h)*0.35;
+      const boost = rageOn(b,t);
+      if (d <= reach) {
+        t.cd -= dt;
+        if (t.cd <= 0) {
+          t.cd = t.rate;
+          let dmg = t.dps * t.rate * (boost?2:1);
+          if (!b.auto && flags.onehit) dmg = 99999;
+          if (!(b.auto && flags.god)) tg.hp -= dmg;
+          if (t.k === "arch") addFx(b,{type:"shot",kind:"arrow",x0:t.x,y0:t.y,x1:tc.x,y1:tc.y,ttl:Math.max(.12,d*CELL/500)});
+          else addFx(b,{type:"slash",x:tc.x,y:tc.y,ang:Math.atan2(tc.y-t.y,tc.x-t.x)*180/Math.PI,ttl:.3});
+          if (tg.hp <= 0) killB(b,tg);
+        }
+      } else {
+        const mv = Math.min(t.spd * (boost?1.3:1) * dt, d - reach*0.9);
+        t.x += (tc.x-t.x)/d*mv; t.y += (tc.y-t.y)/d*mv;
+      }
+    }
+    for (const d of b.buildings) {
+      if (d.dead || !d.dps || !d.range) continue;
+      d.cd -= dt; if (d.cd > 0) continue;
+      let bestT=null, bd=d.range; const dc=bCenter(d);
+      for (const t of b.troops) { const dd=dist(dc.x,dc.y,t.x,t.y); if (dd<=bd){ bd=dd; bestT=t; } }
+      if (bestT) {
+        d.cd = 1.0;
+        if (!(flags.god && !b.auto)) bestT.hp -= d.dps;
+        addFx(b,{type:"shot",kind:d.def==="cannon"||d.def==="ricochet"?"ball":"bolt",x0:dc.x,y0:dc.y,x1:bestT.x,y1:bestT.y,ttl:Math.max(.12,bd*CELL/400)});
+        addFx(b,{type:"ring",x:dc.x,y:dc.y,r:d.range,ttl:.4});
+        if (d.def==="cannon"||d.def==="mortar"||d.def==="bombtower") addFx(b,{type:"splash",x:bestT.x,y:bestT.y,ttl:.35});
+      }
+    }
+    for (let i=b.troops.length-1;i>=0;i--) { const t=b.troops[i]; if (t.hp<=0){ addFx(b,{type:"boom",x:t.x,y:t.y,r:8,ttl:.35}); b.troops.splice(i,1); } }
+    b.fx = b.fx.filter(f=>f.born+f.ttl > b.clock);
+    const left = armyTotal(b.army) + b.army.hero;
+    if (b.buildings.every(d=>d.dead) || b.time<=0 || (b.troops.length===0 && left===0)) finishBattle(b);
+  }
+  function finishBattle(b) { if (b.done) return; b.done=true; b.pct = b.totalW ? Math.round(100*b.deadW/b.totalW) : 0; b.stars = starsFor(b.pct, b.thDown); }
+
+  /* ---------------- enemy generation (GBIS-powered) ---------------- */
+  function armyStats(army) { let hp=TROOPS.hero.hp,dps=TROOPS.hero.dps; for(const k of KINDS){ hp+=(army[k]||0)*TROOPS[k].hp; dps+=(army[k]||0)*TROOPS[k].dps; } return {hp,dps}; }
+  function genEnemy() {
+    const mode = curMode(), lvl = curLevel(), dist = curDistrict();
+    const arch = ARCH[state.round % ARCH.length].id;
+    const seed = `cv-enemy-${mode}-${lvl}-${dist}-${state.round}-${Date.now()}`;
+    let buildings = generateLayout(mode, lvl, dist, arch, seed);
+    // Scale enemy for fairness: keep it beatable by current army
+    const A = armyStats(state.army);
+    const bList = battleFromLayout(buildings, mode);
+    const totalHP = bList.reduce((s,b)=>s+b.hp,0);
+    const targetHP = Math.max(800, A.dps * ATK_TIME * 0.65);
+    const scale = clamp(targetHP / Math.max(1,totalHP), 0.45, 1.25);
+    for (const b of bList) { b.hp = Math.round(b.hp*scale); b.maxHp=b.hp; b.dps = Math.round(b.dps*clamp(0.7 + state.round*0.03,0.7,1.2)); }
+    const loot = 300 + 250*lvl + 120*state.round;
+    return { buildings: bList, pool:{ gold:loot, elixir:loot }, arch, seed };
+  }
+  function genAiArmy() {
+    const mode = curMode(), lvl = curLevel();
+    // scale by player's defense rating
+    const an = analyze(bs(), mode, lvl, curDistrict(), weightsFor());
+    let power = 80 + an.rating*4 + lvl*40 + state.round*30;
+    let budget = power * 0.55;
+    const army = { barb:0, arch:0, giant:0 }; let hero = thLvl()>=3;
+    if (hero) budget -= 320;
+    const price = { barb:45, arch:65, giant:170 };
+    const cap = Math.min(30, 6 + Math.floor(state.round*1.5));
+    let total=0;
+    while (budget>45 && total<cap) { const k = KINDS[(Math.random()*3)|0]; if (budget>=price[k]) { army[k]++; budget-=price[k]; total++; } }
+    if (army.barb<2) army.barb=2;
+    return { army, hero };
+  }
+
+  /* ---------------- phase flow ---------------- */
+  function startAttack() {
+    syncBoardDims();
+    state.enemy = genEnemy();
+    state.battle = makeBattle(state.enemy.buildings, { ...state.army, hero:true }, false, ATK_TIME, { kind:"attack", arch: state.enemy.arch });
+    state.phase = "attack";
+  }
+  function startDefense() {
+    syncBoardDims();
+    state.aiArmy = genAiArmy();
+    const defBuildings = battleFromLayout(bs(), curMode());
+    state.battle = makeBattle(defBuildings, { ...state.aiArmy.army, hero: state.aiArmy.hero }, true, DEF_TIME, { kind:"defense" });
+    state.phase = "defense";
+  }
+  function settleAttack() {
+    const b = state.battle; const f = b.pct/100;
+    const gold = Math.round(state.enemy.pool.gold*f), elixir = Math.round(state.enemy.pool.elixir*f);
+    const cap = resCap(); state.gold = Math.min(cap, state.gold+gold); state.elixir = Math.min(cap, state.elixir+elixir);
+    state.army = { barb:b.army.barb, arch:b.army.arch, giant:b.army.giant };
+    state.lastResult = { kind:"attack", pct:b.pct, stars:b.stars, loot:{gold,elixir} };
+    state.phase = "final";
+  }
+  function settleDefense() {
+    const b = state.battle;
+    const survived = !b.thDown;
+    const defWin = survived && b.stars <= 1; // defender win if attacker got <=1 star
+    if (!survived) {
+      state.lastResult = { kind:"defense", survived:false, pct:b.pct, stars:b.stars };
+      recordAutoBattle(gbis, { mode:curMode(), level:curLevel(), district:curDistrict(), arch:"defense", result:"loss", stars:b.stars, dest:b.pct, attacker:"ai", note:`Defense failed round ${state.round}` });
+      saveGbisState(gbis);
+      state.phase = "gameover"; return;
+    }
+    const bonus = 120 + 35*state.round; const cap = resCap();
+    state.gold = Math.min(cap, state.gold+bonus); state.elixir = Math.min(cap, state.elixir+bonus);
+    state.lastResult = { kind:"defense", survived:true, pct:b.pct, stars:b.stars, bonus, defWin };
+    recordAutoBattle(gbis, { mode:curMode(), level:curLevel(), district:curDistrict(), arch:"defense", result: defWin?"win":"loss", stars:b.stars, dest:b.pct, attacker:"ai", note:`Defense round ${state.round}` });
+    saveGbisState(gbis);
+    state.phase = "final";
+  }
+  function toBuild() {
+    state.battle=null; state.enemy=null; state.aiArmy=null; state.lastResult=null;
+    updateBest();
+    if (goalReached()) { state.phase="victory"; saveState(); return; }
+    state.round++; state.phase="build"; saveState();
+  }
+
+  /* ---------------- UI state ---------------- */
+  let buildDef = null, sel = null, moveFrom = null, selTroop = "barb";
+  let cursor = { x:0, y:0 }, padOn = false, cheatOpen = false, helpOpen = true, paused = false, gbisOpen = false;
+  let gbisTab = "analysis"; // analysis | generate | optimize | templates | battles | data
+  let analysis = null, heatMap = null;
+  let panelSig = "", cellsSig = "", boardMode = "", battleKey = "", noteTimer = null;
+  const bNodes = new Map(), tNodes = new Map(), fNodes = new Map(); const fxTimers = new Set();
+  try { padOn = matchMedia("(pointer:coarse)").matches; } catch {}
+
+  const liveTimers = new Map(); let deferredTimers = [];
+  function setT(fn, ms) { const token={}; const arm=(wait)=>{ const id=setTimeout(()=>{ liveTimers.delete(token); fn(); }, wait); liveTimers.set(token,{fn,due:Date.now()+wait,id}); }; token.arm=arm; if(paused) deferredTimers.push({token,fn,wait:Math.max(0,ms)}); else arm(ms); return token; }
+  function clearT(token){ if(!token) return; const rec=liveTimers.get(token); if(rec){ clearTimeout(rec.id); liveTimers.delete(token); } deferredTimers = deferredTimers.filter(d=>d.token!==token); }
+  function pauseTimers(){ const now=Date.now(); for(const [token,rec] of liveTimers){ clearTimeout(rec.id); deferredTimers.push({token,fn:rec.fn,wait:Math.max(0,rec.due-now)}); } liveTimers.clear(); }
+  function resumeTimers(){ const q=deferredTimers; deferredTimers=[]; for(const d of q) d.token.arm(d.wait); }
+
+  /* ---------------- shell ---------------- */
+  createGameShell(root, {
+    prefix: "cv", dataKey: "cv", category: context.category || META.category,
+    hud: { hiddenChips: ["turn","score","best"], values: { gold: "0" } },
+    info: [
+      { raw: '<span class="gui-chip e">ELIXIR <b data-hud="elixir">0</b></span>' },
+      { raw: '<span class="gui-chip">ARMY <b data-hud="army">0</b>/<b data-hud="cap">0</b></span>' },
+      { raw: '<span class="gui-chip" data-hud="gbisscore">GBIS <b data-hud="gbisval">-</b> <span data-hud="gbisgrade" class="cv-grade">-</span></span>' },
+      { raw: '<span class="gui-chip" data-hud="meta">ROUND <b data-hud="round">1</b> · BEST <b data-hud="best">0</b></span>' },
+      { raw: '<span class="gui-chip" data-hud="time" hidden>TIME <b data-hud="timeval">0s</b></span>' },
+      { raw: '<span class="gui-chip" data-hud="pct" hidden>DEST <b data-hud="pctval">0%</b></span>' },
+      { raw: '<span class="gui-chip"><i class="game-status-dot"></i><span data-status>Ready</span></span>' },
+    ],
+    controls: [
+      { label: "Attack (A)", attrs: ' data-act="primary" data-el="primary" title="Primary action (A)"', variant: "primary" },
+      { label: "GBIS", icon: "chart", attrs: ' data-act="gbis" data-el="gbisbtn" title="GBIS Lab"' },
+      { label: "Heat", icon: "flame", attrs: ' data-act="heat" data-el="heatbtn" title="Heatmap ground/air"' },
+      { label: "Range", icon: "target", attrs: ' data-act="ranges" data-el="rangebtn" title="Defense ranges"' },
+      { label: "Pad", icon: "gamepad2", attrs: ' data-act="pad" data-el="padbtn" title="Virtual pad (V)"' },
+    ],
+    board: {
+      type: "builder",
+      build(boardEl, { mk }) {
+        const svg = mk("svg", { class:"cv-bsvg", viewBox:"0 0 460 460", preserveAspectRatio:"xMidYMid meet", "data-el":"board", role:"img", "aria-label":"Village battlefield" }, boardEl);
+        for (const name of ["cells","heat","ranges","marks","builds","troops","prev","fx"]) mk("g", { "data-g": name }, svg);
+        return { svg };
+      },
+    },
+    overlays: {
+      status: { title:"Match", body:'<div data-el="ovcard"></div>', footHTML:'<div class="gui-foot" data-el="ovfoot"></div>' },
+      pause: { title:"Paused", primary:"Resume", primaryAction:"resume" },
+      cheat: {
+        title:"Cheats", closeLabel:"Close", closeAction:"cheat-close", note:"Singleplayer only",
+        toggles:[
+          { key:"cheat", value:"god", label:"God mode" },
+          { key:"cheat", value:"onehit", label:"One-hit buildings" },
+          { key:"cheat", value:"freeze", label:"Freeze battle time" },
+        ],
+        cardActions:[
+          { key:"cheat", value:"res", label:"Max resources" },
+          { key:"cheat", value:"maxv", label:"Max village" },
+          { key:"cheat", value:"army", label:"Full army" },
+          { key:"cheat", value:"hall", label:"+1 all halls" },
+          { key:"cheat", value:"win", label:"Win current battle" },
+        ],
+      },
+      help: {
+        title:"How to play", closeLabel:"Close", closeAction:"help-close",
+        sections: [
+          { title:"Campaign", items:[
+            "Goal: TH 19, BH 10, CH 10. Build -> Attack -> Defense -> Build.",
+            "Grid besar ala GBIS (HV 44x44, BB 48x24, CC 28x28). Katalog penuh HV/BB/CC.",
+            "Battle campaign otomatis dicatat ke GBIS confidence (Verified >=3 battle & confidence>=70).",
+          ]},
+          { title:"Build & GBIS", items:[
+            "Pilih bangunan dari katalog, klik grid untuk place. Pilih bangunan untuk upgrade/move/delete.",
+            "GBIS: analisis rating/grade, heatmap, range, generator, optimizer, template, battle log, bobot.",
+            "Hotkey: A attack, G heatmap, T ranges, B GBIS, H help, C cheats, P pause, R restart, Z undo.",
+          ]},
+          { title:"Battle", items:[
+            "Attack: deploy di ring luar, 1-4 pilih troop, D auto deploy, F rage, X end.",
+            "Defense: AI menyerang base kamu. TH/hall jatuh = game over.",
+          ]},
+        ],
+        note:"GBIS Lab terintegrasi di panel samping + overlay GBIS",
+        primary:"Got it", primaryAction:"help-close",
+      },
+      gbis: {
+        title:"GBIS Lab", closeLabel:"Close", closeAction:"gbis-close",
+        body:'<div class="cv-gbis" data-el="gbisbody"></div>',
+      },
+    },
+    pad: {
+      build(padEl, { mk }) {
+        const arrow = (dir,d)=>{ const btn=mk("button",{class:"gui-key",type:"button","data-vk":dir,"aria-label":dir},padEl); const svg=mk("svg",{viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":"2.4","stroke-linecap":"round","stroke-linejoin":"round"},btn); mk("path",{d},svg); };
+        arrow("up","M12 19V5M6 11l6-6 6 6"); arrow("left","M19 12H5M11 6l-6 6 6 6"); arrow("down","M12 5v14M6 13l6 6 6-6"); arrow("right","M5 12h14M13 6l6 6-6 6");
+        mk("button",{class:"gui-key",type:"button","data-vk":"ok","aria-label":"Confirm",text:"A"},padEl);
+        mk("button",{class:"gui-key",type:"button","data-vk":"cancel","aria-label":"Cancel",text:"B"},padEl);
+      },
+    },
+    onBuild(ui) {
+      const side = ui.mk("div", { class:"cv-side", "data-el":"side" }, ui.app);
+      ui.mk("div", { class:"cv-card", "data-el":"panel" }, side);
+      ui.mk("div", { class:"cv-note", "data-el":"note" }, side);
+    },
+  });
+  root.querySelectorAll("[data-cheat-close]").forEach((b)=>{ b.dataset.cheat="close"; });
+
+  const wrap = $(".cv"), board = $('[data-el="board"]');
+  const gCells=$('[data-g="cells"]'), gHeat=$('[data-g="heat"]'), gRanges=$('[data-g="ranges"]'), gMarks=$('[data-g="marks"]'), gBuilds=$('[data-g="builds"]'), gTroops=$('[data-g="troops"]'), gPrev=$('[data-g="prev"]'), gFx=$('[data-g="fx"]');
+  const panelEl=$('[data-el="panel"]'), noteEl=$('[data-el="note"]'), statusEl=$("[data-status]");
+  const ovEl=$('[data-ov="status"]'), ovHead=$('[data-ov="status"] .gui-head h3'), ovCard=$('[data-el="ovcard"]'), ovFoot=$('[data-el="ovfoot"]');
+  const cheatsEl=$('[data-ov="cheat"]'), pauseEl=$('[data-ov="pause"]'), helpEl=$('[data-ov="help"]'), gbisEl=$('[data-ov="gbis"]'), gbisBody=$('[data-el="gbisbody"]');
+  const primaryBtn=$('[data-el="primary"]'), padBtn=$('[data-el="padbtn"]'), gbisBtn=$('[data-el="gbisbtn"]'), heatBtn=$('[data-el="heatbtn"]'), rangeBtn=$('[data-el="rangebtn"]');
+  const hud = { gold:$('[data-hud="gold"]'), elixir:$('[data-hud="elixir"]'), army:$('[data-hud="army"]'), cap:$('[data-hud="cap"]'), round:$('[data-hud="round"]'), best:$('[data-hud="best"]'), time:$('[data-hud="time"]'), timeval:$('[data-hud="timeval"]'), pct:$('[data-hud="pct"]'), pctval:$('[data-hud="pctval"]'), gbisval:$('[data-hud="gbisval"]'), gbisgrade:$('[data-hud="gbisgrade"]') };
+
+  function note(msg) { noteEl.textContent = msg; clearT(noteTimer); noteTimer = setT(()=>{ noteEl.textContent=""; }, 2600); }
+  function clearBoard() { for (const m of [bNodes,tNodes,fNodes]) { for (const n of m.values()) n.remove(); m.clear(); } for (const t of fxTimers) clearT(t); fxTimers.clear(); gBuilds.innerHTML=""; gTroops.innerHTML=""; gFx.innerHTML=""; gPrev.innerHTML=""; gMarks.innerHTML=""; gHeat.innerHTML=""; gRanges.innerHTML=""; }
+
+  function defColor(d) { return CATS[d.cat]?.color || "#94a3b8"; }
+  function shortName(d) { return d.name.split(/[\s']+/).map(w=>w[0]).join("").slice(0,2).toUpperCase(); }
+  function buildingSvg(d, lvl, battle, dead, hpPct) {
+    const c = defColor(d);
+    const sz = Math.max(CELL*d.w, CELL*d.h);
+    const font = Math.max(5, Math.min(10, CELL*0.55));
+    const stroke = "rgba(0,0,0,.35)";
+    let inner = `<rect x="${-d.w*CELL/2+1}" y="${-d.h*CELL/2+1}" width="${d.w*CELL-2}" height="${d.h*CELL-2}" rx="${Math.max(2,CELL*0.2)}" fill="${dead?"#3f3f46":c}" stroke="${stroke}" stroke-width="1" opacity="${dead?0.7:0.92}"/>`;
+    if (!dead) {
+      inner += `<text x="0" y="${font*0.35}" text-anchor="middle" font-size="${font}" font-weight="700" fill="rgba(10,15,30,.85)" font-family="ui-monospace,monospace">${shortName(d)}</text>`;
+      if (lvl>1 && sz>=20) inner += `<circle cx="${d.w*CELL/2-5}" cy="${-d.h*CELL/2+5}" r="4" fill="#0d1220" stroke="#f2b23e" stroke-width="0.8"/><text x="${d.w*CELL/2-5}" y="${-d.h*CELL/2+6.5}" text-anchor="middle" font-size="5" fill="#fde68a">${lvl}</text>`;
+    } else {
+      inner += `<path d="M${-8} ${-4} l5 6 M${2} ${-5} l5 7" stroke="#71717a" stroke-width="1.5" fill="none"/>`;
+    }
+    if (battle && !dead) {
+      const bw = d.w*CELL-4, bh = Math.max(2,CELL*0.18), by = -d.h*CELL/2+2;
+      inner += `<rect x="${-bw/2}" y="${by}" width="${bw}" height="${bh}" rx="1" fill="#0d1220"/><rect class="cv-hp" x="${-bw/2}" y="${by}" width="${bw*hpPct}" height="${bh}" rx="1" fill="${hpPct>.4?"#41d98d":"#f26d6d"}"/>`;
+    }
+    return inner;
+  }
+
+  function drawCells() {
+    const b = state.battle; const myRaid = b && !b.auto && !b.done;
+    const sig = [curMode(),curKey(),state.phase,buildDef?.id||"",moveFrom?1:0,myRaid?1:0,selTroop,state.round,W,H,CELL].join("|");
+    if (sig===cellsSig) return; cellsSig=sig;
+    let s = `<rect width="${VIEW_W}" height="${VIEW_H}" rx="10" fill="${b?"#241a1c":"#16211c"}"/>`;
+    for (let y=0;y<H;y++) for (let x=0;x<W;x++) {
+      let cls="cv-cell", fill=b?"#2c2123":((x+y)%2?"#1e2b24":"#223228");
+      if (b) { if (ringCell(x,y,W,H)) cls += " dep" + (myRaid?" on":""); }
+      else if (moveFrom) { if (!bs().some(bb=>x>=bb.x&&x<bb.x+bb.w&&y>=bb.y&&y<bb.y+bb.h)) cls += " ok"; }
+      else if (buildDef) { const ok = !collides(bs(),x,y,buildDef.w,buildDef.h,W,H,null,curMode()); cls += ok?" ok":" no"; }
+      const pad = Math.max(0.5, CELL*0.06);
+      s += `<rect class="${cls}" data-x="${x}" data-y="${y}" x="${MARGIN+x*CELL+pad}" y="${MARGIN+y*CELL+pad}" width="${CELL-pad*2}" height="${CELL-pad*2}" rx="${Math.max(1,CELL*0.15)}" fill="${fill}" stroke="#ffffff08"/>`;
+    }
+    if (curMode()==="bb") {
+      const rx = MARGIN + 24*CELL;
+      s += `<rect x="${rx-2}" y="${MARGIN}" width="4" height="${H*CELL}" fill="#1d4d86" opacity="0.7"/>`;
+    }
+    gCells.innerHTML = s;
+  }
+
+  function syncBuildings(list, battleMode) {
+    const seen = new Set();
+    for (const b of list) {
+      const id = b.id; seen.add(id);
+      const d = getDef(curMode(), b.def) || { id:b.def, name:b.def, cat:b.cat||"spec", w:b.w, h:b.h };
+      let n = bNodes.get(id);
+      const hpPct = battleMode ? clamp((b.hp||0)/(b.maxHp||1),0,1) : 1;
+      if (!n) {
+        n = document.createElementNS(NS,"g");
+        n.innerHTML = buildingSvg(d, b.l||1, battleMode, !!b.dead, hpPct);
+        n.style.transform = tr(b.x + b.w/2 - 0.5, b.y + b.h/2 - 0.5);
+        gBuilds.appendChild(n); bNodes.set(id,n); n._dead=!!b.dead; n._hpPct=hpPct; n._lvl=b.l||1;
+      } else {
+        n.style.transform = tr(b.x + b.w/2 - 0.5, b.y + b.h/2 - 0.5);
+        if (battleMode) {
+          if (b.dead && !n._dead) { n.innerHTML = buildingSvg(d,b.l||1,true,true,0); n._dead=true; }
+          else if (!b.dead && Math.abs(hpPct-(n._hpPct||1))>0.01) { const hp=n.querySelector(".cv-hp"); if(hp){ const bw=d.w*CELL-4; hp.setAttribute("width",(bw*hpPct).toFixed(1)); hp.setAttribute("fill",hpPct>.4?"#41d98d":"#f26d6d"); } n._hpPct=hpPct; }
+        } else if ((b.l||1)!==n._lvl) { n.innerHTML = buildingSvg(d,b.l||1,false,false,1); n._lvl=b.l||1; }
+      }
+    }
+    for (const [id,n] of bNodes) if (!seen.has(id)) { n.remove(); bNodes.delete(id); }
+  }
+
+  function syncTroops(b) {
+    const seen = new Set();
+    for (const t of b.troops) {
+      seen.add(t.id); let n=tNodes.get(t.id);
+      const color = t.k==="hero"?"#f2b23e":t.k==="giant"?"#6366f1":t.k==="arch"?"#ec4899":"#f97316";
+      const r = t.k==="giant"?Math.max(4,CELL*0.45):t.k==="hero"?Math.max(4,CELL*0.4):Math.max(3,CELL*0.32);
+      if (!n) { n=document.createElementNS(NS,"g"); n.innerHTML=`<circle r="${r}" fill="${color}" stroke="#fff" stroke-width="1"/><rect class="cv-hp" x="${-r}" y="${-r-4}" width="${r*2}" height="2.5" rx="1" fill="#41d98d"/>`; n.style.transform=tr(t.x,t.y); gTroops.appendChild(n); tNodes.set(t.id,n); }
+      n.style.transform = tr(t.x,t.y);
+      const hp=n.querySelector(".cv-hp"); if(hp){ const pct=clamp(t.hp/t.maxHp,0,1); hp.setAttribute("width",(r*2*pct).toFixed(1)); hp.setAttribute("fill",pct>.4?"#41d98d":"#f26d6d"); }
+    }
+    for (const [id,n] of tNodes) if (!seen.has(id)) { n.remove(); tNodes.delete(id); }
+  }
+
+  function makeFx(f) {
+    const g=document.createElementNS(NS,"g");
+    if (f.type==="shot") { const col=f.kind==="arrow"?"#f9a8d4":f.kind==="ball"?"#fbbf24":"#c084fc"; g.innerHTML=`<line x1="0" y1="0" x2="${(f.x1-f.x0)*CELL}" y2="${(f.y1-f.y0)*CELL}" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`; g.style.transform=tr(f.x0,f.y0); g.style.opacity="1"; g.style.transition=`opacity ${f.ttl}s linear`; requestAnimationFrame(()=>requestAnimationFrame(()=>{ g.style.opacity="0"; })); return g; }
+    if (f.type==="boom") { g.innerHTML=`<circle r="${f.r}" fill="rgba(251,146,60,.35)" stroke="#fb923c"/>`; g.style.transform=tr(f.x,f.y); return g; }
+    if (f.type==="splash") { g.innerHTML=`<circle r="${Math.max(8,CELL*0.6)}" fill="rgba(248,113,113,.25)" stroke="#f87171"/>`; g.style.transform=tr(f.x,f.y); return g; }
+    if (f.type==="dep") { g.innerHTML=`<circle r="${Math.max(8,CELL*0.7)}" fill="none" stroke="#f2b23e" stroke-width="2"/>`; g.style.transform=tr(f.x,f.y); return g; }
+    if (f.type==="ring") { g.innerHTML=`<circle r="${f.r*CELL}" fill="none" stroke="#fca5a5" stroke-width="1.5" stroke-dasharray="4 4" opacity=".6"/>`; g.style.transform=tr(f.x,f.y); return g; }
+    if (f.type==="rage") { g.innerHTML=`<circle r="${3.5*CELL}" fill="rgba(255,107,107,.12)" stroke="#ff6b6b" stroke-width="2"/>`; g.style.transform=tr(f.x,f.y); return g; }
+    if (f.type==="slash") { g.innerHTML=`<path d="M-8 0 A8 8 0 0 1 8 0" fill="none" stroke="#fef3c7" stroke-width="2.5" transform="rotate(${f.ang||0})"/>`; g.style.transform=tr(f.x,f.y); return g; }
+    return null;
+  }
+  function syncFx(b) {
+    for (const f of b.fx) { if (fNodes.has(f.id)) continue; const n = makeFx(f); if (!n) continue; fNodes.set(f.id,n); gFx.appendChild(n); const to=setT(()=>{ n.remove(); fNodes.delete(f.id); fxTimers.delete(to); }, (f.ttl+0.2)*1000); fxTimers.add(to); }
+  }
+  /* ---------------- heatmap / ranges / preview ---------------- */
+  function drawHeat() {
+    gHeat.innerHTML = "";
+    if (!state.heat) return;
+    const a = analysis || analyze(bs(), curMode(), curLevel(), curDistrict(), weightsFor());
+    const field = state.heat === 1 ? a.ground : a.air;
+    const max = Math.max(0.001, a.maxRef || 1);
+    const { w:Wg,h:Hg } = dims();
+    let s = "";
+    for (let y=0;y<Hg;y++) for (let x=0;x<Wg;x++) {
+      const v = field[y*Wg+x] || 0; if (v <= 0) continue;
+      const t = clamp(v/max,0,1);
+      const col = state.heat===1 ? `rgba(255,107,74,${(0.08+t*0.45).toFixed(3)})` : `rgba(56,189,248,${(0.08+t*0.45).toFixed(3)})`;
+      s += `<rect x="${MARGIN+x*CELL}" y="${MARGIN+y*CELL}" width="${CELL}" height="${CELL}" fill="${col}"/>`;
+    }
+    gHeat.innerHTML = s;
+  }
+  function drawRanges() {
+    gRanges.innerHTML = "";
+    if (!state.showRanges) return;
+    let s = "";
+    for (const b of bs()) {
+      const d = getDef(curMode(), b.def); if (!d?.range) continue;
+      const cx = px(b.x+b.w/2-0.5), cy = px(b.y+b.h/2-0.5), r = d.range*CELL;
+      const col = d.hits==="A"?"#38bdf8":d.hits==="g"?"#ff6b4a":"#a78bfa";
+      s += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${col}" stroke-width="1" stroke-dasharray="3 3" opacity="0.45"/>`;
+    }
+    gRanges.innerHTML = s;
+  }
+  function drawMarks() {
+    let s = "";
+    // cursor
+    if (state.phase==="build") {
+      const c = cursor;
+      s += `<rect x="${MARGIN+c.x*CELL}" y="${MARGIN+c.y*CELL}" width="${CELL}" height="${CELL}" fill="none" stroke="#f2b23e" stroke-width="2" pointer-events="none"/>`;
+    }
+    // selection
+    if (sel && state.phase==="build") {
+      const b = bs().find(x=>x.id===sel); if (b) s += `<rect x="${MARGIN+b.x*CELL-1}" y="${MARGIN+b.y*CELL-1}" width="${b.w*CELL+2}" height="${b.h*CELL+2}" fill="none" stroke="#60a5fa" stroke-width="2" pointer-events="none"/>`;
+    }
+    // build preview
+    if (buildDef && state.phase==="build") {
+      const ok = canPlaceDef(buildDef, cursor.x, cursor.y).ok;
+      const col = ok ? "rgba(61,220,132,.35)" : "rgba(242,109,109,.35)";
+      s += `<rect x="${MARGIN+cursor.x*CELL}" y="${MARGIN+cursor.y*CELL}" width="${buildDef.w*CELL}" height="${buildDef.h*CELL}" fill="${col}" stroke="${ok?"#3ddc84":"#f26d6d"}" stroke-width="1.5" pointer-events="none"/>`;
+    }
+    // move preview
+    if (moveFrom && state.phase==="build") {
+      const b = bs().find(x=>x.id===moveFrom);
+      if (b) { const ok = !collides(bs().filter(x=>x.id!==moveFrom), cursor.x, cursor.y, b.w, b.h, W, H, null, curMode()); const col = ok?"rgba(96,165,250,.35)":"rgba(242,109,109,.35)"; s += `<rect x="${MARGIN+cursor.x*CELL}" y="${MARGIN+cursor.y*CELL}" width="${b.w*CELL}" height="${b.h*CELL}" fill="${col}" stroke="${ok?"#60a5fa":"#f26d6d"}" stroke-width="1.5" pointer-events="none"/>`; }
+    }
+    gMarks.innerHTML = s;
+  }
+  /* ---------------- undo/redo ---------------- */
+  const hist = { past: [], future: [], cap: 60 };
+  function snap() { hist.past.push(JSON.stringify({ layouts: state.layouts, gold: state.gold, elixir: state.elixir, army: state.army })); if (hist.past.length>hist.cap) hist.past.shift(); hist.future.length=0; }
+  function undo() { if (!hist.past.length || state.phase!=="build") return; hist.future.push(JSON.stringify({ layouts: state.layouts, gold: state.gold, elixir: state.elixir, army: state.army })); const p = JSON.parse(hist.past.pop()); Object.assign(state, p); sel=null; moveFrom=null; buildDef=null; panelSig=""; note("Undo"); refreshAnalysis(true); saveState(); }
+  function redo() { if (!hist.future.length || state.phase!=="build") return; hist.past.push(JSON.stringify({ layouts: state.layouts, gold: state.gold, elixir: state.elixir, army: state.army })); const p = JSON.parse(hist.future.pop()); Object.assign(state, p); sel=null; moveFrom=null; buildDef=null; panelSig=""; note("Redo"); refreshAnalysis(true); saveState(); }
+
+  /* ---------------- analysis cache ---------------- */
+  let anTimer = null;
+  function refreshAnalysis(sync=false) {
+    const run = () => { analysis = analyze(bs(), curMode(), curLevel(), curDistrict(), weightsFor()); };
+    if (sync) { clearTimeout(anTimer); run(); drawHeat(); drawRanges(); updateHud(); return; }
+    clearTimeout(anTimer); anTimer = setTimeout(() => { run(); drawHeat(); drawRanges(); updateHud(); renderGbis(); }, 80);
+  }
+
+  /* ---------------- HUD ---------------- */
+  function updateHud() {
+    hud.gold.textContent = Math.floor(state.gold);
+    hud.elixir.textContent = Math.floor(state.elixir);
+    hud.army.textContent = armyTotal(state.army);
+    hud.cap.textContent = armyCap();
+    hud.round.textContent = state.round;
+    hud.best.textContent = best;
+    const b = state.battle;
+    hud.time.hidden = !b; hud.pct.hidden = !b;
+    if (b) { hud.timeval.textContent = Math.max(0, Math.ceil(b.time)) + "s"; hud.pctval.textContent = b.pct + "%"; }
+    const a = analysis;
+    if (a) { hud.gbisval.textContent = a.rating; hud.gbisgrade.textContent = a.grade[0]; hud.gbisgrade.style.color = a.grade[1]; }
+    statusEl.textContent = state.phase==="build" ? "Build" : state.phase==="attack" ? "Attack" : state.phase==="defense" ? "Defense" : state.phase;
+    primaryBtn.querySelector(".gui-btn-label").textContent = state.phase==="build" ? "Attack (A)" : state.phase==="attack" ? "End (X)" : state.phase==="defense" ? "Skip" : state.phase==="final" ? "Next" : "Build";
+    heatBtn.classList.toggle("on", !!state.heat);
+    rangeBtn.classList.toggle("on", !!state.showRanges);
+    padBtn.classList.toggle("on", !!padOn);
+  }
+
+  /* ---------------- panel ---------------- */
+  function modeLabel(m) { return m==="hv"?"Home Village":m==="bb"?"Builder Base":"Clan Capital"; }
+  function renderPanel() {
+    const b = state.battle;
+    const sig = [state.phase, curMode(), curLevel(), curDistrict(), state.gold|0, state.elixir|0, armyTotal(state.army), sel||"", buildDef?.id||"", moveFrom||"", b?b.clock.toFixed(0):"", analysis?.rating||0, gbis.profile].join("|");
+    if (sig===panelSig) return; panelSig=sig;
+    if (state.phase==="build") return renderBuildPanel();
+    if (state.phase==="attack" || state.phase==="defense") return renderBattlePanel();
+    return renderInfoPanel();
+  }
+  function renderBuildPanel() {
+    const mode=curMode(), lvl=curLevel(), dist=curDistrict();
+    const defs = shopDefs();
+    const byCat = {}; for (const d of defs) { (byCat[d.cat] ||= []).push(d); }
+    const selB = sel ? bs().find(x=>x.id===sel) : null;
+    const selD = selB ? getDef(mode, selB.def) : null;
+    let h = `<div class="cv-panel-head"><b>${modeLabel(mode)}</b><span class="cv-pill">${LVLNAME[mode]} ${lvl}</span></div>`;
+    h += `<div class="cv-row cv-gap"><select class="cv-sel" data-act="mode">`;
+    for (const m of ["hv","bb","cc"]) h += `<option value="${m}" ${m===mode?"selected":""}>${modeLabel(m)}</option>`;
+    h += `</select><select class="cv-sel" data-act="level">`;
+    for (let i=1;i<=LVLMAX[mode];i++) h += `<option value="${i}" ${i===lvl?"selected":""}>${LVLNAME[mode]} ${i}</option>`;
+    h += `</select></div>`;
+    if (mode==="cc") { h += `<select class="cv-sel" data-act="district">`; for (const d of DISTRICTS) h += `<option value="${d.id}" ${d.id===dist?"selected":""}>${d.name}</option>`; h += `</select>`; }
+    h += `<div class="cv-row cv-gap"><button class="gui-btn gui-btn-small" data-act="profile">${gbis.profile==="war"?"War":"Farm"}</button><button class="gui-btn gui-btn-small" data-act="undo">Undo</button><button class="gui-btn gui-btn-small" data-act="redo">Redo</button></div>`;
+    // shop
+    h += `<div class="cv-sec">Build Catalog</div><div class="cv-shop">`;
+    for (const cat of ["def","res","army","trap","spec"]) {
+      const arr = byCat[cat]; if (!arr?.length) continue;
+      h += `<div class="cv-cat"><span class="cv-cat-dot" style="background:${CATS[cat].color}"></span>${CATS[cat].label}</div><div class="cv-shop-grid">`;
+      for (const d of arr) {
+        const n = countOf(bs(), d.id), mx = maxAt(d, lvl, dist);
+        const on = buildDef?.id===d.id;
+        h += `<button class="cv-shop-btn${on?" on":""}" data-act="pick" data-def="${d.id}" title="${d.name} ${d.w}x${d.h}"><span class="cv-shop-name">${d.name}</span><span class="cv-shop-meta">${n}/${mx}</span></button>`;
+      }
+      h += `</div>`;
+    }
+    h += `</div>`;
+    // inspector
+    h += `<div class="cv-sec">Inspector</div>`;
+    if (selB && selD) {
+      const cost = upCost(selD, selB.lvl||1);
+      h += `<div class="cv-ins"><b>${selD.name}</b> <span class="cv-pill">Lv ${selB.lvl||1}</span><div class="cv-dim">${selD.w}x${selD.h} · ${CATS[selD.cat]?.label||selD.cat}</div>`;
+      h += `<div class="cv-row cv-gap"><button class="gui-btn gui-btn-small" data-act="up" data-id="${selB.id}">Up ${cost.gold}g/${cost.elixir}e</button><button class="gui-btn gui-btn-small" data-act="move" data-id="${selB.id}">Move</button><button class="gui-btn gui-btn-small danger" data-act="del" data-id="${selB.id}">Del</button></div></div>`;
+    } else {
+      h += `<div class="cv-muted">Pilih bangunan di board atau dari katalog untuk place.</div>`;
+    }
+    // training
+    h += `<div class="cv-sec">Army</div><div class="cv-train">`;
+    for (const k of KINDS) { const t=TROOPS[k]; h += `<button class="gui-btn gui-btn-small" data-act="train" data-troop="${k}">${t.label} ${state.army[k]} (+${t.cost}e)</button>`; }
+    h += `</div><div class="cv-muted">Cap ${armyTotal(state.army)}/${armyCap()}</div>`;
+    panelEl.innerHTML = h;
+  }
+  function renderBattlePanel() {
+    const b = state.battle; if (!b) return;
+    const isAtk = state.phase==="attack";
+    let h = `<div class="cv-panel-head"><b>${isAtk?"Raid":"Defense"}</b><span class="cv-pill">${b.pct}% · ${b.stars}★</span></div>`;
+    h += `<div class="cv-muted">Time ${Math.max(0,Math.ceil(b.time))}s · Troops on field ${b.troops.length}</div>`;
+    if (isAtk) {
+      h += `<div class="cv-sec">Deploy</div><div class="cv-train">`;
+      for (const k of KINDS) { const on=selTroop===k; h += `<button class="gui-btn gui-btn-small${on?" on":""}" data-act="troop" data-troop="${k}">${TROOPS[k].label} ${b.army[k]}</button>`; }
+      h += `<button class="gui-btn gui-btn-small${selTroop==="hero"?" on":""}" data-act="troop" data-troop="hero">Hero ${b.army.hero||0}</button>`;
+      h += `</div><div class="cv-row cv-gap"><button class="gui-btn gui-btn-small" data-act="deployall">Deploy All (D)</button><button class="gui-btn gui-btn-small" data-act="rage">Rage (F)</button></div>`;
+      h += `<div class="cv-muted">Klik ring luar untuk deploy. 1-4 pilih troop.</div>`;
+    } else {
+      h += `<div class="cv-muted">AI menyerang base kamu. Bertahan agar TH/hall tidak hancur.</div>`;
+    }
+    h += `<div class="cv-sec">GBIS</div><div class="cv-muted">Rating ${analysis?.rating??"-"} (${analysis?.grade?.[0]||"-"}) · Confidence ${battleConfidence(gbis.battles, curKey())}% ${battleStatus(gbis.battles, curKey())}</div>`;
+    panelEl.innerHTML = h;
+  }
+  function renderInfoPanel() {
+    const r = state.lastResult;
+    let h = `<div class="cv-panel-head"><b>${state.phase.toUpperCase()}</b></div>`;
+    if (r) {
+      if (r.kind==="attack") h += `<div class="cv-ins">Destruction ${r.pct}% · ${r.stars}★<br>Loot +${r.loot.gold}g / +${r.loot.elixir}e</div>`;
+      if (r.kind==="defense") h += `<div class="cv-ins">${r.survived?"Survived":"Fallen"} · Enemy ${r.pct}% ${r.stars}★${r.bonus?`<br>Bonus +${r.bonus}g/+${r.bonus}e`:""}</div>`;
+    }
+    if (state.phase==="gameover") h += `<div class="cv-ins">Hall hancur. Campaign berakhir di round ${state.round}. Tekan Restart.</div>`;
+    if (state.phase==="victory") h += `<div class="cv-ins">Goal tercapai: TH ${thLvl()}/${LVLMAX.hv}, BH ${bhLvl()}/${LVLMAX.bb}, CH ${chLvl()}/${LVLMAX.cc}.</div>`;
+    h += `<div class="cv-sec">GBIS Confidence</div><div class="cv-muted">${battleConfidence(gbis.battles, curKey())}% · ${battleStatus(gbis.battles, curKey())} · ${gbis.battles.filter(b=>b.key===curKey()).length} battles</div>`;
+    panelEl.innerHTML = h;
+  }
+  /* ---------------- GBIS overlay ---------------- */
+  function renderGbis() {
+    if (!gbisEl || gbisEl.hidden) return;
+    const a = analysis || analyze(bs(), curMode(), curLevel(), curDistrict(), weightsFor());
+    const tabs = [["analysis","Analysis"],["generate","Generate"],["optimize","Optimize"],["templates","Templates"],["battles","Battles"],["data","Data"]];
+    let h = `<div class="cv-gbis-tabs">`;
+    for (const [id,lab] of tabs) h += `<button class="gui-btn gui-btn-small${gbisTab===id?" on":""}" data-act="gbistab" data-tab="${id}">${lab}</button>`;
+    h += `</div><div class="cv-gbis-body">`;
+    if (gbisTab==="analysis") {
+      h += `<div class="cv-gbis-score"><span class="cv-big">${a.rating}</span><span class="cv-grade" style="color:${a.grade[1]}">${a.grade[0]}</span><span class="cv-muted">${modeLabel(curMode())} ${LVLNAME[curMode()]} ${curLevel()}</span></div>`;
+      h += `<div class="cv-metrics">`; for (const m of METRICS) { const v=a.scores[m.k]||0; h += `<div class="cv-metric"><span>${m.label}</span><div class="cv-bar"><i style="width:${v}%;background:${m.color}"></i></div><b>${v}</b></div>`; } h += `</div>`;
+      h += `<div class="cv-sec">Rekomendasi</div><ul class="cv-list">`; for (const r of (a.recs||[]).slice(0,5)) h += `<li>${esc(r)}</li>`; h += `</ul>`;
+      h += `<div class="cv-sec">Matrix</div><div class="cv-matrix">`; for (const m of (a.matrix||[])) h += `<span class="cv-pill">${m.name}: ${m.val} ${m.label}</span>`; h += `</div>`;
+    } else if (gbisTab==="generate") {
+      h += `<div class="cv-sec">Generate Layout</div>`;
+      h += `<div class="cv-row cv-gap"><select class="cv-sel" data-el="genarch">`; for (const ar of ARCH) h += `<option value="${ar.id}">${ar.name}</option>`; h += `<option value="mix">Mix</option></select>`;
+      h += `<input class="cv-sel" data-el="genseed" placeholder="Seed (opsional)" value="cv-${Date.now().toString(36)}"/></div>`;
+      h += `<div class="cv-row cv-gap"><button class="gui-btn gui-btn-small" data-act="gen">Generate</button><button class="gui-btn gui-btn-small" data-act="genapply">Apply to Current</button></div>`;
+      h += `<div class="cv-muted" data-el="genstatus">Generate layout GBIS untuk mode/level aktif.</div>`;
+    } else if (gbisTab==="optimize") {
+      h += `<div class="cv-sec">Optimizer</div><div class="cv-muted">Hill-climb layout aktif. Fokus: overall/ground/air/blind/paths/resource.</div>`;
+      h += `<div class="cv-row cv-gap"><select class="cv-sel" data-el="optfocus"><option value="overall">Overall</option>${METRICS.map(m=>`<option value="${m.k}">${m.label}</option>`).join("")}</select>`;
+      h += `<select class="cv-sel" data-el="optsteps"><option value="60">60 steps</option><option value="120" selected>120 steps</option><option value="240">240 steps</option></select></div>`;
+      h += `<div class="cv-row cv-gap"><button class="gui-btn gui-btn-small" data-act="optstart">Start Optimize</button><button class="gui-btn gui-btn-small" data-act="optcancel">Cancel</button></div>`;
+      h += `<div class="cv-muted" data-el="optstatus">${optRun?"Running...":"Idle"}</div>`;
+    } else if (gbisTab==="templates") {
+      const key = curKey();
+      const conf = battleConfidence(gbis.battles, key), st = battleStatus(gbis.battles, key);
+      h += `<div class="cv-sec">Template / Confidence</div>`;
+      h += `<div class="cv-ins">Key <b>${esc(key)}</b><br>Confidence <b>${conf}%</b> · <span class="cv-pill">${st}</span><br>Battles: ${gbis.battles.filter(b=>b.key===key).length}</div>`;
+      h += `<div class="cv-row cv-gap"><button class="gui-btn gui-btn-small" data-act="tplsave">Save Template</button><button class="gui-btn gui-btn-small" data-act="tplload">Load Template</button></div>`;
+      h += `<div class="cv-muted">Template disimpan per mode-level-district. Confidence dihitung dari battle campaign otomatis.</div>`;
+    } else if (gbisTab==="battles") {
+      const key = curKey();
+      const logs = gbis.battles.filter(b=>b.key===key).slice(0,20);
+      h += `<div class="cv-sec">Battle Log (${gbis.battles.filter(b=>b.key===key).length})</div>`;
+      if (!logs.length) h += `<div class="cv-muted">Belum ada battle campaign untuk layout ini.</div>`;
+      else { h += `<div class="cv-log">`; for (const b of logs) h += `<div class="cv-log-row"><span class="cv-pill ${b.defenseWin?"on":""}">${b.defenseWin?"DEF WIN":"DEF LOSS"}</span><span>${b.dest}% · ${b.stars}★</span><span class="cv-muted">${esc(b.date)} ${esc(b.attacker||"")}</span></div>`; h += `</div>`; }
+    } else if (gbisTab==="data") {
+      h += `<div class="cv-sec">Weights (${curWkey()})</div><div class="cv-weights">`;
+      const w = weightsFor();
+      for (const m of METRICS) h += `<label class="cv-wrow"><span>${m.label}</span><input type="range" min="0" max="50" value="${w[m.k]||0}" data-act="weight" data-k="${m.k}"/><b data-wv="${m.k}">${w[m.k]||0}</b></label>`;
+      h += `</div><div class="cv-row cv-gap"><button class="gui-btn gui-btn-small" data-act="wreset">Reset Weights</button><button class="gui-btn gui-btn-small" data-act="backup">Backup JSON</button></div>`;
+      h += `<div class="cv-row cv-gap"><label class="gui-btn gui-btn-small" style="cursor:pointer">Import<input type="file" accept=".json,application/json" data-act="import" hidden></label><button class="gui-btn gui-btn-small" data-act="selftest">Self Test</button></div>`;
+      h += `<div class="cv-muted" data-el="datastatus">Backup berisi campaign state + GBIS state.</div>`;
+    }
+    h += `</div>`;
+    gbisBody.innerHTML = h;
+  }
+  const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  /* ---------------- GBIS actions state ---------------- */
+  let optRun = null, genPreview = null;
+
+  function openGbis(tab) { gbisTab = tab || gbisTab; gbisEl.hidden = false; renderGbis(); }
+  function closeGbis() { gbisEl.hidden = true; }
+  function openHelp() { helpEl.hidden = false; helpOpen = true; }
+  function closeHelp() { helpEl.hidden = true; helpOpen = false; }
+  function openCheat() { cheatsEl.hidden = false; cheatOpen = true; syncCheats(); }
+  function closeCheat() { cheatsEl.hidden = true; cheatOpen = false; }
+  function togglePause() { if (state.phase==="gameover"||state.phase==="victory") return; paused=!paused; pauseEl.hidden=!paused; if(paused) pauseTimers(); else resumeTimers(); }
+  function syncCheats() {
+    cheatsEl.querySelectorAll('[data-cheat]').forEach(el => {
+      const v = el.dataset.cheat;
+      if (v==="god"||v==="onehit"||v==="freeze") { el.classList.toggle("on", !!flags[v]); const em=el.querySelector("em"); if(em) em.textContent = flags[v]?"ON":"OFF"; }
+    });
+  }
+
+  function doAction(act, el) {
+    if (act==="primary") return primaryAction();
+    if (act==="gbis") { if (gbisEl.hidden) openGbis(gbisTab); else closeGbis(); return; }
+    if (act==="heat") { state.heat = (state.heat+1)%3; note(state.heat===0?"Heatmap off":state.heat===1?"Heatmap ground":"Heatmap air"); drawHeat(); updateHud(); return; }
+    if (act==="ranges") { state.showRanges=!state.showRanges; drawRanges(); updateHud(); return; }
+    if (act==="pad") { padOn=!padOn; const padEl=wrap.querySelector("[data-gui-pad]"); if(padEl){padEl.hidden=!padOn; padEl.style.display=padOn?"":"none";} updateHud(); return; }
+    if (act==="gbis-close" || act==="close-gbis") { closeGbis(); return; }
+    if (act==="help-close" || act==="close-help") { closeHelp(); return; }
+    if (act==="cheat-close" || act==="close-cheat") { closeCheat(); return; }
+    if (act==="resume") { if (paused) togglePause(); return; }
+    if (act==="gbistab") { gbisTab = el.dataset.tab; renderGbis(); return; }
+    if (act==="mode") { if (el.tagName==="SELECT") { setMode(el.value); } return; }
+    if (act==="level") { if (el.tagName==="SELECT") { setLevel(+el.value); } return; }
+    if (act==="district") { if (el.tagName==="SELECT") { setDistrict(el.value); } return; }
+    if (act==="profile") { gbis.profile = gbis.profile==="war"?"farm":"war"; saveGbisState(gbis); refreshAnalysis(true); panelSig=""; renderPanel(); return; }
+    if (act==="pick") { const d=getDef(curMode(), el.dataset.def); if(d){ buildDef=d; sel=null; moveFrom=null; note(`Place ${d.name} (${d.w}x${d.h})`); cellsSig=""; drawCells(); drawMarks(); } return; }
+    if (act==="up") { upgradeBuilding(el.dataset.id); return; }
+    if (act==="move") { moveFrom = el.dataset.id; buildDef=null; note("Pilih sel tujuan move"); cellsSig=""; drawCells(); drawMarks(); return; }
+    if (act==="del") { deleteBuilding(el.dataset.id); return; }
+    if (act==="train") { trainTroop(el.dataset.troop); return; }
+    if (act==="troop") { selTroop = el.dataset.troop; panelSig=""; renderPanel(); return; }
+    if (act==="deployall") { if (state.battle && state.phase==="attack") { deployAll(state.battle); } return; }
+    if (act==="rage") { if (state.battle && state.phase==="attack" && !state.battle.rageUsed) { const h=heroOf(state.battle); if(h){ state.battle.rage=state.battle.clock+6; state.battle.rageUsed=true; addFx(state.battle,{type:"rage",x:h.x,y:h.y,ttl:.8}); note("Rage!"); } } return; }
+    if (act==="undo") { undo(); return; }
+    if (act==="redo") { redo(); return; }
+    if (act==="gen") { doGenerate(); return; }
+    if (act==="genapply") { if (genPreview) { snap(); L().buildings = genPreview.map(b=>({...b})); genPreview=null; refreshAnalysis(true); panelSig=""; cellsSig=""; drawCells(); drawMarks(); renderPanel(); saveState(); note("Generated layout applied"); const gs=gbisBody?.querySelector('[data-el="genstatus"]'); if(gs) gs.textContent="Applied."; } return; }
+    if (act==="optstart") { doOptimize(); return; }
+    if (act==="optcancel") { if (optRun) { optRun.cancel(); optRun=null; } return; }
+    if (act==="tplsave") { gbis.templates[curKey()] = { buildings: deepCopy(bs()), savedAt: Date.now() }; saveGbisState(gbis); note("Template saved"); renderGbis(); return; }
+    if (act==="tplload") { const t=gbis.templates[curKey()]; if(t?.buildings){ snap(); L().buildings = deepCopy(t.buildings); refreshAnalysis(true); panelSig=""; cellsSig=""; drawCells(); renderPanel(); saveState(); note("Template loaded"); } else note("No template for this key"); return; }
+    if (act==="wreset") { gbis.weights[curWkey()] = { ...DEFAULT_WEIGHTS[curWkey()] }; saveGbisState(gbis); refreshAnalysis(true); renderGbis(); return; }
+    if (act==="backup") { doBackup(); return; }
+    if (act==="selftest") { doSelfTest(); return; }
+  }
+
+  function primaryAction() {
+    if (state.phase==="build") startAttack();
+    else if (state.phase==="attack") { if (state.battle && !state.battle.done) finishBattle(state.battle); settleAttack(); }
+    else if (state.phase==="defense") { if (state.battle && !state.battle.done) { state.battle.time=0; } }
+    else if (state.phase==="final") toBuild();
+    else if (state.phase==="gameover" || state.phase==="victory") restart();
+    panelSig=""; cellsSig=""; boardMode="";
+  }
+  function setMode(m) { if (!GRID[m]) return; state.mode=m; sel=null; buildDef=null; moveFrom=null; genPreview=null; syncBoardDims(); panelSig=""; cellsSig=""; boardMode=""; refreshAnalysis(true); renderPanel(); }
+  function setLevel(l) { l=clamp(+l||1,1,LVLMAX[curMode()]); state.levels[curMode()]=l; sel=null; buildDef=null; moveFrom=null; panelSig=""; cellsSig=""; refreshAnalysis(true); renderPanel(); saveState(); }
+  function setDistrict(d) { if (curMode()!=="cc") return; state.district=d; sel=null; buildDef=null; moveFrom=null; panelSig=""; cellsSig=""; refreshAnalysis(true); renderPanel(); saveState(); }
+  function restart() { state=freshState(); gbis=loadGbisState(); seedStarter(); sel=null; buildDef=null; moveFrom=null; genPreview=null; hist.past.length=0; hist.future.length=0; cheated=false; flags.god=flags.onehit=flags.freeze=false; syncBoardDims(); panelSig=""; cellsSig=""; boardMode=""; clearBoard(); refreshAnalysis(true); renderAll(); saveState(); note("Restarted"); }
+  function clearSel() { sel=null; buildDef=null; moveFrom=null; panelSig=""; cellsSig=""; drawCells(); drawMarks(); renderPanel(); }
+
+  function placeBuilding(d, x, y) {
+    const chk = canPlaceDef(d,x,y);
+    if (!chk.ok) { note(chk.reason==="limit"?"Limit reached":chk.reason==="resource"?"Not enough resources":"Blocked"); return; }
+    snap();
+    const cost = buildCost(d);
+    state.gold -= cost.gold; state.elixir -= cost.elixir;
+    bs().push({ id:uid(), def:d.id, x, y, w:d.w, h:d.h, rot:0, lvl:1 });
+    panelSig=""; cellsSig=""; refreshAnalysis(); renderPanel(); saveState();
+  }
+  function selectBuildingAt(x,y) {
+    const b = bs().find(bb => x>=bb.x && x<bb.x+bb.w && y>=bb.y && y<bb.y+bb.h);
+    sel = b ? b.id : null; panelSig=""; drawMarks(); renderPanel();
+  }
+  function upgradeBuilding(id) {
+    const b = bs().find(x=>x.id===id); if(!b) return;
+    const d = getDef(curMode(), b.def); if(!d) return;
+    const cost = upCost(d, b.lvl||1);
+    if (state.gold<cost.gold || state.elixir<cost.elixir) { note("Not enough resources"); return; }
+    snap(); state.gold-=cost.gold; state.elixir-=cost.elixir; b.lvl=(b.lvl||1)+1;
+    panelSig=""; refreshAnalysis(); renderPanel(); saveState(); note(`${d.name} upgraded to Lv ${b.lvl}`);
+  }
+  function deleteBuilding(id) {
+    const i = bs().findIndex(x=>x.id===id); if(i<0) return;
+    const b = bs()[i]; const d=getDef(curMode(),b.def);
+    if (isHall(b)) { note("Hall cannot be deleted"); return; }
+    snap(); bs().splice(i,1); if(sel===id) sel=null; if(moveFrom===id) moveFrom=null;
+    panelSig=""; cellsSig=""; refreshAnalysis(); renderPanel(); saveState(); note(`${d?.name||"Building"} deleted`);
+  }
+  function moveBuilding(id, x, y) {
+    const b = bs().find(x=>x.id===id); if(!b) return;
+    const others = bs().filter(x=>x.id!==id);
+    if (collides(others,x,y,b.w,b.h,W,H,null,curMode())) { note("Cannot move there"); return; }
+    snap(); b.x=x; b.y=y; moveFrom=null; sel=b.id; panelSig=""; cellsSig=""; refreshAnalysis(); renderPanel(); saveState();
+  }
+  function trainTroop(k) {
+    const t=TROOPS[k]; if(!t) return;
+    if (armyTotal(state.army)>=armyCap()) { note("Army cap reached"); return; }
+    if (state.elixir < t.cost) { note("Not enough elixir"); return; }
+    snap(); state.elixir -= t.cost; state.army[k]=(state.army[k]||0)+1; panelSig=""; renderPanel(); saveState(); updateHud();
+  }
+
+  function doGenerate() {
+    const arch = gbisBody?.querySelector('[data-el="genarch"]')?.value || "ring";
+    const seed = gbisBody?.querySelector('[data-el="genseed"]')?.value || ("cv-"+Date.now());
+    genPreview = generateLayout(curMode(), curLevel(), curDistrict(), arch, seed);
+    const sc = scoreLayout(genPreview, curMode(), curLevel(), curDistrict(), weightsFor());
+    const gs = gbisBody?.querySelector('[data-el="genstatus"]');
+    if (gs) gs.textContent = `Preview: rating ${sc.rating} (${sc.grade[0]}). Click Apply to use.`;
+    note(`Generated ${arch} rating ${sc.rating}`);
+  }
+  function doOptimize() {
+    if (optRun) return;
+    const focus = gbisBody?.querySelector('[data-el="optfocus"]')?.value || "overall";
+    const steps = +gbisBody?.querySelector('[data-el="optsteps"]')?.value || 120;
+    const os = gbisBody?.querySelector('[data-el="optstatus"]');
+    if (os) os.textContent = "Running...";
+    optRun = optimizeLayout({ buildings: deepCopy(bs()), mode: curMode(), level: curLevel(), district: curDistrict(), weights: weightsFor(), focus, seed: "cvopt", steps, onStep: ({step,steps,score}) => { const el=gbisBody?.querySelector('[data-el="optstatus"]'); if(el) el.textContent=`${step}/${steps} · score ${score}`; } });
+    optRun.promise.then((res) => {
+      optRun = null;
+      if (res.reason === "cancelled") { const el=gbisBody?.querySelector('[data-el="optstatus"]'); if(el) el.textContent="Cancelled"; return; }
+      snap(); L().buildings = res.buildings; refreshAnalysis(true); panelSig=""; cellsSig=""; drawCells(); renderPanel(); saveState();
+      const el=gbisBody?.querySelector('[data-el="optstatus"]'); if(el) el.textContent=`Done: ${res.startScore} -> ${res.rating} (+${res.rating-res.startScore})`;
+      note(`Optimized ${res.startScore} -> ${res.rating}`);
+      renderGbis();
+    });
+  }
+  function doBackup() {
+    const payload = { v:1, exportedAt: new Date().toISOString(), campaign: state, gbis };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type:"application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `clash-village-backup-${Date.now()}.json`; a.click(); URL.revokeObjectURL(a.href);
+    note("Backup downloaded");
+  }
+  function doSelfTest() {
+    const tests = [];
+    const t = (name, fn) => { try { fn(); tests.push([name,true]); } catch(e){ tests.push([name,false,e.message]); } };
+    t("catalog hv", ()=>{ if(Object.keys(DEF.hv).length<20) throw new Error("small"); });
+    t("catalog bb", ()=>{ if(Object.keys(DEF.bb).length<10) throw new Error("small"); });
+    t("catalog cc", ()=>{ if(Object.keys(DEF.cc).length<10) throw new Error("small"); });
+    t("generate hv", ()=>{ const l=generateLayout("hv",6,"peak","ring","test"); if(!l.length) throw new Error("empty"); });
+    t("analyze", ()=>{ const a=analyze(generateLayout("hv",6,"peak","comp","t2"),"hv",6,"peak",DEFAULT_WEIGHTS.hvWar); if(typeof a.rating!=="number") throw new Error("bad"); });
+    t("confidence", ()=>{ const c=battleConfidence([{key:"k",result:"win",dest:30},{key:"k",result:"win",dest:20},{key:"k",result:"win",dest:10}],"k"); if(c<70) throw new Error(String(c)); });
+    const ok = tests.filter(x=>x[1]).length;
+    const ds = gbisBody?.querySelector('[data-el="datastatus"]');
+    if (ds) ds.textContent = `Self test: ${ok}/${tests.length} passed. ${tests.filter(x=>!x[1]).map(x=>x[0]).join(", ")}`;
+    note(`Self test ${ok}/${tests.length}`);
+  }
+  /* ---------------- input ---------------- */
+  function gridFromEvent(e) {
+    const rect = board.getBoundingClientRect();
+    const sx = (VIEW_W / rect.width), sy = (VIEW_H / rect.height);
+    const x = Math.floor((e.clientX - rect.left) * sx - MARGIN) / CELL;
+    const y = Math.floor((e.clientY - rect.top) * sy - MARGIN) / CELL;
+    return { x: Math.floor(x), y: Math.floor(y) };
+  }
+  function handleBoardClick(e) {
+    if (paused) return;
+    const {x,y} = gridFromEvent(e);
+    if (x<0||y<0||x>=W||y>=H) return;
+    cursor.x = clamp(x,0,W-1); cursor.y = clamp(y,0,H-1);
+    if (state.phase==="build") {
+      if (buildDef) placeBuilding(buildDef, cursor.x, cursor.y);
+      else if (moveFrom) moveBuilding(moveFrom, cursor.x, cursor.y);
+      else selectBuildingAt(cursor.x, cursor.y);
+      drawCells(); drawMarks(); return;
+    }
+    if (state.phase==="attack" && state.battle && !state.battle.done) {
+      const ok = deploy(state.battle, selTroop==="hero"?"hero":selTroop, cursor.x, cursor.y);
+      if (ok) { cellsSig=""; drawCells(); } else note("Deploy gagal (harus di ring luar / kosong / kuota).");
+    }
+  }
+  board.addEventListener("click", handleBoardClick);
+  board.addEventListener("contextmenu", (e)=>{ e.preventDefault(); clearSel(); });
+
+  // click delegation
+  root.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act]");
+    if (btn) {
+      e.preventDefault();
+      doAction(btn.dataset.act, btn);
+      panelSig=""; renderPanel(); drawMarks(); if (!gbisEl.hidden) renderGbis(); updateHud(); return;
+    }
+    const uia = e.target.closest("[data-ui-action]");
+    if (uia) {
+      e.preventDefault();
+      const act = uia.dataset.uiAction;
+      if (act==="pause"||act==="pause-toggle") togglePause();
+      else if (act==="restart") restart();
+      else if (act==="exit") onExit?.();
+      else if (act==="help") openHelp();
+      else if (act==="cheats") openCheat();
+      else doAction(act, uia);
+      panelSig=""; renderPanel(); if (!gbisEl.hidden) renderGbis(); updateHud();
+    }
+  });
+  // cheat toggles
+  root.addEventListener("click", (e) => {
+    const ct = e.target.closest("[data-cheat]");
+    if (!ct) return;
+    const v = ct.dataset.cheat;
+    if (v==="god"||v==="onehit"||v==="freeze") { flags[v]=!flags[v]; cheated=cheated||flags[v]; syncCheats(); note(`${v} ${flags[v]?"on":"off"}`); }
+    if (v==="res") { state.gold=resCap(); state.elixir=resCap(); cheated=true; panelSig=""; renderPanel(); updateHud(); note("Max resources"); }
+    if (v==="maxv") { state.gold=resCap(); state.elixir=resCap(); state.army={barb:20,arch:20,giant:10}; cheated=true; panelSig=""; renderPanel(); updateHud(); note("Max village/army"); }
+    if (v==="army") { const cap=armyCap(); let c=cap; state.army={barb:Math.floor(c*0.5),arch:Math.floor(c*0.35),giant:Math.ceil(c*0.15)}; cheated=true; panelSig=""; renderPanel(); updateHud(); note("Full army"); }
+    if (v==="hall") { const mode=curMode(); const hid=hallIdForMode(mode,curDistrict()); const list=bs(); const b=list.find(x=>x.def===hid); if(b){ snap(); b.lvl=Math.min((b.lvl||1)+1,20); refreshAnalysis(true); panelSig=""; renderPanel(); } note("Hall +1"); }
+    if (v==="win") { if (state.battle && !state.battle.done){ state.battle.buildings.forEach(d=>{ if(!d.dead) killB(state.battle,d); }); finishBattle(state.battle); } note("Battle forced win"); }
+    if (v==="close") closeCheat();
+  });
+  // weights input
+  root.addEventListener("input", (e) => {
+    const w = e.target.closest('[data-act="weight"]');
+    if (!w) return;
+    const k = w.dataset.k, v=+w.value;
+    const wk = curWkey();
+    gbis.weights[wk][k] = v;
+    const label = gbisBody?.querySelector(`[data-wv="${k}"]`); if (label) label.textContent = v;
+    refreshAnalysis();
+    saveGbisState(gbis);
+  });
+  // import file / selects
+  root.addEventListener("change", (e) => {
+    const selEl = e.target.closest('select[data-act]');
+    if (selEl) { doAction(selEl.dataset.act, selEl); panelSig=""; renderPanel(); if(!gbisEl.hidden) renderGbis(); updateHud(); return; }
+    const inp = e.target.closest('[data-act="import"]'); if (!inp?.files?.[0]) return;
+    const f = inp.files[0]; const reader = new FileReader();
+    reader.onload = () => { try { const p=JSON.parse(String(reader.result)); if (p.gbis) gbis = { ...defaultGbisState(), ...p.gbis }; if (p.campaign) state = { ...freshState(), ...p.campaign }; syncBoardDims(); refreshAnalysis(true); panelSig=""; cellsSig=""; saveState(); saveGbisState(gbis); renderAll(); note("Imported"); } catch(err){ note("Import failed"); } };
+    reader.readAsText(f); inp.value="";
+  });
+  // keyboard
+  const onKey = (e) => {
+    if (e.target?.closest?.("input,textarea,select")) return;
+    const k = e.key.toLowerCase();
+    if (k==="h") { e.preventDefault(); helpEl.hidden ? openHelp() : closeHelp(); return; }
+    if (k==="c" && !e.ctrlKey) { e.preventDefault(); cheatOpen ? closeCheat() : openCheat(); return; }
+    if (k==="p") { e.preventDefault(); togglePause(); return; }
+    if (k==="r" && !e.ctrlKey) { e.preventDefault(); restart(); return; }
+    if (k==="b") { e.preventDefault(); doAction("gbis"); updateHud(); return; }
+    if (k==="g") { e.preventDefault(); doAction("heat"); return; }
+    if (k==="t" && state.phase==="build") { e.preventDefault(); doAction("ranges"); return; }
+    if (k==="z" && e.ctrlKey) { e.preventDefault(); undo(); renderAll(); return; }
+    if (k==="y" && e.ctrlKey) { e.preventDefault(); redo(); renderAll(); return; }
+    if (k==="escape") { if (!gbisEl.hidden) { closeGbis(); return; } if (!helpEl.hidden) { closeHelp(); return; } if (cheatOpen) { closeCheat(); return; } if (paused) { togglePause(); return; } clearSel(); return; }
+    if (state.phase==="build") {
+      if (["arrowup","arrowdown","arrowleft","arrowright","w","a","s","d"].includes(k)) {
+        e.preventDefault();
+        const dx = (k==="arrowleft"||k==="a")?-1:(k==="arrowright"||k==="d")?1:0;
+        const dy = (k==="arrowup"||k==="w")?-1:(k==="arrowdown"||k==="s")?1:0;
+        cursor.x = clamp(cursor.x+dx,0,W-1); cursor.y = clamp(cursor.y+dy,0,H-1); drawMarks();
+      }
+      if (k==="enter"||k===" ") { e.preventDefault(); if (buildDef) placeBuilding(buildDef,cursor.x,cursor.y); else if (moveFrom) moveBuilding(moveFrom,cursor.x,cursor.y); else selectBuildingAt(cursor.x,cursor.y); drawCells(); drawMarks(); }
+      if (k==="a") { e.preventDefault(); primaryAction(); panelSig=""; renderAll(); }
+    } else if (state.phase==="attack") {
+      if (k>="1"&&k<="4") { selTroop=["barb","arch","giant","hero"][+k-1]; panelSig=""; renderPanel(); }
+      if (k==="d") { e.preventDefault(); if (state.battle) deployAll(state.battle); }
+      if (k==="f") { e.preventDefault(); doAction("rage"); }
+      if (k==="x") { e.preventDefault(); primaryAction(); panelSig=""; renderAll(); }
+      if (["arrowup","arrowdown","arrowleft","arrowright"].includes(k)) { e.preventDefault(); const dx=k==="arrowleft"?-1:k==="arrowright"?1:0; const dy=k==="arrowup"?-1:k==="arrowdown"?1:0; cursor.x=clamp(cursor.x+dx,0,W-1); cursor.y=clamp(cursor.y+dy,0,H-1); drawMarks(); }
+      if (k==="enter"||k===" ") { e.preventDefault(); if(state.battle) deploy(state.battle, selTroop, cursor.x, cursor.y); }
+    } else if (state.phase==="defense") {
+      if (k==="x") { e.preventDefault(); primaryAction(); }
+    } else if (state.phase==="final" || state.phase==="gameover" || state.phase==="victory") {
+      if (k==="enter"||k===" "||k==="a") { e.preventDefault(); primaryAction(); panelSig=""; renderAll(); }
+    }
+  };
+  window.addEventListener("keydown", onKey);
+
+  // pad
+  root.addEventListener("click", (e) => {
+    const vk = e.target.closest("[data-vk]"); if(!vk) return;
+    const dir = vk.dataset.vk;
+    if (dir==="up"||dir==="down"||dir==="left"||dir==="right") {
+      const dx=dir==="left"?-1:dir==="right"?1:0, dy=dir==="up"?-1:dir==="down"?1:0;
+      cursor.x=clamp(cursor.x+dx,0,W-1); cursor.y=clamp(cursor.y+dy,0,H-1); drawMarks();
+      if (state.phase==="attack" && state.battle && !state.battle.done) { /* cursor only */ }
+    } else if (dir==="ok") {
+      if (state.phase==="build") { if (buildDef) placeBuilding(buildDef,cursor.x,cursor.y); else if (moveFrom) moveBuilding(moveFrom,cursor.x,cursor.y); else selectBuildingAt(cursor.x,cursor.y); drawCells(); drawMarks(); renderPanel(); }
+      else if (state.phase==="attack" && state.battle) { deploy(state.battle, selTroop, cursor.x, cursor.y); }
+      else primaryAction();
+    } else if (dir==="cancel") { clearSel(); }
+  });
+
+  /* ---------------- render / loop ---------------- */
+  function renderAll() {
+    syncBoardDims();
+    drawCells(); drawHeat(); drawRanges(); drawMarks();
+    if (state.battle) { syncBuildings(state.battle.buildings, true); syncTroops(state.battle); syncFx(state.battle); }
+    else { syncBuildings(bs(), false); for (const n of tNodes.values()) n.remove(); tNodes.clear(); gFx.innerHTML=""; fNodes.clear(); }
+    renderPanel(); updateHud();
+    renderOverlays();
+  }
+  function renderOverlays() {
+    ovEl.hidden = !["final","gameover","victory"].includes(state.phase);
+    if (!ovEl.hidden) {
+      const r = state.lastResult;
+      ovHead.textContent = state.phase==="gameover" ? "Game Over" : state.phase==="victory" ? "Victory" : r?.kind==="attack" ? "Raid Result" : "Defense Result";
+      let body = "";
+      if (r?.kind==="attack") body = `<div class="cv-ovstat"><b>${r.pct}%</b> destroyed · ${r.stars}★</div><div class="cv-ovstat">Loot +${r.loot.gold}g / +${r.loot.elixir}e</div>`;
+      else if (r?.kind==="defense") body = `<div class="cv-ovstat">${r.survived?"Base bertahan":"Hall hancur"}</div><div class="cv-ovstat">Enemy ${r.pct}% · ${r.stars}★</div>`;
+      if (state.phase==="gameover") body += `<div class="cv-ovstat">Round ${state.round}. TH ${thLvl()} BH ${bhLvl()} CH ${chLvl()}</div>`;
+      if (state.phase==="victory") body += `<div class="cv-ovstat">Semua hall goal tercapai!</div>`;
+      const conf = battleConfidence(gbis.battles, curKey());
+      body += `<div class="cv-ovstat cv-muted">GBIS ${analysis?.rating??"-"} (${analysis?.grade?.[0]||"-"}) · Confidence ${conf}% ${battleStatus(gbis.battles,curKey())}</div>`;
+      ovCard.innerHTML = body;
+      ovFoot.innerHTML = `<button class="gui-btn gui-primary" type="button" data-act="primary">${state.phase==="final"?"Next Round":"Restart"}</button>`;
+    }
+  }
+
+  let last = 0, raf = 0;
+  function frame(ts) {
+    raf = requestAnimationFrame(frame);
+    if (!last) { last = ts; return; }
+    const dt = Math.min(0.05, (ts-last)/1000); last = ts;
+    if (paused) return;
+    const b = state.battle;
+    if (b && !b.done && (state.phase==="attack"||state.phase==="defense")) {
+      tickBattle(b, dt);
+      syncBuildings(b.buildings, true); syncTroops(b); syncFx(b);
+      updateHud();
+      if (b.done) {
+        if (state.phase==="attack") settleAttack();
+        else if (state.phase==="defense") settleDefense();
+        panelSig=""; cellsSig=""; boardMode=""; renderAll(); saveState();
+      }
+    }
+  }
+
+  /* ---------------- init ---------------- */
+  loadState();
+  syncBoardDims();
+  refreshAnalysis(true);
+  // restore pad visibility
+  const padEl=wrap.querySelector("[data-gui-pad]"); if(padEl){padEl.hidden=!padOn; padEl.style.display=padOn?"":"none";}
+  // close overlays initial
+  gbisEl.hidden = true; cheatsEl.hidden = true; pauseEl.hidden = true; helpEl.hidden = !helpOpen;
+  renderAll();
+  raf = requestAnimationFrame(frame);
+
+  return () => { cancelAnimationFrame(raf); clearTimeout(anTimer); for (const t of fxTimers) clearT(t); for (const rec of liveTimers.values()) clearTimeout(rec.id); window.removeEventListener("keydown", onKey); };
 }
+
+
+
+
+
+
+
+
+

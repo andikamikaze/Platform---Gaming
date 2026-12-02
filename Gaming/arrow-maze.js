@@ -1,20 +1,21 @@
 /* ==== games/arrow-maze.js ==== */
 /* Arrow Maze — ES module for the mount(root, context) template.
-   Modes: "ai" (vs bot, local) and "room" (host-authoritative Firebase sync).
-   Controls: mouse click / tap; keyboard WASD-arrows + Enter/Space, H hint, C cheats, R restart;
-   on-screen D-pad appears automatically on coarse pointers (mobile). */
+   Mechanic matches the real game: an arrow slides out ALONG ITS OWN WINDING
+   PATH, whole body following like a snake; it only leaves when the straight
+   lane ahead of its head is empty (other arrows AND its own body block).
+   Controls: click/tap; WASD-arrows + Enter/Space, I hint, C cheats, R restart,
+   H help, P pause; on-screen D-pad on coarse pointers. */
 
-import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { CATEGORY_PRESETS, createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "arrow-maze",
     name: "Arrow Maze",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Fire arrows out of the grid in the right order before time ends.",
-    art: `<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="6" fill="#1e1b4b"/><g stroke="#60a5fa"><line x1="12" y1="16" x2="12" y2="32"/><path d="M7 27l5 6 5-6" fill="none"/></g><g stroke="#34d399" transform="rotate(90 32 24)"><line x1="32" y1="16" x2="32" y2="32" transform="translate(-8 8)"/><path d="M19 35l5 6 5-6" fill="none" transform="translate(-8 -19)"/></g><g stroke="#f87171"><line x1="16" y1="36" x2="32" y2="36"/><path d="M27 31l6 5-6 5" fill="none"/></g></svg>`,
-    bg: ["#312e81", "#1e1b4b"],
+    desc: "Pull every winding neon arrow out along its own path before time ends.",
+    art: `<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="6" fill="#0a0827"/><path d="M10 34V14h14v10h-8" stroke="#ff2e97"/><path d="M13 20l3-4 3 4" stroke="#ff2e97"/><path d="M38 12v22H26v-8h8" stroke="#3ef07a"/><path d="M31 30l3 4 3-4" stroke="#3ef07a" transform="rotate(180 34 32)"/></svg>`,
+    bg: ["#1b1850", "#0a0827"],
 };
 
 const DV = [
@@ -23,15 +24,14 @@ const DV = [
     [0, 1],  // 2 down
     [-1, 0], // 3 left
 ];
+const PALETTE = ["#ff2e97", "#2ea8ff", "#3ef07a", "#ffd21f", "#b44dff"];
 const LEVELS = [
-    { n: 5, fill: 0.75, lives: 3, time: 60 },
-    { n: 6, fill: 0.8, lives: 3, time: 75 },
-    { n: 7, fill: 0.85, lives: 3, time: 95 },
-    { n: 8, fill: 0.9, lives: 2, time: 120 },
+    { n: 6, fill: 0.86, lives: 3, time: 75 },
+    { n: 7, fill: 0.88, lives: 3, time: 95 },
+    { n: 8, fill: 0.90, lives: 3, time: 120 },
+    { n: 9, fill: 0.92, lives: 2, time: 150 },
+    { n: 10, fill: 0.92, lives: 2, time: 180 },
 ];
-/* arrow types: 0 normal, 1 twin (x2 points, also removes the cell behind it),
-   2 blast (also removes 4 orthogonal neighbours), 3 heavy (needs two hits) */
-const PTS = [10, 20, 15, 25];
 
 function rng(seed) {
     let a = seed >>> 0;
@@ -44,190 +44,371 @@ function rng(seed) {
     };
 }
 
-function pathLen(grid, W, H, x, y, d) {
+function dirBetween(a, b, W) {
+    const dx = (b % W) - (a % W), dy = ((b / W) | 0) - ((a / W) | 0);
+    if (dy === -1) return 0;
+    if (dx === 1) return 1;
+    if (dy === 1) return 2;
+    return 3;
+}
+function dirOfVec(a, b) {
+    const dx = Math.sign(b[0] - a[0]), dy = Math.sign(b[1] - a[1]);
+    if (dy === -1) return 0;
+    if (dx === 1) return 1;
+    if (dy === 1) return 2;
+    return 3;
+}
+
+/* The snake leaves along its own rails, so the ONLY contested space is the
+   straight exit lane ahead of the head. Anything there blocks: other arrows
+   OR the arrow's own body (the "head hits itself" bug). */
+function exitClear(grid, W, H, cells, d, ignoreId) {
+    const head = cells[cells.length - 1];
+    const own = new Set(cells);
     const [dx, dy] = DV[d];
-    let k = 1;
+    let x = head % W, y = (head / W) | 0;
     for (; ;) {
-        const nx = x + dx * k, ny = y + dy * k;
-        if (nx < 0 || nx >= W || ny < 0 || ny >= H) return k - 1;
-        if (grid[ny * W + nx]) return -1;
-        k++;
+        x += dx; y += dy;
+        if (x < 0 || x >= W || y < 0 || y >= H) return true;
+        const j = y * W + x;
+        if (own.has(j)) return false;              // self-block: never allow
+        const v = grid[j];
+        if (v && v !== ignoreId) return false;     // blocked by another arrow
     }
 }
 
-function removable(grid, W, H, i) {
-    const a = grid[i];
-    if (!a) return false;
-    return pathLen(grid, W, H, i % W, (i / W) | 0, a.d) >= 0;
+function removable(s, id) {
+    const a = s.arrows[id];
+    return !!a && exitClear(s.grid, s.W, s.H, a.cells, a.d, id);
 }
-
-function removableList(grid, W, H) {
+function removableIds(s) {
     const out = [];
-    for (let i = 0; i < grid.length; i++) if (removable(grid, W, H, i)) out.push(i);
+    for (const id in s.arrows) if (removable(s, +id)) out.push(+id);
     return out;
 }
 
-/* Solvable-by-construction generator: every arrow is placed only when its exit
-   corridor is empty, so removing arrows in reverse placement order always works.
-   Twin/blast only remove extra arrows (never block), heavy only needs an extra
-   tap — solvability is preserved for every seed. */
+/* Random self-avoiding walk over empty cells, biased toward bends so bodies
+   wind and interlock like the reference picture. */
+function walk(rnd, grid, W, H, start, maxLen) {
+    const cells = [start], used = new Set(cells);
+    let cur = start, prevD = -1;
+    while (cells.length < maxLen) {
+        const x = cur % W, y = (cur / W) | 0, free = [];
+        for (let d = 0; d < 4; d++) {
+            const nx = x + DV[d][0], ny = y + DV[d][1];
+            if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+            const j = ny * W + nx;
+            if (!grid[j] && !used.has(j)) free.push({ j, d });
+        }
+        if (!free.length) break;
+        let pool = free;
+        if (prevD >= 0 && free.length > 1 && rnd() < 0.6) {
+            const turned = free.filter((f) => f.d !== prevD);
+            if (turned.length) pool = turned;
+        }
+        const pick = pool[(rnd() * pool.length) | 0];
+        cells.push(pick.j); used.add(pick.j);
+        prevD = pick.d; cur = pick.j;
+    }
+    return cells;
+}
+
+function pickColor(grid, arrows, W, H, cells, rnd) {
+    const near = new Set();
+    for (const i of cells) {
+        const x = i % W, y = (i / W) | 0;
+        for (const [dx, dy] of DV) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+            const v = grid[ny * W + nx];
+            if (v) near.add(arrows[v].color);
+        }
+    }
+    const avail = PALETTE.filter((c) => !near.has(c));
+    const pool = avail.length ? avail : PALETTE;
+    return pool[(rnd() * pool.length) | 0];
+}
+
+/* Solvable-by-construction: a snake is placed only when its exit lane is clear
+   of earlier snakes AND of its own body, so reverse placement order always
+   solves the board and no arrow can ever be self-blocked. */
 function genLevel(rnd, li) {
     const cfg = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, li))];
     const W = cfg.n, H = cfg.n;
-    const grid = new Array(W * H).fill(null);
+    const grid = new Array(W * H).fill(0);
+    const arrows = {};
     const target = Math.floor(W * H * cfg.fill);
-    let placed = 0, guard = 0;
-    while (placed < target && guard++ < 6000) {
-        const cands = [];
-        for (let i = 0; i < W * H; i++) {
-            if (grid[i]) continue;
-            const x = i % W, y = (i / W) | 0;
-            for (let d = 0; d < 4; d++) {
-                const len = pathLen(grid, W, H, x, y, d);
-                if (len >= 0) cands.push({ i, d, len });
+    let nextId = 1, placed = 0, guard = 0;
+
+    while (placed < target && guard++ < 500) {
+        const empties = [];
+        for (let i = 0; i < W * H; i++) if (!grid[i]) empties.push(i);
+        if (!empties.length) break;
+
+        const options = [];
+        const tries = Math.min(40, 12 + empties.length);
+        for (let t = 0; t < tries && options.length < 6; t++) {
+            const start = empties[(rnd() * empties.length) | 0];
+            const maxLen = Math.max(1, Math.min(3 + ((rnd() * 7) | 0), target - placed, empties.length));
+            const cells = walk(rnd, grid, W, H, start, maxLen);
+            if (cells.length < 2) {
+                for (let d = 0; d < 4; d++)
+                    if (exitClear(grid, W, H, cells, d, 0)) options.push({ cells, d });
+                continue;
             }
+            const dF = dirBetween(cells[cells.length - 2], cells[cells.length - 1], W);
+            if (exitClear(grid, W, H, cells, dF, 0)) options.push({ cells, d: dF });
+            const rev = cells.slice().reverse();
+            const dB = dirBetween(cells[1], cells[0], W);
+            if (exitClear(grid, W, H, rev, dB, 0)) options.push({ cells: rev, d: dB });
         }
-        if (!cands.length) break;
+        if (!options.length) {
+            for (const i of empties) {
+                let done = false;
+                for (let d = 0; d < 4 && !done; d++)
+                    if (exitClear(grid, W, H, [i], d, 0)) { options.push({ cells: [i], d }); done = true; }
+                if (done) break;
+            }
+            if (!options.length) break;
+        }
+
         let total = 0;
-        const wts = cands.map((c) => { const w = c.len + 1; total += w; return w; });
+        const wts = options.map((o) => { const w = o.cells.length * o.cells.length; total += w; return w; });
         let r = rnd() * total, pick = 0;
-        for (let k = 0; k < cands.length; k++) { r -= wts[k]; if (r <= 0) { pick = k; break; } }
-        const c = cands[pick];
-        const tr = rnd();
-        const t = tr < 0.58 ? 0 : tr < 0.74 ? 1 : tr < 0.88 ? 2 : 3;
-        grid[c.i] = { d: c.d, t, hp: t === 3 ? 2 : 1 };
-        placed++;
+        for (let k = 0; k < options.length; k++) { r -= wts[k]; if (r <= 0) { pick = k; break; } }
+        const o = options[pick];
+        const id = nextId++;
+        const color = pickColor(grid, arrows, W, H, o.cells, rnd);
+        for (const cell of o.cells) grid[cell] = id;
+        arrows[id] = { id, cells: o.cells, d: o.d, color };
+        placed += o.cells.length;
     }
-    return { grid, W, H, cfg };
+    return { grid, arrows, W, H, cfg };
 }
 
-function bestMove(grid, W, H) {
-    const list = removableList(grid, W, H);
+function bestMove(s) {
+    const list = removableIds(s);
     if (!list.length) return -1;
     let best = -1, bestV = -Infinity;
-    for (const i of list) {
-        const a = grid[i], x = i % W, y = (i / W) | 0;
-        let v;
-        if (a.t === 3) v = a.hp === 1 ? 26 : 6;
-        else if (a.t === 1) {
-            const [dx, dy] = DV[a.d];
-            const bx = x - dx, by = y - dy;
-            v = 20 + (bx >= 0 && bx < W && by >= 0 && by < H && grid[by * W + bx] ? 10 : 0);
-        } else if (a.t === 2) {
-            let n = 0;
-            for (const [dx, dy] of DV) {
-                const nx = x + dx, ny = y + dy;
-                if (nx >= 0 && nx < W && ny >= 0 && ny < H && grid[ny * W + nx]) n++;
-            }
-            v = 15 + 5 * n;
-        } else v = 10;
-        v += Math.random() * 1.5;
-        if (v > bestV) { bestV = v; best = i; }
+    for (const id of list) {
+        const v = s.arrows[id].cells.length * 3 + Math.random() * 2;
+        if (v > bestV) { bestV = v; best = id; }
     }
     return best;
 }
 
+/* ---------- geometry ---------- */
+const fp = (p) => p[0].toFixed(2) + " " + p[1].toFixed(2);
+
+function roundedPath(pts, r) {
+    if (pts.length < 2) return "";
+    if (pts.length < 3) return "M" + pts.map(fp).join("L");
+    let d = "M" + fp(pts[0]);
+    for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i], a = pts[i - 1], b = pts[i + 1];
+        const iv = [Math.sign(p[0] - a[0]), Math.sign(p[1] - a[1])];
+        const ov = [Math.sign(b[0] - p[0]), Math.sign(b[1] - p[1])];
+        const rr = Math.min(r, Math.hypot(p[0] - a[0], p[1] - a[1]) / 2, Math.hypot(b[0] - p[0], b[1] - p[1]) / 2);
+        d += "L" + fp([p[0] - iv[0] * rr, p[1] - iv[1] * rr]) +
+            "Q" + fp(p) + " " + fp([p[0] + ov[0] * rr, p[1] + ov[1] * rr]);
+    }
+    return d + "L" + fp(pts[pts.length - 1]);
+}
+
+function headTri(tip, d, c) {
+    const [dx, dy] = DV[d];
+    const t = [tip[0] + dx * c * 0.36, tip[1] + dy * c * 0.36];
+    const bc = [tip[0] - dx * c * 0.08, tip[1] - dy * c * 0.08];
+    const px = -dy, py = dx;
+    const b1 = [bc[0] + px * c * 0.3, bc[1] + py * c * 0.3];
+    const b2 = [bc[0] - px * c * 0.3, bc[1] - py * c * 0.3];
+    return "M" + fp(t) + "L" + fp(b1) + "L" + fp(b2) + "Z";
+}
+
+/* Arc-length slicing of a polyline: the visible piece of the snake while it
+   slides along its rails (tail at `from`, head at `to`). */
+function railCum(rail) {
+    const cum = [0];
+    for (let i = 1; i < rail.length; i++)
+        cum.push(cum[i - 1] + Math.hypot(rail[i][0] - rail[i - 1][0], rail[i][1] - rail[i - 1][1]));
+    return cum;
+}
+function pointAt(rail, cum, s) {
+    const total = cum[cum.length - 1];
+    s = Math.max(0, Math.min(s, total));
+    for (let i = 0; i < rail.length - 1; i++) {
+        if (s <= cum[i + 1] || i === rail.length - 2) {
+            const seg = cum[i + 1] - cum[i] || 1;
+            const t = (s - cum[i]) / seg;
+            return [rail[i][0] + (rail[i + 1][0] - rail[i][0]) * t,
+            rail[i][1] + (rail[i + 1][1] - rail[i][1]) * t];
+        }
+    }
+    return rail[rail.length - 1];
+}
+function railSlice(rail, cum, from, to) {
+    const total = cum[cum.length - 1];
+    from = Math.max(0, Math.min(from, total));
+    to = Math.max(from, Math.min(to, total));
+    if (to - from < 1e-4) return [pointAt(rail, cum, from)];
+    const pts = [pointAt(rail, cum, from)];
+    for (let i = 1; i < rail.length - 1; i++)
+        if (cum[i] > from + 1e-4 && cum[i] < to - 1e-4) pts.push(rail[i]);
+    pts.push(pointAt(rail, cum, to));
+    return pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-4);
+}
+
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { onExit = () => { }, category = META.category } = context;
     let state = null;
 
     const coarse =
         (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
-        "ontouchstart" in window;  const kitUI = createGameShell(root, {
-    prefix: "am",
-    boardClass: "am-panel",
-    category: context.category || META.category,
-    hud: { },
-    info: [
-    { raw: "<span class=\"game-status gui-chip\"><i class=\"game-status-dot\"></i><span data-status=\"\">Ready</span></span>" },
-    { raw: "<div class=\"am-hud-chips gui-chip\" data-hud=\"\"></div>" },
-    { raw: '<span class="gui-chip" data-hud></span>' }
-    ],
-    controls: [
-    { label: "${iconSVG(\"lightbulb\", { size: 14 })}Hint · 3", attrs: "type=\"button\" data-act=\"hint\" data-hintbtn=\"\"" },
-    { label: "${iconSVG(\"wrench\", { size: 14 })}Cheats", attrs: "type=\"button\" data-act=\"cheat-open\"" }
-    ],
-    board: {
-      type: "builder",
-      build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<svg class=\"am-svg\" data-svg=\"\" viewBox=\"0 0 100 100\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Arrow maze grid\">\r\n      <g data-cells=\"\"></g>\r\n      <rect class=\"am-cursor\" data-cursor=\"\" rx=\"2\" x=\"0\" y=\"0\" width=\"0\" height=\"0\"></rect>\r\n      <g data-fx=\"\"></g>\r\n    </svg>\r\n    \r\n    <div class=\"am-veil\" data-veil=\"\" hidden=\"\"></div>");
-      },
-    },
-    overlays: {
-      help: {
-        title: "How to play",
-        closeLabel: "Close", closeAction: "help-close",
-        sections: [
-      { title: "Goal", items: ["Fire every arrow out of the grid before time runs out.","An arrow can only exit if the cells beyond it are empty.","Wrong taps cost a life and pass the turn."], paragraphs: [] },
-      { title: "Arrows", items: ["Normal: 10 pts · Twin: 20 pts (clears the cell behind).","Blast: 15 pts (clears 4 neighbours) · Heavy: 25 pts (needs two hits)."], paragraphs: [] },
-      { title: "Controls", items: ["Click or tap an arrow to fire it; hover to move the cursor.","WASD / arrows move, Enter or Space fires.","I hint · C cheats · P pause · R restart · H help."], paragraphs: [] }
+        "ontouchstart" in window;
+
+    let best = 0;
+    try { best = Number(localStorage.getItem("arrowMazeBest")) || 0; } catch (err) { /* storage blocked */ }
+
+    const ui = createGameShell(root, {
+        prefix: "amaze",
+        boardClass: "amaze-panel",
+        category: context.category || META.category,
+        hud: {
+            chips: [
+                ...CATEGORY_PRESETS.puzzle,
+                { key: "lives", label: "LIVES" },
+                { key: "cheat", label: "CHEAT ON", type: "badge", hidden: true },
+            ],
+            values: { level: "1/" + LEVELS.length, score: 0, best, time: 0, moves: 0, lives: LEVELS[0].lives },
+        },
+        controls: [
+            {
+                label: "Hint",
+                icon: "lightbulb",
+                attrs: { "data-act": "hint", "data-ui-action": "hint", "data-hintbtn": "" },
+            },
         ],
-        note: "Press H to reopen this guide",
-        primary: "Got it", primaryAction: "help-close",
-      },
-      cheat: {
-        title: "Cheats",
-        closeLabel: "Close", closeAction: "cheat-close",
-        toggles: [
-      { key: "act", value: "cheat-toggle", label: "OFF", attrs: "data-key=\"freeze\"" },
-      { key: "act", value: "cheat-toggle", label: "OFF", attrs: "data-key=\"reveal\"" },
-      { key: "act", value: "cheat-toggle", label: "OFF", attrs: "data-key=\"safe\"" }
-        ],
-        cardActions: [
-      { key: "act", value: "cheat-close", label: "×" },
-      { key: "act", value: "cheat-time", label: "+30s" },
-      { key: "act", value: "cheat-auto", label: "Fire" },
-      { key: "act", value: "cheat-skip", label: "Skip" }
-        ],
-      },
-      pause: {
-        title: "Paused",
-        primary: "Resume", primaryAction: "resume",
-      }
-    },
-  pad: {
-    build(padEl, { mk }) {
-      padEl.setAttribute("data-pad", "");
-      padEl.insertAdjacentHTML("beforeend", "<button type=\"button\" data-act=\"pad-up\" aria-label=\"Move up\">↑</button>\r\n    <button type=\"button\" data-act=\"pad-left\" aria-label=\"Move left\">←</button>\r\n    <button type=\"button\" class=\"am-fire\" data-act=\"pad-fire\" aria-label=\"Fire arrow\">FIRE</button>\r\n    <button type=\"button\" data-act=\"pad-right\" aria-label=\"Move right\">→</button>\r\n    <button type=\"button\" data-act=\"pad-down\" aria-label=\"Move down\">↓</button>");
-    },
-  },
-  });
+        board: {
+            type: "builder",
+            build(board, { mk }) {
+                const svg = mk("svg", {
+                    class: "amaze-svg",
+                    viewBox: "0 0 100 100",
+                    preserveAspectRatio: "xMidYMid meet",
+                    role: "img",
+                    "aria-label": "Arrow maze grid",
+                }, board);
+                const cellsG = mk("g", { class: "amaze-cells", "data-cells": "" }, svg);
+                const cursorEl = mk("rect", {
+                    class: "amaze-cursor", "data-cursor": "", rx: 2,
+                    x: 0, y: 0, width: 0, height: 0,
+                }, svg);
+                const fxG = mk("g", { class: "amaze-fx", "data-fx": "" }, svg);
+                return { svg, cellsG, cursorEl, fxG };
+            },
+        },
+        overlays: {
+            help: {
+                title: "How to play",
+                closeLabel: "Close", closeAction: "help-close",
+                sections: [
+                    {
+                        title: "Goal",
+                        items: [
+                            "Pull every neon arrow out of the grid before time runs out.",
+                            "Each arrow is one long winding body; the triangle is its head.",
+                            "Tapping slides it out ALONG its own path, body following like a snake.",
+                            "It only leaves if the straight lane ahead of its head is empty.",
+                            "A blocked tap bumps the arrow and costs one life.",
+                        ],
+                    },
+                    {
+                        title: "Scoring",
+                        items: [
+                            "5 pts per cell of the arrow · +25 bonus for clearing a board.",
+                            "Long arrows are worth more — but they block more neighbours.",
+                        ],
+                    },
+                    {
+                        title: "Controls",
+                        items: [
+                            "Click or tap an arrow to pull it; hover to highlight it.",
+                            "WASD / arrows move, Enter or Space fires.",
+                            "I hint · C cheats · P pause · R restart · H help.",
+                        ],
+                    },
+                ],
+                note: "Press H to reopen this guide",
+                primary: "Got it", primaryAction: "help-close",
+            },
+            cheats: {
+                title: "Cheats",
+                closeLabel: "Close", closeAction: "cheat-close",
+                toggles: [
+                    { key: "act", value: "cheat-toggle", label: "Freeze timer", attrs: ' data-key="freeze"' },
+                    { key: "act", value: "cheat-toggle", label: "Reveal arrows", attrs: ' data-key="reveal"' },
+                    { key: "act", value: "cheat-toggle", label: "Safe mode", attrs: ' data-key="safe"' },
+                ],
+                cardActions: [
+                    { key: "act", value: "cheat-time", label: "+30s" },
+                    { key: "act", value: "cheat-auto", label: "Fire best" },
+                    { key: "act", value: "cheat-skip", label: "Skip board" },
+                ],
+            },
+            pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
+            clear: {
+                title: "Board cleared",
+                stats: [
+                    { label: "Score", key: "score" },
+                    { label: "Lives", key: "lives" },
+                    { label: "Board", key: "level" },
+                ],
+                primary: "Next board", primaryAction: "next",
+                actions: [{ label: "Restart", attrs: ' data-act="restart"' }],
+            },
+            over: {
+                title: '<span data-out="title">Game over</span>',
+                paragraphs: ['<span data-out="reason"></span>'],
+                stats: [
+                    { label: "Score", key: "score" },
+                    { label: "Best", key: "best" },
+                ],
+                primary: "Rematch", primaryAction: "restart",
+                actions: [{ label: "Exit game", attrs: " data-exit" }],
+            },
+        },
+        pad: {
+            dpad: true,
+            actions: [{ pad: "f", label: "FIRE", variant: "fire" }],
+        },
+    });
 
-  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
-  root.querySelectorAll("[data-ui-action]").forEach((b) => {
-    const a = b.dataset.uiAction;
-    b.dataset.act = a;
-    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
-    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
-    if (a === "cheats") b.dataset.cheatOpen = "";
-  });
-  (() => {
-    const pb = root.querySelector('[data-ui-action="pause"]');
-    if (pb && !root.querySelector('[data-pause-icon]')) {
-      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
-      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
-      pb.prepend(w);
-    }
-  })();
-  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("am-hlbl"));
+    if (coarse) ui.app.classList.add("touch");
 
+    /* Scoped styles: neon look + bump animation without external CSS changes. */
+    const styleEl = document.createElement("style");
+    styleEl.textContent =
+        ".amaze-svg{background:#0a0827;border-radius:12px}" +
+        ".amaze-cell{fill:transparent;stroke:none;pointer-events:all}" +
+        ".amaze-cursor{fill:rgba(255,255,255,.06);stroke:rgba(255,255,255,.35);stroke-width:.5;pointer-events:none}" +
+        ".amaze-arrow{cursor:pointer}" +
+        ".amaze-arrow.amaze-hot,.amaze-arrow.amaze-open{filter:brightness(1.3) drop-shadow(0 0 2.5px currentColor)}" +
+        ".amaze-flyer{pointer-events:none}" +
+        ".amaze-shake{animation:amaze-shake .32s ease}" +
+        "@keyframes amaze-shake{0%,100%{transform:translate(0,0)}30%{transform:translate(calc(var(--sx,0)*1px),calc(var(--sy,0)*1px))}65%{transform:translate(calc(var(--sx,0)*-.6px),calc(var(--sy,0)*-.6px))}}" +
+        ".amaze-ring{fill:none;stroke-width:1.2;pointer-events:none}" +
+        ".amaze-ring.bad{stroke:#ff4d6d;animation:amaze-ring .5s ease forwards}" +
+        ".amaze-ring.hint{stroke:#ffffff;animation:amaze-ring 1.9s ease forwards}" +
+        "@keyframes amaze-ring{0%{opacity:.95}100%{opacity:0}}";
+    root.appendChild(styleEl);
 
-    const $ = (s) => root.querySelector(s);
-    const svg = $("[data-svg]");
-    const cellsG = $("[data-cells]");
-    const fxG = $("[data-fx]");
-    const cursorEl = $("[data-cursor]");
-    const hudEl = $("[data-hud]");
-    const statusEl = $("[data-status]");
-    const veilEl = $("[data-veil]");
-    const cheatsEl = $("[data-cheats]");
-    const hintBtn = $("[data-hintbtn]");
-    const ovHelp = $('[data-ov="help"]'), ovPause = $('[data-ov="pause"]');
-    const pauseBtn = $("[data-pause-btn]");
+    const { svg, cellsG, cursorEl, fxG } = ui;
+    const hintBtn = root.querySelector("[data-hintbtn]");
+    const pauseBtn = root.querySelector('[data-ui-action="pause"]');
+    const cheatsOv = ui.overlay("cheats");
 
-    let helpOpen = false, paused = false;
+    let helpOpen = false, cheatsOpen = false, paused = false;
+
     let seenHelp = true;
     try { seenHelp = localStorage.getItem("arrowMazeHelpSeen") === "1"; } catch (err) { seenHelp = true; }
     if (!seenHelp) {
@@ -237,15 +418,15 @@ export function mount(root, context = {}) {
 
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
-        if (helpOpen) cheatsEl.hidden = true;
+        if (helpOpen) cheatsOpen = false;
         render();
     }
     function togglePause(on) {
-        if (online && !room.isHost) return;
         paused = typeof on === "boolean" ? on : !paused;
-        if (paused) {
-            if (botTimer) { clearTimeout(botTimer); botTimer = null; }
-        } else maybeBot();
+        render();
+    }
+    function toggleCheats(on) {
+        cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         render();
     }
 
@@ -253,114 +434,80 @@ export function mount(root, context = {}) {
     const MARG = 2;
     let cursor = { x: 2, y: 2 };
     let lastFx = 0, fxSeq = 0;
-    let botTimer = null, tickTimer = null, lastTick = Date.now();
+    let tickTimer = null, lastTick = Date.now();
     const fxTimeouts = new Set();
-    const offs = [];
+    const rafIds = new Set();
 
-    /* ---------- seats & turns ---------- */
-    function mySeat() {
-        if (!online) return 0; // local: player 0, bot 1
-        const hs = state && typeof state.hostSeat === "number" ? state.hostSeat : 0;
-        return room.isHost ? hs : 1 - hs;
+    function later(fn, ms) {
+        const id = setTimeout(() => { fxTimeouts.delete(id); fn(); }, ms);
+        fxTimeouts.add(id);
     }
-    function labels() { return online ? ["P1", "P2"] : ["You", "Bot"]; }
-    function byScore() {
-        const [a, b] = state.scores;
-        return a > b ? 0 : b > a ? 1 : -1;
+    function raf(fn) {
+        const id = requestAnimationFrame((t) => { rafIds.delete(id); fn(t); });
+        rafIds.add(id);
+        return id;
     }
 
-    /* ---------- state factory (host / local only) ---------- */
-    function newBoard(level, scores, hostSeat, cheats) {
+    /* ---------- state ---------- */
+    function newBoard(level, score, cheats) {
         const gen = genLevel(rnd, level);
         const cfg = LEVELS[level];
         return {
-            level, W: gen.W, H: gen.H, grid: gen.grid,
-            turn: rnd() < 0.5 ? 0 : 1,          // random first turn on every board
-            hostSeat, scores,
-            lives: [cfg.lives, cfg.lives],
+            level, W: gen.W, H: gen.H, grid: gen.grid, arrows: gen.arrows,
+            score, lives: cfg.lives,
             hints: 3, timeLeft: cfg.time,
-            phase: "play", winner: null, reason: "",
+            phase: "play", reason: "",
             cheats, fx: null,
         };
     }
     function newMatch() {
-        // random seat assignment for multiplayer: host may play as P1 or P2
-        const hostSeat = online ? (rnd() < 0.5 ? 0 : 1) : 0;
-        state = newBoard(0, [0, 0], hostSeat, { freeze: false, reveal: false, safe: false });
+        state = newBoard(0, 0, { freeze: false, reveal: false, safe: false });
         lastTick = Date.now();
     }
-    function setFx(kind, i, d, t) { state.fx = { id: ++fxSeq, kind, i, d, t: t || 0 }; }
+    function setFx(kind, payload) { state.fx = Object.assign({ id: ++fxSeq, kind }, payload); }
 
-    /* ---------- canonical reducer (host / local only) ---------- */
-    function applyAction(action, actor) {
-        if (!state || !action || (actor !== 0 && actor !== 1)) return;
+    /* ---------- reducer ---------- */
+    function applyAction(action) {
+        if (!state || !action) return;
         const s = state;
         if (action.type === "fire") {
-            if (s.phase !== "play" || actor !== s.turn) return;
+            if (s.phase !== "play") return;
             const i = action.i | 0;
             if (i < 0 || i >= s.grid.length) return;
-            const a = s.grid[i];
-            if (!a) return;
-            const x = i % s.W, y = (i / s.W) | 0;
-            if (removable(s.grid, s.W, s.H, i)) {
-                if (a.t === 3 && a.hp === 2) {         // heavy: first hit only cracks it
-                    a.hp = 1;
-                    setFx("crack", i, a.d, a.t);
-                    s.turn = 1 - actor;
-                } else {
-                    const [dx, dy] = DV[a.d];
-                    s.grid[i] = null;
-                    let gain = PTS[a.t];
-                    if (a.t === 1) {                     // twin: also removes the cell behind
-                        const bx = x - dx, by = y - dy;
-                        if (bx >= 0 && bx < s.W && by >= 0 && by < s.H && s.grid[by * s.W + bx]) {
-                            s.grid[by * s.W + bx] = null;
-                            gain += 10;
-                        }
-                    } else if (a.t === 2) {              // blast: also removes 4 neighbours
-                        for (const [ex, ey] of DV) {
-                            const nx = x + ex, ny = y + ey;
-                            if (nx >= 0 && nx < s.W && ny >= 0 && ny < s.H && s.grid[ny * s.W + nx]) {
-                                s.grid[ny * s.W + nx] = null;
-                                gain += 5;
-                            }
-                        }
-                    }
-                    s.scores[actor] += gain;
-                    setFx("fly", i, a.d, a.t);
-                    if (s.grid.every((v) => !v)) {
-                        s.scores[actor] += 25;             // closer bonus
-                        if (s.level >= LEVELS.length - 1) {
-                            s.phase = "over"; s.winner = byScore(); s.reason = "done";
-                        } else s.phase = "clear";
-                    } else s.turn = 1 - actor;
+            const id = s.grid[i];
+            if (!id) return;
+            const a = s.arrows[id];
+            if (removable(s, id)) {
+                for (const cell of a.cells) s.grid[cell] = 0;
+                delete s.arrows[id];
+                s.score += a.cells.length * 5;
+                setFx("fly", { cells: a.cells, d: a.d, color: a.color });
+                if (!Object.keys(s.arrows).length) {
+                    s.score += 25;
+                    if (s.level >= LEVELS.length - 1) { s.phase = "over"; s.reason = "done"; }
+                    else s.phase = "clear";
                 }
             } else {
-                setFx("bad", i, a.d, a.t);
+                setFx("bad", { i, id, d: a.d });
                 if (!s.cheats.safe) {
-                    s.scores[actor] = Math.max(0, s.scores[actor] - 5);
-                    s.lives[actor] -= 1;
-                    if (s.lives[actor] <= 0) {
-                        s.phase = "over"; s.winner = 1 - actor; s.reason = "lives";
-                    } else s.turn = 1 - actor;
-                }                                      // safe cheat: no penalty, keep turn
+                    s.score = Math.max(0, s.score - 5);
+                    s.lives -= 1;
+                    if (s.lives <= 0) { s.phase = "over"; s.reason = "lives"; }
+                }
             }
             publish();
         } else if (action.type === "hint") {
             if (s.phase !== "play" || s.hints <= 0) return;
-            const h = bestMove(s.grid, s.W, s.H);
+            const h = bestMove(s);
             if (h < 0) return;
             s.hints--;
-            setFx("hint", h, s.grid[h].d, s.grid[h].t);
+            const a = s.arrows[h];
+            setFx("hint", { i: a.cells[a.cells.length - 1], id: h });
             publish();
         } else if (action.type === "next") {
             if (s.phase !== "clear") return;
-            if (s.level + 1 >= LEVELS.length) {
-                s.phase = "over"; s.winner = byScore(); s.reason = "done";
-            } else {
-                state = newBoard(s.level + 1, s.scores, s.hostSeat, s.cheats);
-                lastTick = Date.now();
-            }
+            if (s.level + 1 >= LEVELS.length) { s.phase = "over"; s.reason = "done"; }
+            else { state = newBoard(s.level + 1, s.score, s.cheats); lastTick = Date.now(); }
             publish();
         } else if (action.type === "restart") {
             newMatch();
@@ -370,51 +517,21 @@ export function mount(root, context = {}) {
             if (k === "freeze" || k === "reveal" || k === "safe") s.cheats[k] = !s.cheats[k];
             else if (k === "time" && s.phase === "play") s.timeLeft = Math.min(999, s.timeLeft + 30);
             else if (k === "skip" && s.phase === "play") {
-                if (s.level >= LEVELS.length - 1) {
-                    s.phase = "over"; s.winner = byScore(); s.reason = "done";
-                } else s.phase = "clear";
+                if (s.level >= LEVELS.length - 1) { s.phase = "over"; s.reason = "done"; }
+                else s.phase = "clear";
             } else return;
             publish();
         }
     }
 
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, mySeat());
-    }
+    function submitAction(action) { applyAction(action); }
 
     function publish() {
+        if (state && (state.phase === "clear" || state.phase === "over")) cheatsOpen = false;
         render();
-        // Only the host writes canonical state to Firebase.
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-        maybeBot();
     }
 
-    /* ---------- bot (AI mode only) ---------- */
-    function botPick() {
-        if (Math.random() < 0.08) {                // occasional human-like mistake
-            const all = [];
-            for (let i = 0; i < state.grid.length; i++) if (state.grid[i]) all.push(i);
-            return all.length ? all[(Math.random() * all.length) | 0] : -1;
-        }
-        return bestMove(state.grid, state.W, state.H);
-    }
-    function maybeBot() {
-        if (online || paused || !state) return;
-        if (state.phase !== "play" || state.turn !== 1 || botTimer) return;
-        botTimer = setTimeout(() => {
-            botTimer = null;
-            if (state && state.phase === "play" && state.turn === 1) {
-                const i = botPick();
-                if (i >= 0) applyAction({ type: "fire", i }, 1);
-            }
-        }, 600 + Math.random() * 700);
-    }
-
-    /* ---------- clock (host / local only, ~1 publish per second) ---------- */
+    /* ---------- clock ---------- */
     function startTick() {
         tickTimer = setInterval(() => {
             const now = Date.now();
@@ -424,7 +541,7 @@ export function mount(root, context = {}) {
             const before = Math.ceil(state.timeLeft);
             state.timeLeft = Math.max(0, state.timeLeft - dt);
             if (state.timeLeft <= 0) {
-                state.phase = "over"; state.winner = byScore(); state.reason = "time";
+                state.phase = "over"; state.reason = "time";
                 publish();
             } else if (Math.ceil(state.timeLeft) !== before) publish();
         }, 200);
@@ -436,38 +553,28 @@ export function mount(root, context = {}) {
         const c = cellSize();
         return [MARG + (i % state.W) * c, MARG + ((i / state.W) | 0) * c, c];
     }
-
-    /* Base glyph points UP; rotate(d*90) matches DV exactly (0 up, 1 right, 2 down, 3 left). */
-    function glyph(a, c) {
-        const s = c * 0.34;
-        const w = c * (a.t === 3 ? 0.19 : 0.115);
-        const dash = a.t === 3 && a.hp === 1 ? ' stroke-dasharray="' + (c * 0.12).toFixed(2) + " " + (c * 0.1).toFixed(2) + '" opacity=".55"' : "";
-        let g =
-            '<line x1="0" y1="' + (s * (a.t === 2 ? 0.62 : 0.85)).toFixed(2) + '" x2="0" y2="' + (-s * 0.45).toFixed(2) +
-            '" stroke="currentColor" stroke-width="' + w.toFixed(2) + '" stroke-linecap="round"' + dash + "/>" +
-            '<path d="M' + (-s * 0.55).toFixed(2) + " " + (-s * 0.15).toFixed(2) + "L0 " + (-s * 0.85).toFixed(2) +
-            "L" + (s * 0.55).toFixed(2) + " " + (-s * 0.15).toFixed(2) +
-            '" fill="none" stroke="currentColor" stroke-width="' + w.toFixed(2) +
-            '" stroke-linecap="round" stroke-linejoin="round"' + dash + "/>";
-        if (a.t === 1)
-            g += '<path d="M' + (-s * 0.55).toFixed(2) + " " + (s * 0.45).toFixed(2) + "L0 " + (-s * 0.25).toFixed(2) +
-                "L" + (s * 0.55).toFixed(2) + " " + (s * 0.45).toFixed(2) +
-                '" fill="none" stroke="currentColor" stroke-width="' + w.toFixed(2) +
-                '" stroke-linecap="round" stroke-linejoin="round"/>';
-        if (a.t === 2)
-            g += '<circle cx="0" cy="' + (s * 0.92).toFixed(2) + '" r="' + (c * 0.085).toFixed(2) + '" fill="currentColor"/>';
-        return g;
+    function centerOf(i, c) {
+        return [MARG + ((i % state.W) + 0.5) * c, MARG + (((i / state.W) | 0) + 0.5) * c];
     }
 
-    function arrowMarkup(i) {
-        const a = state.grid[i];
-        const [x, y, c] = cellXY(i);
-        const open = state.cheats.reveal && removable(state.grid, state.W, state.H, i);
-        return (
-            '<g class="am-arrow' + (open ? " am-open" : "") + '" data-cell="' + i +
-            '" transform="translate(' + (x + c / 2).toFixed(2) + " " + (y + c / 2).toFixed(2) + ')">' +
-            '<g transform="rotate(' + a.d * 90 + ')">' + glyph(a, c) + "</g></g>"
-        );
+    function bodyMarkup(pts, c) {
+        const w = c * 0.17;
+        const d = roundedPath(pts, c * 0.3);
+        return '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="' + (w * 2.6).toFixed(2) +
+            '" opacity=".18" stroke-linecap="round" stroke-linejoin="round"/>' +
+            '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="' + w.toFixed(2) +
+            '" stroke-linecap="round" stroke-linejoin="round"/>';
+    }
+
+    function arrowMarkup(a) {
+        const c = cellSize();
+        const pts = a.cells.map((i) => centerOf(i, c));
+        const open = state.cheats.reveal && removable(state, a.id);
+        const w = c * 0.17;
+        return '<g class="amaze-arrow' + (open ? " amaze-open" : "") + '" data-arrow="' + a.id +
+            '" style="color:' + a.color + '">' + bodyMarkup(pts, c) +
+            '<path d="' + headTri(pts[pts.length - 1], a.d, c) + '" fill="currentColor" stroke="currentColor" stroke-width="' +
+            (w * 0.6).toFixed(2) + '" stroke-linejoin="round"/></g>';
     }
 
     function setCursorRect() {
@@ -481,141 +588,205 @@ export function mount(root, context = {}) {
         cursorEl.setAttribute("height", (c - 1.2).toFixed(2));
     }
 
-    function later(fn, ms) {
-        const id = setTimeout(() => { fxTimeouts.delete(id); fn(); }, ms);
-        fxTimeouts.add(id);
+    function highlight(id) {
+        cellsG.querySelectorAll(".amaze-arrow.amaze-hot").forEach((g) => g.classList.remove("amaze-hot"));
+        if (!id) return;
+        const g = cellsG.querySelector('[data-arrow="' + id + '"]');
+        if (g) g.classList.add("amaze-hot");
+    }
+
+    /* Snake exit animation: the body is pulled along its own rails (tail chases
+       head), head runs straight out of the board. Re-sliced every frame. */
+    function spawnFly(fx) {
+        const c = cellSize();
+        const NS = "http://www.w3.org/2000/svg";
+        const pts = fx.cells.map((i) => centerOf(i, c));
+        const head = pts[pts.length - 1];
+        const hx = fx.cells[fx.cells.length - 1] % state.W;
+        const hy = (fx.cells[fx.cells.length - 1] / state.W) | 0;
+        const [dx, dy] = DV[fx.d];
+        const steps = dx === 1 ? state.W - 1 - hx : dx === -1 ? hx : dy === 1 ? state.H - 1 - hy : hy;
+        const rail = pts.slice();
+        for (let k = 1; k <= steps + 2; k++) rail.push([head[0] + dx * k * c, head[1] + dy * k * c]);
+        const cum = railCum(rail);
+        const total = cum[cum.length - 1];
+        const bodyLen = (fx.cells.length - 1) * c;
+
+        const g = document.createElementNS(NS, "g");
+        g.setAttribute("class", "amaze-flyer");
+        g.setAttribute("style", "color:" + fx.color);
+        const w = c * 0.17;
+        const glow = document.createElementNS(NS, "path");
+        glow.setAttribute("fill", "none");
+        glow.setAttribute("stroke", "currentColor");
+        glow.setAttribute("stroke-width", (w * 2.6).toFixed(2));
+        glow.setAttribute("opacity", ".18");
+        glow.setAttribute("stroke-linecap", "round");
+        glow.setAttribute("stroke-linejoin", "round");
+        const core = document.createElementNS(NS, "path");
+        core.setAttribute("fill", "none");
+        core.setAttribute("stroke", "currentColor");
+        core.setAttribute("stroke-width", w.toFixed(2));
+        core.setAttribute("stroke-linecap", "round");
+        core.setAttribute("stroke-linejoin", "round");
+        const hd = document.createElementNS(NS, "path");
+        hd.setAttribute("fill", "currentColor");
+        hd.setAttribute("stroke", "currentColor");
+        hd.setAttribute("stroke-width", (w * 0.6).toFixed(2));
+        hd.setAttribute("stroke-linejoin", "round");
+        g.appendChild(glow); g.appendChild(core); g.appendChild(hd);
+        fxG.appendChild(g);
+
+        const dur = Math.min(950, 420 + fx.cells.length * 55);
+        const t0 = performance.now();
+        function frame(now) {
+            if (!g.parentNode) return;
+            const p = Math.min(1, (now - t0) / dur);
+            const s = total * p * p;                    // ease-in: accelerates out
+            const vis = railSlice(rail, cum, s, Math.min(s + bodyLen, total));
+            let bodyD = "", tip, hdDir;
+            if (vis.length < 2) { tip = vis[0]; hdDir = fx.d; }
+            else {
+                tip = vis[vis.length - 1];
+                hdDir = dirOfVec(vis[vis.length - 2], tip);
+                bodyD = roundedPath(vis, c * 0.3);
+            }
+            glow.setAttribute("d", bodyD);
+            core.setAttribute("d", bodyD);
+            hd.setAttribute("d", headTri(tip, hdDir, c));
+            if (p >= 1) { if (g.parentNode) g.parentNode.removeChild(g); return; }
+            raf(frame);
+        }
+        raf(frame);
+        later(() => { if (g.parentNode) g.parentNode.removeChild(g); }, dur + 250);
+    }
+
+    function ringAt(i, kind, ms) {
+        if (!state || i == null || i >= state.W * state.H) return;
+        const [x, y, c] = cellXY(i);
+        const ring = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        ring.setAttribute("class", "amaze-ring " + kind);
+        ring.setAttribute("x", (x + 0.7).toFixed(2));
+        ring.setAttribute("y", (y + 0.7).toFixed(2));
+        ring.setAttribute("width", (c - 1.4).toFixed(2));
+        ring.setAttribute("height", (c - 1.4).toFixed(2));
+        ring.setAttribute("rx", "2");
+        fxG.appendChild(ring);
+        later(() => { if (ring.parentNode) ring.parentNode.removeChild(ring); }, ms);
     }
 
     function spawnFx(fx) {
-        if (!state || fx.i == null || fx.i >= state.W * state.H) return;
-        const [x, y, c] = cellXY(fx.i);
-        const NS = "http://www.w3.org/2000/svg";
-        if (fx.kind === "fly") {
-            const [dx, dy] = DV[fx.d];
-            const outer = document.createElementNS(NS, "g");
-            outer.setAttribute("transform", "translate(" + (x + c / 2).toFixed(2) + " " + (y + c / 2).toFixed(2) + ")");
-            const flyer = document.createElementNS(NS, "g");
-            flyer.setAttribute("class", "am-flyer");
-            const rot = document.createElementNS(NS, "g");
-            rot.setAttribute("transform", "rotate(" + fx.d * 90 + ")");
-            rot.innerHTML = glyph({ t: fx.t, hp: 1 }, c);
-            rot.setAttribute("color", "#111827");
-            flyer.appendChild(rot);
-            outer.appendChild(flyer);
-            fxG.appendChild(outer);
-            requestAnimationFrame(() => {
-                flyer.style.transform = "translate(" + dx * 130 + "px," + dy * 130 + "px)";
-                flyer.style.opacity = "0";
-            });
-            later(() => { if (outer.parentNode) outer.parentNode.removeChild(outer); }, 420);
-        } else {
-            const ring = document.createElementNS(NS, "rect");
-            ring.setAttribute("class", "am-ring " + fx.kind);
-            ring.setAttribute("x", (x + 0.7).toFixed(2));
-            ring.setAttribute("y", (y + 0.7).toFixed(2));
-            ring.setAttribute("width", (c - 1.4).toFixed(2));
-            ring.setAttribute("height", (c - 1.4).toFixed(2));
-            ring.setAttribute("rx", "2");
-            fxG.appendChild(ring);
-            later(() => { if (ring.parentNode) ring.parentNode.removeChild(ring); }, fx.kind === "hint" ? 1900 : 520);
+        if (!state) return;
+        if (fx.kind === "fly") { spawnFly(fx); return; }
+        if (fx.kind === "bad") {
+            const g = cellsG.querySelector('[data-arrow="' + fx.id + '"]');
+            if (g) {
+                g.style.setProperty("--sx", (DV[fx.d][0] * 2).toFixed(1));
+                g.style.setProperty("--sy", (DV[fx.d][1] * 2).toFixed(1));
+                g.classList.add("amaze-shake");
+                later(() => g.classList.remove("amaze-shake"), 340);
+            }
+            ringAt(fx.i, "bad", 520);
+        } else if (fx.kind === "hint") {
+            ringAt(fx.i, "hint", 1900);
+            highlight(fx.id);
+            later(() => highlight(state ? state.grid[cursor.y * state.W + cursor.x] : 0), 1900);
         }
     }
 
-    function veilHTML() {
-        const L = labels();
-        const sc = L[0] + " " + state.scores[0] + " &#8212; " + L[1] + " " + state.scores[1];
-        if (state.phase === "clear") {
-            return (
-                '<div class="am-card"><h3>Board ' + (state.level + 1) + " cleared</h3><p>" + sc +
-                '</p><button type="button" class="am-btn" data-act="next">Next board</button>' +
-                '<button type="button" class="am-btn ghost" data-act="restart">Restart</button></div>'
-            );
+    function setOverlay(name, visible) {
+        if (visible) ui.show(name);
+        else ui.hide(name);
+    }
+
+    function fillResult(name, s) {
+        const card = ui.overlay(name);
+        const setOut = (key, value) => {
+            const el = card && card.querySelector('[data-out="' + key + '"]');
+            if (el) el.textContent = value;
+        };
+        if (name === "over") {
+            setOut("title",
+                s.reason === "done" ? "You win" :
+                    s.reason === "lives" ? "Game over" : "Time up");
+            setOut("reason",
+                s.reason === "done" ? "All boards cleared. " :
+                    s.reason === "lives" ? "Out of lives. " : "Time up. ");
         }
-        const title =
-            state.winner === -1 ? "Draw" :
-                state.winner === mySeat() ? "You win" :
-                    online ? L[state.winner] + " wins" : "Bot wins";
-        const why =
-            state.reason === "time" ? "Time up. " :
-                state.reason === "lives" ? "Out of lives. " : "All boards cleared. ";
-        return (
-            '<div class="am-card"><h3>' + title + "</h3><p>" + why + sc +
-            '</p><button type="button" class="am-btn" data-act="restart">Rematch</button>' +
-            '<button type="button" class="am-btn ghost" data-exit>Exit game</button></div>'
-        );
+        setOut("score", s.score);
+        setOut("lives", s.lives);
+        setOut("level", (s.level + 1) + "/" + LEVELS.length);
+        setOut("best", best);
     }
 
     function render() {
-        if (helpOpen || paused) cheatsEl.hidden = true;
-        ovHelp.hidden = !helpOpen;
-        ovPause.hidden = !paused || helpOpen;
-        if (pauseBtn) {
-            pauseBtn.disabled = online && !room.isHost;
-            const want = paused ? "play" : "pause";
-            if (pauseBtn.dataset.iconState !== want) {
-                pauseBtn.dataset.iconState = want;
-                const ico = pauseBtn.querySelector("svg");
-                if (ico) ico.outerHTML = iconSVG(want, { size: 14 });
-                const label = pauseBtn.querySelector(".am-hlbl");
-                if (label) label.textContent = paused ? "Resume" : "Pause";
-            }
+        const s = state;
+        const ended = Boolean(s && (s.phase === "clear" || s.phase === "over"));
+        const showResult = ended && !helpOpen && !paused;
+
+        setOverlay("help", helpOpen);
+        setOverlay("pause", paused && !helpOpen);
+        setOverlay("clear", Boolean(s && s.phase === "clear" && showResult));
+        setOverlay("over", Boolean(s && s.phase === "over" && showResult));
+        setOverlay("cheats", cheatsOpen && !helpOpen && !paused && !ended);
+
+        const want = paused ? "play" : "pause";
+        if (pauseBtn && pauseBtn.dataset.iconState !== want) {
+            pauseBtn.dataset.iconState = want;
+            ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: want });
         }
-        const restartBtn = $("[data-restart-btn]");
-        if (restartBtn) restartBtn.disabled = online && !room.isHost;
-        if (!state) {
-            statusEl.textContent = online && !room.isHost ? "Waiting for host\u2026" : "Ready";
+
+        if (!s) {
+            ui.setChip("level", "1/" + LEVELS.length);
+            ui.setChip("score", 0);
+            ui.setChip("best", best);
+            ui.setChip("time", 0);
+            ui.setChip("moves", 0);
+            ui.setChip("lives", LEVELS[0].lives);
+            ui.chip("cheat")?.toggleAttribute("hidden", true);
             cellsG.innerHTML = "";
-            veilEl.hidden = true;
             return;
         }
-        const s = state, L = labels(), me = mySeat();
-        const left = s.grid.filter(Boolean).length;
+
+        const left = Object.keys(s.arrows).length;
         const t = Math.ceil(s.timeLeft);
-        const cfg = LEVELS[s.level];
 
-        let chips =
-            '<span class="am-chip">Lv <b>' + (s.level + 1) + "/" + LEVELS.length + "</b></span>" +
-            '<span class="am-chip">Arrows <b>' + left + "</b></span>" +
-            '<span class="am-chip' + (t <= 10 && s.phase === "play" ? " warn" : "") + '">Time <b>' + t + "</b></span>";
-        for (let seat = 0; seat < 2; seat++) {
-            let dots = '<span class="am-dots">';
-            for (let k = 0; k < cfg.lives; k++)
-                dots += '<i class="am-dot' + (k < s.lives[seat] ? "" : " off") + '"></i>';
-            dots += "</span>";
-            const name = L[seat] + (online && seat === me ? " \u00b7 you" : "");
-            chips +=
-                '<span class="am-chip' + (s.phase === "play" && s.turn === seat ? " turn" : "") + '">' +
-                name + " <b>" + s.scores[seat] + "</b>" + dots + "</span>";
+        if (s.score > best) {
+            best = s.score;
+            try { localStorage.setItem("arrowMazeBest", String(best)); } catch (err) { /* noop */ }
         }
-        if (s.cheats.freeze || s.cheats.reveal || s.cheats.safe)
-            chips += '<span class="am-chip am-badge">Cheat on</span>';
-        hudEl.innerHTML = chips;
 
-        statusEl.textContent =
-            s.phase === "play" ? (s.turn === me ? "Your turn" : online ? L[s.turn] + " is thinking\u2026" : "Bot is thinking\u2026") :
-                s.phase === "clear" ? "Board cleared" :
-                    s.winner === -1 ? "Draw" : s.winner === me ? "You win" : online ? L[s.winner] + " wins" : "Bot wins";
+        ui.setChip("level", (s.level + 1) + "/" + LEVELS.length);
+        ui.setChip("score", s.score);
+        ui.setChip("best", best);
+        ui.setChip("time", t);
+        ui.setChip("moves", left);
+        ui.setChip("lives", s.lives);
+        ui.chip("cheat")?.toggleAttribute("hidden", !(s.cheats.freeze || s.cheats.reveal || s.cheats.safe));
+
+        if (showResult) fillResult(s.phase === "clear" ? "clear" : "over", s);
 
         const c = cellSize();
         let out = "";
+        for (const id in s.arrows) out += arrowMarkup(s.arrows[id]);
         for (let i = 0; i < s.grid.length; i++) {
             const [x, y] = cellXY(i);
-            out += '<rect class="am-cell" data-cell="' + i + '" x="' + x.toFixed(2) + '" y="' + y.toFixed(2) +
+            out += '<rect class="amaze-cell" data-cell="' + i + '" x="' + x.toFixed(2) + '" y="' + y.toFixed(2) +
                 '" width="' + c.toFixed(2) + '" height="' + c.toFixed(2) + '" rx="1.6"/>';
         }
-        for (let i = 0; i < s.grid.length; i++) if (s.grid[i]) out += arrowMarkup(i);
         cellsG.innerHTML = out;
         setCursorRect();
+        highlight(s.grid[cursor.y * s.W + cursor.x]);
 
-        veilEl.hidden = s.phase === "play" || helpOpen || paused;
-        if (!veilEl.hidden) veilEl.innerHTML = veilHTML();
-
-        const hintLabel = hintBtn.querySelector(".am-hlbl");
-        if (hintLabel) hintLabel.textContent = "Hint \u00b7 " + s.hints;
-        hintBtn.disabled = s.phase !== "play" || s.hints <= 0;
-        cheatsEl.querySelectorAll("[data-key]").forEach((b) => {
+        if (hintBtn) {
+            const label = hintBtn.querySelector(".gui-btn-label");
+            if (label) label.textContent = "Hint · " + s.hints;
+            hintBtn.disabled = s.phase !== "play" || s.hints <= 0;
+        }
+        if (cheatsOv) cheatsOv.querySelectorAll("[data-key]").forEach((b) => {
             const on = Boolean(s.cheats[b.dataset.key]);
-            b.textContent = on ? "ON" : "OFF";
+            const em = b.querySelector("em");
+            if (em) em.textContent = on ? "ON" : "OFF";
             b.classList.toggle("on", on);
         });
 
@@ -632,46 +803,57 @@ export function mount(root, context = {}) {
         cursor.x = Math.max(0, Math.min(state.W - 1, cursor.x + dx));
         cursor.y = Math.max(0, Math.min(state.H - 1, cursor.y + dy));
         setCursorRect();
+        highlight(state.grid[cursorIndex()]);
     }
     function fireAt(i) {
-        if (!state || state.phase !== "play" || state.turn !== mySeat()) return;
+        if (!state || state.phase !== "play") return;
         if (!state.grid[i]) return;
         submitAction({ type: "fire", i });
     }
 
     function handleClick(event) {
-        if (event.target.closest && event.target.closest("[data-help]")) { toggleHelp(); return; }
-        if (event.target.closest("[data-exit]")) { onExit(); return; }
-        const actEl = event.target.closest("[data-act]");
-        if (actEl) {
-            const act = actEl.dataset.act;
-            if (act === "pad-up") moveCursor(0, -1);
-            else if (act === "pad-down") moveCursor(0, 1);
-            else if (act === "pad-left") moveCursor(-1, 0);
-            else if (act === "pad-right") moveCursor(1, 0);
-            else if (act === "pad-fire") { if (state) fireAt(cursorIndex()); }
-            else if (act === "hint") submitAction({ type: "hint" });
-            else if (act === "restart") submitAction({ type: "restart" });
-            else if (act === "next") submitAction({ type: "next" });
-            else if (act === "cheat-open") { if (!helpOpen && !paused) cheatsEl.hidden = !cheatsEl.hidden; }
-            else if (act === "cheat-close") cheatsEl.hidden = true;
-            else if (act === "help-close") toggleHelp(false);
-            else if (act === "pause") togglePause();
-            else if (act === "resume") togglePause(false);
-            else if (act === "cheat-toggle") submitAction({ type: "cheat", key: actEl.dataset.key });
-            else if (act === "cheat-time") submitAction({ type: "cheat", key: "time" });
-            else if (act === "cheat-skip") submitAction({ type: "cheat", key: "skip" });
-            else if (act === "cheat-auto") {
-                if (state && state.phase === "play" && state.turn === mySeat()) {
-                    const i = bestMove(state.grid, state.W, state.H);
-                    if (i >= 0) submitAction({ type: "fire", i });
-                }
-            }
+        const t = event.target.closest
+            ? event.target.closest("[data-ui-action],[data-act],[data-pad],[data-exit],[data-cell]")
+            : null;
+        if (!t) return;
+        if (t.hasAttribute("data-exit")) { onExit(); return; }
+
+        const pad = t.dataset.pad;
+        if (pad) {
+            if (pad === "u") moveCursor(0, -1);
+            else if (pad === "d") moveCursor(0, 1);
+            else if (pad === "l") moveCursor(-1, 0);
+            else if (pad === "r") moveCursor(1, 0);
+            else if (pad === "f" && state) fireAt(cursorIndex());
             return;
         }
-        const cellEl = event.target.closest("[data-cell]");
-        if (cellEl && state) {
-            const i = +cellEl.dataset.cell;
+
+        const act = t.dataset.act || t.dataset.uiAction;
+        if (act) {
+            if (act === "help") toggleHelp();
+            else if (act === "help-close") toggleHelp(false);
+            else if (act === "cheats") { if (!helpOpen && !paused) toggleCheats(); }
+            else if (act === "cheat-close") toggleCheats(false);
+            else if (act === "pause") togglePause();
+            else if (act === "resume") togglePause(false);
+            else if (act === "restart") submitAction({ type: "restart" });
+            else if (act === "exit") onExit();
+            else if (act === "hint") submitAction({ type: "hint" });
+            else if (act === "next") submitAction({ type: "next" });
+            else if (act === "cheat-toggle") submitAction({ type: "cheat", key: t.dataset.key });
+            else if (act === "cheat-time") submitAction({ type: "cheat", key: "time" });
+            else if (act === "cheat-auto") {
+                if (state && state.phase === "play") {
+                    const id = bestMove(state);
+                    if (id >= 0) submitAction({ type: "fire", i: state.arrows[id].cells[0] });
+                }
+            }
+            else if (act === "cheat-skip") submitAction({ type: "cheat", key: "skip" });
+            return;
+        }
+
+        if (t.hasAttribute("data-cell") && state) {
+            const i = +t.dataset.cell;
             cursor.x = i % state.W;
             cursor.y = (i / state.W) | 0;
             setCursorRect();
@@ -689,6 +871,7 @@ export function mount(root, context = {}) {
             cursor.x = x; cursor.y = y;
             setCursorRect();
         }
+        highlight(state.grid[i]);
     }
 
     function handleKey(event) {
@@ -718,9 +901,9 @@ export function mount(root, context = {}) {
         else if (k === "h" || k === "H") toggleHelp();
         else if (k === "i" || k === "I") submitAction({ type: "hint" });
         else if (k === "p" || k === "P") togglePause();
-        else if (k === "c" || k === "C") cheatsEl.hidden = !cheatsEl.hidden;
+        else if (k === "c" || k === "C") { if (!state || state.phase === "play") toggleCheats(); }
         else if (k === "r" || k === "R") submitAction({ type: "restart" });
-        else if (k === "Escape") cheatsEl.hidden = true;
+        else if (k === "Escape") { if (cheatsOpen) toggleCheats(false); else used = false; }
         else used = false;
         if (used) event.preventDefault();
     }
@@ -730,24 +913,9 @@ export function mount(root, context = {}) {
     document.addEventListener("keydown", handleKey);
 
     /* ---------- wiring ---------- */
-    if (online) {
-        offs.push(room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
-        if (room.isHost) {
-            newMatch();
-            publish();
-            startTick();
-            offs.push(room.onAction((action) => {
-                if (!action || ["fire", "hint", "next", "restart", "cheat"].indexOf(action.type) < 0) return;
-                applyAction(action, 1 - state.hostSeat);   // guest always occupies the other seat
-            }));
-        } else {
-            offs.push(room.onState((nextState) => { state = nextState; render(); }));
-        }
-    } else {
-        newMatch();
-        publish();
-        startTick();
-    }
+    newMatch();
+    publish();
+    startTick();
 
     return {
         destroy() {
@@ -755,10 +923,11 @@ export function mount(root, context = {}) {
             svg.removeEventListener("pointermove", handleHover);
             document.removeEventListener("keydown", handleKey);
             if (tickTimer) clearInterval(tickTimer);
-            if (botTimer) clearTimeout(botTimer);
             fxTimeouts.forEach((id) => clearTimeout(id));
             fxTimeouts.clear();
-            offs.forEach((off) => { try { if (typeof off === "function") off(); } catch (e) { /* noop */ } });
+            rafIds.forEach((id) => cancelAnimationFrame(id));
+            rafIds.clear();
+            if (styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
         },
     };
 }

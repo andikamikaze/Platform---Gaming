@@ -1,10 +1,9 @@
 /*
-  fruit-slice.js — Fruit Slice (module template: META + mount)
+  fruit-slice.js — Fruit Slice (singleplayer, module template: META + mount)
   1. META.id harus sama dengan nama file tanpa .js  -> "fruit-slice"
   2. Setelah mengubah META, jalankan: node tools/build-games-manifest.mjs
 */
 
-import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
@@ -19,21 +18,14 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const isHost = !online || Boolean(room.isHost);
-    const clientIndex = online && !isHost ? 1 : 0;
-    let roomData = (room && room.room) || null;
+    const { category = META.category, onExit = () => { } } = context;
 
     /* ---------------- constants ---------------- */
     const W = 560, H = 520, G = 430;
-    const LIVES = 3, MATCH_S = 60, HEADSTART_S = 1.6;
+    const LIVES = 3;
     const COMBO_WINDOW = 0.9, COMBO_BONUS = 5;
     const BOMB_GRACE_S = 8, BOMB_CHANCE = 0.16;
     const TRAIL_MS = 0.14, TRAIL_MAX = 14, HALF_LIFE = 0.65;
-    const PUB_EVERY = 0.15, SEND_MS = 100;
-    const SLOT_COLOR = ["#f43f5e", "#38bdf8"];
-    const SLOT_POP = ["#fecdd3", "#bae6fd"];
     const FRUITS = [
         { kind: "apple", r: 20, pts: 10 },
         { kind: "orange", r: 18, pts: 10 },
@@ -46,11 +38,6 @@ export function mount(root, context = {}) {
     };
     const NS = "http://www.w3.org/2000/svg";
     const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-    const mk = (tag, attrs) => {
-        const el = document.createElementNS(NS, tag);
-        if (attrs) for (const k in attrs) el.setAttribute(k, attrs[k]);
-        return el;
-    };
 
     /* ---------------- pure helpers ---------------- */
     function segDist2(x1, y1, x2, y2, cx, cy) {
@@ -74,21 +61,17 @@ export function mount(root, context = {}) {
 
     /* ---------------- shell (UI kit) ---------------- */
     const ui = createGameShell(root, {
-      prefix: "fs",
-      category: context.category || META.category,
-      hud: { hiddenChips: ["level", "score", "hp", "lives", "combo"] },
+      prefix: "fs-app",
+      boardClass: "fs-board",
+      category,
+      hud: {
+        hiddenChips: ["level", "hp"], /* action preset: only SCORE + LIVES + COMBO */
+        values: { score: 0, lives: LIVES, combo: "×1" },
+      },
       info: [
         { raw: '<span class="gui-chip game-status" data-state="ready"><i class="game-status-dot"></i><span data-status>Ready</span></span>' },
-        { raw: '<span class="gui-chip" data-hud="mode" data-sub>Endless</span>' },
-        { raw: '<span class="gui-chip"><i class="fs-dot" data-hud="dot0" hidden></i><span data-hud="lab0">Score</span> <b data-hud="s0">0</b> <span class="fs-hearts" data-hud="h0"></span></span>' },
-        { raw: '<span class="gui-chip" data-hud="p2" hidden><i class="fs-dot" data-hud="dot1"></i><span data-hud="lab1">Bot</span> <b data-hud="s1">0</b> <span class="fs-hearts" data-hud="h1"></span></span>' },
-        { raw: '<span class="gui-chip fs-combo" data-hud="combo" hidden>Combo ×<b data-hud="comboN">2</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="timer" hidden><b data-hud="time">60</b>s</span>' },
-        { raw: '<span class="gui-chip" data-hud="best">Best <b data-hud="bestN">0</b></span>' },
-      ],
-      controls: [
-        { label: "Solo", attrs: ' data-act="mode-solo" aria-pressed="true"' },
-        { label: "VS Bot", attrs: ' data-act="mode-vs" aria-pressed="false"' },
+        { raw: '<span class="gui-chip" data-sub>Endless</span>' },
+        { key: "best", label: "BEST", value: 0 },
       ],
       board: {
         type: "builder",
@@ -107,13 +90,13 @@ export function mount(root, context = {}) {
       overlays: {
         start: {
           title: "Fruit Slice",
-          body: '<p class="sub" data-el="wait" hidden>Waiting for host…</p>',
-          primary: "Start", primaryAction: "start", primaryAttrs: ' data-el="startBtn"',
+          body: '<p class="sub">Slice the fruit, dodge the bombs, chain combos.</p>',
+          primary: "Start", primaryAction: "start",
         },
         over: {
-          title: '<span data-el="ovTitle">Game over</span>',
+          title: "Game over",
           body: '<p class="sub" data-el="ovSub"></p>',
-          primary: "Play again", primaryAction: "start", primaryAttrs: ' data-el="again"',
+          primary: "Play again", primaryAction: "start",
         },
         pause: {
           title: "Paused",
@@ -141,8 +124,7 @@ export function mount(root, context = {}) {
             { title: "Rules", items: [
               "Slice fruit for points; quick consecutive slices chain a combo bonus.",
               "Never slice a bomb — it costs a life and resets the combo.",
-              "Missed fruit costs a life in Solo; you get 3 lives per run.",
-              "VS Bot is a 60-second score race with a brief headstart.",
+              "Missed fruit costs a life. You get 3 lives per run.",
               "Best score is saved locally; cheats mark the run as cheated.",
             ] },
           ],
@@ -156,11 +138,10 @@ export function mount(root, context = {}) {
     const $ = (sel) => root.querySelector(sel);
     const show = (el) => el.removeAttribute("hidden");
     const hide = (el) => el.setAttribute("hidden", "");
-    const app = $("[data-fs]");
     const boardWrap = $("[data-board]");
-    const subEl = $("[data-sub]");
     const statusWrap = $(".game-status");
     const statusEl = $("[data-status]");
+    const subEl = $("[data-sub]");
     const boardEl = $('[data-el="board"]');
     const itemsG = $('[data-el="items"]');
     const halvesG = $('[data-el="halves"]');
@@ -172,54 +153,38 @@ export function mount(root, context = {}) {
     const curDot = $('[data-el="curDot"]');
     const trailEl = $('[data-el="trail"]');
     const flashEl = $('[data-el="flash"]');
-    const dot0 = $('[data-hud="dot0"]'), dot1 = $('[data-hud="dot1"]');
-    const lab0 = $('[data-hud="lab0"]'), lab1 = $('[data-hud="lab1"]');
-    const s0El = $('[data-hud="s0"]'), s1El = $('[data-hud="s1"]');
-    const h0El = $('[data-hud="h0"]'), h1El = $('[data-hud="h1"]');
-    const p2Chip = $('[data-hud="p2"]');
-    const comboChip = $('[data-hud="combo"]'), comboN = $('[data-hud="comboN"]');
-    const timerChip = $('[data-hud="timer"]'), timeEl = $('[data-hud="time"]');
-    const bestChip = $('[data-hud="best"]'), bestN = $('[data-hud="bestN"]');
+    const scoreEl = $('[data-hud="score"]');
+    const livesEl = $('[data-hud="lives"]');
+    const comboChip = $('[data-chip="combo"]');
+    const comboEl = $('[data-hud="combo"]');
+    const bestEl = $('[data-hud="best"]');
     const ovStart = $('[data-ov="start"]'), ovOver = $('[data-ov="over"]');
     const ovPause = $('[data-ov="pause"]'), ovCheats = $('[data-ov="cheats"]');
     const ovHelp = $('[data-ov="help"]');
-    const startBtn = $('[data-el="startBtn"]'), waitEl = $('[data-el="wait"]');
-    const againBtn = $('[data-el="again"]');
-    const ovTitle = $('[data-el="ovTitle"]'), ovSub = $('[data-el="ovSub"]');
-    const segEl = $("[data-gui-controls]");
-    const segSolo = $('[data-act="mode-solo"]'), segVs = $('[data-act="mode-vs"]');
+    const ovSub = $('[data-el="ovSub"]');
     const restartBtn = $("[data-restart]");
     const pauseBtn = $("[data-pause]");
-    const cheatBtn = $("[data-cheats]"), cdot = $('[data-el="cdot"]');
+    const cheatBtn = $("[data-cheats]");
     const cheatRows = {};
     root.querySelectorAll("[data-cheat]").forEach((el) => {
         cheatRows[el.getAttribute("data-cheat")] = el;
     });
-    /* UI-kit alias: tombol standar & aksi cepat memakai data-act seperti game lama. */
-    root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
-    root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.act = "cheat-" + b.dataset.cheatact; });
     cursorEl.setAttribute("transform", "translate(" + W / 2 + " " + H / 2 + ")");
 
     /* ---------------- state ---------------- */
-    let sub = online ? "vs" : "solo"; /* solo = endless, vs = 60s race */
+    /* Panduan internal selalu tampil lebih dulu setiap kali game dibuka. */
+    let helpOpen = true;
+    let cheatsOpen = false, cheatedRun = false;
     let state = null;
-    let raf = 0, lastT = 0, pubAcc = 0, lastFlush = 0, lastSnap = 0, lastEv = 0;
+    let raf = 0, lastT = 0;
     let pauseAt = 0, pausedBy = null;
-    let cheatsOpen = false, cheatedRun = false, helpOpen = false;
-    let swiping = false, botT = 1.2;
+    let swiping = false;
     const cheats = { lives: false, noBomb: false, slow: false, wide: false, auto: false, double: false };
     const itemEls = new Map(); /* id -> { el, kind } (DOM kept OUT of serializable state) */
-    const halves = [], juice = [], pops = [], rings = [], trail = [], sendQ = [];
+    const halves = [], juice = [], pops = [], rings = [], trail = [];
     const keys = { up: false, down: false, left: false, right: false, slice: false };
     const cursor = { x: W / 2, y: H / 2, visible: false };
-    const offs = [];
     let best = readBest();
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("fruitSliceHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("fruitSliceHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
 
     function readBest() {
         try { return parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { return 0; }
@@ -228,20 +193,12 @@ export function mount(root, context = {}) {
         try { localStorage.setItem(META.bestKey, String(v)); } catch (e) { /* ignore */ }
     }
     function anyCheat() { return Object.keys(cheats).some((k) => cheats[k]); }
-    function mySlot() { return online && state ? state.seats[clientIndex] : 0; }
-    function botEnabled() { return !online && sub === "vs"; }
-    function label(i) { return online ? "P" + (i + 1) : i === 0 ? "You" : "Bot"; }
 
-    function freshState(s, phase) {
+    function freshState(phase) {
         return {
-            v: 1, sub: s, phase: phase, t: 0,
-            timeLeft: s === "vs" ? MATCH_S : 0,
-            lock: s === "vs" ? HEADSTART_S : 0,
-            first: Math.random() < 0.5 ? 0 : 1,                    /* random first mover */
-            seats: online ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0, 1], /* random P1/P2 seats */
-            items: [], nextId: 1, spawnT: 0.7,
-            score: [0, 0], lives: [LIVES, LIVES], combo: [0, 0], comboT: [9, 9],
-            winner: null, reason: "", evSeq: 0, events: [],
+            v: 1, phase: phase, t: 0,
+            score: 0, lives: LIVES, combo: 0, comboT: 9,
+            items: [], nextId: 1, spawnT: 0.7, reason: "",
         };
     }
 
@@ -282,6 +239,7 @@ export function mount(root, context = {}) {
         void el.offsetWidth;
         el.classList.add("fs-bump");
     }
+    function mk(tag, attrs, parent) { return ui.mk(tag, attrs, parent); }
 
     /* ---------------- local effects (not synced) ---------------- */
     function juiceDot(x, y, color) {
@@ -296,7 +254,7 @@ export function mount(root, context = {}) {
         popsG.appendChild(el);
         pops.push({ x: clamp(x, 34, W - 34), y: clamp(y, 30, H - 20), t: 0, el });
     }
-    function fxSlice(it, slot, dx, dy, pts, combo) {
+    function fxSlice(it, dx, dy, pts, combo) {
         const stl = FRUIT_STYLE[it.kind];
         if (!stl) return;
         const dl = Math.hypot(dx, dy) || 1, ux = dx / dl, uy = dy / dl;
@@ -317,8 +275,7 @@ export function mount(root, context = {}) {
             });
         }
         for (let k = 0; k < 5; k++) juiceDot(it.x, it.y, stl.flesh);
-        const col = state.sub === "vs" ? SLOT_POP[slot] : "#ffffff";
-        pop(it.x, it.y - 8, "+" + pts + (combo >= 2 ? " ×" + combo : ""), col, combo >= 3 ? 19 : 15);
+        pop(it.x, it.y - 8, "+" + pts + (combo >= 2 ? " ×" + combo : ""), "#ffffff", combo >= 3 ? 19 : 15);
     }
     function fxBoom(x, y) {
         const el = mk("circle", { cx: x, cy: y, r: 8, fill: "none", stroke: "#f59e0b", "stroke-width": 3 });
@@ -362,23 +319,13 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* ---------------- events for guests ---------------- */
-    function pushEv(e) {
-        if (!(online && isHost)) return;
-        state.evSeq++;
-        state.events.push(Object.assign({ seq: state.evSeq }, e));
-        if (state.events.length > 16) state.events.shift();
-    }
-
     /* ---------------- rules ---------------- */
     function spawnItem() {
         const st = state;
-        const grace = st.sub === "solo" ? BOMB_GRACE_S : 6;
-        const noBomb = !online && cheats.noBomb;
-        const isBomb = !noBomb && st.t > grace && Math.random() < BOMB_CHANCE;
+        const isBomb = !cheats.noBomb && st.t > BOMB_GRACE_S && Math.random() < BOMB_CHANCE;
         const spec = tossSpec();
         const f = FRUITS[(Math.random() * FRUITS.length) | 0];
-        const it = {
+        st.items.push({
             id: st.nextId++,
             x: 70 + Math.random() * (W - 140), y: spec.y,
             vx: isBomb ? spec.vx * 0.5 : spec.vx,
@@ -386,62 +333,58 @@ export function mount(root, context = {}) {
             kind: isBomb ? "bomb" : f.kind,
             r: isBomb ? 17 : f.r, pts: isBomb ? 0 : f.pts,
             angle: Math.random() * 360, spin: (Math.random() - 0.5) * 240,
-        };
-        st.items.push(it);
+        });
     }
-    function sliceItem(it, slot, dx, dy) {
+    function sliceItem(it, dx, dy) {
         const st = state;
         const i = st.items.indexOf(it);
         if (i < 0) return;
         st.items.splice(i, 1);
-        if (it.kind === "bomb") { bombHit(it, slot); return; }
-        st.combo[slot] = st.comboT[slot] <= COMBO_WINDOW ? st.combo[slot] + 1 : 1;
-        st.comboT[slot] = 0;
-        const dbl = !online && cheats.double && slot === 0 ? 2 : 1;
-        const pts = it.pts * dbl + (st.combo[slot] - 1) * COMBO_BONUS;
-        st.score[slot] += pts;
-        if (isHost) fxSlice(it, slot, dx, dy, pts, st.combo[slot]);
-        pushEv({ type: "slice", x: it.x, y: it.y, slot, kind: it.kind, pts, combo: st.combo[slot], dx, dy });
+        if (it.kind === "bomb") { bombHit(it); return; }
+        st.combo = st.comboT <= COMBO_WINDOW ? st.combo + 1 : 1;
+        st.comboT = 0;
+        const pts = it.pts * (cheats.double ? 2 : 1) + (st.combo - 1) * COMBO_BONUS;
+        st.score += pts;
+        fxSlice(it, dx, dy, pts, st.combo);
         render();
     }
-    function bombHit(it, slot) {
+    function bombHit(it) {
         const st = state;
-        st.combo[slot] = 0; st.comboT[slot] = 9;
-        const shield = !online && cheats.lives && slot === 0;
-        if (!shield) st.lives[slot]--;
-        if (isHost) { fxBoom(it.x, it.y); if (!shield) pop(it.x, it.y, "−1", "#f87171", 15); }
-        pushEv({ type: "bomb", x: it.x, y: it.y, slot, shield });
-        if (!shield && st.lives[slot] <= 0) {
-            finish(st.sub === "solo" ? null : 1 - slot, "Out of lives");
-        } else render();
+        st.combo = 0; st.comboT = 9;
+        const shield = cheats.lives;
+        if (!shield) st.lives--;
+        fxBoom(it.x, it.y);
+        if (!shield) pop(it.x, it.y, "−1", "#f87171", 15);
+        if (!shield && st.lives <= 0) finish("Out of lives");
+        else render();
     }
     function onMiss(it) {
         const st = state;
-        if (it.kind === "bomb" || st.sub !== "solo") return;
-        const shield = !online && cheats.lives;
-        if (!shield) st.lives[0]--;
-        if (isHost) pop(clamp(it.x, 30, W - 30), H - 26, shield ? "∞" : "−1", "#f87171", 13);
-        if (!shield && st.lives[0] <= 0) finish(null, "Out of lives");
+        if (it.kind === "bomb") return;
+        const shield = cheats.lives;
+        if (!shield) st.lives--;
+        pop(clamp(it.x, 30, W - 30), H - 26, shield ? "∞" : "−1", "#f87171", 13);
+        if (!shield && st.lives <= 0) finish("Out of lives");
         else render();
     }
-    function performSlice(slot, x1, y1, x2, y2) {
+    function performSlice(x1, y1, x2, y2) {
         const st = state;
         if (!st || st.phase !== "playing") return;
-        const wide = !online && cheats.wide && slot === 0 ? 2.2 : 1;
+        const wide = cheats.wide ? 2.2 : 1;
         for (let i = st.items.length - 1; i >= 0; i--) {
             const it = st.items[i];
             if (segHitsCircle(x1, y1, x2, y2, it.x, it.y, it.r * wide)) {
-                sliceItem(it, slot, x2 - x1, y2 - y1);
+                sliceItem(it, x2 - x1, y2 - y1);
                 if (st.phase !== "playing") return;
             }
         }
     }
-    function finish(winner, reason) {
+    function finish(reason) {
         const st = state;
-        st.phase = "over"; st.winner = winner; st.reason = reason;
+        st.phase = "over"; st.reason = reason;
         swiping = false; keys.slice = false;
-        if (st.sub === "solo" && !cheatedRun && st.score[0] > best) { best = st.score[0]; saveBest(best); }
-        publish();
+        if (!cheatedRun && st.score > best) { best = st.score; saveBest(best); }
+        render();
     }
     function clearField() {
         itemEls.forEach((rec) => rec.el.remove());
@@ -454,66 +397,30 @@ export function mount(root, context = {}) {
         swiping = false;
     }
     function startGame() {
-        if (online && !isHost) return;
         clearField();
-        state = freshState(sub, "playing");
+        state = freshState("playing");
         cheatedRun = anyCheat();
-        botT = 1.2; lastEv = 0; sendQ.length = 0;
         pauseAt = 0; pausedBy = null;
-        publish();
+        helpOpen = false; cheatsOpen = false;
+        render();
     }
-    function setSub(s) {
-        if (online || sub === s) return;
-        sub = s;
-        clearField();
-        state = freshState(sub, "ready");
-        cheatedRun = false;
-        publish();
-    }
-
-    /* ---------------- bot ---------------- */
-    function botAct() {
-        const st = state;
-        botT = 1.7 - 0.6 * clamp(st.t / 60, 0, 1) + Math.random() * 0.6;
-        if (st.phase !== "playing") return;
-        if (st.lock > 0 && st.first !== 1) { botT = 0.2; return; }
-        if (Math.random() < 0.2) return; /* hesitation keeps the bot beatable */
-        const bombs = st.items.filter((i) => i.kind === "bomb" && i.y < H - 40);
-        if (bombs.length && Math.random() < 0.08) {
-            sliceItem(bombs[(Math.random() * bombs.length) | 0], 1, 1, 0);
-            publish();
-            return;
-        }
-        const fruit = st.items.filter((i) => i.kind !== "bomb" && i.y > 40 && i.y < H - 40);
-        if (!fruit.length) { botT = 0.3; return; }
-        fruit.sort((a, b) => Math.abs(a.vy) - Math.abs(b.vy));
-        const pick = fruit[Math.random() < 0.6 ? 0 : (Math.random() * fruit.length) | 0];
-        const ang = Math.random() * Math.PI * 2;
-        sliceItem(pick, 1, Math.cos(ang), Math.sin(ang));
-        publish();
-    }
-
-    /* ---------------- update (host / offline only) ---------------- */
     function update(dt) {
         const st = state;
         st.t += dt;
-        if (st.lock > 0) st.lock = Math.max(0, st.lock - dt);
-        for (let s = 0; s < 2; s++) {
-            st.comboT[s] += dt;
-            if (st.comboT[s] > COMBO_WINDOW) st.combo[s] = 0;
-        }
+        st.comboT += dt;
+        if (st.comboT > COMBO_WINDOW) st.combo = 0;
         st.spawnT -= dt;
         if (st.spawnT <= 0) {
             const t = clamp(st.t / 60, 0, 1);
             const n = st.t < 10 ? 1 : Math.random() < 0.45 ? 2 : 1;
             for (let i = 0; i < n; i++) spawnItem();
-            st.spawnT = (st.sub === "solo" ? 1.35 - 0.5 * t : 1.05 - 0.3 * t) + Math.random() * (st.sub === "solo" ? 0.45 : 0.35);
+            st.spawnT = 1.35 - 0.5 * t + Math.random() * 0.45;
         }
-        if (botEnabled()) { botT -= dt; if (botT <= 0) botAct(); }
-        if (!online && cheats.auto && !(st.lock > 0 && st.first !== 0)) {
+        if (cheats.auto) {
             for (let i = st.items.length - 1; i >= 0; i--) {
                 const it = st.items[i];
-                if (it.kind !== "bomb" && it.vy > -30 && it.vy < 90 && it.y < H - 30) sliceItem(it, 0, 1, 0);
+                if (it.kind !== "bomb" && it.vy > -30 && it.vy < 90 && it.y < H - 30) sliceItem(it, 1, 0);
+                if (st.phase !== "playing") return;
             }
         }
         for (let i = st.items.length - 1; i >= 0; i--) {
@@ -527,43 +434,9 @@ export function mount(root, context = {}) {
                 if (st.phase !== "playing") return;
             }
         }
-        if (st.sub === "vs") {
-            st.timeLeft -= dt;
-            if (st.timeLeft <= 0) {
-                st.timeLeft = 0;
-                const w = st.score[0] > st.score[1] ? 0 : st.score[1] > st.score[0] ? 1 : null;
-                finish(w, "Time up");
-            }
-        }
-    }
-
-    /* ---------------- actions (template pattern) ---------------- */
-    function applyAction(action, actor) {
-        if (!state || !action || action.type !== "slices") return;
-        if (state.phase !== "playing") return;
-        const slot = online ? state.seats[actor] : actor;
-        if (slot !== 0 && slot !== 1) return;
-        if (state.lock > 0 && slot !== state.first) return;
-        const segs = Array.isArray(action.segs) ? action.segs.slice(0, 40) : [];
-        for (const s of segs) {
-            if (!Array.isArray(s) || s.length !== 4) continue;
-            const x1 = Number(s[0]), y1 = Number(s[1]), x2 = Number(s[2]), y2 = Number(s[3]);
-            if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
-            performSlice(slot, clamp(x1, -60, W + 60), clamp(y1, -60, H + 60), clamp(x2, -60, W + 60), clamp(y2, -60, H + 60));
-            if (state.phase !== "playing") break;
-        }
-        publish();
-    }
-    function submitAction(action) {
-        if (online && !isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, clientIndex);
     }
     function submitSeg(x1, y1, x2, y2) {
-        if (!state || state.phase !== "playing") return;
-        if (state.lock > 0 && mySlot() !== state.first) return;
-        const seg = [x1, y1, x2, y2];
-        if (online && !isHost) { sendQ.push(seg); return; } /* batched to reduce writes */
-        submitAction({ type: "slices", segs: [seg] });
+        performSlice(clamp(x1, -60, W + 60), clamp(y1, -60, H + 60), clamp(x2, -60, W + 60), clamp(y2, -60, H + 60));
     }
 
     /* ---------------- pointer input (mouse + touch, no virtual buttons) ---------------- */
@@ -577,7 +450,7 @@ export function mount(root, context = {}) {
     }
     function onDown(e) {
         if (!state) return;
-        if (state.phase === "paused" && !online && !cheatsOpen && !helpOpen) resume();
+        if (state.phase === "paused" && !cheatsOpen && !helpOpen) resume();
         if (state.phase !== "playing") return;
         e.preventDefault();
         try { boardEl.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -602,10 +475,7 @@ export function mount(root, context = {}) {
     /* ---------------- pause / cheats / help ---------------- */
     function shiftAnchors() {
         if (!pauseAt) return;
-        const now = performance.now();
-        lastT = now;            /* no dt spike on resume */
-        lastFlush = now;        /* batched guest actions start fresh */
-        lastSnap += Math.max(0, now - pauseAt); /* guest interpolation anchor */
+        lastT = performance.now(); /* no dt spike on resume */
         pauseAt = 0;
     }
     function pauseFor(reason) {
@@ -625,26 +495,27 @@ export function mount(root, context = {}) {
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) {
-            if (cheatsOpen) setCheats(false);
+            if (cheatsOpen) { cheatsOpen = false; resumeFrom("cheat"); }
+            pauseFor("help");
         } else {
             resumeFrom("help");
         }
         render();
     }
     function togglePause() {
-        if (!state || online) return;
         if (cheatsOpen) { setCheats(false); return; }
         if (helpOpen) { toggleHelp(false); return; }
-        if (state.phase === "playing") { pauseFor("manual"); publish(); }
-        else if (state.phase === "paused") { resumeFrom(null); publish(); }
+        if (!state) return;
+        if (state.phase === "playing") pauseFor("manual");
+        else if (state.phase === "paused") resumeFrom(null);
+        render();
     }
     function resume() {
         if (!state || state.phase !== "paused") return;
         resumeFrom(null);
-        publish();
+        render();
     }
     function setCheats(open) {
-        if (online) return;
         cheatsOpen = open;
         if (open) {
             if (helpOpen) { helpOpen = false; resumeFrom("help"); }
@@ -655,7 +526,7 @@ export function mount(root, context = {}) {
         render();
     }
     function onVis() {
-        if (document.hidden && !online && state && state.phase === "playing") {
+        if (document.hidden && state && state.phase === "playing") {
             pauseFor("manual");
             render();
         }
@@ -671,40 +542,36 @@ export function mount(root, context = {}) {
         const k = e.key;
         const move0 = MOVE_KEYS[k];
         if (e.repeat && !move0 && k !== " ") return;
-        /* priority: help -> cheats -> pause / Escape -> game actions */
+        /* priority: help -> cheats -> pause -> game actions */
         if (k === "h" || k === "H") { toggleHelp(); e.preventDefault(); return; }
         if (helpOpen) {
             if (k === "Escape" || k === "Enter" || k === " ") { toggleHelp(false); e.preventDefault(); }
             else if (move0) e.preventDefault();
             return;
         }
-        if (k === "c" || k === "C") {
-            if (!online) { setCheats(!cheatsOpen); e.preventDefault(); }
-            return;
-        }
+        if (k === "c" || k === "C") { setCheats(!cheatsOpen); e.preventDefault(); return; }
         if (cheatsOpen) {
             if (k === "Escape" || k === "Enter") { setCheats(false); e.preventDefault(); }
             return;
         }
         if (k === "p" || k === "P" || k === "Escape") {
-            if (!online && state) { togglePause(); e.preventDefault(); }
+            if (state) { togglePause(); e.preventDefault(); }
             return;
         }
         if (k === "r" || k === "R") {
-            if (isHost && state) { startGame(); e.preventDefault(); }
+            if (state) { startGame(); e.preventDefault(); }
             return;
         }
         if (state && state.phase === "paused") return;
-        const move = move0;
-        if (move) {
-            keys[move] = true; cursor.visible = true; show(cursorEl);
+        if (move0) {
+            keys[move0] = true; cursor.visible = true; show(cursorEl);
             e.preventDefault();
             return;
         }
         if (k === " ") {
             e.preventDefault();
             if (!state) return;
-            if (state.phase === "ready" || state.phase === "over") { if (isHost) startGame(); return; }
+            if (state.phase === "ready" || state.phase === "over") { startGame(); return; }
             if (state.phase !== "playing") return;
             cursor.visible = true; show(cursorEl);
             if (!keys.slice) {
@@ -715,8 +582,8 @@ export function mount(root, context = {}) {
             keys.slice = true;
             return;
         }
-        if (k === "Enter") {
-            if (state && (state.phase === "ready" || state.phase === "over") && isHost) { startGame(); e.preventDefault(); }
+        if (k === "Enter" && state && (state.phase === "ready" || state.phase === "over")) {
+            startGame(); e.preventDefault();
         }
     }
     function onKeyUp(e) {
@@ -752,13 +619,14 @@ export function mount(root, context = {}) {
         const t = event.target;
         if (!t || !t.closest) return;
         if (t.closest("[data-exit]")) { onExit(); return; }
-        if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
+        if (t.closest("[data-help]")) { toggleHelp(); return; }
+        if (t.closest("[data-cheat-close]")) { setCheats(false); return; }
         if (t.closest("[data-cheats]")) { setCheats(!cheatsOpen); return; }
         if (t.closest("[data-pause]")) { togglePause(); return; }
-        if (t.closest("[data-restart]")) { if (isHost && state) startGame(); return; }
+        if (t.closest("[data-restart]")) { startGame(); return; }
         const row = t.closest("[data-cheat]");
-        if (row && !online) {
+        if (row) {
             const k = row.getAttribute("data-cheat");
             if (k in cheats) {
                 cheats[k] = !cheats[k];
@@ -767,21 +635,21 @@ export function mount(root, context = {}) {
             }
             return;
         }
-        const act = t.closest("[data-act]");
+        if (t.closest('[data-cheatact="add"]')) {
+            if (state && (state.phase === "playing" || state.phase === "paused")) {
+                state.score += 50;
+                cheatedRun = true;
+                render();
+            }
+            return;
+        }
+        const act = t.closest("[data-ui-action]");
         if (!act) return;
-        switch (act.getAttribute("data-act")) {
-            case "start": if (isHost) startGame(); break;
+        switch (act.getAttribute("data-ui-action")) {
+            case "start": startGame(); break;
             case "resume": resume(); break;
+            case "help-close": toggleHelp(false); break;
             case "cheat-close": setCheats(false); break;
-            case "cheat-add":
-                if (state && (state.phase === "playing" || state.phase === "paused")) {
-                    state.score[mySlot()] += 50;
-                    cheatedRun = true;
-                    publish();
-                }
-                break;
-            case "mode-solo": setSub("solo"); break;
-            case "mode-vs": setSub("vs"); break;
         }
     }
 
@@ -797,37 +665,20 @@ export function mount(root, context = {}) {
         el.innerHTML = html;
         bump(el);
     }
-    function resultTitle() {
-        const st = state;
-        if (st.sub === "solo") return "Game over";
-        if (st.winner === null) return "Draw";
-        if (online) return st.winner === mySlot() ? "You win" : "P" + (st.winner + 1) + " wins";
-        return st.winner === 0 ? "You win" : "Bot wins";
+    function statusText() {
+        if (!state) return "Ready";
+        if (state.phase === "ready") return "Ready";
+        if (state.phase === "paused") return "Paused";
+        if (state.phase === "over") return "Game over";
+        return "Playing";
     }
     function resultSub() {
         const st = state;
-        if (st.sub === "solo") {
-            return st.reason + " · Score " + st.score[0] + " · Best " + best + (cheatedRun ? " · cheats" : "");
-        }
-        return st.reason + " · " + label(0) + " " + st.score[0] + " — " + label(1) + " " + st.score[1];
-    }
-    function statusText() {
-        if (!state) return "Connecting";
-        const st = state;
-        if (st.phase === "ready") return "Ready";
-        if (st.phase === "paused") return "Paused";
-        if (st.phase === "over") return resultTitle();
-        if (st.lock > 0) return label(st.first) + " first · " + st.lock.toFixed(1) + "s";
-        return "Playing";
+        return st.reason + " · Score " + st.score + " · Best " + best + (cheatedRun ? " · cheats" : "");
     }
     function syncUI() {
-        segEl.hidden = online;
-        pauseBtn.hidden = online;
-        cheatBtn.hidden = online;
-        restartBtn.hidden = online && !isHost;
-        segSolo.setAttribute("aria-pressed", String(sub === "solo"));
-        segVs.setAttribute("aria-pressed", String(sub === "vs"));
-        if (cdot) cdot.hidden = !anyCheat();
+        if (restartBtn) restartBtn.hidden = false;
+        if (cheatBtn) cheatBtn.classList.toggle("on", anyCheat());
         for (const k in cheatRows) {
             cheatRows[k].setAttribute("aria-pressed", String(cheats[k]));
             const em = cheatRows[k].querySelector("em");
@@ -835,90 +686,44 @@ export function mount(root, context = {}) {
         }
         if (!state) {
             statusWrap.dataset.state = "ready";
-            statusEl.textContent = "Connecting";
-            subEl.textContent = "Multiplayer";
+            statusEl.textContent = "Ready";
             show(ovStart); hide(ovOver); hide(ovPause); hide(ovCheats); hide(ovHelp);
-            startBtn.hidden = true; waitEl.hidden = false;
             return;
         }
         const st = state;
-        const vs = st.sub === "vs";
-        const my = mySlot();
-        subEl.textContent = online
-            ? playerName + " · You are P" + (my + 1)
-            : vs ? "VS Bot · " + MATCH_S + "s match" : "Endless";
-        dot0.hidden = !vs;
-        dot0.style.background = SLOT_COLOR[0];
-        dot1.style.background = SLOT_COLOR[1];
-        lab0.textContent = vs ? label(0) : "Score";
-        lab1.textContent = label(1);
-        setScore(s0El, st.score[0]);
-        setScore(s1El, st.score[1]);
-        setHearts(h0El, st.lives[0]);
-        setHearts(h1El, st.lives[1]);
-        p2Chip.hidden = !vs;
-        timerChip.hidden = !vs;
-        bestChip.hidden = vs;
-        bestN.textContent = String(best);
-        const guest = online && !isHost;
-        ovStart.hidden = st.phase !== "ready" || cheatsOpen || helpOpen;
-        startBtn.hidden = guest; waitEl.hidden = !guest;
-        ovOver.hidden = st.phase !== "over" || cheatsOpen || helpOpen;
-        againBtn.hidden = guest;
-        ovPause.hidden = !(st.phase === "paused") || cheatsOpen || helpOpen;
-        ovCheats.hidden = !cheatsOpen || helpOpen;
-        ovHelp.hidden = !helpOpen;
-        if (st.phase === "over") { ovTitle.textContent = resultTitle(); ovSub.textContent = resultSub(); }
+        subEl.textContent = "Endless";
         statusWrap.dataset.state = st.phase;
         statusEl.textContent = statusText();
+        setScore(scoreEl, st.score);
+        setHearts(livesEl, st.lives);
+        bestEl.textContent = String(best);
+        ovStart.hidden = st.phase !== "ready" || cheatsOpen || helpOpen;
+        ovOver.hidden = st.phase !== "over" || cheatsOpen || helpOpen;
+        ovPause.hidden = st.phase !== "paused" || cheatsOpen || helpOpen;
+        ovCheats.hidden = !cheatsOpen || helpOpen;
+        ovHelp.hidden = !helpOpen;
+        if (st.phase === "over") ovSub.textContent = resultSub();
         const paused = st.phase === "paused";
         const plabel = pauseBtn.querySelector(".gui-btn-label");
         if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-        cheatBtn.classList.toggle("on", anyCheat());
-        const col = vs ? SLOT_COLOR[my] : "#ffffff";
-        trailEl.setAttribute("stroke", col);
-        curRing.setAttribute("stroke", col);
-        curDot.setAttribute("fill", col);
     }
     function render() { syncUI(); }
     function renderLite() {
         if (!state) return;
         const st = state;
-        if (st.sub === "vs") timeEl.textContent = String(Math.ceil(Math.max(0, st.timeLeft)));
         statusEl.textContent = statusText();
-        const my = mySlot();
-        const c = st.combo[my];
-        const on = st.phase === "playing" && c >= 2 && st.comboT[my] <= COMBO_WINDOW;
+        const on = st.phase === "playing" && st.combo >= 2 && st.comboT <= COMBO_WINDOW;
         comboChip.hidden = !on;
-        if (on && comboN.textContent !== String(c)) { comboN.textContent = String(c); bump(comboChip); }
-    }
-    function publish() {
-        render();
-        if (online && isHost && state) room.publishState(state).catch(console.warn);
+        if (on && comboEl.textContent !== String(st.combo)) { comboEl.textContent = String(st.combo); bump(comboChip); }
     }
 
     /* ---------------- drawing ---------------- */
-    function guestItems() {
-        const age = clamp((performance.now() - lastSnap) / 1000, 0, 0.5);
-        const out = [];
-        for (const it of state.items) {
-            const y = it.y + it.vy * age + 0.5 * G * age * age;
-            if (y > H + 80) continue;
-            out.push({
-                id: it.id, kind: it.kind,
-                x: it.x + it.vx * age, y,
-                angle: it.angle + it.spin * age,
-            });
-        }
-        return out;
-    }
     function drawItems() {
         if (!state) return;
-        const list = isHost ? state.items : guestItems();
         const seen = new Set();
-        for (const it of list) {
+        for (const it of state.items) {
             seen.add(it.id);
             let rec = itemEls.get(it.id);
             if (!rec) {
@@ -943,25 +748,6 @@ export function mount(root, context = {}) {
         trailEl.setAttribute("points", pts.trim());
     }
 
-    /* ---------------- guest snapshot ---------------- */
-    function adopt(s) {
-        state = s;
-        lastSnap = performance.now();
-        if (state.evSeq < lastEv) lastEv = 0;
-        const evs = state.events || [];
-        for (const ev of evs) {
-            if (ev.seq <= lastEv) continue;
-            lastEv = ev.seq;
-            if (ev.type === "slice") {
-                fxSlice({ x: ev.x, y: ev.y, kind: ev.kind, vx: 0, vy: 0 }, ev.slot, ev.dx || 1, ev.dy || 0, ev.pts, ev.combo);
-            } else if (ev.type === "bomb") {
-                fxBoom(ev.x, ev.y);
-                if (!ev.shield) pop(ev.x, ev.y, "−1", "#f87171", 15);
-            }
-        }
-        render();
-    }
-
     /* ---------------- main loop ---------------- */
     function tick(t) {
         raf = requestAnimationFrame(tick);
@@ -969,17 +755,7 @@ export function mount(root, context = {}) {
         let dt = (t - lastT) / 1000;
         lastT = t;
         dt = clamp(dt, 0, 0.05);
-        if (state && state.phase === "playing" && isHost) {
-            update(!online && cheats.slow ? dt * 0.55 : dt);
-        }
-        if (online && isHost && state && state.phase === "playing") {
-            pubAcc += dt;
-            if (pubAcc >= PUB_EVERY) { pubAcc = 0; room.publishState(state).catch(console.warn); }
-        }
-        if (online && !isHost && sendQ.length && t - lastFlush >= SEND_MS) {
-            lastFlush = t;
-            submitAction({ type: "slices", segs: sendQ.splice(0, 40) });
-        }
+        if (state && state.phase === "playing") update(cheats.slow ? dt * 0.55 : dt);
         moveCursor(dt);
         updateEffects(dt);
         drawItems();
@@ -1001,22 +777,8 @@ export function mount(root, context = {}) {
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVis);
 
-    if (online) {
-        const offRoom = typeof room.onRoom === "function" ? room.onRoom((next) => { roomData = next; render(); }) : null;
-        if (typeof offRoom === "function") offs.push(offRoom);
-        if (isHost) {
-            state = freshState("vs", "ready");
-            publish();
-            const offAct = typeof room.onAction === "function" ? room.onAction((action) => applyAction(action, 1)) : null;
-            if (typeof offAct === "function") offs.push(offAct);
-        } else {
-            const offState = typeof room.onState === "function" ? room.onState((s) => { if (s) adopt(s); }) : null;
-            if (typeof offState === "function") offs.push(offState);
-        }
-    } else {
-        state = freshState(sub, "ready");
-        render();
-    }
+    state = freshState("ready");
+    render();
     raf = requestAnimationFrame(tick);
 
     return {
@@ -1035,7 +797,6 @@ export function mount(root, context = {}) {
             window.removeEventListener("keyup", onKeyUp);
             window.removeEventListener("blur", onBlur);
             document.removeEventListener("visibilitychange", onVis);
-            for (const off of offs) { try { off(); } catch (e) { /* ignore */ } }
         },
     };
 }

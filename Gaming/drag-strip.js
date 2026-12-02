@@ -1,6 +1,6 @@
 /* ============================================================
- * drag-strip.js — Drag Strip (template META + mount)
- * 2D side-scrolling quarter-mile drag race, best of 3.
+ * drag-strip.js — Drag Strip 3D (template META + mount)
+ * 2D side-scrolling quarter-mile drag race dengan efek 3D, best of 3.
  * Mode: vs bot (AI) atau multiplayer room (host-authoritative).
  * Kontrol: Spasi / klik / tap area permainan (tanpa tombol virtual).
  * ============================================================ */
@@ -10,50 +10,54 @@ import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
     id: "drag-strip",
-    name: "Drag Strip",
+    name: "Drag Strip 3D",
     category: "racing",
     catLabel: "Racing",
-    desc: "Drag race 2D side-scrolling seperempat mil, best of 3, dengan pilihan kendaraan.",
+    desc: "Drag race 3D side-scrolling seperempat mil, best of 3, dengan pilihan kendaraan.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 36h40"/><path d="M7 30l4-9h13l6 7h11l3 3v5H7z"/><circle cx="15" cy="36" r="3.5"/><circle cx="36" cy="36" r="3.5"/><path d="M6 14h7M3 20h7"/></svg>',
     bg: ["#e5e7eb", "#94a3b8"],
     bestKey: "dragStripBestEt",
 };
 
-/* ---------- data kendaraan (spesifikasi berbeda-beda) ---------- */
 const VEHICLES = [
     {
         id: "sedan", name: "Street Sedan", tag: "Seimbang", color: "#3b82f6", body: "sedan",
         gears: 4, base: 9.10, top: 138, launch: 0.40, drop: 0.62, rise: [0.85, 0.55, 0.38, 0.26],
-        band: [0.78, 0.88], green: [0.70, 0.92], pen: { good: 0.08, late: 0.25, bog: 0.40 }
+        band: [0.78, 0.88], green: [0.70, 0.92], pen: { good: 0.08, late: 0.25, bog: 0.40 },
+        specs: { hp: 280, weight: 3200, drivetrain: "FWD", year: 2024 }
     },
     {
         id: "muscle", name: "Muscle V8", tag: "Tenaga besar", color: "#ef4444", body: "muscle",
         gears: 4, base: 8.95, top: 152, launch: 0.45, drop: 0.58, rise: [1.05, 0.70, 0.50, 0.36],
-        band: [0.80, 0.87], green: [0.72, 0.91], pen: { good: 0.10, late: 0.30, bog: 0.50 }
+        band: [0.80, 0.87], green: [0.72, 0.91], pen: { good: 0.10, late: 0.30, bog: 0.50 },
+        specs: { hp: 450, weight: 3800, drivetrain: "RWD", year: 1969 }
     },
     {
         id: "hatch", name: "Turbo Hatch", tag: "Mudah dikontrol", color: "#10b981", body: "hatch",
         gears: 5, base: 9.20, top: 141, launch: 0.40, drop: 0.66, rise: [0.95, 0.68, 0.50, 0.38, 0.30],
-        band: [0.74, 0.90], green: [0.66, 0.94], pen: { good: 0.06, late: 0.18, bog: 0.30 }
+        band: [0.74, 0.90], green: [0.66, 0.94], pen: { good: 0.06, late: 0.18, bog: 0.30 },
+        specs: { hp: 320, weight: 2800, drivetrain: "FWD", year: 2023 }
     },
     {
         id: "dragster", name: "Dragster", tag: "Ekstrem, sulit", color: "#f59e0b", body: "dragster",
         gears: 3, base: 8.90, top: 168, launch: 0.50, drop: 0.55, rise: [1.30, 0.85, 0.55],
-        band: [0.82, 0.875], green: [0.76, 0.90], pen: { good: 0.12, late: 0.35, bog: 0.60 }
+        band: [0.82, 0.875], green: [0.76, 0.90], pen: { good: 0.12, late: 0.35, bog: 0.60 },
+        specs: { hp: 1100, weight: 2100, drivetrain: "RWD", year: 2024 }
     },
     {
         id: "ev", name: "EV Sprint", tag: "Torsi instan", color: "#8b5cf6", body: "ev",
         gears: 2, base: 9.05, top: 146, launch: 0.55, drop: 0.70, rise: [0.60, 0.34],
-        band: [0.76, 0.90], green: [0.68, 0.94], pen: { good: 0.07, late: 0.22, bog: 0.35 }
+        band: [0.76, 0.90], green: [0.68, 0.94], pen: { good: 0.07, late: 0.22, bog: 0.35 },
+        specs: { hp: 670, weight: 4400, drivetrain: "AWD", year: 2024 }
     },
     {
         id: "roadster", name: "Roadster 60s", tag: "Santai, lambat", color: "#64748b", body: "roadster",
         gears: 4, base: 9.35, top: 128, launch: 0.38, drop: 0.64, rise: [0.75, 0.50, 0.34, 0.24],
-        band: [0.75, 0.89], green: [0.68, 0.93], pen: { good: 0.05, late: 0.15, bog: 0.25 }
+        band: [0.75, 0.89], green: [0.68, 0.93], pen: { good: 0.05, late: 0.15, bog: 0.25 },
+        specs: { hp: 180, weight: 2400, drivetrain: "RWD", year: 1965 }
     },
 ];
 
-/* ---------- konstanta dunia ---------- */
 const VB_W = 1280, VB_H = 430;
 const WORLD = 5300, START = 170, FINISH = 4650, SPAN = FINISH - START;
 const NOSE_OFF = 56, CAM_LEAD = 430;
@@ -71,9 +75,11 @@ function mulberry32(a) {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
 }
+
 function bandsOf(v, wide) {
     return wide ? { band: [0.68, 0.93], green: [0.62, 0.96] } : { band: v.band, green: v.green };
 }
+
 function shiftQuality(f, v, wide) {
     const b = bandsOf(v, wide);
     if (f >= b.band[0] && f <= b.band[1]) return "perfect";
@@ -81,7 +87,6 @@ function shiftQuality(f, v, wide) {
     return f > b.green[1] ? "late" : "bog";
 }
 
-/* ============================================================ */
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
@@ -93,82 +98,174 @@ export function mount(root, context = {}) {
     let view = { s: null, recv: 0 };
     let destroyed = false;
 
-    /* ---------- markup kendaraan (dipakai kartu & lintasan) ---------- */
-    function wheelSVG(x, r, ref) {
-        return `<g transform="translate(${x},${-r})"><circle r="${r}" fill="#1f2937"/>` +
-            `<g${ref ? ` data-el="${ref}"` : ""}><line x1="0" y1="${-(r - 3)}" x2="0" y2="${r - 3}" stroke="#9aa3af" stroke-width="2"/></g>` +
-            `<circle r="2.4" fill="#9aa3af"/></g>`;
+    function wheel3DSVG(x, r, ref) {
+        return `<g transform="translate(${x},${-r})">
+            <ellipse rx="${r}" ry="${r}" fill="#1a1a1a" opacity="0.3"/>
+            <circle r="${r}" fill="#2d3748"/>
+            <circle r="${r - 1}" fill="#1f2937"/>
+            <g${ref ? ` data-el="${ref}"` : ""}>
+                <line x1="0" y1="${-(r - 3)}" x2="0" y2="${r - 3}" stroke="#9aa3af" stroke-width="2"/>
+                <line x1="${-(r - 3)}" y1="0" x2="${r - 3}" y2="0" stroke="#9aa3af" stroke-width="2"/>
+                <line x1="${-(r - 3) * 0.707}" y1="${-(r - 3) * 0.707}" x2="${(r - 3) * 0.707}" y2="${(r - 3) * 0.707}" stroke="#9aa3af" stroke-width="1.5"/>
+                <line x1="${(r - 3) * 0.707}" y1="${-(r - 3) * 0.707}" x2="${-(r - 3) * 0.707}" y2="${(r - 3) * 0.707}" stroke="#9aa3af" stroke-width="1.5"/>
+            </g>
+            <circle r="3" fill="#6b7280"/>
+            <circle r="2" fill="#9ca3af"/>
+        </g>`;
     }
-    function carSVG(v, color, p) {
+
+    function car3DSVG(v, color, p) {
         const B = {
             sedan: {
                 body: "M-54,-8 C-54,-16 -50,-20 -40,-21 L-26,-22 L-14,-32 L16,-32 L28,-22 L46,-19 C52,-18 54,-14 54,-8 Z",
-                glass: "M-12,-30 L14,-30 L24,-22 L-22,-22 Z", wf: 34, wr: -34, rf: 9, rr: 9
+                glass: "M-12,-30 L14,-30 L24,-22 L-22,-22 Z",
+                detail: `<path d="M-40,-18 L-30,-18 L-30,-14 L-40,-14 Z" fill="#1f2937" opacity="0.6"/>
+                         <path d="M30,-16 L40,-16 L40,-12 L30,-12 Z" fill="#fbbf24" opacity="0.8"/>`,
+                wf: 34, wr: -34, rf: 9, rr: 9
             },
             muscle: {
                 body: "M-56,-8 L-54,-20 L-34,-22 L-24,-30 L2,-30 L12,-22 L50,-18 L56,-8 Z",
-                glass: "M-22,-28 L0,-28 L8,-22 L-30,-22 Z", wf: 36, wr: -36, rf: 9, rr: 10
+                glass: "M-22,-28 L0,-28 L8,-22 L-30,-22 Z",
+                detail: `<path d="M-50,-18 L-40,-18 L-40,-14 L-50,-14 Z" fill="#1f2937" opacity="0.6"/>
+                         <path d="M40,-16 L50,-16 L50,-12 L40,-12 Z" fill="#ef4444" opacity="0.9"/>
+                         <rect x="-20" y="-18" width="40" height="2" fill="#1f2937" opacity="0.4"/>`,
+                wf: 36, wr: -36, rf: 9, rr: 10
             },
             hatch: {
                 body: "M-46,-8 L-44,-24 L-30,-32 L8,-32 L20,-22 L44,-18 L48,-8 Z",
-                glass: "M-28,-30 L6,-30 L16,-22 L-38,-22 Z", wf: 30, wr: -30, rf: 8.5, rr: 8.5
+                glass: "M-28,-30 L6,-30 L16,-22 L-38,-22 Z",
+                detail: `<path d="M-36,-22 L-26,-22 L-26,-18 L-36,-18 Z" fill="#1f2937" opacity="0.6"/>
+                         <path d="M28,-20 L38,-20 L38,-16 L28,-16 Z" fill="#10b981" opacity="0.8"/>`,
+                wf: 30, wr: -30, rf: 8.5, rr: 8.5
             },
             dragster: {
                 body: "M-50,-10 L-46,-16 L-10,-16 L2,-22 L14,-22 L20,-16 L58,-12 L58,-8 Z",
-                glass: "M2,-21 L12,-21 L16,-16 L-2,-16 Z", wf: 44, wr: -38, rf: 6, rr: 13
+                glass: "M2,-21 L12,-21 L16,-16 L-2,-16 Z",
+                detail: `<rect x="-52" y="-30" width="16" height="3" rx="1.5" fill="${color}"/>
+                         <rect x="-46" y="-27" width="3" height="12" fill="${color}"/>
+                         <path d="M50,-14 L58,-14 L58,-10 L50,-10 Z" fill="#f59e0b" opacity="0.9"/>`,
+                wf: 44, wr: -38, rf: 6, rr: 13
             },
             ev: {
                 body: "M-50,-8 C-52,-20 -40,-30 -16,-31 L10,-31 C30,-30 44,-22 50,-12 L50,-8 Z",
-                glass: "M-30,-27 L12,-27 L26,-19 L-38,-19 Z", wf: 32, wr: -32, rf: 9, rr: 9
+                glass: "M-30,-27 L12,-27 L26,-19 L-38,-19 Z",
+                detail: `<path d="M-40,-24 L-30,-24 L-30,-20 L-40,-20 Z" fill="#1f2937" opacity="0.6"/>
+                         <path d="M32,-17 L42,-17 L42,-13 L32,-13 Z" fill="#8b5cf6" opacity="0.9"/>
+                         <circle cx="0" cy="-26" r="2" fill="#8b5cf6" opacity="0.7"/>`,
+                wf: 32, wr: -32, rf: 9, rr: 9
             },
             roadster: {
                 body: "M-52,-8 L-50,-16 L-20,-18 L-14,-24 L-2,-24 L4,-18 L44,-14 L52,-8 Z",
-                glass: "M-12,-23 L-2,-23 L2,-18 L-16,-18 Z", wf: 34, wr: -34, rf: 8.5, rr: 8.5
+                glass: "M-12,-23 L-2,-23 L2,-18 L-16,-18 Z",
+                detail: `<path d="M-40,-14 L-30,-14 L-30,-10 L-40,-10 Z" fill="#1f2937" opacity="0.6"/>
+                         <path d="M30,-12 L40,-12 L40,-8 L30,-8 Z" fill="#64748b" opacity="0.8"/>`,
+                wf: 34, wr: -34, rf: 8.5, rr: 8.5
             },
         }[v.body];
-        let s = `<ellipse cx="0" cy="1" rx="56" ry="4" fill="#0b1220" opacity="0.06"/>`;
-        if (p) s += `<g data-el="${p}lines" opacity="0" stroke="#c3c9d2" stroke-width="2" stroke-linecap="round"><line x1="-62" y1="-18" x2="-84" y2="-18"/><line x1="-60" y1="-10" x2="-92" y2="-10"/></g>`;
+
+        let s = `<defs>
+            <radialGradient id="shadow${p || ''}" cx="50%" cy="50%">
+                <stop offset="0%" stop-color="#000" stop-opacity="0.3"/>
+                <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="bodyGrad${p || ''}" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="${color}" stop-opacity="1"/>
+                <stop offset="50%" stop-color="${color}" stop-opacity="0.9"/>
+                <stop offset="100%" stop-color="${color}" stop-opacity="0.7"/>
+            </linearGradient>
+        </defs>`;
+
+        s += `<ellipse cx="0" cy="4" rx="58" ry="6" fill="url(#shadow${p || ''})"/>`;
+
+        if (p) s += `<g data-el="${p}lines" opacity="0" stroke="#c3c9d2" stroke-width="2" stroke-linecap="round">
+            <line x1="-62" y1="-18" x2="-84" y2="-18"/>
+            <line x1="-60" y1="-10" x2="-92" y2="-10"/>
+            <line x1="-58" y1="-2" x2="-100" y2="-2"/>
+        </g>`;
+
         s += `<g${p ? ` data-el="${p}tilt"` : ""}>`;
-        s += `<path d="${B.body}" fill="${color}"/>`;
-        s += `<path d="${B.glass}" fill="#ffffff" opacity="0.55"/>`;
-        if (v.body === "dragster") s += `<rect x="-52" y="-30" width="16" height="3" rx="1.5" fill="${color}"/><rect x="-46" y="-27" width="3" height="12" fill="${color}"/>`;
-        s += wheelSVG(B.wf, B.rf, p ? p + "wf" : "") + wheelSVG(B.wr, B.rr, p ? p + "wr" : "");
+        s += `<path d="${B.body}" fill="url(#bodyGrad${p || ''})" stroke="#1f2937" stroke-width="1"/>`;
+        s += `<path d="${B.glass}" fill="#ffffff" opacity="0.45" stroke="#1f2937" stroke-width="0.5"/>`;
+        s += B.detail;
+        s += wheel3DSVG(B.wf, B.rf, p ? p + "wf" : "") + wheel3DSVG(B.wr, B.rr, p ? p + "wr" : "");
+
+        if (p) s += `<g data-el="${p}exhaust" opacity="0"></g>`;
+
         s += `</g>`;
-        if (p) s += `<text data-el="${p}lab" x="0" y="-46" font-size="10" font-weight="600" fill="#8a919c" text-anchor="middle"></text>`;
+
+        if (p) s += `<text data-el="${p}lab" x="0" y="-50" font-size="11" font-weight="700" fill="#fff" text-anchor="middle" style="text-shadow: 0 2px 4px rgba(0,0,0,0.5)"></text>`;
+
         return s;
     }
 
-    /* ---------- dunia SVG (statis, di-scroll via transform) ---------- */
     function treeSVG(lane) {
         const top = LANE_TOP[lane] + 8, cx = 35;
-        let s = `<rect x="24" y="${top}" width="22" height="90" rx="5" fill="#ffffff" stroke="#dfe3ea" stroke-width="1.5"/>`;
-        const bulb = (cy, key) => `<circle data-el="t${lane}${key}" cx="${cx}" cy="${cy}" r="4.5" fill="#eceff3" stroke="#d3d8e0" stroke-width="1.5"/>`;
-        s += bulb(top + 13, "a1") + bulb(top + 29, "a2") + bulb(top + 45, "a3") + bulb(top + 63, "g") + bulb(top + 79, "r");
+        let s = `<defs>
+            <linearGradient id="treeGrad${lane}" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="100%" stop-color="#e5e7eb"/>
+            </linearGradient>
+        </defs>`;
+        s += `<rect x="24" y="${top}" width="22" height="90" rx="5" fill="url(#treeGrad${lane})" stroke="#d1d5db" stroke-width="2"/>`;
+
+        const bulb = (cy, key, color) => `
+            <circle data-el="t${lane}${key}" cx="${cx}" cy="${cy}" r="5.5" fill="#e5e7eb" stroke="#9ca3af" stroke-width="2"/>
+            <circle cx="${cx}" cy="${cy}" r="3.5" fill="${color}" opacity="0" data-el="t${lane}${key}glow"/>`;
+
+        s += bulb(top + 13, "a1", "#f59e0b") + bulb(top + 29, "a2", "#f59e0b") + bulb(top + 45, "a3", "#f59e0b") + bulb(top + 63, "g", "#10b981") + bulb(top + 79, "r", "#ef4444");
         return s;
     }
+
     function trackSVG() {
-        let s = `<rect x="0" y="0" width="${VB_W}" height="${VB_H}" fill="#fafbfc"/>`;
-        s += `<g data-el="far">`;
+        let s = `<defs>
+            <linearGradient id="skyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#87ceeb"/>
+                <stop offset="100%" stop-color="#e0f2fe"/>
+            </linearGradient>
+            <linearGradient id="roadGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#4b5563"/>
+                <stop offset="100%" stop-color="#1f2937"/>
+            </linearGradient>
+            <filter id="blur" x="-50%" y="-50%" width="200%" height="200%">
+                <feGaussianBlur in="SourceGraphic" stdDeviation="2"/>
+            </filter>
+        </defs>`;
+
+        s += `<rect x="0" y="0" width="${VB_W}" height="${VB_H}" fill="url(#skyGrad)"/>`;
+        s += `<g data-el="far" filter="url(#blur)">`;
         for (let i = 0; i < 40; i++) {
             const x = i * 160 + ((i * 53) % 70), w = 70 + ((i * 37) % 90), h = 26 + ((i * 29) % 78);
-            s += `<rect x="${x}" y="${140 - h}" width="${w}" height="${h}" fill="#eef1f5"/>`;
+            s += `<rect x="${x}" y="${140 - h}" width="${w}" height="${h}" fill="#cbd5e1" opacity="0.6"/>`;
         }
-        s += `</g><line x1="0" y1="140" x2="${VB_W}" y2="140" stroke="#e3e7ee" stroke-width="2"/>`;
+        s += `</g><line x1="0" y1="140" x2="${VB_W}" y2="140" stroke="#94a3b8" stroke-width="2"/>`;
+
         s += `<g data-el="mid">`;
         for (let x = 80; x < 3600; x += 460)
-            s += `<line x1="${x}" y1="150" x2="${x}" y2="78" stroke="#d8dde5" stroke-width="3"/><rect x="${x - 14}" y="72" width="28" height="7" rx="2" fill="#d8dde5"/>`;
+            s += `<line x1="${x}" y1="150" x2="${x}" y2="78" stroke="#64748b" stroke-width="4"/>
+                  <rect x="${x - 14}" y="72" width="28" height="7" rx="2" fill="#475569"/>`;
         s += `</g>`;
-        s += `<rect x="0" y="150" width="${VB_W}" height="102" fill="#eef0f4"/><rect x="0" y="276" width="${VB_W}" height="102" fill="#eef0f4"/>`;
-        s += `<rect x="0" y="252" width="${VB_W}" height="24" fill="#f6f7f9"/><rect x="0" y="378" width="${VB_W}" height="52" fill="#f6f7f9"/>`;
+
+        s += `<rect x="0" y="150" width="${VB_W}" height="102" fill="url(#roadGrad)"/>
+              <rect x="0" y="276" width="${VB_W}" height="102" fill="url(#roadGrad)"/>`;
+
         s += `<g data-el="world">`;
-        [242, 368].forEach((y) => { for (let x = 0; x < WORLD; x += 64) s += `<rect x="${x}" y="${y}" width="30" height="3" rx="1.5" fill="#d9dde4"/>`; });
+        [242, 368].forEach((y) => {
+            for (let x = 0; x < WORLD; x += 64)
+                s += `<rect x="${x}" y="${y}" width="30" height="4" rx="2" fill="#fbbf24" opacity="0.8"/>`;
+        });
+
         [[60 / 1320, "60 FT"], [330 / 1320, "330 FT"], [0.5, "1/8 MI"], [1000 / 1320, "1000 FT"]].forEach((m) => {
             const x = (START + m[0] * SPAN).toFixed(1);
-            s += `<line x1="${x}" y1="150" x2="${x}" y2="160" stroke="#b9c0cb" stroke-width="2"/><line x1="${x}" y1="276" x2="${x}" y2="286" stroke="#b9c0cb" stroke-width="2"/>`;
-            s += `<text x="${x}" y="146" font-size="9" font-weight="600" fill="#9aa1ab" text-anchor="middle">${m[1]}</text>`;
+            s += `<line x1="${x}" y1="150" x2="${x}" y2="160" stroke="#fbbf24" stroke-width="3"/>
+                  <line x1="${x}" y1="276" x2="${x}" y2="286" stroke="#fbbf24" stroke-width="3"/>
+                  <text x="${x}" y="146" font-size="10" font-weight="700" fill="#fbbf24" text-anchor="middle">${m[1]}</text>`;
         });
-        s += `<rect x="${START - 4}" y="150" width="3" height="102" fill="#c6ccd6"/><rect x="${START - 4}" y="276" width="3" height="102" fill="#c6ccd6"/>`;
+
+        s += `<rect x="${START - 4}" y="150" width="4" height="102" fill="#ef4444"/>
+              <rect x="${START - 4}" y="276" width="4" height="102" fill="#ef4444"/>`;
+
         s += treeSVG(0) + treeSVG(1);
+
         [[150, 252], [276, 378]].forEach((seg) => {
             for (let y = seg[0]; y < seg[1]; y += 12)
                 for (let c = 0; c < 2; c++) {
@@ -176,23 +273,36 @@ export function mount(root, context = {}) {
                     s += `<rect x="${FINISH + c * 9}" y="${y}" width="9" height="${Math.min(12, seg[1] - y)}" fill="${on ? "#111827" : "#ffffff"}"/>`;
                 }
         });
-        s += `<text x="${FINISH + 9}" y="146" font-size="9" font-weight="700" fill="#6b7280" text-anchor="middle">FINISH</text>`;
-        for (let x = 200; x < WORLD; x += 300) s += `<rect x="${x}" y="386" width="4" height="12" fill="#e2e6ec"/>`;
+
+        s += `<text x="${FINISH + 9}" y="146" font-size="11" font-weight="900" fill="#ef4444" text-anchor="middle">FINISH</text>`;
+
+        for (let x = 200; x < WORLD; x += 300)
+            s += `<rect x="${x}" y="386" width="4" height="12" fill="#9ca3af"/>`;
+
         s += `</g>`;
         s += `<g data-el="carBox0"></g><g data-el="carBox1"></g>`;
+        s += `<g data-el="particles0"></g><g data-el="particles1"></g>`;
+
         return s;
     }
 
-    /* ---------- kartu kendaraan & baris cheat ---------- */
     const statRow = (label, f) =>
         `<span class="ds-stat"><i>${label}</i><span class="ds-stat-track"><span style="width:${Math.round(clamp(f, 0.08, 1) * 100)}%"></span></span></span>`;
+
     const vehCards = VEHICLES.map((v) =>
         `<button class="ds-veh" type="button" data-veh="${v.id}">
-      <svg viewBox="-62 -44 124 50" aria-hidden="true">${carSVG(v, v.color, "")}</svg>
-      <b>${v.name}</b><span class="ds-veh-tag">${v.tag}</span>
+      <svg viewBox="-62 -44 124 50" aria-hidden="true">${car3DSVG(v, v.color, "")}</svg>
+      <b>${v.name}</b>
+      <span class="ds-veh-tag">${v.tag}</span>
+      <div class="ds-specs">
+        <span class="ds-spec-item"><strong>${v.specs.hp}</strong> HP</span>
+        <span class="ds-spec-item"><strong>${v.specs.weight}</strong> lbs</span>
+        <span class="ds-spec-item"><strong>${v.specs.drivetrain}</strong></span>
+      </div>
       ${statRow("AKSEL", v.rise[0] / 1.3)}${statRow("KONTROL", (v.band[1] - v.band[0]) / 0.16)}${statRow("TOP", (v.top - 118) / 52)}
-      <em>ET ${v.base.toFixed(2)}s &middot; ${v.gears} gigi</em>
+      <em>ET ${v.base.toFixed(2)}s · ${v.gears} gigi · ${v.specs.year}</em>
     </button>`).join("");
+
     const CHEATS = [
         ["autoLaunch", "Auto Launch", "Start otomatis ~0.10s setelah hijau"],
         ["autoShift", "Auto Shift", "Shift otomatis di tengah zona perfect"],
@@ -201,96 +311,100 @@ export function mount(root, context = {}) {
         ["nitro", "Nitro", "Potong ET 0.35s"],
     ];
 
-    /* ---------- shell (UI kit) ---------- */
     const ui = createGameShell(root, {
-      prefix: "ds",
-      category: context.category || META.category,
-      hud: { hiddenChips: ["lap", "time", "pos", "pen"] },
-      info: [
-        { key: "round", label: "R", value: "1/3", el: "roundTag" },
-        { key: "wins", label: "W", value: "0–0", el: "winTag" },
-        { key: "best", label: "BEST", value: "–", el: "bestTag" },
-        { raw: '<span class="gui-chip ds-status"><i></i><span data-status>Siap</span></span>' },
-        { raw: '<span class="gui-chip ds-cheat-flag" data-el="cheatTag" hidden>CHEAT</span>' },
-        { raw: '<span class="gui-chip ds-rpm"><span>RPM</span><span class="ds-rpm-track"><i class="ds-zone" data-el="zGood" style="background:#d1fae5"></i><i class="ds-zone" data-el="zPerf" style="background:#34d399"></i><i class="ds-zone" data-el="zRed" style="background:#fecaca"></i><i class="ds-needle" data-el="needle"></i></span><b data-el="rpmVal">0</b></span>' },
-        { key: "gear", label: "GEAR", value: "–", el: "gearVal" },
-        { key: "rt", label: "RT", value: "–", el: "rtVal" },
-        { key: "mph", label: "MPH", value: "0", el: "mphVal" },
-        { key: "et", label: "ET", value: "0.00", el: "etVal" },
-        { raw: '<span class="gui-chip ds-opp"><span data-el="oppLab">LAWAN</span> <b data-el="oppVal">–</b></span>' },
-      ],
-      controls: [
-        { label: "GO", icon: "play", attrs: ' data-act aria-label="Action" title="Action (Space)"' },
-      ],
-      board: {
-        type: "builder",
-        build(board, { mk }) {
-          const track = mk("div", { class: "ds-track", "data-track": "", "data-el": "track" }, board);
-          mk("svg", { viewBox: `0 0 ${VB_W} ${VB_H}`, preserveAspectRatio: "xMinYMid slice", "data-el": "svg", "aria-hidden": "true" }, track);
-          const banner = mk("div", { class: "ds-banner", "data-el": "banner", hidden: "" }, track);
-          mk("b", { "data-el": "bTitle" }, banner);
-          mk("span", { "data-el": "bSub" }, banner);
-          const prog = mk("div", { class: "ds-prog" }, board);
-          mk("i", { "data-el": "dotMe" }, prog);
-          mk("i", { "data-el": "dotOpp" }, prog);
-          return { track };
+        prefix: "ds",
+        category: context.category || META.category,
+        hud: { hiddenChips: ["lap", "time", "pos", "pen"] },
+        info: [
+            { key: "round", label: "R", value: "1/3", el: "roundTag" },
+            { key: "wins", label: "W", value: "0–0", el: "winTag" },
+            { key: "best", label: "BEST", value: "–", el: "bestTag" },
+            { raw: '<span class="gui-chip ds-status"><i></i><span data-status>Siap</span></span>' },
+            { raw: '<span class="gui-chip ds-cheat-flag" data-el="cheatTag" hidden>CHEAT</span>' },
+            { raw: '<div class="ds-gauges"><span class="ds-gauge ds-gauge-rpm"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="none" stroke="#e5e7eb" stroke-width="8"/><circle cx="50" cy="50" r="45" fill="none" stroke="#10b981" stroke-width="8" stroke-dasharray="283" stroke-dashoffset="283" data-el="rpmArc" transform="rotate(-90 50 50)"/><line x1="50" y1="50" x2="50" y2="15" stroke="#ef4444" stroke-width="3" data-el="needle" transform="rotate(0 50 50)"/></svg><span class="ds-gauge-label">RPM</span><b data-el="rpmVal">0</b></span></div>' },
+            { raw: '<span class="gui-chip ds-gear-display"><span>GEAR</span><b data-el="gearVal" class="ds-gear-num">–</b></span>' },
+            { key: "rt", label: "RT", value: "–", el: "rtVal" },
+            { raw: '<span class="gui-chip ds-speed"><span>MPH</span><b data-el="mphVal">0</b></span>' },
+            { key: "et", label: "ET", value: "0.00", el: "etVal" },
+            { raw: '<span class="gui-chip ds-opp"><span data-el="oppLab">LAWAN</span> <b data-el="oppVal">–</b></span>' },
+        ],
+        controls: [
+            { label: "GO", icon: "play", attrs: ' data-act aria-label="Action" title="Action (Space)"' },
+        ],
+        board: {
+            type: "builder",
+            build(board, { mk }) {
+                const track = mk("div", { class: "ds-track", "data-track": "", "data-el": "track" }, board);
+                mk("svg", { viewBox: `0 0 ${VB_W} ${VB_H}`, preserveAspectRatio: "xMinYMid slice", "data-el": "svg", "aria-hidden": "true" }, track);
+                const banner = mk("div", { class: "ds-banner", "data-el": "banner", hidden: "" }, track);
+                mk("b", { "data-el": "bTitle" }, banner);
+                mk("span", { "data-el": "bSub" }, banner);
+                const prog = mk("div", { class: "ds-prog" }, board);
+                mk("i", { "data-el": "dotMe" }, prog);
+                mk("i", { "data-el": "dotOpp" }, prog);
+                return { track };
+            },
         },
-      },
-      overlays: {
-        pick: {
-          title: "Pilih Kendaraan",
-          headExtra: '<span class="gui-tag" data-el="pickWait"></span>',
-          body: `<div class="gui-grid ds-veh-grid">${vehCards}</div>`,
+        overlays: {
+            pick: {
+                title: "Pilih Kendaraan",
+                headExtra: '<span class="gui-tag" data-el="pickWait"></span>',
+                body: `<div class="gui-grid ds-veh-grid">${vehCards}</div>`,
+            },
+            cheat: {
+                title: "Cheat",
+                closeLabel: "Close", closeAction: "close-cheats",
+                toggles: CHEATS.map(([k, name, d]) => ({ key: "cheat", value: k, label: name + " — " + d })),
+                note: "Hanya berlaku saat bermain melawan bot.",
+            },
+            over: {
+                title: '<span class="ds-over-title" data-el="overTitle"></span>',
+                body: '<span class="ds-over-score" data-el="overScore"></span>' +
+                    '<ul class="ds-log" data-el="overLog"></ul>' +
+                    '<span class="ds-note" data-el="overBest"></span>',
+                actions: [
+                    { label: "Balapan lagi", variant: "gui-primary", attrs: ' data-rematch' },
+                    { label: "Ganti kendaraan", attrs: ' data-repick' },
+                ],
+            },
+            pause: {
+                title: "Paused",
+                primary: "Resume", primaryAction: "resume",
+            },
+            help: {
+                title: "How to play",
+                closeLabel: "Close", closeAction: "help-close",
+                sections: [
+                    {
+                        title: "Desktop", items: [
+                            '<span class="gui-kbd">Space</span> / klik lintasan: stage → launch → shift → lanjut ronde',
+                            '<span class="gui-kbd">H</span> panduan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> jeda · <span class="gui-kbd">R</span> ulang',
+                        ]
+                    },
+                    {
+                        title: "Mobile", items: [
+                            "Tap lintasan atau tombol ACTION di HUD untuk aksi yang sama.",
+                        ]
+                    },
+                    {
+                        title: "Aturan", items: [
+                            "Pilih kendaraan, lalu stage. Tunggu tiga lampu kuning menyala.",
+                            "Tekan tepat setelah lampu hijau untuk RT terbaik; terlalu awal = false start.",
+                            "Shift ketika jarum RPM berada di zona hijau/tengah (perfect) agar ET lebih cepat.",
+                            "Best of 3 ronde; lawan dikalahkan bila ET-mu lebih kecil.",
+                            "Cheat hanya berlaku saat melawan bot.",
+                        ]
+                    },
+                ],
+                note: "Tekan H untuk membuka panduan ini lagi",
+                primary: "Got it", primaryAction: "help-close",
+            },
         },
-        cheat: {
-          title: "Cheat",
-          closeLabel: "Close", closeAction: "close-cheats",
-          toggles: CHEATS.map(([k, name, d]) => ({ key: "cheat", value: k, label: name + " — " + d })),
-          note: "Hanya berlaku saat bermain melawan bot.",
-        },
-        over: {
-          title: '<span class="ds-over-title" data-el="overTitle"></span>',
-          body: '<span class="ds-over-score" data-el="overScore"></span>' +
-                '<ul class="ds-log" data-el="overLog"></ul>' +
-                '<span class="ds-note" data-el="overBest"></span>',
-          actions: [
-            { label: "Balapan lagi", variant: "gui-primary", attrs: ' data-rematch' },
-            { label: "Ganti kendaraan", attrs: ' data-repick' },
-          ],
-        },
-        pause: {
-          title: "Paused",
-          primary: "Resume", primaryAction: "resume",
-        },
-        help: {
-          title: "How to play",
-          closeLabel: "Close", closeAction: "help-close",
-          sections: [
-            { title: "Desktop", items: [
-              '<span class="gui-kbd">Space</span> / klik lintasan: stage → launch → shift → lanjut ronde',
-              '<span class="gui-kbd">H</span> panduan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> jeda · <span class="gui-kbd">R</span> ulang',
-            ] },
-            { title: "Mobile", items: [
-              "Tap lintasan atau tombol ACTION di HUD untuk aksi yang sama.",
-            ] },
-            { title: "Aturan", items: [
-              "Pilih kendaraan, lalu stage. Tunggu tiga lampu kuning menyala.",
-              "Tekan tepat setelah lampu hijau untuk RT terbaik; terlalu awal = false start.",
-              "Shift ketika jarum RPM berada di zona hijau/tengah (perfect) agar ET lebih cepat.",
-              "Best of 3 ronde; lawan dikalahkan bila ET-mu lebih kecil.",
-              "Cheat hanya berlaku saat melawan bot.",
-            ] },
-          ],
-          note: "Tekan H untuk membuka panduan ini lagi",
-          primary: "Got it", primaryAction: "help-close",
-        },
-      },
     });
+
     const actLabel = root.querySelector('[data-gui-controls] [data-act] .gui-btn-label');
     if (actLabel) actLabel.dataset.el = "actLabel";
 
-
-    /* ---------- refs ---------- */
     const $ = (s) => root.querySelector(s);
     const svgEl = $('[data-el="svg"]');
     svgEl.innerHTML = trackSVG();
@@ -304,25 +418,19 @@ export function mount(root, context = {}) {
     const cheatsBtn = $('[data-cheats]'), pauseBtn = $('[data-pause]');
     const vehBtns = Array.from(root.querySelectorAll("[data-veh]"));
     const perfNow = () => performance.now();
-    let timeShift = 0;                       // akumulasi jeda: anchor waktu tidak loncat saat resume
-    const now = () => frozen ? freezeAt - timeShift : perfNow() - timeShift; // jam game, beku saat jeda
+    let timeShift = 0;
+    const now = () => frozen ? freezeAt - timeShift : perfNow() - timeShift;
 
-    /* ---------- state lokal (non-network) ---------- */
     const cheats = { autoLaunch: false, autoShift: false, slowRev: false, wideBand: false, nitro: false };
-    let cheatsOpen = false, helpOpen = false, paused = false;
+    let cheatsOpen = false, helpOpen = true, paused = false;
     let frozen = false, freezeAt = 0, resultLeft = 0, resultDueAt = 0;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("dragStripHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("dragStripHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
     const isFrozen = () => paused || helpOpen || cheatsOpen;
     let botPlan = null;
     let resultTimer = null, raf = null, lastT = perfNow(), lastPub = 0;
     let carRefs = [null, null], carSig = "";
     let disp = [{ p: 0, rpm: 0, mph: 0 }, { p: 0, rpm: 0, mph: 0 }];
     let wheelDeg = [0, 0];
+    let particles = [[], []];
     let bestEt = null, lastLogLen = 0;
     try { const b = parseFloat(localStorage.getItem(META.bestKey)); if (isFinite(b)) bestEt = b; } catch (e) { }
 
@@ -332,7 +440,39 @@ export function mount(root, context = {}) {
     const anyCheat = () => Object.values(cheats).some(Boolean);
     const wideFor = (i) => !online && i === 0 && cheats.wideBand;
 
-    /* ---------- overlay: help → cheats → pause → Escape → aksi game ---------- */
+    function createParticle(lane, x, y, type = 'exhaust') {
+        return {
+            x, y, vx: -2 - Math.random() * 3, vy: -0.5 - Math.random() * 1,
+            life: 1, decay: 0.02 + Math.random() * 0.02,
+            size: 3 + Math.random() * 3,
+            type
+        };
+    }
+
+    function updateParticles(lane, dt) {
+        const p = particles[lane];
+        for (let i = p.length - 1; i >= 0; i--) {
+            const part = p[i];
+            part.x += part.vx * dt / 16;
+            part.y += part.vy * dt / 16;
+            part.life -= part.decay * dt / 16;
+            if (part.life <= 0) p.splice(i, 1);
+        }
+    }
+
+    function renderParticles(lane) {
+        const container = E['particles' + lane];
+        if (!container) return;
+        const p = particles[lane];
+        let svg = '';
+        for (const part of p) {
+            const opacity = part.life * 0.6;
+            const color = part.type === 'exhaust' ? '#9ca3af' : '#fbbf24';
+            svg += `<circle cx="${part.x}" cy="${part.y}" r="${part.size * part.life}" fill="${color}" opacity="${opacity}"/>`;
+        }
+        container.innerHTML = svg;
+    }
+
     function scheduleResult(ms) {
         if (!isHost) return;
         resultDueAt = now() + ms;
@@ -342,6 +482,7 @@ export function mount(root, context = {}) {
             advance();
         }, ms);
     }
+
     function syncFreeze() {
         const shouldFreeze = isFrozen();
         if (shouldFreeze === frozen) return;
@@ -361,34 +502,39 @@ export function mount(root, context = {}) {
         }
         frozen = shouldFreeze;
     }
+
     function setPause(on) {
         paused = Boolean(on);
         if (paused) cheatsOpen = false;
         syncFreeze(); render(0);
     }
+
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;
         syncFreeze(); render(0);
     }
+
     function toggleCheats(on) {
         if (online) return;
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         if (cheatsOpen) { paused = false; helpOpen = false; }
         syncFreeze(); render(0);
     }
+
     function closeTopOverlay() {
         if (helpOpen) { toggleHelp(false); return true; }
         if (cheatsOpen) { toggleCheats(false); return true; }
         if (paused) { setPause(false); return true; }
         return false;
     }
+
     function restartMatch() {
         if (resultTimer) { clearTimeout(resultTimer); resultTimer = null; }
         resultDueAt = 0; resultLeft = 0;
         helpOpen = false; cheatsOpen = false; paused = false;
         disp = [{ p: 0, rpm: 0, mph: 0 }, { p: 0, rpm: 0, mph: 0 }];
-        wheelDeg = [0, 0]; carSig = "";
+        wheelDeg = [0, 0]; carSig = ""; particles = [[], []];
         if (online) { submitAction({ type: "rematch" }); syncFreeze(); render(0); return; }
         state = newMatch(state && state.phase !== "pick" ? state.vehicles : null);
         botPlan = null;
@@ -396,21 +542,22 @@ export function mount(root, context = {}) {
         syncFreeze(); render(0);
     }
 
-    /* ---------- state pertandingan (serializable, host-authoritative) ---------- */
     function freshRun() {
         return { launched: false, fs: false, rt: null, gear: 1, rpm: 0, shifts: [], simMs: 0, ts: 1, pin: 0, et: null, p: 0, mph: 0, done: false };
     }
+
     function roundFields() {
         return {
-            first: Math.random() < 0.5 ? 0 : 1,           // acak: siapa yang dapat hijau duluan
+            first: Math.random() < 0.5 ? 0 : 1,
             stagger: 200 + Math.random() * 140,
             hold: Math.random() * 500,
             staged: [false, false], treeT0: 0, greenAt: [0, 0],
             run: [freshRun(), freshRun()], result: null,
         };
     }
+
     function newMatch(vehicles) {
-        const seats = Math.random() < 0.5 ? [0, 1] : [1, 0]; // acak: posisi/lane & label P1/P2
+        const seats = Math.random() < 0.5 ? [0, 1] : [1, 0];
         return Object.assign({
             v: 1, t: 0,
             phase: vehicles ? "stage" : "pick",
@@ -419,6 +566,7 @@ export function mount(root, context = {}) {
             ready: vehicles ? [true, true] : [false, !online],
         }, roundFields());
     }
+
     function makeBotPlan() {
         const v = vehOf(1); if (!v) return null;
         const rng = mulberry32((Math.random() * 0x7fffffff) | 0);
@@ -444,7 +592,6 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* ---------- aturan ---------- */
     function etCalc(i) {
         const v = vehOf(i), r = state.run[i];
         let pen = 0;
@@ -452,6 +599,7 @@ export function mount(root, context = {}) {
         const nitro = !online && i === 0 && cheats.nitro ? 0.35 : 0;
         return Math.max(7.6, v.base + Math.max(0, ((r.rt ?? 150) - 150) / 1000) + pen - nitro);
     }
+
     function beginTree() {
         state.treeT0 = now();
         const base = state.treeT0 + GREEN_BASE + state.hold;
@@ -461,12 +609,14 @@ export function mount(root, context = {}) {
         state.phase = "tree";
         publish(true);
     }
+
     function doLaunch(i, rt) {
         const r = state.run[i], v = vehOf(i);
         r.launched = true; r.rt = rt; r.rpm = v.launch; r.gear = 1; r.simMs = 0; r.ts = 1; r.pin = 0;
         if (state.phase === "tree") state.phase = "run";
         publish(true);
     }
+
     function doShift(i, q) {
         const r = state.run[i], v = vehOf(i);
         if (r.shifts.length >= v.gears - 1) return;
@@ -474,6 +624,7 @@ export function mount(root, context = {}) {
         if (r.shifts.length === v.gears - 1) r.et = etCalc(i);
         publish(true);
     }
+
     function endRound(winner, reason) {
         state.result = { winner, reason, ets: [state.run[0].et, state.run[1].et] };
         state.wins[winner] += 1;
@@ -482,13 +633,16 @@ export function mount(root, context = {}) {
         publish(true);
         scheduleResult(RESULT_MS);
     }
+
     function falseStart(i) {
         state.run[i].fs = true;
         endRound(1 - i, "fs");
     }
+
     function finishRound() {
         endRound(state.run[0].et <= state.run[1].et ? 0 : 1, "et");
     }
+
     function advance() {
         if (!state || state.phase !== "result") return;
         if (resultTimer) { clearTimeout(resultTimer); resultTimer = null; }
@@ -512,7 +666,7 @@ export function mount(root, context = {}) {
             case "stage": {
                 if (state.phase !== "stage" || state.staged[actor]) return;
                 state.staged[actor] = true;
-                if (!online) state.staged[1] = true; // bot langsung stage
+                if (!online) state.staged[1] = true;
                 if (state.staged[0] && state.staged[1]) beginTree(); else publish(true);
                 break;
             }
@@ -534,10 +688,12 @@ export function mount(root, context = {}) {
             case "repick": if (state.phase === "over") { state = newMatch(null); publish(true); } break;
         }
     }
+
     function submitAction(a) {
         if (online && !room.isHost) { room.sendAction(a).catch(console.warn); return; }
         applyAction(a, playerIndex);
     }
+
     function contextAction() {
         const s = view.s;
         if (!s) return;
@@ -548,7 +704,6 @@ export function mount(root, context = {}) {
         else if (s.phase === "result") submitAction({ type: "next" });
     }
 
-    /* ---------- simulasi (host / mode AI saja) ---------- */
     function stepRunner(i, dt) {
         const r = state.run[i], v = vehOf(i);
         if (!r.launched || r.fs || r.done || !v) return;
@@ -569,6 +724,7 @@ export function mount(root, context = {}) {
         r.mph = Math.round(22 + (topAdj - 22) * r.p);
         if (r.et !== null && r.simMs >= r.et * 1000) { r.done = true; r.p = 1; }
     }
+
     function simTick(dt) {
         const t = now();
         if (state.phase === "tree" || state.phase === "run") {
@@ -580,7 +736,7 @@ export function mount(root, context = {}) {
                 } else if (!online && i === 0 && cheats.autoLaunch) {
                     if (t >= state.greenAt[0] + 95) doLaunch(0, 95 + Math.random() * 40);
                 } else if (t > state.greenAt[i] + AUTO_SLEEP) {
-                    doLaunch(i, AUTO_SLEEP); // ketiduran di garis start
+                    doLaunch(i, AUTO_SLEEP);
                 }
             }
             for (let i = 0; i < 2; i++) {
@@ -597,15 +753,18 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* ---------- render ---------- */
     const setTxt = (el, s) => { if (el && el.__v !== s) { el.__v = s; el.textContent = s; } };
     const setAttr = (el, k, v) => { if (el) el.setAttribute(k, v); };
     const BULB = { a: "#f59e0b", g: "#10b981", r: "#ef4444" };
+
     function bulb(lane, key, on, kind) {
         const el = E["t" + lane + key];
-        setAttr(el, "fill", on ? BULB[kind] : "#eceff3");
-        setAttr(el, "stroke", on ? BULB[kind] : "#d3d8e0");
+        const glow = E["t" + lane + key + "glow"];
+        setAttr(el, "fill", on ? BULB[kind] : "#e5e7eb");
+        setAttr(el, "stroke", on ? BULB[kind] : "#9ca3af");
+        if (glow) setAttr(glow, "opacity", on ? "0.6" : "0");
     }
+
     function rebuildCars(s) {
         const sig = s.vehicles.join("|");
         if (sig === carSig) return;
@@ -614,20 +773,13 @@ export function mount(root, context = {}) {
             const box = E["carBox" + i], v = vehOf(i, s);
             if (!v) { box.innerHTML = ""; carRefs[i] = null; continue; }
             const color = i === 1 && s.vehicles[1] === s.vehicles[0] ? "#9ca3af" : v.color;
-            box.innerHTML = carSVG(v, color, "c" + i);
+            box.innerHTML = car3DSVG(v, color, "c" + i);
             const q = (n) => box.querySelector('[data-el="' + n + '"]');
-            carRefs[i] = { tilt: q("c" + i + "tilt"), wf: q("c" + i + "wf"), wr: q("c" + i + "wr"), lines: q("c" + i + "lines"), lab: q("c" + i + "lab"), color };
+            carRefs[i] = { tilt: q("c" + i + "tilt"), wf: q("c" + i + "wf"), wr: q("c" + i + "wr"), lines: q("c" + i + "lines"), lab: q("c" + i + "lab"), exhaust: q("c" + i + "exhaust"), color };
         }
         lastLogLen = 0;
     }
-    function updateZones(s) {
-        const v = vehOf(me, s);
-        const b = v ? bandsOf(v, wideFor(me)) : { band: [0.78, 0.88], green: [0.7, 0.92] };
-        const put = (el, a, z) => { el.style.left = (a * 100).toFixed(1) + "%"; el.style.width = ((z - a) * 100).toFixed(1) + "%"; };
-        put(E.zGood, b.green[0], b.green[1]);
-        put(E.zPerf, b.band[0], b.band[1]);
-        put(E.zRed, b.green[1], 1);
-    }
+
     function syncOverlays() {
         syncFreeze();
         const phase = view.s ? view.s.phase : "pick";
@@ -642,11 +794,16 @@ export function mount(root, context = {}) {
             if (pl) setTxt(pl, paused ? "Resume" : "Pause");
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-            const icon = pauseBtn.querySelector("svg");
-            if (icon) icon.replaceWith(iconSVG(paused ? "play" : "pause", { size: 14 }));
+            const iconName = paused ? "play" : "pause";
+            if (pauseBtn.dataset.iconState !== iconName) {
+                const icon = pauseBtn.querySelector("svg");
+                if (icon) icon.outerHTML = iconSVG(iconName, { size: 14 });
+                pauseBtn.dataset.iconState = iconName;
+            }
         }
         if (cheatsBtn && !online) cheatsBtn.classList.toggle("on", anyCheat());
     }
+
     function render(dt) {
         syncOverlays();
         const s = view.s;
@@ -654,7 +811,6 @@ export function mount(root, context = {}) {
         const estNow = s.t + (now() - view.recv);
         rebuildCars(s);
 
-        /* best ET lokal (dari log, host & client) */
         if (s.log.length < lastLogLen) lastLogLen = 0;
         if (s.log.length > lastLogLen) {
             for (let k = lastLogLen; k < s.log.length; k++) {
@@ -667,16 +823,26 @@ export function mount(root, context = {}) {
             lastLogLen = s.log.length;
         }
 
-        /* interpolasi tampilan */
         const k = Math.min(1, dt / 110);
         for (let i = 0; i < 2; i++) {
             const r = s.run[i], d = disp[i];
             if (!r.launched && r.simMs === 0) { d.p = 0; d.rpm = 0; d.mph = 0; }
             else { d.p += (r.p - d.p) * k; d.rpm += (r.rpm - d.rpm) * k; d.mph += (r.mph - d.mph) * k; }
             wheelDeg[i] += (40 + disp[i].mph * 5.2) * dt / 1000;
+
+            if (r.launched && !r.done) {
+                const lane = s.seats[i];
+                const cam = clamp(START + disp[me].p * SPAN - NOSE_OFF - CAM_LEAD, 0, WORLD - VB_W);
+                const x = START + disp[i].p * SPAN - NOSE_OFF - cam - 60;
+                const y = GROUND[lane];
+
+                if (Math.random() < 0.3) {
+                    particles[i].push(createParticle(i, x, y, 'exhaust'));
+                }
+                updateParticles(i, dt);
+            }
         }
 
-        /* kamera mengikuti mobil pemain lokal */
         const cam = clamp(START + disp[me].p * SPAN - NOSE_OFF - CAM_LEAD, 0, WORLD - VB_W);
         setAttr(E.far, "transform", `translate(${(-cam * 0.25).toFixed(1)},0)`);
         setAttr(E.mid, "transform", `translate(${(-cam * 0.55).toFixed(1)},0)`);
@@ -695,9 +861,10 @@ export function mount(root, context = {}) {
             setAttr(cr.wr, "transform", `rotate(${((wheelDeg[i] * 0.94) % 360).toFixed(0)})`);
             setAttr(cr.lines, "opacity", r.launched && !r.done ? clamp((disp[i].mph - 60) / 160, 0, 0.6).toFixed(2) : "0");
             setTxt(cr.lab, (i === me ? myName : oppName) + " · P" + (s.seats[i] + 1));
+
+            renderParticles(i);
         }
 
-        /* lampu tree per lane */
         for (let i = 0; i < 2; i++) {
             const lane = s.seats[i], r = s.run[i];
             const live = s.phase === "tree" || s.phase === "run" || s.phase === "result";
@@ -709,10 +876,21 @@ export function mount(root, context = {}) {
             bulb(lane, "r", r.fs, "r");
         }
 
-        /* telemetri pemain lokal */
         const mv = vehOf(me, s), mr = s.run[me], orr = s.run[opp];
-        updateZones(s);
-        E.needle.style.left = `calc(${(disp[me].rpm * 100).toFixed(1)}% - 1px)`;
+
+        const rpmArc = E.rpmArc;
+        if (rpmArc) {
+            const circumference = 283;
+            const offset = circumference - (disp[me].rpm * circumference);
+            setAttr(rpmArc, "stroke-dashoffset", offset.toFixed(1));
+        }
+
+        const needle = E.needle;
+        if (needle) {
+            const angle = -135 + disp[me].rpm * 270;
+            setAttr(needle, "transform", `rotate(${angle} 50 50)`);
+        }
+
         setTxt(E.rpmVal, String(Math.round(disp[me].rpm * 8000)));
         setTxt(E.gearVal, mv ? mr.gear + "/" + mv.gears : "–");
         setTxt(E.rtVal, mr.fs ? "FS" : mr.rt === null ? "–" : (mr.rt / 1000).toFixed(3) + "s");
@@ -728,7 +906,6 @@ export function mount(root, context = {}) {
         E.dotMe.style.background = carRefs[me] ? carRefs[me].color : "#111827";
         E.dotOpp.style.background = carRefs[opp] ? carRefs[opp].color : "#9ca3af";
 
-        /* HUD: info pertandingan, status, dan label aksi */
         setTxt(E.roundTag, "R" + s.round + "/3");
         setTxt(E.winTag, s.wins[me] + "–" + s.wins[opp]);
         setTxt(E.bestTag, bestEt !== null ? bestEt.toFixed(2) + "s" : "–");
@@ -749,7 +926,6 @@ export function mount(root, context = {}) {
         else if (s.phase === "result") actLabel = "Next";
         setTxt(E.actLabel, actLabel);
 
-        /* banner */
         let bt = "", bs = "", bc = "#111827", show = false;
         if (s.phase === "stage") {
             show = true; bt = "RONDE " + s.round;
@@ -769,7 +945,6 @@ export function mount(root, context = {}) {
         E.banner.hidden = !show;
         if (show) { setTxt(E.bTitle, bt); setTxt(E.bSub, bs); E.bTitle.style.color = bc; }
 
-        /* overlay pilih kendaraan */
         if (s.phase === "pick") {
             setTxt(E.pickWait, s.ready[me] ? "Menunggu lawan…" : "");
             vehBtns.forEach((b) => {
@@ -778,7 +953,6 @@ export function mount(root, context = {}) {
             });
         }
 
-        /* overlay hasil akhir */
         if (s.phase === "over") {
             const won = s.wins[me] >= 2;
             setTxt(E.overTitle, won ? "MATCH MENANG" : "MATCH KALAH");
@@ -797,7 +971,6 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* ---------- input: prioritas help → cheats → pause → Escape → aksi game ---------- */
     function handleClick(e) {
         const t = e.target;
         if (!t || !t.closest) return;
@@ -828,11 +1001,13 @@ export function mount(root, context = {}) {
         const b = t.closest("button");
         if (b) b.blur();
     }
+
     function handlePointer(e) {
         if (isFrozen() || e.target.closest(".ds-ov") || e.target.closest("button")) return;
         e.preventDefault();
         contextAction();
     }
+
     function handleKey(e) {
         if (destroyed) return;
         const code = e.code, key = e.key;
@@ -852,11 +1027,11 @@ export function mount(root, context = {}) {
         }
         if (code === "Space" || code === "Enter") { e.preventDefault(); contextAction(); }
     }
+
     root.addEventListener("click", handleClick);
     trackEl.addEventListener("pointerdown", handlePointer);
     document.addEventListener("keydown", handleKey);
 
-    /* ---------- init sesuai template ---------- */
     if (online) {
         room.onRoom((nextRoom) => { roomData = nextRoom; });
         if (room.isHost) {
@@ -872,6 +1047,7 @@ export function mount(root, context = {}) {
         state = newMatch(null);
         publish(true);
     }
+    render(0);
 
     function frame(t) {
         if (destroyed) return;

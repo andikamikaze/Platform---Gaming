@@ -241,11 +241,7 @@ export const _test = {
 /* mount — sesuai template baru                                      */
 /* ================================================================ */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    const hostSide = !online || room.isHost;
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
 
     const NS = "http://www.w3.org/2000/svg";
     const PALETTES = [
@@ -261,10 +257,6 @@ export function mount(root, context = {}) {
       boardClass: "zs-arena",
       category: META.category,
       hud: { hiddenChips: ["combo"] },
-      info: [
-        { key: "wave", label: "WAVE", el: "wave" },
-        { raw: '<span class="gui-chip gui-hps"><b data-el="hps"></b></span>' },
-      ],
       board: {
         type: "builder",
         build(board, { mk }) {
@@ -285,15 +277,11 @@ export function mount(root, context = {}) {
         },
       },
       overlays: {
-        wait: {
-          title: "Connecting\u2026",
-          paragraphs: ["Waiting for the host's state."],
-        },
         start: {
           title: "Zombie Survival",
-          body: `<p class="sub">Survive ${TOTAL_WAVES} waves in a freshly generated arena. Zombies telegraph their attacks — dodge or dash through them. Clear a wave, draft a skill (they stack forever), and face the boss at the end.</p><p class="sub" style="margin:12px 0 0" data-el="startNote">Coin toss decides who moves first \u00B7 spawn corners are randomized.</p>`,
+          body: `<p class="sub">Survive ${TOTAL_WAVES} waves in a freshly generated arena. Zombies telegraph their attacks — dodge or dash through them. Clear a wave, draft a skill (they stack forever), and face the boss at the end.</p>`,
           actions: [
-            { label: "Start run", variant: "gui-primary", attrs: ' data-act="start" data-el="startBtn"' },
+            { label: "Start run", variant: "gui-primary", attrs: ' data-act="start"' },
             { label: "How to play", variant: "ghost", attrs: ' data-act="help"' },
           ],
         },
@@ -330,7 +318,6 @@ export function mount(root, context = {}) {
             ] },
             { title: "Roguelite draft", items: [
               "After each wave pick 1 of 3 skills. Every skill stacks without limit — combine burn + frost + corpse bombs + orbit blades…",
-              "In co-op both players draft; a random coin toss decides who moves first, and spawn corners/roles are randomized.",
             ] },
             { title: "Loot", items: [
               "Weapons: Katana, War Hammer, Spear, Pistol, Shotgun, SMG, Rail Rifle (guns use ammo; empty guns revert to the bat).",
@@ -350,8 +337,9 @@ export function mount(root, context = {}) {
         },
         over: {
           title: '<span data-el="ovTitle">Game over</span>',
-          body: '<p class="sub" data-el="ovSub"></p><div class="gui-stats" data-el="ovStats"></div><p class="sub" style="margin:0 0 10px" data-el="ovCheat"></p>',
-          footHTML: '<div class="gui-foot"><div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start" data-el="againBtn">Play again</button><button class="gui-btn ghost" type="button" data-exit>Exit game</button></div><p class="sub" style="margin:0" data-el="ovWait"></p></div>',
+          body: '<p class="sub" data-el="ovSub"></p><div class="gui-stats" data-el="ovStats"></div><p class="sub" style="margin:0" data-el="ovCheat"></p>',
+          primary: "Play again", primaryAction: "start",
+          actions: [{ label: "Exit game", attrs: " data-exit" }],
         },
       },
       pad: {
@@ -401,36 +389,28 @@ export function mount(root, context = {}) {
     };
 
     /* ---------------- state ---------------- */
-    let sim = null;            // state kanonik (host / solo) — serializable
-    let view = null;           // yang dirender (host: sim, guest: snapshot terhalus)
+    let sim = null;
+    let view = null;
     let curV = null;
-    let rng = Math.random;     // RNG run (host)
+    let rng = Math.random;
     let navOpen = new Uint8Array(COLS * ROWS).fill(1);
     let field = new Int16Array(COLS * ROWS).fill(-1);
     let fieldT = 0;
     const cheats = { god: false, onehit: false, ammo: false, slowmo: false, freeze: false };
-    let helpOpen = false, cheatsOpen = false, overlayAutoPaused = false, pauseStamp = 0;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("zombieSurvivalHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("zombieSurvivalHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
+    let helpOpen = true, cheatsOpen = false, overlayAutoPaused = false, pauseStamp = 0;
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { }
-    let mounted = true, raf = 0, lastT = 0, pubAcc = 0, lastSend = 0, lastInputSig = "";
+    let mounted = true, raf = 0, lastT = 0;
     let attackHeldMouse = false, attackHeldKey = false, attackHeldTouch = false;
     const keys = { up: false, down: false, left: false, right: false };
     const padPointers = new Map();
     let aimPos = null, aimMode = "auto";
-    let assignedToast = false, tossToasted = false;
     const zEls = new Map(), pEls = new Map(), iEls = new Map(), sEls = new Map();
     const popEls = new Map(), ringEls = new Map(), swingEls = new Map();
-    let obstSig = "", draftSig = "", hpsSig = "", toastSig = "";
+    let obstSig = "", draftSig = "", toastSig = "";
     let toastList = [];
     let audio = null, muted = false;
     const sfxLast = {};
-    const subs = [];
 
     /* ---------------- audio (synth kecil, tanpa aset) ---------------- */
     function sfx(kind) {
@@ -696,27 +676,17 @@ export function mount(root, context = {}) {
         rng = mulberry32(seed);
         for (const k in cheats) cheats[k] = false;
         helpOpen = false; cheatsOpen = false; overlayAutoPaused = false;
-        pauseStamp = 0; lastSend = performance.now(); pubAcc = 0;
-        const n = online ? 2 : 1;
-        /* ACAK: siapa jadi survivor mana (owner) + sudut spawn (posisi) */
-        const owners = n === 2 ? (rng() < 0.5 ? [0, 1] : [1, 0]) : [0];
-        const corners = [0, 1, 2, 3];
-        for (let i = corners.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; const t = corners[i]; corners[i] = corners[j]; corners[j] = t; }
-        sim.seed = seed; sim.phase = "toss"; sim.paused = false;
+        pauseStamp = 0;
+        const corner = (rng() * 4) | 0;
+        sim.seed = seed; sim.phase = "fight"; sim.paused = false;
         sim.wave = 0; sim.kills = 0; sim.score = 0; sim.time = 0; sim.cheated = false;
         sim.zombies = []; sim.items = []; sim.shots = []; sim.pops = []; sim.rings = [];
         sim.draft = null; sim.spawnQueue = []; sim.over = null; sim.bossId = null; sim.shake = 0;
-        sim.players = owners.map((o, s) => makePlayer(s, o, corners[s], s));
-        sim.assign = sim.players.map((p) => ({ owner: p.owner, corner: p.corner, color: p.color }));
-        /* ACAK: coin toss siapa jalan duluan — player vs horde (bot) */
-        const first = rng() < 0.5 ? "survivors" : "horde";
-        sim.toss = { first, t: 1.7 };
-        sim.banner = { txt: "COIN TOSS", sub: "Who moves first?", t: 1.7, dur: 1.7 };
-        assignedToast = true; tossToasted = true;
-        const me = myPlayerSim();
-        if (me) toast("You are " + PALETTES[me.color].name + " \u00B7 spawn " + PAD_NAMES[me.corner]);
+        sim.toss = null; sim.freezeP = 0; sim.freezeZ = 0;
+        sim.players = [makePlayer(0, 0, corner, 0)];
+        sim.assign = [];
         sfx("click");
-        publish();
+        beginWave(1);
     }
     function pickType(mix, rnd) {
         let roll = rnd(), acc = 0;
@@ -733,28 +703,18 @@ export function mount(root, context = {}) {
             const [pc, pr] = PADS[p.corner];
             p.x = pc * CELL + CELL / 2; p.y = pr * CELL + CELL / 2;
             p.inv = 1; p.cd = 0; p.dashT = 0;
-            if (!p.alive) { p.alive = true; p.hp = Math.round(p.maxHp * 0.45); toast(p.name + " is back up"); }
+            if (!p.alive) { p.alive = true; p.hp = Math.round(p.maxHp * 0.45); toast("You're back up"); }
             else if (n > 1) p.hp = Math.min(p.maxHp, p.hp + WAVE_HEAL);
         }
-        let delay = n === 1 && sim.toss && sim.toss.first === "horde" ? 0.15 : 1.4;
+        let delay = 1.4;
         for (let i = 0; i < cfg.count; i++) {
             sim.spawnQueue.push({ at: delay, type: pickType(cfg.mix, rng), elite: n >= 3 && rng() < 0.12 });
             delay += 0.5 + rng() * 0.55;
         }
         if (cfg.boss) sim.spawnQueue.push({ at: delay + 0.8, type: "boss", elite: false });
         sim.waveT = 0; sim.phase = "fight";
-        if (n === 1 && sim.toss) {
-            if (sim.toss.first === "survivors") { sim.freezeZ = 2.2; sim.freezeP = 0; }
-            else { sim.freezeP = 1.1; sim.freezeZ = 0; }
-        }
-        sim.banner = {
-            txt: "WAVE " + n + (cfg.boss ? " \u00B7 BOSS" : ""),
-            sub: n === 1 && sim.toss ? (sim.toss.first === "survivors" ? "You move first \u2014 the horde is frozen" : "Horde moves first \u2014 brace yourself!") : "",
-            t: 2.2, dur: 2.2,
-        };
-        if (n === 1 && sim.toss) toast(sim.toss.first === "survivors" ? "Coin toss: you move first!" : "Coin toss: the horde moves first!");
+        sim.banner = { txt: "WAVE " + n + (cfg.boss ? " \u00B7 BOSS" : ""), sub: cfg.boss ? "Defeat The Abomination" : "", t: 2.2, dur: 2.2 };
         sfx("wave");
-        publish();
     }
     function spawnZombie(type, elite, atX, atY) {
         const t = ZTYPES[type], cfg = WAVES[Math.max(0, sim.wave - 1)] || WAVES[0];
@@ -813,7 +773,7 @@ export function mount(root, context = {}) {
 
     /* ---------------- query kecil ---------------- */
     function playerById(id) { return sim.players.find((p) => p.id === id) || null; }
-    function myPlayerSim() { return sim ? sim.players.find((p) => p.owner === playerIndex) || null : null; }
+    function myPlayerSim() { return sim ? sim.players[0] || null : null; }
     function nearestZombie(x, y, maxD) {
         let bz = null, bd = maxD;
         for (const z of sim.zombies) { if (z.dead) continue; const d = hyp(z.x - x, z.y - y); if (d < bd) { bd = d; bz = z; } }
@@ -987,7 +947,6 @@ export function mount(root, context = {}) {
         sim.phase = "draft";
         sim.draft = { options: pickDraft(rng), picks: {}, timer: 25 };
         sfx("wave");
-        publish();
     }
     function completeDraft() {
         for (const p of sim.players) {
@@ -1011,7 +970,6 @@ export function mount(root, context = {}) {
         }
         sim.banner = null;
         sfx(win ? "win" : "lose");
-        publish();
     }
 
     /* ---------------- update (host / solo) ---------------- */
@@ -1267,117 +1225,28 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* ---------------- jaringan (room) ---------------- */
-    function snapshot() {
-        const s = sim;
-        return JSON.parse(JSON.stringify({
-            v: 1, phase: s.phase, paused: s.paused, seed: s.seed, wave: s.wave,
-            kills: s.kills, score: s.score, time: s.time, cheated: s.cheated,
-            banner: s.banner, toss: s.toss, freezeP: s.freezeP, freezeZ: s.freezeZ,
-            players: s.players.map((p) => Object.assign({}, p, { input: undefined })),
-            zombies: s.zombies, items: s.items, shots: s.shots,
-            pops: s.pops, rings: s.rings, draft: s.draft,
-            level: { cells: s.level.cells }, assign: s.assign,
-            over: s.over, bossId: s.bossId, shake: s.shake,
-        }));
-    }
-    function publish() {
-        if (online && room.isHost && sim) {
-            try {
-                const r = room.publishState(snapshot());
-                if (r && r.catch) r.catch(console.warn);
-            } catch (e) { console.warn(e); }
-        }
-    }
-    function sendAct(a) {
-        try {
-            const r = room.sendAction(a);
-            if (r && r.catch) r.catch(console.warn);
-        } catch (e) { console.warn(e); }
-    }
     function submitAction(action) {
-        if (online && !room.isHost) { sendAct(action); return; }
-        applyAction(action, playerIndex);
-    }
-    function applyAction(action, actor) {
         if (!sim || !action || typeof action !== "object") return;
-        const p = sim.players.find((q) => q.owner === actor) || null;
-        if (action.type === "input") {
-            if (!p) return;
-            const i = action.input || {};
-            p.input = {
-                mx: clamp(Number(i.mx) || 0, -1, 1),
-                my: clamp(Number(i.my) || 0, -1, 1),
-                aim: Number.isFinite(+i.aim) ? +i.aim : p.input.aim,
-                atk: Boolean(i.atk),
-                aimMode: i.aimMode === "mouse" ? "mouse" : "auto",
-            };
-        } else if (action.type === "dash") {
-            if (p) tryDash(p);
-        } else if (action.type === "pick") {
-            if (sim.phase !== "draft" || !sim.draft) return;
+        const p = sim.players[0];
+        if (action.type === "pick") {
+            if (sim.phase !== "draft" || !sim.draft || !p) return;
             const id = action.id;
-            if (sim.draft.options.indexOf(id) < 0 || sim.draft.picks[actor] != null) return;
-            if (!sim.players.some((q) => q.owner === actor)) return;
-            sim.draft.picks[actor] = id;
-            const owners = sim.players.map((q) => q.owner);
-            if (owners.every((o) => sim.draft.picks[o] != null)) completeDraft();
-            else publish();
+            if (sim.draft.options.indexOf(id) < 0 || sim.draft.picks[p.owner] != null) return;
+            sim.draft.picks[p.owner] = id;
+            completeDraft();
         }
     }
-    function applySnapshot(s) {
-        if (!s || typeof s !== "object") return;
-        const prev = view;
-        const merge = (old, next) => {
-            const m = new Map((old || []).map((e) => [e.id, e]));
-            return (next || []).map((nn) => {
-                const o = m.get(nn.id);
-                return o ? Object.assign({}, nn, { x: o.x, y: o.y, tx: nn.x, ty: nn.y })
-                    : Object.assign({}, nn, { tx: nn.x, ty: nn.y });
-            });
-        };
-        view = Object.assign({}, s, {
-            players: merge(prev && prev.players, s.players),
-            zombies: merge(prev && prev.zombies, s.zombies),
-            items: merge(prev && prev.items, s.items),
-            shots: merge(prev && prev.shots, s.shots),
-            pops: (s.pops || []).map((p) => Object.assign({}, p)),
-            rings: (s.rings || []).map((r) => Object.assign({}, r)),
-        });
-        if (view.phase === "toss" && (!prev || prev.phase !== "toss")) { assignedToast = false; tossToasted = false; }
-        if (view.phase === "menu") { assignedToast = false; tossToasted = false; }
-        if (!assignedToast && view.phase !== "menu") {
-            assignedToast = true;
-            const me = view.players.find((p) => p.owner === playerIndex);
-            if (me) toast("You are " + PALETTES[me.color].name + " \u00B7 spawn " + PAD_NAMES[me.corner]);
-        }
-        if (!tossToasted && view.toss) {
-            tossToasted = true;
-            toast(view.toss.first === "survivors" ? "Coin toss: survivors move first!" : "Coin toss: the horde moves first!");
-        }
-    }
-    function requestDash() {
-        if (hostSide) { if (sim) tryDash(myPlayerSim()); }
-        else sendAct({ type: "dash" });
-    }
-    function syncLocalInput(t) {
+
+    function requestDash() { if (sim) tryDash(myPlayerSim()); }
+    function syncLocalInput() {
         let mx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
         let my = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
         const atk = attackHeldMouse || attackHeldKey || attackHeldTouch;
-        const src = hostSide ? sim : view;
-        const me = src ? src.players.find((p) => p.owner === playerIndex) : null;
+        const me = sim ? sim.players[0] : null;
         let aim = me ? me.face : -Math.PI / 2, am = aimMode;
         if (am === "mouse" && aimPos && me) aim = Math.atan2(aimPos.y - me.y, aimPos.x - me.x);
         else am = "auto";
-        if (hostSide) {
-            if (me) me.input = { mx, my, aim, atk, aimMode: am };
-        } else if (online) {
-            const sig = [mx, my, atk ? 1 : 0, am, Math.round(aim * 20)].join("|");
-            if ((sig !== lastInputSig || t - lastSend > 250) && t - lastSend > 80) {
-                lastInputSig = sig; lastSend = t;
-                sendAct({ type: "input", input: { mx, my, aim, atk, aimMode: am } });
-            }
-        }
+        if (me) me.input = { mx, my, aim, atk, aimMode: am };
     }
 
     /* ---------------- render ---------------- */
@@ -1440,7 +1309,7 @@ export function mount(root, context = {}) {
         }
         vis(el._wpn, p.alive);
         el._wpn.setAttribute("transform", "rotate(" + ((ang * 180) / Math.PI).toFixed(1) + ")");
-        el._label.textContent = p.owner === playerIndex ? "YOU" : p.name;
+        el._label.textContent = "YOU";
     }
     function updItem(el, it) {
         el.setAttribute("transform", "translate(" + it.x.toFixed(1) + " " + (it.y + Math.sin(it.t * 3) * 2.5).toFixed(1) + ")");
@@ -1526,7 +1395,7 @@ export function mount(root, context = {}) {
             R.banner.setAttribute("opacity", 0);
             R.bannerSub.setAttribute("opacity", 0);
         }
-        const me = v.players.find((p) => p.owner === playerIndex);
+        const me = v.players[0];
         if (aimPos && aimMode === "mouse" && me && me.alive && v.phase === "fight") {
             R.aim.setAttribute("cx", aimPos.x.toFixed(1));
             R.aim.setAttribute("cy", aimPos.y.toFixed(1));
@@ -1543,24 +1412,10 @@ export function mount(root, context = {}) {
     function updateHud(v) {
         R.level.textContent = String(v.wave || 1);
         R.lives.textContent = String(v.players.filter((p) => p.alive).length);
-        R.wave.textContent = String(v.wave || 1);
         R.score.textContent = String(v.score);
-        const me = v.players.find((p) => p.owner === playerIndex);
+        const me = v.players[0];
         R.hp.style.width = (100 * clamp((me?.hp || 0) / (me?.maxHp || 1), 0, 1)).toFixed(0) + "%";
-        const sig = v.players.map((p) => p.id + ":" + p.color).join(",");
-        if (sig !== hpsSig) {
-            hpsSig = sig;
-            R.hps.innerHTML = v.players.map((p) =>
-                '<span class="zs-chip" style="gap:6px"><i style="width:8px;height:8px;border-radius:50%;background:' + PALETTES[p.color].body + ';display:inline-block"></i><span class="zs-hp"><i data-hp="' + p.id + '"></i></span><b data-hpt="' + p.id + '">100</b></span>'
-            ).join("");
-        }
-        for (const p of v.players) {
-            const f = R.hps.querySelector('[data-hp="' + p.id + '"]');
-            const ratio = clamp(p.hp / p.maxHp, 0, 1);
-            if (f) { f.style.width = (ratio * 100).toFixed(0) + "%"; f.style.background = ratio > 0.5 ? "#10b981" : ratio > 0.25 ? "#f59e0b" : "#ef4444"; }
-            const tx = R.hps.querySelector('[data-hpt="' + p.id + '"]');
-            if (tx) tx.textContent = String(Math.max(0, Math.round(p.hp)));
-        }
+
         if (me) {
             const cool = me.dashCd > 0;
             R.dashBtn.classList.toggle("cool", cool);
@@ -1584,30 +1439,27 @@ export function mount(root, context = {}) {
     function syncOverlays(v) {
         const phase = v ? v.phase : "wait";
         const blocked = anyOverlay();
-        vis(OV.wait, !v && !blocked);
+        
         vis(OV.start, !!v && phase === "menu" && !blocked && !v.paused);
         vis(OV.pause, !!v && v.paused && !blocked && (phase === "fight" || phase === "toss" || phase === "draft"));
         vis(OV.draft, !!v && phase === "draft" && !blocked);
         vis(OV.over, !!v && phase === "over" && !blocked);
         vis(OV.help, helpOpen);
-        vis(OV.cheats, cheatsOpen && hostSide);
-        vis(R.startBtn, hostSide);
-        vis(R.cheatBtn, hostSide);
-        vis(R.pauseBtn, hostSide);
-        vis(R.restartBtn, hostSide);
-        vis(R.againBtn, hostSide);
+        vis(OV.cheats, cheatsOpen);
+        
+        
+        
+        
+        
         if (!v) return;
-        const hostName = roomData && roomData.players && roomData.players[0] && roomData.players[0].name;
-        R.startNote.textContent = hostSide
-            ? "Coin toss decides who moves first \u00B7 spawn corners are randomized."
-            : "Waiting for " + (hostName || "the host") + " to start the run\u2026";
+
         setIconBtn(R.pauseBtn, v.paused ? "play" : "pause", v.paused ? "Resume" : "Pause", v.paused ? "Resume (P)" : "Pause (P)");
         if (phase === "draft" && v.draft) {
             const sig = v.draft.options.join(",") + "|" + JSON.stringify(v.draft.picks) + "|" + v.wave;
             if (sig !== draftSig) {
                 draftSig = sig;
-                const me = v.players.find((p) => p.owner === playerIndex);
-                const myPick = v.draft.picks[playerIndex];
+                const me = v.players[0];
+                const myPick = v.draft.picks[0];
                 R.draftCards.innerHTML = v.draft.options.map((id, i) => {
                     const s = SKILL_BY_ID[id];
                     const lv = me ? (me.skills[id] || 0) : 0;
@@ -1631,10 +1483,10 @@ export function mount(root, context = {}) {
             R.ovSub.textContent = v.over.reason;
             R.ovStats.innerHTML = [
                 ["Score", v.over.score], ["Best", best], ["Kills", v.over.kills],
-                ["Waves", v.over.wave + "/" + TOTAL_WAVES], ["Skills", v.over.skills], ["Mode", online ? "Co-op" : "Solo"],
+                ["Waves", v.over.wave + "/" + TOTAL_WAVES], ["Skills", v.over.skills],
             ].map((kv) => '<div class="zs-stat"><b>' + kv[1] + '</b><span>' + kv[0] + '</span></div>').join("");
             R.ovCheat.textContent = v.over.cheated ? "Cheats were used \u2014 score not saved to best." : "";
-            R.ovWait.textContent = hostSide ? "" : "Waiting for host to restart\u2026";
+            
         }
     }
 
@@ -1692,26 +1544,24 @@ export function mount(root, context = {}) {
             toast("Layout rerolled");
         }
         sfx("click");
-        publish();
     }
     /* Pause: tik/timer/bot berhenti; penanda waktu di-geser saat resume. */
     function setPaused(on) {
-        if (!hostSide || !sim || sim.paused === on) return;
+        if (!sim || sim.paused === on) return;
         if (on) {
             pauseStamp = performance.now();
             sim.paused = true;
         } else {
             if (pauseStamp) {
                 const d = performance.now() - pauseStamp;
-                lastSend += d; pubAcc = 0; pauseStamp = 0;
+                pauseStamp = 0;
             }
             sim.paused = false;
             overlayAutoPaused = false;
         }
-        publish();
     }
     function syncOverlayPause() {
-        if (!hostSide || !sim) return;
+        if (!sim) return;
         const live = sim.phase === "fight" || sim.phase === "toss" || sim.phase === "draft";
         if (anyOverlay() && !sim.paused && live) { setPaused(true); overlayAutoPaused = true; }
         else if (!anyOverlay() && overlayAutoPaused) setPaused(false);
@@ -1724,7 +1574,7 @@ export function mount(root, context = {}) {
         render(view);
     }
     function toggleCheats(on) {
-        if (!hostSide) return;
+        
         cheatsOpen = typeof on === "boolean" ? on : !cheatsOpen;
         if (cheatsOpen) helpOpen = false;
         if (cheatsOpen) syncCheatGrid();
@@ -1738,7 +1588,7 @@ export function mount(root, context = {}) {
     }
     function togglePause() {
         if (anyOverlay()) { closeOverlays(); return; }
-        if (!hostSide || !sim) return;
+        if (!sim) return;
         if (sim.phase !== "fight" && sim.phase !== "toss" && sim.phase !== "draft") return;
         setPaused(!sim.paused);
     }
@@ -1753,15 +1603,15 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
         if (t.closest("[data-pause]")) {
-            if (hostSide && (!sim || sim.phase === "menu")) { startRun(); setPaused(true); }
+            if (!sim || sim.phase === "menu") { startRun(); setPaused(true); }
             else togglePause();
             return;
         }
-        if (t.closest("[data-restart]")) { if (hostSide) { closeOverlays(); startRun(); } return; }
+        if (t.closest("[data-restart]")) { closeOverlays(); startRun(); return; }
         const pick = t.closest("[data-pick]");
         if (pick) { submitAction({ type: "pick", id: pick.dataset.pick }); return; }
         const ct = t.closest("[data-cheat-t]");
-        if (ct && hostSide) {
+        if (ct) {
             const id = ct.dataset.cheatT;
             cheats[id] = !cheats[id];
             if (cheats[id]) markCheated();
@@ -1769,12 +1619,12 @@ export function mount(root, context = {}) {
             return;
         }
         const ca = t.closest("[data-cheat-a]");
-        if (ca && hostSide) { cheatAction(ca.dataset.cheatA); return; }
+        if (ca) { cheatAction(ca.dataset.cheatA); return; }
         const act = t.closest("[data-act]");
         if (!act) return;
         const a = act.dataset.act;
-        if (a === "start") { if (hostSide) startRun(); }
-        else if (a === "resume") { if (hostSide && sim) setPaused(false); }
+        if (a === "start") { startRun(); }
+        else if (a === "resume") { if (sim) setPaused(false); }
         else if (a === "help") toggleHelp(true);
         else if (a === "cheats") toggleCheats();
         else if (a === "closepanel") closeOverlays();
@@ -1801,17 +1651,17 @@ export function mount(root, context = {}) {
         if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].indexOf(c) >= 0) e.preventDefault();
         /* prioritas: help -> cheats -> pause / Escape -> aksi game */
         if (c === "KeyH") { if (!e.repeat) toggleHelp(); e.preventDefault(); return; }
-        if (c === "KeyC") { if (!e.repeat && hostSide && !helpOpen) toggleCheats(); e.preventDefault(); return; }
+        if (c === "KeyC") { if (!e.repeat && !helpOpen) toggleCheats(); e.preventDefault(); return; }
         if (c === "KeyP" || c === "Escape") { if (!e.repeat) togglePause(); e.preventDefault(); return; }
         if (anyOverlay()) return;
-        if (c === "KeyR") { if (!e.repeat && hostSide) startRun(); e.preventDefault(); return; }
+        if (c === "KeyR") { if (!e.repeat) startRun(); e.preventDefault(); return; }
         if (c === "ArrowUp" || c === "KeyW") keys.up = true;
         else if (c === "ArrowDown" || c === "KeyS") keys.down = true;
         else if (c === "ArrowLeft" || c === "KeyA") keys.left = true;
         else if (c === "ArrowRight" || c === "KeyD") keys.right = true;
         else if (c === "Space") attackHeldKey = true;
         else if (c === "ShiftLeft" || c === "ShiftRight") { if (!e.repeat) requestDash(); }
-        else if (c === "Enter") { if (!e.repeat && hostSide && sim && (sim.phase === "menu" || sim.phase === "over")) startRun(); }
+        else if (c === "Enter") { if (!e.repeat && sim && (sim.phase === "menu" || sim.phase === "over")) startRun(); }
         else if (c === "Digit1" || c === "Digit2" || c === "Digit3") {
             if (view && view.phase === "draft" && view.draft) {
                 const id = view.draft.options[Number(c.slice(5)) - 1];
@@ -1832,7 +1682,7 @@ export function mount(root, context = {}) {
         attackHeldMouse = attackHeldKey = attackHeldTouch = false;
     }
     function onVis() {
-        if (document.hidden && hostSide && sim && !sim.paused && (sim.phase === "fight" || sim.phase === "toss")) {
+        if (document.hidden && sim && !sim.paused && sim.phase === "fight") {
             setPaused(true);
         }
     }
@@ -1890,31 +1740,13 @@ export function mount(root, context = {}) {
         lastT = t;
         if (!(dt > 0)) dt = 0;
         if (dt > 0.05) dt = 0.05;
-        const frozen = anyOverlay() || (hostSide && !!sim && sim.paused);
-        if (!frozen) syncLocalInput(t);
-        if (hostSide && sim) {
-            if (!frozen && (sim.phase === "toss" || sim.phase === "fight" || sim.phase === "draft")) {
+        const frozen = anyOverlay() || (!!sim && sim.paused);
+        if (!frozen) syncLocalInput();
+        if (sim) {
+            if (!frozen && (sim.phase === "fight" || sim.phase === "draft")) {
                 update(dt * (cheats.slowmo ? 0.5 : 1));
             }
-            if (online) {
-                pubAcc += dt;
-                if (pubAcc >= 0.25 && sim.phase !== "menu") { pubAcc = 0; publish(); }
-            }
             render(sim);
-        } else {
-            if (view && !frozen) {
-                const k = 1 - Math.exp(-dt * 12);
-                for (const list of [view.players, view.zombies, view.items, view.shots]) {
-                    for (const e of list) {
-                        if (e.tx != null) { e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; }
-                    }
-                }
-                view.time += dt;
-                ageFx(view, dt);
-                if (view.banner) { view.banner.t -= dt; if (view.banner.t <= 0) view.banner = null; }
-                if (view.shake > 0) view.shake = Math.max(0, view.shake - dt);
-            }
-            render(view);
         }
         if (!frozen) ageToasts(dt);
     }
@@ -1945,19 +1777,7 @@ export function mount(root, context = {}) {
     R.hitBtn.addEventListener("pointercancel", onHitUp);
     R.hitBtn.addEventListener("lostpointercapture", onHitUp);
     R.dashBtn.addEventListener("pointerdown", onDashDown);
-    if (online) {
-        if (room.isHost) {
-            resetSim();
-            if (room.onRoom) subs.push(room.onRoom((nr) => { roomData = nr; }));
-            if (room.onAction) subs.push(room.onAction((a) => applyAction(a, 1)));
-            publish();
-        } else {
-            if (room.onRoom) subs.push(room.onRoom((nr) => { roomData = nr; }));
-            if (room.onState) subs.push(room.onState((s) => applySnapshot(s)));
-        }
-    } else {
-        resetSim();
-    }
+    resetSim();
     render(view);
     raf = requestAnimationFrame(tick);
 
@@ -1971,7 +1791,6 @@ export function mount(root, context = {}) {
             document.removeEventListener("visibilitychange", onVis);
             window.removeEventListener("blur", onBlur);
             window.removeEventListener("pointerup", onWinPointerUp);
-            for (const u of subs) { if (typeof u === "function") { try { u(); } catch (e) { } } }
             try { if (audio) audio.close(); } catch (e) { }
             root.replaceChildren();
         },

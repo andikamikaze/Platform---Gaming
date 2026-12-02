@@ -554,12 +554,8 @@ export function mount(root, context = {}) {
     let pauseStart = 0;
     let best = 0;
     try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("miniSoccerHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("miniSoccerHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
+    // Tampilkan How to Play saat pertama masuk game (lobby).
+    helpOpen = !(online && !authority);
 
     /* ---------------- input ---------------- */
     const keys = { up: false, down: false, left: false, right: false };
@@ -591,8 +587,8 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip"><b data-s1>0</b> <b data-name1>BOT</b><i class="ms-dot" style="background:var(--ms-red,#ef4444)"></i></span>' },
         { raw: '<span class="gui-chip">WAKTU <b data-clock>90</b><small data-sub>DETIK</small></span>' },
         { raw: '<span class="gui-chip low" data-levelchip hidden>LV <b data-leveln>1</b> · <b data-goal>0/2</b></span>' },
-        { raw: '<span class="gui-chip ms-power" data-powerwrap title="Daya tendangan"><i data-power></i></span>' },
-        { raw: '<span class="gui-chip ms-btn-n" data-cheatn hidden>0</span>' },
+        { raw: '<span class="ms-power" data-powerwrap title="Daya tendangan"><i data-power></i></span>' },
+        { raw: '<span class="ms-btn-n" data-cheatn hidden>0</span>' },
       ],
       controls: [
         { icon: "arrowLeftRight", attrs: ' data-switch data-act="switch" data-hud-switch aria-label="Ganti pemain" title="Ganti pemain (Q)"' },
@@ -750,43 +746,43 @@ export function mount(root, context = {}) {
 
     function pitchSVG(s) {
         const mh = s.mouthHalf, y0 = CY - mh, y1 = CY + mh;
-        let g = '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#fbfdfc"/>';
+        let g = '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="var(--ms-pitch)"/>';
         for (let i = 0; i < 8; i++) {
-            g += '<rect x="' + (LEFT + i * 100) + '" y="' + TOP + '" width="100" height="' + (BOT - TOP) + '" fill="' + (i % 2 ? "#e9f6ec" : "#f1faf3") + '"/>';
+            g += '<rect x="' + (LEFT + i * 100) + '" y="' + TOP + '" width="100" height="' + (BOT - TOP) + '" fill="' + (i % 2 ? "var(--ms-pitch-a)" : "var(--ms-pitch-b)") + '"/>';
         }
-        g += '<rect x="' + LEFT + '" y="' + TOP + '" width="' + (RIGHT - LEFT) + '" height="' + (BOT - TOP) + '" fill="none" stroke="#b9c6cf" stroke-width="2"/>';
-        g += '<line x1="' + CX + '" y1="' + TOP + '" x2="' + CX + '" y2="' + BOT + '" stroke="#b9c6cf" stroke-width="2"/>';
-        g += '<circle cx="' + CX + '" cy="' + CY + '" r="52" fill="none" stroke="#b9c6cf" stroke-width="2"/>';
-        g += '<circle cx="' + CX + '" cy="' + CY + '" r="3" fill="#b9c6cf"/>';
-        g += '<rect x="' + LEFT + '" y="' + (CY - mh - 40) + '" width="64" height="' + (2 * mh + 80) + '" fill="none" stroke="#b9c6cf" stroke-width="2"/>';
-        g += '<rect x="' + (RIGHT - 64) + '" y="' + (CY - mh - 40) + '" width="64" height="' + (2 * mh + 80) + '" fill="none" stroke="#b9c6cf" stroke-width="2"/>';
+        g += '<rect x="' + LEFT + '" y="' + TOP + '" width="' + (RIGHT - LEFT) + '" height="' + (BOT - TOP) + '" fill="none" stroke="var(--ms-line)" stroke-width="2"/>';
+        g += '<line x1="' + CX + '" y1="' + TOP + '" x2="' + CX + '" y2="' + BOT + '" stroke="var(--ms-line)" stroke-width="2"/>';
+        g += '<circle cx="' + CX + '" cy="' + CY + '" r="52" fill="none" stroke="var(--ms-line)" stroke-width="2"/>';
+        g += '<circle cx="' + CX + '" cy="' + CY + '" r="3" fill="var(--ms-line)"/>';
+        g += '<rect x="' + LEFT + '" y="' + (CY - mh - 40) + '" width="64" height="' + (2 * mh + 80) + '" fill="none" stroke="var(--ms-line)" stroke-width="2"/>';
+        g += '<rect x="' + (RIGHT - 64) + '" y="' + (CY - mh - 40) + '" width="64" height="' + (2 * mh + 80) + '" fill="none" stroke="var(--ms-line)" stroke-width="2"/>';
         for (const side of [0, 1]) {
             const nx = side === 0 ? LEFT - 24 : RIGHT;
-            g += '<rect x="' + nx + '" y="' + y0 + '" width="24" height="' + (2 * mh) + '" fill="#ffffff" stroke="#b9c6cf" stroke-width="1.5"/>';
-            for (let i = 1; i < 4; i++) g += '<line x1="' + (nx + i * 6) + '" y1="' + y0 + '" x2="' + (nx + i * 6) + '" y2="' + y1 + '" stroke="#dbe4ea" stroke-width="1"/>';
-            for (let i = 1; i < 6; i++) g += '<line x1="' + nx + '" y1="' + (y0 + i * (2 * mh / 6)) + '" x2="' + (nx + 24) + '" y2="' + (y0 + i * (2 * mh / 6)) + '" stroke="#dbe4ea" stroke-width="1"/>';
+            g += '<rect x="' + nx + '" y="' + y0 + '" width="24" height="' + (2 * mh) + '" fill="var(--ms-net)" stroke="var(--ms-line)" stroke-width="1.5"/>';
+            for (let i = 1; i < 4; i++) g += '<line x1="' + (nx + i * 6) + '" y1="' + y0 + '" x2="' + (nx + i * 6) + '" y2="' + y1 + '" stroke="var(--ms-net-line)" stroke-width="1"/>';
+            for (let i = 1; i < 6; i++) g += '<line x1="' + nx + '" y1="' + (y0 + i * (2 * mh / 6)) + '" x2="' + (nx + 24) + '" y2="' + (y0 + i * (2 * mh / 6)) + '" stroke="var(--ms-net-line)" stroke-width="1"/>';
             const px = side === 0 ? LEFT : RIGHT;
-            g += '<circle cx="' + px + '" cy="' + y0 + '" r="3.4" fill="#0f172a"/>';
-            g += '<circle cx="' + px + '" cy="' + y1 + '" r="3.4" fill="#0f172a"/>';
+            g += '<circle cx="' + px + '" cy="' + y0 + '" r="3.4" fill="var(--ms-post)"/>';
+            g += '<circle cx="' + px + '" cy="' + y1 + '" r="3.4" fill="var(--ms-post)"/>';
         }
         if (s.level) for (const ob of s.level.obstacles) {
-            g += '<rect x="' + ob.x + '" y="' + ob.y + '" width="' + ob.w + '" height="' + ob.h + '" rx="7" fill="#dbe4ea" stroke="#b9c6cf" stroke-width="1.5"/>';
-            g += '<line x1="' + (ob.x + 8) + '" y1="' + (ob.y + ob.h - 8) + '" x2="' + (ob.x + ob.w - 8) + '" y2="' + (ob.y + 8) + '" stroke="#b9c6cf" stroke-width="1.5"/>';
+            g += '<rect x="' + ob.x + '" y="' + ob.y + '" width="' + ob.w + '" height="' + ob.h + '" rx="7" fill="var(--ms-obs)" stroke="var(--ms-obs-line)" stroke-width="1.5"/>';
+            g += '<line x1="' + (ob.x + 8) + '" y1="' + (ob.y + ob.h - 8) + '" x2="' + (ob.x + ob.w - 8) + '" y2="' + (ob.y + 8) + '" stroke="var(--ms-obs-line)" stroke-width="1.5"/>';
         }
         g += '<g data-shadows>';
-        s.players.forEach((p, i) => { g += '<ellipse data-sh="' + i + '" rx="12" ry="4" fill="#0f172a" opacity=".10"/>'; });
-        g += '<ellipse data-bsh rx="7" ry="2.6" fill="#0f172a" opacity=".12"/>';
+        s.players.forEach((p, i) => { g += '<ellipse data-sh="' + i + '" rx="12" ry="4" fill="var(--ms-post)" opacity=".12"/>'; });
+        g += '<ellipse data-bsh rx="7" ry="2.6" fill="var(--ms-post)" opacity=".14"/>';
         g += '</g><g data-players>';
         s.players.forEach((p, i) => {
-            const col = p.team === 0 ? "#2563eb" : "#ef4444";
+            const col = p.team === 0 ? "var(--ms-blue)" : "var(--ms-red)";
             g += '<g data-pl="' + i + '">' +
                 '<circle class="ms-ring" data-ring r="' + (PLAYER_R + 6) + '" fill="none" stroke="' + col + '" stroke-width="1.6" stroke-dasharray="4 4" style="display:none"/>' +
-                '<g data-body><circle r="' + PLAYER_R + '" fill="' + col + '" stroke="#fff" stroke-width="2"/>' +
-                '<path d="M' + PLAYER_R + ' 0L' + (PLAYER_R + 8) + ' 0" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g>' +
+                '<g data-body><circle r="' + PLAYER_R + '" fill="' + col + '" stroke="var(--ms-pitch)" stroke-width="2"/>' +
+                '<path d="M' + PLAYER_R + ' 0L' + (PLAYER_R + 8) + ' 0" stroke="var(--ms-pitch)" stroke-width="3" stroke-linecap="round"/></g>' +
                 '<text dy="3.5" text-anchor="middle" font-size="9" font-weight="700" fill="#fff" style="pointer-events:none">' + p.num + '</text>' +
                 '</g>';
         });
-        g += '</g><g data-ball><circle r="' + BALL_R + '" fill="#fff" stroke="#0f172a" stroke-width="1.5"/><path d="M0 -3.4L3.2 2.4L-3.2 2.4Z" fill="#0f172a"/></g>';
+        g += '</g><g data-ball><circle r="' + BALL_R + '" fill="#fff" stroke="var(--ms-post)" stroke-width="1.5"/><path d="M0 -3.4L3.2 2.4L-3.2 2.4Z" fill="var(--ms-post)"/></g>';
         return g;
     }
 
@@ -849,7 +845,7 @@ export function mount(root, context = {}) {
         }
         if (state.msg) {
             el.flash.textContent = state.msg.text;
-            el.flash.style.color = state.msg.tone === "blue" ? "#2563eb" : state.msg.tone === "red" ? "#ef4444" : "#0f172a";
+            el.flash.style.color = state.msg.tone === "blue" ? "var(--ms-blue)" : state.msg.tone === "red" ? "var(--ms-red)" : "var(--gui-ink)";
             el.flash.style.opacity = "1";
         } else el.flash.style.opacity = "0";
         const me = state.players[ms];
@@ -906,16 +902,16 @@ export function mount(root, context = {}) {
             title = me > op ? "Kamu menang!" : me < op ? "Kamu kalah" : "Seri";
             sub = "Skor akhir — Kamu " + me + " : " + op + " " + (online ? "Lawan" : "Bot") + ".";
             btns = authority
-                ? '<button type="button" class="ms-btn primary big" data-act="again">Main lagi (acak ulang)</button><button type="button" class="ms-btn" data-act="menu">Kembali ke menu</button>'
-                : '<p>Menunggu host memulai ulang…</p>';
+                ? '<button type="button" class="gui-btn gui-primary" data-act="again">Main lagi (acak ulang)</button><button type="button" class="gui-btn" data-act="menu">Kembali ke menu</button>'
+                : '<p class="ms-note">Menunggu host memulai ulang…</p>';
         } else if (state.phase === "clear") {
             title = "Level " + state.level.n + " selesai!";
             sub = "Target " + state.level.target + " gol tercapai. Rekor terbaik: Level " + best + ".";
-            btns = '<button type="button" class="ms-btn primary big" data-act="next">Level berikutnya</button><button type="button" class="ms-btn" data-act="menu">Kembali ke menu</button>';
+            btns = '<button type="button" class="gui-btn gui-primary" data-act="next">Level berikutnya</button><button type="button" class="gui-btn" data-act="menu">Kembali ke menu</button>';
         } else {
             title = "Waktu habis";
             sub = "Baru " + state.score[0] + " dari " + state.level.target + " gol. Coba lagi!";
-            btns = '<button type="button" class="ms-btn primary big" data-act="retry">Ulangi level</button><button type="button" class="ms-btn" data-act="menu">Kembali ke menu</button>';
+            btns = '<button type="button" class="gui-btn gui-primary" data-act="retry">Ulangi level</button><button type="button" class="gui-btn" data-act="menu">Kembali ke menu</button>';
         }
         el.rtitle.textContent = title;
         el.rsub.textContent = sub;

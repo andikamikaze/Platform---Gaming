@@ -3,9 +3,9 @@ import { createGameShell } from "../JS/game-ui.js";
 /* ================================================================ */
 /*  freecell.js - FreeCell                                          */
 /*  Template: export META + mount(root, context)                    */
+/*  - Single player only: no bot, no online room.                    */
 /*  - Deals: Microsoft FreeCell #1-32000 (minus #11982), all        */
 /*    proven solvable. Deal number is shown and replayable.         */
-/*  - Modes: solo / vs bot (local), turn-based duel (online room).  */
 /* ================================================================ */
 
 export const META = {
@@ -13,22 +13,18 @@ export const META = {
     name: "FreeCell",
     category: "cards",
     catLabel: "Cards",
-    desc: "Solvable deals. Play solo, race a bot, or duel a friend online.",
+    desc: "Solvable deals. A focused single-player card classic.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g stroke-width="2.5"><rect x="3" y="10" width="9" height="9" rx="2"/><rect x="14" y="10" width="9" height="9" rx="2"/><rect x="3" y="21" width="9" height="9" rx="2"/><rect x="14" y="21" width="9" height="9" rx="2"/></g><rect x="28" y="8" width="17" height="30" rx="3"/><path d="M36.5 14.5c-1.7-2.1-4.9-1.4-4.9 1.1 0 1.9 2.3 3.8 4.9 6.1 2.6-2.3 4.9-4.2 4.9-6.1 0-2.5-3.2-3.2-4.9-1.1z" fill="currentColor" stroke="none"/></svg>',
     bg: ["#bfdbfe", "#60a5fa"],
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = (room && room.room) || null;
+    const { onExit = () => { } } = context;
     let state = null;
     let dead = false;
-    const unsubs = [];
 
     /* ---------- constants ---------- */
     const SUIT_KEYS = ["spade", "heart", "diamond", "club"];
-    const SUIT_CHAR = ["\u2660", "\u2665", "\u2666", "\u2663"];
     const SUIT_MARK = {
         spade: '<path d="M12 2C8 7.5 4 10 4 13.7c0 2.5 2 4.3 4.3 4.3 1.2 0 2.3-.5 3-1.3-.2 1.9-1 3.3-2.3 4.3h6c-1.3-1-2.1-2.4-2.3-4.3.7.8 1.8 1.3 3 1.3 2.3 0 4.3-1.8 4.3-4.3C20 10 16 7.5 12 2z"/>',
         heart: '<path d="M12 21C5.5 15.5 2 11.6 2 7.8 2 4.9 4.2 3 6.8 3c1.9 0 3.7 1 5.2 3C13.5 4 15.3 3 17.2 3 19.8 3 22 4.9 22 7.8c0 3.8-3.5 7.7-10 13.2z"/>',
@@ -123,7 +119,7 @@ export function mount(root, context = {}) {
       boardClass: "fc-panel",
       category: context.category || META.category,
       hud: {
-        hiddenChips: ["level", "score", "best"],
+        hiddenChips: ["level", "score", "best", "turn"],
       },
       info: [
         { raw: '<span class="gui-chip">DEAL <b data-hud="deal">\u2013</b></span>' },
@@ -131,22 +127,11 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip">HOME <b data-hud="home">0</b>/52</span>' },
         { raw: '<span class="gui-chip fc-status" data-status>Ready</span>' },
         { raw: '<span class="gui-chip fc-cheatflag" data-hud="cheatflag" hidden>cheats</span>' },
-        { raw: '<span class="gui-chip" data-hud="seat" hidden></span>' },
         { raw: '<span class="gui-chip fc-msg" data-msg aria-live="polite" hidden></span>' },
-      ],
-      controls: [
-        { label: "Solo", attrs: ' data-mode="solo"' },
-        { label: "Bot", attrs: ' data-mode="bot"' },
-        { label: "Undo", icon: "rotateCcw", attrs: ' data-act="undo" title="Undo (U)" aria-label="Undo"' },
-        { label: "Home", icon: "arrowUp", attrs: ' data-act="home" title="Send to foundation (F, double-click, right-click)" aria-label="Send home"' },
-        { label: "Auto", icon: "sparkles", attrs: ' data-act="auto" title="Auto home (A)" aria-label="Auto home"' },
-        { label: "Clear", icon: "x", attrs: ' data-act="clear" title="Deselect (Esc)" aria-label="Deselect"' },
-        { label: "New", icon: "plus", attrs: ' data-act="new" title="New solvable deal (N)" aria-label="New deal"' },
       ],
       board: {
         type: "builder",
         build(board, { mk }) {
-          mk("div", { class: "fc-opp", "data-opp": "", hidden: "" }, board);
           const wrap = mk("div", { class: "fc-wrap", "data-wrap": "" }, board);
           mk("div", { class: "fc-board", "data-fcboard": "", tabindex: "0", "aria-label": "FreeCell board" }, wrap);
         },
@@ -159,6 +144,7 @@ export function mount(root, context = {}) {
             { key: "cheat", value: "wild", label: "Wild move" },
           ],
           cardActions: [
+            { key: "cheat", value: "auto", label: "Auto home", hint: "RUN" },
             { key: "cheat", value: "pull", label: "Pull next cards", hint: "RUN" },
             { key: "cheat", value: "hint", label: "Hint", hint: "RUN" },
             { key: "cheat", value: "win", label: "Instant win", hint: "RUN" },
@@ -168,12 +154,9 @@ export function mount(root, context = {}) {
           title: '<span data-el="ovTitle">You win</span>',
           body: '<p data-el="ovReason"></p>',
           actions: [
-            { label: "New deal", attrs: ' data-act="new"' },
             { label: "Replay deal", attrs: ' data-act="restart"' },
-            { label: "Undo", attrs: ' data-act="undo" data-el="ovUndo"' },
           ],
         },
-        wait: { title: "Waiting for host\u2026" },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         help: {
           title: "How to play",
@@ -183,20 +166,21 @@ export function mount(root, context = {}) {
               "Click a card or run, then click a cell, foundation or column to place it.",
               "Double-click / right-click a top card to send it home.",
               '<span class="gui-kbd">\u2190 \u2191 \u2192 \u2193</span> move the cursor, <span class="gui-kbd">Enter</span> select / place, <span class="gui-kbd">1\u20138</span> jump to a column.',
-              '<span class="gui-kbd">U</span> undo \u00b7 <span class="gui-kbd">F</span> send home \u00b7 <span class="gui-kbd">A</span> auto home \u00b7 <span class="gui-kbd">G</span> hint',
-              '<span class="gui-kbd">N</span> new deal \u00b7 <span class="gui-kbd">R</span> replay \u00b7 <span class="gui-kbd">Esc</span> deselect',
+              '<span class="gui-kbd">A</span> auto home \u00b7 <span class="gui-kbd">G</span> hint \u2014 also in Cheats',
+              '<span class="gui-kbd">R</span> replay deal \u00b7 <span class="gui-kbd">Esc</span> deselect',
               '<span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause',
             ] },
             { title: "Mobile", items: [
-              "Tap a card then a destination; use the control buttons for actions.",
-              "Use the Solo / Bot buttons to change mode.",
+              "Tap a card then a destination; use the buttons in the top bar.",
+              "Double-tap or long-press a top card to send it home.",
+              "Open Cheats for auto home, hints and other shortcuts.",
             ] },
             { title: "Rules", items: [
               "Build the four foundations from Ace to King, one per suit.",
               "Tableau columns build down in alternating red / black.",
               "Only a top card, or a correctly ordered run, may move. A run's size is limited by free cells and empty columns.",
-              "Deals #1\u201332000 (except #11982) are all solvable; the deal number is shown in the HUD.",
-              "Play solo, race the bot, or duel a friend in an online room. Pause freezes the bot and all timers.",
+              "Deals #1\u201332000 (except #11982) are all solvable; the deal number is shown in the info bar.",
+              "This is a single-player game. Pause freezes all timers.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -211,54 +195,35 @@ export function mount(root, context = {}) {
     const $$ = (s) => Array.from(root.querySelectorAll(s));
     const boardEl = $("[data-fcboard]");
     const wrapEl = $("[data-wrap]");
-    const oppEl = $("[data-opp]");
     const statusEl = $("[data-status]");
     const msgEl = $("[data-msg]");
     const hudDeal = $('[data-hud="deal"]');
     const hudMoves = $('[data-hud="moves"]');
     const hudHome = $('[data-hud="home"]');
-    const hudTurn = $('[data-hud="turn"]');
     const cheatFlag = $('[data-hud="cheatflag"]');
-    const seatChip = $('[data-hud="seat"]');
-    const segBtns = $$("[data-mode]");
     const cheatsEl = $('[data-ov="cheat"]');
     const wildRow = $('[data-cheat="wild"]');
     const overEl = $('[data-ov="over"]');
-    const waitEl = $('[data-ov="wait"]');
     const pauseOvEl = $('[data-ov="pause"]');
     const helpEl = $('[data-ov="help"]');
     const ovTitle = $('[data-el="ovTitle"]');
     const ovReason = $('[data-el="ovReason"]');
-    const ovUndo = $('[data-el="ovUndo"]');
-    const undoBtns = $$('[data-act="undo"]');
-    const newBtns = $$('[data-act="new"]');
     const restartBtns = $$('[data-act="restart"]');
-    const btnAuto = $('[data-act="auto"]');
-    const btnHome = $('[data-act="home"]');
-    const btnClear = $('[data-act="clear"]');
     const btnCheats = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
     const restartBtn = $("[data-restart]");
-    function esc(s) {
-        return String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
-    }
 
     /* ---------- state ---------- */
-    let localMode = mode === "solo" ? "solo" : "bot";
-    let histories = [[], []];
-    const botMem = { visited: new Set(), idle: 0, found: 0 };
     let rafId = 0;
     let sel = null, hint = null, wildArmed = false, kbActive = false;
-    let cheatsOpen = false, helpOpen = false, paused = false;
+    let cheatsOpen = false, helpOpen = true, paused = false;
     let cursor = { row: "col", col: 0, idx: 0 };
-    let lastKey = "";
 
     /* Pause-aware timers: keep Date.now() due anchors and replay only the
-       remaining delay on resume so the bot / hint / toast never jump ahead. */
+       remaining delay on resume so hints / toasts never jump ahead. */
     const timers = new Map();
     let deferredTimers = [];
     let pauseStart = 0, pauseOffset = 0;
-    const perfNow = () => performance.now() - pauseOffset;
     function setT(key, fn, ms) {
         clearT(key);
         if (paused) { deferredTimers.push({ key, fn, wait: Math.max(0, ms) }); return; }
@@ -292,57 +257,19 @@ export function mount(root, context = {}) {
         deferredTimers = [];
     }
 
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("freecellHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("freecellHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
-
     function freshPlayer(deal) {
         return {
             cols: dealFromNumber(deal), free: [null, null, null, null], found: [null, null, null, null],
-            moves: 0, stuck: false, resigned: false, cheated: false,
+            moves: 0, stuck: false, cheated: false,
         };
     }
-    function initState(deal, m) {
-        const first = Math.random() < 0.5 ? 0 : 1;                   /* random first mover */
-        const hostSeat = online ? (Math.random() < 0.5 ? 0 : 1) : 0; /* random seats online */
-        return {
-            deal, mode: m, hostSeat, first, turn: first, phase: "play", winner: null, reason: "",
-            players: [freshPlayer(deal), m === "solo" ? null : freshPlayer(deal)],
-        };
+    function initState(deal) {
+        return { deal, phase: "play", winner: null, reason: "", player: freshPlayer(deal) };
     }
-    function mySeat() {
-        if (!online) return 0;
-        if (!state) return room.isHost ? 0 : 1;
-        return room.isHost ? state.hostSeat : 1 - state.hostSeat;
-    }
-    function turnBased() { return !!state && state.mode !== "solo"; }
-    function myTurn() { return !!state && state.phase === "play" && (!turnBased() || state.turn === mySeat()); }
-    function canNew() { return !!state && (!online || state.phase === "over" || mySeat() === state.hostSeat); }
-    function canUndo() {
-        if (!state) return false;
-        const seat = mySeat();
-        const p = state.players[seat];
-        const have = online && !room.isHost ? !!(p && p.moves > 0) : histories[seat].length > 0;
-        if (!have) return false;
-        if (state.phase === "over") return !online && state.winner !== 0;
-        return state.mode === "solo" || state.turn === seat || !!(p && p.stuck);
-    }
-    function dealKey(s) { return s ? s.deal + ":" + s.first + ":" + s.hostSeat + ":" + s.mode : ""; }
-    function pushHist(seat) {
-        const p = state.players[seat];
-        histories[seat].push({
-            cols: p.cols.map((c) => c.slice()), free: p.free.slice(), found: p.found.slice(),
-            moves: p.moves, stuck: p.stuck, resigned: p.resigned, cheated: p.cheated,
-        });
-        if (histories[seat].length > 200) histories[seat].shift();
-    }
+    function canRestart() { return !!state; }
     function resetClient() {
         sel = null; hint = null; wildArmed = false; cheatsOpen = false;
-        const me = state ? state.players[mySeat()] : null;
-        cursor = { row: "col", col: 0, idx: me ? Math.max(0, me.cols[0].length - 1) : 0 };
+        cursor = { row: "col", col: 0, idx: state ? Math.max(0, state.player.cols[0].length - 1) : 0 };
         clearT("hint");
         clearT("msg");
         msgEl.textContent = "";
@@ -355,15 +282,7 @@ export function mount(root, context = {}) {
         clearT("msg");
         setT("msg", () => { msgEl.textContent = ""; msgEl.hidden = true; }, 2400);
     }
-    function announce() {
-        if (!state) return;
-        if (state.mode === "solo") { flash("Deal #" + state.deal); return; }
-        const first = state.first;
-        const who = first === mySeat() ? "you" : state.mode === "bot" ? "the bot" : "Player " + (first + 1);
-        let t = "Coin flip: " + who + (who === "you" ? " start" : " starts");
-        if (online) t += " \u00b7 you are P" + (mySeat() + 1);
-        flash(t);
-    }
+    function announce() { if (state) flash("Deal #" + state.deal); }
 
     /* ---------- move plumbing ---------- */
     function cardsAt(p, from, wild) {
@@ -415,94 +334,42 @@ export function mount(root, context = {}) {
             p.found[fi] = cards[0];
         }
     }
-    function scoreEnd() {
-        const a = state.players[0], b = state.players[1];
-        const fa = foundTotal(a), fb = foundTotal(b);
-        let w;
-        if (fa !== fb) w = fa > fb ? 0 : 1;
-        else if (a.moves !== b.moves) w = a.moves < b.moves ? 0 : 1;
-        else w = -1;
-        state.phase = "over";
-        state.winner = w;
-        state.reason = "Both boards locked \u2014 home " + fa + " vs " + fb + ".";
-    }
-    function afterMove(actor) {
-        const p = state.players[actor];
+    function afterMove() {
+        const p = state.player;
         if (foundTotal(p) === 52) {
-            state.phase = "over"; state.winner = actor; state.reason = "All 52 cards are home.";
+            state.phase = "over"; state.winner = 0; state.reason = "All 52 cards are home.";
             return;
         }
-        if (state.mode === "solo") {
-            p.stuck = isStuck(p);
-            if (p.stuck) { state.phase = "over"; state.winner = 1; state.reason = "No legal move remains."; }
-            return;
-        }
-        const opp = state.players[1 - actor];
         p.stuck = isStuck(p);
-        opp.stuck = opp.resigned || isStuck(opp);
-        const meOut = p.stuck || p.resigned, oppOut = opp.stuck || opp.resigned;
-        if (meOut && oppOut) { scoreEnd(); return; }
-        state.turn = oppOut ? actor : 1 - actor;
+        if (p.stuck) { state.phase = "over"; state.winner = 1; state.reason = "No legal move remains."; }
     }
 
-    /* ---------- host-authoritative actions ---------- */
-    function applyAction(a, actor) {
-        if (dead || !state || !a) return;
+    /* ---------- actions ---------- */
+    function applyAction(a) {
+        if (dead || !a) return;
         const t = a.t;
-        if (t === "new" || t === "restart") {
-            if (online && state.phase !== "over" && actor !== state.hostSeat) return;
-            const deal = t === "restart" ? state.deal : randomDeal();
-            const m = online ? "duel" : localMode;
-            histories = [[], []];
-            botMem.visited = new Set(); botMem.idle = 0; botMem.found = 0;
-            state = initState(deal, m);
-            lastKey = dealKey(state);
+        if (t === "restart") {
+            const deal = state ? state.deal : randomDeal();
+            state = initState(deal);
             resetClient();
             publish();
             announce();
             return;
         }
-        if (t === "undo") {
-            const overLocal = state.phase === "over" && !online && state.winner !== 0;
-            if (state.phase === "play") {
-                const p = state.players[actor];
-                if (turnBased() && actor !== state.turn && !(p && p.stuck)) return;
-            } else if (!overLocal) return;
-            const h = histories[actor];
-            if (!h || !h.length) return;
-            state.players[actor] = h.pop();
-            state.phase = "play"; state.winner = null; state.reason = "";
-            if (turnBased()) state.turn = actor;
-            publish();
-            return;
-        }
-        if (state.phase !== "play") return;
-        if (t === "pass") {
-            if (state.mode !== "bot" || actor !== 1) return;
-            state.players[1].resigned = true;
-            state.turn = 0;
-            if (isStuck(state.players[0])) scoreEnd();
-            publish();
-            return;
-        }
-        if (turnBased() && actor !== state.turn) return;
-        if (state.mode === "solo" && actor !== 0) return;
-        const p = state.players[actor];
-        if (!p) return;
+        if (!state || state.phase !== "play") return;
+        const p = state.player;
         if (t === "move") {
             const cards = cardsAt(p, a.from, a.wild);
             if (!cards || !destOk(p, a.from, cards, a.to, a.wild)) return;
-            pushHist(actor);
             removeFrom(p, a.from, cards.length);
             placeTo(p, a.to, cards);
             p.moves++;
             if (a.wild) p.cheated = true;
-            afterMove(actor);
+            afterMove();
             publish();
             return;
         }
         if (t === "auto") {
-            pushHist(actor);
             let n = 0;
             for (; ;) {
                 let moved = false;
@@ -520,14 +387,13 @@ export function mount(root, context = {}) {
                 }
                 if (!moved) break;
             }
-            if (!n) { histories[actor].pop(); return; }
+            if (!n) return;
             p.moves += n;
-            afterMove(actor);
+            afterMove();
             publish();
             return;
         }
         if (t === "pull") {
-            pushHist(actor);
             let n = 0;
             for (let s = 0; s < 4; s++) {
                 const si = suitSlot(p, s);
@@ -552,15 +418,14 @@ export function mount(root, context = {}) {
                 p.found[slot] = { s, r: need };
                 n++;
             }
-            if (!n) { histories[actor].pop(); return; }
+            if (!n) return;
             p.moves += n;
             p.cheated = true;
-            afterMove(actor);
+            afterMove();
             publish();
             return;
         }
         if (t === "win") {
-            pushHist(actor);
             for (let s = 0; s < 4; s++) {
                 const si = suitSlot(p, s);
                 const slot = si >= 0 ? si : firstEmptyFound(p);
@@ -568,166 +433,80 @@ export function mount(root, context = {}) {
             }
             p.moves++;
             p.cheated = true;
-            afterMove(actor);
+            afterMove();
             publish();
-            return;
         }
     }
-    function publish() {
-        render();
-        if (online && room.isHost) {
-            const r = room.publishState(state);
-            if (r && typeof r.catch === "function") r.catch(console.warn);
-        }
-        maybeBot();
-    }
-    function submitAction(a) {
-        if (dead) return;
-        if (online && !room.isHost) {
-            const r = room.sendAction(a);
-            if (r && typeof r.catch === "function") r.catch(console.warn);
-            return;
-        }
-        applyAction(a, mySeat());
-    }
+    function publish() { render(); }
+    function submitAction(a) { if (!dead) applyAction(a); }
 
-    /* ---------- bot ---------- */
-    function maybeBot() {
-        clearT("bot");
-        if (dead || online || !state || state.mode !== "bot" || state.phase !== "play" || state.turn !== 1) return;
-        setT("bot", () => botStep(), 550 + Math.random() * 450);
-    }
-    function botStep() {
-        if (dead || !state || state.mode !== "bot" || state.phase !== "play" || state.turn !== 1) return;
-        const p = state.players[1];
-        const f = foundTotal(p);
-        if (f > botMem.found) { botMem.found = f; botMem.idle = 0; } else botMem.idle++;
-        if (botMem.visited.size > 5000) botMem.visited.clear();
-        if (botMem.idle > 120) { applyAction({ t: "pass" }, 1); return; }
-        const mv = botChoose(p, botMem.visited);
-        if (!mv) { applyAction({ t: "pass" }, 1); return; }
-        applyAction(mv, 1);
-    }
-    /* Compact card ids for the bot: id = s*13 + (r-1). */
-    const RANKS = [], SUITS = [], REDS = [];
-    for (let i = 0; i < 52; i++) { RANKS.push(i % 13 + 1); SUITS.push((i / 13) | 0); REDS.push(SUITS[i] === 1 || SUITS[i] === 2); }
-    function cid(c) { return c.s * 13 + (c.r - 1); }
-    function canTabI(m, o) { return o < 0 || (RANKS[m] === RANKS[o] - 1 && REDS[m] !== REDS[o]); }
-    function canFndI(c, t) { return t < 0 ? RANKS[c] === 1 : (SUITS[c] === SUITS[t] && RANKS[c] === RANKS[t] + 1); }
-    function fitFndI(found, c) { for (let i = 0; i < 4; i++) if (canFndI(c, found[i])) return i; return -1; }
-    function ftotalI(found) { let n = 0; for (const f of found) if (f >= 0) n += RANKS[f]; return n; }
-    function compact(p) {
-        return {
-            cols: p.cols.map((col) => col.map(cid)),
-            free: p.free.map((c) => (c ? cid(c) : -1)),
-            found: p.found.map((c) => (c ? cid(c) : -1)),
-        };
-    }
-    function cloneI(st) { return { cols: st.cols.map((c) => c.slice()), free: st.free.slice(), found: st.found.slice() }; }
-    function sigI(st) { return st.cols.map((c) => c.join(",")).join("|") + ";" + st.free.join(",") + ";" + st.found.join(","); }
-    function applyI(st, m) {
-        const q = cloneI(st);
-        const fz = m[0], fi = m[1], tz = m[2], ti = m[3], idx = m[4];
-        let cards;
-        if (fz === 0) cards = q.cols[fi].splice(idx);
-        else { cards = [q.free[fi]]; q.free[fi] = -1; }
-        if (tz === 0) { for (const c of cards) q.cols[ti].push(c); }
-        else if (tz === 1) q.free[ti] = cards[0];
-        else q.found[ti] = cards[0];
-        return q;
-    }
-    function sweepI(st) {
-        for (; ;) {
-            let moved = false;
-            for (let c = 0; c < 8; c++) {
-                const col = st.cols[c];
-                if (!col.length) continue;
-                const card = col[col.length - 1], fi = fitFndI(st.found, card);
-                if (fi >= 0) { col.pop(); st.found[fi] = card; moved = true; break; }
-            }
-            if (moved) continue;
-            for (let i = 0; i < 4; i++) {
-                const card = st.free[i];
-                if (card < 0) continue;
-                const fi = fitFndI(st.found, card);
-                if (fi >= 0) { st.free[i] = -1; st.found[fi] = card; moved = true; break; }
-            }
-            if (!moved) break;
+    /* ---------- hint (used by the cheats panel / G key) ---------- */
+    function findHint() {
+        if (!state || state.phase !== "play") return null;
+        const p = state.player;
+        const moves = [];
+        const add = (from, to, rank) => moves.push({ from, to, rank });
+
+        for (let c = 0; c < 8; c++) {
+            const col = p.cols[c];
+            if (!col.length) continue;
+            const card = col[col.length - 1], fi = fitFound(p, card);
+            if (fi >= 0) add({ zone: "col", col: c, idx: col.length - 1 }, { zone: "found", fi }, 100 + card.r);
         }
-        return st;
-    }
-    function genI(st) {
-        const cols = st.cols, free = st.free, found = st.found, out = [];
-        let fc = 0, ec = 0;
-        for (const f of free) if (f < 0) fc++;
-        for (const c of cols) if (!c.length) ec++;
-        const tops = [];
-        for (let c = 0; c < 8; c++) if (cols[c].length) tops.push([c, cols[c][cols[c].length - 1]]);
-        for (const t of tops) { const fi = fitFndI(found, t[1]); if (fi >= 0) out.push([0, t[0], 2, fi, cols[t[0]].length - 1]); }
-        for (let i = 0; i < 4; i++) if (free[i] >= 0) { const fi = fitFndI(found, free[i]); if (fi >= 0) out.push([1, i, 2, fi, -1]); }
-        for (const t of tops) {
-            const c = t[0], col = cols[c];
-            let m0 = col.length - 1;
-            while (m0 > 0) { const b = col[m0 - 1], a = col[m0]; if (RANKS[a] !== RANKS[b] - 1 || REDS[a] === REDS[b]) break; m0--; }
-            for (let idx = m0; idx < col.length; idx++) {
-                const head = col[idx], rl = col.length - idx;
+        for (let i = 0; i < 4; i++) {
+            const card = p.free[i];
+            if (!card) continue;
+            const fi = fitFound(p, card);
+            if (fi >= 0) add({ zone: "cell", cell: i }, { zone: "found", fi }, 100 + card.r);
+        }
+        for (let c = 0; c < 8; c++) {
+            const col = p.cols[c];
+            if (!col.length) continue;
+            let start = col.length - 1;
+            while (start > 0) {
+                const a = col[start - 1], b = col[start];
+                if (b.r !== a.r - 1 || isRed(b.s) === isRed(a.s)) break;
+                start--;
+            }
+            for (let idx = start; idx < col.length; idx++) {
+                const runLen = col.length - idx, head = col[idx];
                 for (let d = 0; d < 8; d++) {
                     if (d === c) continue;
-                    const onto = cols[d].length ? cols[d][cols[d].length - 1] : -1;
-                    if (!canTabI(head, onto)) continue;
-                    const eff = ec - (cols[d].length ? 0 : 1);
-                    if (rl > (1 + fc) * Math.pow(2, eff)) continue;
-                    if (onto < 0 && idx === 0) continue;
-                    out.push([0, c, 0, d, idx]);
+                    const dest = p.cols[d];
+                    if (!dest.length) continue;
+                    if (canTableau(head, dest[dest.length - 1]) && runLen <= moveLimit(p, d)) {
+                        add({ zone: "col", col: c, idx }, { zone: "col", col: d }, 40 + head.r + runLen * 2);
+                    }
                 }
             }
         }
         for (let i = 0; i < 4; i++) {
-            if (free[i] < 0) continue;
-            for (let d = 0; d < 8; d++) { const onto = cols[d].length ? cols[d][cols[d].length - 1] : -1; if (canTabI(free[i], onto)) out.push([1, i, 0, d, -1]); }
+            const card = p.free[i];
+            if (!card) continue;
+            for (let d = 0; d < 8; d++) {
+                const dest = p.cols[d];
+                if (!dest.length || canTableau(card, dest[dest.length - 1])) {
+                    add({ zone: "cell", cell: i }, { zone: "col", col: d }, 20 + card.r);
+                }
+            }
         }
-        if (fc > 0) {
-            let cell = -1;
-            for (let i = 0; i < 4; i++) if (free[i] < 0) { cell = i; break; }
-            for (const t of tops) out.push([0, t[0], 1, cell, cols[t[0]].length - 1]);
+        for (let i = 0; i < 4; i++) {
+            if (p.free[i]) continue;
+            for (let c = 0; c < 8; c++) {
+                const col = p.cols[c];
+                if (col.length) add({ zone: "col", col: c, idx: col.length - 1 }, { zone: "cell", cell: i }, 10 + col[col.length - 1].r);
+            }
         }
-        return out;
-    }
-    function scoreI(st) {
-        let fc = 0, ec = 0;
-        for (const f of st.free) if (f < 0) fc++;
-        for (const c of st.cols) if (!c.length) ec++;
-        return ftotalI(st.found) * 100 + fc * 10 + ec * 15;
-    }
-    function toAction(m) {
-        const from = m[0] === 0 ? { zone: "col", col: m[1], idx: m[4] } : { zone: "cell", cell: m[1] };
-        const to = m[2] === 0 ? { zone: "col", col: m[3] } : m[2] === 1 ? { zone: "cell", cell: m[3] } : { zone: "found", fi: m[3] };
-        return { t: "move", from, to };
-    }
-    /* Casual heuristic bot: 1-ply lookahead + foundation sweep + loop avoidance.
-       Replace botChoose with a full FreeCell solver for a stronger opponent. */
-    function botChoose(p, visited) {
-        const st = compact(p);
-        const cands = genI(st);
-        for (let i = cands.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = cands[i]; cands[i] = cands[j]; cands[j] = t; }
-        let best = null, bestSc = -Infinity, bestKey = "";
-        for (const m of cands) {
-            const q0 = applyI(st, m);
-            const key = sigI(q0);
-            if (visited && visited.has(key)) continue;
-            const sc = scoreI(sweepI(q0));
-            if (sc > bestSc) { bestSc = sc; best = m; bestKey = key; }
-        }
-        if (!best) return null;
-        if (visited) visited.add(bestKey);
-        return toAction(best);
+        if (!moves.length) return null;
+        moves.sort((a, b) => b.rank - a.rank);
+        return moves[0];
     }
 
     /* ---------- client input helpers ---------- */
     function selFrom() { return sel.src === "col" ? { zone: "col", col: sel.col, idx: sel.idx } : { zone: "cell", cell: sel.cell }; }
     function tryMove(from, to) {
-        if (!myTurn()) { flash("Wait for your turn."); return false; }
-        const p = state.players[mySeat()];
+        if (!state || state.phase !== "play") return false;
+        const p = state.player;
         const cards = cardsAt(p, from, wildArmed);
         if (!cards) { flash("A run must descend in alternating colors."); return false; }
         if (!destOk(p, from, cards, to, wildArmed)) {
@@ -744,8 +523,8 @@ export function mount(root, context = {}) {
         return true;
     }
     function sendHome(from) {
-        if (!myTurn()) { flash("Wait for your turn."); return; }
-        const p = state.players[mySeat()];
+        if (!state || state.phase !== "play") return;
+        const p = state.player;
         const cards = cardsAt(p, from, false);
         if (!cards || cards.length !== 1) { flash("Only a single top card can go home."); return; }
         const fi = fitFound(p, cards[0]);
@@ -754,19 +533,8 @@ export function mount(root, context = {}) {
         submitAction({ t: "move", from, to: { zone: "found", fi } });
         render();
     }
-    function doAuto() {
-        if (!myTurn()) { flash("Wait for your turn."); return; }
-        const p = state.players[mySeat()];
-        let any = false;
-        for (const col of p.cols) if (col.length && fitFound(p, col[col.length - 1]) >= 0) any = true;
-        for (const f of p.free) if (f && fitFound(p, f) >= 0) any = true;
-        if (!any) { flash("Nothing can go home yet."); return; }
-        sel = null; hint = null;
-        submitAction({ t: "auto" });
-        render();
-    }
     function selectRun(ci, idx) {
-        const col = state.players[mySeat()].cols[ci];
+        const col = state.player.cols[ci];
         if (idx < 0 || idx >= col.length) return;
         if (!wildArmed) {
             for (let j = idx; j < col.length - 1; j++) {
@@ -778,7 +546,7 @@ export function mount(root, context = {}) {
         render();
     }
     function cellClick(i) {
-        const p = state.players[mySeat()];
+        const p = state.player;
         if (p.free[i]) {
             if (sel && sel.src === "cell" && sel.cell === i) sel = null;
             else sel = { src: "cell", col: -1, idx: -1, cell: i, cards: [p.free[i]] };
@@ -801,21 +569,9 @@ export function mount(root, context = {}) {
         if (sel.src === "col" && sel.col === ci) { sel = null; render(); return; }
         tryMove(selFrom(), { zone: "col", col: ci });
     }
-    function homeFromSelOrCursor() {
-        if (!state || state.phase !== "play") return;
-        if (sel) { sendHome(selFrom()); return; }
-        const p = state.players[mySeat()];
-        if (cursor.row === "col") {
-            const col = p.cols[cursor.col];
-            if (col.length) sendHome({ zone: "col", col: cursor.col, idx: col.length - 1 });
-        } else if (cursor.col < 4 && p.free[cursor.col]) {
-            sendHome({ zone: "cell", cell: cursor.col });
-        }
-    }
     function doHint() {
-        if (!state || state.phase !== "play") return;
-        const mv = botChoose(state.players[mySeat()], null);
-        if (!mv) { flash("No productive move found \u2014 try undo."); return; }
+        const mv = findHint();
+        if (!mv) { flash("No productive move found \u2014 try replaying the deal."); return; }
         hint = { from: mv.from, to: mv.to };
         clearT("hint");
         setT("hint", () => { hint = null; render(); }, 2000);
@@ -831,10 +587,10 @@ export function mount(root, context = {}) {
             return;
         }
         cheatsOpen = false; cheatsEl.hidden = true;
+        if (kind === "auto") { sel = null; hint = null; submitAction({ t: "auto" }); render(); return; }
         if (kind === "hint") { doHint(); return; }
-        if (!myTurn()) { flash("Wait for your turn."); return; }
         if (kind === "pull") { sel = null; submitAction({ t: "pull" }); render(); return; }
-        if (kind === "win") { sel = null; submitAction({ t: "win" }); render(); return; }
+        if (kind === "win") { sel = null; submitAction({ t: "win" }); render(); }
     }
 
     /* ---------- rendering ---------- */
@@ -907,7 +663,7 @@ export function mount(root, context = {}) {
     }
     function renderBoard() {
         if (!state) { boardEl.innerHTML = ""; boardEl.style.width = "100%"; boardEl.style.height = "320px"; return; }
-        const p = state.players[mySeat()];
+        const p = state.player;
         const maxN = p.cols.reduce((n, col) => Math.max(n, col.length), 1);
         const m = metrics(maxN);
         let h = "";
@@ -951,101 +707,45 @@ export function mount(root, context = {}) {
         boardEl.classList.toggle("wild", wildArmed);
         boardEl.innerHTML = h;
     }
-    function renderOpp() {
-        if (!state || state.mode === "solo" || !state.players[1]) { oppEl.hidden = true; return; }
-        oppEl.hidden = false;
-        const seat = 1 - mySeat();
-        const p = state.players[seat];
-        const label = state.mode === "bot" ? "Bot" : "Player " + (seat + 1);
-        const home = foundTotal(p);
-        const active = state.phase === "play" && state.turn === seat;
-        const tag = p.resigned ? "resigned" : p.stuck ? "locked" : "";
-        const w = Math.max(280, wrapEl.clientWidth || 640);
-        const mcw = Math.max(18, Math.min(30, Math.floor((w - 16 - 28) / 8)));
-        const mh = Math.round(mcw * 1.35);
-        let mini = "";
-        for (let c = 0; c < 8; c++) {
-            const col = p.cols[c];
-            const off = col.length > 1 ? Math.min(Math.round(mh * 0.34), Math.max(7, Math.floor(72 / (col.length - 1)))) : 0;
-            const hgt = col.length ? off * (col.length - 1) + mh : mh;
-            let cards = "";
-            for (let i = 0; i < col.length; i++) {
-                const cd = col[i];
-                cards += '<span class="fc-mini-card" style="top:' + off * i + "px;color:" + (isRed(cd.s) ? RED : BLK) + '">' + rankLabel(cd.r) + SUIT_CHAR[cd.s] + "</span>";
-            }
-            mini += '<div class="fc-mini-col" style="height:' + hgt + 'px">' + cards + "</div>";
-        }
-        oppEl.innerHTML = '<div class="fc-opp-head"><b class="' + (active ? "on" : "") + '">' + esc(label) + (active ? " \u25cf" : "") + "</b><span>Home " + home + "/52</span><span>Moves " + p.moves + "</span><span>Cells " + freeCount(p) + "/4</span>"
-            + (tag ? "<span>" + tag + "</span>" : "") + (p.cheated ? "<span>\u2605</span>" : "")
-            + '</div><div class="fc-opp-bar"><i style="width:' + Math.round((home / 52) * 100) + '%"></i></div><div class="fc-mini">' + mini + "</div>";
-    }
     function statusText() {
-        if (!state) return "Waiting for host";
-        if (state.phase === "over") {
-            if (state.mode === "solo") return state.winner === 0 ? "You win" : "No more moves";
-            if (state.winner === -1) return "Draw";
-            return state.winner === mySeat() ? "You win" : state.mode === "bot" ? "Bot wins" : "Opponent wins";
-        }
-        if (state.mode === "solo") return "Playing";
-        if (state.turn === mySeat()) return "Your turn";
-        return state.mode === "bot" ? "Bot is thinking" : "Opponent's turn";
-    }
-    function turnText() {
-        if (!state) return "\u2013";
-        if (state.phase === "over") return "Finished";
-        if (state.mode === "solo") return "Solo";
-        return state.turn === mySeat() ? "Your turn" : state.mode === "bot" ? "Bot's turn" : "P" + (state.turn + 1) + "'s turn";
+        if (!state) return "Ready";
+        if (state.phase === "over") return state.winner === 0 ? "You win" : "No more moves";
+        return "Playing";
     }
     function fillOver() {
-        const win = state.winner === mySeat() || (state.mode === "solo" && state.winner === 0);
+        const win = state.winner === 0;
         ovTitle.textContent = statusText();
         ovTitle.className = win ? "win" : "";
-        const me = state.players[mySeat()];
+        const me = state.player;
         let r = state.reason + " You made " + me.moves + " moves on deal #" + state.deal + ".";
         if (me.cheated) r += " (cheats used)";
         ovReason.textContent = r;
-        ovUndo.hidden = !canUndo();
     }
     function render() {
         if (dead) return;
-        const me = state ? state.players[mySeat()] : null;
+        const me = state ? state.player : null;
         hudDeal.textContent = state ? "#" + state.deal : "\u2013";
         hudMoves.textContent = me ? String(me.moves) : "0";
         hudHome.textContent = me ? String(foundTotal(me)) : "0";
-        hudTurn.textContent = turnText();
         cheatFlag.hidden = !(me && me.cheated);
-        segBtns.forEach((b) => {
-            b.hidden = online;
-            b.classList.toggle("on", b.getAttribute("data-mode") === localMode);
-        });
-        seatChip.hidden = !online;
-        if (online) { seatChip.textContent = "You \u00b7 P" + (mySeat() + 1); seatChip.title = esc(playerName); }
         statusEl.textContent = statusText();
         const play = !!state && state.phase === "play";
-        const cn = canNew();
-        newBtns.forEach((b) => { b.disabled = !cn; });
-        restartBtns.forEach((b) => { b.disabled = !cn; });
-        undoBtns.forEach((b) => { b.disabled = !canUndo(); });
-        btnAuto.disabled = !myTurn();
-        btnHome.disabled = !myTurn();
-        btnClear.disabled = !sel && !wildArmed;
+        restartBtns.forEach((b) => { b.disabled = !state; });
         btnCheats.disabled = !play;
         btnCheats.classList.toggle("on", wildArmed || cheatsOpen);
-        restartBtn.disabled = !cn;
+        restartBtn.disabled = !state;
         wildRow.classList.toggle("on", wildArmed);
-        renderOpp();
         renderBoard();
         syncUI();
     }
 
-    /* Overlays suppress each other: help > cheats > pause > result/wait.
+    /* Overlays suppress each other: help > cheats > pause > result.
        Pause labels update the span only, so the icon is never destroyed. */
     function syncUI() {
         const isOver = !!state && state.phase === "over";
         if (isOver && cheatsOpen) cheatsOpen = false;
         if (isOver) fillOver();
         overEl.hidden = !isOver || cheatsOpen || helpOpen || paused;
-        waitEl.hidden = !(online && !state) || cheatsOpen || helpOpen || paused;
         pauseOvEl.hidden = !paused || cheatsOpen || helpOpen;
         cheatsEl.hidden = !cheatsOpen || helpOpen;
         helpEl.hidden = !helpOpen;
@@ -1063,7 +763,6 @@ export function mount(root, context = {}) {
     }
 
     function togglePause(on) {
-        if (online) return;
         const next = typeof on === "boolean" ? on : !paused;
         if (next === paused) return;
         paused = next;
@@ -1098,30 +797,21 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) {
-            if (!blocked() && canNew()) submitAction({ t: "restart" });
+            if (!blocked() && canRestart()) submitAction({ t: "restart" });
             return;
         }
         const actEl = t.closest("[data-act]");
         if (actEl) {
             if (actEl.disabled) return;
-            const act = actEl.getAttribute("data-act");
-            if (act === "undo") { if (blocked()) return; submitAction({ t: "undo" }); sel = null; render(); return; }
-            if (act === "new") { if (blocked()) return; submitAction({ t: "new" }); return; }
-            if (act === "restart") { if (blocked()) return; submitAction({ t: "restart" }); return; }
-            if (act === "auto") { if (blocked()) return; doAuto(); return; }
-            if (act === "home") { if (blocked()) return; homeFromSelOrCursor(); return; }
-            if (act === "clear") { if (blocked()) return; sel = null; wildArmed = false; render(); return; }
+            if (actEl.getAttribute("data-act") === "restart") {
+                if (!blocked() && canRestart()) submitAction({ t: "restart" });
+            }
             return;
         }
         const cheatEl = t.closest("[data-cheat]");
-        if (cheatEl) { if (blocked()) return; runCheat(cheatEl.getAttribute("data-cheat")); return; }
-        const modeEl = t.closest("[data-mode]");
-        if (modeEl) {
-            if (online || blocked()) return;
-            const m = modeEl.getAttribute("data-mode");
-            if (m === localMode) return;
-            localMode = m;
-            applyAction({ t: "new" }, 0);
+        if (cheatEl) {
+            if (helpOpen || paused) return;
+            runCheat(cheatEl.getAttribute("data-cheat"));
             return;
         }
         if (blocked()) return;
@@ -1141,10 +831,10 @@ export function mount(root, context = {}) {
         const z = el.getAttribute("data-zone");
         if (z === "cell") {
             const i = +el.getAttribute("data-cell");
-            if (state.players[mySeat()].free[i]) sendHome({ zone: "cell", cell: i });
+            if (state.player.free[i]) sendHome({ zone: "cell", cell: i });
         } else if (z === "col") {
             const ci = +el.getAttribute("data-col"), idx = +el.getAttribute("data-idx");
-            const col = state.players[mySeat()].cols[ci];
+            const col = state.player.cols[ci];
             if (idx === col.length - 1) sendHome({ zone: "col", col: ci, idx });
         }
     }
@@ -1182,19 +872,20 @@ export function mount(root, context = {}) {
         }
         if (code === "KeyR") {
             e.preventDefault();
-            if (!helpOpen && !cheatsOpen && !paused && canNew()) submitAction({ t: "restart" });
+            if (!helpOpen && !cheatsOpen && !paused && canRestart()) submitAction({ t: "restart" });
             return;
         }
         if (helpOpen || cheatsOpen || paused || !state) return;
-        const play = state.phase === "play";
+        if (state.phase !== "play") return;
         const nav = (fn) => { e.preventDefault(); kbActive = true; fn(); render(); };
-        if (lower === "u") { e.preventDefault(); if (canUndo()) { submitAction({ t: "undo" }); sel = null; render(); } return; }
-        if (lower === "n") { e.preventDefault(); if (canNew()) submitAction({ t: "new" }); else flash("Only the host can deal during a game."); return; }
-        if (lower === "a") { e.preventDefault(); doAuto(); return; }
         if (lower === "g") { e.preventDefault(); doHint(); return; }
-        if (lower === "f") { e.preventDefault(); homeFromSelOrCursor(); return; }
-        if (!play) return;
-        const p = state.players[mySeat()];
+        if (lower === "a") {
+            e.preventDefault();
+            sel = null; hint = null;
+            submitAction({ t: "auto" });
+            return;
+        }
+        const p = state.player;
         const clampIdx = () => { cursor.idx = Math.max(0, Math.min(cursor.idx, p.cols[cursor.col].length - 1)); };
         if (lower === "ArrowLeft") { nav(() => { cursor.col = (cursor.col + 7) % 8; clampIdx(); }); return; }
         if (lower === "ArrowRight") { nav(() => { cursor.col = (cursor.col + 1) % 8; clampIdx(); }); return; }
@@ -1216,7 +907,6 @@ export function mount(root, context = {}) {
                     else colBaseClick(cursor.col);
                 }
             });
-            return;
         }
     }
     root.addEventListener("click", handleClick);
@@ -1226,47 +916,16 @@ export function mount(root, context = {}) {
     let ro = null;
     const onResize = () => {
         if (rafId) cancelAnimationFrame(rafId);
-        rafId = requestAnimationFrame(() => { rafId = 0; renderBoard(); renderOpp(); });
+        rafId = requestAnimationFrame(() => { rafId = 0; renderBoard(); });
     };
     if (typeof ResizeObserver === "function") { ro = new ResizeObserver(onResize); ro.observe(wrapEl); }
     else window.addEventListener("resize", onResize);
 
-    /* ---------- boot ---------- */
-    function newLocal(m) {
-        histories = [[], []];
-        botMem.visited = new Set(); botMem.idle = 0; botMem.found = 0;
-        state = initState(randomDeal(), m);
-        lastKey = dealKey(state);
-        resetClient();
-        publish();
-        announce();
-    }
-    function listen(reg, cb) {
-        if (typeof reg !== "function") return;
-        try {
-            const u = reg(cb);
-            if (typeof u === "function") unsubs.push(u);
-        } catch (err) { console.warn(err); }
-    }
-    if (online) {
-        wrapEl.dataset.room = (roomData && roomData.id) || "";
-        listen(room.onRoom && room.onRoom.bind(room), (r) => { if (dead) return; roomData = r; render(); });
-        if (room.isHost) {
-            listen(room.onAction && room.onAction.bind(room), (a) => { if (dead) return; applyAction(a, state ? 1 - state.hostSeat : 1); });
-            newLocal("duel");
-        } else {
-            listen(room.onState && room.onState.bind(room), (s) => {
-                if (dead || !s) return;
-                const key = dealKey(s);
-                state = s;
-                if (key !== lastKey) { lastKey = key; resetClient(); announce(); }
-                render();
-            });
-            render();
-        }
-    } else {
-        newLocal(localMode);
-    }
+    /* ---------- boot: help guide is shown before play starts ---------- */
+    state = initState(randomDeal());
+    resetClient();
+    publish();
+    announce();
     try { boardEl.focus({ preventScroll: true }); } catch (err) { /* older browsers */ }
 
     return {
@@ -1280,7 +939,6 @@ export function mount(root, context = {}) {
             else window.removeEventListener("resize", onResize);
             clearAllTimers();
             if (rafId) cancelAnimationFrame(rafId);
-            unsubs.forEach((u) => { try { u(); } catch (err) { console.warn(err); } });
             root.replaceChildren();
         },
     };

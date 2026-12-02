@@ -11,7 +11,7 @@ export const META = {
     name: "Pemimpin Nusantara",
     category: "strategy",
     catLabel: "Strategi",
-    desc: "Dari RT sampai Presiden: keluhan warga, kabinet, anggaran, kampanye, debat, dan duel AI/online.",
+    desc: "Dari RT sampai Presiden: kelola keluhan warga, kabinet, anggaran, dan janji dalam simulasi singleplayer.",
     art: '<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 40h32M13 40V23M24 40V14M35 40V27M8 23l16-11 16 11"/></svg>',
     bg: ["#64748b", "#1e293b"],
     bestKey: "pemimpinNusantaraBest",
@@ -26,7 +26,6 @@ const ST = [
     ["Integritas", "Itg"],
 ];
 const START = [50, 50, 50, 50, 70];
-const HELP_KEY = "pemimpinNusantaraHelp";
 const CAREER_KEY = "pemimpinNusantaraCareer";
 const RANK_KEY = "pemimpinNusantaraRank";
 const BEAM = 400;
@@ -85,20 +84,7 @@ const JANJI = [
 const SHADY = /komisi|Hambat|Tutup mata|Percepat izin|Menangkan perusahaan|Setuju cepat|bagian untuk kas|Salurkan lewat ormas|Titip ke lurah|Buang ke lahan|Kerahkan aparat|Ambil proyek strategis/;
 const CLEAN = /laporkan|Buka semua|terbuka|Verifikasi|Audit|Digitalisasi|Papan APBDes|Mediasi|Musyawarah|Transparan/;
 
-const DEBATE = [
-    {
-        q: "Panelis: bagaimana rekam jejak integritasmu?",
-        a: [["Saya bersih, tak ada komisi", 4, 60], ["Semua sesuai prosedur", 2, 55]],
-    },
-    {
-        q: "Panelis: bagaimana kondisi keuangan daerah?",
-        a: [["Kas sehat dan surplus", 1, 55], ["Kepercayaan investor tinggi", 0, 60]],
-    },
-    {
-        q: "Panelis: apa hasil nyata untuk rakyat?",
-        a: [["Kesejahteraan naik pesat", 3, 60], ["Daerah aman dan stabil", 2, 60]],
-    },
-];
+/* Debat pemilu dihapus - mode singleplayer. */
 
 const O = (l, t, k, s, w) => ({ l, e: [t, k, s, w] });
 const E = (h, ...o) => ({ h, o });
@@ -302,25 +288,7 @@ const INSTR = [
     ] },
 ];
 
-const BOTS = [
-    { n: "Teknokrat Populist", persona: "teknokrat", w: [0.9, 1, 1, 1.5, 1.2], noise: 4 },
-    { n: "Politikus Licik", persona: "licik", w: [1.6, 0.7, 0.9, 0.8, 0.6], noise: 8 },
-    { n: "Reaksioner Keras", persona: "keras", w: [1.2, 1, 1.5, 0.8, 0.8], noise: 10 },
-];
-const SEGMEN = ["Warga bawah", "Buruh", "Pelaku usaha", "Pedesaan"];
-const CAMPAIGN = [
-    { k: "blusukan", n: "Blusukan / Dialog Warga", d: "Murah, +suara bawah stabil" },
-    { k: "akbar", n: "Kampanye Akbar & Baliho", d: "Mahal, +popularitas cepat" },
-    { k: "isu", n: "Serangan Isu / Black Campaign", d: "Jatuhkan lawan, risiko integritas" },
-    { k: "lobi", n: "Lobi Elit / Donatur", d: "+dana, tapi utang balas budi" },
-];
-const SURPRISE = [
-    { l: "Serangan fajar di TPS desa", v: [-3, 3] },
-    { l: "Isu viral H-1 soal pungli", v: [-5, 2] },
-    { l: "Hujan deras, beberapa TPS terendam", v: [-4, -2] },
-    { l: "Tokoh agama dukung kandidat", v: [4, -1] },
-    { l: "Kabar baik: program bansos cair tepat waktu", v: [5, -2] },
-];
+/* Mode singleplayer: tanpa bot dan fase pemilu kompetitif. */
 const BADGES = [
     { id: "bersih", n: "Bersih & Berintegritas", c: (p) => p.s[4] >= 80 },
     { id: "blusukan", n: "Jago Blusukan", c: (p) => p.s[0] >= 80 },
@@ -448,129 +416,16 @@ function finishLevel(tier, reg, d, deck, term, gov, fin) {
     };
 }
 
-/* ---------- CSS ---------- */
-const CSS = `
-.pn{--l:color-mix(in srgb,currentColor 16%,transparent);--m:color-mix(in srgb,currentColor 58%,transparent);width:100%;max-width:900px;margin:0 auto;padding:0 12px;font-size:14px;line-height:1.5}
-.pn *{box-sizing:border-box}
-.pn [hidden]{display:none!important}
-.pn-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-.pn-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--l);border-radius:999px;color:var(--m);white-space:nowrap}
-.pn-chip b{color:CanvasText;font-weight:700;font-variant-numeric:tabular-nums}
-.pn-spacer{flex:1 1 auto}
-.pn-icon-btn{display:inline-flex;align-items:center;gap:6px}
-.pn-icon-btn svg{flex:none;display:block}
-.pn.game-fill > .pn-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;width:100%;padding:12px;border:1px solid var(--l);border-radius:12px;overflow:auto;overscroll-behavior:contain}
-.pn-row{display:flex;justify-content:space-between;gap:8px;color:var(--m);font-size:12px;margin:8px 0}
-.pn-pl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.pn-p{border:1px solid var(--l);border-radius:10px;padding:12px}
-.pn-p.me{border-color:currentColor}
-.pn-ph{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
-.pn-ph span{color:var(--m);font-size:11px;white-space:nowrap}
-.pn-s{display:grid;grid-template-columns:1fr auto;font-size:11px;color:var(--m);margin-top:8px}
-.pn-bar{grid-column:1/3;height:4px;background:var(--l);border-radius:2px;overflow:hidden;margin-top:4px}
-.pn-bar i{display:block;height:100%;background:currentColor;transition:width .18s}
-.pn-bar i.lo{background:#e5484d}
-.pn-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 8px;position:sticky;top:0;background:Canvas;padding:8px 0;z-index:3}
-.pn-tab{all:unset;box-sizing:border-box;text-align:center;cursor:pointer;border:1px solid var(--l);border-radius:8px;padding:12px 4px;min-height:44px;font-size:12px;color:var(--m)}
-.pn-tab.on{border-color:currentColor;color:CanvasText;font-weight:600}
-.pn-tab b{display:inline-block;min-width:16px;padding:0 4px;margin-left:3px;border-radius:8px;background:#e5484d;color:#fff;font-size:10px}
-.pn-ev{margin-top:8px;border:1px solid var(--l);border-radius:12px;padding:16px}
-.pn-ev small,.pn-m{color:var(--m)}
-.pn-ev h3{margin:8px 0 12px;font-size:16px;line-height:1.35;font-weight:600}
-.pn-op{display:grid;gap:8px}
-.pn-o{all:unset;box-sizing:border-box;cursor:pointer;border:1px solid var(--l);border-radius:10px;padding:12px;min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:12px}
-.pn-o:hover:not(:disabled),.pn-o.on{border-color:currentColor}
-.pn-o:disabled{opacity:.55;cursor:default}
-.pn-o.hint{box-shadow:inset 3px 0 0 currentColor}
-.pn-o.pk{opacity:1;border-style:dashed;border-color:currentColor}
-.pn-o:focus-visible,.pn-tab:focus-visible,.pn-btn:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.pn-fx{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;white-space:nowrap}
-.pn-fx u{text-decoration:none}.pn-fx .up{color:#2a9d5c}.pn-fx .dn{color:#e5484d}
-.pn-log{list-style:none;margin:12px 0 0;padding:0;color:var(--m);font-size:12px;display:grid;gap:4px}
-.pn-btn{border:1px solid var(--l);border-radius:8px;padding:10px 12px;min-height:44px;background:none;color:inherit;font:inherit;cursor:pointer;transition:border-color .15s}
-.pn-btn:hover{border-color:currentColor}
-.pn-btn:disabled{opacity:.5;cursor:default}
-.pn-pad{display:none;gap:8px;position:sticky;bottom:8px;margin-top:12px}
-.pn-pad .pn-btn{flex:1;padding:14px;background:Canvas}
-.pn-pad .pn-btn[data-pad=ok]{flex:2;font-weight:600}
-@media(pointer:coarse){.pn-pad{display:flex}.pn-kb{display:none}}
-.pn-kb{color:var(--m);font-size:11px;margin:12px 0 0}
-.pn-ov{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
-.pn-ov[hidden]{display:none}
-.pn-bx{display:flex;flex-direction:column;overflow:hidden;background:Canvas;color:CanvasText;border-radius:14px;padding:16px 20px;max-width:560px;width:100%;max-height:min(85vh,85dvh);font-size:14px;line-height:1.5;box-shadow:0 16px 40px rgba(0,0,0,.25)}
-.pn-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}
-.pn-bx .pn-head h3{margin:0;font-size:15px}
-.pn-bx .pn-head .pn-btn{width:auto;margin:0;text-align:center;min-height:32px;padding:5px 9px;font-size:12px}
-.pn-body{flex:1 1 auto;min-height:0;overflow:auto;padding-right:4px}
-.pn-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--l)}
-.pn-bx .pn-foot .pn-btn{width:auto;margin:0;text-align:center}
-.pn-note{color:var(--m);font-size:11px}
-.pn-sl{display:grid;grid-template-columns:96px 1fr 40px;gap:8px;align-items:center;margin:10px 0 2px;font-size:13px}
-.pn-sl input{accent-color:currentColor;width:100%}.pn-sl b{text-align:right;font-weight:500}
-.pn-bx h3{margin:0 0 8px}.pn-bx ul{padding-left:18px;margin:8px 0}.pn-bx .pn-btn{display:block;width:100%;margin-top:8px;text-align:left}
-.pn-rp{border:1px solid var(--l);border-radius:10px;padding:10px;margin-bottom:8px;font-size:13px}
-.pn-rp.viral{border-color:#e5484d;box-shadow:inset 3px 0 0 #e5484d}
-.pn-rp .pn-rh{display:flex;justify-content:space-between;gap:6px;font-weight:600}
-.pn-rp .pn-rb{margin:5px 0;color:var(--m);font-size:12px;line-height:1.4}
-.pn-rp .pn-ra{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.pn-rp .pn-ra .pn-btn{padding:6px 8px;font-size:12px}
-.pn-rp select{background:Canvas;color:CanvasText;border:1px solid var(--l);border-radius:8px;padding:5px;font:inherit;font-size:12px;max-width:100%}
-.pn-tag{font-size:10px;color:var(--m);border:1px solid var(--l);border-radius:6px;padding:1px 5px}
-.pn-tag.hot{color:#e5484d;border-color:#e5484d}
-.pn-mem{border:1px solid var(--l);border-radius:10px;padding:9px;margin-bottom:7px;display:grid;grid-template-columns:1fr auto;gap:4px;font-size:12px}
-.pn-mem b{font-size:13px}
-.pn-stat{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--m);margin:6px 0}
-.pn-vote{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;text-align:center;align-items:center;margin:8px 0}
-.pn-vote b{font-size:22px}
-@media(max-width:420px){.pn-pl{grid-template-columns:1fr}.pn-sl{grid-template-columns:72px 1fr 36px}.pn-bx{padding:16px}}
-@media(prefers-reduced-motion:reduce){.pn *{transition-duration:.01ms!important}}
-/* --- layout refinements: fill board + mobile HUD (must stay last) --- */
-@media(max-width:640px){
-.pn.game-fill > .pn-board{min-height:min(70dvh,620px)}
-.pn .pn-hud{gap:5px;margin-bottom:8px}
-.pn .pn-hud .pn-chip{padding:4px 6px;font-size:9px}
-.pn .pn-hud .pn-chip[data-hud="mission"],.pn .pn-hud .pn-chip[data-hud="sidak"],.pn .pn-hud .pn-chip[data-hud="reg"]{display:none}
-.pn .pn-hud .pn-btn{min-height:32px;padding:5px 9px;font-size:9px}
-.pn .pn-hud .pn-btn-label,.pn .pn-hud .pn-spacer{display:none}
-.pn .pn-ov{padding:8px}
-.pn .pn-bx{width:100%;height:100%;max-width:100%;max-height:100%;padding:12px;border-radius:12px}
-.pn .pn-body{scrollbar-width:none}
-.pn .pn-body::-webkit-scrollbar{display:none}
-.pn .pn-foot{position:static;margin:0;padding:10px 0 0}
-.pn .pn-note{display:none}
-}
-`;
-
-const HELP = `<p>Kamu memimpin wilayah dari <b>Ketua RT</b> sampai <b>Presiden</b>. Satu jabatan = 24–36 giliran (1 giliran = 1 bulan). 6 giliran terakhir adalah <b>Mode Pemilu</b>.</p>
-<ul>
-<li><b>3 tab bawah:</b> Meja Kerja (keputusan), Aspirasi & Medsos (keluhan warga), Jajaran Bawahan (delegasi & mutasi).</li>
-<li>Tiap giliran pilih 1 dari 3 kebijakan. Jaga 5 indikator: Kepercayaan, Kas, Stabilitas, Kesejahteraan, Integritas. Salah satu menyentuh 0 = gagal (Integritas 0 = OTT KPK).</li>
-<li><b>Aspirasi:</b> keluhan punya urgensi & timer 3 giliran. Diabaikan → <b>#ViralDiMedsos</b>, Kepercayaan terus turun, atasan menegur. <b>Respon Cepat</b> naikkan Kepercayaan instan tapi Stabilitas birokrasi turun; <b>Disposisi</b> ke staf selesai permanen 2–4 giliran, tapi warga mengeluh lamban. Salah staf (Penjilat mengurus dana) → penyelewengan.</li>
-<li><b>Bawahan:</b> mulai Lurah/Camat kamu mengangkat tim. Atribut: Kompetensi, Loyalitas, Integritas. Loyalitas turun kalau porsi Gaji pegawai di musrenbang terlalu kecil → pelayanan lambat.</li>
-<li><b>Musrenbang:</b> awal & tengah jabatan, bagi 100% anggaran ke Infrastruktur, Bansos, Keamanan, Gaji pegawai.</li>
-<li><b>Sidak:</b> 2 aksi per giliran, gratis giliran, Kas −4, padamkan viral.</li>
-<li><b>Instruksi atasan</b> tiap 6 giliran. Menolok menurunkan Dukungan Pusat (transfer anggaran dipotong).</li>
-<li><b>Pemilu (6 giliran terakhir):</b> pilih kendaraan (koalisi dapat mesin tapi harus bagi jatah; independen butuh dana logistik), 4 giliran kampanye (Blusukan / Akbar / Isu / Lobi), debat 3 pertanyaan, lalu coblosan. Selisih &lt;2% → sengketa, diputus Integritas & bukti administrasi.</li>
-<li>Janji kampanye (3) ditagih di akhir. Janji tercapai = poin, diingkar = poin minus.</li>
-<li><b>Karier:</b> menang + memenuhi syarat = naik jabatan. Kalah = jeda 1 siklus, tapi Modal Sosial/Jaringan/Logistik tetap terbawa.</li>
-<li>Mode Sandbox: pilih langsung jabatan & wilayah. Format koalisi 3–4 pemain dimainkan dengan mitra AI (room online mendukung 2 pemain).</li>
-</ul>
-<p class="pn-m">Desktop: klik, ← → atau 1–3 lalu Enter, S sidak, A aspirasi, T tim. H bantuan, C cheat, P jeda, R restart. Mobile: ketuk opsi lalu Pilih.</p>`;
-
 /* ---------- Game ---------- */
 export function mount(root, context = {}) {
-    const {
-        mode = "ai", room = null, playerName = "Player", onExit = () => { },
-    } = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    const me = playerIndex;
+    const { playerName = "Player", onExit = () => { } } = context;
+    const me = 0;
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer:coarse)").matches;
-    let state = null, sel = 0, lastKey = "", botTimer = 0, saved = false;
+    let state = null, sel = 0, lastKey = "", saved = false;
     let career = loadCareer();
     let rank = loadRank();
     const ui = {
-        ov: null, tab: "desk", nums: false, hint: false,
+        ov: "help", tab: "desk", nums: false, hint: false,
         jn: [], bud: [25, 25, 25, 25],
         setup: { mode: "karier", tier: career.tier, reg: 0 },
     };
@@ -602,21 +457,20 @@ export function mount(root, context = {}) {
           closeLabel: "Tutup", closeAction: "help-close",
           sections: [
             { title: "Dasar", paragraphs: [
-              "Kamu memimpin wilayah dari <b>Ketua RT</b> sampai <b>Presiden</b>. Satu jabatan = 24\u201336 giliran (1 giliran = 1 bulan). 6 giliran terakhir adalah <b>Mode Pemilu</b>.",
+              "Kamu memimpin wilayah dari <b>Ketua RT</b> sampai <b>Presiden</b>. Satu jabatan = 24\u201336 giliran (1 giliran = 1 bulan). Ini mode <b>singleplayer</b>: fokus pada keputusan, layanan warga, dan stabilitas wilayahmu.",
             ], items: [
               "<b>3 tab:</b> Meja Kerja (keputusan), Aspirasi & Medsos (keluhan warga), Jajaran Bawahan (delegasi & mutasi).",
               "Tiap giliran pilih 1 dari 3 kebijakan. Jaga 5 indikator: Kepercayaan, Kas, Stabilitas, Kesejahteraan, Integritas. Salah satu menyentuh 0 = gagal.",
               "<b>Aspirasi:</b> keluhan punya urgensi & timer 3 giliran. Diabaikan \u2192 viral, Kepercayaan turun. Respon cepat atau disposisi ke staf; salah staf \u2192 penyelewengan.",
               "<b>Bawahan:</b> mulai Lurah/Camat kamu mengangkat tim. Atribut: Kompetensi, Loyalitas, Integritas.",
               "<b>Musrenbang:</b> awal & tengah jabatan, bagi 100% anggaran ke Infrastruktur, Bansos, Keamanan, Gaji pegawai.",
-              "<b>Sidak:</b> 2 aksi per giliran, gratis giliran, Kas \u22124, padamkan viral.",
+              "<b>Sidak:</b> 2 aksi per giliran, Kas \u22122, Per +4, Stb \u22123, padamkan viral.",
               "<b>Instruksi atasan</b> tiap 6 giliran. Menolak menurunkan Dukungan Pusat.",
             ] },
-            { title: "Pemilu & karier", items: [
-              "<b>Pemilu (6 giliran terakhir):</b> pilih kendaraan, 4 giliran kampanye, debat 3 pertanyaan, lalu coblosan. Selisih &lt;2% \u2192 sengketa.",
-              "Janji kampanye (3) ditagih di akhir. Janji tercapai = poin, diingkar = poin minus.",
-              "<b>Karier:</b> menang + memenuhi syarat = naik jabatan. Kalah = jeda 1 siklus, tapi Modal Sosial/Jaringan/Logistik tetap terbawa.",
-              "Mode Sandbox: pilih langsung jabatan & wilayah. Format koalisi 3\u20134 pemain dimainkan dengan mitra AI.",
+            { title: "Karier", items: [
+              "Janji kampanye (3) dipilih di awal dan ditagih di akhir masa jabatan.",
+              "Akhir jabatan dievaluasi dari misi, janji, dan kondisi indikator. Memenuhi syarat = naik jabatan; gagal = jeda 1 siklus, tapi aset karier tetap terbawa.",
+              "Mode Sandbox: pilih langsung jabatan & wilayah untuk latihan.",
             ] },
             { title: "Kontrol", paragraphs: [
               "Desktop: klik, <span class=\"gui-kbd\">\u2190 \u2192</span> atau <span class=\"gui-kbd\">1\u20133</span> lalu Enter, S sidak, A aspirasi, T tim. H bantuan, C cheat, P jeda, R restart. Mobile: ketuk opsi lalu Pilih.",
@@ -712,10 +566,6 @@ export function mount(root, context = {}) {
         return m.map((v) => Math.round(v));
     };
     const vecTxt = (v) => v.map((x, j) => (x ? `${ST[j][1]} ${x > 0 ? "+" : ""}${x}` : "")).filter(Boolean).join(" · ");
-    const mover = () => {
-        const f = state.round % 2 ? 1 - state.first : state.first;
-        return state.step ? 1 - f : f;
-    };
     const failIdx = (p) => p.s.findIndex((v) => v <= 0);
     const failMsg = (p, f) => f === 4 ? `${p.name} terjaring OTT KPK.` : `${p.name} gagal: ${ST[f][0]} habis.`;
 
@@ -726,7 +576,7 @@ export function mount(root, context = {}) {
             id: Math.random().toString(36).slice(2, 8), h: r.h, b: r.b,
             u: clamp(r.u + (Math.random() < 0.25 ? 1 : 0), 1, 3),
             need: POS[rnd(POS.length)], timer: 3, viral: false,
-            p: [null, null], staff: [null, null], eta: [null, null],
+            p: null, staff: null, eta: null,
         };
     }
     function addReport() {
@@ -735,8 +585,8 @@ export function mount(root, context = {}) {
         state.reports.push(r);
         state.log.push(`Laporan warga: ${r.h}`);
     }
-    function finishDispose(r, k) {
-        const q = state.p[k], g = q.staff[r.staff[k]];
+    function finishDispose(r) {
+        const q = state.p[0], g = q.staff[r.staff];
         const good = g && g.pos === r.need && g.kom >= r.u + 2 && g.int >= 5;
         if (good) {
             q.s[0] += 3; q.s[3] += 2; q.assets.sosial += 1;
@@ -751,20 +601,19 @@ export function mount(root, context = {}) {
         q.s = q.s.map((v) => clamp(v, 0, 100));
     }
     function tickReports() {
+        const q = state.p[0];
         for (const r of state.reports) {
-            for (let k = 0; k < 2; k++) {
-                if (r.p[k] == null && !r.viral) {
-                    r.timer--;
-                    if (r.timer <= 0) {
-                        r.viral = true;
-                        state.p[k].s[0] = clamp(state.p[k].s[0] - 6, 0, 100);
-                        state.log.push(`#ViralDiMedsos: ${r.h} (${state.p[k].name} −6 Per).`);
-                    }
+            if (r.p == null && !r.viral) {
+                r.timer--;
+                if (r.timer <= 0) {
+                    r.viral = true;
+                    q.s[0] = clamp(q.s[0] - 6, 0, 100);
+                    state.log.push(`#ViralDiMedsos: ${r.h} (−6 Per).`);
                 }
-                if (r.p[k] === 1 && r.eta[k] > 0) {
-                    r.eta[k]--;
-                    if (r.eta[k] === 0) finishDispose(r, k);
-                }
+            }
+            if (r.p === 1 && r.eta > 0) {
+                r.eta--;
+                if (r.eta === 0) finishDispose(r);
             }
         }
     }
@@ -773,8 +622,7 @@ export function mount(root, context = {}) {
         const tier = clamp(ui.setup.tier || 0, 0, TIERS.length - 1);
         const regIdx = clamp(ui.setup.reg || 0, 0, REG.length - 1);
         const lv = genLevel(tier, regIdx);
-        const bot = online ? null : BOTS[rnd(BOTS.length)];
-        const p = [mkP(playerName), mkP(bot ? bot.n : state?.p[1].name || "Lawan", false)];
+        const p = [mkP(playerName)];
         const nm = shuffle(NAMES);
         const staffOpts = STAFF.flatMap((g, i) => [0, 1].map((k) => ({
             ty: g.ty, d: g.d, info: g.info,
@@ -784,146 +632,58 @@ export function mount(root, context = {}) {
             loy: g.ty === "Penjilat" ? 8 + rnd(3) : 3 + rnd(7),
             int: g.ty === "Penjilat" ? 1 + rnd(3) : g.ty === "Populis" ? 3 + rnd(6) : 5 + rnd(4),
         })));
-        const seat = Math.random() < 0.5 ? [1, 2] : [2, 1];
-        const first = seat.indexOf(1);
         const s = {
             lv, career: ui.setup.mode === "karier", phase: "staff", sub: "event",
-            staffOpts, bd: [false, false], round: 0, step: 0, seat, first, p, bot,
-            pick: [null, null], reports: [], instr: null, log: [],
-            el: {
-                vehicle: [null, null], turn: 0, suara: [0, 0], mesin: [0, 0],
-                seg: [[0, 0, 0, 0], [0, 0, 0, 0]], debt: [0, 0], intel: [],
-                surprise: null, margin: 0, votes: [0, 0],
-            },
-            dq: 0, dans: [null, null], over: null,
+            staffOpts, bd: false, round: 0, p,
+            reports: [], instr: null, log: [], over: null,
         };
         state = s;
-        if (!TIER_CFG[tier].staff) { state.phase = "janji"; startRound(); }
+        if (!TIER_CFG[tier].staff) { state.phase = "janji"; }
+        if (state.phase !== "staff") startRound();
         return s;
     }
 
     function checkFail() {
-        for (let k = 0; k < 2; k++) {
-            const f = failIdx(state.p[k]);
-            if (f >= 0) { mkOver(1 - k, failMsg(state.p[k], f)); return true; }
-        }
+        const f = failIdx(state.p[0]);
+        if (f >= 0) { mkOver(false, failMsg(state.p[0], f)); return true; }
         return false;
     }
 
+    function evaluateTerm() {
+        const p = state.p[0], L = state.lv;
+        const mOk = L.missions.every((m) => p.s[m.i] >= m.v);
+        const jOk = (p.janji || []).filter((j) => p.s[JANJI[j].i] >= L.jn[j]).length;
+        const gate = gateMet(p, L.tier);
+        const win = mOk && jOk >= 2 && p.s.every((v) => v > 0);
+        const why = win
+            ? (gate ? "Masa jabatan sukses. Syarat naik jabatan terpenuhi." : "Masa jabatan sukses, tapi syarat naik jabatan belum terpenuhi.")
+            : `Masa jabatan berakhir: ${!mOk ? "misi belum tercapai" : jOk < 2 ? "janji kampanye banyak yang gagal" : "indikator tidak stabil"}.`;
+        mkOver(win, why);
+    }
+
     function startRound() {
-        state.sub = "event"; state.step = 0; state.pick = [null, null];
+        state.sub = "event";
         state.instr = state.round % 6 === 5 ? INSTR[Math.floor(state.round / 6) % INSTR.length] : null;
-        state.p.forEach((q) => { q.sidak = 2; });
+        state.p[0].sidak = 2;
         tickReports();
         addReport();
-        if (!online && state.bot && Math.random() < 0.6) respondBotReport();
     }
 
     function endRound() {
-        state.p.forEach((q) => {
-            const pa = teamVec(q), av = allocVec(q);
-            q.s = q.s.map((v, j) => clamp(v - state.lv.d[j] + pa[j] + av[j] - (j === 0 && q.viral ? 3 : 0), 0, 100));
-            if (q.viral) q.viral--;
-            q.loyal = clamp(q.loyal + Math.round((q.alloc[3] - 25) / 8), 0, 100);
-            q.s[1] = clamp(q.s[1] + Math.round((q.support - 50) / 25), 0, 100);
-            if (q.loyal < 35 && state.round % 3 === 0) {
-                q.s[0] = clamp(q.s[0] - 2, 0, 100);
-                state.log.push(`Pelayanan ${q.name} melambat (loyalitas rendah).`);
-            }
-        });
+        const q = state.p[0];
+        const pa = teamVec(q), av = allocVec(q);
+        q.s = q.s.map((v, j) => clamp(v - state.lv.d[j] + pa[j] + av[j] - (j === 0 && q.viral ? 3 : 0), 0, 100));
+        if (q.viral) q.viral--;
+        q.loyal = clamp(q.loyal + Math.round((q.alloc[3] - 25) / 8), 0, 100);
+        q.s[1] = clamp(q.s[1] + Math.round((q.support - 50) / 25), 0, 100);
+        if (q.loyal < 35 && state.round % 3 === 0) {
+            q.s[0] = clamp(q.s[0] - 2, 0, 100);
+            state.log.push(`Pelayanan ${q.name} melambat (loyalitas rendah).`);
+        }
         if (checkFail()) return;
         state.round++;
-        if (state.round >= state.lv.gov) {
-            state.phase = "declare"; state.step = 0; state.pick = [null, null];
-            state.log.push("Masa jabatan berakhir. Deklarasi pencalonan dimulai.");
-        } else startRound();
-    }
-
-    /* ---------- AI ---------- */
-    function evalOpt(p, o, w, noise, init) {
-        const ns = p.s.map((v, i) => Math.min(100, v + (p.shield && o.e[i] < 0 ? 0 : o.e[i]) + (init && i === 0 ? 2 : 0)));
-        let sc = ns.reduce((a, v, i) => a + v * (w[i] ?? 1) - (v < 30 ? (30 - v) * 3 : 0), 0);
-        if (ns.some((v) => v <= 4)) sc -= 500;
-        return sc + Math.random() * noise;
-    }
-    function botEventIdx() {
-        const ev = state.lv.deck[state.round], p = state.p[1], init = state.step === 0;
-        let b = 0, bs = -1e9;
-        ev.o.forEach((o, i) => {
-            let s = evalOpt(p, o, state.bot.w, state.bot.noise, init);
-            if (state.bot.persona === "keras" && p.s.some((v) => v < 30)) s += o.e.some((v) => Math.abs(v) >= 10) ? 30 : 0;
-            if (state.bot.persona === "licik" && o.e[4] < -8) s += 18;
-            if (s > bs) { bs = s; b = i; }
-        });
-        return b;
-    }
-    function botInstrIdx() {
-        const p = state.p[1], o = state.instr.o;
-        return o[0].sup > 0 && p.support < 70 || p.s[1] < 40 ? 0 : 1;
-    }
-    function botDebate() {
-        const p = state.p[1], i = DEBATE[state.dq].a.findIndex((an) => p.s[an[1]] >= an[2]);
-        return i < 0 ? 2 : i;
-    }
-    function botNeeds() {
-        const ph = state.phase, p = state.p[1], need = TIER_CFG[state.lv.tier].staff;
-        return (
-            (ph === "staff" && p.staff.length < need) ||
-            (ph === "janji" && p.janji == null) ||
-            (ph === "budget" && !state.bd[1]) ||
-            (ph === "play" && mover() === 1) ||
-            (ph === "declare" && p.vehicle == null) ||
-            (ph === "campaign" && mover() === 1) ||
-            (ph === "debat" && state.dans[1] == null) ||
-            (ph === "sengketa" && state.pick[1] == null)
-        );
-    }
-    function botBud() {
-        const w = [3, 0, 2, 4].map((k) => state.p[1].s[k]);
-        const m = w.indexOf(Math.min(...w));
-        return w.map((_, k) => (k === m ? 40 : 20));
-    }
-    function botAct() {
-        botTimer = 0;
-        if (!state || state.over || ui.ov) return;
-        const ph = state.phase, p = state.p[1];
-        if (ph === "staff") {
-            const used = new Set(p.staff.map((g) => g.n));
-            const i = state.staffOpts.findIndex((g, k) => !used.has(g.n) && (g.ty !== "Penjilat" || state.bot.persona !== "teknokrat"));
-            applyAction({ type: "staff", i: i < 0 ? 0 : i }, 1);
-        } else if (ph === "janji")
-            applyAction({ type: "janji", j: shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).slice(0, 3) }, 1);
-        else if (ph === "budget") applyAction({ type: "budget", b: botBud() }, 1);
-        else if (ph === "play" && mover() === 1)
-            applyAction({ type: "choose", i: state.sub === "instr" ? botInstrIdx() : botEventIdx() }, 1);
-        else if (ph === "declare") {
-            const canInd = p.assets.logistik >= 20;
-            applyAction({ type: "declare", v: state.bot.persona === "licik" || !canInd ? 0 : 1 }, 1);
-        }
-        else if (ph === "campaign" && mover() === 1) applyAction({ type: "campaign", i: botCampaignIdx() }, 1);
-        else if (ph === "debat" && state.dans[1] == null) applyAction({ type: "debate", i: botDebate() }, 1);
-        else if (ph === "sengketa" && state.pick[1] == null)
-            applyAction({ type: "sengketa", i: p.s[4] >= 60 ? 0 : 1 }, 1);
-    }
-    function botCampaignIdx() {
-        const p = state.p[1], meP = state.p[0];
-        if (state.bot.persona === "licik" && meP.s[0] > p.s[0] + 10 && p.assets.logistik >= 6) return 2;
-        if (state.bot.persona === "keras" && p.assets.logistik >= 14) return 1;
-        if (p.assets.logistik < 6) return 0;
-        return state.el.turn % 3 === 2 ? 3 : 0;
-    }
-    function respondBotReport() {
-        const p = state.p[1];
-        for (const r of state.reports) {
-            if (r.p[1] != null) continue;
-            if (p.staff.length && r.u <= 2 && Math.random() < 0.5) {
-                const g = p.staff.find((x) => x.pos === r.need) || p.staff[0];
-                r.p[1] = 1; r.staff[1] = p.staff.indexOf(g); r.eta[1] = 2 + rnd(3);
-            } else if (p.s[1] > 20) {
-                r.p[1] = 0; r.viral = false;
-                p.s[0] = clamp(p.s[0] + 4, 0, 100); p.s[2] = clamp(p.s[2] - 3, 0, 100);
-            } else r.p[1] = 2;
-        }
+        if (state.round >= state.lv.gov) evaluateTerm();
+        else startRound();
     }
 
     /* ---------- akhir pertandingan & karier ---------- */
@@ -940,14 +700,14 @@ export function mount(root, context = {}) {
             default: return true;
         }
     }
-    function mkOver(w, why) {
-        const win = w === me;
-        state.over = { w, why, sc: state.p.map(score) };
+    function mkOver(win, why) {
+        win = Boolean(win);
+        state.over = { win, why, sc: score(state.p[0]) };
         state.phase = "end";
-        const p = state.p[me];
+        const p = state.p[0];
         if (win && !saved) {
             saved = true;
-            try { if (state.over.sc[me] > bestGet()) localStorage.setItem(META.bestKey, String(state.over.sc[me])); } catch { }
+            try { if (state.over.sc > bestGet()) localStorage.setItem(META.bestKey, String(state.over.sc)); } catch { }
         }
         if (state.career) {
             const ok = win && gateMet(p, state.lv.tier);
@@ -958,7 +718,7 @@ export function mount(root, context = {}) {
             career.logistik = p.assets.logistik;
             career.prestasi = p.assets.prestasi;
             career.skandal = p.assets.skandal;
-            for (const b of BADGES) if (b.c(p, win, state.lv) && !career.badge.includes(b.id)) career.badge.push(b.id);
+            for (const b of BADGES) if (b.c(p, win ? 0 : 1, state.lv) && !career.badge.includes(b.id)) career.badge.push(b.id);
             saveCareer(career);
             ui.setup.tier = career.tier;
         }
@@ -967,14 +727,9 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- aksi ---------- */
-    function applyAction(a, actor) {
-        if (!state) return;
-        if (a.type === "join") {
-            if (actor === 1 && online) { state.p[1].name = String(a.name || "Lawan").slice(0, 20); publish(); }
-            return;
-        }
-        if (state.over) return;
-        const p = state.p[actor], ph = state.phase;
+    function applyAction(a) {
+        if (!state || state.over) return;
+        const p = state.p[0], ph = state.phase;
         if (a.type === "cheat") {
             if (a.c === "boost") p.s = p.s.map((v) => Math.min(100, v + 20));
             else if (a.c === "shield") p.shield = true;
@@ -988,39 +743,39 @@ export function mount(root, context = {}) {
             if (p.staff.some((g) => g.n === state.staffOpts[a.i].n)) return;
             p.staff.push(state.staffOpts[a.i]);
             state.log.push(`${p.name} mengangkat ${p.staff[p.staff.length - 1].n} (${p.staff[p.staff.length - 1].ty}).`);
-            if (state.p.every((q) => q.staff.length >= need)) { state.phase = "janji"; state.log.push("Pilih 3 janji kampanye."); }
+            if (p.staff.length >= need) { state.phase = "janji"; state.log.push("Pilih 3 janji kampanye."); }
         } else if (a.type === "janji") {
             const j = a.j;
             if (ph !== "janji" || p.janji != null || !Array.isArray(j) || j.length !== 3 ||
                 new Set(j).size !== 3 || !j.every((x) => Number.isInteger(x) && x >= 0 && x < JANJI.length)) return;
             p.janji = j;
             state.log.push(`${p.name} berjanji: ${j.map((x) => JANJI[x].l).join(", ")}.`);
-            if (state.p.every((q) => q.janji != null)) { state.phase = "budget"; state.bd = [false, false]; }
+            state.phase = "budget"; state.bd = false;
         } else if (a.type === "budget") {
             const b = a.b;
-            if (ph !== "budget" || state.bd[actor] || !Array.isArray(b) || b.length !== 4 ||
+            if (ph !== "budget" || state.bd || !Array.isArray(b) || b.length !== 4 ||
                 !b.every((x) => Number.isInteger(x) && x >= 0) || b.reduce((x, y) => x + y, 0) !== 100) return;
-            p.alloc = b; state.bd[actor] = true;
+            p.alloc = b; state.bd = true;
             state.log.push(`${p.name} menetapkan anggaran.`);
-            if (state.bd.every(Boolean)) { state.phase = "play"; startRound(); }
+            state.phase = "play"; startRound();
         } else if (a.type === "respond") {
             const r = state.reports.find((x) => x.id === a.id);
-            if (ph !== "play" || !r || r.p[actor] != null) return;
+            if (ph !== "play" || !r || r.p != null) return;
             if (a.how === 0) {
                 if (p.sidak < 1 || p.s[1] <= 5) return;
                 p.sidak--;
-                r.p[actor] = 0; r.viral = false;
+                r.p = 0; r.viral = false;
                 p.s[0] = clamp(p.s[0] + 4, 0, 100);
                 p.s[2] = clamp(p.s[2] - 3, 0, 100);
                 p.s[1] = clamp(p.s[1] - 2, 0, 100);
                 state.log.push(`${p.name} sidak cepat: ${r.h}.`);
             } else if (a.how === 1) {
                 if (!p.staff.length || !(a.g >= 0 && a.g < p.staff.length)) return;
-                r.p[actor] = 1; r.staff[actor] = a.g; r.eta[actor] = 2 + rnd(3);
+                r.p = 1; r.staff = a.g; r.eta = 2 + rnd(3);
                 p.s[0] = clamp(p.s[0] - 1, 0, 100);
                 state.log.push(`${p.name} mendisposisikan ${r.h} ke ${p.staff[a.g].n}.`);
             } else if (a.how === 2) {
-                r.p[actor] = 2;
+                r.p = 2;
                 state.log.push(`${p.name} mengabaikan ${r.h}.`);
             } else return;
             checkFail();
@@ -1032,132 +787,42 @@ export function mount(root, context = {}) {
             p.staff[j].pos = tmp;
             state.log.push(`${p.name} memutasi ${p.staff[a.i].n} dan ${p.staff[j].n}.`);
         } else if (a.type === "choose") {
-            if (ph !== "play" || actor !== mover() || !(a.i >= 0 && a.i < (state.sub === "instr" ? state.instr.o.length : 3))) return;
+            if (ph !== "play" || !(a.i >= 0 && a.i < (state.sub === "instr" ? state.instr.o.length : 3))) return;
             if (state.sub === "instr") {
                 const o = state.instr.o[a.i];
                 p.s = p.s.map((v, j) => Math.min(100, v + (p.shield && o.e[j] < 0 ? 0 : o.e[j])));
                 p.support = clamp(p.support + o.sup, 0, 100);
                 p.shield = false;
                 state.log.push(`${p.name}: ${o.l} (Dukungan Pusat ${p.support}).`);
+                if (checkFail()) return;
+                endRound();
             } else {
-                const o = state.lv.deck[state.round].o[a.i], init = state.step === 0;
+                const o = state.lv.deck[state.round].o[a.i];
                 const e = o.e.map((v) => (p.shield && v < 0 ? 0 : v));
                 p.shield = false;
-                if (init) e[0] += 2;
-                if (e[0] <= -6) { p.viral = 2; state.log.push(`#Viral: kebijakan ${p.name} dihujat netizen.`); }
+                e[0] += 2; // inisiatif pemain
+                if (e[0] <= -4) { p.viral = 2; state.log.push(`#Viral: kebijakan ${p.name} dihujat netizen.`); }
                 p.s = p.s.map((v, j) => Math.min(100, v + e[j]));
                 state.log.push(`${p.name}: ${o.l}`);
+                if (checkFail()) return;
+                if (state.instr) { state.sub = "instr"; }
+                else endRound();
             }
-            state.pick[actor] = a.i;
-            if (checkFail()) return;
-            if (++state.step === 2) {
-                if (state.sub === "event" && state.instr) {
-                    state.sub = "instr"; state.step = 0; state.pick = [null, null];
-                } else endRound();
-            }
-        } else if (a.type === "declare") {
-            const v = a.v;
-            if (ph !== "declare" || p.vehicle != null || !(v >= 0 && v <= 2)) return;
-            if (v === 1 && p.assets.logistik < 20) return;
-            if (v === 0) { p.vehicle = { t: "koalisi", n: 2 + rnd(2) }; state.el.mesin[actor] += 12; }
-            else if (v === 1) { p.assets.logistik -= 20; p.vehicle = { t: "independen", n: 0 }; state.el.mesin[actor] += 4; p.s[0] = clamp(p.s[0] + 4, 0, 100); }
-            else { p.vehicle = { t: "koalisi besar", n: 4 + rnd(2) }; state.el.mesin[actor] += 20; p.debt += 2; }
-            if (state.lv.tier === 6) p.cawapres = true;
-            state.log.push(`${p.name} maju lewat ${p.vehicle.t}${p.vehicle.n ? " (" + p.vehicle.n + " partai)" : ""}.`);
-            if (state.p.every((q) => q.vehicle != null)) {
-                state.phase = "campaign"; state.step = 0; state.pick = [null, null]; state.el.turn = 0;
-                state.el.surprise = SURPRISE[rnd(SURPRISE.length)];
-            }
-        } else if (a.type === "campaign") {
-            const i = a.i;
-            if (ph !== "campaign" || actor !== mover() || !(i >= 0 && i < CAMPAIGN.length)) return;
-            const c = CAMPAIGN[i], other = 1 - actor, o = state.p[other];
-            let dana = 0, suara = 0, fx = "";
-            if (c.k === "blusukan") { dana = 4; suara = 5; state.el.seg[actor][0] += 3; o.s[0] = clamp(o.s[0] + 1, 0, 100); }
-            else if (c.k === "akbar") { dana = 14; suara = p.assets.logistik >= 14 ? 11 : 6; state.el.seg[actor][1] += 3; }
-            else if (c.k === "isu") {
-                dana = 6; suara = 0;
-                const ketahuan = Math.random() < (p.s[4] < 50 ? 0.55 : 0.35);
-                if (ketahuan) { p.s[4] = clamp(p.s[4] - 6, 0, 100); p.s[0] = clamp(p.s[0] - 8, 0, 100); p.assets.skandal.push("black campaign"); fx = " (ketahuan!)"; }
-                else { state.el.suara[other] -= 9; fx = " (lawan −9)"; }
-            } else { suara = 3; state.el.mesin[actor] += 6; p.debt += 1; p.assets.logistik += 16; }
-            p.assets.logistik = Math.max(0, p.assets.logistik - dana);
-            state.el.suara[actor] += suara;
-            state.log.push(`${p.name}: ${c.n}${fx}`);
-            state.pick[actor] = i;
-            if (++state.step === 2) {
-                const rev = state.pick.map((x) => CAMPAIGN[x]?.n || "?");
-                state.el.intel.push(`Giliran ${state.el.turn + 1}: lawan terlihat memakai ${rev[1 - me]}.`);
-                state.el.turn++; state.step = 0; state.pick = [null, null];
-                if (state.el.turn >= 4) { state.phase = "debat"; state.log.push("Debat kandidat dimulai."); }
-            }
-        } else if (a.type === "debate") {
-            if (ph !== "debat" || state.dans[actor] != null || !(a.i >= 0 && a.i < 3)) return;
-            state.dans[actor] = a.i;
-            if (state.dans.every((x) => x != null)) {
-                state.p.forEach((q, k) => {
-                    const an = DEBATE[state.dq].a[state.dans[k]], ok = an ? q.s[an[1]] >= an[2] : null;
-                    const pen = q.assets.skandal.length ? 12 : 8;
-                    q.deb += an ? (ok ? 10 : -pen) : 3;
-                    state.log.push(`${q.name}: ${an ? (ok ? "klaim terbukti (+10)" : `blunder disoraki (−${pen})`) : "jawaban normatif (+3)"}`);
-                });
-                state.dq++; state.dans = [null, null];
-                if (state.dq >= DEBATE.length) countVotes();
-            }
-        } else if (a.type === "sengketa") {
-            if (ph !== "sengketa" || state.pick[actor] != null || !(a.i >= 0 && a.i < 2)) return;
-            state.pick[actor] = a.i;
-            if (state.pick.every((x) => x != null)) resolveSengketa();
         } else return;
         state.log = state.log.slice(-7);
         publish();
     }
 
-    function countVotes() {
-        const el = state.el;
-        el.votes = state.p.map((q, k) => Math.max(0, Math.round(
-            el.suara[k] + q.s[0] * 0.35 + el.mesin[k] + q.debt * -2 + el.surprise.v[k],
-        )));
-        el.margin = Math.abs(el.votes[0] - el.votes[1]);
-        state.log.push(`Coblosan: ${el.votes[0]} vs ${el.votes[1]} (selisih ${el.margin}%).`);
-        if (el.margin < 2) {
-            state.phase = "sengketa"; state.step = 0; state.pick = [null, null];
-            state.log.push("Selisih <2%: gugatan sengketa pemilu diajukan.");
-        } else {
-            const w = el.votes[0] > el.votes[1] ? 0 : 1;
-            mkOver(w, "Pemilu selesai.");
-        }
-    }
-    function resolveSengketa() {
-        const el = state.el;
-        state.p.forEach((q, k) => {
-            const administrasi = state.reports.filter((r) => r.p[k] === 1 && r.eta[k] === 0).length;
-            const ok = state.pick[k] === 0 ? (q.s[4] >= 60 && administrasi >= 1) : (q.support >= 55 || q.assets.logistik >= 20);
-            if (ok) el.votes[k] += 3;
-            else { el.votes[k] = Math.max(0, el.votes[k] - 2); q.s[4] = clamp(q.s[4] - 4, 0, 100); }
-            state.log.push(`${q.name}: ${ok ? "gugatan dikabulkan (+3)" : "gugatan ditolak (−2, Itg −4)"}.`);
-        });
-        const w = el.votes[0] > el.votes[1] ? 0 : el.votes[0] < el.votes[1] ? 1 : -1;
-        mkOver(w, "Sengketa pemilu diputuskan.");
-    }
-
-    function submitAction(a) {
-        if (online && !room.isHost) { room.sendAction(a).catch(console.warn); return; }
-        applyAction(a, playerIndex);
-    }
-    function publish() { render(); if (online && room.isHost) room.publishState(state).catch(console.warn); }
+    function submitAction(a) { applyAction(a); }
+    function publish() { render(); }
 
     const canAct = () => {
         if (!state || state.over || ui.ov) return false;
-        const P = state.p[me], ph = state.phase;
-        return ph === "play" || ph === "campaign"
-            ? mover() === me
-            : ph === "staff" ? P.staff.length < TIER_CFG[state.lv.tier].staff
-                : ph === "janji" ? P.janji == null
-                    : ph === "budget" ? !state.bd[me]
-                        : ph === "declare" ? P.vehicle == null
-                            : ph === "debat" ? state.dans[me] == null
-                                : ph === "sengketa" ? state.pick[me] == null : false;
+        const P = state.p[0], ph = state.phase;
+        return ph === "staff" ? P.staff.length < TIER_CFG[state.lv.tier].staff
+            : ph === "janji" ? P.janji == null
+                : ph === "budget" ? !state.bd
+                    : ph === "play";
     };
     const confirm = (i) => {
         if (!canAct()) return;
@@ -1165,7 +830,7 @@ export function mount(root, context = {}) {
         const ph = state.phase;
         if (ph === "janji") { if (ui.jn.length === 3) submitAction({ type: "janji", j: [...ui.jn] }); return; }
         if (ph === "budget") return submitAction({ type: "budget", b: [...ui.bud] });
-        submitAction({ type: ph === "staff" ? "staff" : ph === "declare" ? "declare" : ph === "campaign" ? "campaign" : ph === "debat" ? "debate" : ph === "sengketa" ? "sengketa" : "choose", i });
+        submitAction({ type: ph === "staff" ? "staff" : "choose", i });
     };
     function toggleJn(i) {
         if (!canAct() || state.phase !== "janji") return;
@@ -1194,12 +859,11 @@ export function mount(root, context = {}) {
     }
     function handleInput(e) {
         const sl = e.target.closest?.("[data-sl]");
-        if (!sl || !state || state.phase !== "budget" || state.bd[me]) return;
+        if (!sl || !state || state.phase !== "budget" || state.bd) return;
         ui.bud = rebal(ui.bud, +sl.dataset.sl, +sl.value);
         paintBud();
     }
     function newGame() {
-        if (online && !room.isHost) return;
         career = loadCareer();
         if (ui.setup.mode === "karier") ui.setup.tier = career.tier;
         state = null; sel = 0; saved = false; ui.jn = []; ui.bud = [25, 25, 25, 25]; ui.tab = "desk";
@@ -1214,8 +878,8 @@ export function mount(root, context = {}) {
         };
         set("tier", state ? state.lv.name : TIERS[clamp(ui.setup.tier || 0, 0, TIERS.length - 1)]);
         set("round", state ? `${Math.min(state.round + 1, state.lv.term)}/${state.lv.term}` : "—");
-        set("score", state ? score(state.p[me]) : 0);
-        const P = state?.p[me];
+        set("score", state ? score(state.p[0]) : 0);
+        const P = state?.p[0];
         set("mission", state
             ? `${state.lv.missions.filter((m) => P.s[m.i] >= m.v).length}/${state.lv.missions.length} · ${state.lv.paths} jalur`
             : "0/0");
@@ -1255,7 +919,6 @@ export function mount(root, context = {}) {
         const want = typeof on === "boolean" ? on : ui.ov !== "pause";
         if (want) {
             if (ui.ov === "help" || ui.ov === "cheat") return;
-            clearTimeout(botTimer); botTimer = 0; // hentikan bot; tidak ada anchor Date.now() di game ini
             setOv("pause");
         } else {
             if (ui.ov !== "pause") return;
@@ -1269,31 +932,29 @@ export function mount(root, context = {}) {
         if (ui.ov === "setup") { setOv(null); render(); return; }
     }
     function restartGame() {
-        if (online && !room.isHost) return;
         setOv(null);
         newGame();
     }
 
     /* ---------- render ---------- */
     const fx = (e) => e.map((v, j) => v ? `<u class="${v > 0 ? "up" : "dn"}">${ST[j][1]} ${ui.nums ? (v > 0 ? "+" : "") + v : (v > 0 ? "▲" : "▼").repeat(Math.abs(v) >= 8 ? 2 : 1)}</u>` : "").join("");
-    const pCard = (i) => {
-        const p = state.p[i];
+    const pCard = () => {
+        const p = state.p[0];
         const a = p.assets;
-        return `<div class="pn-p${i === me ? " me" : ""}"><div class="pn-ph"><b>${esc(p.name)}${i === me ? " (kamu)" : ""}</b><span>P${state.seat[i]}${p.cheat ? " · cheat" : ""}</span></div>
+        return `<div class="pn-p me"><div class="pn-ph"><b>${esc(p.name)}</b><span>${p.cheat ? "cheat" : TIERS[state.lv.tier]}</span></div>
       <div class="pn-m" style="font-size:11px">${p.staff.length ? p.staff.map((g) => esc(g.n) + "·" + g.ty).join(", ") : "tanpa bawahan"}${p.viral ? " · #viral" : ""}${p.janji ? "<br>Janji: " + jshort(p) : ""}</div>
       <div class="pn-stat"><span>🤝 ${a.sosial}</span><span>🔗 ${a.jaringan.length}</span><span>💰 ${a.logistik}</span><span>⚑ ${a.prestasi.length}</span><span>Dukungan ${p.support}</span></div>
       ${ST.map(([n], j) => `<div class="pn-s"><span>${n}</span><span>${p.s[j]}</span><div class="pn-bar"><i${p.s[j] < 25 ? ' class="lo"' : ""} style="width:${Math.max(0, p.s[j])}%"></i></div></div>`).join("")}</div>`;
     };
 
     function deskView() {
-        const ph = state.phase, P = state.p[me], mv = mover();
+        const ph = state.phase, P = state.p[0];
         if (ph === "staff") {
             const need = TIER_CFG[state.lv.tier].staff;
             const used = new Set(P.staff.map((g) => g.n));
             return {
-                small: P.staff.length >= need ? "Menunggu lawan memilih tim…" : `Awal jabatan · pilih ${need - P.staff.length} bawahan lagi`,
+                small: P.staff.length >= need ? "Tim sudah lengkap." : `Awal jabatan · pilih ${need - P.staff.length} bawahan lagi`,
                 h: "Siapa yang kamu angkat?", dis: P.staff.length >= need,
-                pk: -1,
                 items: state.staffOpts.filter((g) => !used.has(g.n)).map((g) => ({
                     l: `${g.n} · ${g.ty} · ${g.pos}`,
                     sub: `Kompetensi ${g.kom} · Loyalitas ${g.loy ?? 60} · Integritas ${g.int} · ${g.info}`,
@@ -1303,85 +964,50 @@ export function mount(root, context = {}) {
         }
         if (ph === "janji") {
             return {
-                small: P.janji != null ? "Menunggu lawan…" : "Kampanye · pilih 3 janji yang ditagih di akhir",
-                h: "Janji kampanye", dis: P.janji != null, pk: -1,
-                items: JANJI.map((j, i) => ({ l: j.l, sub: `${ST[j.i][0]} ≥ ${state.lv.jn[i]} · ${ui.nums ? "" : ""}` })),
+                small: P.janji != null ? "Janji sudah diumumkan." : "Kampanye · pilih 3 janji yang ditagih di akhir",
+                h: "Janji kampanye", dis: P.janji != null,
+                items: JANJI.map((j, i) => ({ l: j.l, sub: `${ST[j.i][0]} ≥ ${state.lv.jn[i]}` })),
             };
         }
         if (ph === "budget") {
             return {
-                small: state.bd[me] ? "Menunggu lawan…" : "Musrenbang · bagi 100% anggaran antar sektor",
-                h: "Alokasi anggaran", dis: state.bd[me], pk: -1, items: [],
-            };
-        }
-        if (ph === "declare") {
-            const opts = [
-                { l: "Koalisi partai", sub: "Mesin +12 · bagi 2–3 jatah kabinet" },
-                { l: "Independen", sub: "Butuh 💰20 · verifikasi KTP · mesin +4 · Per +4" },
-                { l: "Koalisi besar", sub: "Mesin +20 · utang 4–5 jatah kabinet" },
-            ];
-            return {
-                small: P.vehicle ? "Menunggu lawan…" : "Deklarasi pencalonan · pilih kendaraan politik",
-                h: "Kendaraan politik", dis: P.vehicle != null, pk: -1, items: opts,
-            };
-        }
-        if (ph === "campaign") {
-            return {
-                small: `Kampanye ${state.el.turn + 1}/4 · ${mv === me ? "giliranmu" : "lawan berkampanye…"} · 💰 ${P.assets.logistik}`,
-                h: "Strategi kampanye", dis: mv !== me,
-                pk: mv === me && state.step === 1 ? state.pick[1 - me] : -1,
-                items: CAMPAIGN.map((c) => ({ l: c.n, sub: c.d })),
-            };
-        }
-        if (ph === "debat") {
-            const q = DEBATE[state.dq];
-            return {
-                small: `Debat ${state.dq + 1}/${DEBATE.length} · ${state.dans[me] != null ? "menunggu lawan…" : "klaimmu diuji rekam jejak"}${P.assets.skandal.length ? " · skandal lama bisa diungkit" : ""}`,
-                h: q.q, dis: state.dans[me] != null, pk: state.dans[me] ?? -1,
-                items: [...q.a.map((an) => ({ l: an[0], sub: ui.nums ? `Butuh ${ST[an[1]][0]} ≥ ${an[2]}` : "Berisiko: +10 atau −8" })), { l: "Jawab normatif", sub: "Aman: +3" }],
-            };
-        }
-        if (ph === "sengketa") {
-            return {
-                small: `Sengketa pemilu · selisih ${state.el.margin}% · bukti administrasi: ${state.reports.filter((r) => r.p[me] === 1 && r.eta[me] === 0).length}`,
-                h: "Gugatan hasil pemilu", dis: state.pick[me] != null, pk: state.pick[me] ?? -1,
-                items: [
-                    { l: "Tunjukkan integritas & bukti administrasi", sub: "Butuh Integritas ≥60 dan minimal 1 disposisi rapi" },
-                    { l: "Mobilisasi saksi & massa", sub: "Butuh Dukungan Pusat ≥55 atau dana logistik ≥20" },
-                ],
+                small: state.bd ? "Anggaran sudah ditetapkan." : "Musrenbang · bagi 100% anggaran antar sektor",
+                h: "Alokasi anggaran", dis: state.bd, items: [],
             };
         }
         const ev = state.lv.deck[state.round];
         return {
-            small: mv === me
-                ? `Giliranmu${state.step === 0 ? " · Inisiatif +2 Kepercayaan" : " · lawan sudah memilih"}`
-                : `${esc(state.p[mv].name)} sedang memilih…`,
+            small: state.sub === "instr" ? "Instruksi atasan" : `Giliran ${state.round + 1}/${state.lv.term} · Inisiatif +2 Kepercayaan`,
             h: state.sub === "instr" ? state.instr.h : ev.h,
-            dis: mv !== me,
-            pk: mv === me && state.step === 1 ? state.pick[1 - me] : -1,
+            dis: false,
             items: state.sub === "instr"
                 ? state.instr.o.map((o) => ({ l: o.l, sub: `Dukungan Pusat ${o.sup > 0 ? "+" : ""}${o.sup}`, fx: fx(o.e) }))
                 : ev.o.map((x) => ({ l: x.l, fx: fx(x.e) })),
         };
     }
 
-    function renderDesk(mid, v) {
+    function renderDesk(v) {
         const ph = state.phase;
-        let html = mid;
-        if (ph === "staff" || ph === "declare" || ph === "campaign" || ph === "debat" || ph === "sengketa" || ph === "play") {
-            const sd = ph === "play" && mover() === me
-                ? `<button class="pn-btn" style="margin-top:10px;width:100%;text-align:left" type="button" data-sidak ${v.dis || state.p[me].sidak < 1 || state.p[me].s[1] <= 5 ? "disabled" : ""}>Sidak lapangan (sisa ${state.p[me].sidak}) · Per +4, Stb −3, Kas −2, padamkan viral</button>` : "";
-            const best = ui.hint && ph === "play" && mover() === me ? bestIdx([1, 1, 1, 1, 1], 0) : -1;
-            html = `<div class="pn-ev"><small>${v.small}</small><h3>${esc(v.h)}</h3><div class="pn-op">
-        ${v.items.map((x, i) => `<button class="pn-o${!v.dis && sel === i ? " on" : ""}${best === i ? " hint" : ""}${v.pk === i ? " pk" : ""}" type="button" data-opt="${i}" ${v.dis ? "disabled" : ""}>
-          <span>${esc(x.l)}${v.pk === i ? ' <small class="pn-m">· dipilih</small>' : ""}${x.sub ? `<br><small class="pn-m">${esc(x.sub)}</small>` : ""}</span><span class="pn-fx">${x.fx || ""}</span></button>`).join("")}</div>${sd}</div>`;
+        if (ph === "staff" || ph === "play") {
+            const sd = ph === "play"
+                ? `<button class="pn-btn" style="margin-top:10px;width:100%;text-align:left" type="button" data-sidak ${v.dis || state.p[0].sidak < 1 || state.p[0].s[1] <= 5 ? "disabled" : ""}>Sidak lapangan (sisa ${state.p[0].sidak}) · Per +4, Stb −3, Kas −2, padamkan viral</button>` : "";
+            const best = ui.hint && ph === "play" ? bestIdx([1, 1, 1, 1, 1], 0) : -1;
+            return `<div class="pn-ev"><small>${v.small}</small><h3>${esc(v.h)}</h3><div class="pn-op">
+        ${v.items.map((x, i) => `<button class="pn-o${!v.dis && sel === i ? " on" : ""}${best === i ? " hint" : ""}" type="button" data-opt="${i}" ${v.dis ? "disabled" : ""}>
+          <span>${esc(x.l)}${x.sub ? `<br><small class="pn-m">${esc(x.sub)}</small>` : ""}</span><span class="pn-fx">${x.fx || ""}</span></button>`).join("")}</div>${sd}</div>`;
         }
-        return html;
+        return "";
+    }
+    function evalOpt(p, o, w, noise, init) {
+        const ns = p.s.map((v, i) => Math.min(100, v + (p.shield && o.e[i] < 0 ? 0 : o.e[i]) + (init && i === 0 ? 2 : 0)));
+        let sc = ns.reduce((a, v, i) => a + v * (w[i] ?? 1) - (v < 30 ? (30 - v) * 3 : 0), 0);
+        if (ns.some((v) => v <= 4)) sc -= 500;
+        return sc + Math.random() * noise;
     }
     function bestIdx(w, noise) {
-        const ev = state.lv.deck[state.round], p = state.p[mover()], init = state.step === 0;
+        const ev = state.lv.deck[state.round], p = state.p[0];
         let b = 0, bs = -1e9;
-        ev.o.forEach((o, i) => { const s = evalOpt(p, o, w, noise, init); if (s > bs) { bs = s; b = i; } });
+        ev.o.forEach((o, i) => { const s = evalOpt(p, o, w, noise, true); if (s > bs) { bs = s; b = i; } });
         return b;
     }
 
@@ -1389,35 +1015,31 @@ export function mount(root, context = {}) {
         const b = $("[data-board]");
         if (!b) return;
         if (!state) {
-            b.innerHTML = '<p class="pn-m">Menunggu host menyiapkan level…</p>';
+            b.innerHTML = '<p class="pn-m">Memuat permainan…</p>';
             stat("Menunggu"); syncHud(); return;
         }
-        const key = state.phase + state.round + ":" + state.step + ":" + state.dq + ":" + state.sub + ":" + ui.tab;
-        if (key !== lastKey) { lastKey = key; sel = 0; if (state.phase === "budget") ui.bud = [...state.p[me].alloc]; }
-        const L = state.lv, o = state.over, ph = state.phase, P = state.p[me], opp = 1 - me;
+        const key = state.phase + state.round + ":" + state.sub + ":" + ui.tab;
+        if (key !== lastKey) { lastKey = key; sel = 0; if (state.phase === "budget") ui.bud = [...state.p[0].alloc]; }
+        const L = state.lv, o = state.over, ph = state.phase, P = state.p[0];
         let mid = "";
         if (o) {
-            const best0 = bestGet(), win = o.w === me;
-            if (win && !saved) {
-                saved = true;
-                try { if (o.sc[me] > best0) localStorage.setItem(META.bestKey, String(o.sc[me])); } catch { }
-            }
-            const naik = state.career && win && gateMet(P, L.tier);
-            mid = `<div class="pn-ev"><h3>${o.w < 0 ? "Seri" : win ? "Kamu menang" : esc(state.p[o.w].name) + " menang"}</h3>
-        <p class="pn-m">${esc(o.why)}${state.career ? (naik ? ` Naik ke ${TIERS[Math.min(TIERS.length - 1, L.tier + 1)]}.` : win ? " Syarat naik jabatan belum terpenuhi." : " Jeda 1 siklus, aset karier tetap.") : ""}</p>
-        <p>${esc(P.name)}: <b>${o.sc[me]}</b> · ${esc(state.p[opp].name)}: <b>${o.sc[opp]}</b></p>
+            const best0 = bestGet();
+            const naik = state.career && o.win && gateMet(P, L.tier);
+            mid = `<div class="pn-ev"><h3>${o.win ? "Masa jabatan berhasil" : "Masa jabatan berakhir"}</h3>
+        <p class="pn-m">${esc(o.why)}${state.career ? (naik ? ` Naik ke ${TIERS[Math.min(TIERS.length - 1, L.tier + 1)]}.` : o.win ? " Syarat naik jabatan belum terpenuhi." : " Jeda 1 siklus, aset karier tetap.") : ""}</p>
+        <p>Skor: <b>${o.sc}</b></p>
         <p class="pn-m">Janji: ${jshort(P) || "—"} (${JP(P) >= 0 ? "+" : ""}${JP(P)} poin)</p>
         <p class="pn-m">Modal: Sosial ${P.assets.sosial} · Jaringan ${P.assets.jaringan.length} · Logistik ${P.assets.logistik} · Prestasi ${P.assets.prestasi.length} · Skandal ${P.assets.skandal.length}</p>
-        <p class="pn-m">Peringkat: ${rank} · Skor terbaik: ${Math.max(best0, win ? o.sc[me] : 0)}</p>
-        ${!online || room.isHost ? '<button class="pn-btn" type="button" data-new>Main lagi</button>' : '<p class="pn-m">Menunggu host memulai level baru…</p>'}</div>`;
+        <p class="pn-m">Peringkat: ${rank} · Skor terbaik: ${Math.max(best0, o.sc)}</p>
+        <button class="pn-btn" type="button" data-new>Main lagi</button></div>`;
         } else if (ph === "janji") {
             const done = P.janji != null, pick = done ? P.janji : ui.jn;
-            mid = `<div class="pn-ev"><small>${done ? "Menunggu lawan…" : "Pilih 3 janji kampanye, ditagih di akhir masa jabatan"}</small><h3>Janji kampanye</h3><div class="pn-op">
+            mid = `<div class="pn-ev"><small>${done ? "Janji sudah diumumkan." : "Pilih 3 janji kampanye, ditagih di akhir masa jabatan"}</small><h3>Janji kampanye</h3><div class="pn-op">
         ${JANJI.map((j, i) => `<button class="pn-o${pick.includes(i) ? " on" : ""}" type="button" data-jn="${i}" ${done ? "disabled" : ""}><span>${esc(j.l)}<br><small class="pn-m">${ST[j.i][0]} ≥ ${L.jn[i]}</small></span><span class="pn-fx"><u class="up">+${j.g}</u><u class="dn">−${j.b}</u></span></button>`).join("")}</div>
         ${done ? "" : `<button class="pn-btn" style="margin-top:10px;width:100%" type="button" data-janji ${ui.jn.length === 3 ? "" : "disabled"}>Umumkan janji</button>`}</div>`;
         } else if (ph === "budget") {
-            const done = state.bd[me];
-            mid = `<div class="pn-ev"><small>${done ? "Menunggu lawan…" : "Musrenbang · bagi 100% anggaran antar sektor"}</small><h3>Alokasi anggaran</h3>
+            const done = state.bd;
+            mid = `<div class="pn-ev"><small>${done ? "Anggaran sudah ditetapkan." : "Musrenbang · bagi 100% anggaran antar sektor"}</small><h3>Alokasi anggaran</h3>
         ${SECT.map((n, i) => `<label class="pn-sl"><span>${n}</span><input type="range" min="0" max="100" step="1" value="${ui.bud[i]}" data-sl="${i}" ${done ? "disabled" : ""}><b data-sv="${i}">${ui.bud[i]}%</b></label>`).join("")}
         <p class="pn-m" data-bf></p>
         <p class="pn-m">Loyalitas bawahan saat ini: ${P.loyal}% · efek tim: ${vecTxt(teamVec(P)) || "netral"}</p>
@@ -1425,13 +1047,12 @@ export function mount(root, context = {}) {
         } else if (ui.tab === "aspirasi") {
             mid = `<div class="pn-ev"><small>Keluhan masuk, urgensi & bola salju viral</small><h3>Aspirasi & Medsos</h3>
         ${state.reports.length ? state.reports.map((r) => {
-                const mine = r.p[me];
-                const doneBy = r.p.map((x, k) => x != null ? state.p[k].name : null).filter(Boolean).join(", ");
+                const mine = r.p;
                 const opts = mine == null ? `<div class="pn-ra">
-              <button class="pn-btn" type="button" data-resp="0" data-id="${r.id}" ${state.p[me].sidak < 1 || state.p[me].s[1] <= 5 ? "disabled" : ""}>Respon Cepat</button>
+              <button class="pn-btn" type="button" data-resp="0" data-id="${r.id}" ${P.sidak < 1 || P.s[1] <= 5 ? "disabled" : ""}>Respon Cepat</button>
               ${P.staff.length ? `<select data-assign="${r.id}">${P.staff.map((g, i) => `<option value="${i}">${esc(g.n)} · ${g.pos}</option>`).join("")}</select><button class="pn-btn" type="button" data-resp="1" data-id="${r.id}">Disposisi</button>` : ""}
               <button class="pn-btn" type="button" data-resp="2" data-id="${r.id}">Abaikan</button></div>`
-                    : `<p class="pn-m">Statusmu: ${mine === 0 ? "respon cepat" : mine === 1 ? `disposisi (${r.eta[me] > 0 ? r.eta[me] + " giliran lagi" : "selesai"})` : "diabaikan"}. ${doneBy ? "· " + esc(doneBy) : ""}</p>`;
+                    : `<p class="pn-m">Status: ${mine === 0 ? "respon cepat" : mine === 1 ? `disposisi (${r.eta > 0 ? r.eta + " giliran lagi" : "selesai"})` : "diabaikan"}.</p>`;
                 return `<div class="pn-rp${r.viral ? " viral" : ""}"><div class="pn-rh"><span>${esc(r.h)}</span><span class="pn-tag${r.viral ? " hot" : ""}">${r.viral ? "#VIRAL" : "⌛" + r.timer}</span></div>
             <div class="pn-rb">${esc(r.b)}</div>
             <div class="pn-stat"><span>Urgensi ${"▲".repeat(r.u)}</span><span>Kebutuhan: ${r.need}</span>${mine == null && !r.viral ? `<span>sisa ${r.timer} giliran</span>` : ""}</div>${opts}</div>`;
@@ -1440,26 +1061,24 @@ export function mount(root, context = {}) {
         } else if (ui.tab === "tim") {
             mid = `<div class="pn-ev"><small>Manajemen bawahan</small><h3>Jajaran Bawahan</h3>
         <div class="pn-stat"><span>Loyalitas: <b>${P.loyal}%</b></span><span>Integritas rata-rata: ${P.staff.length ? Math.round(P.staff.reduce((a, g) => a + g.int, 0) / P.staff.length) : "—"}</span></div>
-        ${P.staff.length ? P.staff.map((g, i) => `<div class="pn-mem"><div><b>${esc(g.n)}</b> · ${g.ty}<br><small class="pn-m">${esc(g.pos)} · Kom ${g.kom} · Loy ${g.loy ?? 60} · Itg ${g.int}</small></div><button class="pn-btn" type="button" data-mut="${i}" ${ph !== "play" || mover() !== me || P.staff.length < 2 ? "disabled" : ""}>Mutasi</button></div>`).join("") : '<p class="pn-m">Jabatan ini tidak punya bawahan. Kelola lingkungan sendiri.</p>'}
+        ${P.staff.length ? P.staff.map((g, i) => `<div class="pn-mem"><div><b>${esc(g.n)}</b> · ${g.ty}<br><small class="pn-m">${esc(g.pos)} · Kom ${g.kom} · Loy ${g.loy ?? 60} · Itg ${g.int}</small></div><button class="pn-btn" type="button" data-mut="${i}" ${ph !== "play" || P.staff.length < 2 ? "disabled" : ""}>Mutasi</button></div>`).join("") : '<p class="pn-m">Jabatan ini tidak punya bawahan. Kelola lingkungan sendiri.</p>'}
         <p class="pn-m">Loyalitas dipengaruhi porsi Gaji pegawai di musrenbang. Di bawah 35%, pelayanan melambat dan efek tim melemah. Salah disposisi ke Penjilat/Itg rendah memicu penyelewengan.</p></div>`;
         } else {
             const v = deskView();
-            mid = renderDesk(mid, v);
+            mid = renderDesk(v);
         }
 
         b.innerHTML = `
-      <div class="pn-pl">${pCard(me)}${pCard(opp)}</div>
+      <div class="pn-pl">${pCard()}</div>
       <p class="pn-m" style="margin:6px 0 0">Misi (+20): ${L.missions.map((m) => `${ST[m.i][0]} ≥ ${m.v}`).join(" dan ")} · ${L.paths} jalur</p>
-      <div class="pn-tabs">${TAB.map((t, i) => `<button class="pn-tab${ui.tab === t ? " on" : ""}" type="button" data-tab="${t}">${["Meja Kerja", "Aspirasi", "Bawahan"][i]}${t === "aspirasi" ? `<b>${state.reports.filter((r) => r.p[me] == null).length}</b>` : ""}</button>`).join("")}</div>
+      <div class="pn-tabs">${TAB.map((t, i) => `<button class="pn-tab${ui.tab === t ? " on" : ""}" type="button" data-tab="${t}">${["Meja Kerja", "Aspirasi", "Bawahan"][i]}${t === "aspirasi" ? `<b>${state.reports.filter((r) => r.p == null).length}</b>` : ""}</button>`).join("")}</div>
       ${mid}
-      ${state.el.intel.length && ph !== "end" ? `<ul class="pn-log">${state.el.intel.slice(-2).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
       <ul class="pn-log">${state.log.slice(-3).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
       <p class="pn-kb">Keyboard: ← → pilih, Enter konfirmasi, Tab ganti tab, S sidak, H bantuan, C cheat, P jeda, R restart.</p>`;
 
-        stat(o ? "Selesai" : ph === "staff" ? "Pilih tim" : ph === "janji" ? "Kampanye" : ph === "budget" ? "Musrenbang" : ph === "declare" ? "Deklarasi" : ph === "campaign" ? "Kampanye" : ph === "debat" ? "Debat" : ph === "sengketa" ? "Sengketa" : ph === "play" ? (mover() === me ? "Giliranmu" : "Menunggu lawan") : "Menunggu");
+        stat(o ? "Selesai" : ph === "staff" ? "Pilih tim" : ph === "janji" ? "Kampanye" : ph === "budget" ? "Musrenbang" : ph === "play" ? "Giliranmu" : "Menunggu");
         syncHud();
         if (ph === "budget" && !o) paintBud();
-        if (!online && !o && !ui.ov && !botTimer && botNeeds()) botTimer = setTimeout(botAct, 700);
     }
 
     function renderOv() {
@@ -1484,7 +1103,7 @@ export function mount(root, context = {}) {
             const body = $("[data-setup-body]");
             if (body) body.innerHTML = `
         <p class="pn-m">Mode:</p>
-        ${[["karier", "Karier (RT \u2192 Presiden)"], ["sandbox", "Sandbox (pilih jabatan & wilayah)"], ["acak", "Acak (duel seimbang)"]].map(([k, l]) => `<button class="gui-btn" type="button" data-md="${k}">${ui.setup.mode === k ? "\u25cf " : "\u25cb "}${l}</button>`).join("")}
+        ${[["karier", "Karier (RT \u2192 Presiden)"], ["sandbox", "Sandbox (pilih jabatan & wilayah)"]].map(([k, l]) => `<button class="gui-btn" type="button" data-md="${k}">${ui.setup.mode === k ? "\u25cf " : "\u25cb "}${l}</button>`).join("")}
         <p class="pn-m">Jabatan:</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${TIERS.map((t, i) => `<button class="gui-btn" type="button" data-tr="${i}" style="font-size:12px">${ui.setup.tier === i ? "\u25cf " : ""}${esc(t)}</button>`).join("")}</div>
         <p class="pn-m">Wilayah:</p>
@@ -1533,7 +1152,7 @@ export function mount(root, context = {}) {
         if (jn) return toggleJn(+jn.dataset.jn);
         if (t("[data-janji]") || t("[data-budget]")) return confirm(0);
         if (t("[data-new]")) return newGame();
-        if (t("[data-sidak]")) { if (canAct() && state.phase === "play") submitAction({ type: "respond", how: 0, id: state.reports.find((r) => r.p[me] == null)?.id || "" }); return; }
+        if (t("[data-sidak]")) { if (canAct() && state.phase === "play") submitAction({ type: "respond", how: 0, id: state.reports.find((r) => r.p == null)?.id || "" }); return; }
         const op = t("[data-opt]");
         if (op && !op.disabled) {
             const i = +op.dataset.opt;
@@ -1578,7 +1197,7 @@ export function mount(root, context = {}) {
         if (k === "s" || k === "S") {
             if (state.phase === "play") {
                 e.preventDefault();
-                const r = state.reports.find((x) => x.p[me] == null);
+                const r = state.reports.find((x) => x.p == null);
                 if (r) submitAction({ type: "respond", how: 0, id: r.id });
             }
         } else if (k === "ArrowLeft" || k === "ArrowUp") {
@@ -1598,28 +1217,15 @@ export function mount(root, context = {}) {
     } catch { }
     renderOv();
 
-    if (online) {
-        room.onRoom(() => { render(); });
-        if (room.isHost) {
-            newState();
-            publish();
-            room.onAction((action) => applyAction(action, 1));
-        } else {
-            room.onState((nextState) => { state = nextState; render(); });
-            room.sendAction({ type: "join", name: playerName }).catch(console.warn);
-            render();
-        }
-    } else {
-        newState();
-        render();
-    }
+    newState();
+    render();
+    renderOv();
 
     return {
         destroy() {
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);
             root.removeEventListener("input", handleInput);
-            clearTimeout(botTimer);
             root.replaceChildren();
         },
     };

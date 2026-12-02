@@ -4,11 +4,8 @@
   - File game mengikuti template baru: export META + export mount(root, context).
   - id harus sama dengan nama file tanpa .js ("word-scramble").
   - Setelah mengubah META, jalankan: node tools/build-games-manifest.mjs
-  - Mode:
-      mode "ai"   -> solo vs Bot (giliran jalan diundi, cheat tersedia).
-      mode "room" -> multiplayer online (host authoritative; posisi P1/P2
-                     dan giliran pertama diundi acak setiap match).
-  - Layout mengikuti sistem Airplane Combat: HUD bar + board fill + overlay modal.
+  - Mode: singleplayer. Pemain menyelesaikan 8 kata acak yang selalu solvable.
+  - Layout mengikuti UI kit bersama: HUD bar + info panel + board + overlay modal.
 */
 
 import { createGameShell } from "../JS/game-ui.js";
@@ -18,7 +15,7 @@ export const META = {
     name: "Word Scramble",
     category: "words",
     catLabel: "Word",
-    desc: "Unscramble the tiles before the clock runs out. Face a bot or a friend across eight random, always-solvable levels.",
+    desc: "Unscramble the tiles before the clock runs out across eight random, always-solvable levels.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="9" width="11" height="14" rx="3" transform="rotate(-9 10.5 16)"/><rect x="18.5" y="7" width="11" height="14" rx="3" transform="rotate(7 24 14)"/><rect x="32" y="10" width="11" height="14" rx="3" transform="rotate(-5 37.5 17)"/><path d="M14 36c3 4 8 5 12 3"/><path d="M26.5 39l.7-4.4-4.4-.7"/></svg>',
     bg: ["#fef3c7", "#fbbf24"],
     bestKey: "wordScrambleBest",
@@ -153,11 +150,6 @@ function pickLevel(rnd) {
 function roundScore(msLeft) {
     return 100 + Math.max(0, Math.floor(msLeft / 1000)) * 4;
 }
-function botPlan(len) {
-    const p = len <= 4 ? 0.8 : len === 5 ? 0.74 : len === 6 ? 0.58 : 0.44;
-    const delay = Math.min(20000, 4000 + Math.random() * (len >= 6 ? 14000 : 11000));
-    return { p, delay };
-}
 const esc = (s) =>
     String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clean = (s) => String(s || "").toUpperCase().replace(/[^A-Z]/g, "");
@@ -166,24 +158,19 @@ const clean = (s) => String(s || "").toUpperCase().replace(/[^A-Z]/g, "");
    MOUNT
 ============================================================ */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const isHost = !online || Boolean(room.isHost); // AI mode bertindak sebagai "host" lokal
-    const vsBot = !online;
-    let roomData = room?.room || null;
+    const { onExit = () => { } } = context;
 
     let state = null;
     let entry = [];            // index tile yang dipakai untuk jawaban (UI lokal)
-    let helpOpen = false;      // modal How to play (internal, first-run)
+    let helpOpen = true;       // modal How to play muncul terlebih dahulu saat masuk game
     let cheatsOpen = false;    // modal Cheats
-    let paused = false;        // local pause: timer + bot + reveal ikut berhenti
+    let paused = false;        // local pause: timer + reveal ikut berhenti
     let pauseAt = 0;           // Date.now() saat pause dimulai
     let clockShift = 0;        // akumulasi durasi pause (virtual clock)
     let localToast = null;     // feedback lokal (mis. jawaban belum lengkap)
     let shakeNow = false;
-    let timers = [], botTm = null, tick = null;
+    let timers = [], tick = null;
     let lastKey = "", lastWrongSeen = 0;
-    const offs = [];
 
     /* Virtual clock: semua deadline & timer memakai now() agar pause tidak meloncat. */
     const now = () => Date.now() - clockShift;
@@ -191,7 +178,6 @@ export function mount(root, context = {}) {
     function armTimer(entryTm) {
         entryTm.tm = setTimeout(() => {
             timers = timers.filter((x) => x !== entryTm);
-            if (entryTm === botTm) botTm = null;
             entryTm.fn();
         }, Math.max(0, entryTm.due - now()));
     }
@@ -204,14 +190,7 @@ export function mount(root, context = {}) {
     const clearTimers = () => {
         timers.forEach((t) => { if (t.tm) clearTimeout(t.tm); });
         timers = [];
-        botTm = null;
     };
-    function cancelBot() {
-        if (!botTm) return;
-        timers = timers.filter((t) => t !== botTm);
-        if (botTm.tm) clearTimeout(botTm.tm);
-        botTm = null;
-    }
     function setPaused(on) {
         if (paused === on) return;
         if (on) {
@@ -229,8 +208,6 @@ export function mount(root, context = {}) {
         render();
     }
 
-    const mySeat = () =>
-        !online ? 0 : room.isHost ? (state ? state.hostSeat : 0) : state ? 1 - state.hostSeat : 1;
     const cur = () => state.words[Math.min(state.idx, ROUNDS - 1)];
     const remaining = () =>
         !state || state.phase !== "playing"
@@ -239,25 +216,15 @@ export function mount(root, context = {}) {
                 ? state.frozenLeft
                 : Math.max(0, state.deadline - now());
     const canEdit = () =>
-        Boolean(state) && state.phase === "playing" && state.turn === mySeat() && !helpOpen && !cheatsOpen && !paused;
-
-    /* ---------- first-run internal help ---------- */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("wordScrambleHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("wordScrambleHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
+        Boolean(state) && state.phase === "playing" && !helpOpen && !cheatsOpen && !paused;
 
     /* ---------- shell (UI kit bersama) ---------- */
     const ui = createGameShell(root, {
       prefix: "wsc",
       category: context.category || META.category,
-      hud: { keys: { level: "round", score: "s0", time: "time" }, hiddenChips: ["best"] },
+      hud: { keys: { level: "round", score: "score", time: "time" }, hiddenChips: ["best"] },
       info: [
-        { raw: '<span class="gui-chip wsc-chip">P1 <span class="wsc-name" data-hud="name0">You</span></span>' },
-        { raw: '<span class="gui-chip wsc-chip">P2 <span class="wsc-name" data-hud="name1">Bot</span> <b data-hud="s1">0</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="turn">Coin flip on start</span>' },
+        { raw: '<span class="gui-chip">SOLVED <b data-hud="solved">0</b>/' + ROUNDS + '</span>' },
         { raw: '<span class="gui-chip">SKIP <b data-hud="skipn">' + SKIPS + '</b></span>' },
         { raw: '<span class="gui-chip wsc-dots" data-hud="dots"></span>' },
         { raw: '<span class="gui-chip wsc-bar"><i data-hud="bar"></i></span>' },
@@ -286,8 +253,8 @@ export function mount(root, context = {}) {
       overlays: {
         start: {
           title: "Word Scramble",
-          headExtra: '<span class="gui-tag" data-sc-tag>' + (online ? "Online" : "VS Bot") + '</span>',
-          body: '<p>The tiles hide a real word with its letters mixed up. Build the answer from the letter buttons (or type it) and submit before the 25-second clock empties. Eight rounds, turns alternate, faster solves earn more points.</p><div data-sc-startinfo></div>',
+          headExtra: '<span class="gui-tag">Singleplayer</span>',
+          body: '<p>The tiles hide a real word with its letters mixed up. Build the answer from the letter buttons (or type it) and submit before the 25-second clock empties. Eight rounds, faster solves earn more points.</p><div data-sc-startinfo></div>',
           primary: "Start game", primaryAction: "start",
           actions: [{ label: "How to play", attrs: ' data-act="howto"' }],
         },
@@ -303,18 +270,16 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Rules", items: [
               "Unscramble the tiles into the hidden word before the 25-second timer empties.",
-              "Turns alternate; a coin flip decides who starts. Each side plays 4 of the 8 rounds.",
+              "There are " + ROUNDS + " rounds. Words get longer in later rounds.",
               "Score: 100 points + 4 per second left. Wrong guesses cost only time.",
               "After " + WRONG_FOR_HINT + " wrong guesses a hint appears: a clue plus the first letter.",
-              "Each player has " + SKIPS + " skips. Skipping reveals the word but scores 0.",
-              "Every level is generated from a real word and is always solvable; words get longer in later rounds.",
+              "You have " + SKIPS + " skips. Skipping reveals the word but scores 0.",
+              "Every level is generated from a real word and is always solvable.",
             ] },
             { title: "Controls", items: [
               "Desktop: type A–Z, Backspace deletes, Enter submits, Esc clears. Mouse: click tiles to add, click a filled slot to remove.",
               "Mobile: tap the letter buttons, then Submit. No keyboard needed.",
-              (vsBot
-                ? "The Cheats button opens helpers (reveal, auto-solve, extra time, freeze, skips, hint). Using them flags the run."
-                : "Cheats are disabled in online matches for fairness."),
+              "The Cheats button opens helpers (reveal, auto-solve, extra time, freeze, skips, hint). Using them flags the run.",
               'Keys: <span class="gui-kbd">Shift+H</span> help · <span class="gui-kbd">Shift+C</span> cheats · <span class="gui-kbd">Shift+P</span> pause · <span class="gui-kbd">Shift+R</span> restart · <span class="gui-kbd">Esc</span> close / clear. On your turn plain letters A–Z build the word.',
             ] },
           ],
@@ -324,7 +289,7 @@ export function mount(root, context = {}) {
         cheats: {
           title: "Cheats",
           closeLabel: "Close", closeAction: "close",
-          paragraphs: ['<p>Solo mode only. Using any cheat flags this run and disables best-score saving.</p>'],
+          paragraphs: ['<p>Using any cheat flags this run and disables best-score saving.</p>'],
           cardActions: [
             { key: "cheat", value: "reveal", label: "Reveal word" },
             { key: "cheat", value: "solve", label: "Auto-solve" },
@@ -365,14 +330,13 @@ export function mount(root, context = {}) {
     const hudSet = (sel, txt) => { const el = hud(sel); if (el) el.textContent = String(txt); };
 
     /* ---------- state factory ---------- */
-    function freshState(names, hostSeat) {
+    function freshState() {
         const r = rng((Math.random() * 1e9) | 0);
         return {
             phase: "ready", // ready | playing | reveal | over
             words: pickLevel(r),
-            idx: 0, first: 0, turn: 0,
-            hostSeat, names,
-            scores: [0, 0], solved: [0, 0], skips: [SKIPS, SKIPS],
+            idx: 0,
+            score: 0, solved: 0, skips: SKIPS,
             wrong: 0, deadline: null, frozen: false, frozenLeft: 0,
             last: null, revealWord: null, results: [],
             cheated: false, cheatReveal: false,
@@ -380,20 +344,7 @@ export function mount(root, context = {}) {
     }
     function resetGame() {
         clearTimers();
-        const old = state;
-        // Random posisi: host bisa menjadi P1 atau P2 setiap match (online).
-        const hostSeat = online ? (Math.random() < 0.5 ? 0 : 1) : 0;
-        let names;
-        if (!online) {
-            names = old ? old.names : [playerName || "You", "Bot"];
-        } else {
-            const hName = old ? old.names[old.hostSeat] : playerName || "Host";
-            const gName = old ? old.names[1 - old.hostSeat] : "Guest";
-            names = [null, null];
-            names[hostSeat] = hName;
-            names[1 - hostSeat] = gName;
-        }
-        state = freshState(names, hostSeat);
+        state = freshState();
         entry = [];
         cheatsOpen = false;
         paused = false;
@@ -401,24 +352,24 @@ export function mount(root, context = {}) {
         publish();
     }
 
-    /* ---------- best score (solo, tanpa cheat) ---------- */
+    /* ---------- best score (tanpa cheat) ---------- */
     function bestScore() {
         try { return Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { return 0; }
     }
     function saveBest() {
-        if (online || !state || state.cheated || !META.bestKey) return;
+        if (!state || state.cheated || !META.bestKey) return;
         try {
-            if (state.scores[0] > bestScore()) localStorage.setItem(META.bestKey, String(state.scores[0]));
+            if (state.score > bestScore()) localStorage.setItem(META.bestKey, String(state.score));
         } catch (e) { }
     }
 
-    /* ---------- round flow (host-authoritative) ---------- */
-    function doSolve(seat) {
+    /* ---------- round flow ---------- */
+    function doSolve() {
         const pts = roundScore(remaining());
-        state.scores[seat] += pts;
-        state.solved[seat]++;
-        state.results[state.idx] = { seat, kind: "ok", pts };
-        toReveal({ kind: "solve", seat, pts });
+        state.score += pts;
+        state.solved++;
+        state.results[state.idx] = { kind: "ok", pts };
+        toReveal({ kind: "solve", pts });
     }
     function toReveal(last) {
         state.phase = "reveal";
@@ -443,33 +394,21 @@ export function mount(root, context = {}) {
             publish();
             return;
         }
-        state.turn = (state.first + state.idx) % 2;
         state.deadline = now() + TIME_MS;
         state.phase = "playing";
         publish();
     }
 
     /* ---------- actions ---------- */
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (!state || !action || typeof action.type !== "string") return;
-        if (actor !== 0 && actor !== 1) return;
         const t = action.type;
 
-        if (t === "hello") {
-            if (online && actor !== state.hostSeat) {
-                state.names[actor] = String(action.name || "Guest").slice(0, 18) || "Guest";
-                publish();
-            }
-            return;
-        }
         if (t === "start") {
             if (state.phase !== "ready") return;
-            // Random siapa yang jalan duluan (coin flip) setiap match.
-            state.first = Math.random() < 0.5 ? 0 : 1;
-            state.turn = state.first;
             state.deadline = now() + TIME_MS;
             state.phase = "playing";
-            state.last = { kind: "coin", seat: state.first };
+            state.last = { kind: "start" };
             publish();
             return;
         }
@@ -478,69 +417,42 @@ export function mount(root, context = {}) {
         if (state.phase !== "playing") return;
 
         if (t === "guess") {
-            if (actor !== state.turn) return;
             const v = clean(action.word);
             const { w } = cur();
             if (v.length !== w.length) return;
-            if (v === w) { doSolve(actor); return; }
+            if (v === w) { doSolve(); return; }
             state.wrong++;
-            state.last = { kind: "wrong", seat: actor, n: state.wrong, guess: v };
+            state.last = { kind: "wrong", n: state.wrong, guess: v };
             publish();
             return;
         }
         if (t === "skip") {
-            if (actor !== state.turn || state.skips[actor] <= 0) return;
-            state.skips[actor]--;
-            state.results[state.idx] = { seat: actor, kind: "skip", pts: 0 };
-            toReveal({ kind: "skip", seat: actor });
+            if (state.skips <= 0) return;
+            state.skips--;
+            state.results[state.idx] = { kind: "skip", pts: 0 };
+            toReveal({ kind: "skip" });
             return;
         }
         if (t === "timeout") {
             if (state.frozen || paused) return;
             if (state.deadline && now() < state.deadline - 300) return;
-            state.results[state.idx] = { seat: state.turn, kind: "miss", pts: 0 };
-            toReveal({ kind: "timeout", seat: state.turn });
-            return;
-        }
-        if (t === "botfail") {
-            if (!vsBot || actor !== 1 || state.turn !== 1) return;
-            state.results[state.idx] = { seat: 1, kind: "miss", pts: 0 };
-            toReveal({ kind: "botfail", seat: 1 });
+            state.results[state.idx] = { kind: "miss", pts: 0 };
+            toReveal({ kind: "timeout" });
             return;
         }
     }
     function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, mySeat());
+        applyAction(action);
     }
 
-    /* ---------- bot (hanya mode AI, dijadwalkan sisi "host") ---------- */
-    function scheduleBot() {
-        cancelBot();
-        if (paused || !vsBot || !state || state.phase !== "playing" || state.turn !== 1 || state.frozen) return;
-        const { w } = cur();
-        const plan = botPlan(w.length);
-        botTm = later(() => {
-            botTm = null;
-            if (!state || state.phase !== "playing" || state.turn !== 1 || paused) return;
-            if (Math.random() < plan.p) applyAction({ type: "guess", word: w }, 1);
-            else applyAction({ type: "botfail" }, 1);
-        }, plan.delay);
-    }
-
-    /* ---------- cheats (solo saja; menandai run sebagai cheated) ---------- */
+    /* ---------- cheats (menandai run sebagai cheated) ---------- */
     function applyCheat(kind) {
-        if (online || paused || !state || state.phase !== "playing") return;
-        const me = mySeat();
+        if (paused || !state || state.phase !== "playing") return;
         if (kind === "reveal") {
             state.cheated = true; state.cheatReveal = true;
         } else if (kind === "solve") {
-            if (state.turn !== me) return;
             state.cheated = true;
-            applyAction({ type: "guess", word: cur().w }, me);
+            applyAction({ type: "guess", word: cur().w });
             return;
         } else if (kind === "time") {
             state.cheated = true;
@@ -554,10 +466,9 @@ export function mount(root, context = {}) {
             } else {
                 state.frozenLeft = remaining();
                 state.frozen = true;
-                cancelBot();
             }
         } else if (kind === "skips") {
-            state.cheated = true; state.skips[me] = 99;
+            state.cheated = true; state.skips = 99;
         } else if (kind === "hint") {
             state.cheated = true; state.wrong = Math.max(state.wrong, WRONG_FOR_HINT);
         }
@@ -568,42 +479,33 @@ export function mount(root, context = {}) {
     function publish() {
         localToast = null;
         render();
-        scheduleBot();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
     }
 
-    function toastFromState(me) {
+    function toastFromState() {
         const L = state.last;
-        const nm = (seat) => (seat === me ? "You" : esc(state.names[seat]));
         if (!L) {
             if (state.phase === "ready") return { msg: "Press start when you are ready.", mood: "" };
             if (state.phase === "over") return { msg: "Match complete.", mood: "" };
-            return {
-                msg: state.turn === me ? "Your turn — unscramble the tiles." : vsBot ? "Bot is thinking…" : esc(state.names[state.turn]) + " is thinking…",
-                mood: "",
-            };
+            return { msg: "Unscramble the tiles before time runs out.", mood: "" };
         }
-        if (L.kind === "coin") return { msg: "Coin flip: " + (L.seat === me ? "you start!" : nm(L.seat) + " starts!"), mood: "good" };
+        if (L.kind === "start") return { msg: "Go! Unscramble the word.", mood: "good" };
         if (L.kind === "wrong") {
-            const base = L.seat === me ? '"' + esc(L.guess) + '" is not it — try again.' : nm(L.seat) + " missed (attempt " + L.n + ").";
+            const base = '"' + esc(L.guess) + '" is not it — try again.';
             return { msg: state.wrong === WRONG_FOR_HINT ? base + " Hint unlocked!" : base, mood: "bad" };
         }
-        if (L.kind === "solve") return { msg: nm(L.seat) + " solved it! +" + L.pts + " points", mood: "good" };
-        if (L.kind === "skip") return { msg: nm(L.seat) + " skipped — it was " + state.revealWord + ".", mood: "bad" };
+        if (L.kind === "solve") return { msg: "Correct! +" + L.pts + " points", mood: "good" };
+        if (L.kind === "skip") return { msg: "Skipped — it was " + state.revealWord + ".", mood: "bad" };
         if (L.kind === "timeout") return { msg: "Time is up — it was " + state.revealWord + ".", mood: "bad" };
-        if (L.kind === "botfail") return { msg: "Bot gave up — it was " + state.revealWord + ".", mood: "bad" };
         return { msg: "", mood: "" };
     }
 
-    function syncHUD(me, turnLabel, botThinking) {
+    function syncHUD() {
         if (!state) {
-            hudSet('[data-hud="s0"]', "0");
-            hudSet('[data-hud="s1"]', "0");
-            hudSet('[data-hud="name0"]', "P1");
-            hudSet('[data-hud="name1"]', "P2");
+            hudSet('[data-hud="score"]', "0");
             hudSet('[data-hud="round"]', "—/8");
-            hudSet('[data-hud="turn"]', "Waiting…");
             hudSet('[data-hud="time"]', "—");
+            hudSet('[data-hud="solved"]', "0");
+            hudSet('[data-hud="skipn"]', String(SKIPS));
             const bar = hud('[data-hud="bar"]');
             if (bar) bar.style.width = "100%";
             const dotsEl = hud('[data-hud="dots"]');
@@ -611,15 +513,11 @@ export function mount(root, context = {}) {
             hud('[data-hud="cheat"]')?.setAttribute("hidden", "");
             return;
         }
-        const { phase, scores, skips, results, idx } = state;
-        hudSet('[data-hud="s0"]', String(scores[0]));
-        hudSet('[data-hud="s1"]', String(scores[1]));
-        hudSet('[data-hud="name0"]', me === 0 ? "You" : String(state.names[0] || "P1"));
-        hudSet('[data-hud="name1"]', me === 1 ? "You" : String(state.names[1] || "P2"));
+        const { phase, score, skips, results, idx, solved } = state;
+        hudSet('[data-hud="score"]', String(score));
         hudSet('[data-hud="round"]', Math.min(idx + 1, ROUNDS) + "/" + ROUNDS);
-        hudSet('[data-hud="turn"]', turnLabel);
-        hudSet('[data-hud="skipn"]', String(skips[me]));
-        hud('[data-hud="turn"]')?.classList.toggle("wsc-pulse", Boolean(botThinking));
+        hudSet('[data-hud="solved"]', String(solved));
+        hudSet('[data-hud="skipn"]', String(skips));
         const dotHtml = Array.from({ length: ROUNDS }, (_, i) => {
             const r = results[i];
             let cls = "wsc-dot";
@@ -639,48 +537,39 @@ export function mount(root, context = {}) {
 
     function render() {
         if (!state) {
-            syncHUD(null, "Waiting…", false);
+            syncHUD();
             hintbarEl.hidden = false;
-            hintbarEl.textContent = "Waiting for host…";
+            hintbarEl.textContent = "Loading…";
             bankEl.innerHTML = "";
             answerEl.innerHTML = "";
             return;
         }
-        const me = mySeat();
-        const { phase, idx, turn, names, skips, wrong } = state;
+        const { phase, idx, skips, wrong } = state;
         const results = state.results || [];
         const { w, hint, s } = cur();
-        const myTurn = phase === "playing" && turn === me;
+        const playing = phase === "playing";
         const reveal = phase === "reveal" || phase === "over";
 
-        const key = [idx, turn, phase, state.hostSeat].join("|");
+        const key = [idx, phase].join("|");
         if (key !== lastKey) { lastKey = key; entry = []; lastWrongSeen = 0; }
 
         const shake =
-            myTurn && (shakeNow || (state.last && state.last.kind === "wrong" && state.last.seat === me && state.last.n !== lastWrongSeen));
+            playing && (shakeNow || (state.last && state.last.kind === "wrong" && state.last.n !== lastWrongSeen));
         if (state.last && state.last.kind === "wrong") lastWrongSeen = Math.max(lastWrongSeen, state.last.n);
         shakeNow = false;
 
-        const toast = localToast || toastFromState(me);
-        const botThinking = vsBot && phase === "playing" && turn === 1;
-        const turnLabel =
-            phase === "ready" ? "Coin flip on start"
-                : phase === "reveal" ? "Round over"
-                    : phase === "over" ? "Match over"
-                        : myTurn ? "Your turn"
-                            : botThinking ? "Bot thinking…"
-                                : esc(names[turn]) + "'s turn";
+        const toast = localToast || toastFromState();
 
         let hintBar = "";
-        if (state.cheatReveal && phase === "playing") {
+        if (state.cheatReveal && playing) {
             hintBar = `Cheat reveal: the word is <b>${w}</b>.`;
-        } else if (phase === "playing" && wrong >= WRONG_FOR_HINT) {
+        } else if (playing && wrong >= WRONG_FOR_HINT) {
             hintBar = `Hint: ${esc(hint)} It starts with <b>${w[0]}</b>.`;
         }
 
         const bank = s.split("").map((ch, i) => {
             const used = entry.includes(i);
-            return `<button type="button" class="wsc-tile${used ? " wsc-used" : ""}" data-tile="${i}" ${!myTurn || used || reveal ? "disabled" : ""}>${ch}</button>`;
+            return `<button type="button" class="wsc-tile${used ? " wsc-used" : ""}" data-tile="${i}" ${!playing || used || reveal ? "disabled" : ""}>${ch}</button>`;
         }).join("");
 
         const slots = w.split("").map((_, j) => {
@@ -689,14 +578,14 @@ export function mount(root, context = {}) {
                 return `<span class="wsc-slot wsc-slot-ok">${rw[j]}</span>`;
             }
             const filled = j < entry.length;
-            return `<button type="button" class="wsc-slot${filled ? " wsc-full" : ""}" data-slot="${j}" ${!myTurn || !filled ? "disabled" : ""}>${filled ? s[entry[j]] : ""}</button>`;
+            return `<button type="button" class="wsc-slot${filled ? " wsc-full" : ""}" data-slot="${j}" ${!playing || !filled ? "disabled" : ""}>${filled ? s[entry[j]] : ""}</button>`;
         }).join("");
 
-        const dis = myTurn ? "" : "disabled";
-        const skipDis = !myTurn || skips[me] <= 0 ? "disabled" : "";
+        const dis = playing ? "" : "disabled";
+        const skipDis = !playing || skips <= 0 ? "disabled" : "";
 
         hintbarEl.hidden = !hintBar;
-        hintbarEl.className = "wsc-hint" + (state.cheatReveal && phase === "playing" ? " wsc-hint-cheat" : "");
+        hintbarEl.className = "wsc-hint" + (state.cheatReveal && playing ? " wsc-hint-cheat" : "");
         hintbarEl.innerHTML = hintBar;
         bankEl.className = "wsc-bank" + (reveal ? " wsc-dim" : "");
         bankEl.innerHTML = bank;
@@ -704,10 +593,11 @@ export function mount(root, context = {}) {
         answerEl.innerHTML = slots;
         toastBox.className = "wsc-toast" + (toast.mood ? " wsc-" + toast.mood : "");
         toastBox.textContent = toast.msg;
-        if (skipLabel) skipLabel.textContent = "Skip (" + skips[me] + ")";
+        if (skipLabel) skipLabel.textContent = "Skip (" + skips + ")";
         root.querySelectorAll('[data-act="del"],[data-act="clear"],[data-act="submit"]').forEach((b) => { b.disabled = dis === "disabled"; });
         root.querySelector('[data-act="skip"]').disabled = skipDis === "disabled";
-        ui.setButton("cheats", { disabled: !vsBot });
+        ui.setButton("cheats", { disabled: false });
+
         const activeOv = helpOpen ? "help"
             : cheatsOpen ? "cheats"
                 : paused ? "pause"
@@ -720,22 +610,19 @@ export function mount(root, context = {}) {
         ov.cheats.hidden = activeOv !== "cheats";
         ov.pause.hidden = activeOv !== "pause";
         if (!ov.start.hidden) {
-          startInfo.innerHTML = online
-            ? "<p>You are <b>P" + (me + 1) + "</b> this match. Seats and the opening turn are drawn at random; either player can press start.</p>"
-            : "<p>A coin flip decides whether you or the bot moves first.</p>" +
-              (bestScore() > 0 ? "<p>Best score: <b>" + bestScore() + "</b></p>" : "");
+          startInfo.innerHTML = "<p>Unscramble " + ROUNDS + " words. Each round gives you 25 seconds. Faster answers score higher.</p>" +
+            (bestScore() > 0 ? "<p>Best score: <b>" + bestScore() + "</b></p>" : "");
         }
         if (!ov.over.hidden) {
-          const a = state.scores[0], b = state.scores[1];
-          overTitle.textContent = a === b ? "It's a draw" : (a > b ? 0 : 1) === me ? "You win!" : vsBot ? "Bot wins" : state.names[a > b ? 0 : 1] + " wins";
-          overInfo.innerHTML = "<p>" + state.names[0] + " <b>" + a + "</b> — <b>" + b + "</b> " + state.names[1] + ".<br/>" +
-            "You solved " + state.solved[me] + " of " + (ROUNDS / 2) + " turns.</p>" +
-            (state.cheated ? "<p>Cheats were used — best score was not saved.</p>" : !online && bestScore() > 0 ? "<p>Best score: <b>" + bestScore() + "</b></p>" : "");
+          const perfect = state.solved === ROUNDS;
+          overTitle.textContent = perfect ? "Perfect!" : state.solved > 0 ? "Good run!" : "Try again";
+          overInfo.innerHTML = "<p>Score: <b>" + state.score + "</b><br/>Solved " + state.solved + " of " + ROUNDS + " words.</p>" +
+            (state.cheated ? "<p>Cheats were used — best score was not saved.</p>" : bestScore() > 0 ? "<p>Best score: <b>" + bestScore() + "</b></p>" : "");
         }
         if (!ov.cheats.hidden) {
           const cd = state.phase !== "playing" || paused;
           root.querySelectorAll("[data-cheat]").forEach((b) => {
-            b.disabled = cd || (b.dataset.cheat === "solve" && state.turn !== me);
+            b.disabled = cd;
           });
           const fbtn = root.querySelector('[data-cheat="freeze"]');
           if (fbtn) {
@@ -744,7 +631,7 @@ export function mount(root, context = {}) {
             fbtn.classList.toggle("on", Boolean(state.frozen));
           }
         }
-        syncHUD(me, turnLabel, botThinking);
+        syncHUD();
         updateClock();
     }
 
@@ -798,7 +685,7 @@ export function mount(root, context = {}) {
         if (el.closest("[data-exit]")) { onExit(); return; }
         if (el.closest("[data-help]")) { toggleHelp(); return; }
         if (el.closest("[data-help-close]")) { toggleHelp(false); return; }
-        if (el.closest("[data-cheats]")) { if (vsBot) { cheatsOpen = !cheatsOpen; render(); } return; }
+        if (el.closest("[data-cheats]")) { cheatsOpen = !cheatsOpen; render(); return; }
         if (el.closest("[data-close]")) { cheatsOpen = false; render(); return; }
         if (el.closest("[data-pause]")) { if (state && state.phase === "playing") setPaused(!paused); return; }
         if (el.closest("[data-resume]")) { setPaused(false); return; }
@@ -809,7 +696,7 @@ export function mount(root, context = {}) {
         if (act) {
             const a = act.dataset.act;
             if (a === "howto") { toggleHelp(true); return; }
-            if (a === "cheats") { if (vsBot) { cheatsOpen = true; render(); } return; }
+            if (a === "cheats") { cheatsOpen = true; render(); return; }
             if (a === "close") { cheatsOpen = false; render(); return; }
             if (a === "start") { submitAction({ type: "start" }); return; }
             if (a === "restart") { restartGame(); return; }
@@ -849,8 +736,6 @@ export function mount(root, context = {}) {
         if ((e.key === "Enter" || e.key === " ") && t && t.closest && t.closest("[data-gui-hud] button")) return;
         const code = e.code || "";
 
-        /* Huruf adalah input game saat giliran sendiri; Shift (atau di luar
-           kondisi mengetik) mengubah H/C/P/R menjadi shortcut HUD. */
         const typing = canEdit();
         const shortcut = () => e.shiftKey || !typing;
 
@@ -858,7 +743,7 @@ export function mount(root, context = {}) {
         if ((code === "KeyH" && shortcut()) || e.key === "?") { e.preventDefault(); toggleHelp(); return; }
         if (code === "KeyC" && shortcut()) {
             e.preventDefault();
-            if (vsBot && !helpOpen) { cheatsOpen = !cheatsOpen; render(); }
+            if (!helpOpen) { cheatsOpen = !cheatsOpen; render(); }
             return;
         }
         if (code === "KeyP" && shortcut()) {
@@ -890,28 +775,14 @@ export function mount(root, context = {}) {
     /* ---------- wiring ---------- */
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", handleKey);
-    const sub = (fn) => { const off = fn(); if (typeof off === "function") offs.push(off); };
 
-    if (online) {
-        sub(() => room.onRoom((nextRoom) => { roomData = nextRoom; render(); }));
-        if (room.isHost) {
-            resetGame(); // bikin state awal (seat acak) lalu publish
-            sub(() => room.onAction((action) => applyAction(action, 1 - state.hostSeat)));
-        } else {
-            sub(() => room.onState((nextState) => { state = nextState; render(); }));
-            room.sendAction({ type: "hello", name: playerName }).catch(console.warn);
-            render(); // tampilan menunggu sampai state host tiba
-        }
-    } else {
-        resetGame();
-    }
+    resetGame();
 
     tick = setInterval(() => {
         if (!state || paused) return;
         updateClock();
-        // Hanya host/AI yang menegakkan timeout (authoritative).
-        if (isHost && state.phase === "playing" && !state.frozen && state.deadline && now() >= state.deadline) {
-            applyAction({ type: "timeout" }, state.turn);
+        if (state.phase === "playing" && !state.frozen && state.deadline && now() >= state.deadline) {
+            applyAction({ type: "timeout" });
         }
     }, 250);
 
@@ -921,7 +792,6 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", handleKey);
             clearTimers();
             if (tick) { clearInterval(tick); tick = null; }
-            offs.forEach((off) => { try { off(); } catch (e) { } });
             state = null;
             root.replaceChildren();
         },

@@ -4,7 +4,6 @@
   - Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs
 */
 
-import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
@@ -12,37 +11,33 @@ export const META = {
     name: "Number Connect",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Chain equal neighbours — only the last tile doubles. Race the bot or a friend to the target.",
+    desc: "Chain equal neighbours — only the last tile doubles. Build the target tile in this singleplayer puzzle.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 5v38M31 5v38M5 17h38M5 31h38"/><polyline points="11,11 24,11 24,24 37,24" opacity=".7"/><text x="11" y="11" dy=".35em" font-size="9" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">2</text><text x="24" y="11" dy=".35em" font-size="9" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">2</text><text x="24" y="24" dy=".35em" font-size="9" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">2</text><text x="37" y="24" dy=".35em" font-size="9" font-weight="700" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">4</text></svg>',
     bg: ["#ccfbf1", "#99f6e4"],
     bestKey: "numberConnectBest",
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    const baseIndex = online && !room.isHost ? 1 : 0; // slot mentah dari room (host=0, guest=1)
-    let roomData = room?.room || null;
-    let state = null;      // state kanonik (serializable, dipublish host)
-    let solution = null;   // sertifikat solusi dari generator (lokal saja, tidak dipublish)
+    const { onExit = () => { }, category = META.category } = context;
+    let state = null;
+    let solution = null;
     let disposed = false;
 
-    /* ================= UI state (lokal, tidak dibagikan) ================= */
-    let sel = [];                       // path pilihan {r,c}
-    let cursor = { r: 0, c: 0 };        // cursor keyboard / virtual pad
-    let hint = null;                    // {a,b} highlight saran
-    let overlay = null;                 // "start" | "round" | null
-    let cheatsOpen = false, helpOpen = false, paused = false;
+    /* ================= UI state (lokal) ================= */
+    let sel = [];
+    let cursor = { r: 0, c: 0 };
+    let hint = null;
+    let overlay = null; // "round" | null
+    let cheatsOpen = false, helpOpen = true, paused = false;
     let dragging = false, gesture = "", downCell = null, dragMoved = false;
-    let builtKey = "";                  // cache rebuild tile SVG
-    let prevStatus = "", prevRound = 0, prevSwap = null, seatNoted = false;
+    let builtKey = "";
+    let prevStatus = "", prevRound = 0;
     let padOn = false, padConsumed = false;
     const padHold = { delay: null, repeat: null };
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* private mode */ }
 
-    /* Timer sadar-pause: anchor due berbasis Date.now() digeser saat resume
-       sehingga bot dan notifikasi tidak loncat setelah jeda. */
+    /* Timer sadar-pause. */
     const timers = new Map();
     let deferredTimers = [];
     let pauseStart = 0, pauseOffset = 0;
@@ -81,82 +76,97 @@ export function mount(root, context = {}) {
         for (const t of queue) later(t.key, t.fn, t.wait);
     }
 
-    /* Panduan internal sekali per instalasi (modal How to play). */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("numberConnectHelpSeen") === "1"; } catch (e) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("numberConnectHelpSeen", "1"); } catch (e) { /* storage blocked */ }
-    }
-
-    /* ================= shell + scoped minimalist styles ================= */  const kitUI = createGameShell(root, {
-    prefix: "ncx",
-    boardClass: "ncx-board",
-    category: context.category || META.category,
-    hud: { keys: { level: "level", best: "best" }, },
-    info: [
-    { raw: "<span class=\"ncx-chip ncx-status gui-chip\" data-hud=\"status\"><i class=\"ncx-dot\"></i><span data-status=\"\">Ready</span></span>" },
-    { raw: "<span class=\"ncx-chip ncx-pchip gui-chip\" data-card=\"0\"><b data-pname=\"0\">P1</b> <b data-pscore=\"0\">0</b><small data-psub=\"0\">R0·W0</small></span>" },
-    { raw: "<span class=\"ncx-chip ncx-pchip gui-chip\" data-card=\"1\"><b data-pname=\"1\">P2</b> <b data-pscore=\"1\">0</b><small data-psub=\"1\">R0·W0</small></span>" },
-    { raw: "<span class=\"ncx-chip gui-chip\" data-hud=\"first\">FIRST —</span>" },
-    { raw: "<span class=\"ncx-chip gui-chip\">TGT <b data-hud=\"target\">64</b></span>" }
-    ],
-    controls: [
-    { label: "Undo", icon: "rotateCcw", attrs: "type=\"button\" data-act=\"undo\"" },
-    { label: "Clear", attrs: "type=\"button\" data-act=\"clear\"" },
-    { label: "Merge", attrs: "type=\"button\" data-act=\"confirm\"" },
-    { label: "Next", attrs: "type=\"button\" data-act=\"next\" data-next=\"\" hidden=\"\"" },
-    { label: "Pad", attrs: "type=\"button\" data-act=\"pad\"" }
-    ],
-    board: {
-      type: "builder",
-      build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<svg class=\"ncx-svg\" viewBox=\"0 0 402 402\" preserveAspectRatio=\"xMidYMid meet\" role=\"img\" aria-label=\"Number Connect board\">\r\n      <g data-layer=\"bg\"></g>\r\n      <g data-layer=\"tiles\"></g>\r\n      <g data-layer=\"path\"></g>\r\n    </svg>\r\n\r\n    \r\n\r\n    \r\n\r\n    \r\n\r\n    \r\n\r\n    \r\n\r\n    <div class=\"ncx-note\" data-note=\"\" aria-live=\"polite\"></div>");
-      },
-    },
-    overlays: {
-      help: {
-        title: "How to play",
-        closeLabel: "Close", closeAction: "help-close",
-        sections: [
-      { title: "How to play", items: ["Chain <b>two or more equal</b> tiles. Steps are orthogonal only — <b>no diagonals</b>.","On confirm, <b>only the last tile is multiplied by 2, exactly once</b> — a longer chain never multiplies more.","Connected tiles are <b>not deleted</b> and no new tiles drop in. You score the new value.","One merge per turn. A <b>coin flip</b> picks who starts each round.","Online: your slot (P1 / P2) is <b>drawn at random</b> at match start and re-drawn on restart.","Reach the target to win instantly. If no adjacent equal pair remains, the higher <b>round score</b> takes the round."], paragraphs: [] }
+    /* ================= shell ================= */
+    const kitUI = createGameShell(root, {
+        prefix: "ncx",
+        boardClass: "ncx-board",
+        category: category || META.category,
+        hud: {
+            keys: { level: "level", best: "best", score: "score", moves: "moves" },
+            hiddenChips: ["time"],
+        },
+        info: [
+            { raw: "<span class=\"gui-chip ncx-status\" data-hud=\"status\"><i class=\"ncx-dot\" aria-hidden=\"true\"></i><span data-status=\"\">Ready</span></span>" },
+            { raw: "<span class=\"gui-chip\">TARGET <b data-hud=\"target\">64</b></span>" },
+            { raw: "<span class=\"gui-chip\">ROUND <b data-hud=\"round\">1</b></span>" },
         ],
-        note: "Press H to reopen this guide",
-        primary: "Got it", primaryAction: "help-close",
-      },
-      cheat: {
-        title: "Cheats",
-        closeLabel: "Close", closeAction: "cheat-close",
-        cardActions: [
-      { key: "cheat", value: "hint", label: "Show" },
-      { key: "cheat", value: "best", label: "Play" },
-      { key: "cheat", value: "double", label: "×2" },
-      { key: "cheat", value: "score", label: "Add" },
-      { key: "cheat", value: "target", label: "Win" },
-      { key: "cheat", value: "reshuffle", label: "New board" },
-      { key: "cheat", value: "skip", label: "Skip" }
+        controls: [
+            { label: "Undo", icon: "rotateCcw", attrs: { "data-act": "undo" } },
+            { label: "Clear", attrs: { "data-act": "clear" } },
+            { label: "Merge", variant: "gui-primary", attrs: { "data-act": "confirm" } },
+            { label: "Next", attrs: { "data-act": "next", "data-next": "" }, hidden: true },
+            { label: "Pad", attrs: { "data-act": "pad" } },
         ],
-      },
-      pause: {
-        title: "Paused",
-        primary: "Resume", primaryAction: "resume",
-      },
-    start: {
-      title: "Number Connect",
-      body: "<div ></div> <div class=\"ncx-body\"> <ul> <li>Connect <b>2 or more equal tiles</b>, up / down / left / right only.</li> <li>Only the <b>last tile doubles (×2 once)</b>. The rest stay on the board — nothing is removed or refilled.</li> <li>Create the <b>target tile</b> to win the round. If the board freezes, the higher round score wins.</li> </ul> <p>A coin flip decides who moves first.</p> </div> <div > <button class=\"gui-btn\" type=\"button\" data-act=\"help\">How to play</button> <button class=\"gui-btn\" type=\"button\" data-act=\"start-solo\">Play solo</button> <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"start-bot\">Play vs Bot</button> </div>",
-    },
-    round: {
-      title: "<span data-round=\"title\">Round over</span>",
-      body: "<div ></div> <div class=\"ncx-body\"><p data-round=\"sub\">…</p><p data-round=\"wins\"></p></div> <div > <button class=\"gui-btn\" type=\"button\" data-act=\"ov-close\">View board</button> <button class=\"gui-btn\" type=\"button\" data-act=\"restart\">Restart match</button> <button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"next\">Next round</button> </div>",
-    }
-    },
-  pad: {
-    build(padEl, { mk }) {
-      padEl.setAttribute("data-padwrap", "");
-      padEl.insertAdjacentHTML("beforeend", "<div class=\"ncx-dpad\">\r\n      <span></span>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"up\" aria-label=\"Move up\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n      <span></span>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"left\" aria-label=\"Move left\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 6l-6 6 6 6\"></path></svg></button>\r\n      <span></span>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"right\" aria-label=\"Move right\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 6l6 6-6 6\"></path></svg></button>\r\n      <span></span>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"down\" aria-label=\"Move down\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 10l6 6 6-6\"></path></svg></button>\r\n      <span></span>\r\n    </div>\r\n    <div class=\"ncx-padacts\">\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"pick\">Pick</button>\r\n      <button class=\"ncx-padbtn go\" type=\"button\" data-pad=\"merge\">Merge</button>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"undo\">Undo</button>\r\n      <button class=\"ncx-padbtn\" type=\"button\" data-pad=\"clear\">Clear</button>\r\n    </div>");
-    },
-  },
-  });
+        board: {
+            type: "builder",
+            build(board) {
+                board.insertAdjacentHTML("beforeend",
+                    '<svg class="ncx-svg" viewBox="0 0 402 402" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Number Connect board">' +
+                    '<g data-layer="bg"></g><g data-layer="tiles"></g><g data-layer="path"></g></svg>' +
+                    '<div class="ncx-note" data-note="" aria-live="polite"></div>');
+            },
+        },
+        overlays: {
+            help: {
+                title: "How to play",
+                closeLabel: "Close", closeAction: "help-close",
+                sections: [
+                    { title: "How to play", items: [
+                        "Chain <b>two or more equal</b> tiles. Steps are orthogonal only — <b>no diagonals</b>.",
+                        "On confirm, <b>only the last tile is multiplied by 2, exactly once</b> — a longer chain never multiplies more.",
+                        "Connected tiles are <b>not deleted</b> and no new tiles drop in. You score the new value.",
+                        "Reach the target to win the round. If no adjacent equal pair remains, the round ends.",
+                        "Use <b>Undo</b> to step back in the current chain, or <b>Clear</b> to remove it.",
+                    ] },
+                ],
+                note: "Press H to reopen this guide",
+                primary: "Got it", primaryAction: "help-close",
+            },
+            cheat: {
+                title: "Cheats",
+                closeLabel: "Close", closeAction: "cheat-close",
+                cardActions: [
+                    { key: "cheat", value: "hint", label: "Show hint" },
+                    { key: "cheat", value: "best", label: "Play best move" },
+                    { key: "cheat", value: "double", label: "Double tile" },
+                    { key: "cheat", value: "score", label: "+500 score" },
+                    { key: "cheat", value: "target", label: "Place target" },
+                    { key: "cheat", value: "reshuffle", label: "New board" },
+                    { key: "cheat", value: "skip", label: "Skip level" },
+                ],
+            },
+            pause: {
+                title: "Paused",
+                primary: "Resume", primaryAction: "resume",
+            },
+            round: {
+                title: "<span data-round=\"title\">Round over</span>",
+                body: "<div class=\"ncx-round-body\"><p data-round=\"sub\">…</p><p class=\"ncx-round-score\" data-round=\"score\"></p></div>",
+                actions: [
+                    { label: "View board", attrs: ' data-act="ov-close"' },
+                    { label: "Restart", attrs: ' data-act="restart"' },
+                ],
+                primary: "Next round", primaryAction: "next",
+            },
+        },
+        pad: {
+            build(padEl) {
+                padEl.setAttribute("data-padwrap", "");
+                padEl.insertAdjacentHTML("beforeend",
+                    '<div class="ncx-dpad">' +
+                    '<span></span><button class="ncx-padbtn" type="button" data-pad="up" aria-label="Move up"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"></path></svg></button><span></span>' +
+                    '<button class="ncx-padbtn" type="button" data-pad="left" aria-label="Move left"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"></path></svg></button><span></span>' +
+                    '<button class="ncx-padbtn" type="button" data-pad="right" aria-label="Move right"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"></path></svg></button><span></span>' +
+                    '<button class="ncx-padbtn" type="button" data-pad="down" aria-label="Move down"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"></path></svg></button><span></span>' +
+                    '</div><div class="ncx-padacts">' +
+                    '<button class="ncx-padbtn" type="button" data-pad="pick">Pick</button>' +
+                    '<button class="ncx-padbtn go" type="button" data-pad="merge">Merge</button>' +
+                    '<button class="ncx-padbtn" type="button" data-pad="undo">Undo</button>' +
+                    '<button class="ncx-padbtn" type="button" data-pad="clear">Clear</button>' +
+                    '</div>');
+            },
+        },
+    });
 
   if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
   root.querySelectorAll("[data-ui-action]").forEach((b) => {
@@ -196,7 +206,6 @@ export function mount(root, context = {}) {
     const btnPause = $('[data-pause]');
     const btnCheats = $('[data-cheats]');
     const ovz = {
-        start: $('[data-ov="start"]'),
         help: $('[data-ov="help"]'),
         cheat: $('[data-ov="cheat"]'),
         round: $('[data-ov="round"]'),
@@ -378,26 +387,9 @@ export function mount(root, context = {}) {
         return [bestP.a, bestP.b];
     }
 
-    function botPick(g, target) {
-        const ps = listPairs(g);
-        if (!ps.length) return null;
-        for (const p of ps) if (p.v * 2 >= target) return [p.a, p.b]; // langsung menang
-        const mx = maxOf(g);
-        const scored = ps
-            .map((p) => ({ p, sc: scoreMove(g, p, mx) + Math.random() * 2.5 }))
-            .sort((x, y) => y.sc - x.sc);
-        const pick = Math.random() < 0.15
-            ? scored[Math.floor(Math.random() * Math.min(3, scored.length))].p
-            : scored[0].p;
-        return [pick.a, pick.b];
-    }
-
     /* ================= state helpers ================= */
-    const mySeat = () => (online && state?.swap ? 1 - baseIndex : baseIndex); // undian posisi acak
-    const nameOf = (seat) => (state?.names?.[seat] || "Player " + (seat + 1));
     const canAct = () =>
-        Boolean(state) && state.status === "playing" && !paused && !helpOpen && !cheatsOpen &&
-        (state.vs === "solo" || state.turn === mySeat());
+        Boolean(state) && state.status === "playing" && !paused && !helpOpen && !cheatsOpen;
 
     function startRound(lv) {
         const gen = generateBoard(lv, targetFor(lv));
@@ -407,60 +399,39 @@ export function mount(root, context = {}) {
         state.boardId++;
         state.round++;
         state.moves = 0;
-        state.roundScores = [0, 0];
-        state.first = Math.random() < 0.5 ? 0 : 1; // coin flip: siapa jalan duluan
-        state.turn = state.first;
         state.status = "playing";
-        state.winner = null;
         state.reason = "";
         state.last = null;
         sel = []; hint = null;
     }
 
-    function initMatch(vs) {
-        const swap = online ? Math.random() < 0.5 : false; // undian slot P1/P2
-        const names = ["Player 1", "Player 2"];
-        if (online) names[swap ? 1 : 0] = clampName(playerName);
-        else { names[0] = clampName(playerName); names[1] = vs === "bot" ? "Bot" : "—"; }
+    function initMatch() {
         state = {
-            v: 1, vs, swap, names,
+            v: 1,
             boardId: 0, round: 0, level: 1, grid: null,
-            turn: 0, first: 0, status: "playing",
-            winner: null, reason: "",
-            scores: [0, 0], roundScores: [0, 0], wins: [0, 0],
-            moves: 0, last: null,
+            status: "playing", reason: "",
+            score: 0, moves: 0, last: null,
         };
         startRound(1);
-        if (!online) state.status = "ready";
         sel = []; hint = null; cursor = { r: 0, c: 0 };
     }
 
-    function endRound(winner, reason) {
+    function endRound(reason) {
         state.status = "round";
-        state.winner = winner;
         state.reason = reason;
-        if (winner >= 0) state.wins[winner]++;
         sel = []; hint = null;
     }
 
-    function freezeWinner() {
-        if (state.vs === "solo") return -1;
-        const [a, b] = state.roundScores;
-        return a > b ? 0 : b > a ? 1 : -1;
-    }
-
-    function mergeIntoState(seat, path) {
+    function mergeIntoState(path) {
         const res = applyMerge(state.grid, path);
         if (!res.at) return false;
         state.grid = res.grid;
-        state.scores[seat] += res.gained;
-        state.roundScores[seat] += res.gained;
+        state.score += res.gained;
         state.moves++;
         state.last = { r: res.at.r, c: res.at.c, seq: state.round * 1000 + state.moves };
         sel = []; hint = null;
-        if (res.gained >= targetFor(state.level)) { endRound(seat, "target"); return true; }
-        if (!hasAnyMove(state.grid)) { endRound(freezeWinner(), "freeze"); return true; }
-        if (state.vs !== "solo") state.turn = 1 - state.turn;
+        if (res.gained >= targetFor(state.level)) { endRound("target"); return true; }
+        if (!hasAnyMove(state.grid)) { endRound("freeze"); return true; }
         return true;
     }
 
@@ -528,99 +499,61 @@ export function mount(root, context = {}) {
         if (pLabel) pLabel.textContent = paused ? "Resume" : "Pause";
         btnPause.setAttribute("aria-label", paused ? "Resume" : "Pause");
         btnPause.title = paused ? "Resume (P)" : "Pause (P)";
-        btnPause.disabled = online;
+        btnPause.disabled = false;
         btnCheats.classList.toggle("on", cheatsOpen);
     }
 
     function renderOverlays() {
-        // help > cheats > pause > round/start — overlays suppress each other
         ovz.help.hidden = !helpOpen;
         ovz.cheat.hidden = !cheatsOpen || helpOpen;
         ovz.pause.hidden = !paused || cheatsOpen || helpOpen;
-        ovz.start.hidden = overlay !== "start" || cheatsOpen || helpOpen || paused;
         ovz.round.hidden = overlay !== "round" || cheatsOpen || helpOpen || paused;
         if (overlay === "round" && state) {
-            const w = state.winner, tgt = targetFor(state.level);
-            const solo = state.vs === "solo";
-            let title, sub;
-            if (w === -1) {
-                title = solo ? "Board frozen" : "Draw";
-                sub = solo
-                    ? "No adjacent equal tiles left. Round score " + state.roundScores[0] + "."
-                    : "No moves left and round scores are tied " + state.roundScores[0] + " – " + state.roundScores[1] + ".";
-            } else {
-                title = online ? nameOf(w) + " wins the round"
-                    : w === mySeat() ? "You win the round"
-                        : state.vs === "bot" ? "Bot wins the round" : "Round complete";
-                sub = state.reason === "target"
-                    ? "Built the " + tgt + " tile."
-                    : "No moves left — higher round score takes it (" + state.roundScores[0] + " – " + state.roundScores[1] + ").";
-                sub += solo ? " Total score " + state.scores[0] + "." : " Match score " + state.scores[0] + " – " + state.scores[1] + ".";
-            }
-            $('[data-round="title"]').textContent = title;
-            $('[data-round="sub"]').textContent = sub;
-            $('[data-round="wins"]').textContent = solo ? "" :
-                "Rounds won: " + nameOf(0) + " " + state.wins[0] + " · " + nameOf(1) + " " + state.wins[1];
-            const nb = $('[data-act="next"]', ovz.round);
-            nb.textContent = "Next round — target " + targetFor(state.level + 1);
+            const tgt = targetFor(state.level);
+            const won = state.reason === "target";
+            $('[data-round="title"]').textContent = won ? "Target reached" : "Board frozen";
+            $('[data-round="sub"]').textContent = won
+                ? "You built the " + tgt + " tile."
+                : "No adjacent equal tiles left. Try the next round or restart.";
+            $('[data-round="score"]').textContent = "Score " + state.score + " · Moves " + state.moves;
+            const nb = ovz.round.querySelector('[data-ui-action="next"], [data-next]');
+            if (nb) nb.textContent = "Next round — target " + targetFor(state.level + 1);
         }
     }
 
     function render() {
         if (disposed) return;
         if (!state || !state.grid) {
-            statusEl.textContent = "Connecting…";
+            statusEl.textContent = "Loading…";
             gTiles.innerHTML = ""; gPath.innerHTML = "";
             updateControls(); renderOverlays();
             return;
         }
-        // transisi overlay otomatis + pengumuman (untuk guest yang menerima state)
         if (state.status === "round" && prevStatus !== "round") overlay = "round";
         if (state.status === "playing" && overlay === "round") overlay = null;
-        if (online) {
-            if (!seatNoted || state.swap !== prevSwap) {
-                if (seatNoted || prevSwap !== null) note("Random draw — you are Player " + (mySeat() + 1));
-                seatNoted = true; prevSwap = state.swap;
-            }
-            if (state.round !== prevRound && state.status === "playing")
-                note("Coin flip — " + nameOf(state.first) + " starts");
-        }
         prevRound = state.round;
         prevStatus = state.status;
 
         renderTiles();
         renderPath();
 
-        const me = mySeat();
-        for (let s = 0; s < 2; s++) {
-            const card = $('[data-card="' + s + '"]');
-            card.hidden = state.vs === "solo" && s === 1;
-            card.classList.toggle("on", state.status === "playing" && state.vs !== "solo" && state.turn === s);
-            $('[data-pname="' + s + '"]').textContent =
-                "P" + (s + 1) + " · " + nameOf(s) + (s === me ? " (You)" : "");
-            $('[data-pscore="' + s + '"]').textContent = state.scores[s];
-            $('[data-psub="' + s + '"]').textContent =
-                "R" + state.roundScores[s] + "·W" + state.wins[s];
-        }
-        $('[data-hud="first"]').textContent = "FIRST " + nameOf(state.first);
         $('[data-hud="level"]').textContent = state.level;
+        $('[data-hud="score"]').textContent = state.score;
+        $('[data-hud="moves"]').textContent = state.moves;
         $('[data-hud="target"]').textContent = targetFor(state.level);
-        const mine = state.scores[me] || 0;
-        if (mine > best) {
-            best = mine;
+        $('[data-hud="round"]').textContent = state.round;
+        if (state.score > best) {
+            best = state.score;
             try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ }
         }
         $('[data-hud="best"]').textContent = best;
 
-        let status, wait = false;
+        let status;
         if (paused) status = "Paused";
-        else if (state.status === "ready") status = "Choose a mode to start";
-        else if (state.status === "round") status = "Round over";
-        else if (state.vs === "solo" || state.turn === me) status = "Your turn";
-        else if (state.vs === "bot") { status = "Bot is thinking…"; wait = true; }
-        else { status = "Waiting for " + nameOf(1 - me) + "…"; wait = true; }
+        else if (state.status === "round") status = state.reason === "target" ? "Target reached" : "Board frozen";
+        else status = "Your turn";
         statusEl.textContent = status;
-        appEl.classList.toggle("wait", wait);
+        appEl.classList.remove("wait");
 
         updateControls();
         renderOverlays();
@@ -632,73 +565,28 @@ export function mount(root, context = {}) {
         later("note", () => noteEl.classList.remove("show"), 2600);
     }
 
-    /* ================= networking / turn flow ================= */
-    function scheduleBot() {
-        clearTimer("bot");
-        if (paused || online || !state || state.vs !== "bot") return;
-        if (state.status !== "playing" || state.turn !== 1) return;
-        later("bot", () => {
-            if (disposed || !state || state.status !== "playing" || state.turn !== 1) return;
-            const mv = botPick(state.grid, targetFor(state.level));
-            if (mv) applyAction({ type: "merge", path: mv }, 1);
-        }, 650 + Math.random() * 550);
-    }
-
-    function publish() {
-        render();
-        scheduleBot();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
-
-    function applyAction(action, actorBase) {
+    /* ================= actions ================= */
+    function applyAction(action) {
         if (!state || !action || typeof action.type !== "string") return;
-        const seat = online && state.swap ? 1 - actorBase : actorBase; // slot hasil undian
         switch (action.type) {
-            case "hello": {
-                if (!online || actorBase !== 1) return;
-                state.names[seat] = clampName(action.name);
-                publish();
-                return;
-            }
-            case "start": {
-                if (online || state.status !== "ready") return;
-                state.vs = action.opponent === "solo" ? "solo" : "bot";
-                state.names[1] = state.vs === "bot" ? "Bot" : "—";
-                state.status = "playing";
-                overlay = null;
-                note("Coin flip — " + nameOf(state.first) + " starts");
-                publish();
-                return;
-            }
             case "merge": {
                 if (state.status !== "playing") return;
-                if (state.vs !== "solo" && seat !== state.turn) return;
                 if (!pathValid(state.grid, action.path)) return;
-                mergeIntoState(seat, action.path.map((p) => ({ r: p.r, c: p.c })));
-                publish();
+                mergeIntoState(action.path.map((p) => ({ r: p.r, c: p.c })));
+                render();
                 return;
             }
             case "next": {
                 if (state.status !== "round") return;
                 startRound(state.level + 1);
-                note("Coin flip — " + nameOf(state.first) + " starts");
-                publish();
+                overlay = null;
+                render();
                 return;
             }
             case "restart": {
-                const vs = state.vs;
-                const guestName = online ? state.names[state.swap ? 0 : 1] : null;
-                initMatch(vs);
-                if (online) {
-                    state.names[state.swap ? 0 : 1] = guestName;
-                    note("Random draw — you are Player " + (mySeat() + 1));
-                } else {
-                    state.status = "playing";
-                }
+                initMatch();
                 overlay = null;
-                prevSwap = state.swap; seatNoted = true;
-                note("Coin flip — " + nameOf(state.first) + " starts");
-                publish();
+                render();
                 return;
             }
             case "cheat": {
@@ -708,39 +596,40 @@ export function mount(root, context = {}) {
                     action.cell.r >= 0 && action.cell.r < N && action.cell.c >= 0 && action.cell.c < N
                     ? { r: action.cell.r, c: action.cell.c } : { r: cursor.r, c: cursor.c };
                 if (kind === "best") {
-                    if (!playing || (state.vs !== "solo" && seat !== state.turn)) return;
+                    if (!playing) return;
                     const mv = bestMoveFor(state.grid, targetFor(state.level));
-                    if (mv) { mergeIntoState(seat, mv); publish(); }
+                    if (mv) mergeIntoState(mv);
+                    render();
                     return;
                 }
                 if (kind === "double") {
                     if (!playing) return;
                     const nv = state.grid[cell.r][cell.c] * 2;
                     state.grid[cell.r][cell.c] = nv;
-                    state.scores[seat] += nv; state.roundScores[seat] += nv;
+                    state.score += nv;
                     state.moves++;
                     state.last = { r: cell.r, c: cell.c, seq: state.round * 1000 + state.moves };
                     hint = null;
-                    if (nv >= targetFor(state.level)) endRound(seat, "target");
-                    else if (!hasAnyMove(state.grid)) endRound(freezeWinner(), "freeze");
-                    publish();
+                    if (nv >= targetFor(state.level)) endRound("target");
+                    else if (!hasAnyMove(state.grid)) endRound("freeze");
+                    render();
                     return;
                 }
                 if (kind === "score") {
                     if (!playing) return;
-                    state.scores[seat] += 500; state.roundScores[seat] += 500;
-                    publish();
+                    state.score += 500;
+                    render();
                     return;
                 }
                 if (kind === "target") {
                     if (!playing) return;
                     const tgt = targetFor(state.level);
                     state.grid[cell.r][cell.c] = tgt;
-                    state.scores[seat] += tgt; state.roundScores[seat] += tgt;
+                    state.score += tgt;
                     state.moves++;
                     state.last = { r: cell.r, c: cell.c, seq: state.round * 1000 + state.moves };
-                    endRound(seat, "target");
-                    publish();
+                    endRound("target");
+                    render();
                     return;
                 }
                 if (kind === "reshuffle") {
@@ -751,14 +640,14 @@ export function mount(root, context = {}) {
                     state.boardId++;
                     state.last = null;
                     sel = []; hint = null;
-                    publish();
+                    render();
                     return;
                 }
                 if (kind === "skip") {
                     if (state.status !== "playing" && state.status !== "round") return;
                     startRound(state.level + 1);
-                    note("Coin flip — " + nameOf(state.first) + " starts");
-                    publish();
+                    overlay = null;
+                    render();
                     return;
                 }
                 return;
@@ -767,17 +656,7 @@ export function mount(root, context = {}) {
     }
 
     function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, baseIndex);
-    }
-
-    function receiveState(next) {
-        state = next;
-        sel = []; hint = null;
-        render();
+        applyAction(action);
     }
 
     /* ================= local interactions ================= */
@@ -786,7 +665,6 @@ export function mount(root, context = {}) {
         const path = sel.map((p) => ({ r: p.r, c: p.c }));
         sel = []; hint = null;
         submitAction({ type: "merge", path });
-        if (online && !room.isHost) renderPath();
     }
 
     function clearSel() { sel = []; renderPath(); }
@@ -801,7 +679,7 @@ export function mount(root, context = {}) {
     }
 
     function pickAtCursor() {
-        if (!canAct()) { note("Not your turn"); return; }
+        if (!canAct()) { note(paused ? "Resume the game first" : "Not available now"); return; }
         const cell = { r: cursor.r, c: cursor.c };
         if (!sel.length) { sel = [cell]; renderPath(); return; }
         const last = sel[sel.length - 1];
@@ -832,7 +710,7 @@ export function mount(root, context = {}) {
             note("Hint: merge the highlighted pair");
             return;
         }
-        if (kind === "best" && !canAct()) { note("Best move needs your turn"); return; }
+        if (kind === "best" && !canAct()) { note("Not available now"); return; }
         submitAction({ type: "cheat", kind, cell: { r: cursor.r, c: cursor.c } });
         const labels = {
             best: "Cheat: best move played", double: "Cheat: tile doubled",
@@ -934,7 +812,6 @@ export function mount(root, context = {}) {
         render();
     }
     function togglePause(on) {
-        if (online) return;
         const next = typeof on === "boolean" ? on : !paused;
         if (next === paused) return;
         paused = next;
@@ -1060,6 +937,7 @@ export function mount(root, context = {}) {
         if (el.closest("[data-pause]")) { togglePause(); return; }
         if (el.closest("[data-resume]")) { togglePause(false); return; }
         if (el.closest("[data-restart]")) { restartMatch(); return; }
+        if (el.closest('[data-ui-action="next"]')) { submitAction({ type: "next" }); return; }
         const pad = el.closest("[data-pad]");
         if (pad) {
             if (padConsumed) { padConsumed = false; return; } // sudah diproses pointerdown
@@ -1084,8 +962,6 @@ export function mount(root, context = {}) {
             }
             else if (act === "restart") restartMatch();
             else if (act === "next") submitAction({ type: "next" });
-            else if (act === "start-bot") submitAction({ type: "start", opponent: "bot" });
-            else if (act === "start-solo") submitAction({ type: "start", opponent: "solo" });
             return;
         }
         // klik di luar kartu menutup panel cheat (bukan modal start yang wajib dipilih)
@@ -1094,27 +970,10 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
 
     /* ================= boot ================= */
-    if (online) {
-        room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (room.isHost) {
-            initMatch("human");
-            overlay = null;
-            note("Random draw — you are Player " + (mySeat() + 1));
-            prevSwap = state.swap; seatNoted = true; prevRound = state.round;
-            publish();
-            note("Coin flip — " + nameOf(state.first) + " starts");
-            room.onAction((action) => applyAction(action, 1));
-        } else {
-            render(); // "Connecting…" sampai snapshot pertama tiba
-            room.onState((nextState) => receiveState(nextState));
-            submitAction({ type: "hello", name: clampName(playerName) });
-        }
-    } else {
-        initMatch("bot");
-        overlay = "start";
-        prevStatus = state.status; prevRound = state.round;
-        render();
-    }
+    initMatch();
+    prevStatus = state.status;
+    prevRound = state.round;
+    render();
 
     return {
         destroy() {

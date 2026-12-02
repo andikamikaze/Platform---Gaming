@@ -7,10 +7,9 @@
  *   1. META            : metadata kartu game
  *   2. DATA            : dokumen, aturan, nama (edit di sini untuk menambah aturan baru)
  *   3. ENGINE          : generator pelamar, evaluasi aturan, pemalsuan (tanpa DOM)
- *   4. mount()         : UI, mode Solo, mode VS (Bot / Online), input, cheat
+ *   4. mount()         : UI singleplayer (shift harian), input, cheat
  */
 
-import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
 export const META = {
@@ -18,7 +17,7 @@ export const META = {
     name: "Border Desk",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Periksa dokumen di gerbang perbatasan. Mainkan shift harian, lawan bot, atau bertanding online: bergantian jadi Inspektur dan Penyelundup.",
+    desc: "Periksa dokumen di gerbang perbatasan. Mainkan shift harian: periksa pelamar, bayar biaya hidup, dan bertahan hari demi hari.",
     art: '<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="11" y="6" width="26" height="36" rx="3" fill="#fff"/><circle cx="20" cy="17" r="4" fill="#0f766e"/><rect x="27" y="14" width="7" height="2" rx="1" fill="#94a3b8"/><rect x="27" y="19" width="7" height="2" rx="1" fill="#94a3b8"/><rect x="16" y="26" width="16" height="2" rx="1" fill="#94a3b8"/><path d="M17 35l4 4 9-9" stroke="#0f766e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     bg: ["#5eead4", "#0f766e"],
     bestKey: "borderDeskBest",
@@ -28,7 +27,6 @@ export const META = {
 /* DATA — semua konten permainan ada di sini                                  */
 /* ========================================================================== */
 
-const SEEN_KEY = "borderDeskSeenHelp";
 const BASE_DATE = "2031-03-01";
 
 const COUNTRIES = ["Altaria", "Cresten", "Ostrel", "Maravia", "Sundara", "Veldoria", "Pelmora", "Karsa"];
@@ -67,7 +65,7 @@ const DOC_TYPES = {
 /*
  * ATURAN — cukup tambah objek baru di array ini.
  *   type : notExpired | notIn | match | dateInRange | requireDoc   (lihat CHECKERS & FORGERS)
- *   minDay: hari pertama aturan aktif   level: kehalusan pemalsuan (1-3, dipakai bot)
+ *   minDay: hari pertama aturan aktif   level: kehalusan pemalsuan (1-3)
  *   pick : {max} → daftar nilai ({list}) diundi ulang tiap hari
  * "doc: person" berarti pemohon yang berdiri di loket (wajahnya).
  */
@@ -113,12 +111,10 @@ const RULES = [
     },
 ];
 
-/* Ekonomi & mode */
+/* Ekonomi */
 const START_MONEY = 40;
 const MISTAKE_FINE = 10;
 const PERFECT_BONUS = 10;
-const MATCH = { day: 6, count: 5, maxFlaws: 3, limit: 35 };
-const BOT_LEVELS = { easy: 0.55, normal: 0.78, hard: 0.93 };
 
 /* ========================================================================== */
 /* ENGINE                                                                     */
@@ -369,7 +365,7 @@ function faceSVG(f, size = 64) {
 }
 
 const CSS = `
-.bd{--ink:#16202a;--mute:#64748b;--line:#d8dee6;--bg:#eef1f4;--surf:#fff;--acc:#0f766e;--ok:#1f7a4d;--bad:#b3402f;--warn:#a16207;
+.bd{--ink:var(--gui-ink);--mute:var(--gui-muted);--line:var(--gui-line);--bg:var(--gui-surface-soft);--surf:var(--gui-surface);--acc:var(--gui-accent);--ok:var(--gui-green);--bad:var(--gui-red);--warn:var(--gui-amber);
  position:relative;display:flex;flex-direction:column;min-height:0;color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);
  border:1px solid var(--line);border-radius:12px;overflow:hidden;-webkit-user-select:none;user-select:none}
 .bd [hidden]{display:none!important}
@@ -401,15 +397,15 @@ const CSS = `
 .bd-side{display:flex;flex-direction:column;gap:10px}
 .bd-booth{display:flex;flex-direction:column;align-items:center;gap:6px;background:var(--surf);border:1px solid var(--line);border-radius:10px;padding:10px}
 .bd-person{border-radius:8px;overflow:hidden;line-height:0;cursor:pointer;outline:2px solid transparent}
-.bd-person.mark{outline-color:#f59e0b}.bd-person.hint{outline-color:#dc2626}
+.bd-person.mark{outline-color:var(--warn)}.bd-person.hint{outline-color:var(--bad)}
 .bd-ptag{color:var(--mute);font-size:12px}
 .bd-tray{display:flex;flex-direction:column;gap:6px}
 .bd-card{background:var(--surf);border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:grab;touch-action:none;display:flex;flex-direction:column}
 .bd-card small{color:var(--mute)}
 .bd-card.on{opacity:.45}.bd-card:focus-visible,.bd-btn:focus-visible,.bd-ghost:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.bd-table{position:relative;min-height:340px;background:#dde3ea;border:1px dashed #b4bfcc;border-radius:10px;overflow:hidden}
+.bd-table{position:relative;min-height:340px;background:color-mix(in srgb,var(--gui-line) 18%,var(--gui-surface));border:1px dashed var(--gui-line);border-radius:10px;overflow:hidden}
 .bd-table:empty::before{content:"Seret dokumen ke meja";position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}
-.bd-doc{position:absolute;width:228px;background:var(--surf);border:1px solid #c7d0db;border-radius:8px;box-shadow:0 2px 8px rgba(22,32,42,.12);cursor:grab;touch-action:none}
+.bd-doc{position:absolute;width:228px;background:var(--surf);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px rgba(22,32,42,.12);cursor:grab;touch-action:none}
 .bd-doc.out{opacity:.5}
 .bd-ghostdoc{position:fixed;z-index:60;pointer-events:none;opacity:.92}
 .bd-doc-h{display:flex;justify-content:space-between;align-items:baseline;padding:7px 10px;border-bottom:1px solid var(--line);border-left:4px solid var(--acc);border-radius:8px 8px 0 0}
@@ -417,24 +413,25 @@ const CSS = `
 .bd-doc-h span{color:var(--mute);font-size:11px}
 .bd-doc-b{display:flex;gap:8px;padding:8px}
 .bd-photo{width:52px;height:52px;flex:none;border-radius:6px;overflow:hidden;line-height:0;cursor:pointer;outline:2px solid transparent}
-.bd-photo.mark{outline-color:#f59e0b}.bd-photo.hint{outline-color:#dc2626}
+.bd-photo.mark{outline-color:var(--warn)}.bd-photo.hint{outline-color:var(--bad)}
 .bd-doc dl{margin:0;flex:1;display:grid;gap:1px;min-width:0}
 .bd-f{display:flex;justify-content:space-between;gap:8px;padding:1px 4px;border-radius:4px;cursor:pointer}
 .bd-f dt{color:var(--mute);font-size:11px;white-space:nowrap}
 .bd-f dd{margin:0;font-weight:600;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
-.bd-f.mark{background:#fef3c7}.bd-f.hint{outline:2px solid #dc2626}
+.bd-f.mark{background:color-mix(in srgb,var(--gui-amber) 24%,transparent)}.bd-f.hint{outline:2px solid var(--bad)}
+.bd .gui-pad.custom-pad{display:flex;flex:0 0 auto;margin-top:0;padding:10px 14px;gap:10px;align-items:center;flex-wrap:wrap;background:var(--surf);border-top:1px solid var(--line)}
 .bd-pad{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:var(--surf);border-top:1px solid var(--line)}
 .bd-pad-docs{display:flex;gap:6px;flex-wrap:wrap;flex:1}
 .bd-pad-main{display:flex;gap:10px}
-.bd-btn{min-width:116px;padding:10px 18px;border-radius:10px;border:1px solid transparent;font-weight:600;color:#fff}
+.bd-btn{min-width:116px;padding:10px 18px;border-radius:10px;border:1px solid transparent;font-weight:600;color:var(--gui-on-primary)}
 .bd-btn.approve{background:var(--ok)}.bd-btn.deny{background:var(--bad)}
-.bd-primary{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 20px;font-weight:600}
+.bd-primary{background:var(--acc);color:var(--gui-on-primary);border:0;border-radius:10px;padding:10px 20px;font-weight:600}
 .bd-primary:disabled{opacity:.4;cursor:not-allowed}
 .bd-link{background:none;border:0;color:var(--acc);text-decoration:underline;padding:4px}
 .bd kbd{font:11px ui-monospace,Menlo,monospace;border:1px solid currentColor;border-radius:4px;padding:0 4px;opacity:.7}
 .bd-fb{padding:8px 14px;border-top:1px solid var(--line);color:var(--mute);background:var(--bg);min-height:36px}
 .bd-fb.ok{color:var(--ok)}.bd-fb.bad{color:var(--bad)}
-.bd-advice{padding:8px 14px;background:#fef3c7;color:#713f12;border-top:1px solid #fde68a}
+.bd-advice{padding:8px 14px;background:color-mix(in srgb,var(--gui-amber) 24%,transparent);color:var(--ink);border-top:1px solid var(--warn)}
 .bd-center{display:grid;place-items:center;padding:24px 14px;min-height:400px}
 .bd-sheet{background:var(--surf);border:1px solid var(--line);border-radius:12px;padding:20px;max-width:480px;width:100%;display:grid;gap:12px}
 .bd-sheet h3{font-size:18px}
@@ -484,7 +481,7 @@ const CSS = `
  .bd-slot span{width:64px}
 }
 @media (pointer:coarse){
- .bd-pad{position:sticky;bottom:0;z-index:10}
+ .bd-pad,.bd .gui-pad.custom-pad{position:sticky;bottom:0;z-index:10}
  .bd-pad-main{flex:1 1 100%}.bd-btn{flex:1;padding:16px 12px;font-size:16px}
  .bd-ghost{padding:9px 12px}
 }
@@ -540,124 +537,108 @@ const CSS = `
  .bd .bd-pad{position:static}
 }`;
 
-/* ========================================================================== */
+//* ========================================================================== */
 /* MOUNT                                                                      */
 /* ========================================================================== */
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    const me = playerIndex;
-    let roomData = room?.room || null;
-    let state = null;          // state match (serializable, dibagikan ke room)
+    const { onExit = () => { } } = context;
     let solo = null;           // kampanye solo (lokal)
-    let view = online ? "match" : "menu";
-    const settings = { diff: "normal", rounds: 4 };
-    const bot = { thorough: BOT_LEVELS.normal, seen: 0, caught: 0, missed: 0 };
+    let view = "menu";
+    let helpOpen = true;       // "How to play" muncul lebih dulu saat game dibuka
+    let cheatsOpen = false;
+    let paused = false;
+    let pauseStarted = 0;
     const timers = new Set();
-    let botKey = null;
     let drag = null;
 
     const ui = {
         docs: {}, marks: {}, z: 1, rulesOpen: false, cheated: false,
         hint: false, advice: false, freeze: false, noPenalty: false,
-        remaining: 0, total: 1, timeoutFired: false, timerKey: null, lock: 0, justDragged: 0, last: Date.now(),
-        bannerSeen: false, matchId: null, roundKey: null, planDraft: Array(MATCH.count).fill(""), myPlan: null, planSent: false, planMsg: "",
+        remaining: 0, total: 1, timeoutFired: false, lock: 0, justDragged: 0, last: Date.now(),
     };
 
-    /* Bantuan internal: flag sudah ada di game ini, dibaca sekali saat mount. */
-    let seenHelp = true;
-    try { seenHelp = lsGet(SEEN_KEY) === "1"; } catch (_) { seenHelp = true; }
-    let helpOpen = !seenHelp;
-    let cheatsOpen = false;
-    let paused = false;
-    let pauseStarted = 0;
-    if (!seenHelp) lsSet(SEEN_KEY, "1");  const kitUI = createGameShell(root, {
-    prefix: "bd",
-    boardClass: "bd-board",
-    category: context.category || META.category,
-    hud: { keys: { score: "score" }, },
-    info: [
-    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"status\">Siap</span>" },
-    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"day\">Hari <b>1</b></span>" },
-    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"money\">Kredit <b>0</b></span>" },
-    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"round\">Ronde <b>1/4</b></span>" },
-    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"role\">Peran <b>—</b></span>" },
-    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"me\">Kamu <b>0</b></span>" },
-    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"opp\">Lawan <b>0</b></span>" },
-    { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"timer\" hidden=\"\">Waktu <b data-hud=\"time\">--</b><span class=\"bd-tbar\"><i data-hud=\"timer-bar\"></i></span></span>" },
-    { raw: "<span class=\"bd-chip warn gui-chip\" data-hud=\"cheatflag\" hidden=\"\">cheat aktif</span>" }
-    ],
-    controls: [
-    { label: "Aturan", attrs: "type=\"button\" data-rules=\"\"" }
-    ],
-    board: {
-      type: "builder",
-      build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<div class=\"bd-surface\" data-surface=\"\"></div>");
-      },
-    },
-    overlays: {
-      help: {
-        title: "How to play",
-        closeLabel: "Close", closeAction: "help-close",
-        sections: [
-      { title: "Tujuan", items: [], paragraphs: ["Kamu penjaga gerbang negara Brevia. Putuskan siapa boleh masuk berdasarkan buku aturan hari ini."] },
-      { title: "Sebagai Inspektur", items: ["Seret dokumen dari rak kiri ke meja agar terbuka. Seret keluar meja untuk menutupnya.","Klik kolom dokumen atau foto untuk menandainya saat membandingkan.","<b>Setujui</b> hanya bila semua aturan terpenuhi. Jika ada satu saja pelanggaran, <b>Tolak</b>.","Perhatikan tanggal hari ini, wajah pemohon, dan dokumen yang tidak ada."], paragraphs: [] },
-      { title: "Mode Shift harian", items: [], paragraphs: ["Tiap keputusan benar menambah upah, tiap kesalahan didenda, dan biaya hidup dipotong di akhir hari. Kredit di bawah 0 berarti permainan berakhir. Aturan bertambah dan waktu makin ketat setiap hari."] },
-      { title: "Mode VS (Bot atau Online)", items: ["Peran bertukar tiap ronde; siapa yang mulai lebih dulu diundi.","<b>Penyelundup</b> memilih 1–3 dari 5 pelamar untuk dipalsukan. Lolos +20, tertangkap −5.","<b>Inspektur</b>: benar menolak +10, benar menyetujui +5, meloloskan pemalsu −20, salah menolak −10."], paragraphs: [] }
+    const kitUI = createGameShell(root, {
+        prefix: "bd",
+        boardClass: "bd-board",
+        category: context.category || META.category,
+        hud: { hiddenChips: ["level", "score", "best", "time", "moves"] },
+        info: [
+        { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"status\">Siap</span>" },
+        { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"day\">Hari <b>1</b></span>" },
+        { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"money\">Kredit <b>0</b></span>" },
+        { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"score\">Skor <b>0</b></span>" },
+        { raw: "<span class=\"bd-chip gui-chip\" data-hud=\"timer\" hidden=\"\">Waktu <b data-hud=\"time\">--</b><span class=\"bd-tbar\"><i data-hud=\"timer-bar\"></i></span></span>" },
+        { raw: "<span class=\"bd-chip warn gui-chip\" data-hud=\"cheatflag\" hidden=\"\">cheat aktif</span>" }
         ],
-        note: "Press H to reopen this guide",
-        primary: "Got it", primaryAction: "help-close",
-      },
-      cheat: {
-        title: "Cheats",
-        closeLabel: "Close", closeAction: "cheat-close",
-        body: "<div ><button class=\"gui-btn\" type=\"button\" data-cheats=\"\">Tutup</button></div> <div data-cheat-body=\"\"></div> <div ><span >Skor terbaik tidak disimpan saat cheat aktif</span><button class=\"gui-btn gui-primary\" type=\"button\" data-cheats=\"\">Tutup</button></div>",
-      },
-      pause: {
-        title: "Paused",
-        primary: "Resume", primaryAction: "resume",
-      },
-    banner: {
-      title: "banner",
-      body: "<div data-banner-body=\"\"></div>",
-    }
-    },
-  pad: {
-    build(padEl, { mk }) {
-      padEl.setAttribute("data-pad", "");
-      padEl.insertAdjacentHTML("beforeend", "");
-    },
-  },
-  });
+        controls: [
+        { label: "Aturan", attrs: "type=\"button\" data-rules=\"\"" }
+        ],
+        board: {
+          type: "builder",
+          build(board, { mk }) {
+            board.insertAdjacentHTML("beforeend", "<div class=\"bd-surface\" data-surface=\"\"></div>");
+          },
+        },
+        overlays: {
+          help: {
+            title: "How to play",
+            closeLabel: "Close", closeAction: "help-close",
+            sections: [
+          { title: "Tujuan", items: [], paragraphs: ["Kamu penjaga gerbang negara Brevia. Putuskan siapa boleh masuk berdasarkan buku aturan hari ini."] },
+          { title: "Cara memeriksa", items: ["Seret dokumen dari rak kiri ke meja agar terbuka. Seret keluar meja untuk menutupnya.","Klik kolom dokumen atau foto untuk menandainya saat membandingkan.","<b>Setujui</b> hanya bila semua aturan terpenuhi. Jika ada satu saja pelanggaran, <b>Tolak</b>.","Perhatikan tanggal hari ini, wajah pemohon, dan dokumen yang tidak ada."], paragraphs: [] },
+          { title: "Shift harian", items: [], paragraphs: ["Tiap keputusan benar menambah upah, tiap kesalahan didenda, dan biaya hidup dipotong di akhir hari. Kredit di bawah 0 berarti permainan berakhir. Aturan bertambah dan waktu makin ketat setiap hari."] },
+          { title: "Pintasan", items: ["<kbd>A</kbd> setujui · <kbd>D</kbd> tolak","<kbd>1</kbd>–<kbd>3</kbd> buka/tutup dokumen","<kbd>B</kbd> buku aturan · <kbd>H</kbd> panduan ini","<kbd>Spasi</kbd> lanjut · <kbd>P</kbd> jeda · <kbd>R</kbd> ulang"], paragraphs: [] }
+            ],
+            note: "Press H to reopen this guide",
+            primary: "Got it", primaryAction: "help-close",
+          },
+          cheat: {
+            title: "Cheats",
+            closeLabel: "Close", closeAction: "cheat-close",
+            body: "<div ><button class=\"gui-btn\" type=\"button\" data-cheats=\"\">Tutup</button></div> <div data-cheat-body=\"\"></div> <div ><span >Skor terbaik tidak disimpan saat cheat aktif</span><button class=\"gui-btn gui-primary\" type=\"button\" data-cheats=\"\">Tutup</button></div>",
+          },
+          pause: {
+            title: "Paused",
+            primary: "Resume", primaryAction: "resume",
+          },
+        },
+        pad: {
+          build(padEl, { mk }) {
+            padEl.setAttribute("data-pad", "");
+            padEl.insertAdjacentHTML("beforeend", "");
+          },
+        },
+    });
 
-  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
-  root.querySelectorAll("[data-ui-action]").forEach((b) => {
-    const a = b.dataset.uiAction;
-    b.dataset.act = a;
-    if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
-    if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
-    if (a === "cheats") b.dataset.cheatOpen = "";
-  });
-  (() => {
-    const pb = root.querySelector('[data-ui-action="pause"]');
-    if (pb && !root.querySelector('[data-pause-icon]')) {
-      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
-      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
-      pb.prepend(w);
-    }
-  })();
-  root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("bd-hlabel"));
+    /* Style modul tidak disuntikkan otomatis oleh createGameShell. */
+    const style = document.createElement("style");
+    style.textContent = CSS;
+    kitUI.app.prepend(style);
 
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
+    root.querySelectorAll("[data-ui-action]").forEach((b) => {
+        const a = b.dataset.uiAction;
+        b.dataset.act = a;
+        if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
+        if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
+        if (a === "cheats") b.dataset.cheatOpen = "";
+    });
+    (() => {
+        const pb = root.querySelector('[data-ui-action="pause"]');
+        if (pb && !root.querySelector('[data-pause-icon]')) {
+          const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
+          const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
+          pb.prepend(w);
+        }
+    })();
+    root.querySelectorAll(".gui-hud .gui-btn-label").forEach((s) => s.classList.add("bd-hlabel"));
 
     const app = root.querySelector("[data-bd]");
     const board = root.querySelector("[data-board]");
     const surface = root.querySelector("[data-surface]");
     const padHost = root.querySelector("[data-pad]");
     const ov = {
-        banner: root.querySelector('[data-ov="banner"]'),
         pause: root.querySelector('[data-ov="pause"]'),
         cheat: root.querySelector('[data-ov="cheat"]'),
         help: root.querySelector('[data-ov="help"]'),
@@ -670,7 +651,6 @@ export function mount(root, context = {}) {
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) { cheatsOpen = false; paused = false; }
-        lsSet(SEEN_KEY, "1");
         render();
     }
     function toggleCheats(on) {
@@ -684,68 +664,31 @@ export function mount(root, context = {}) {
         if (next) {
             pauseStarted = Date.now();
             timers.forEach(clearTimeout); timers.clear();
-            botKey = null;
             helpOpen = false; cheatsOpen = false;
         } else {
             const shift = Date.now() - pauseStarted;
             ui.last = Date.now();
             ui.lock = Math.max(0, ui.lock - shift);
             ui.justDragged = Math.max(0, ui.justDragged - shift);
-            if (!online && view === "match") botAct();
         }
         paused = next;
         render();
     }
     function restartGame() {
         helpOpen = false; cheatsOpen = false; paused = false; ui.rulesOpen = false;
-        timers.forEach(clearTimeout); timers.clear(); botKey = null;
+        timers.forEach(clearTimeout); timers.clear();
         if (view === "solo") startSolo();
-        else if (view === "match" && state && (!online || room.isHost)) {
-            state = newMatch({ rounds: state.rounds, diff: state.diff });
-            bot.thorough = BOT_LEVELS[state.diff]; bot.seen = bot.caught = bot.missed = 0;
-            publish();
-        } else render();
+        else render();
     }
 
-    /* ---------- role & helper match ---------- */
-    const inspectorOf = (s) => (s.firstInspector + s.round) % 2;
-    const smugglerOf = (s) => 1 - inspectorOf(s);
-    function opName() {
-        if (!online) return "Bot";
-        const p = roomData?.players;
-        let n = null;
-        if (Array.isArray(p)) n = p[1 - playerIndex]?.name;
-        else if (p && typeof p === "object") n = Object.values(p).find((x) => x && x.name && x.name !== playerName)?.name;
-        return n || "Lawan";
-    }
-    const flawLabel = (id) => RULES.find((r) => r.id === id)?.flaw || id;
-
-    function newMatch(opts) {
-        const seed = (Math.random() * 2 ** 31) | 0;
-        const rules = instantiateRules(MATCH.day, mulberry32(seed));
-        return {
-            kind: "match", seed, rules, today: dateForDay(MATCH.day), rounds: opts.rounds, diff: opts.diff,
-            round: 0, firstInspector: Math.random() < 0.5 ? 0 : 1, // undian: siapa jadi Inspektur lebih dulu
-            phase: "plan", scores: [0, 0], apps: [], idx: 0, results: [], ack: [false, false], last: null, limitMs: MATCH.limit * 1000,
-        };
-    }
-    function publicState(s) {
-        const c = JSON.parse(JSON.stringify(s));
-        (c.apps || []).forEach((a) => { if (!a.revealed) delete a.truth; });
-        return c;
-    }
-
-    /* ---------- status & timer (semua info tampil di HUD) ---------- */
+    /* ---------- status & timer ---------- */
     function statusText() {
         if (view === "solo" && solo) return `Hari ${solo.day} · ${solo.phase === "work" ? `Pelamar ${solo.idx + 1}/${solo.plan.apps.length}` : "Jeda"}`;
-        if (view === "match") return state ? `Ronde ${Math.min(state.round + 1, state.rounds)}/${state.rounds} · ${state.phase === "final" ? "Selesai" : inspectorOf(state) === me ? "Inspektur" : "Penyelundup"}` : "Menghubungkan";
         return "Siap";
     }
     function updateStatus() { if (hud.status) hud.status.textContent = statusText(); }
     function resetTimer(ms) { ui.total = ui.remaining = ms; ui.timeoutFired = false; }
-    function timerActive() {
-        return (view === "solo" && solo?.phase === "work") || (view === "match" && state?.phase === "inspect");
-    }
+    function timerActive() { return view === "solo" && solo?.phase === "work"; }
     function paintTimer() {
         const f = ui.total ? clamp(ui.remaining / ui.total, 0, 1) : 0;
         if (hud["timer-bar"]) { hud["timer-bar"].style.width = f * 100 + "%"; hud["timer-bar"].parentElement.classList.toggle("low", f < 0.25); }
@@ -756,52 +699,30 @@ export function mount(root, context = {}) {
         const now = Date.now();
         const dt = Math.min(250, now - ui.last);
         ui.last = now;
-        if (paused) return; // jeda: timer dan bot tidak berjalan
+        if (paused) return; // jeda: timer tidak berjalan
         if (!timerActive()) return;
         if (!ui.freeze) ui.remaining -= dt;
         paintTimer();
         if (ui.remaining <= 0 && !ui.timeoutFired) {
             ui.timeoutFired = true;
-            if (view === "solo") soloResolve("timeout");
-            else if (!online || room.isHost) matchApply({ t: "timeout" }, 0, true);
+            soloResolve("timeout");
         }
     }
     const tickId = setInterval(tick, 100);
 
-    /* sinkronkan timer & sisa UI lokal setiap pelamar/ronde baru */
-    function syncLocal() {
-        const s = state;
-        if (!s) return;
-        if (ui.matchId !== s.seed) { ui.matchId = s.seed; ui.bannerSeen = false; ui.roundKey = null; }
-        if (ui.roundKey !== s.round) { ui.roundKey = s.round; ui.planDraft = Array(MATCH.count).fill(""); ui.myPlan = null; ui.planSent = false; ui.planMsg = ""; }
-        const key = `${s.round}:${s.phase}:${s.idx}`;
-        if (ui.timerKey !== key) {
-            ui.timerKey = key;
-            ui.docs = {}; ui.marks = {}; ui.z = 1; ui.lock = Date.now() + 350;
-            resetTimer(s.limitMs || MATCH.limit * 1000);
-        }
-    }
-
     /* ---------- render ---------- */
     function render() {
-        if (view === "match") syncLocal();
-        surface.innerHTML = view === "menu" ? menuView() : view === "solo" ? soloView() : matchView();
+        surface.innerHTML = view === "menu" ? menuView() : soloView();
         const a = currentApp();
         padHost.innerHTML = a ? padHTML(a) : "";
         app.classList.toggle("show-rules", ui.rulesOpen);
         syncHUD();
         paintTimer();
     }
-    function publish() {
-        render();
-        if (online && room.isHost) room.publishState(publicState(state)).catch(console.warn);
-        botAct();
-    }
 
     function syncHUD() {
         updateStatus();
         const soloMode = view === "solo" && !!solo;
-        const matchMode = view === "match" && !!state;
         const chip = (key, on, html) => {
             const el = hud[key];
             if (!el) return;
@@ -811,10 +732,6 @@ export function mount(root, context = {}) {
         chip("day", soloMode, soloMode ? `Hari <b>${solo.day}</b>` : "");
         chip("money", soloMode, soloMode ? `Kredit <b>${solo.money}</b>` : "");
         chip("score", soloMode, soloMode ? `Skor <b>${solo.score}</b>` : "");
-        chip("round", matchMode, matchMode ? `Ronde <b>${Math.min(state.round + 1, state.rounds)}/${state.rounds}</b>` : "");
-        chip("role", matchMode && state.phase !== "final", matchMode ? `Peran <b>${inspectorOf(state) === me ? "Inspektur" : "Penyelundup"}</b>` : "");
-        chip("me", matchMode, matchMode ? `Kamu <b>${state.scores[me]}</b>` : "");
-        chip("opp", matchMode, matchMode ? `${esc(opName())} <b>${state.scores[1 - me]}</b>` : "");
         chip("cheatflag", ui.cheated, "cheat aktif");
 
         const cbtn = root.querySelector("[data-cheats]");
@@ -832,26 +749,20 @@ export function mount(root, context = {}) {
         const rbtn = root.querySelector("[data-rules]");
         if (rbtn) rbtn.classList.toggle("on", ui.rulesOpen);
 
-        ov.banner.hidden = !bannerOpen() || helpOpen || cheatsOpen || paused;
         ov.pause.hidden = !paused || helpOpen || cheatsOpen;
         ov.cheat.hidden = !cheatsOpen || helpOpen || paused;
         ov.help.hidden = !helpOpen;
-        if (!ov.banner.hidden) ov.banner.querySelector("[data-banner-body]").innerHTML = bannerHTML(state);
         if (!ov.cheat.hidden) ov.cheat.querySelector("[data-cheat-body]").innerHTML = cheatBodyHTML();
     }
 
     /* ---------- menu ---------- */
     function menuView() {
         const best = lsGet(META.bestKey);
-        const seg = (act, items, cur) => items.map(([v, l]) => `<button class="bd-ghost${String(cur) === String(v) ? " on" : ""}" data-act="${act}" data-v="${v}">${l}</button>`).join("");
         return `<div class="bd-center"><div class="bd-sheet">
-      <h3>Pilih mode</h3>
-      <div class="bd-cards">
-        <button class="bd-mode" data-act="start-solo"><b>Shift harian</b><span>Periksa pelamar, bayar biaya hidup, bertahan hari demi hari.${best ? ` Skor terbaik: ${esc(best)}.` : ""}</span></button>
-        <button class="bd-mode" data-act="start-bot"><b>VS Bot</b><span>Bergantian jadi Inspektur dan Penyelundup. Siapa yang jalan duluan diundi.</span></button>
-      </div>
-      <div class="bd-seg"><span class="bd-muted">Ketelitian bot</span>${seg("set-diff", [["easy", "Rendah"], ["normal", "Sedang"], ["hard", "Tinggi"]], settings.diff)}</div>
-      <div class="bd-seg"><span class="bd-muted">Jumlah ronde</span>${seg("set-rounds", [[2, "2"], [4, "4"], [6, "6"]], settings.rounds)}</div>
+      <h3>Border Desk</h3>
+      <p class="bd-muted">Periksa dokumen di gerbang perbatasan dan putuskan siapa boleh masuk.</p>
+      ${best ? `<p class="bd-muted">Skor terbaik: <b>${esc(best)}</b></p>` : ""}
+      <button class="bd-primary" data-act="start-solo">Mulai shift</button>
       <button class="bd-link" data-help>Cara bermain</button>
     </div></div>`;
     }
@@ -894,6 +805,8 @@ export function mount(root, context = {}) {
 
     /* ---------- SOLO ---------- */
     function startSolo() {
+        ui.cheated = false; ui.hint = ui.advice = ui.freeze = ui.noPenalty = false;
+        ui.docs = {}; ui.marks = {}; ui.z = 1;
         solo = { phase: "brief", day: 1, money: START_MONEY, score: 0, plan: null, idx: 0, correct: 0, mistakes: 0, fb: null, report: null };
         prepDay();
         view = "solo";
@@ -966,224 +879,24 @@ export function mount(root, context = {}) {
         return body;
     }
 
-    /* ---------- MATCH (VS Bot & Online) ---------- */
-    function startBot() {
-        state = newMatch({ rounds: settings.rounds, diff: settings.diff });
-        bot.thorough = BOT_LEVELS[settings.diff]; bot.seen = bot.caught = bot.missed = 0;
-        botKey = null; view = "match";
-        publish();
-    }
-
-    function matchApply(a, actor, internal = false) {
-        const s = state;
-        if (!s || s.kind !== "match" || !a) return;
-        const ins = inspectorOf(s), smu = 1 - ins;
-        if (a.t === "plan") {
-            if (s.phase !== "plan" || actor !== smu || !Array.isArray(a.flaws) || a.flaws.length !== MATCH.count) return;
-            const ids = new Set(s.rules.map((r) => r.id));
-            const flaws = a.flaws.map((f) => (ids.has(f) ? f : ""));
-            const n = flaws.filter(Boolean).length;
-            if (n < 1 || n > MATCH.maxFlaws) return;
-            const rng = mulberry32(s.seed + s.round * 977 + 13);
-            const ctx = { day: MATCH.day, today: s.today, rules: s.rules };
-            s.apps = flaws.map((f) => genChecked(rng, ctx, f ? [f] : [], a.subtle === true ? true : a.subtle === false ? false : rng() < 0.35));
-            s.phase = "inspect"; s.idx = 0; s.results = []; s.last = null;
-            return publish();
-        }
-        if (a.t === "decide" || a.t === "timeout") {
-            if (s.phase !== "inspect") return;
-            if (a.t === "timeout" && !internal) return;
-            if (a.t === "decide" && (actor !== ins || a.i !== s.idx || !["approve", "deny"].includes(a.d))) return;
-            return matchResolve(a.t === "timeout" ? "timeout" : a.d);
-        }
-        if (a.t === "ack") {
-            if (s.phase !== "roundEnd") return;
-            s.ack[actor] = true;
-            if (s.ack[0] && s.ack[1]) {
-                s.round++; s.ack = [false, false]; s.apps = []; s.results = []; s.last = null; s.idx = 0;
-                s.phase = s.round >= s.rounds ? "final" : "plan";
-            }
-            return publish();
-        }
-        if (a.t === "rematch") {
-            if (s.phase !== "final" || (online && actor !== 0)) return;
-            state = newMatch({ rounds: s.rounds, diff: s.diff });
-            if (!online) { bot.thorough = BOT_LEVELS[state.diff]; bot.seen = bot.caught = bot.missed = 0; }
-            botKey = null;
-            return publish();
-        }
-    }
-
-    function matchResolve(d) {
-        const s = state, ins = inspectorOf(s), smu = 1 - ins;
-        const app = s.apps[s.idx], bad = app.truth.bad;
-        let i = 0, m = 0;
-        if (d === "timeout") i = -10;
-        else if (bad && d === "deny") { i = 10; m = -5; }
-        else if (bad) { i = -20; m = 20; }
-        else if (d === "approve") i = 5;
-        else { i = -10; m = 5; }
-        s.scores[ins] += i; s.scores[smu] += m;
-        const res = { i: s.idx, d, bad, reasons: app.truth.reasons, ins: i, smu: m };
-        s.results.push(res); s.last = res; app.revealed = true;
-        if (bad && !online) { // bot belajar dari hasil
-            bot.seen++;
-            if (d === "deny") bot.caught++; else bot.missed++;
-            if (ins === 1 && d !== "deny") bot.thorough = Math.min(0.98, bot.thorough + 0.03);
-        }
-        s.idx++;
-        if (s.idx >= s.apps.length) { s.phase = "roundEnd"; s.ack = [false, false]; }
-        publish();
-    }
-
-    /* ---------- AI bot ---------- */
-    function botPlanFlaws() {
-        const s = state;
-        const catchRate = bot.seen ? bot.caught / bot.seen : 0.5;
-        const k = clamp(Math.round(1 + 2 * (1 - catchRate)), 1, MATCH.maxFlaws); // makin sering tertangkap → makin sedikit
-        const subtle = catchRate > 0.55;                                          // ...dan makin halus
-        const slots = shuffle(Math.random, [...Array(MATCH.count).keys()]).slice(0, k);
-        const flaws = Array(MATCH.count).fill("");
-        for (const i of slots) {
-            const bag = s.rules.flatMap((r) => Array(subtle ? r.level : 1).fill(r.id));
-            flaws[i] = pick(Math.random, bag);
-        }
-        return { flaws, subtle };
-    }
-    function botDecide(app) {
-        const th = bot.thorough;
-        if (app.truth.bad) {
-            const hit = app.truth.ids.some((id) => {
-                const lvl = ruleById(state.rules, id)?.level || 1;
-                return Math.random() < th * (1 - 0.12 * (lvl - 1)) * (app.truth.subtle ? 0.85 : 1);
-            });
-            return hit ? "deny" : "approve";
-        }
-        return Math.random() < 0.03 + (1 - th) * 0.07 ? "deny" : "approve";
-    }
-    function botAct() {
-        if (online || view !== "match" || !state) return;
-        const s = state;
-        const key = `${s.seed}:${s.round}:${s.phase}:${s.idx}:${s.ack}`;
-        if (key === botKey) return;
-        botKey = key;
-        if (s.phase === "plan" && smugglerOf(s) === 1) {
-            later(() => { const p = botPlanFlaws(); matchApply({ t: "plan", flaws: p.flaws, subtle: p.subtle }, 1); }, 1200 + Math.random() * 1000);
-        } else if (s.phase === "inspect" && inspectorOf(s) === 1) {
-            const i = s.idx;
-            later(() => { if (state === s && s.phase === "inspect" && s.idx === i) matchApply({ t: "decide", i, d: botDecide(s.apps[i]) }, 1); }, 1400 + Math.random() * 1800);
-        } else if (s.phase === "roundEnd" && !s.ack[1]) {
-            later(() => matchApply({ t: "ack" }, 1), 700);
-        }
-    }
-
-    /* ---------- tampilan match ---------- */
-    function lastFb(r) {
-        if (!r) return null;
-        if (r.d === "timeout") return { ok: false, text: `Waktu habis (${signed(r.ins)}).` };
-        return { ok: r.ins > 0, text: `${r.ins > 0 ? "Benar" : "Salah"} (${signed(r.ins)}). ${r.bad ? "Pelanggaran: " + (r.reasons || []).join(", ") + "." : "Dokumen sah."}` };
-    }
-    function planHTML(s, aside) {
-        const n = ui.planDraft.filter(Boolean).length;
-        if (ui.planSent) return waitHTML("Rencana terkirim. Gerbang sedang dibuka…", aside);
-        const slots = ui.planDraft.map((v, i) => `<label class="bd-slot"><span>Pelamar ${i + 1}</span><select data-slot="${i}"><option value="">Bersih</option>${s.rules.map((r) => `<option value="${r.id}"${v === r.id ? " selected" : ""}>${esc(r.flaw)}</option>`).join("")}</select></label>`).join("");
-        return `<div class="bd-plan">${aside}<div class="bd-plan-body"><h3>Giliranmu menyelundup</h3>
-      <p class="bd-muted">Pilih pelamar yang membawa dokumen cacat (1–${MATCH.maxFlaws}). Inspektur harus menemukannya. Lolos +20, tertangkap −5.</p>
-      <div class="bd-slots">${slots}</div>
-      <div class="bd-plan-foot"><span class="bd-muted${n > MATCH.maxFlaws || ui.planMsg ? " err" : ""}" data-plan-count>${ui.planMsg || `Pemalsuan ${n}/${MATCH.maxFlaws}`}</span>
-        <button class="bd-ghost" data-act="plan-random">Acak <kbd>G</kbd></button><button class="bd-primary" data-act="plan-send">Kirim ke gerbang <kbd>S</kbd></button></div></div></div>`;
-    }
-    const waitHTML = (msg, aside) => `<div class="bd-plan">${aside}<div class="bd-plan-body"><h3>${esc(msg)}</h3><p class="bd-muted">Pelajari buku aturan sambil menunggu.</p></div></div>`;
-    function feedHTML(s, aside) {
-        const rows = s.apps.map((a, i) => {
-            const r = (s.results || [])[i];
-            const mine = ui.myPlan ? ui.myPlan[i] : undefined;
-            const label = mine !== undefined ? (mine ? flawLabel(mine) : "Bersih") : r ? (r.bad ? (r.reasons || []).join(", ") : "Bersih") : "…";
-            const status = r ? (r.d === "timeout" ? "Waktu habis" : r.d === "approve" ? "Disetujui" : "Ditolak") : i === s.idx ? "Diperiksa" : "Menunggu";
-            return `<li class="${r ? (r.smu > 0 ? "ok" : r.smu < 0 ? "bad" : "") : ""}"><span>#${i + 1}</span><span>${esc(label)}</span><b>${status}</b><em>${r ? signed(r.smu) : ""}</em></li>`;
-        }).join("");
-        return `<div class="bd-plan">${aside}<div class="bd-plan-body"><h3>Inspektur sedang bekerja</h3><ul class="bd-feed">${rows}</ul></div></div>`;
-    }
-    function roundEndHTML(s) {
-        const ins = inspectorOf(s);
-        const rows = (s.results || []).map((r) => `<li class="${r.smu > 0 ? "ok" : r.smu < 0 ? "bad" : ""}"><span>#${r.i + 1}</span><span>${r.bad ? esc((r.reasons || []).join(", ")) : "Bersih"}</span><b>${r.d === "timeout" ? "Waktu habis" : r.d === "approve" ? "Disetujui" : "Ditolak"}</b><em>${signed(me === ins ? r.ins : r.smu)}</em></li>`).join("");
-        const last = s.round + 1 >= s.rounds;
-        return `<div class="bd-center"><div class="bd-sheet"><h3>Ronde ${s.round + 1} selesai</h3>
-      <ul class="bd-feed">${rows}</ul>
-      <p>Skor — Kamu <b>${s.scores[me]}</b> · ${esc(opName())} <b>${s.scores[1 - me]}</b></p>
-      ${s.ack[me] ? '<p class="bd-muted">Menunggu lawan…</p>' : `<button class="bd-primary" data-act="ack">${last ? "Lihat hasil akhir" : "Ronde berikutnya"} <kbd>Spasi</kbd></button>`}</div></div>`;
-    }
-    function finalHTML(s) {
-        const a = s.scores[me], b = s.scores[1 - me];
-        const t = a > b ? "Kamu menang" : a < b ? `${esc(opName())} menang` : "Seri";
-        const again = !online || room.isHost ? '<button class="bd-primary" data-act="rematch">Main lagi</button>' : '<p class="bd-muted">Menunggu host memulai ulang…</p>';
-        return `<div class="bd-center"><div class="bd-sheet"><h3>${t}</h3>
-      <dl class="bd-kv"><div><dt>Kamu</dt><dd>${a}</dd></div><div><dt>${esc(opName())}</dt><dd>${b}</dd></div></dl>
-      <div class="bd-seg">${again}${online ? "" : '<button class="bd-ghost" data-act="to-menu">Menu</button>'}</div></div></div>`;
-    }
-    const bannerOpen = () => view === "match" && state && state.round === 0 && state.phase === "plan" && !ui.bannerSeen;
-    function bannerHTML(s) {
-        const mineIns = inspectorOf(s) === me;
-        return `<div class="bd-head"><h3>Undian peran</h3></div>
-      <div class="bd-banner"><p>Ronde 1: kamu menjadi <b>${mineIns ? "Inspektur" : "Penyelundup"}</b>. ${mineIns ? `${esc(opName())} jalan duluan menyiapkan pelamar, lalu kamu memeriksanya.` : "Kamu jalan duluan: siapkan pelamar, lalu Inspektur memeriksanya."}</p>
-      <p class="bd-muted">Peran bertukar setiap ronde. Skor tertinggi setelah ${s.rounds} ronde menang.</p></div>
-      <div class="bd-foot"><button class="bd-primary" data-act="banner-ok">Mulai <kbd>Spasi</kbd></button></div>`;
-    }
-    function matchView() {
-        const s = state;
-        if (!s) return '<div class="bd-center"><div class="bd-sheet"><p>Menunggu host menyiapkan pertandingan…</p></div></div>';
-        const meIns = inspectorOf(s) === me;
-        const aside = rulesAside(s.rules, s.today, null);
-        let body = "";
-        if (s.phase === "plan") body = !meIns ? planHTML(s, aside) : waitHTML("Penyelundup sedang menyiapkan pelamar…", aside);
-        else if (s.phase === "inspect") {
-            if (meIns) {
-                const app = s.apps[s.idx];
-                body = `<div class="bd-main">${aside}${deskHTML(app, `Pelamar ${s.idx + 1}/${s.apps.length}`)}</div>${fbHTML(lastFb(s.last))}${adviceHTML(app)}`;
-            } else body = feedHTML(s, aside);
-        } else if (s.phase === "roundEnd") body = roundEndHTML(s);
-        else body = finalHTML(s);
-        return body;
-    }
-
-    /* ---------- isi overlay cheat (panel overlay statis di shell) ---------- */
+    /* ---------- isi overlay cheat ---------- */
     function cheatBodyHTML() {
-        if (online) return '<p class="bd-muted">Cheat dinonaktifkan di multiplayer agar adil.</p>';
         const t = (act, label, on) => `<button class="bd-ghost${on ? " on" : ""}" data-act="${act}">${label}</button>`;
         const inSolo = view === "solo" && solo?.phase === "work";
-        const inInspect = view === "match" && state?.phase === "inspect" && inspectorOf(state) === me;
-        const inPlan = view === "match" && state?.phase === "plan" && smugglerOf(state) === me;
         let list = "";
-        if (inSolo || inInspect) {
+        if (inSolo) {
             list += t("c-time", "+15 detik") + t("c-freeze", "Bekukan timer", ui.freeze) + t("c-hint", "Sorot petunjuk", ui.hint) + t("c-advice", "Tampilkan saran", ui.advice) + t("c-auto", "Putuskan otomatis");
-        }
-        if (inSolo) list += t("c-money", "+100 kredit") + t("c-nopen", "Tanpa denda", ui.noPenalty) + t("c-skip", "Lewati hari");
-        if (view === "match") {
-            list += t("c-points", "+50 skor") + t("c-weakbot", "Bot lengah") + t("c-botinfo", "Intip bot");
-            if (inPlan) list += t("c-autoplan", "Isi rencana otomatis");
+            list += t("c-money", "+100 kredit") + t("c-nopen", "Tanpa denda", ui.noPenalty) + t("c-skip", "Lewati hari");
         }
         if (!list) list = '<p class="bd-muted">Tidak ada cheat untuk layar ini.</p>';
-        const info = ui.botInfo && view === "match" ? `<p class="bd-muted">Ketelitian bot ${Math.round(bot.thorough * 100)}% · tertangkap ${bot.caught}, lolos ${bot.missed}.</p>` : "";
-        return `<div class="bd-cheats">${list}</div>${info}`;
+        return `<div class="bd-cheats">${list}</div>`;
     }
 
     /* ---------- aksi ---------- */
-    function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, playerIndex);
-    }
-    function applyAction(action, actor) {
-        if (!action || typeof action !== "object") return;
-        if (state?.kind === "match") matchApply(action, actor);
-    }
-    const currentApp = () => (view === "solo" && solo?.phase === "work" ? solo.plan.apps[solo.idx] : view === "match" && state?.phase === "inspect" ? state.apps[state.idx] : null);
-    const canInspect = () => (view === "solo" && solo?.phase === "work") || (view === "match" && state?.phase === "inspect" && inspectorOf(state) === me);
-    const canPlan = () => view === "match" && state?.phase === "plan" && smugglerOf(state) === me && !ui.planSent && !bannerOpen();
+    const currentApp = () => (view === "solo" && solo?.phase === "work" ? solo.plan.apps[solo.idx] : null);
+    const canInspect = () => view === "solo" && solo?.phase === "work";
 
-    function decideNow(d) {
-        if (view === "solo") soloResolve(d);
-        else if (view === "match" && canInspect()) submitAction({ t: "decide", i: state.idx, d });
-    }
+    function decideNow(d) { if (canInspect()) soloResolve(d); }
     function decide(d) {
         if (!canInspect() || Date.now() < ui.lock) return;
         decideNow(d);
@@ -1198,60 +911,32 @@ export function mount(root, context = {}) {
     function toggleDoc(key) { if (ui.docs[key]) { delete ui.docs[key]; render(); } else openDoc(key); }
     function toggleDocIdx(i) { const app = currentApp(); const k = app && Object.keys(app.docs)[i]; if (k) toggleDoc(k); }
 
-    function sendPlan() {
-        const n = ui.planDraft.filter(Boolean).length;
-        if (n < 1 || n > MATCH.maxFlaws) { ui.planMsg = `Pilih 1–${MATCH.maxFlaws} pelamar untuk dipalsukan.`; render(); return; }
-        ui.myPlan = ui.planDraft.slice(); ui.planSent = true; ui.planMsg = "";
-        render();
-        submitAction({ t: "plan", flaws: ui.planDraft.slice() });
-    }
-    function randomPlan() {
-        const k = 1 + Math.floor(Math.random() * MATCH.maxFlaws);
-        const slots = shuffle(Math.random, [...Array(MATCH.count).keys()]).slice(0, k);
-        ui.planDraft = Array(MATCH.count).fill("");
-        slots.forEach((i) => { ui.planDraft[i] = pick(Math.random, state.rules).id; });
-        ui.planMsg = "";
-        render();
-    }
-
     function primaryAction() {
         if (helpOpen) return () => toggleHelp(false);
         if (cheatsOpen) return () => toggleCheats(false);
         if (paused) return () => togglePause(false);
-        if (bannerOpen()) return () => doAct("banner-ok", {});
         if (view === "solo") {
             if (solo.phase === "brief") return beginDay;
             if (solo.phase === "dayEnd") return () => doAct("next-day", {});
-        }
-        if (view === "match" && state) {
-            if (state.phase === "roundEnd" && !state.ack[me]) return () => submitAction({ t: "ack" });
+            if (solo.phase === "over") return startSolo;
         }
         return null;
     }
 
     function doAct(act, d) {
         switch (act) {
-            case "banner-ok": ui.bannerSeen = true; return render();
-            case "start-solo": ui.cheated = false; ui.hint = ui.advice = ui.freeze = ui.noPenalty = false; return startSolo();
-            case "start-bot": ui.cheated = false; ui.hint = ui.advice = ui.freeze = false; return startBot();
-            case "set-diff": settings.diff = d.v; return render();
-            case "set-rounds": settings.rounds = +d.v; return render();
-            case "to-menu": view = "menu"; state = null; solo = null; timers.forEach(clearTimeout); timers.clear(); botKey = null; return render();
+            case "start-solo": return startSolo();
+            case "to-menu": view = "menu"; solo = null; timers.forEach(clearTimeout); timers.clear(); return render();
             case "begin-day": return beginDay();
             case "next-day": solo.day++; prepDay(); solo.phase = "brief"; return render();
             case "decide": return decide(d.d);
             case "toggle-doc": return toggleDoc(d.doc);
-            case "plan-send": return sendPlan();
-            case "plan-random": return randomPlan();
-            case "ack": return submitAction({ t: "ack" });
-            case "rematch": return submitAction({ t: "rematch" });
             default:
                 if (act.startsWith("c-")) return doCheat(act);
         }
     }
 
     function doCheat(act) {
-        if (online) return;
         ui.cheated = true;
         switch (act) {
             case "c-time": ui.remaining += 15000; ui.total = Math.max(ui.total, ui.remaining); ui.timeoutFired = false; break;
@@ -1264,22 +949,12 @@ export function mount(root, context = {}) {
             case "c-skip":
                 if (solo?.phase === "work") { const rem = solo.plan.apps.length - solo.idx; solo.correct += rem; solo.score += rem * 10; solo.idx = solo.plan.apps.length; cheatsOpen = false; return endDay(); }
                 break;
-            case "c-points": if (state) { state.scores[me] += 50; return publish(); } break;
-            case "c-weakbot": bot.thorough = 0.25; break;
-            case "c-botinfo": ui.botInfo = !ui.botInfo; break;
-            case "c-autoplan": {
-                const hard = [...state.rules].sort((a, b) => b.level - a.level).slice(0, MATCH.maxFlaws);
-                const slots = shuffle(Math.random, [...Array(MATCH.count).keys()]).slice(0, hard.length);
-                ui.planDraft = Array(MATCH.count).fill("");
-                slots.forEach((s, i) => { ui.planDraft[s] = hard[i].id; });
-                break;
-            }
             default: break;
         }
         render();
     }
 
-    /* ---------- event: klik, ganti pilihan, keyboard, drag ---------- */
+    /* ---------- event: klik, keyboard, drag ---------- */
     function handleClick(event) {
         const t = event.target;
         if (!t || !t.closest) return;
@@ -1300,23 +975,11 @@ export function mount(root, context = {}) {
             f.classList.toggle("mark", !!ui.marks[k]);
         }
     }
-    function handleChange(e) {
-        const sel = e.target.closest?.("[data-slot]");
-        if (!sel) return;
-        const i = +sel.dataset.slot;
-        ui.planDraft[i] = sel.value;
-        const n = ui.planDraft.filter(Boolean).length;
-        if (n > MATCH.maxFlaws) { ui.planDraft[i] = ""; sel.value = ""; ui.planMsg = `Maksimal ${MATCH.maxFlaws} pemalsuan.`; }
-        else ui.planMsg = "";
-        const c = board.querySelector("[data-plan-count]");
-        if (c) { c.textContent = ui.planMsg || `Pemalsuan ${ui.planDraft.filter(Boolean).length}/${MATCH.maxFlaws}`; c.classList.toggle("err", !!ui.planMsg); }
-    }
     function onKey(e) {
         if (!root.isConnected || e.ctrlKey || e.metaKey || e.altKey) return;
         const t = e.target;
         const tag = t?.tagName || "";
         const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-        /* prioritas: help → cheats → pause → Escape → aksi game (H/C/P/R) */
         if (k === "h" || k === "?") { e.preventDefault(); toggleHelp(); return; }
         if (k === "c") { e.preventDefault(); if (!helpOpen && !paused) toggleCheats(); return; }
         if (k === "p") { e.preventDefault(); if (!helpOpen && !cheatsOpen) togglePause(); return; }
@@ -1330,7 +993,7 @@ export function mount(root, context = {}) {
         }
         if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return;
         if (k === "r") { e.preventDefault(); if (!helpOpen && !cheatsOpen && !paused) restartGame(); return; }
-        if (helpOpen || cheatsOpen || paused || bannerOpen()) return;
+        if (helpOpen || cheatsOpen || paused) return;
         if (t?.dataset?.card !== undefined && (k === "Enter" || k === " ")) { e.preventDefault(); toggleDoc(t.dataset.card); return; }
         if ((k === " " || k === "Enter") && tag !== "BUTTON") {
             const p = primaryAction();
@@ -1341,9 +1004,6 @@ export function mount(root, context = {}) {
             if (k === "a") decide("approve");
             else if (k === "d") decide("deny");
             else if (/^[1-4]$/.test(k)) toggleDocIdx(+k - 1);
-        } else if (canPlan()) {
-            if (k === "s") sendPlan();
-            else if (k === "g") randomPlan();
         }
     }
 
@@ -1352,7 +1012,7 @@ export function mount(root, context = {}) {
         if ((e.button !== undefined && e.button > 0) || helpOpen || cheatsOpen || paused) return;
         const table = board.querySelector("[data-table]");
         if (!table) return;
-        const open = e.target.closest("[data-doc]");
+        const open = e.target.closest(".bd-doc[data-doc]");
         const card = !open && e.target.closest("[data-card]");
         if (!open && !card) return;
         const el = open || card;
@@ -1410,29 +1070,14 @@ export function mount(root, context = {}) {
     }
 
     root.addEventListener("click", handleClick);
-    root.addEventListener("change", handleChange);
     root.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKey);
 
-    /* ---------- inisialisasi (pola template) ---------- */
-    if (online) {
-        room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (room.isHost) {
-            state = newMatch({ rounds: 4, diff: "normal" });
-            publish();
-            room.onAction((action) => applyAction(action, 1));
-        } else {
-            render();
-            room.onState((nextState) => { state = nextState; render(); });
-        }
-    } else {
-        render(); // menu: pilih Shift harian atau VS Bot (AI lokal, tanpa room/database)
-    }
+    render(); // menu, dengan overlay "How to play" terbuka lebih dulu
 
     return {
         destroy() {
             root.removeEventListener("click", handleClick);
-            root.removeEventListener("change", handleChange);
             root.removeEventListener("pointerdown", onPointerDown);
             document.removeEventListener("keydown", onKey);
             document.removeEventListener("pointermove", onPointerMove);

@@ -11,7 +11,7 @@ export const META = {
     name: "Bubble Shooter",
     category: "casual",
     catLabel: "Casual",
-    desc: "Minimal turn-based bubble duel — outscore your rival and clear the board.",
+    desc: "Match colours, clear the board, and beat your best score in a solo bubble shooter.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16" cy="14" r="6"/><circle cx="31" cy="12" r="6"/><circle cx="38" cy="25" r="6"/><circle cx="13" cy="28" r="6"/><circle cx="25" cy="30" r="6"/><path d="M24 44l-5-8h10z"/></svg>',
     bg: ["#e0e7ff", "#a5b4fc"],
     bestKey: "bubbleShooterBest",
@@ -133,7 +133,7 @@ function findFloating(rows) {
     }
     return floating;
 }
-/* BUG FIX: baris virtual di bawah tumpukan, agar tembakan bisa mendarat
+/* Baris virtual di bawah tumpukan, agar tembakan bisa mendarat
    walau semua baris yang ada masih penuh (kondisi grid awal). */
 function rowAt(rows, r) {
     if (r < rows.length) return rows[r];
@@ -190,7 +190,7 @@ function colorsPresent(rows) {
     return Array.from(set);
 }
 
-/* ---------------- deterministic shot physics (host-authoritative) ---------------- */
+/* ---------------- deterministic shot physics ---------------- */
 function simulateShot(rows, angle) {
     let x = W / 2, y = SHOOTER_Y - 16;
     let vx = Math.cos(angle) * SPEED, vy = Math.sin(angle) * SPEED;
@@ -233,39 +233,35 @@ function bestWildColor(rows, r, c, fallback) {
     return best;
 }
 
-/* ---------------- state factory & shot resolution ---------------- */
+/* ---------------- state factory & shot resolution (singleplayer) ---------------- */
 function freshState() {
     const li = Math.floor(Math.random() * LEVELS.length); // pilih level kurasi, bukan generate acak
     const rows = buildLevel(li);
     const pal = colorsPresent(rows);
     const pick = () => pal[Math.floor(Math.random() * pal.length)];
-    const first = Math.random() < 0.5 ? 0 : 1; // coin toss: siapa jalan duluan
     return {
-        v: 1,
+        v: 2,
         phase: "playing",
         levelIdx: li,
         levelName: LEVELS[li].name,
-        seats: { host: Math.random() < 0.5 ? 0 : 1 }, // posisi player diacak saat multiplayer
-        first,
-        turn: first,
         rows,
         loaded: pick(),
         next: pick(),
-        scores: [0, 0],
-        popped: [0, 0],
+        score: 0,
+        popped: 0,
         shots: 0,
         sinceRow: 0,
         rowsAdded: 0,
         cheats: { wild: false, freeze: false },
         lastShot: null,
-        winner: null,
+        won: false,
         reason: "",
     };
 }
-function resolveShot(st, angle, actor) {
+function resolveShot(st, angle) {
     const sim = simulateShot(st.rows, angle);
     const shot = {
-        id: st.shots + 1, seat: actor, angle,
+        id: st.shots + 1, angle,
         wild: st.cheats.wild, color: st.loaded,
         path: sim.path, cell: sim.cell,
         pops: [], floats: [], rowAdded: false,
@@ -273,7 +269,7 @@ function resolveShot(st, angle, actor) {
     st.shots += 1;
     st.lastShot = shot;
     if (!sim.cell) {
-        st.phase = "over"; st.winner = 1 - actor; st.reason = "jammed";
+        st.phase = "over"; st.won = false; st.reason = "jammed";
         return;
     }
     const [r, c] = sim.cell;
@@ -286,21 +282,19 @@ function resolveShot(st, angle, actor) {
     if (cluster.length >= POP_MIN) {
         shot.pops = cluster.map(([rr, cc]) => [rr, cc, st.rows[rr].cells[cc]]);
         for (const [rr, cc] of cluster) st.rows[rr].cells[cc] = null;
-        st.scores[actor] += cluster.length * 10;
-        st.popped[actor] += cluster.length;
+        st.score += cluster.length * 10;
+        st.popped += cluster.length;
         const fl = findFloating(st.rows);
         if (fl.length) {
             shot.floats = fl.map(([rr, cc]) => [rr, cc, st.rows[rr].cells[cc]]);
             for (const [rr, cc] of fl) st.rows[rr].cells[cc] = null;
-            st.scores[actor] += fl.length * 20;
-            st.popped[actor] += fl.length;
+            st.score += fl.length * 20;
+            st.popped += fl.length;
         }
     }
     st.sinceRow += 1;
     if (gridEmpty(st.rows)) {
-        st.phase = "over";
-        st.winner = st.scores[0] === st.scores[1] ? -1 : st.scores[0] > st.scores[1] ? 0 : 1;
-        st.reason = "clear";
+        st.phase = "over"; st.won = true; st.reason = "clear";
         return;
     }
     if (st.sinceRow >= NEW_ROW_EVERY && !st.cheats.freeze) {
@@ -315,97 +309,57 @@ function resolveShot(st, angle, actor) {
         shot.rowAdded = true;
     }
     if (dangerBubbles(st.rows).length) {
-        st.phase = "over"; st.winner = 1 - actor; st.reason = "danger";
+        st.phase = "over"; st.won = false; st.reason = "danger";
         return;
     }
     st.loaded = st.next;
-    const pal = colorsPresent(rows = st.rows); // amunisi hanya warna yang masih ada → selalu bisa diselesaikan
+    const pal = colorsPresent(st.rows); // amunisi hanya warna yang masih ada → selalu bisa diselesaikan
     st.next = pal.length ? pal[Math.floor(Math.random() * pal.length)] : 0;
-    st.turn = 1 - actor;
-}
-
-/* ---------------- bot (AI mode, seat 1) ---------------- */
-function botChooseAngle(st) {
-    let best = -Math.PI / 2, bestScore = -Infinity;
-    for (let a = MIN_A + 0.02; a <= MAX_A - 0.02; a += 0.025) {
-        const sim = simulateShot(st.rows, a);
-        if (!sim.cell) continue;
-        const [r, c] = sim.cell;
-        const cl = cloneRows(st.rows);
-        ensureRow(cl, r);
-        let color = st.loaded;
-        if (st.cheats.wild) color = bestWildColor(cl, r, c, st.loaded);
-        cl[r].cells[c] = color;
-        let s = 0;
-        const k = findCluster(cl, r, c);
-        if (k.length >= POP_MIN) {
-            s += k.length * 10;
-            for (const [rr, cc] of k) cl[rr].cells[cc] = null;
-            s += findFloating(cl).length * 20;
-            if (gridEmpty(cl)) s += st.scores[1] >= st.scores[0] ? 400 : -400;
-        } else {
-            s += neighbors(cl, r, c).filter(([rr, cc]) => cl[rr].cells[cc] === color).length * 3;
-        }
-        s -= r * 1.5;
-        if (r >= DANGER_ROW - 1) s -= 60;
-        if (r >= DANGER_ROW) s -= 10000;
-        s += Math.random() * 2;
-        if (s > bestScore) { bestScore = s; best = a; }
-    }
-    return best;
 }
 
 /* ================================================================ */
 /* mount                                                            */
 /* ================================================================ */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { category = META.category, onExit = () => { } } = context;
     let state = null;
 
     const dangerY = cellY(DANGER_ROW) + R + 3;
 
     /* ---- UI-local state (canonical state/engine untouched) ---- */
-    let cheatsOpen = false, helpOpen = false, paused = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("bubbleShooterHelpSeen") === "1"; } catch (_) { /* storage blocked */ }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("bubbleShooterHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
+    let cheatsOpen = false, helpOpen = true, paused = false;
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey) || 0) || 0; } catch (_) { /* storage blocked */ }
 
     const ui = createGameShell(root, {
-      prefix: "bs",
-      category: context.category || META.category,
+      prefix: "bub", // unik: ".bs-" dipakai block-shift di CSS/games.css
+      category,
       hud: {
-        keys: { score: "score0", left: "rowin" },
-        values: { level: "Level", score0: "0", rowin: "Row in " + NEW_ROW_EVERY, best: String(best) },
+        values: {
+          level: "Level", score: "0", best: String(best),
+          left: "Row in " + NEW_ROW_EVERY,
+        },
       },
       info: [
-        { raw: '<span class="gui-chip"><span data-hud="name0">P1</span></span>' },
-        { raw: '<span class="gui-chip"><span data-hud="name1">P2</span> <b data-hud="score1">0</b></span>' },
-        { raw: '<span class="gui-chip game-status"><i class="game-status-dot"></i><span data-hud="status">Ready</span></span>' },
+        { raw: '<span class="gui-chip"><i class="gui-dot" data-hud="statusdot"></i><span data-hud="status">Ready</span></span>' },
         { raw: '<span class="gui-chip">NEXT <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle data-hud="next" cx="8" cy="8" r="7" fill="#e2e8f0"/></svg></span>' },
       ],
       board: {
         type: "builder",
         build(board, { mk }) {
           const svg = mk("svg", {
-            class: "bs-svg", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet",
+            class: "bub-svg", viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "xMidYMid meet",
             "data-el": "svg", "aria-label": "Bubble Shooter board",
           }, board);
-          mk("line", { class: "bs-danger", x1: 8, y1: dangerY, x2: W - 8, y2: dangerY }, svg);
+          mk("line", { class: "bub-danger", x1: 8, y1: dangerY, x2: W - 8, y2: dangerY }, svg);
           mk("g", { "data-el": "grid" }, svg);
-          mk("polyline", { class: "bs-trace", "data-el": "trace", visibility: "hidden" }, svg);
-          mk("line", { class: "bs-aim", "data-el": "aim", visibility: "hidden" }, svg);
-          mk("circle", { class: "bs-ghost", "data-el": "ghost", r: R, visibility: "hidden" }, svg);
+          mk("polyline", { class: "bub-trace", "data-el": "trace", visibility: "hidden" }, svg);
+          mk("line", { class: "bub-aim", "data-el": "aim", visibility: "hidden" }, svg);
+          mk("circle", { class: "bub-ghost", "data-el": "ghost", r: R, visibility: "hidden" }, svg);
           mk("g", { "data-el": "fx" }, svg);
           mk("circle", { "data-el": "proj", r: R, visibility: "hidden" }, svg);
           const base = mk("g", {}, svg);
-          mk("rect", { class: "bs-base", x: 146, y: SHOOTER_Y - 4, width: 28, height: 22, rx: 9 }, base);
+          mk("rect", { class: "bub-base", x: 146, y: SHOOTER_Y - 4, width: 28, height: 22, rx: 9 }, base);
           mk("circle", { "data-el": "loaded", cx: 160, cy: SHOOTER_Y - 16, r: R, fill: "#e2e8f0" }, base);
           return { svg };
         },
@@ -452,7 +406,7 @@ export function mount(root, context = {}) {
               "Disconnected bubbles drop for bonus points.",
               `A new row is added every ${NEW_ROW_EVERY} shots.`,
               "Cross the dashed danger line and you lose.",
-              "A coin toss decides who shoots first; turns alternate.",
+              "Clear the whole board to win and beat your best score.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -461,9 +415,9 @@ export function mount(root, context = {}) {
       },
       pad: {
         build(padEl, { mk }) {
-          mk("button", { class: "bs-padbtn", type: "button", "data-pad": "left", "aria-label": "Aim left", text: "Aim left" }, padEl);
-          mk("button", { class: "bs-padbtn bs-fire", type: "button", "data-pad": "fire", text: "Fire" }, padEl);
-          mk("button", { class: "bs-padbtn", type: "button", "data-pad": "right", "aria-label": "Aim right", text: "Aim right" }, padEl);
+          mk("button", { class: "bub-padbtn", type: "button", "data-pad": "left", "aria-label": "Aim left", text: "Aim left" }, padEl);
+          mk("button", { class: "bub-padbtn bub-fire", type: "button", "data-pad": "fire", text: "Fire" }, padEl);
+          mk("button", { class: "bub-padbtn", type: "button", "data-pad": "right", "aria-label": "Aim right", text: "Aim right" }, padEl);
         },
       },
     });
@@ -483,23 +437,22 @@ export function mount(root, context = {}) {
     const loadedEl = $('[data-el="loaded"]');
     const hud = {
         level: $('[data-hud="level"]'),
-        name: [$('[data-hud="name0"]'), $('[data-hud="name1"]')],
-        score: [$('[data-hud="score0"]'), $('[data-hud="score1"]')],
+        score: $('[data-hud="score"]'),
+        best: $('[data-hud="best"]'),
+        left: $('[data-hud="left"]'),
         status: $('[data-hud="status"]'),
-        rowin: $('[data-hud="rowin"]'),
+        statusDot: $('[data-hud="statusdot"]'),
         next: $('[data-hud="next"]'),
     };
-    const chips = [hud.score[0].closest(".gui-chip"), $('[data-hud="score1"]').closest(".gui-chip")];
-    const bestEl = $('[data-hud="best"]');
     const ov = {
         cheat: $('[data-ov="cheat"]'),
         pause: $('[data-ov="pause"]'),
         result: $('[data-ov="result"]'),
         help: $('[data-ov="help"]'),
     };
-    const resTitle = $("[data-res-title]");
-    const resSub = $("[data-res-sub]");
-    const resBest = $("[data-res-best]");
+    const resTitle = $('[data-el="res-title"]');
+    const resSub = $('[data-el="res-sub"]');
+    const resBest = $('[data-el="res-best"]');
     const cheatsBtn = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
     const padEl = $("[data-gui-pad]");
@@ -511,29 +464,16 @@ export function mount(root, context = {}) {
     /* ---------------- local (non-canonical) state ---------------- */
     let destroyed = false;
     let angle = -Math.PI / 2;
-    let animating = false, awaiting = false;
+    let animating = false;
     let shownRows = null, shownShotId = 0;
-    let rafId = 0, botTimer = 0, awaitTimer = 0, holdTimer = 0;
-    let botDue = 0, awaitDue = 0, botRemain = 0, awaitRemain = 0;
+    let rafId = 0, holdTimer = 0;
     let pausedAt = 0, animStart = 0, animElapsed = 0, shotFrame = null, animFrozen = false;
     let traceOn = false, savedBest = false;
     const fxTimers = new Set();
-    const unsubs = [];
-    const reg = (fn) => { if (typeof fn === "function") unsubs.push(fn); };
 
-    const mySeat = () => {
-        if (!online) return 0;
-        const hostSeat = state?.seats?.host ?? 0;
-        return room.isHost ? hostSeat : 1 - hostSeat;
-    };
-    const nameFor = (seat) => {
-        if (!online) return seat === 0 ? (playerName || "You") : "Bot";
-        return "P" + (seat + 1) + (seat === mySeat() ? " · You" : "");
-    };
     const canShoot = () =>
         Boolean(state) && state.phase === "playing" &&
-        state.turn === mySeat() && !animating && !awaiting &&
-        !paused && !helpOpen && !cheatsOpen && !destroyed;
+        !animating && !paused && !helpOpen && !cheatsOpen && !destroyed;
 
     /* ---------------- rendering ---------------- */
     const bubbleSvg = (x, y, color) =>
@@ -555,7 +495,7 @@ export function mount(root, context = {}) {
         for (const [r, c, color] of list) {
             if (!rowsRef[r]) continue;
             const el = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-            el.setAttribute("class", "bs-pop");
+            el.setAttribute("class", "bub-pop");
             el.setAttribute("cx", String(cellX(rowsRef[r], c)));
             el.setAttribute("cy", String(cellY(r)));
             el.setAttribute("r", String(R));
@@ -603,23 +543,18 @@ export function mount(root, context = {}) {
     }
     function statusText() {
         if (!state) return "Loading…";
-        if (state.phase === "over") {
-            return state.winner === -1 ? "Draw game" : nameFor(state.winner) + " wins";
-        }
-        if (awaiting) return "Waiting for host…";
-        if (state.shots === 0) return "Coin toss — " + nameFor(state.first) + " starts";
-        if (state.turn === mySeat()) return "Your turn";
-        return online ? "Waiting for " + nameFor(state.turn) + "…" : "Bot is thinking…";
+        if (state.phase === "over") return state.won ? "Board cleared" : "Game over";
+        if (state.shots === 0) return "Ready — take a shot";
+        return "Your turn";
     }
     function saveBest() {
         if (!META.bestKey || !state || state.phase !== "over" || savedBest) return;
         savedBest = true;
         try {
             const prev = Number(localStorage.getItem(META.bestKey) || 0);
-            const mine = state.scores[mySeat()] || 0;
-            if (mine > prev) {
-                localStorage.setItem(META.bestKey, String(mine));
-                best = mine;
+            if (state.score > prev) {
+                localStorage.setItem(META.bestKey, String(state.score));
+                best = state.score;
             }
         } catch (_) { /* storage unavailable */ }
     }
@@ -643,14 +578,12 @@ export function mount(root, context = {}) {
         pauseBtn.classList.toggle("on", paused);
         ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-        pauseBtn.disabled = online && !room.isHost;
+        hud.statusDot.classList.toggle("on", state.phase === "playing");
+        hud.statusDot.classList.toggle("warn", state.phase === "over" && !state.won);
         ov.help.hidden = !helpOpen;
         ov.cheat.hidden = !cheatsOpen || helpOpen;
         ov.pause.hidden = !paused || cheatsOpen || helpOpen;
         ov.result.hidden = state.phase !== "over" || cheatsOpen || helpOpen || paused;
-        for (let s = 0; s < 2; s++) {
-            chips[s].classList.toggle("on", state.phase === "playing" && state.turn === s);
-        }
         fireBtn.disabled = !canShoot();
     }
     function drawAll() {
@@ -659,30 +592,25 @@ export function mount(root, context = {}) {
         shownShotId = state.lastShot ? state.lastShot.id : 0;
         if (state.shots === 0) savedBest = false;
         renderGrid(state.rows);
-        hud.level.textContent = state.levelName + " · " + (online ? "Online duel" : "vs Bot");
-        for (let s = 0; s < 2; s++) {
-            hud.name[s].textContent = nameFor(s);
-            hud.score[s].textContent = String(state.scores[s]);
-        }
+        hud.level.textContent = state.levelName;
+        hud.score.textContent = String(state.score);
         hud.status.textContent = statusText();
-        hud.rowin.textContent = state.cheats.freeze ? "Ceiling frozen" : "Row in " + (NEW_ROW_EVERY - state.sinceRow);
+        hud.left.textContent = state.cheats.freeze ? "Ceiling frozen" : "Row in " + (NEW_ROW_EVERY - state.sinceRow);
         hud.next.setAttribute("fill", PALETTE[state.next] ?? "#e2e8f0");
         loadedEl.setAttribute("fill", state.cheats.wild ? "#ffffff" : PALETTE[state.loaded]);
         loadedEl.setAttribute("stroke", state.cheats.wild ? "#94a3b8" : "none");
         loadedEl.setAttribute("stroke-dasharray", state.cheats.wild ? "3 3" : "none");
         syncCheats();
         if (state.phase === "over") {
-            resTitle.textContent =
-                state.winner === -1 ? "Draw" : state.winner === mySeat() ? "You win" : nameFor(state.winner) + " wins";
+            resTitle.textContent = state.won ? "Board cleared" : "Game over";
             const why = { clear: "Board cleared", danger: "Danger line crossed", jammed: "Board jammed" }[state.reason] || "";
-            resSub.textContent = nameFor(0) + " " + state.scores[0] + " — " + state.scores[1] + " " + nameFor(1) + " · " + why;
-            resBest.textContent = "Best " + Math.max(best, state.scores[mySeat()] || 0);
+            resSub.textContent = "Score " + state.score + (why ? " · " + why : "");
+            resBest.textContent = "Best " + Math.max(best, state.score);
         }
         syncUI();
         drawAim();
         saveBest();
-        bestEl.textContent = String(best);
-        maybeBot();
+        hud.best.textContent = String(best);
     }
     function animateShot(ls) {
         animating = true;
@@ -735,29 +663,24 @@ export function mount(root, context = {}) {
         else drawAll();
     }
 
-    /* ---------------- networking / actions ---------------- */
-    function publish() {
-        render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
-    function applyAction(action, actor) {
+    /* ---------------- actions ---------------- */
+    function applyAction(action) {
         if (destroyed || !state || !action) return;
-        if (actor !== 0 && actor !== 1) return;
         if (action.type === "fire") {
-            if (state.phase !== "playing" || actor !== state.turn) return;
+            if (state.phase !== "playing") return;
             const a = Number(action.angle);
             if (!Number.isFinite(a)) return;
-            resolveShot(state, clampA(a), actor);
-            publish();
+            resolveShot(state, clampA(a));
+            render();
         } else if (action.type === "cheat") {
             const key = action.key;
             if (key === "wild" || key === "freeze") {
                 state.cheats[key] = !state.cheats[key];
                 if (key === "freeze" && state.cheats.freeze) state.sinceRow = 0;
-                publish();
+                render();
             } else if (key === "score" && state.phase === "playing") {
-                state.scores[actor] += 250;
-                publish();
+                state.score += 250;
+                render();
             } else if (key === "clear" && state.phase === "playing") {
                 let idx = -1;
                 for (let r = state.rows.length - 1; r >= 0; r--) {
@@ -775,78 +698,30 @@ export function mount(root, context = {}) {
                     }
                     spawnFx(list, state.rows);
                     if (gridEmpty(state.rows)) {
-                        state.phase = "over";
-                        state.winner = state.scores[0] === state.scores[1] ? -1 : state.scores[0] > state.scores[1] ? 0 : 1;
-                        state.reason = "clear";
+                        state.phase = "over"; state.won = true; state.reason = "clear";
                     }
-                    publish();
+                    render();
                 }
             }
         } else if (action.type === "restart") {
-            state = freshState(); // coin toss & seat diacak ulang tiap match
+            state = freshState(); // level & amunisi diacak ulang tiap match
             savedBest = false;
             angle = -Math.PI / 2;
-            publish();
+            render();
         }
-    }
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, mySeat());
     }
     function fire() {
         if (!canShoot()) return;
-        if (online && !room.isHost) {
-            awaiting = true;
-            clearTimeout(awaitTimer);
-            awaitDue = Date.now() + 4000;
-            awaitTimer = setTimeout(() => {
-                awaitTimer = 0;
-                awaiting = false;
-                render();
-            }, 4000);
-        }
-        submitAction({ type: "fire", angle });
-        render();
-    }
-    function botTick() {
-        botTimer = 0;
-        if (paused || helpOpen || cheatsOpen || destroyed || !state) return;
-        if (state.phase !== "playing" || state.turn !== 1 || animating) return;
-        applyAction({ type: "fire", angle: botChooseAngle(state) }, 1);
-    }
-    function scheduleBot(delay) {
-        clearTimeout(botTimer);
-        botTimer = 0;
-        botDue = Date.now() + delay;
-        botTimer = setTimeout(botTick, delay);
-    }
-    function maybeBot() {
-        if (online || destroyed || !state || paused || helpOpen || cheatsOpen) return;
-        if (state.phase !== "playing" || state.turn !== 1 || animating) return;
-        scheduleBot(650 + Math.random() * 550);
+        applyAction({ type: "fire", angle });
     }
 
     /* ---------------- pause (freeze timers + shift anchors) ---------------- */
     function stopHold() { clearInterval(holdTimer); holdTimer = 0; }
     function setPaused(on) {
         if (destroyed || paused === on) return;
-        if (on && online && !room.isHost) return;
         paused = on;
         if (on) {
             pausedAt = Date.now();
-            if (botTimer) {
-                botRemain = Math.max(0, botDue - pausedAt);
-                clearTimeout(botTimer);
-                botTimer = 0;
-            }
-            if (awaitTimer) {
-                awaitRemain = Math.max(0, awaitDue - pausedAt);
-                clearTimeout(awaitTimer);
-                awaitTimer = 0;
-            }
             if (rafId) {
                 cancelAnimationFrame(rafId);
                 rafId = 0;
@@ -856,16 +731,6 @@ export function mount(root, context = {}) {
             stopHold();
             hideAim();
         } else {
-            if (botRemain > 0) { scheduleBot(botRemain); botRemain = 0; }
-            if (awaitRemain > 0) {
-                awaitDue = Date.now() + awaitRemain;
-                awaitTimer = setTimeout(() => {
-                    awaitTimer = 0;
-                    awaiting = false;
-                    render();
-                }, awaitRemain);
-                awaitRemain = 0;
-            }
             if (animFrozen && shotFrame) {
                 animStart = Date.now() - animElapsed; // geser anchor setelah jeda
                 animFrozen = false;
@@ -951,7 +816,7 @@ export function mount(root, context = {}) {
         if (paused) return;
         if (k === "KeyR") {
             setPaused(false);
-            submitAction({ type: "restart" });
+            applyAction({ type: "restart" });
             e.preventDefault();
             return;
         }
@@ -974,52 +839,32 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
-        if (t.closest("[data-restart]")) { if (paused) setPaused(false); submitAction({ type: "restart" }); return; }
+        if (t.closest("[data-restart]")) { if (paused) setPaused(false); applyAction({ type: "restart" }); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
         if (t.closest("[data-cheat-close]")) { toggleCheats(false); return; }
         if (t.closest("[data-pause]")) { setPaused(!paused); return; }
         if (t.closest("[data-resume]")) { setPaused(false); return; }
         const act = t.closest("[data-cheat-act]");
-        if (act) { submitAction({ type: "cheat", key: act.dataset.cheatAct }); return; }
+        if (act) { applyAction({ type: "cheat", key: act.dataset.cheatAct }); return; }
         const toggle = t.closest("[data-cheat]");
         if (toggle) {
             const key = toggle.dataset.cheat;
             if (key === "trace") { traceOn = !traceOn; syncCheats(); drawAim(); return; } // visual-only, lokal
-            submitAction({ type: "cheat", key });
+            applyAction({ type: "cheat", key });
             return;
         }
         if (t.closest('[data-pad="fire"]')) { fire(); return; }
     }
     root.addEventListener("click", handleClick);
 
-    /* ---------------- boot ---------------- */
-    if (online) {
-        reg(room.onRoom((nextRoom) => { roomData = nextRoom; if (!destroyed) render(); }));
-        if (room.isHost) {
-            state = freshState();
-            publish();
-            reg(room.onAction((action) => applyAction(action, 1 - state.seats.host)));
-        } else {
-            hud.status.textContent = "Loading…";
-            reg(room.onState((nextState) => {
-                if (destroyed) return;
-                state = nextState;
-                awaiting = false;
-                clearTimeout(awaitTimer);
-                render();
-            }));
-        }
-    } else {
-        state = freshState();
-        render();
-    }
+    /* ---------------- boot: bantuan selalu tampil lebih dulu ---------------- */
+    state = freshState();
+    render();
 
     return {
         destroy() {
             destroyed = true;
             cancelAnimationFrame(rafId);
-            clearTimeout(botTimer);
-            clearTimeout(awaitTimer);
             clearInterval(holdTimer);
             fxTimers.forEach((id) => clearTimeout(id));
             fxTimers.clear();
@@ -1032,7 +877,6 @@ export function mount(root, context = {}) {
             padEl.removeEventListener("pointerup", stopHold);
             padEl.removeEventListener("pointercancel", stopHold);
             padEl.removeEventListener("pointerleave", stopHold);
-            unsubs.forEach((fn) => { try { fn(); } catch (_) { /* noop */ } });
             root.replaceChildren();
         },
     };

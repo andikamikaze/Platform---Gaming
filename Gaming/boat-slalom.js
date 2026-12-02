@@ -78,7 +78,9 @@ export function mount(root, context = {}) {
         }
         if (!calm) {
             for (let i = 0; i < GATES - 1; i++) {
-                if (rnd() < 0.5) {
+                // Dua patrol pertama dijamin ada agar perahu musuh selalu
+                // terlihat di arena sejak awal; sisanya acak seperti biasa.
+                if (i < 2 || rnd() < 0.5) {
                     c.patrols.push({
                         z: 300 + i * 230 + 115,
                         amp: HALFW - 46 - rnd() * 20,
@@ -324,13 +326,9 @@ export function mount(root, context = {}) {
     let rafId = 0, lastT = performance.now();
     const keys = { left: false, right: false };
     let touchL = false, touchR = false, pointerDown = false, pointerDir = 0;
-    let cheatsOpen = false, helpOpen = false, paused = false, pauseAt = 0;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("boatSlalomHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("boatSlalomHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
+    // "How to play" selalu jadi pintu masuk: tampil lebih dulu setiap kali
+    // game dibuka, bukan hanya sekali per browser lewat localStorage.
+    let cheatsOpen = false, helpOpen = true, paused = false, pauseAt = 0;
     const unsubs = [];
 
     /* ================= scene ================= */
@@ -366,6 +364,7 @@ export function mount(root, context = {}) {
             const el = document.createElementNS(SVGNS, "g");
             el.innerHTML =
                 `<path d="M-18 0 -10 -8 12 -8 18 0 12 8 -10 8Z" fill="#1e293b" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>` +
+                `<path d="M2 -9V-17l9 3.5-9 3.5Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="1"/>` +
                 `<circle r="3.2" fill="#fbbf24"/>`;
             patrolsLayer.appendChild(el);
             return { p, el };
@@ -414,7 +413,7 @@ export function mount(root, context = {}) {
 
     /* ================= run lokal (pemain yang sedang giliran) ================= */
     function startLocalRun() {
-        if (!alive || !state || state.phase !== "ready" || curSeat() !== mySeat() || localRun) return;
+        if (!alive || helpOpen || cheatsOpen || paused || !state || state.phase !== "ready" || curSeat() !== mySeat() || localRun) return;
         localRun = {
             t: 0, elapsed: 0, z: 0, x: START_X, vx: 0, pens: 0,
             clean: 0, hits: 0, missed: 0, patrolHits: 0, next: 0,
@@ -497,10 +496,10 @@ export function mount(root, context = {}) {
 
     /* Bot (mode AI): hasil disimulasikan instan; giliran bot diacak lewat state.order. */
     function scheduleBot() {
-        if (online || paused || !state || state.phase !== "ready" || curSeat() !== 1 || botTimer) return;
+        if (online || paused || helpOpen || cheatsOpen || !state || state.phase !== "ready" || curSeat() !== 1 || botTimer) return;
         botTimer = setTimeout(() => {
             botTimer = 0;
-            if (paused || !alive || !state || state.phase !== "ready" || curSeat() !== 1) return;
+            if (paused || helpOpen || cheatsOpen || !alive || !state || state.phase !== "ready" || curSeat() !== 1) return;
             applyAction({ type: "begin" }, 1);
             applyAction({ type: "result", payload: simulateRun(course, true) }, 1);
         }, 900);
@@ -566,11 +565,12 @@ export function mount(root, context = {}) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;
         syncUI();
+        if (!helpOpen) scheduleBot();   // lanjutkan giliran bot setelah guide ditutup
     }
 
     function closeTopOverlay() {
         if (helpOpen) { toggleHelp(false); return true; }
-        if (cheatsOpen) { cheatsOpen = false; syncUI(); return true; }
+        if (cheatsOpen) { cheatsOpen = false; syncUI(); scheduleBot(); return true; }
         if (paused) { setPause(false); return true; }
         return false;
     }
@@ -786,6 +786,7 @@ export function mount(root, context = {}) {
                 if (paused) setPause(false);
                 cheatsOpen = !cheatsOpen;
                 syncUI();
+                if (!cheatsOpen) scheduleBot();
             }
             e.preventDefault(); return;
         }
@@ -854,10 +855,11 @@ export function mount(root, context = {}) {
                 if (paused) setPause(false);
                 cheatsOpen = !cheatsOpen;
                 syncUI();
+                if (!cheatsOpen) scheduleBot();
             }
             return;
         }
-        if (t.closest("[data-close-cheats]")) { cheatsOpen = false; syncUI(); return; }
+        if (t.closest("[data-close-cheats]")) { cheatsOpen = false; syncUI(); scheduleBot(); return; }
         if (t.closest("[data-pause]")) { if (!closeTopOverlay()) setPause(true); return; }
         if (t.closest("[data-resume]")) { setPause(false); return; }
         if (t.closest("[data-restart]")) { if (state) submitAction({ type: "rematch" }); return; }

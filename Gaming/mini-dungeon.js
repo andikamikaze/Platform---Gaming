@@ -1,6 +1,6 @@
 /* ==== GAME: mini-dungeon.js ==== */
 /* Mini Dungeon - a beat-driven crypt crawl (Crypt of the Necrodancer inspired).
-   Fixed, hand-validated levels. Race a rival (bot or human) for the gold key.
+   Fixed, hand-validated levels. Grab the gold key, outstep the dead, escape.
    Enemies telegraph and move on a cadence, so damage is never guaranteed. */
 
 import { createGameShell } from "../JS/game-ui.js";
@@ -138,18 +138,17 @@ function say(s, text, code, seat) {
     s.msg = { id: ++s.msgId, text: text || null, code: code || null, seat: seat == null ? -1 : seat };
 }
 const cur = (s) => s.order[s.turnIdx];
-const active = (s, i) => s.players[i].alive && !s.players[i].escaped;
+const active = (s, i) => !!(s.players[i] && s.players[i].alive && !s.players[i].escaped);
 const floor = (s, x, y) => x >= 0 && y >= 0 && x < W && y < H && PARSED[s.level].grid[y][x] === 1;
 function enemyAt(s, x, y) { return s.enemies.find((e) => e.hp > 0 && e.x === x && e.y === y) || null; }
 function playerAt(s, x, y) { return s.players.findIndex((p, i) => active(s, i) && p.x === x && p.y === y); }
 function trapAt(s, x, y) { return s.traps.find((t) => !t.sprung && t.x === x && t.y === y) || null; }
 
-function newGame(level, vsBot, seed) {
+function newGame(level, seed) {
     const L = PARSED[level];
     const s = {
-        gid: seed, level, vsBot, seed, rngState: seed >>> 0,
-        order: [0, 1], turnIdx: 0, round: 1,
-        seatOf: { host: 0, guest: 1 },
+        gid: seed, level, seed, rngState: seed >>> 0,
+        order: [0], turnIdx: 0, round: 1,
         players: [], enemies: [],
         key: { x: L.key.x, y: L.key.y, holder: -1, cool: 0 },
         exit: { x: L.exit.x, y: L.exit.y },
@@ -160,17 +159,13 @@ function newGame(level, vsBot, seed) {
         fx: [], fxId: 0, msg: null, msgId: 0,
         cheats: { reveal: false, freeze: false }, cheated: false,
     };
-    if (rand(s) < 0.5) s.order = [1, 0];                          // random first mover
-    if (!vsBot && rand(s) < 0.5) s.seatOf = { host: 1, guest: 0 }; // random seats online
-    for (let seat = 0; seat < 2; seat++) {
-        const sp = L.spawns[seat];
-        s.players.push({ x: sp.x, y: sp.y, hp: MAX_HP, coins: 0, kills: 0, steps: 0, alive: true, escaped: false, god: false });
-    }
+    const sp = L.spawns[0];
+    s.players.push({ x: sp.x, y: sp.y, hp: MAX_HP, coins: 0, kills: 0, steps: 0, alive: true, escaped: false, god: false });
     L.enemies.forEach((e, i) => {
         const d = EDEF[e.type];
         s.enemies.push({ id: i, type: e.type, x: e.x, y: e.y, hp: d.hp, phase: i % 2, windup: false });
     });
-    say(s, null, "first", s.order[0]);
+    say(s, "Find the gold key and escape the crypt.");
     return s;
 }
 
@@ -181,20 +176,18 @@ function killPlayer(s, seat) {
         s.key.holder = -1; s.key.x = p.x; s.key.y = p.y; s.key.cool = 0;
         fx(s, { k: "txt", x: p.x, y: p.y, txt: "key dropped", c: "#facc15" });
     }
-    fx(s, { k: "die", x: p.x, y: p.y, c: PCOL[seat] });
-    say(s, null, "fell", seat);
-    if (s.vsBot) {
-        if (seat === 0) { s.phase = "lose"; s.winner = 1; }
-    } else if (!active(s, 0) && !active(s, 1)) {
-        s.phase = "draw"; s.winner = -1;
-    }
+    fx(s, { k: "die", x: p.x, y: p.y, c: PCOL[seat] || PCOL[0] });
+    say(s, "You fell...");
+    s.phase = "lose";
+    s.winner = -1;
 }
 function escape(s, seat) {
     const p = s.players[seat];
-    p.escaped = true; s.winner = seat;
-    s.phase = s.vsBot ? (s.level < LEVELS.length - 1 ? "clear" : "win") : "win";
+    p.escaped = true;
+    s.winner = seat;
+    s.phase = s.level < LEVELS.length - 1 ? "clear" : "win";
     fx(s, { k: "txt", x: p.x, y: p.y, txt: "escaped!", c: "#34d399" });
-    say(s, null, "escape", seat);
+    say(s, "You escaped!");
 }
 function hitEnemy(s, seat, foe, d) {
     const p = s.players[seat];
@@ -207,21 +200,16 @@ function hitEnemy(s, seat, foe, d) {
         if (foe.type === "slime") { p.coins += 1; fx(s, { k: "txt", x: foe.x, y: foe.y, txt: "+1", c: "#facc15" }); }
     }
 }
-function hitPlayer(s, srcSeat, target, d, pvp, srcPos) {
+function hitPlayer(s, srcSeat, target, d, srcPos) {
     const t = s.players[target];
-    const sp = srcPos || s.players[srcSeat];
-    fx(s, { k: "atk", x: sp.x, y: sp.y, dx: d[0], dy: d[1], tx: t.x, ty: t.y, src: srcSeat == null ? "e" : "p" + srcSeat });
+    const sp = srcPos || (srcSeat == null ? null : s.players[srcSeat]);
+    if (sp) fx(s, { k: "atk", x: sp.x, y: sp.y, dx: d[0], dy: d[1], tx: t.x, ty: t.y, src: srcSeat == null ? "e" : "p" + srcSeat });
     if (t.god) {
         fx(s, { k: "txt", x: t.x, y: t.y, txt: "0", c: "#38bdf8" });
     } else {
         t.hp -= 1;
         fx(s, { k: "hit", x: t.x, y: t.y });
         fx(s, { k: "shake" });
-    }
-    if (pvp && s.key.holder === target && s.key.cool <= 0) {
-        s.key.holder = srcSeat; s.key.cool = 2;
-        fx(s, { k: "txt", x: t.x, y: t.y, txt: "key stolen!", c: "#facc15" });
-        say(s, null, "steal", srcSeat);
     }
     if (!t.god && t.hp <= 0) killPlayer(s, target);
 }
@@ -288,7 +276,7 @@ function enemyBeat(s) {
         if (s.cheats.freeze) { e.windup = false; continue; }
         if (e.type === "slime") continue;
         let tgt = null, best = 1e9, tseat = -1;
-        for (let i = 0; i < 2; i++) if (active(s, i)) {
+        for (let i = 0; i < s.players.length; i++) if (active(s, i)) {
             const d = manh(e, s.players[i]);
             if (d < best) { best = d; tgt = s.players[i]; tseat = i; }
         }
@@ -297,7 +285,7 @@ function enemyBeat(s) {
         const on = (s.round % cad) === (e.phase % cad);
         if (!on) { e.windup = e.type === "imp" && best === 1; continue; }
         if (best === 1) {
-            hitPlayer(s, null, tseat, [tgt.x - e.x, tgt.y - e.y], false, e);
+            hitPlayer(s, null, tseat, [tgt.x - e.x, tgt.y - e.y], e);
             e.windup = false;
             if (s.phase !== "play") return;
         } else if (best <= CHASE) {
@@ -330,37 +318,6 @@ function plainDist(level, tx, ty) {
     }
     return dist;
 }
-function botAction(s, seat) {
-    const p = s.players[seat];
-    if (rand(s) < 0.16) return { t: "wait" };
-    const k = s.key;
-    let to;
-    if (k.holder === seat) to = s.exit;
-    else if (k.holder === -1) to = { x: k.x, y: k.y };
-    else to = s.players[k.holder];
-    const dist = plainDist(s.level, to.x, to.y);
-    const curd = dist[p.x + "," + p.y] == null ? 1e9 : dist[p.x + "," + p.y];
-    let safe = null, atk = null, trapstep = null;
-    for (const [dx, dy] of DIRS4) {
-        const nx = p.x + dx, ny = p.y + dy;
-        if (!floor(s, nx, ny)) continue;
-        const d = dist[nx + "," + ny] == null ? 1e9 : dist[nx + "," + ny];
-        if (d >= curd) continue;
-        const oth = playerAt(s, nx, ny);
-        if (oth >= 0 && oth !== seat) { if (!atk || d < atk[0]) atk = [d, [dx, dy]]; continue; }
-        const foe = enemyAt(s, nx, ny), tr = trapAt(s, nx, ny);
-        if (foe) { if (!atk || d < atk[0]) atk = [d, [dx, dy]]; }
-        else if (tr) { if (!trapstep || d < trapstep[0]) trapstep = [d, [dx, dy]]; }
-        else { if (!safe || d < safe[0]) safe = [d, [dx, dy]]; }
-    }
-    if (safe) return { t: "move", d: safe[1] };
-    if (atk) return { t: "move", d: atk[1] };
-    if (trapstep) return { t: "move", d: trapstep[1] };
-    for (const e of s.enemies) {
-        if (e.hp > 0 && e.windup && manh(e, p) === 1 && p.hp <= 2) return { t: "move", d: [e.x - p.x, e.y - p.y] };
-    }
-    return { t: "wait" };
-}
 function applyCheat(s, seat, c) {
     const p = s.players[seat];
     s.cheated = true;
@@ -389,7 +346,7 @@ function act(s, action, seat) {
         const foe = enemyAt(s, nx, ny);
         if (foe) { hitEnemy(s, seat, foe, d); advance(s); return true; }
         const other = playerAt(s, nx, ny);
-        if (other >= 0 && other !== seat) { hitPlayer(s, seat, other, d, true); advance(s); return true; }
+        if (other >= 0 && other !== seat) { hitPlayer(s, seat, other, d); advance(s); return true; }
         if (!floor(s, nx, ny)) return false;
         p.x = nx; p.y = ny; p.steps += 1;
         pickups(s, seat);
@@ -402,58 +359,10 @@ function act(s, action, seat) {
 
 /* ---------------- mount ---------------- */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const canManage = !online || room.isHost;
-    let roomData = (room && room.room) || null;
+    const { onExit = () => { } } = context;
     let state = null;
-    let helpOpen = false, cheatsOpen = false, paused = false, destroyed = false;
-
-    /* Pause-aware timers: keep a Date.now() due anchor and replay only the
-       remaining delay on resume, so the rival bot never jumps ahead. */
-    const timers = new Map();
-    let deferredTimers = [];
-    let pauseStart = 0, pauseOffset = 0;
-    const nowMs = () => Date.now() - pauseOffset;
-    function clearTimer(key) {
-        const rec = timers.get(key);
-        if (rec) { clearTimeout(rec.id); timers.delete(key); }
-        deferredTimers = deferredTimers.filter((t) => t.key !== key);
-    }
-    function clearTimers() {
-        for (const rec of timers.values()) clearTimeout(rec.id);
-        timers.clear();
-        deferredTimers = [];
-    }
-    function later(key, fn, ms) {
-        clearTimer(key);
-        if (paused) { deferredTimers.push({ key, fn, wait: Math.max(0, ms) }); return; }
-        const id = setTimeout(() => {
-            timers.delete(key);
-            if (!destroyed && !paused) fn();
-        }, ms);
-        timers.set(key, { id, due: nowMs() + ms, fn });
-    }
-    function pauseTimers() {
-        const now = nowMs();
-        for (const [key, rec] of timers) {
-            clearTimeout(rec.id);
-            deferredTimers.push({ key, fn: rec.fn, wait: Math.max(0, rec.due - now) });
-        }
-        timers.clear();
-    }
-    function resumeTimers() {
-        const queue = deferredTimers; deferredTimers = [];
-        for (const t of queue) later(t.key, t.fn, t.wait);
-    }
-
-    /* First-run internal guide, shown once per install. */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("miniDungeonHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("miniDungeonHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
+    let helpOpen = true; // "How to play" appears first on game entry.
+    let cheatsOpen = false, paused = false, destroyed = false;
 
     const NS = "http://www.w3.org/2000/svg";
     const mk = (tag, attrs) => {
@@ -472,7 +381,7 @@ export function mount(root, context = {}) {
         { raw: '<span class="gui-chip md-hearts" data-el="hearts"></span>' },
         { raw: '<span class="gui-chip">KEY <b data-hud="key" data-el="keytext">—</b></span>' },
         { raw: '<span class="gui-chip">COINS <b data-hud="coins" data-el="coins">0</b></span>' },
-        { raw: '<span class="gui-chip md-turn" data-el="turn">—</span>' },
+        { raw: '<span class="gui-chip">ROUND <b data-el="turn">1</b></span>' },
         { raw: '<span class="gui-chip" data-el="status"><i class="md-dot" data-dot></i><span data-status>Ready</span></span>' },
         { raw: '<span class="gui-chip md-beat" data-el="beat"></span>' },
         { raw: '<span class="gui-chip" data-hud="cheatflag" data-el="cheatflag" hidden>CHEAT</span>' },
@@ -510,7 +419,7 @@ export function mount(root, context = {}) {
       overlays: {
         end: {
           title: '<span data-endtitle>—</span>',
-          body: '<p data-endsub></p><p class="md-wait" data-endwait hidden>Waiting for host…</p>',
+          body: '<p data-endsub></p>',
           footHTML: '<div class="gui-foot"><span class="gui-note">Best <b data-endbest>0</b></span>' +
             '<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-endprimary hidden>' +
             '<span class="gui-btn-label">—</span></button></div></div>',
@@ -538,10 +447,10 @@ export function mount(root, context = {}) {
             ] },
             { title: "Rules", items: [
               "Grab the gold key, then reach the exit arch to escape.",
-              "You and your rival take turns; enemies strike on a telegraphed cadence.",
+              "Each move you make advances the crypt; enemies strike on a telegraphed cadence.",
+              "Step into an enemy to attack it. Watch for the ! warning before an imp lunges.",
               "Coins, kills and a clean escape build your score; potions restore health.",
-              "The exit stays locked until the key holder reaches it; you can steal it from your rival.",
-              "Cheats, pause and restart are unavailable in multiplayer rooms.",
+              "Traps hurt when you step on them. The exit stays locked until you hold the key.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -566,7 +475,7 @@ export function mount(root, context = {}) {
         end: $('[data-ov="end"]'), pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'), help: $('[data-ov="help"]'),
     };
-    const endTitle = $("[data-endtitle]"), endSub = $("[data-endsub]"), endPrimary = $("[data-endprimary]"), endWait = $("[data-endwait]"), endBest = $("[data-endbest]");
+    const endTitle = $("[data-endtitle]"), endSub = $("[data-endsub]"), endPrimary = $("[data-endprimary]"), endBest = $("[data-endbest]");
     const cheatBtns = {
         god: $('[data-cheat="god"]'), reveal: $('[data-cheat="reveal"]'), freeze: $('[data-cheat="freeze"]'),
     };
@@ -581,16 +490,10 @@ export function mount(root, context = {}) {
     let shakeT = 0, beatT = 0, toastT = 0, windupPhase = 0;
     let raf = 0, lastT = 0;
 
-    const mySeat = () => {
-        if (!online) return 0;
-        if (state && state.seatOf) return state.seatOf[room.isHost ? "host" : "guest"];
-        return room.isHost ? 0 : 1;
-    };
-    const rivalSeat = () => 1 - mySeat();
     const isVisible = (x, y) => {
         if (!state) return false;
         if (state.cheats.reveal) return true;
-        const p = state.players[mySeat()];
+        const p = state.players[0];
         return Math.max(Math.abs(x - p.x), Math.abs(y - p.y)) <= SIGHT;
     };
 
@@ -664,9 +567,9 @@ export function mount(root, context = {}) {
             g.appendChild(w);
             foesG.appendChild(g); enemyEls.push(g); windupEls.push(w);
         });
-        for (let seat = 0; seat < 2; seat++) {
+        for (let seat = 0; seat < state.players.length; seat++) {
             const g = mk("g", {});
-            const col = PCOL[seat];
+            const col = PCOL[seat] || PCOL[0];
             g.appendChild(mk("rect", { x: -10, y: -10, width: 20, height: 20, rx: 6, fill: col, stroke: "#0b1020", "stroke-width": 2 }));
             g.appendChild(mk("circle", { cx: -3.6, cy: -2, r: 1.8, fill: "#0b1020" }));
             g.appendChild(mk("circle", { cx: 3.6, cy: -2, r: 1.8, fill: "#0b1020" }));
@@ -677,7 +580,7 @@ export function mount(root, context = {}) {
         anims.length = 0;
         for (const kk in lunges) delete lunges[kk];
         for (const kk in disp) delete disp[kk];
-        for (let seat = 0; seat < 2; seat++) { const p = state.players[seat]; disp["p" + seat] = { x: px(p.x), y: px(p.y) }; }
+        for (let seat = 0; seat < state.players.length; seat++) { const p = state.players[seat]; disp["p" + seat] = { x: px(p.x), y: px(p.y) }; }
         state.enemies.forEach((e) => { disp["e" + e.id] = { x: px(e.x), y: px(e.y) }; });
         lastFxId = state.fxId;
         buildKey = state.level + ":" + state.gid;
@@ -757,14 +660,10 @@ export function mount(root, context = {}) {
     }
     function msgText(m) {
         if (!m) return "";
-        const mine = m.seat === mySeat();
-        const rival = "Rival";
         switch (m.code) {
-            case "first": return mine ? "You move first" : rival + " moves first";
-            case "key": return mine ? "You grabbed the gold key" : rival + " grabbed the gold key";
-            case "steal": return mine ? "You stole the key!" : rival + " stole your key!";
-            case "fell": return mine ? "You fell…" : rival + " fell";
-            case "escape": return mine ? "You escaped!" : rival + " escaped";
+            case "key": return "You grabbed the gold key";
+            case "fell": return "You fell...";
+            case "escape": return "You escaped!";
             case "locked": return "The exit is locked — find the gold key";
             default: return m.text || "";
         }
@@ -776,7 +675,7 @@ export function mount(root, context = {}) {
     function render() {
         if (!state) return;
         if (buildKey !== state.level + ":" + state.gid) buildBoard();
-        const me = mySeat(), rs = rivalSeat(), mp = state.players[me];
+        const mp = state.players[0];
         for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
             const vis = isVisible(x, y);
             if (vis) seen[y][x] = true;
@@ -786,7 +685,7 @@ export function mount(root, context = {}) {
             if (!el) return;
             el.setAttribute("opacity", (extra === false) ? "0" : (isVisible(x, y) ? "1" : "0"));
         };
-        const unlocked = state.key.holder === me;
+        const unlocked = state.key.holder === 0;
         itemEls.exitStroke.setAttribute("stroke", unlocked ? "#facc15" : "#c4b5fd");
         setVis(itemEls.exit, state.exit.x, state.exit.y);
         itemEls.key.setAttribute("transform", `translate(${px(state.key.x)} ${px(state.key.y)})`);
@@ -803,35 +702,32 @@ export function mount(root, context = {}) {
             enemyEls[e.id].setAttribute("opacity", e.hp > 0 && isVisible(e.x, e.y) ? "1" : "0");
             windupEls[e.id].setAttribute("opacity", e.hp > 0 && e.windup && isVisible(e.x, e.y) ? "1" : "0");
         });
-        for (let seat = 0; seat < 2; seat++) {
+        for (let seat = 0; seat < state.players.length; seat++) {
             const p = state.players[seat], d = disp["p" + seat];
             if (d) { d.tx = px(p.x); d.ty = px(p.y); }
-            const shown = p.alive && !p.escaped && (seat === me || isVisible(p.x, p.y));
-            playerEls[seat].setAttribute("opacity", shown ? "1" : "0");
+            const shown = p.alive && !p.escaped;
+            if (playerEls[seat]) playerEls[seat].setAttribute("opacity", shown ? "1" : "0");
         }
         heartRow(mp.hp, mp.god);
-        hud.key.textContent = state.key.holder === me ? "you" : state.key.holder === rs ? "rival" : "—";
-        hud.key.style.color = state.key.holder === me ? "#facc15" : state.key.holder === rs ? "#f87171" : "";
+        hud.key.textContent = state.key.holder === 0 ? "you" : "—";
+        hud.key.style.color = state.key.holder === 0 ? "#facc15" : "";
         hud.coins.textContent = String(mp.coins);
         hud.level.textContent = String(state.level + 1);
-        hud.score.textContent = String(score(me));
+        hud.score.textContent = String(score(0));
         hud.cheatFlag.hidden = !state.cheated;
-        const myTurn = state.phase === "play" && cur(state) === me && active(state, me);
-        hud.turn.textContent = state.phase !== "play" ? "—" : myTurn ? "YOU" : "RIVAL";
-        hud.turn.style.color = state.phase !== "play" ? "" : PCOL[cur(state)];
-        hud.turn.style.borderColor = state.phase !== "play" ? "" : PCOL[cur(state)] + "55";
+        const myTurn = state.phase === "play" && cur(state) === 0 && active(state, 0);
+        hud.turn.textContent = String(state.round);
         let st, on = false;
-        if (state.phase === "play") { st = myTurn ? "Your turn" : "Rival's turn"; on = myTurn; }
+        if (state.phase === "play") { st = myTurn ? "Your turn" : "Enemies moving"; on = myTurn; }
         else if (state.phase === "clear") st = "Level clear";
-        else if (state.phase === "win") st = state.winner === me ? "Escaped" : "Rival escaped";
-        else if (state.phase === "lose") st = "You fell";
-        else st = "Draw";
+        else if (state.phase === "win") st = "Escaped";
+        else st = "You fell";
         hud.status.textContent = st; hud.dot.classList.toggle("on", on);
         for (const e of state.fx) {
             if (e.id <= lastFxId) continue;
             lastFxId = e.id;
             if (e.k === "beat" || e.k === "shake") { spawnFx(e); continue; }
-            const involvesMe = (e.src === "p" + me) || (e.x === mp.x && e.y === mp.y);
+            const involvesMe = (e.src === "p0") || (e.x === mp.x && e.y === mp.y);
             if (isVisible(e.x, e.y) || involvesMe) spawnFx(e);
         }
         if (state.msg && state.msg.id !== lastMsgId) {
@@ -839,15 +735,15 @@ export function mount(root, context = {}) {
             const txt = msgText(state.msg);
             if (txt) { toastEl.textContent = txt; toastEl.style.opacity = "1"; toastT = 2.6; }
         }
-        for (const [name, on] of [
+        for (const [name, onv] of [
             ["god", mp.god], ["reveal", state.cheats.reveal], ["freeze", state.cheats.freeze],
         ]) {
             const b = cheatBtns[name];
             if (!b) continue;
-            b.classList.toggle("on", Boolean(on));
-            b.setAttribute("aria-pressed", String(Boolean(on)));
+            b.classList.toggle("on", Boolean(onv));
+            b.setAttribute("aria-pressed", String(Boolean(onv)));
             const em = b.querySelector("em");
-            if (em) em.textContent = on ? "ON" : "OFF";
+            if (em) em.textContent = onv ? "ON" : "OFF";
         }
 
         /* Overlays suppress each other: help > cheats > pause > result. */
@@ -856,22 +752,17 @@ export function mount(root, context = {}) {
         ov.cheat.hidden = !cheatsOpen || helpOpen;
         ov.pause.hidden = !paused || helpOpen || cheatsOpen;
         ov.end.hidden = state.phase === "play" || blocked;
-        if (ov.end.hidden) { endWait.hidden = true; }
-        else {
-            const won = state.winner === me;
+        if (!ov.end.hidden) {
             let title, sub, primary = null;
-            const sc = score(me);
+            const sc = score(0);
             let best = 0;
             try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; if (sc > best && !state.cheated) { best = sc; localStorage.setItem(META.bestKey, String(sc)); } } catch (err) { }
             const line = mp.coins + " coins · " + mp.kills + " kills · " + mp.steps + " steps · score " + sc + (best ? " · best " + best : "");
             if (state.phase === "clear") { title = "Level clear"; sub = line; primary = ["next", "Next level"]; }
-            else if (state.phase === "win") {
-                if (state.vsBot) { title = "Crypt cleared!"; sub = line; primary = ["restart0", "Play again"]; }
-                else { title = won ? "You escaped!" : "Rival escaped"; sub = line; primary = canManage ? ["rematch", "Rematch"] : null; }
-            } else if (state.phase === "lose") { title = "You fell"; sub = line; primary = ["retry", "Retry"]; }
-            else { title = "The crypt claims all"; sub = line; primary = canManage ? ["rematch", "Rematch"] : null; }
+            else if (state.phase === "win") { title = "Crypt cleared!"; sub = line; primary = ["restart0", "Play again"]; }
+            else { title = "You fell"; sub = line; primary = ["retry", "Retry"]; }
             endTitle.textContent = title;
-            endTitle.style.color = won || state.phase === "clear" ? "#34d399" : state.phase === "draw" ? "#c4b5fd" : "#f87171";
+            endTitle.style.color = state.phase === "lose" ? "#f87171" : "#34d399";
             endSub.textContent = sub;
             endBest.textContent = String(best);
             if (primary) {
@@ -879,65 +770,46 @@ export function mount(root, context = {}) {
                 endPrimary.dataset.act = primary[0];
                 const label = endPrimary.querySelector(".gui-btn-label");
                 if (label) label.textContent = primary[1];
-            }
-            else endPrimary.hidden = true;
-            endWait.hidden = !(online && !canManage);
+            } else endPrimary.hidden = true;
         }
         if (pauseBtn) {
             const label = pauseBtn.querySelector(".gui-btn-label");
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
-            pauseBtn.disabled = !canManage;
+            pauseBtn.disabled = false;
             pauseBtn.classList.toggle("on", paused);
         }
         if (cheatsBtn) {
-            cheatsBtn.disabled = !canManage;
+            cheatsBtn.disabled = false;
             cheatsBtn.classList.toggle("on", state.cheated);
         }
-        if (restartBtn) restartBtn.disabled = !canManage;
-        if (waitBtn) waitBtn.disabled = blocked || state.phase !== "play" || cur(state) !== me || !active(state, me);
+        if (restartBtn) restartBtn.disabled = false;
+        if (waitBtn) waitBtn.disabled = blocked || state.phase !== "play" || cur(state) !== 0 || !active(state, 0);
     }
 
     /* ---------------- action pipeline ---------------- */
     function publish() {
         render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-        scheduleBot();
-    }
-    function applyAction(action, actor) {
-        if (!state) return;
-        if (act(state, action, actor)) publish();
     }
     function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, mySeat());
-    }
-    function scheduleBot() {
-        clearTimer("bot");
-        if (online || !state || state.phase !== "play" || paused) return;
-        if (cur(state) === 1 && active(state, 1)) {
-            later("bot", () => {
-                if (!destroyed && !paused && state && state.phase === "play" && cur(state) === 1) applyAction(botAction(state, 1), 1);
-            }, 420 + Math.random() * 220);
-        }
+        if (!state) return;
+        if (act(state, action, 0)) publish();
     }
     function startGame(level) {
-        if (!canManage) return;
-        clearTimers();
-        if (paused) { paused = false; pauseStart = 0; }
+        if (paused) paused = false;
         cheatsOpen = false;
-        state = newGame(level, !online, (Math.random() * 0x7fffffff) | 0);
+        state = newGame(level, (Math.random() * 0x7fffffff) | 0);
         publish();
     }
     function submitMove(dx, dy) {
         if (!state || helpOpen || cheatsOpen || paused) return;
-        if (state.phase !== "play" || cur(state) !== mySeat() || !active(state, mySeat())) return;
+        if (state.phase !== "play" || cur(state) !== 0 || !active(state, 0)) return;
         submitAction({ t: "move", d: [dx, dy] });
     }
     function submitWait() {
         if (!state || helpOpen || cheatsOpen || paused) return;
-        if (state.phase !== "play" || cur(state) !== mySeat() || !active(state, mySeat())) return;
+        if (state.phase !== "play" || cur(state) !== 0 || !active(state, 0)) return;
         submitAction({ t: "wait" });
     }
 
@@ -956,8 +828,6 @@ export function mount(root, context = {}) {
         on = typeof on === "boolean" ? on : !paused;
         if (paused === on) return;
         paused = on;
-        if (paused) { pauseStart = Date.now(); pauseTimers(); }
-        else { if (pauseStart) pauseOffset += Date.now() - pauseStart; pauseStart = 0; resumeTimers(); }
         render();
     }
 
@@ -968,9 +838,9 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
-        if (t.closest("[data-cheats]")) { if (canManage) setCheats(); return; }
+        if (t.closest("[data-cheats]")) { setCheats(); return; }
         if (t.closest("[data-cheat-close]")) { setCheats(false); return; }
-        if (t.closest("[data-pause]")) { if (canManage) setPaused(); return; }
+        if (t.closest("[data-pause]")) { setPaused(); return; }
         if (t.closest("[data-resume]")) { setPaused(false); return; }
         if (t.closest("[data-wait]")) { submitWait(); return; }
         const ch = t.closest("[data-cheat]");
@@ -982,7 +852,6 @@ export function mount(root, context = {}) {
             if (a === "restart") startGame(state ? state.level : 0);
             else if (a === "retry") startGame(state ? state.level : 0);
             else if (a === "next") startGame(state ? Math.min(LEVELS.length - 1, state.level + 1) : 0);
-            else if (a === "rematch") startGame(state ? state.level : 0);
             else if (a === "restart0") startGame(0);
             return;
         }
@@ -999,8 +868,8 @@ export function mount(root, context = {}) {
         const hit = (code, key) => e.code === code || (typeof e.key === "string" && e.key.toLowerCase() === key);
         /* priority: help -> cheats -> pause -> Escape -> restart -> game actions */
         if (hit("KeyH", "h")) { toggleHelp(); e.preventDefault(); return; }
-        if (hit("KeyC", "c")) { if (canManage) setCheats(); e.preventDefault(); return; }
-        if (hit("KeyP", "p")) { if (canManage) setPaused(); e.preventDefault(); return; }
+        if (hit("KeyC", "c")) { setCheats(); e.preventDefault(); return; }
+        if (hit("KeyP", "p")) { setPaused(); e.preventDefault(); return; }
         if (e.key === "Escape" || e.code === "Escape") {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) setCheats(false);
@@ -1008,7 +877,7 @@ export function mount(root, context = {}) {
             e.preventDefault(); return;
         }
         if (hit("KeyR", "r")) {
-            if (canManage && !helpOpen && !cheatsOpen) { if (paused) setPaused(false); startGame(state.level); }
+            if (!helpOpen && !cheatsOpen) { if (paused) setPaused(false); startGame(state.level); }
             e.preventDefault(); return;
         }
         if (e.key === "Enter") {
@@ -1051,10 +920,10 @@ export function mount(root, context = {}) {
             else submitMove(0, Math.sign(dy));
             return;
         }
-        if (cur(state) !== mySeat() || !active(state, mySeat())) return;
+        if (cur(state) !== 0 || !active(state, 0)) return;
         const { x, y } = tileFromEvent(e);
         if (x < 0 || y < 0 || x >= W || y >= H || !floor(state, x, y)) return;
-        const p = state.players[mySeat()];
+        const p = state.players[0];
         if (x === p.x && y === p.y) { submitWait(); return; }
         if (Math.abs(x - p.x) + Math.abs(y - p.y) === 1) { submitMove(x - p.x, y - p.y); return; }
         const dist = plainDist(state.level, x, y);
@@ -1112,7 +981,7 @@ export function mount(root, context = {}) {
             if (bob) oy += Math.sin(windupPhase * 6 + d.x) * 1.2;
             el.setAttribute("transform", `translate(${(d.x + ox).toFixed(1)} ${(d.y + oy).toFixed(1)})`);
         };
-        for (let seat = 0; seat < 2; seat++) place("p" + seat, playerEls[seat], false);
+        for (let seat = 0; seat < playerEls.length; seat++) place("p" + seat, playerEls[seat], false);
         if (state) state.enemies.forEach((e) => place("e" + e.id, enemyEls[e.id], e.type === "bat"));
         if (state) state.enemies.forEach((e) => {
             if (windupEls[e.id]) windupEls[e.id].setAttribute("y", (-TS * 0.5 + Math.sin(windupPhase * 8) * 1.5).toFixed(1));
@@ -1137,27 +1006,15 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* ---------------- room wiring / init ---------------- */
-    if (online) {
-        room.onRoom((nextRoom) => { roomData = nextRoom; render(); });
-        if (room.isHost) {
-            state = newGame(0, false, (Math.random() * 0x7fffffff) | 0);
-            publish();
-            room.onAction((action) => applyAction(action, state ? state.seatOf.guest : 1));
-        } else {
-            room.onState((nextState) => { state = nextState; render(); });
-        }
-    } else {
-        state = newGame(0, true, (Math.random() * 0x7fffffff) | 0);
-        publish();
-    }
+    /* ---------------- init ---------------- */
+    state = newGame(0, (Math.random() * 0x7fffffff) | 0);
+    publish();
     raf = requestAnimationFrame(tick);
 
     return {
         destroy() {
             destroyed = true;
             if (raf) cancelAnimationFrame(raf);
-            clearTimers();
             document.removeEventListener("keydown", onKey);
             root.removeEventListener("click", handleClick);
             canvas.removeEventListener("pointerdown", onPointerDown);
@@ -1169,4 +1026,4 @@ export function mount(root, context = {}) {
 }
 
 /* exposed for automated tests / tooling (not used by the UI) */
-export const _engine = { newGame, act, botAction, cur, active, plainDist, PARSED, LEVELS, W, H, MAX_HP };
+export const _engine = { newGame, act, cur, active, plainDist, PARSED, LEVELS, W, H, MAX_HP };

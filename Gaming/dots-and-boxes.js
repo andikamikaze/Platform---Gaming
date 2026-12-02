@@ -1,5 +1,5 @@
 ﻿/* ==== GAME: dots-and-boxes.js ==== */
-/* Dots and Boxes â€” 4x4 boxes. You vs bot (mode "ai") or online (mode "room").
+/* Dots and Boxes — 4x4 boxes. You vs bot (mode "ai") or online (mode "room").
    Minimalist UI, no tutorial text in the board area, no level generator
    (always a fresh, completable empty board). A point counts ONLY when the 4th
    side of a box is drawn; the closer keeps the turn. Random starter every
@@ -53,17 +53,9 @@ export function mount(root, context = {}) {
     let destroyed = false;
     let cursor = KEYS[0], hoverKey = null, hintKey = null;
     let cheatOpen = false, dumbBot = false, showCounts = false, flashMsg = "";
-    let helpOpen = false, paused = false;
+    let helpOpen = true, paused = false; // "How to play" tampil lebih dulu setiap kali masuk game
     let pauseStart = 0, pauseOffset = 0;
     const nowMs = () => Date.now() - pauseOffset;
-
-    /* First-run internal guide, shown once per install. */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("dotsAndBoxesHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("dotsAndBoxesHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     /* Pause-aware timers: due anchors use the shifted clock, and only the
        remaining delay is replayed on resume so flashes / bot moves never
@@ -182,7 +174,7 @@ export function mount(root, context = {}) {
       overlays: {
         result: {
           title: '<span data-el="resultTitle">Draw</span>',
-          body: '<p data-el="resultScore">0 â€“ 0</p>',
+          body: '<p data-el="resultScore">0 – 0</p>',
           note: "Press R for a new round",
           primary: "Play again", primaryAction: "restart",
         },
@@ -206,18 +198,18 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Desktop", items: [
               "Click an edge between two dots to draw a line.",
-              '<span class="gui-kbd">â† â†‘ â†’ â†“</span> / <span class="gui-kbd">WASD</span> aim, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> draw.',
-              '<span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheats Â· <span class="gui-kbd">P</span> pause Â· <span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">U</span> undo Â· <span class="gui-kbd">Esc</span> close',
+              '<span class="gui-kbd">← ↑ → ↓</span> / <span class="gui-kbd">WASD</span> aim, <span class="gui-kbd">Enter</span> / <span class="gui-kbd">Space</span> draw.',
+              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">U</span> undo · <span class="gui-kbd">Esc</span> close',
             ] },
             { title: "Mobile", items: [
               "Tap an edge to draw; the D-pad below the board aims and OK draws.",
               "Use the HUD buttons for Hint, Help, Cheats, Pause, Restart and Exit.",
             ] },
             { title: "Rules", items: [
-              "The 4Ã—4 grid has 16 boxes. Draw a box's 4th side to claim it.",
+              "The 4×4 grid has 16 boxes. Draw a box's 4th side to claim it.",
               "Claiming a box scores a point and grants another turn; otherwise the turn passes.",
               "Most boxes wins. Who starts is random; in Room mode your colour is random too.",
-              "Turn, status, scores, boxes left and mode live in the HUD bar.",
+              "Turn, status, scores, boxes left and mode live in the HUD / info bar.",
               "Cheats (hint, auto-claim, undo, skip, random bot, side counts) are AI-mode only.",
             ] },
           ],
@@ -338,22 +330,22 @@ export function mount(root, context = {}) {
         youDot.style.background = COL[me]; oppDot.style.background = COL[opp];
         oppName.textContent = online ? "Rival" : "Bot";
         modeEl.textContent = online ? "Room" : "Solo";
-        turnEl.textContent = st ? (st.turn === me ? "You" : online ? "Rival" : "Bot") : "â€”";
+        turnEl.textContent = st ? (st.turn === me ? "You" : online ? "Rival" : "Bot") : "—";
 
         let msg, pulse = false;
-        if (!st) msg = online ? "Waiting for hostâ€¦" : "Ready";
+        if (!st) msg = online ? "Waiting for host…" : "Ready";
         else if (paused) msg = "Paused";
         else if (helpOpen) msg = "How to play";
         else if (cheatOpen) msg = "Cheats";
         else if (st.over) msg = outcome;
         else if (canAct) msg = "Your turn";
-        else { msg = online ? "Rival's turn" : "Bot thinkingâ€¦"; pulse = true; }
-        if (flashMsg && !paused && !helpOpen && !cheatOpen) msg = flashMsg;
+        else { msg = online ? "Rival's turn" : "Bot thinking…"; pulse = true; }
+        if (flashMsg && !paused && !helpOpen) msg = flashMsg;
         statusEl.textContent = msg;
         turnDot.style.background = st && !st.over ? COL[st.turn] : "#94a3b8";
         turnDot.classList.toggle("dab-pulse", pulse);
 
-        if (st && st.over) { resultTitle.textContent = outcome; resultScore.textContent = `${you} â€“ ${them}`; }
+        if (st && st.over) { resultTitle.textContent = outcome; resultScore.textContent = `${you} – ${them}`; }
         syncUI();
         cheatBtns.hint.disabled = !myTurn();
         cheatBtns.claim.disabled = !myTurn();
@@ -440,7 +432,7 @@ export function mount(root, context = {}) {
         state = freshState();
         cursor = KEYS[0];
         const me = mySeat();
-        flash(`You play ${NAME[me]} Â· ${state.turn === me ? "you start" : (online ? "rival" : "bot") + " starts"}`);
+        flash(`You play ${NAME[me]} · ${state.turn === me ? "you start" : (online ? "rival" : "bot") + " starts"}`);
         publish();
     }
 
@@ -477,6 +469,9 @@ export function mount(root, context = {}) {
     const pushHistory = () => { history.push(JSON.stringify(state)); if (history.length > 80) history.shift(); };
     function cheat(id) {
         if (online || !state || paused || helpOpen) return;
+        /* Action cheats close the panel so their effect is visible on the board;
+           toggles stay open so their ON/OFF cards remain readable. */
+        if (id === "hint" || id === "claim" || id === "undo" || id === "skip") cheatOpen = false;
         if (id === "hint") {
             if (!myTurn()) return;
             const k = pickMove(false);
@@ -582,7 +577,7 @@ export function mount(root, context = {}) {
         const k = e.key, low = k.toLowerCase();
         /* priority: help -> cheats -> pause -> escape -> restart -> game actions */
         if (code === "KeyH" || k === "?") { if (!e.repeat) toggleHelp(); e.preventDefault(); return; }
-        if (code === "KeyC") { if (!e.repeat && !online && !helpOpen) toggleCheats(); e.preventDefault(); return; }
+        if (code === "KeyC") { if (!e.repeat && !online) toggleCheats(); e.preventDefault(); return; }
         if (code === "KeyP") { if (!e.repeat && !online && !helpOpen && !cheatOpen) togglePause(); e.preventDefault(); return; }
         if (k === "Escape") {
             if (helpOpen) toggleHelp(false);
@@ -613,7 +608,7 @@ export function mount(root, context = {}) {
             room.onAction((action) => { if (!destroyed) applyAction(action, 3 - hostSeat()); });
         } else {
             room.onState((nextState) => { if (destroyed || !nextState) return; state = normalize(nextState); ensureCursor(); render(); });
-            render(); // waiting for hostâ€¦
+            render(); // waiting for host…
         }
     } else {
         newRound(); // random starter vs bot

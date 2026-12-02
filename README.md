@@ -25,7 +25,7 @@ JS/
   game-template.js            # Reference template for new ESM game modules
 tools/
   build-games-manifest.mjs    # Regenerates JS/games-manifest.js from Gaming/
-  capture-pages.mjs           # Screenshots every page at 390/768/1440px for visual QA
+  check-css-tokens.mjs        # Validates UI colors stay centralized in CSS/tokens.css
 ```
 
 ## How the game list works
@@ -119,41 +119,10 @@ The sample rules allow any signed-in anonymous client to read and write room rec
 
 Keep game styles self-contained inside the module (or in `CSS/style.css` for shared primitives) so the dashboard and games stay in one design system.
 
-## Pre-publish checks
+## Checks
 
-Satu perintah untuk mengecek seluruh project sebelum publish:
-
-```bash
-npm install
-npm run setup:browser     # sekali saja: unduh Chromium untuk Playwright
-npm run check
-```
-
-Fase yang dijalankan berurutan:
-
-| Fase | Script | Yang dicek |
-| --- | --- | --- |
-| Mount | `npm run check:mount` | `mount()`/`build()` + `destroy()`/`close()` untuk semua game dalam mode `ai`, `room-host`, `room-guest` (tiap skenario di proses terisolasi) |
-| Browser | `npm run check:browser` | Fungsi dashboard (search, filter, favorit, navigasi, pengaturan, reset data) + buka/tutup 154 game di Chromium dengan penangkapan `pageerror`/`console.error` |
-| Room | `npm run check:rooms` | Room Firebase live dengan dua browser: host membuat room, guest join, tukar action, lalu room uji dihapus |
-
-Hasil ditulis ke `reports/check-report.json` dan `reports/check-report.md`. Screenshot kegagalan ada di `reports/screenshots/`. Exit code `1` jika ada kegagalan, sehingga bisa dipakai sebagai gate sebelum publish/CI.
-
-Opsi:
+Validasi token warna UI (opsional, tidak menghasilkan report folder):
 
 ```bash
-npm run check -- --filter snake            # hanya game tertentu
-npm run check -- --skip-rooms              # lewati tes Firebase (offline)
-npm run check:browser -- --skip-dashboard  # hanya cek game
-npm run check -- --jobs 4                  # atur paralelisme mount test
+npm run check:tokens
 ```
-
-> Catatan: `npm run check:rooms` memakai proyek Firebase yang terkonfigurasi di `JS/firebase-config.js`, memerlukan internet, Anonymous sign-in aktif, dan rules terdeploy. Room uji dibuat dengan kode acak lalu dihapus otomatis di akhir tes. Untuk menjalankan seluruh pengecekan tanpa tes online: `SKIP_ROOM_TEST=1 npm run check`.
-
-### Visual QA
-
-```bash
-npm run capture:pages -- --label=final     # screenshot semua halaman ke reports/screenshots/final/
-```
-
-`capture-pages` menghasilkan screenshot desktop/tablet/mobile sekaligus ringkasan error console. Alat ini hanya verifikasi dan tidak mengubah logika game atau kode backend.

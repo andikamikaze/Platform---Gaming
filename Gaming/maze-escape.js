@@ -202,11 +202,7 @@ function parseLevel(def) {
 
 /* ============================================================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
-    const online = mode === "room" && Boolean(room);
-    const playerIndex = online && !room.isHost ? 1 : 0;
-    let roomData = room?.room || null;
-    let state = null;
+    const { onExit = () => {}, category = META.category } = context;
 
     let levels;
     try {
@@ -232,27 +228,23 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- markup + scoped styles (minimalist) ---------------- */
-      const kitUI = createGameShell(root, {
-    prefix: "me",
-    dataKey: "mz",
-    boardClass: "game-panel",
-    category: context.category || META.category,
-    hud: { },
-    info: [
-    { raw: "<span class=\"mz-chip gui-chip\" data-hud=\"status\"><i class=\"mz-status-dot\"></i><span data-status=\"\">Ready</span></span>" },
-    { raw: "<span class=\"mz-chip gui-chip\">LV <b data-level=\"\">1/${levels.length}</b></span>" },
-    { raw: "<span class=\"mz-chip gui-chip\">SCORE <b data-score=\"\">0</b></span>" },
-    { raw: "<span class=\"mz-chip gui-chip\">GEMS <b data-gems=\"\">0/0</b></span>" },
-    { raw: "<span class=\"mz-chip gui-chip\" data-keychip=\"\">KEY <b data-keytext=\"\">No key</b></span>" },
-    { raw: "<span class=\"mz-chip gui-chip\">LIVES <span class=\"mz-lives\" data-lives=\"\"></span></span>" },
-    { raw: "<span class=\"mz-chip gui-chip\" data-timerchip=\"\">TIME <b data-timer=\"\">0:00</b></span>" },
-    { raw: "<span class=\"mz-chip mz-room-chip gui-chip\" data-room=\"\" hidden=\"\"><b data-room-you-name=\"\">You</b> <span data-room-you-meta=\"\">—</span> · <b data-room-rival-name=\"\">Rival</b> <span data-room-rival-meta=\"\">Waiting…</span></span>" }
-    ],
+    const kitUI = createGameShell(root, {
+      prefix: "me",
+      dataKey: "mz",
+      boardClass: "mz-board",
+      category: category || META.category,
+      hud: { hiddenChips: ["level", "score", "best", "time", "moves"] },
+      info: [
+        { raw: "<span class=\"mz-chip gui-chip\" data-hud=\"status\"><i class=\"mz-status-dot\"></i><span data-status=\"\">Ready</span></span>" },
+        { raw: "<span class=\"mz-chip gui-chip\">LV <b data-level=\"\">1/" + levels.length + "</b></span>" },
+        { raw: "<span class=\"mz-chip gui-chip\">SCORE <b data-score=\"\">0</b></span>" },
+        { raw: "<span class=\"mz-chip gui-chip\">GEMS <b data-gems=\"\">0/0</b></span>" },
+        { raw: "<span class=\"mz-chip gui-chip\" data-keychip=\"\">KEY <b data-keytext=\"\">No key</b></span>" },
+        { raw: "<span class=\"mz-chip gui-chip\">LIVES <span class=\"mz-lives\" data-lives=\"\"></span></span>" },
+        { raw: "<span class=\"mz-chip gui-chip\" data-timerchip=\"\">TIME <b data-timer=\"\">0:00</b></span>" }
+      ],
     controls: [
-    { label: "Cheats", attrs: "type=\"button\" data-action=\"cheats\" data-cheatbadge=\"\"" },
-    { label: "Pause", attrs: "type=\"button\" data-action=\"pause\"" },
-    { label: "Restart", attrs: "type=\"button\" data-action=\"restart\"" },
-    { label: "Mute", attrs: "type=\"button\" data-action=\"mute\"" }
+      { label: "Mute", attrs: "type=\"button\" data-action=\"mute\"" }
     ],
     board: {
       type: "builder",
@@ -267,7 +259,7 @@ export function mount(root, context = {}) {
         sections: [
       { title: "Desktop", items: ["W A S D / arrow keys — move one tile at a time","Click a tile — auto-walk there along the shortest route","H help · C cheats · P pause · R restart · M mute"], paragraphs: [] },
       { title: "Mobile", items: ["Tap a tile to walk to it","Swipe to run until you hit a wall"], paragraphs: [] },
-      { title: "Rules", items: ["Find the golden key, then reach the exit door to clear the level.","Each gem is worth 50 points; clearing a level grants time and life bonuses.","You have 3 lives and a per-level timer — ghosts and the clock can end the run.","Using cheats disables best-score saving. Room mode only syncs progress."], paragraphs: [] }
+      { title: "Rules", items: ["Find the golden key, then reach the exit door to clear the level.","Each gem is worth 50 points; clearing a level grants time and life bonuses.","You have 3 lives and a per-level timer — ghosts and the clock can end the run.","Using cheats disables best-score saving."], paragraphs: [] }
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
@@ -303,7 +295,8 @@ export function mount(root, context = {}) {
   if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
   root.querySelectorAll("[data-ui-action]").forEach((b) => {
     const a = b.dataset.uiAction;
-    b.dataset.act = a;
+    b.dataset.action = a;
+    if (a === "help") b.dataset.help = "";
     if (a === "pause") { b.dataset.pauseBtn = ""; b.dataset.pauseBtn2 = ""; }
     if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
     if (a === "cheats") b.dataset.cheatOpen = "";
@@ -336,22 +329,15 @@ export function mount(root, context = {}) {
         overReason: q("[data-over-reason]"), overLevel: q("[data-over-level]"),
         overScore: q("[data-over-score]"), overBest: q("[data-over-best]"),
         winScore: q("[data-win-score]"), winBest: q("[data-win-best]"),
-        room: q("[data-room]"), roomYouName: q("[data-room-you-name]"), roomYouMeta: q("[data-room-you-meta]"),
-        roomRivalName: q("[data-room-rival-name]"), roomRivalMeta: q("[data-room-rival-meta]"),
+
     };
     const screens = {
         start: q('[data-ov="start"]'), pause: q('[data-ov="pause"]'),
         level: q('[data-ov="level"]'), over: q('[data-ov="over"]'), win: q('[data-ov="win"]'),
     };
 
-    /* Internal How-to-play guide: shown once, then reopenable with H. */
-    let helpOpen = false;
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("mazeEscapeHelpSeen") === "1"; } catch (err) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("mazeEscapeHelpSeen", "1"); } catch (err) { /* storage blocked */ }
-    }
+    /* Internal How-to-play guide: shown first on entry, reopenable with H. */
+    let helpOpen = true;
 
     const ac = new AbortController();
     const sig = { signal: ac.signal };
@@ -753,9 +739,9 @@ export function mount(root, context = {}) {
         btn.title = label + (btn === el.helpbtn ? " (H)" : btn === el.cheatbtn ? " (C)" : btn === el.pausebtn ? " (P)" : btn === el.mutebtn ? " (M)" : "");
     }
     function syncButtons() {
-        el.pausebtn.disabled = !G.running;
-        el.cheatbtn.disabled = !G.running;
-        el.restartbtn.disabled = !G.running && screenName !== "over" && screenName !== "level" && screenName !== "win";
+        if (el.pausebtn) el.pausebtn.disabled = !G.running;
+        if (el.cheatbtn) el.cheatbtn.disabled = !G.running;
+        if (el.restartbtn) el.restartbtn.disabled = !G.running && screenName !== "over" && screenName !== "level" && screenName !== "win";
         setIconButton(el.pausebtn, G.paused ? "play" : "pause", G.paused ? "Resume" : "Pause");
         setIconButton(el.mutebtn, muted ? "volumeX" : "volume", muted ? "Unmute" : "Mute");
     }
@@ -876,7 +862,7 @@ export function mount(root, context = {}) {
         cancelLater(msgTimer);
         msgTimer = later(() => el.msg.classList.remove("mz-msg-show"), 1900);
     }
-    function render() { updateHUDAll(); renderRoom(); }
+    function render() { updateHUDAll(); }
 
     /* ---------------- cheat console ---------------- */
     function setCheat(key, on) {
@@ -912,10 +898,12 @@ export function mount(root, context = {}) {
     function updateCheatUI() {
         qa("input[data-cheat]").forEach((cb) => { cb.checked = !!cheats[cb.dataset.cheat]; });
         const active = Object.keys(cheats).filter((k) => cheats[k]);
-        el.cheatCount.textContent = active.length + (active.length === 1 ? " cheat active" : " cheats active");
-        if (active.length) { el.cheatbadge.textContent = active.length; el.cheatbadge.hidden = false; }
-        else if (G.cheatUses > 0) { el.cheatbadge.textContent = "•"; el.cheatbadge.hidden = false; }
-        else el.cheatbadge.hidden = true;
+        if (el.cheatCount) el.cheatCount.textContent = active.length + (active.length === 1 ? " cheat active" : " cheats active");
+        if (el.cheatbadge) {
+            if (active.length) { el.cheatbadge.textContent = active.length; el.cheatbadge.hidden = false; }
+            else if (G.cheatUses > 0) { el.cheatbadge.textContent = "•"; el.cheatbadge.hidden = false; }
+            else el.cheatbadge.hidden = true;
+        }
     }
     function resetCheats() {
         Object.keys(cheats).forEach((k) => { cheats[k] = false; });
@@ -1171,73 +1159,8 @@ export function mount(root, context = {}) {
         checkCollisions(now);
     }
 
-    /* ---------------- room sync (lightweight progress race) ----------------
-     * Gameplay is real-time and local for each player. Canonical room state
-     * only carries both players' progress; only the host writes it.
-     */
-    const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
-    function sanitizeProgress(p) {
-        p = p || {};
-        return {
-            n: String(p.n || "Rival").slice(0, 24),
-            l: clampInt(p.l, 1, levels.length), s: clampInt(p.s, 0, 999999),
-            g: clampInt(p.g, 0, 99), t: clampInt(p.t, 0, 99),
-            st: ["ready", "playing", "cleared", "over", "won"].includes(p.st) ? p.st : "playing",
-        };
-    }
-    function mkProgress(st) {
-        return { n: String(playerName).slice(0, 24), l: G.level, s: G.score, g: G.gemsTaken, t: G.gemsTotal, st };
-    }
-    function publish() {
-        render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-    }
-    function applyAction(action, actor) {
-        if (!online || !room.isHost || !state) return;
-        if (actor !== 1 || !action || action.type !== "progress") return;
-        state.progress[1] = sanitizeProgress(action.p);
-        publish();
-    }
-    function submitAction(action) {
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, playerIndex);
-    }
-    function syncProgress(st) {
-        if (!online) return;
-        const p = mkProgress(st);
-        if (room.isHost) {
-            if (!state) state = { progress: [null, null] };
-            state.progress[playerIndex] = p;
-            publish();
-        } else {
-            submitAction({ type: "progress", p });
-            renderRoom();
-        }
-    }
-    function statusWord(st) {
-        return { ready: "Ready", playing: "Playing", cleared: "Cleared", over: "Out", won: "Escaped" }[st] || "Playing";
-    }
-    function renderRoom() {
-        if (!online) { el.room.hidden = true; return; }
-        el.room.hidden = false;
-        const rival = state && state.progress ? state.progress[1 - playerIndex] : null;
-        el.roomYouName.textContent = playerName;
-        el.roomYouMeta.textContent = "Lv " + G.level + " · " + G.score + " pts";
-        el.roomRivalName.textContent = rival ? rival.n : "Rival";
-        el.roomRivalMeta.textContent = rival
-            ? "Lv " + rival.l + " · " + rival.s + " pts · " + statusWord(rival.st)
-            : "Waiting…";
-    }
-    if (online) {
-        sub(() => room.onRoom((nextRoom) => { roomData = nextRoom; renderRoom(); }));
-        if (room.isHost) {
-            state = { progress: [mkProgress("ready"), null] };
-            publish();
-            sub(() => room.onAction((action) => applyAction(action, 1)));
-        } else {
-            sub(() => room.onState((nextState) => { state = nextState; renderRoom(); }));
-        }
-    }
+    function syncProgress() { /* singleplayer: no-op */ }
+    
 
     /* ---------------- boot ---------------- */
     function previewReveal() {
@@ -1256,8 +1179,7 @@ export function mount(root, context = {}) {
     updateBestLabel();
     updateCheatUI();
     showScreen("start");
-    setStatus(helpOpen ? "Help" : online ? "Room · Ready" : "Ready");
-    renderRoom();
+    setStatus("Help");
     G.lastTick = performance.now();
     syncFreeze();
     rafId = requestAnimationFrame(tick);

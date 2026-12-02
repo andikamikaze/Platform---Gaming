@@ -1,9 +1,7 @@
 /* ==== GAME: lucky-wheel.js ==== */
-/* Lucky Wheel — minimalist casino race, template META + mount().
-   - Fixed 8-wedge wheel (no level generator, no tutorial texts).
-   - mode "ai": you vs Bot, random coin toss decides who spins first.
-   - mode "room": random P1/P2 slot draw (host is NOT always P1),
-     random first turn. Host is authoritative for all state.
+/* Lucky Wheel — singleplayer casino spin, template META + mount().
+   - Fixed 8-wedge wheel (no level generator).
+   - Singleplayer: spin the wheel, manage coins, collect prizes.
    - Economy: start balance 100, each spin costs 10. Payouts add coins,
      Mystery can subtract. Collect all 6 prize types or hit Jackpot to win.
    - Controls: mouse click / tap on wheel or SPIN hub (no virtual pad),
@@ -30,7 +28,6 @@ const TOTAL_SPINS = 12;
 const START_BALANCE = 100;
 const SPIN_COST = 10;
 const SPIN_MS = 3700;
-const BOT_DELAY = 1100;
 /* Mystery: [delta, weight] — can grow or shrink the balance */
 const MYSTERY_OUTCOMES = [[-20, 2], [-10, 3], [5, 3], [15, 2], [30, 1]];
 
@@ -66,40 +63,28 @@ export const META = {
     name: "Lucky Wheel",
     category: "casino",
     catLabel: "Casino",
-    desc: "Race a rival on the prize wheel: collect all 6 prizes or hit the Jackpot. Every spin costs coins.",
+    desc: "Spin the prize wheel, collect all 6 prizes or hit the Jackpot. Every spin costs coins.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="27" r="15"/><path d="M24 12v30"/><path d="M9 27h30"/><path d="M13.4 16.4l21.2 21.2"/><path d="M34.6 16.4L13.4 37.6"/><circle cx="24" cy="27" r="3" fill="currentColor" stroke="none"/><path d="M18.5 2h11L24 9.5z" fill="currentColor" stroke="none"/></svg>',
     bg: ["#fde68a", "#fbbf24"],
     bestKey: "luckyWheelBest",
 };
 
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    let roomData = room?.room || null;
+    const { onExit = () => {} } = context;
     let state = null;
 
     /* ---------------- local UI state ---------------- */
     let cheatOpen = false;
-    let helpOpen = false;
+    let helpOpen = true; // show How to play on game entry
     let paused = false;
     let destroyed = false;
     let spinTimer = null;
-    let botTimer = null;
     let shownRot = 0;
     let frozenTransform = null;
     const timers = new Set();
-    const unsubs = [];
-
-    /* panduan internal sekali per game (global how-to tidak dipakai) */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("luckyWheelHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        helpOpen = true;
-        try { localStorage.setItem("luckyWheelHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     /* timer sadar-pause: semua deadline memakai anchor Date.now() yang
-       digeser saat resume sehingga bot/spin tidak loncat setelah freeze. */
+       digeser saat resume sehingga spin tidak loncat setelah freeze. */
     let freezeAt = 0;
     function schedule(ms, fn) {
         const rec = { fn, due: (freezeAt || Date.now()) + ms, id: 0 };
@@ -153,90 +138,88 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- shell: shared HUD, board and overlays ---------------- */
-    const ui = createGameShell(root, {
-      prefix: "lw-app",
-      dataKey: "lw",
-      category: context.category || META.category,
-      boardClass: "lw-board",
-      hud: {
-        keys: { score: "you", best: "best", turn: "first" },
-        hiddenChips: ["bet"],
-        values: { you: String(START_BALANCE), best: "0", first: "" },
-      },
-      info: [
-        { raw: '<span class="gui-chip" data-status>Ready</span>' },
-        { raw: '<span class="gui-chip">RIVAL <b data-hud="rival">' + START_BALANCE + '</b></span>' },
-        { raw: '<span class="gui-chip">LEFT <b data-hud="left">' + TOTAL_SPINS + '</b></span>' },
-        { raw: '<span class="gui-chip">PRIZES <b data-hud="prizes">0/6</b></span>' },
-      ],
-      controls: [
-        { label: "Spin", attrs: ' data-act="spin" data-spin-btn title="Space / Enter"' },
-      ],
-      board: {
-        type: "builder",
-        build(board, { mk }) {
-          const layout = mk("div", { class: "lw-layout" }, board);
-          const wrap = mk("div", { class: "lw-wheel-wrap" }, layout);
-          mk("svg", { class: "lw-wheel off", "data-el": "wheel", "data-act": "spin", viewBox: "-200 -200 400 400", role: "button", "aria-label": "Spin the wheel" }, wrap);
-          const pointer = mk("div", { class: "lw-pointer" }, wrap);
-          pointer.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 30 34" width="24" height="28" aria-hidden="true"><path d="M3 3h24L15 31z" fill="#e3b341" stroke="#0b1020" stroke-width="2.5" stroke-linejoin="round"/></svg>');
-          const hub = mk("div", { class: "lw-hub" }, wrap);
-          const spin = mk("button", { class: "lw-spin", type: "button", "data-act": "spin", disabled: "" }, hub);
-          mk("b", { text: "SPIN" }, spin);
-          mk("small", { text: "−" + SPIN_COST }, spin);
-          const side = mk("div", { class: "lw-side" }, layout);
-          mk("div", { "data-el": "players" }, side);
-          mk("div", { class: "lw-banner", "data-el": "banner", "aria-live": "polite" }, side);
+    createGameShell(root, {
+        prefix: "lw-app",
+        dataKey: "lw",
+        category: context.category || META.category,
+        boardClass: "lw-board",
+        hud: {
+            keys: { score: "coins", best: "best" },
+            hiddenChips: ["bet", "turn"],
+            values: { coins: String(START_BALANCE), best: "0" },
         },
-      },
-      overlays: {
-        over: {
-          title: '<span data-el="overTitle"></span>',
-          body: '<p><span data-el="overSub"></span></p><p class="gui-note"><span data-el="overStats"></span></p>',
-          note: "R to restart",
-          primary: "Play again", primaryAction: "restart",
-          actions: [{ label: "Exit game", attrs: ' data-exit' }],
+        info: [
+            { raw: '<span class="gui-chip" data-status>Ready</span>' },
+            { raw: '<span class="gui-chip">SPINS <b data-hud="spins">' + TOTAL_SPINS + '</b></span>' },
+            { raw: '<span class="gui-chip">PRIZES <b data-hud="prizes">0/6</b></span>' },
+        ],
+        controls: [
+            { label: "Spin", attrs: ' data-act="spin" data-spin-btn title="Space / Enter"' },
+        ],
+        board: {
+            type: "builder",
+            build(board, { mk }) {
+                const layout = mk("div", { class: "lw-layout" }, board);
+                const wrap = mk("div", { class: "lw-wheel-wrap" }, layout);
+                mk("svg", { class: "lw-wheel off", "data-el": "wheel", "data-act": "spin", viewBox: "-200 -200 400 400", role: "button", "aria-label": "Spin the wheel" }, wrap);
+                const pointer = mk("div", { class: "lw-pointer" }, wrap);
+                pointer.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 30 34" width="24" height="28" aria-hidden="true"><path d="M3 3h24L15 31z" fill="#e3b341" stroke="#0b1020" stroke-width="2.5" stroke-linejoin="round"/></svg>');
+                const hub = mk("div", { class: "lw-hub" }, wrap);
+                const spin = mk("button", { class: "lw-spin", type: "button", "data-act": "spin", disabled: "" }, hub);
+                mk("b", { text: "SPIN" }, spin);
+                mk("small", { text: "−" + SPIN_COST }, spin);
+                const side = mk("div", { class: "lw-side" }, layout);
+                mk("div", { "data-el": "player" }, side);
+                mk("div", { class: "lw-banner", "data-el": "banner", "aria-live": "polite" }, side);
+            },
         },
-        pause: {
-          title: "Paused",
-          primary: "Resume", primaryAction: "resume",
+        overlays: {
+            over: {
+                title: '<span data-el="overTitle"></span>',
+                body: '<p><span data-el="overSub"></span></p><p class="gui-note"><span data-el="overStats"></span></p>',
+                note: "R to restart",
+                primary: "Play again", primaryAction: "restart",
+                actions: [{ label: "Exit game", attrs: " data-exit" }],
+            },
+            pause: {
+                title: "Paused",
+                primary: "Resume", primaryAction: "resume",
+            },
+            cheats: {
+                title: "Cheats",
+                closeLabel: "Close", closeAction: "cheats-close",
+                note: "C to close",
+                cardActions: [
+                    { key: "cheat", value: "coins", label: "+100 coins" },
+                    { key: "cheat", value: "spins", label: "+5 spins" },
+                    { key: "cheat", value: "grant", label: "Grant missing prize" },
+                    { key: "cheat", value: "jackpot", label: "Next spin: Jackpot" },
+                    { key: "cheat", value: "coin5", label: "Next spin: Coin x5" },
+                ],
+            },
+            help: {
+                title: "How to play",
+                closeLabel: "Close", closeAction: "help-close",
+                sections: [
+                    { title: "Desktop", items: [
+                        "Click the wheel or the SPIN hub to spin.",
+                        '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> spin · <span class="gui-kbd">R</span> restart.',
+                        '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> / <span class="gui-kbd">Esc</span> pause.',
+                    ] },
+                    { title: "Mobile", items: [
+                        "Tap SPIN in the controls or the wheel hub to spin.",
+                    ] },
+                    { title: "Rules", items: [
+                        "Every spin costs " + SPIN_COST + " coins. Prizes pay coins; Mystery can take them away.",
+                        "Collect all 6 prize types or land the Jackpot to win.",
+                        "If you run out of spins or coins, the game ends.",
+                        "Your best balance is saved on this device.",
+                    ] },
+                ],
+                note: "Press H to reopen this guide",
+                primary: "Got it", primaryAction: "help-close",
+            },
         },
-        cheats: {
-          title: "Cheats",
-          closeLabel: "Close", closeAction: "cheats-close",
-          note: "C to close",
-          cardActions: [
-            { key: "cheat", value: "coins", label: "+100 coins" },
-            { key: "cheat", value: "spins", label: "+5 spins" },
-            { key: "cheat", value: "grant", label: "Grant missing prize" },
-            { key: "cheat", value: "jackpot", label: "Next spin: Jackpot" },
-            { key: "cheat", value: "coin5", label: "Next spin: Coin x5" },
-          ],
-        },
-        help: {
-          title: "How to play",
-          closeLabel: "Close", closeAction: "help-close",
-          sections: [
-            { title: "Desktop", items: [
-              "Click the wheel or the SPIN hub to take your turn.",
-              '<span class="gui-kbd">Space</span> / <span class="gui-kbd">Enter</span> spin · <span class="gui-kbd">R</span> restart.',
-              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> / <span class="gui-kbd">Esc</span> pause.',
-            ] },
-            { title: "Mobile", items: [
-              "Tap SPIN in the controls or the wheel hub when it is your turn.",
-            ] },
-            { title: "Rules", items: [
-              "A coin toss decides who spins first; turns alternate with your rival.",
-              "Every spin costs " + SPIN_COST + " coins. Prizes pay coins; Mystery can take them away.",
-              "Collect all 6 prize types or land the Jackpot to win.",
-              "If both run out of spins/coins, prizes decide, then balance.",
-              "Your best balance is saved on this device.",
-            ] },
-          ],
-          note: "Press H to reopen this guide",
-          primary: "Got it", primaryAction: "help-close",
-        },
-      },
     });
 
     /* alias legacy selectors onto kit-generated nodes */
@@ -245,16 +228,16 @@ export function mount(root, context = {}) {
     const bestChipEl = root.querySelector('[data-gui-hud] [data-hud="best"]');
     if (bestChipEl && bestChipEl.parentElement) bestChipEl.parentElement.dataset.bestChip = "";
     root.querySelectorAll('[data-ov="cheats"] .gui-toggle').forEach((b) => {
-      if (b.firstChild && b.firstChild.nodeType === 3) {
-        const label = document.createElement("span");
-        label.className = "gui-btn-label";
-        label.textContent = b.firstChild.textContent;
-        b.firstChild.replaceWith(label);
-      }
+        if (b.firstChild && b.firstChild.nodeType === 3) {
+            const label = document.createElement("span");
+            label.className = "gui-btn-label";
+            label.textContent = b.firstChild.textContent;
+            b.firstChild.replaceWith(label);
+        }
     });
+
     /* ---------------- refs ---------------- */
     const $ = (s) => root.querySelector(s);
-    /* label update via .gui-btn-label (no button.textContent, no CSS.escape) */
     const setHudButton = (action, { label, icon, active, disabled } = {}) => {
         const b = root.querySelector('[data-ui-action="' + action + '"]');
         if (!b) return;
@@ -265,14 +248,14 @@ export function mount(root, context = {}) {
         }
         if (icon) {
             const svg = b.querySelector("svg");
-            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+            if (svg) svg.outerHTML = iconSVG(icon, { size: 14 });
         }
         if (active !== undefined) b.classList.toggle("on", active);
         if (disabled !== undefined) b.disabled = disabled;
     };
 
     const wheelSvg = $('[data-el="wheel"]');
-    const playersEl = $('[data-el="players"]');
+    const playerEl = $('[data-el="player"]');
     const bannerEl = $('[data-el="banner"]');
     const statusEl = $("[data-status]");
     const spinBtn = $(".lw-spin");
@@ -288,11 +271,9 @@ export function mount(root, context = {}) {
     const bestChip = $("[data-best-chip]");
     const cheatBtns = Array.prototype.slice.call(root.querySelectorAll("[data-cheat]"));
     const hud = {
-        you: $('[data-hud="you"]'),
-        rival: $('[data-hud="rival"]'),
-        left: $('[data-hud="left"]'),
+        coins: $('[data-hud="coins"]'),
+        spins: $('[data-hud="spins"]'),
         prizes: $('[data-hud="prizes"]'),
-        first: $('[data-hud="first"]'),
         best: $('[data-hud="best"]'),
     };
 
@@ -334,44 +315,31 @@ export function mount(root, context = {}) {
     }
 
     let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { }
+    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { /* ignore */ }
     let savedGame = null;
 
-    /* ---------------- state (fully serializable for Firebase) ---------------- */
+    /* ---------------- state ---------------- */
     function newPlayer() {
         return { coins: START_BALANCE, spins: TOTAL_SPINS, collected: [], forced: null };
     }
     function freshState() {
-        const hostSlot = Math.random() < 0.5 ? 0 : 1; // random P1/P2 draw in rooms
-        const first = Math.random() < 0.5 ? 0 : 1;    // random coin toss for first turn
         return {
             gameId: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
             phase: "idle",            // idle | spinning | over
-            turn: first,
-            first,
-            slots: { host: online ? hostSlot : 0, guest: online ? 1 - hostSlot : 1 },
             wheelRot: 0,
             spinId: 0,
-            pending: null,            // { idx, slot } while the wheel turns
-            last: null,               // { slot, idx, pay, isNew, label }
-            winner: null,             // 0 | 1 | -1 (draw)
+            pendingIdx: null,         // segment index while the wheel turns
+            last: null,               // { idx, pay, isNew, label }
+            won: false,
             reason: "",
-            players: [newPlayer(), newPlayer()],
+            player: newPlayer(),
         };
     }
-    function mySlot() {
-        if (!online) return 0;
-        if (!state) return room.isHost ? 0 : 1;
-        return room.isHost ? state.slots.host : state.slots.guest;
-    }
     function canSpin(p) { return p.spins > 0 && p.coins >= SPIN_COST; }
-    function nameOf(slot, me) {
-        return slot === me ? (playerName || "You") : online ? "Rival" : "Bot";
-    }
 
-    /* ---------------- rules engine (host / offline only) ---------------- */
-    function startSpin(actor) {
-        const p = state.players[actor];
+    /* ---------------- rules engine ---------------- */
+    function startSpin() {
+        const p = state.player;
         p.coins -= SPIN_COST;
         p.spins -= 1;
         const idx = p.forced != null ? p.forced : spinIndex();
@@ -382,7 +350,7 @@ export function mount(root, context = {}) {
         if (delta <= 0) delta += 360;
         state.wheelRot += delta + 360 * 3;
         state.spinId += 1;
-        state.pending = { idx, slot: actor };
+        state.pendingIdx = idx;
         state.phase = "spinning";
         state.last = null;
         publish();
@@ -391,10 +359,10 @@ export function mount(root, context = {}) {
     }
 
     function finalizeSpin() {
-        if (!state || state.phase !== "spinning" || !state.pending) return;
-        const { idx, slot } = state.pending;
-        state.pending = null;
-        const p = state.players[slot];
+        if (!state || state.phase !== "spinning" || state.pendingIdx == null) return;
+        const idx = state.pendingIdx;
+        state.pendingIdx = null;
+        const p = state.player;
         const seg = SEGMENTS[idx];
         let pay = seg.icon === "mystery" ? mysteryDelta() : seg.pay;
         const before = p.coins;
@@ -405,89 +373,56 @@ export function mount(root, context = {}) {
             p.collected.push(seg.collect);
             isNew = true;
         }
-        state.last = { slot, idx, pay, isNew, label: seg.label };
+        state.last = { idx, pay, isNew, label: seg.label };
         state.phase = "idle";
-        if (seg.icon === "jackpot") return endGame(slot, "Jackpot — instant grand prize.");
-        if (collectionComplete(p.collected)) return endGame(slot, "Collection complete — all 6 prizes.");
-        const other = 1 - slot;
-        if (canSpin(state.players[other])) state.turn = other;
-        else if (canSpin(p)) state.turn = slot; // rival is stuck, keep spinning
-        else return decideByScore();
+        if (seg.icon === "jackpot") return endGame(true, "Jackpot — instant grand prize.");
+        if (collectionComplete(p.collected)) return endGame(true, "Collection complete — all 6 prizes collected.");
+        if (!canSpin(p)) return endGame(false, "Out of spins or coins. Collect prizes and manage your balance to win.");
         publish();
     }
 
-    function decideByScore() {
-        const [a, b] = state.players;
-        let w = -1;
-        if (a.collected.length !== b.collected.length) w = a.collected.length > b.collected.length ? 0 : 1;
-        else if (a.coins !== b.coins) w = a.coins > b.coins ? 0 : 1;
-        endGame(w, "Both players are out of spins or coins — decided by prizes, then balance.");
-    }
-
-    function endGame(winner, reason) {
+    function endGame(won, reason) {
         state.phase = "over";
-        state.winner = winner;
+        state.won = won;
         state.reason = reason;
         publish();
     }
 
-    function applyCheat(id, slot) {
-        const p = state.players[slot];
+    function applyCheat(id) {
+        const p = state.player;
         if (id === "coins") p.coins += 100;
         else if (id === "spins") p.spins += 5;
         else if (id === "grant") {
             const miss = COLLECT_KEYS.find((k) => !p.collected.includes(k));
             if (miss) {
                 p.collected.push(miss);
-                state.last = { slot, idx: -1, pay: 0, isNew: true, label: COLLECT_LABELS[miss] + " (cheat)" };
+                state.last = { idx: -1, pay: 0, isNew: true, label: COLLECT_LABELS[miss] + " (cheat)" };
             }
         } else if (id === "jackpot") p.forced = 6;
         else if (id === "coin5") p.forced = 5;
     }
 
-    function applyAction(action, actor) {
+    function applyAction(action) {
         if (!state || !action || typeof action !== "object") return;
-        if (actor !== 0 && actor !== 1) return;
         if (action.type === "spin") {
-            if (state.phase !== "idle" || actor !== state.turn || !canSpin(state.players[actor])) return;
-            startSpin(actor);
+            if (state.phase !== "idle" || !canSpin(state.player)) return;
+            startSpin();
         } else if (action.type === "restart") {
             cancelTimer(spinTimer);
-            cancelTimer(botTimer);
             state = freshState();
             publish();
         } else if (action.type === "cheat") {
             if (state.phase !== "idle") return; // no cheats mid-spin / after game over
-            applyCheat(action.cheat, actor);
-            if (collectionComplete(state.players[actor].collected)) {
-                endGame(actor, "Collection complete — all 6 prizes.");
+            applyCheat(action.cheat);
+            if (collectionComplete(state.player.collected)) {
+                endGame(true, "Collection complete — all 6 prizes collected.");
             } else {
                 publish();
             }
         }
     }
 
-    function submitAction(action) {
-        if (online && !room.isHost) {
-            room.sendAction(action).catch(console.warn);
-            return;
-        }
-        applyAction(action, mySlot());
-    }
-
-    function publish() {
-        render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-        scheduleBot();
-    }
-
-    /* ---------------- bot (AI mode only) ---------------- */
-    function scheduleBot() {
-        cancelTimer(botTimer);
-        if (!online && state && state.phase === "idle" && state.turn === 1 && canSpin(state.players[1])) {
-            botTimer = schedule(BOT_DELAY, () => applyAction({ type: "spin" }, 1));
-        }
-    }
+    function publish() { render(); }
 
     /* ---------------- render ---------------- */
     function snapWheel(rot) {
@@ -502,15 +437,14 @@ export function mount(root, context = {}) {
         pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
     }
 
-    function panelHTML(p, i, me) {
-        const active = state.phase !== "over" && state.turn === i;
+    function playerPanelHTML(p) {
         const stuck = state.phase !== "over" && !canSpin(p);
         const cells = COLLECT_KEYS.map((k) =>
             '<span class="lw-cell' + (p.collected.includes(k) ? " got" : "") + '">' + icon(k, 18) + "</span>"
         ).join("");
         const next = p.forced != null ? '<span class="lw-next">next: ' + SEGMENTS[p.forced].short + "</span>" : "";
-        return '<div class="lw-player' + (active ? " active" : "") + '" style="margin-bottom:10px">' +
-            '<div class="lw-p-head"><span class="lw-pos">P' + (i + 1) + "</span><span>" + nameOf(i, me) + "</span>" +
+        return '<div class="lw-player active">' +
+            '<div class="lw-p-head"><span class="lw-pos">YOU</span><span>Your run</span>' +
             (stuck ? '<span class="lw-tag">stuck</span>' : "") + '<span class="lw-dot"></span></div>' +
             '<div class="lw-nums"><span>Coins <b>' + p.coins + "</b></span><span>Spins <b>" + p.spins + "</b></span>" + next + "</div>" +
             '<div class="lw-coll">' + cells + "</div></div>";
@@ -520,12 +454,10 @@ export function mount(root, context = {}) {
         if (destroyed) return;
         const frozen = paused || helpOpen || cheatOpen;
         if (!state) {
-            statusEl.textContent = "Waiting for host…";
-            hud.you.textContent = String(START_BALANCE);
-            hud.rival.textContent = String(START_BALANCE);
-            hud.left.textContent = String(TOTAL_SPINS);
+            statusEl.textContent = "Ready";
+            hud.coins.textContent = String(START_BALANCE);
+            hud.spins.textContent = String(TOTAL_SPINS);
             hud.prizes.textContent = "0/6";
-            hud.first.textContent = "";
             bestChip.hidden = best <= 0;
             hud.best.textContent = String(best);
             spinBtn.disabled = true;
@@ -538,45 +470,34 @@ export function mount(root, context = {}) {
             syncPauseButton();
             return;
         }
-        const me = mySlot();
+        const p = state.player;
 
-        /* HUD chips */
-        const mine = state.players[me];
-        hud.you.textContent = String(mine.coins);
-        hud.rival.textContent = String(state.players[1 - me].coins);
-        hud.left.textContent = String(mine.spins);
-        hud.prizes.textContent = mine.collected.length + "/6";
-        hud.first.textContent = nameOf(state.first, me).toUpperCase();
+        hud.coins.textContent = String(p.coins);
+        hud.spins.textContent = String(p.spins);
+        hud.prizes.textContent = p.collected.length + "/6";
         bestChip.hidden = best <= 0;
         hud.best.textContent = String(best);
 
-        /* status chip */
         if (state.phase === "over") {
-            statusEl.textContent = state.winner === -1 ? "Draw" : state.winner === me ? "You win" : nameOf(state.winner, me) + " wins";
+            statusEl.textContent = state.won ? "You win" : "Game over";
         } else if (state.phase === "spinning") {
-            statusEl.textContent = state.pending && state.pending.slot === me ? "Spinning…" : nameOf(1 - me, me) + " spinning…";
+            statusEl.textContent = "Spinning…";
         } else {
-            statusEl.textContent = state.turn === me ? "Your turn" : nameOf(state.turn, me) + "'s turn";
+            statusEl.textContent = canSpin(p) ? "Ready to spin" : "No spins left";
         }
 
-        /* player panels */
-        playersEl.innerHTML = state.players.map((p, i) => panelHTML(p, i, me)).join("");
+        playerEl.innerHTML = playerPanelHTML(p);
 
-        /* banner: coin toss / last result — never a tutorial */
         if (state.phase === "spinning") {
             bannerEl.textContent = "Spinning…";
         } else if (state.last) {
             const L = state.last;
             const sign = L.pay > 0 ? "+" + L.pay : L.pay < 0 ? "−" + -L.pay : "±0";
-            bannerEl.textContent = nameOf(L.slot, me) + " · " + L.label + " " + sign + (L.isNew ? " · NEW" : "");
+            bannerEl.textContent = L.label + " " + sign + (L.isNew ? " · NEW prize!" : "");
         } else {
-            const who = state.first === me ? "you" : nameOf(state.first, me);
-            bannerEl.textContent = "Coin toss — " + who + (state.first === me ? " go" : " goes") + " first" +
-                (online ? " · you are P" + (me + 1) : "");
+            bannerEl.textContent = "Spin the wheel to collect prizes. Every spin costs " + SPIN_COST + " coins.";
         }
 
-        /* wheel rotation (snap on restart, animate forward otherwise;
-           while frozen the captured matrix is held until resume) */
         if (state.wheelRot !== shownRot) {
             if (!frozen) {
                 if (state.wheelRot < shownRot) snapWheel(state.wheelRot);
@@ -585,8 +506,7 @@ export function mount(root, context = {}) {
             shownRot = state.wheelRot;
         }
 
-        /* controls */
-        const canSpinNow = state.phase === "idle" && state.turn === me && canSpin(mine) && !frozen;
+        const canSpinNow = state.phase === "idle" && canSpin(p) && !frozen;
         spinBtn.disabled = !canSpinNow;
         hudSpinBtn.disabled = !canSpinNow;
         wheelSvg.classList.toggle("off", !canSpinNow);
@@ -594,7 +514,7 @@ export function mount(root, context = {}) {
             const k = b.dataset.cheat;
             b.disabled = state.phase !== "idle";
             if (k === "jackpot" || k === "coin5") {
-                const on = mine.forced === (k === "jackpot" ? 6 : 5);
+                const on = p.forced === (k === "jackpot" ? 6 : 5);
                 b.classList.toggle("on", on);
                 const em = b.querySelector("em");
                 if (em) em.textContent = on ? "ON" : "OFF";
@@ -604,33 +524,30 @@ export function mount(root, context = {}) {
         });
         syncPauseButton();
 
-        /* game over overlay + best score */
         if (state.phase === "over") {
-            overTitle.textContent = state.winner === -1 ? "Draw" : state.winner === me ? "You win" : nameOf(state.winner, me) + " wins";
+            overTitle.textContent = state.won ? "You win!" : "Game over";
             overSub.textContent = state.reason;
-            overStats.textContent = "Balance " + mine.coins + " · Prizes " + mine.collected.length + "/6 · Spins used " + Math.max(0, TOTAL_SPINS - mine.spins);
+            overStats.textContent = "Balance " + p.coins + " · Prizes " + p.collected.length + "/6 · Spins used " + Math.max(0, TOTAL_SPINS - p.spins);
             if (savedGame !== state.gameId) {
                 savedGame = state.gameId;
-                if (mine.coins > best) {
-                    best = mine.coins;
-                    try { localStorage.setItem(META.bestKey, String(best)); } catch (_) { }
+                if (p.coins > best) {
+                    best = p.coins;
+                    try { localStorage.setItem(META.bestKey, String(best)); } catch (_) { /* ignore */ }
                 }
             }
         }
 
-        /* overlays: help > cheats > pause; all freeze the game */
         overEl.hidden = state.phase !== "over" || helpOpen || cheatOpen || paused;
         pauseEl.hidden = !paused || helpOpen || cheatOpen;
         cheatsEl.hidden = !cheatOpen || helpOpen;
         helpEl.hidden = !helpOpen;
     }
 
-    /* ---------------- input: mouse / touch / keyboard ---------------- */
+    /* ---------------- input ---------------- */
     function trySpin() {
         if (!state || paused || helpOpen || cheatOpen || state.phase !== "idle") return;
-        const me = mySlot();
-        if (state.turn !== me || !canSpin(state.players[me])) return;
-        submitAction({ type: "spin" });
+        if (!canSpin(state.player)) return;
+        applyAction({ type: "spin" });
     }
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
@@ -654,7 +571,7 @@ export function mount(root, context = {}) {
         helpOpen = false;
         cheatOpen = false;
         syncFreeze();
-        submitAction({ type: "restart" });
+        applyAction({ type: "restart" });
     }
 
     function handleClick(event) {
@@ -678,7 +595,7 @@ export function mount(root, context = {}) {
             return;
         }
         const ch = t.closest("[data-cheat]");
-        if (ch) submitAction({ type: "cheat", cheat: ch.dataset.cheat });
+        if (ch) applyAction({ type: "cheat", cheat: ch.dataset.cheat });
     }
 
     function handleKey(event) {
@@ -690,7 +607,6 @@ export function mount(root, context = {}) {
         const code = event.code || "";
         const k = (event.key || "").toLowerCase();
 
-        /* prioritas UI: help → cheats → pause/Escape → restart → aksi game */
         if (code === "KeyH" || k === "h") { toggleHelp(); event.preventDefault(); return; }
         if (code === "KeyC" || k === "c") { if (!helpOpen) toggleCheats(); event.preventDefault(); return; }
         if (code === "KeyP" || code === "Escape" || k === "p" || k === "escape") {
@@ -713,24 +629,8 @@ export function mount(root, context = {}) {
     document.addEventListener("keydown", handleKey);
     syncFreeze();
 
-    /* ---------------- boot ---------------- */
-    if (online) {
-        const offRoom = room.onRoom?.((nextRoom) => { roomData = nextRoom; render(); });
-        if (typeof offRoom === "function") unsubs.push(offRoom);
-        if (room.isHost) {
-            state = freshState();
-            publish();
-            // guest connection maps to the randomly drawn guest slot
-            const offAction = room.onAction?.((action) => applyAction(action, state ? state.slots.guest : 1));
-            if (typeof offAction === "function") unsubs.push(offAction);
-        } else {
-            const offState = room.onState?.((nextState) => { if (nextState) { state = nextState; render(); } });
-            if (typeof offState === "function") unsubs.push(offState);
-        }
-    } else {
-        state = freshState();
-        publish();
-    }
+    state = freshState();
+    publish();
     render();
 
     return {
@@ -740,7 +640,6 @@ export function mount(root, context = {}) {
             timers.clear();
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);
-            unsubs.forEach((fn) => { try { fn(); } catch (_) { } });
         },
     };
 }

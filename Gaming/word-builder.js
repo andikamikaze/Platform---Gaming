@@ -13,7 +13,7 @@ export const META = {
     name: "Word Builder",
     category: "words",
     catLabel: "Word",
-    desc: "Duel kata dari 7 huruf. Susun kata 3+ huruf, pertama menemukan 6 kata menang.",
+    desc: "Susun kata dari 7 huruf. Temukan 6 kata sebelum waktu habis untuk menang.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="8" width="10" height="12" rx="2.5"/><rect x="19" y="8" width="10" height="12" rx="2.5"/><rect x="12" y="27" width="14" height="16" rx="3"/><path d="M36 24v12M30 30h12"/></svg>',
     bg: ["#ffe4e6", "#fda4af"],
     bestKey: "wordBuilderBest",
@@ -162,31 +162,25 @@ export const _test = {
 };
 
 /* =============================================================
-   MOUNT — UI, duel flow, bot, room sync, cheats, input
+   MOUNT — UI, singleplayer flow, cheats, input
 ============================================================= */
 export function mount(root, context = {}) {
-    const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
-    const online = mode === "room" && Boolean(room);
-    const BOT = 1; // bot seat in AI mode (human is seat 0)
-    let roomData = room?.room || null;
+    const { playerName = "Player", onExit = () => { } } = context;
     let state = null;
 
-    /* ---------- local (non-synced) UI state ---------- */
+    /* ---------- local UI state ---------- */
     let tray = [];            // tile indices composing the current word
     let lastLetters = "";     // for remapping tray when the rack reshuffles
-    let seenSeq = -1;
-    let pendingWord = null;   // guest: word awaiting host confirmation
-    let lastSync = 0;         // guest: for clock interpolation
     let localMsg = null;
-    let showHelp = false, showCheats = false, paused = false;
+    let showHelp = true, showCheats = false, paused = false;
     let cheatReveal = false, freezeClock = false;
-    let tickTimer = null, guestTimer = null, botTimer = null, pubAcc = 0;
+    let tickTimer = null;
 
     /* Virtual timers: freeze while help/cheats/pause are open, then shift
-       every due time by the frozen span so the bot and messages never jump. */
+       every due time by the frozen span so messages never jump. */
     let timers = [], timerTick = null, frozenAt = 0;
     const virtualNow = () => frozenAt || Date.now();
-    const frozen = () => !online && (paused || showHelp || showCheats);
+    const frozen = () => paused || showHelp || showCheats;
 
     function ensureTimer() {
         if (timerTick || frozen() || !timers.length) return;
@@ -214,34 +208,23 @@ export function mount(root, context = {}) {
     };
     const clearTimers = () => {
         if (timerTick) { clearTimeout(timerTick); timerTick = null; }
-        timers = []; botTimer = null;
+        timers = [];
     };
     function freezeTimers() {
         if (frozenAt) return;
         frozenAt = Date.now();
         if (timerTick) { clearTimeout(timerTick); timerTick = null; }
         stopTick();
-        if (guestTimer) { clearInterval(guestTimer); guestTimer = null; }
     }
     function thawTimers() {
         if (!frozenAt) return;
         const shift = Date.now() - frozenAt;
         frozenAt = 0;
         timers.forEach((t) => { t.due += shift; });
-        if (online) lastSync += shift;
         ensureTimer();
         startTick();
-        if (online && !room.isHost && !guestTimer) guestTimer = setInterval(renderClocks, TICK_MS);
     }
     const syncFreeze = () => { if (frozen()) freezeTimers(); else thawTimers(); };
-
-    /* ---------- internal How to play (first run only) ---------- */
-    let seenHelp = true;
-    try { seenHelp = localStorage.getItem("wordBuilderHelpSeen") === "1"; } catch (_) { seenHelp = true; }
-    if (!seenHelp) {
-        showHelp = true;
-        try { localStorage.setItem("wordBuilderHelpSeen", "1"); } catch (_) { /* storage blocked */ }
-    }
 
     /* ---------- shell (UI kit bersama) ---------- */
     const ui = createGameShell(root, {
@@ -250,14 +233,14 @@ export function mount(root, context = {}) {
       hud: { hiddenChips: ["score", "best", "time"] },
       info: [
         { raw: '<span class="gui-chip"><i class="wb-dot" data-dot></i><b data-hud="status">Ready</b></span>' },
-        { raw: '<span class="gui-chip">YOU <b data-hud="seat">P1</b></span>' },
-        { raw: '<span class="gui-chip wb-chip" data-pchip="0">P1 <b data-hud="words0">0/${TARGET}</b> · <b data-hud="score0">0</b> · <b data-clock="0">${TIME_MS / 1000}s</b></span>' },
-        { raw: '<span class="gui-chip wb-chip" data-pchip="1">P2 <b data-hud="words1">0/${TARGET}</b> · <b data-hud="score1">0</b> · <b data-clock="1">${TIME_MS / 1000}s</b></span>' },
+        { raw: '<span class="gui-chip">WORDS <b data-hud="words">0/' + TARGET + '</b></span>' },
+        { raw: '<span class="gui-chip">SCORE <b data-hud="score">0</b></span>' },
+        { raw: '<span class="gui-chip">TIME <b data-clock="0">' + (TIME_MS / 1000) + 's</b></span>' },
         { raw: '<span class="gui-chip" data-hud="bestchip">BEST <b data-hud="best">0</b></span>' },
       ],
       controls: [
         { label: "Shuffle", icon: "repeat", attrs: ' data-act="shuffle" aria-label="Shuffle rack" title="Shuffle rack (Space)"' },
-        { label: "Pass", icon: "skipForward", attrs: ' data-act="pass" data-passbtn aria-label="Pass turn" title="Pass turn"' },
+        { label: "Skip (-5s)", icon: "skipForward", attrs: ' data-act="pass" data-passbtn aria-label="Skip word" title="Skip (-5s)"' },
       ],
       board: {
         type: "builder",
@@ -279,19 +262,15 @@ export function mount(root, context = {}) {
         start: {
           title: "Word Builder",
           headExtra: '<span class="gui-note">LV <span data-startlevel>1</span></span>',
-          body: '<p class="wb-sub">A turn-based word duel. Same seven tiles, two players — first to <b>' + TARGET + ' words</b> wins.</p>' +
+          body: '<p class="wb-sub">Susun kata dari 7 huruf. Temukan <b>' + TARGET + ' kata</b> sebelum waktu habis.</p>' +
             '<ul class="wb-rules">' +
-            '<li>Build words of <b>' + MIN_LEN + '+ letters</b> from the rack; each tile at most once per word.</li>' +
-            '<li>The rack is shared — every word can be claimed <b>only once</b> per round.</li>' +
-            '<li>Each side has a <b>' + (TIME_MS / 1000) + 's</b> clock. Passing costs ' + (PASS_COST_MS / 1000) + 's. Longer words score more.</li>' +
-            '<li>Two wrong guesses unlock a <b>hint</b> — more misses reveal more letters.</li>' +
+            '<li>Buat kata <b>' + MIN_LEN + '+ huruf</b> dari rak; setiap ubin hanya sekali per kata.</li>' +
+            '<li>Setiap kata hanya bisa diklaim <b>sekali</b> per ronde.</li>' +
+            '<li>Kamu punya waktu <b>' + (TIME_MS / 1000) + ' detik</b>. Skip mengurangi ' + (PASS_COST_MS / 1000) + ' detik. Kata lebih panjang memberi skor lebih tinggi.</li>' +
+            '<li>Dua tebakan salah berturut-turut membuka <b>petunjuk</b> — makin banyak salah, makin banyak huruf terbuka.</li>' +
             '</ul><p class="wb-info" data-startinfo></p>',
           primary: "Start game", primaryAction: "start",
           actions: [{ label: "How to play", variant: "ghost", attrs: ' data-act="help"' }],
-        },
-        wait: {
-          title: "Waiting for host…",
-          body: '<p class="wb-sub">The host will start the round. Seats and the first move are drawn randomly.</p>',
         },
         over: {
           title: '<span data-overtitle>Game over</span>',
@@ -309,49 +288,47 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "helpclose",
           sections: [
             { title: "Goal", items: [
-              "Take turns building words (≥ " + MIN_LEN + " letters) from the shared 7-tile rack. Each tile once per word, each word once per round.",
-              "First to <b>" + TARGET + " words</b> wins. If the rack runs dry, the higher word count (then score) wins. If your " + (TIME_MS / 1000) + "s clock empties, you lose.",
-              "Score = letters × 10. <b>Pass</b> skips your turn and costs " + (PASS_COST_MS / 1000) + "s.",
+              "Susun kata (≥ " + MIN_LEN + " huruf) dari 7 ubin bersama. Setiap ubin sekali per kata, setiap kata sekali per ronde.",
+              "Temukan <b>" + TARGET + " kata</b> untuk menang. Jika rak habis, ronde selesai. Jika waktu " + (TIME_MS / 1000) + " detik habis, kamu kalah.",
+              "Skor = jumlah huruf × 10. <b>Skip</b> mengurangi " + (PASS_COST_MS / 1000) + " detik.",
             ] },
             { title: "Hints", items: [
-              "After <b>2 wrong guesses in a row</b>, a hint appears: the length + first letter of an easy remaining word. Every extra miss reveals one more letter. A correct word resets the streak.",
+              "Setelah <b>2 tebakan salah berturut-turut</b>, muncul petunjuk: panjang + huruf pertama kata termudah yang tersisa. Setiap salah tambahan membuka satu huruf lagi. Kata benar mereset hitungan.",
             ] },
             { title: "Desktop", items: [
-              'Type <span class="gui-kbd">A</span>–<span class="gui-kbd">Z</span> to add letters, or press <span class="gui-kbd">1</span>–<span class="gui-kbd">7</span> / click a tile.',
-              '<span class="gui-kbd">Enter</span> submit · <span class="gui-kbd">Backspace</span> delete · <span class="gui-kbd">Space</span> shuffle · <span class="gui-kbd">Esc</span> close panels · <span class="gui-kbd">?</span> this guide.',
-              '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> new rack — hold <span class="gui-kbd">Shift</span> for these while it is your turn, since letters are game input.',
-              "Click a letter chip in the tray to remove it.",
+              'Ketik <span class="gui-kbd">A</span>–<span class="gui-kbd">Z</span> untuk menambah huruf, atau tekan <span class="gui-kbd">1</span>–<span class="gui-kbd">7</span> / klik ubin.',
+              '<span class="gui-kbd">Enter</span> submit · <span class="gui-kbd">Backspace</span> hapus · <span class="gui-kbd">Space</span> acak · <span class="gui-kbd">Esc</span> tutup panel · <span class="gui-kbd">?</span> panduan ini.',
+              '<span class="gui-kbd">H</span> bantuan · <span class="gui-kbd">C</span> cheat · <span class="gui-kbd">P</span> jeda · <span class="gui-kbd">R</span> ulang rak — tahan <span class="gui-kbd">Shift</span> saat mengetik huruf.',
+              "Klik chip huruf di tray untuk menghapusnya.",
             ] },
             { title: "Mobile", items: [
-              "Tap the letter tiles as your keyboard, then use the on-screen Backspace / Clear / Submit buttons. Tap a tray chip to remove a letter. Shuffle, Pass and the other controls live in the control bar.",
+              "Ketuk ubin huruf sebagai keyboard, lalu gunakan Backspace / Clear / Submit di layar. Ketuk chip tray untuk menghapus huruf. Shuffle dan Skip ada di bar kontrol.",
             ] },
-            { title: "Levels & fairness", items: [
-              "Every rack is randomly generated and <b>verified solvable</b> (≥ " + MIN_WORDS + " valid words). Next level = fresh rack.",
-              "VS bot: a coin flip decides who starts. Multiplayer: seats (P1/P2) <b>and</b> the first move are re-drawn every round.",
-              "Solo play pauses while this guide, the cheat console or the pause panel is open. Online play never pauses.",
+            { title: "Levels", items: [
+              "Setiap rak dibuat acak dan <b>terjamin bisa diselesaikan</b> (≥ " + MIN_WORDS + " kata valid). Level berikutnya = rak baru.",
+              "Permainan dijeda saat panduan, cheat console, atau panel jeda terbuka.",
             ] },
             { title: "Cheats", items: [
-              "The cheat console works in solo/vs-bot only — it is disabled in online rooms.",
+              "Cheat console hanya tersedia di mode solo.",
             ] },
           ],
-          note: "Press H to reopen this guide",
+          note: "Tekan H untuk membuka panduan ini lagi",
           primary: "Got it", primaryAction: "helpclose",
         },
         cheats: {
           title: "Cheat console",
           closeLabel: "Close", closeAction: "cheatclose",
           paragraphs: [
-            '<p class="wb-sub">Solo only. The clock is paused while this panel is open.</p>',
+            '<p class="wb-sub">Mode solo saja. Waktu dijeda saat panel ini terbuka.</p>',
             '<div class="wb-answer" data-answers hidden></div>',
           ],
           toggles: [
             { key: "cheat", value: "reveal", label: "Reveal answers", attrs: ' data-act="cheat-reveal"' },
-            { key: "cheat", value: "freeze", label: "Freeze my clock", attrs: ' data-act="cheat-freeze"' },
+            { key: "cheat", value: "freeze", label: "Freeze clock", attrs: ' data-act="cheat-freeze"' },
           ],
           cardActions: [
             { key: "act", value: "cheat-time", label: "+30s clock", attrs: ' data-cheat="needplay"' },
             { key: "act", value: "cheat-auto", label: "Auto-play best word", attrs: ' data-cheat="needplay"' },
-            { key: "act", value: "cheat-turn", label: "Force my turn", attrs: ' data-cheat="needplay"' },
             { key: "act", value: "cheat-win", label: "Win instantly", attrs: ' data-cheat="needplay"' },
           ],
         },
@@ -368,15 +345,14 @@ export function mount(root, context = {}) {
     const $ = (s, r) => (r || root).querySelector(s);
     const hud = {
         status: $('[data-hud="status"]'), dot: $('[data-dot]'),
-        level: $('[data-hud="level"]'), seat: $('[data-hud="seat"]'),
-        words: [$('[data-hud="words0"]'), $('[data-hud="words1"]')],
-        score: [$('[data-hud="score0"]'), $('[data-hud="score1"]')],
+        level: $('[data-hud="level"]'),
+        words: $('[data-hud="words"]'),
+        score: $('[data-hud="score"]'),
         best: $('[data-hud="best"]'), bestChip: $('[data-hud="bestchip"]'),
-        pchip: [$('[data-pchip="0"]'), $('[data-pchip="1"]')],
     };
     const tilesEl = $("[data-tiles]"), trayEl = $("[data-tray]");
     const msgEl = $("[data-msg]"), hintEl = $("[data-hint]"), foundEl = $("[data-found]");
-    const ovStart = $('[data-ov="start"]'), ovWait = $('[data-ov="wait"]'), ovOver = $('[data-ov="over"]');
+    const ovStart = $('[data-ov="start"]'), ovOver = $('[data-ov="over"]');
     const ovPause = $('[data-ov="pause"]'), ovHelp = $('[data-ov="help"]'), ovCheats = $('[data-ov="cheats"]');
     const startInfo = $("[data-startinfo]"), startLevel = $("[data-startlevel]");
     const overTitle = $("[data-overtitle]"), overLevel = $("[data-overlevel]");
@@ -384,21 +360,19 @@ export function mount(root, context = {}) {
     const answersEl = $("[data-answers]");
     const btnSubmit = $('[data-act="submit"]'), btnBack = $('[data-act="back"]');
     const btnClear = $('[data-act="clear"]'), btnShuffle = $('[data-act="shuffle"]');
-    const btnPass = $("[data-passbtn]"), btnRestart = $("[data-restart]");
-    const btnCheats = $("[data-cheats]"), btnPause = $("[data-pause]");
+    const btnPass = $("[data-passbtn]");
+    const btnCheats = $("[data-cheats]");
 
     /* ---------- small helpers ---------- */
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    const mySeat = () => !online ? 0 : !state ? (room.isHost ? 0 : 1) : (room.isHost ? state.seats.hostSeat : 1 - state.seats.hostSeat);
-    const myTurn = () => Boolean(state && state.phase === "playing" && state.turn === mySeat());
     const playing = () => Boolean(state && state.phase === "playing");
     const trayWord = () => tray.map((i) => state.letters[i]).join("");
-    const nameOf = (i) => (state ? state.players[i].name : "…");
+    const player = () => (state ? state.players[0] : null);
 
     function bestScore() { try { return Number(localStorage.getItem(META.bestKey)) || 0; } catch { return 0; } }
     function saveBest() {
         try {
-            const my = state.players[mySeat()]?.score || 0;
+            const my = state.players[0]?.score || 0;
             if (my > bestScore()) localStorage.setItem(META.bestKey, String(my));
         } catch { /* storage unavailable */ }
     }
@@ -408,7 +382,7 @@ export function mount(root, context = {}) {
         renderMsg();
     }
     function remainingWords(s) {
-        const used = new Set([...s.players[0].words, ...s.players[1].words]);
+        const used = new Set(s.players[0].words);
         return buildableWords(s.letters)
             .filter((w) => !used.has(w))
             .sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
@@ -423,14 +397,13 @@ export function mount(root, context = {}) {
     /* ---------- tray (tile-index based: duplicate letters are safe) ---------- */
     function addTile(i) {
         if (!playing() || frozen()) return;
-        if (!myTurn()) { msgLocal("Wait for your turn.", "bad"); return; }
         if (tray.includes(i)) { msgLocal("That tile is already used.", "bad"); return; }
         if (tray.length >= state.letters.length) return;
         tray.push(i);
         render();
     }
     function addLetter(ch) {
-        if (!playing() || !myTurn() || frozen()) { if (playing() && !frozen()) msgLocal("Wait for your turn.", "bad"); return; }
+        if (!playing() || frozen()) return;
         for (let i = 0; i < state.letters.length; i++) {
             if (state.letters[i] === ch && !tray.includes(i)) { tray.push(i); render(); return; }
         }
@@ -466,23 +439,13 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- state factory / lifecycle ---------- */
-    function nameForSeat(seat, hostSeat) {
-        if (!online) return seat === 0 ? (playerName || "Player") : "Bot";
-        const players = Array.isArray(roomData?.players) ? roomData.players : [];
-        const hostName = room.isHost ? (playerName || "Host") : (players.find((p) => p?.isHost)?.name || "Host");
-        const guestName = room.isHost ? (players.find((p) => p && !p.isHost)?.name || "Guest") : (playerName || "Guest");
-        return seat === hostSeat ? hostName : guestName;
-    }
     function buildInitialState(level) {
         const levelSeed = (Math.random() * 0x7fffffff) | 0;
         const gen = generateLevel(levelSeed);
-        const hostSeat = online ? (Math.random() < 0.5 ? 0 : 1) : 0; // random seat draw (multiplayer)
-        const first = Math.random() < 0.5 ? 0 : 1;                    // random first move (coin flip)
         return {
-            v: 1, seq: 0, phase: "ready", level, levelSeed,
+            v: 2, seq: 0, phase: "ready", level, levelSeed,
             letters: gen.letters, seedWord: gen.seedWord,
-            seats: { hostSeat }, first, turn: first,
-            players: [0, 1].map((i) => ({ name: nameForSeat(i, hostSeat), words: [], score: 0, timeMs: TIME_MS, wrong: 0 })),
+            players: [{ name: playerName || "Player", words: [], score: 0, timeMs: TIME_MS, wrong: 0 }],
             log: [], hint: null, lastMove: null, winner: null, endReason: "",
         };
     }
@@ -490,33 +453,28 @@ export function mount(root, context = {}) {
         const level = next ? (state ? state.level + 1 : 1) : (state ? state.level : 1);
         state = buildInitialState(level);
         state.phase = "playing";
-        tray = []; lastLetters = state.letters; seenSeq = state.seq; pendingWord = null;
+        tray = []; lastLetters = state.letters;
         commit();
     }
     function endByExhausted() {
-        const [a, b] = state.players;
-        const w = a.words.length !== b.words.length ? (a.words.length > b.words.length ? 0 : 1)
-            : a.score !== b.score ? (a.score > b.score ? 0 : 1) : -1;
-        endGame(w, "exhausted");
+        const p = state.players[0];
+        endGame(p.words.length >= TARGET ? 0 : -1, "exhausted");
     }
     function endGame(winner, reason) {
         state.phase = "over";
         state.winner = winner;
         state.endReason = reason;
         state.seq++;
-        if (botTimer) { cancelLater(botTimer); botTimer = null; }
         saveBest();
         commit();
     }
 
-    /* ---------- authoritative action handling (host / solo) ---------- */
-    function applyAction(action, actor) {
+    /* ---------- action handling ---------- */
+    function applyAction(action) {
         if (!state || !action || typeof action !== "object") return;
-        const cheat = action.cheat === true && !online;
         switch (action.type) {
             case "start": {
                 if (state.phase !== "ready") return;
-                if (online && actor !== state.seats.hostSeat) return;
                 state.phase = "playing";
                 state.lastMove = null;
                 state.seq++;
@@ -524,79 +482,70 @@ export function mount(root, context = {}) {
             }
             case "submit": {
                 if (state.phase !== "playing") return;
-                if (actor !== state.turn && !cheat) return;
                 const word = String(action.word || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, state.letters.length);
-                const all = [...state.players[0].words, ...state.players[1].words];
+                const all = state.players[0].words;
                 const v = isFind(all, word, state.letters);
                 state.seq++;
                 if (!v.ok) {
-                    const p = state.players[actor];
+                    const p = state.players[0];
                     p.wrong++;
-                    state.lastMove = { ok: false, by: actor, word, reason: v.reason };
-                    /* hint after 2 consecutive wrong guesses; more misses reveal more letters */
+                    state.lastMove = { ok: false, word, reason: v.reason };
                     if (p.wrong >= 2) {
                         const rem = remainingWords(state);
                         if (rem.length) {
-                            const target = rem[0]; // shortest = easiest
-                            state.hint = { for: actor, word: target, reveal: Math.min(p.wrong - 1, target.length - 1) };
+                            const target = rem[0];
+                            state.hint = { word: target, reveal: Math.min(p.wrong - 1, target.length - 1) };
                         }
                     }
                     break;
                 }
-                const p = state.players[actor];
+                const p = state.players[0];
                 p.words.push(word);
                 p.score += wordScore(word);
                 p.wrong = 0;
-                if (state.hint && state.hint.for === actor) state.hint = null;
-                state.log.push({ by: actor, word, pts: wordScore(word) });
-                state.lastMove = { ok: true, by: actor, word };
-                if (p.words.length >= TARGET) { endGame(actor, "target"); return; }
+                state.hint = null;
+                state.log.push({ word, pts: wordScore(word) });
+                state.lastMove = { ok: true, word };
+                if (p.words.length >= TARGET) { endGame(0, "target"); return; }
                 if (remainingWords(state).length === 0) { endByExhausted(); return; }
-                state.turn = 1 - state.turn;
                 break;
             }
             case "shuffle": {
                 if (state.phase !== "playing") return;
-                if (actor !== state.turn && !cheat) return;
                 state.letters = shuffle(state.letters.split(""), rng((Math.random() * 1e9) | 0)).join("");
                 state.seq++;
                 break;
             }
             case "pass": {
                 if (state.phase !== "playing") return;
-                if (actor !== state.turn && !cheat) return;
-                state.players[actor].timeMs = Math.max(0, state.players[actor].timeMs - PASS_COST_MS);
+                const p = state.players[0];
+                p.timeMs = Math.max(0, p.timeMs - PASS_COST_MS);
                 state.seq++;
-                state.lastMove = { ok: true, pass: true, by: actor };
-                if (state.players[actor].timeMs <= 0) { endGame(1 - actor, "time"); return; }
-                state.turn = 1 - state.turn;
+                state.lastMove = { ok: true, pass: true };
+                if (p.timeMs <= 0) { endGame(-1, "time"); return; }
                 break;
             }
             case "restart": {
-                if (online && actor !== state.seats.hostSeat && state.phase !== "over") return;
                 newGame(action.next === true);
                 return;
             }
             case "cheat": {
-                if (online) return;
-                applyCheat(action.op, actor);
+                applyCheat(action.op);
                 return;
             }
             default: return;
         }
         commit();
     }
-    function applyCheat(op, actor) {
+    function applyCheat(op) {
         switch (op) {
-            case "time": state.players[actor].timeMs += 30000; state.seq++; commit(); break;
-            case "turn": if (playing()) { state.turn = actor; state.seq++; commit(); } break;
-            case "win": if (playing()) endGame(actor, "cheat"); break;
+            case "time": state.players[0].timeMs += 30000; state.seq++; commit(); break;
+            case "win": if (playing()) endGame(0, "cheat"); break;
             case "auto": {
                 if (!playing()) return;
                 const rem = remainingWords(state);
                 if (!rem.length) { endByExhausted(); return; }
-                state.turn = actor;
-                applyAction({ type: "submit", word: rem[rem.length - 1], cheat: true }, actor);
+                applyAction({ type: "submit", word: rem[rem.length - 1] });
                 break;
             }
         }
@@ -604,22 +553,15 @@ export function mount(root, context = {}) {
     function submitAction(action) {
         if (!action || typeof action !== "object") return;
         if (frozen() && ["submit", "shuffle", "pass", "start"].indexOf(action.type) >= 0) return;
-        if (online && !room.isHost) { room.sendAction(action).catch(console.warn); return; }
-        applyAction(action, mySeat());
+        applyAction(action);
     }
     function trySubmit() {
         const word = trayWord();
         if (!word || !playing() || frozen()) return;
-        if (!myTurn()) { msgLocal("Wait for your turn.", "bad"); return; }
-        if (pendingWord) return;
-        if (online && !room.isHost) {
-            pendingWord = word;
-            later(() => { pendingWord = null; render(); }, 3000); // safety net if host never confirms
-        }
         submitAction({ type: "submit", word });
     }
 
-    /* ---------- sync local UI with (possibly remote) state ---------- */
+    /* ---------- sync local UI ---------- */
     function syncLocal() {
         if (!state) return;
         if (state.letters !== lastLetters) {
@@ -627,45 +569,15 @@ export function mount(root, context = {}) {
             if (sameBag) remapTray(lastLetters, state.letters); else tray = [];
             lastLetters = state.letters;
         }
-        if (state.seq !== seenSeq) {
-            seenSeq = state.seq;
-            pendingWord = null;
-            const lm = state.lastMove;
-            if (lm && lm.ok && lm.by === mySeat() && lm.word && lm.word === trayWord()) tray = [];
-        }
+        const lm = state.lastMove;
+        if (lm && lm.ok && lm.word && lm.word === trayWord()) tray = [];
     }
     function commit() {
         syncLocal();
         render();
-        if (online && room.isHost) room.publishState(state).catch(console.warn);
-        if (!online) scheduleBot();
     }
 
-    /* ---------- bot ---------- */
-    function pickBotWord() {
-        const rem = remainingWords(state);
-        if (!rem.length) return null;
-        const p = Math.min(2.4, 1.2 + state.level * 0.15); // higher level → prefers longer words
-        let best = null, bestW = -1;
-        for (const w of rem) {
-            const weight = Math.pow(w.length, p) * (0.5 + Math.random());
-            if (weight > bestW) { bestW = weight; best = w; }
-        }
-        return best;
-    }
-    function scheduleBot() {
-        if (botTimer) { cancelLater(botTimer); botTimer = null; }
-        if (online || !state || state.phase !== "playing" || state.turn !== BOT) return;
-        const delay = Math.max(700, 1400 + Math.random() * 2200 - state.level * 60);
-        botTimer = later(() => {
-            botTimer = null;
-            if (!state || state.phase !== "playing" || state.turn !== BOT) return;
-            if (frozen()) { scheduleBot(); return; } // solo pause while panels are open
-            const w = pickBotWord();
-            if (!w) { endByExhausted(); return; }
-            applyAction({ type: "submit", word: w }, BOT);
-        }, delay);
-    }
+
 
     /* ---------- clocks ---------- */
     function startTick() {
@@ -674,27 +586,19 @@ export function mount(root, context = {}) {
         tickTimer = setInterval(() => {
             if (!state || state.phase !== "playing") return;
             if (frozen()) return;
-            const i = state.turn;
-            if (!online && freezeClock && i === mySeat()) { renderClocks(); return; }
-            state.players[i].timeMs = Math.max(0, state.players[i].timeMs - TICK_MS);
-            if (state.players[i].timeMs <= 0) { endGame(1 - i, "time"); return; }
-            pubAcc += TICK_MS;
-            if (online) {
-                if (pubAcc >= 1000) { pubAcc = 0; commit(); } else renderClocks();
-            } else renderClocks();
+            const p = state.players[0];
+            if (freezeClock) { renderClocks(); return; }
+            p.timeMs = Math.max(0, p.timeMs - TICK_MS);
+            if (p.timeMs <= 0) { endGame(-1, "time"); return; }
+            renderClocks();
         }, TICK_MS);
     }
     function stopTick() { if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } }
     function renderClocks() {
         if (!state) return;
-        const now = performance.now();
-        for (let i = 0; i < 2; i++) {
-            const el = $(`[data-clock="${i}"]`);
-            if (!el) continue;
-            let ms = state.players[i].timeMs;
-            if (online && !room.isHost && state.phase === "playing" && i === state.turn) {
-                ms = Math.max(0, ms - (now - lastSync)); // guest-side interpolation between syncs
-            }
+        const ms = state.players[0].timeMs;
+        const el = $(`[data-clock="0"]`);
+        if (el) {
             el.textContent = Math.ceil(ms / 1000) + "s";
             el.classList.toggle("wb-low", ms <= 15000 && ms > 0);
         }
@@ -703,37 +607,28 @@ export function mount(root, context = {}) {
     /* ---------- rendering ---------- */
     function renderStatus() {
         let text = "Ready", color = "#9ca3af";
-        if (!state) { text = "Connecting…"; }
-        else if (state.phase === "ready") { text = online && !room.isHost ? "Waiting for host" : "Ready — press Start"; }
-        else if (state.phase === "playing") {
-            if (myTurn()) { text = "Your turn"; color = "#10b981"; }
-            else { text = online ? "Opponent's turn" : "Bot is thinking…"; color = "#f59e0b"; }
-        } else {
-            const w = state.winner;
-            text = w === -1 ? "Draw" : w === mySeat() ? "You win!" : "You lose";
-            color = w === mySeat() ? "#10b981" : w === -1 ? "#9ca3af" : "#ef4444";
+        if (!state) { text = "Loading…"; }
+        else if (state.phase === "ready") { text = "Ready"; }
+        else if (state.phase === "playing") { text = "Playing"; color = "#10b981"; }
+        else {
+            text = state.winner === 0 ? "You win!" : "Time's up";
+            color = state.winner === 0 ? "#10b981" : "#ef4444";
         }
         hud.status.textContent = text;
         hud.dot.style.background = color;
     }
     function renderScore() {
-        const me = mySeat();
+        const p = state.players[0];
         hud.level.textContent = String(state.level);
-        hud.seat.textContent = "P" + (me + 1);
-        for (let i = 0; i < 2; i++) {
-            const p = state.players[i];
-            if (hud.words[i]) hud.words[i].textContent = `${p.words.length}/${TARGET}`;
-            if (hud.score[i]) hud.score[i].textContent = String(p.score);
-            const chip = hud.pchip[i];
-            if (chip) chip.classList.toggle("wb-active", state.phase === "playing" && state.turn === i);
-        }
+        if (hud.words) hud.words.textContent = `${p.words.length}/${TARGET}`;
+        if (hud.score) hud.score.textContent = String(p.score);
         const b = bestScore();
         if (hud.best) hud.best.textContent = b > 0 ? String(b) : "0";
         if (hud.bestChip) hud.bestChip.hidden = b <= 0;
         renderClocks();
     }
     function renderTiles() {
-        const locked = !myTurn() || frozen();
+        const locked = !playing() || frozen();
         tilesEl.innerHTML = state.letters.split("").map((ch, i) => {
             const used = tray.includes(i);
             const dis = used || locked;
@@ -743,86 +638,86 @@ export function mount(root, context = {}) {
     function renderTray() {
         trayEl.innerHTML = tray.length
             ? tray.map((ti, pos) => `<button type="button" class="wb-chip-in" data-traychip="${pos}" title="Remove ${state.letters[ti]}">${state.letters[ti]}<i>×</i></button>`).join("")
-            : `<span class="wb-ghost">${myTurn() ? "Tap tiles or type a word…" : "Waiting…"}</span>`;
-        const locked = !myTurn() || frozen();
-        btnSubmit.disabled = locked || !tray.length || Boolean(pendingWord);
+            : `<span class="wb-ghost">${playing() && !frozen() ? "Tap tiles or type a word…" : "Ready"}</span>`;
+        const locked = !playing() || frozen();
+        btnSubmit.disabled = locked || !tray.length;
         btnBack.disabled = locked || !tray.length;
         btnClear.disabled = locked || !tray.length;
         btnShuffle.disabled = locked;
         btnPass.disabled = locked;
-        btnRestart.disabled = online && !room.isHost && state.phase !== "over";
     }
     function renderMsg() {
         let text = "", mood = "";
         if (localMsg) { text = localMsg.text; mood = localMsg.mood || ""; }
-        else if (!state) text = "Connecting to room…";
-        else if (state.phase === "ready") text = "Press Start — a coin flip picks the first move.";
-        else if (state.phase === "over") text = state.winner === mySeat() ? "Round won. Ready for the next rack?" : state.winner === -1 ? "A perfectly balanced duel." : "Round lost. Redemption is one rack away.";
+        else if (!state) text = "Loading…";
+        else if (state.phase === "ready") text = "Press Start to begin.";
+        else if (state.phase === "over") text = state.winner === 0 ? "Nice! Ready for the next rack?" : "Time's up. Try again!";
         else {
             const lm = state.lastMove;
-            if (!lm) text = `Coin flip: ${nameOf(state.first)} goes first. You are P${mySeat() + 1}.`;
-            else if (lm.pass) text = `${nameOf(lm.by)} passed (−${PASS_COST_MS / 1000}s).`;
-            else if (lm.ok) { text = `${nameOf(lm.by)} played ${lm.word} (+${wordScore(lm.word)}).`; mood = lm.by === mySeat() ? "good" : ""; }
-            else if (lm.by === mySeat()) { text = reasonText(lm.reason, lm.word); mood = "bad"; }
-            else text = `${nameOf(lm.by)} is searching…`;
+            if (!lm) text = `Find ${TARGET} words before time runs out.`;
+            else if (lm.pass) text = `Skipped (−${PASS_COST_MS / 1000}s).`;
+            else if (lm.ok) { text = `Nice! ${lm.word} (+${wordScore(lm.word)}).`; mood = "good"; }
+            else { text = reasonText(lm.reason, lm.word); mood = "bad"; }
         }
         msgEl.textContent = text;
         msgEl.className = "wb-msg" + (mood ? " wb-" + mood : "");
     }
     function renderHint() {
         const h = state.hint;
-        const show = Boolean(h && h.for === mySeat() && state.phase === "playing");
+        const show = Boolean(h && state.phase === "playing");
         hintEl.hidden = !show;
         if (show) hintEl.innerHTML = `Hint · ${h.word.length} letters: ${hintPattern(h.word, h.reveal)}<small>Wrong guesses reveal more letters. A correct word clears the streak.</small>`;
     }
     function renderFound() {
         foundEl.innerHTML = state.log.length
-            ? state.log.map((m) => `<span class="wb-chip-found p${m.by}">${m.word} +${m.pts}</span>`).join("")
-            : `<span class="wb-ghost">No words claimed yet — first to ${TARGET} wins.</span>`;
+            ? state.log.map((m) => `<span class="wb-chip-found">${m.word} +${m.pts}</span>`).join("")
+            : `<span class="wb-ghost">No words found yet — first to ${TARGET} wins.</span>`;
     }
     function renderOverlays() {
         const ready = Boolean(state && state.phase === "ready");
-        const solo = !online || room.isHost;
-        ovStart.hidden = !ready || !solo || showHelp || showCheats || paused;
-        ovWait.hidden = !(online && !room.isHost && (!state || ready)) || showHelp || showCheats || paused;
+        ovStart.hidden = !ready || showHelp || showCheats || paused;
         ovOver.hidden = !(state && state.phase === "over") || showHelp || showCheats || paused;
         ovPause.hidden = !paused || showHelp || showCheats;
         ovCheats.hidden = !showCheats || showHelp || paused;
         ovHelp.hidden = !showHelp;
         if (!ovStart.hidden) {
             startLevel.textContent = String(state.level);
-            startInfo.innerHTML = `You are <b>P${mySeat() + 1}</b> (${esc(nameOf(mySeat()))}). Coin flip: <b>${esc(nameOf(state.first))}</b> starts.${online ? " Seats &amp; first move are re-drawn every round." : ""}`;
+            startInfo.innerHTML = `Temukan <b>${TARGET} kata</b> dari 7 huruf sebelum waktu habis.`;
         }
         if (!ovOver.hidden) {
-            const w = state.winner, me = mySeat();
-            overTitle.textContent = w === -1 ? "Draw" : w === me ? "You win!" : "You lose";
-            overTitle.className = w === -1 ? "" : w === me ? "wb-win" : "wb-lose";
+            const won = state.winner === 0;
+            const p = state.players[0];
+            overTitle.textContent = won ? "You win!" : "Game over";
+            overTitle.className = won ? "wb-win" : "wb-lose";
             overLevel.textContent = String(state.level);
             const r = state.endReason;
             overReason.textContent =
-                r === "target" ? (w === me ? `You reached ${TARGET} words first.` : `${nameOf(w)} reached ${TARGET} words first.`)
-                    : r === "time" ? (w === me ? "Your rival's clock ran out." : "Your clock ran out.")
-                        : r === "exhausted" ? "Every possible word was claimed — highest count (then score) wins."
-                            : "The cheat console decided this one. No judgment.";
-            overResults.innerHTML = [0, 1].map((i) => {
-                const p = state.players[i];
-                return `<div class="wb-res p${i}"><b>${esc(p.name)}${i === me ? " (you)" : ""}</b><span>${p.score} pts · ${p.words.length} words · ${Math.ceil(p.timeMs / 1000)}s left</span><em>${p.words.join(", ") || "—"}</em></div>`;
-            }).join("");
+                r === "target" ? `Kamu menemukan ${TARGET} kata!`
+                    : r === "time" ? "Waktu habis."
+                        : r === "exhausted" ? "Semua kata yang mungkin sudah ditemukan."
+                            : "Cheat console yang memutuskan ronde ini.";
+            overResults.innerHTML = `<div class="wb-res"><b>${esc(p.name)}</b><span>${p.score} pts · ${p.words.length} words · ${Math.ceil(p.timeMs / 1000)}s left</span><em>${p.words.join(", ") || "—"}</em></div>`;
             overBest.textContent = bestScore() > 0 ? `Best score so far: ${bestScore()} pts` : "";
         }
     }
     function renderCheats() {
-        btnCheats.disabled = online;
-        btnCheats.title = online ? "Cheats are disabled in online rooms" : "Open the cheat console";
-        btnCheats.classList.toggle("on", showCheats);
+        if (btnCheats) {
+            btnCheats.disabled = false;
+            btnCheats.title = "Open the cheat console";
+            btnCheats.classList.toggle("on", showCheats);
+        }
         if (!showCheats || !state) return;
         const revealBtn = $('[data-cheat="reveal"]'), freezeBtn = $('[data-cheat="freeze"]');
-        const revealEm = revealBtn.querySelector("em");
-        if (revealEm) revealEm.textContent = cheatReveal ? "ON" : "OFF";
-        revealBtn.classList.toggle("on", cheatReveal);
-        const freezeEm = freezeBtn.querySelector("em");
-        if (freezeEm) freezeEm.textContent = freezeClock ? "ON" : "OFF";
-        freezeBtn.classList.toggle("on", freezeClock);
+        if (revealBtn) {
+            const revealEm = revealBtn.querySelector("em");
+            if (revealEm) revealEm.textContent = cheatReveal ? "ON" : "OFF";
+            revealBtn.classList.toggle("on", cheatReveal);
+        }
+        if (freezeBtn) {
+            const freezeEm = freezeBtn.querySelector("em");
+            if (freezeEm) freezeEm.textContent = freezeClock ? "ON" : "OFF";
+            freezeBtn.classList.toggle("on", freezeClock);
+        }
         root.querySelectorAll('[data-cheat="needplay"]').forEach((b) => { b.disabled = !playing(); });
         answersEl.hidden = !cheatReveal;
         if (cheatReveal) {
@@ -832,14 +727,13 @@ export function mount(root, context = {}) {
         }
     }
     function syncHudButtons() {
-        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", disabled: online });
+        ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", disabled: false });
     }
     function render() {
         renderStatus();
         syncHudButtons();
         if (!state) {
             ovStart.hidden = true;
-            ovWait.hidden = !(online && !room.isHost) || showHelp || showCheats || paused;
             ovOver.hidden = true;
             ovPause.hidden = !paused || showHelp || showCheats;
             ovCheats.hidden = !showCheats || showHelp;
@@ -865,14 +759,12 @@ export function mount(root, context = {}) {
         render();
     }
     function toggleCheats(on) {
-        if (online) return;
         showCheats = typeof on === "boolean" ? on : !showCheats;
         if (showCheats) { showHelp = false; paused = false; }
         syncFreeze();
         render();
     }
     function setPaused(on) {
-        if (online) return;
         paused = typeof on === "boolean" ? on : !paused;
         if (paused) { showHelp = false; showCheats = false; }
         syncFreeze();
@@ -891,8 +783,7 @@ export function mount(root, context = {}) {
         if (el.dataset.tile !== undefined) { addTile(Number(el.dataset.tile)); return; }
         if (el.dataset.traychip !== undefined) { removeAt(Number(el.dataset.traychip)); return; }
         if (el.dataset.wordpick) {
-            if (myTurn() && !paused && !showHelp && fillTray(el.dataset.wordpick)) { showCheats = false; syncFreeze(); render(); }
-            else msgLocal("Wait for your turn.", "bad");
+            if (playing() && !paused && !showHelp && fillTray(el.dataset.wordpick)) { showCheats = false; syncFreeze(); render(); }
             return;
         }
         switch (el.dataset.act) {
@@ -912,7 +803,6 @@ export function mount(root, context = {}) {
             case "cheat-reveal": cheatReveal = !cheatReveal; render(); break;
             case "cheat-freeze": freezeClock = !freezeClock; render(); break;
             case "cheat-time": submitAction({ type: "cheat", op: "time" }); break;
-            case "cheat-turn": submitAction({ type: "cheat", op: "turn" }); break;
             case "cheat-auto": submitAction({ type: "cheat", op: "auto" }); break;
             case "cheat-win": submitAction({ type: "cheat", op: "win" }); break;
         }
@@ -926,9 +816,8 @@ export function mount(root, context = {}) {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
         if ((event.key === "Enter" || event.key === " ") && t && t.closest && t.closest("button")) return;
         const k = event.key, c = event.code;
-        /* Letters are gameplay input on the player's turn; Shift (or any
-           non-typing context) turns H/C/P/R into HUD shortcuts. */
-        const typing = Boolean(state && state.phase === "playing" && myTurn() && !frozen());
+        /* Letters are gameplay input; Shift (or non-typing context) turns H/C/P/R into shortcuts. */
+        const typing = Boolean(state && state.phase === "playing" && !frozen());
         const shortcut = () => event.shiftKey || !typing;
         /* priority: help → cheats → pause/Escape → restart → game actions */
         if (c === "KeyH" && shortcut()) { toggleHelp(); event.preventDefault(); return; }
@@ -958,7 +847,7 @@ export function mount(root, context = {}) {
         }
         if (!state) return;
         if (state.phase === "ready") {
-            if (k === "Enter" && (!online || room.isHost)) { submitAction({ type: "start" }); event.preventDefault(); }
+            if (k === "Enter") { submitAction({ type: "start" }); event.preventDefault(); }
             return;
         }
         if (state.phase === "over") {
@@ -967,7 +856,7 @@ export function mount(root, context = {}) {
         }
         if (k === "Enter") { event.preventDefault(); trySubmit(); return; }
         if (k === "Backspace") { event.preventDefault(); removeAt(tray.length - 1); return; }
-        if (k === " ") { event.preventDefault(); if (myTurn()) submitAction({ type: "shuffle" }); return; }
+        if (k === " ") { event.preventDefault(); submitAction({ type: "shuffle" }); return; }
         if (k.length === 1 && /[a-z]/i.test(k)) { event.preventDefault(); addLetter(k.toUpperCase()); return; }
         if (/^[1-9]$/.test(k)) {
             const i = Number(k) - 1;
@@ -978,43 +867,11 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", onKey);
 
-    /* ---------- boot: room host / room guest / solo-vs-bot ---------- */
-    if (online) {
-        room.onRoom((nextRoom) => {
-            roomData = nextRoom;
-            if (state && room.isHost) {
-                const hs = state.seats.hostSeat;
-                const n0 = nameForSeat(0, hs), n1 = nameForSeat(1, hs);
-                if (state.players[0].name !== n0 || state.players[1].name !== n1) {
-                    state.players[0].name = n0; state.players[1].name = n1;
-                    commit();
-                    return;
-                }
-            }
-            render();
-        });
-        if (room.isHost) {
-            state = buildInitialState(1);
-            lastLetters = state.letters; seenSeq = state.seq;
-            commit();
-            room.onAction((action) => applyAction(action, 1 - state.seats.hostSeat));
-            startTick();
-        } else {
-            render();
-            room.onState((nextState) => {
-                state = nextState;
-                lastSync = performance.now();
-                syncLocal();
-                render();
-            });
-            guestTimer = setInterval(renderClocks, TICK_MS);
-        }
-    } else {
-        state = buildInitialState(1);
-        lastLetters = state.letters; seenSeq = state.seq;
-        commit();
-        startTick();
-    }
+    /* ---------- boot ---------- */
+    state = buildInitialState(1);
+    lastLetters = state.letters;
+    commit();
+    startTick();
     syncFreeze();
 
     return {
@@ -1022,7 +879,6 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
             stopTick();
-            if (guestTimer) { clearInterval(guestTimer); guestTimer = null; }
             clearTimers();
             root.replaceChildren();
         },
