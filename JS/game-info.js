@@ -111,27 +111,86 @@ export const GAME_INFO = Object.freeze({
     modes: ["Solo"],
     controls: "Klik/tap nama hewan atau tekan 1–4 untuk menebak. Tombol More clues membuka petunjuk berikutnya dengan biaya satu nyawa.",
   },
+  tangram: {
+    overview:
+      "Susun potongan geometri berwarna ke dalam siluet target hingga terisi sempurna. Ada 60 level dalam 4 paket kesulitan.",
+    challenges: ["Siluet harus terisi penuh tanpa celah", "Potongan tidak boleh tumpang tindih", "Setiap potongan harus dipakai"],
+    modes: ["Solo"],
+    controls: "Seret potongan ke papan. Putar dengan tombol/R/double-tap, balik dengan tombol/F untuk potongan yang bisa dibalik. Gunakan Undo, Reset, dan Hint (3 per level).",
+  },
+  "pusher-square": {
+    overview:
+      "Dorong balok ke target di 20 level gaya Sokoban. Rencanakan langkah, gunakan undo, dan kejar rating par.",
+    challenges: ["Balok hanya bisa didorong, tidak bisa ditarik", "Balok tidak bisa didorong ke tembok atau balok lain", "Semua target harus tertutup balok"],
+    modes: ["Solo"],
+    controls: "Gunakan panah/WASD atau D-pad/swipe untuk bergerak. Z/Ctrl+Z undo, R restart. Pilih level dari peta level.",
+  },
+  chomp: {
+    overview:
+      "Gigit papan cokelat persegi panjang: pilih sel lalu hapus sel itu beserta semua sel di kanan-atasnya. Jangan makan kotak beracun di pojok kiri-bawah.",
+    challenges: ["Kotak beracun di pojok kiri-bawah", "Setiap gigitan menghapus area kanan-atas", "Lawan bisa memaksa posisi kalah"],
+    modes: ["Solo VS Bot (Mudah/Sulit)", "2 Pemain Lokal (Hot-seat)"],
+    controls: "Klik/tap sel untuk preview gigitan, lalu konfirmasi untuk memakan. Pilih ukuran papan dan mode sebelum mulai.",
+  },
+  "block-puzzle": {
+    overview:
+      "Tempatkan semua potongan polyomino ke papan 8x8 sampai penuh. Beberapa potongan terkunci sebagai tantangan awal.",
+    challenges: ["Potongan tidak boleh tumpang tindih atau keluar papan", "Potongan terkunci tidak bisa dipindah", "Semua sel kosong harus terisi"],
+    modes: ["Solo"],
+    controls: "Seret potongan dari tray ke papan. Tap/klik untuk rotasi, double-tap/F untuk flip. Gunakan Undo, Reset, dan Hint.",
+  },
+  "block-pop": {
+    overview: "Ketuk grup balok sewarna yang terhubung untuk memecahkannya, penuhi target skor, dan gunakan power-up di 12 level.",
+    challenges: ["Grup balok sewarna", "Batas langkah", "Target skor/collect per level"],
+    modes: ["Solo"],
+    controls: "Klik/tap grup 2+ balok sewarna yang terhubung. Ketuk power-up untuk mengaktifkannya. Gunakan tombol Hint/Shuffle bila tersedia.",
+  },
+  "clash-quest": {
+    overview: "Gabungkan pasukan di grid 5x4, bangun kombo, lalu kirim pasukan ke auto-battle melawan gelombang dan bos.",
+    challenges: ["Gelombang musuh dan bos", "Batas waktu battle", "Grid dan kombo yang harus dikelola"],
+    modes: ["Solo"],
+    controls: "Klik/tap pasukan untuk memilih, lalu pilih sel tujuan untuk pindah/merge. Tekan Battle saat siap.",
+  },
+  "clash-smash": {
+    overview: "Tarik arah slingshot lalu lepas untuk dash-smash melewati musuh di arena top-down.",
+    challenges: ["Lebah, minion, dan bos laba-laba", "Rintangan arena", "Cooldown dash dan HP hero"],
+    modes: ["Solo"],
+    controls: "Seret untuk membidik arah dash, lepas untuk menyerang. Hindari musuh saat cooldown dan manfaatkan rintangan.",
+  },
+  "clash-tactic": {
+    overview: "Auto-battler 1 lawan 3 bot: beli unit, tempatkan di papan, gabungkan 3 unit selevel, lalu menangkan battle otomatis.",
+    challenges: ["3 bot lawan", "Batas unit/elixir", "Sinergi trait dan posisi"],
+    modes: ["Solo VS Bot"],
+    controls: "Klik kartu shop untuk beli, klik papan/bench untuk tempatkan atau jual unit. Gunakan Reroll dan End Deploy saat fase deploy.",
+  },
+  "clash-royale": {
+    overview: "Duel kartu 1v1 melawan bot. Deploy pasukan/mantra/bangunan, kelola elixir, dan hancurkan tower lawan.",
+    challenges: ["Bot lawan", "Tower Princess/King", "Timer dan elixir ganda"],
+    modes: ["Solo VS Bot"],
+    controls: "Pilih kartu di hand lalu klik/tap area sisi sendiri untuk deploy. Mantra bisa ditempatkan sesuai efek kartu.",
+  },
 });
 
 /* Game yang sudah punya tombol bantuan di dalam game-nya sendiri.
  * Tombol "How to play" global disembunyikan untuk game-game ini. */
 export const GAMES_WITH_INTERNAL_HELP = Object.freeze([
-  "alien-siege", "airplane-combat", "airport-manager", "alphabet-learning", "alphabet-match", "arrow-maze", "atom-merge", "badminton", "balloon-pop", "basketball-shot", "battleship", "beat-maker", "blackjack", "block-fill", "block-paint", "block-shift", "border-desk",
-  "bowling", "boat-slalom", "bubble-shooter", "bunker-prepper", "carrom", "cat-crash", "cat-vs-dog", "cave-explorer", "checkers", "chess", "circuit-sprint", "city-take-over", "clash-village", "coin-flip", "color-block", "color-sort", "connect-four", "count-master", "count-the-cube", "counting-farm", "crossword-mini", "dice-roller", "domino", "dont-blink", "dots-and-boxes", "drag-strip", "emoji-guess", "escape-room", "farkle", "freecell", "fruit-slice", "geography-quiz", "golf-mini", "guess-who", "hill-climb", "hole-io", "jigsaw-puzzle", "knife-throw", "lane-rush", "lost-island", "lucky-wheel", "ludo", "mahjong", "marble-blast", "math-challenge", "maze-escape", "minesweeper", "mini-dungeon", "music-memory", "nonogram", "cats-wars", "edm-pad", "farming-mini", "food-match-swipe",
+  "alien-siege", "airplane-combat", "airport-manager", "alphabet-learning", "alphabet-match", "arrow-maze", "atom-merge", "badminton", "balloon-pop", "basketball-shot", "battleship", "beat-maker", "blackjack", "block-fill", "block-paint", "block-puzzle", "block-shift", "border-desk",
+  "bowling", "boat-slalom", "bubble-shooter", "bunker-prepper", "carrom", "cat-crash", "cat-vs-dog", "cave-explorer", "checkers", "chess", "chomp", "circuit-sprint", "city-take-over", "clash-village", "coin-flip", "color-block", "connect-four", "count-master", "count-the-cube", "counting-farm", "crossword-mini", "dice-roller", "domino", "dont-blink", "dots-and-boxes", "drag-strip", "emoji-guess", "escape-room", "farkle", "freecell", "fruit-slice", "geography-quiz", "golf-mini", "guess-who", "hill-climb", "hole-io", "jigsaw-puzzle", "knife-throw", "lane-rush", "lost-island", "lucky-wheel", "ludo", "mahjong", "marble-blast", "math-challenge", "maze-escape", "minesweeper", "mini-dungeon", "music-memory", "nonogram", "cats-wars", "edm-pad", "farming-mini", "food-match-swipe",
   "haunted-house", "hexa-polis", "little-detective", "mini-city-builder", "mini-gta",
   "mini-soccer", "mob-control", "monopoly", "number-connect", "number-hunt", "number-learning", "one-page-quest", "pairs-memory", "paper-io", "reversi", "rock-paper-scissors", "sliding-puzzle", "sprout-defense", "stickman-war", "sword-master", "target-24", "tic-tac-toe", "virtual-piano", "arena-battle", "mini-battle-royale", "number-link", "pesta-bintang", "who-is-it",
   "number-merge", "odd-one-out", "pac-man", "parking-jam", "pattern-party",
   "pemimpin-nusantara", "periodic-quiz", "petdoku", "piano-tiles", "pipe-connect",
-  "poker", "poly-tribes", "pong", "pool", "rally-racer", "remember-where",
+  "poker", "poly-tribes", "pong", "pool", "pusher-square", "rally-racer", "remember-where",
   "rise-of-empires", "road-crossing", "roulette", "screw-out", "shape-sorter", "selling-simulator",
   "shikaku", "ship-combat", "sling-puck", "slot-machine", "snake",
   "snakes-and-ladders", "snakes-io", "solitaire", "sorry", "space-invaders",
   "space-shooter", "stack-tower", "star-catcher", "stickman-beat-em-up",
   "stickman-fighter", "stickman-hack-slash", "stickman-ninja", "stickman-shooter",
-  "sudoku", "tank-battle", "tank-combat", "tap-match", "tennis", "tetris",
+  "sudoku", "tangram", "tank-battle", "tank-combat", "tap-match", "tennis", "tetris",
   "tower-guard", "traffic-control", "true-or-false", "uno", "war-of-survivors",
   "water-sort", "whack-a-mole", "word-builder", "word-chain", "word-guess",
   "wordle", "word-scramble", "word-search", "yahtzee", "zombie-survival",
+  "block-pop", "clash-quest", "clash-smash", "clash-tactic", "clash-royale",
 ]);
 
 /* Tujuan dan kondisi menang khusus untuk game yang punya entri kurasi. */
@@ -148,6 +207,15 @@ const GAME_GOALS = Object.freeze({
   "mob-control": { goal: "Alirkan pasukan melalui gerbang pengali dan hancurkan markas musuh.", win: "Markas musuh hancur lebih dulu dari rival." },
   "airport-manager": { goal: "Arahkan pesawat mendarat dan kelola landasan/gerbang untuk 10 penerbangan.", win: "Sepuluh penerbangan selesai tanpa tabrakan; antrean yang gagal berarti kalah." },
   "mini-soccer": { goal: "Cetak gol lebih banyak dari lawan.", win: "Skor akhir lebih tinggi ketika pertandingan selesai." },
+  tangram: { goal: "Isi siluet target dengan semua potongan tanpa tumpang tindih.", win: "Semua potongan terpasang dan siluet tertutup penuh; lanjut ke level berikutnya." },
+  "pusher-square": { goal: "Dorong semua balok ke target.", win: "Semua target tertutup balok; langkah lebih sedikit memberi bintang lebih banyak." },
+  chomp: { goal: "Paksa lawan memakan kotak beracun.", win: "Lawan memilih kotak beracun berarti kamu menang; kamu memakannya berarti kalah." },
+  "block-puzzle": { goal: "Tempatkan semua potongan agar papan 8x8 terisi penuh.", win: "Papan penuh dan tray kosong; hint lebih sedikit dan waktu lebih baik memberi bintang lebih tinggi." },
+  "block-pop": { goal: "Pecahkan grup balok sewarna dan penuhi target level sebelum langkah habis.", win: "Target level tercapai; kehabisan langkah sebelum target berarti kalah." },
+  "clash-quest": { goal: "Gabungkan pasukan dan kalahkan gelombang/bos di setiap level.", win: "Semua musuh dikalahkan sebelum timer habis; pasukan habis atau timer habis berarti kalah." },
+  "clash-smash": { goal: "Dash-smash musuh, bersihkan stage, dan kalahkan bos.", win: "Semua wave/gate/boss selesai; HP habis berarti kalah." },
+  "clash-tactic": { goal: "Bangun pasukan, aktifkan sinergi, dan bertahan lebih lama dari 3 bot.", win: "Menjadi pemain terakhir yang bertahan; HP pemain habis berarti tereliminasi." },
+  "clash-royale": { goal: "Hancurkan tower lawan dan menangkan duel elixir.", win: "Crown lebih banyak saat waktu habis atau tower utama hancur; kehilangan tower utama berarti kalah." },
 });
 
 /* Template per kategori. Dipakai bila sebuah game tidak punya entri khusus. */

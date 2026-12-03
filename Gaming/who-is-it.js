@@ -39,6 +39,7 @@ const GAME_CSS = `
 .whi-pip{width:10px;height:10px;border-radius:50%;background:var(--gui-line,#cbd5e1);display:inline-block}
 .whi-pip.on{background:var(--gui-accent,#6366f1)}
 .whi-pips.whi-miss .whi-pip.on{background:#ef4444}
+.whi-pips.whi-skip .whi-pip.on{background:#f59e0b}
 
 /* Secrets */
 .whi-secrets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -111,6 +112,7 @@ const GAME_CSS = `
 
 /* HUD info chips / timer */
 .whi-chip{white-space:nowrap}
+.whi-chip.is-warn b{color:#dc2626}
 .whi-timebar{display:inline-block;width:52px;height:6px;border-radius:999px;background:var(--gui-line,#dbe4ee);overflow:hidden;vertical-align:middle;margin-left:6px}
 .whi-timebar i{display:block;height:100%;width:0;background:var(--gui-accent,#6366f1);transition:width .25s linear}
 .whi-timebar.low i{background:#ef4444}
@@ -251,6 +253,10 @@ const STR = {
     howTo: "How to play (1 minute)",
     roundWin: function (n) { return n + " wins the round!"; },
     matchWin: function (n) { return n + " wins the match!"; },
+    youWinRound: "You win the round!",
+    youLoseRound: "You lose the round!",
+    youWinMatch: "You win the match!",
+    youLoseMatch: "You lose the match!",
     nextRound: "Next round ▶",
     playAgain: "Play again",
     reasonGuess: "Correct identification!",
@@ -260,6 +266,8 @@ const STR = {
     guessedRight: function (n) { return "guessed " + n + " — correct!"; },
     guessedWrong: function (n) { return "guessed " + n + " — wrong!"; },
     skipped: function (n) { return n + " ran out of time — turn skipped."; },
+    missStatus: function (n) { return " (" + n + "/" + MAX_MISS + " wrong guesses)"; },
+    skipStatus: function (n) { return " (" + n + "/" + MAX_SKIP + " skips)"; },
     finalScore: "Final score",
     dcTitle: "Connection lost",
     dcBody: "Your opponent has been offline for more than 60 seconds. You win by forfeit.",
@@ -387,7 +395,7 @@ export function mount(root, context) {
       { raw: '<span class="whi-chip gui-chip">ROUND <b data-hud="round">–</b></span>' },
       { raw: '<span class="whi-chip gui-chip"><span data-hud="p1-name">P1</span> <b data-hud="p1">0</b></span>' },
       { raw: '<span class="whi-chip gui-chip"><span data-hud="p2-name">P2</span> <b data-hud="p2">0</b></span>' },
-      { raw: '<span class="whi-chip gui-chip" data-hud-wrap="miss">MISS <b data-hud="miss">0/' + MAX_MISS + '</b></span>' },
+      { raw: '<span class="whi-chip gui-chip" data-hud-wrap="miss">MISS <b data-hud="miss">0/' + MAX_MISS + '</b> · SKIP <b data-hud="skip">0/' + MAX_SKIP + '</b></span>' },
       { raw: '<span class="whi-chip whi-chip-time gui-chip">TIME <b data-hud="timer">–</b><span class="whi-timebar"><i data-hud="timer-bar"></i></span></span>' },
     ],
     controls: [
@@ -524,11 +532,14 @@ export function mount(root, context) {
             return "<span>" + nameOf(e.a) + ': “' + q.text + '”</span> <b class="whi-badge ' + (e.ans ? "yes" : "no") + '">' + (e.ans ? STR.yes : STR.no) + "</b>";
         }
         if (e.t === "guess") {
-            return e.ok
-                ? "🎉 <b>" + nameOf(e.a) + "</b> " + STR.guessedRight(CHARS[e.card].name)
-                : "❌ <b>" + nameOf(e.a) + "</b> " + STR.guessedWrong(CHARS[e.card].name);
+            if (e.ok) return "🎉 <b>" + nameOf(e.a) + "</b> " + STR.guessedRight(CHARS[e.card].name);
+            const miss = (state && state.settings.threeMiss && e.miss) ? STR.missStatus(e.miss) : "";
+            return "❌ <b>" + nameOf(e.a) + "</b> " + STR.guessedWrong(CHARS[e.card].name) + miss;
         }
-        if (e.t === "skip") return "⏱ " + STR.skipped(nameOf(e.a));
+        if (e.t === "skip") {
+            const sk = e.skip ? STR.skipStatus(e.skip) : "";
+            return "⏱ " + STR.skipped(nameOf(e.a)) + sk;
+        }
         return "";
     }
     function reasonText(r) {
@@ -705,8 +716,8 @@ export function mount(root, context) {
                     state.scores[actor]++;
                     endRound(actor, "guess");
                 } else {
-                    state.log.push({ t: "guess", a: actor, card: i, ok: false });
                     state.wrong[actor].push(i);
+                    state.log.push({ t: "guess", a: actor, card: i, ok: false, miss: state.wrong[actor].length });
                     if (state.settings.threeMiss && state.wrong[actor].length >= MAX_MISS) endRound(1 - actor, "misses");
                     else passTurn();
                 }
@@ -715,7 +726,7 @@ export function mount(root, context) {
             case "timeout": {                                  // FR-9: auto-skip saat waktu habis
                 if (state.phase !== "playing" || actor !== state.turn) return;
                 state.skipped[actor]++;
-                state.log.push({ t: "skip", a: actor });
+                state.log.push({ t: "skip", a: actor, skip: state.skipped[actor] });
                 if (state.skipped[actor] >= MAX_SKIP) endRound(1 - actor, "timeout");
                 else passTurn();
                 break;
@@ -946,17 +957,10 @@ export function mount(root, context) {
 
     function buildSetup() {
         const best = readBest();
-        let modes;
-        if (online) {
-            modes = room.isHost
-                ? '<button type="button" class="whi-mode-btn" data-start-online>🌐 ' + STR.startOnline + "<small>" + STR.startOnlineHint + "</small></button>"
-                : '<p class="whi-muted">' + STR.waitHost + "</p>";
-        } else {
-            modes =
-                '<button type="button" class="whi-mode-btn" data-start-bot>🤖 ' + STR.vsBot + "<small>" + STR.vsBotHint + "</small></button>" +
-                '<button type="button" class="whi-mode-btn" data-start-local>👥 ' + STR.local2p + "<small>" + STR.localHint + "</small></button>";
-        }
-        const options = online && !room.isHost ? "" :
+        const modes = room.isHost
+            ? '<button type="button" class="whi-mode-btn" data-start-online>🌐 ' + STR.startOnline + "<small>" + STR.startOnlineHint + "</small></button>"
+            : '<p class="whi-muted">' + STR.waitHost + "</p>";
+        const options = !room.isHost ? "" :
             '<div class="whi-options">' +
             '<label class="whi-check"><input type="checkbox" data-opt-miss checked> ' + STR.optMiss + "</label>" +
             '<label class="whi-check">' + STR.botLevel + ' <select data-opt-diff><option value="easy">' + STR.easy + '</option><option value="normal">' + STR.normal + "</option></select></label>" +
@@ -981,7 +985,8 @@ export function mount(root, context) {
         const players = [0, 1].map(function (i) {
             return '<div class="whi-player" data-player="' + i + '"><b>' + nameOf(i) + "</b>" +
                 '<span class="whi-pips" data-score="' + i + '"></span>' +
-                '<span class="whi-pips whi-miss" data-miss="' + i + '" title="Wrong guesses this round"></span></div>';
+                '<span class="whi-pips whi-miss" data-miss="' + i + '" title="Wrong guesses this round"></span>' +
+                '<span class="whi-pips whi-skip" data-skip="' + i + '" title="Skipped turns in a row"></span></div>';
         }).join("");
         return '<div class="whi-wrap">' +
             '<div class="whi-top">' + players + '<span class="whi-round">' + STR.roundLabel(state.round) + "</span></div>" +
@@ -1018,19 +1023,25 @@ export function mount(root, context) {
 
     function buildRoundEnd() {
         const r = state.roundResult;
-        const happy = r.winner === viewerIndex() || local2p();
-        return resultCard(happy ? "🎉" : "😅", STR.roundWin(nameOf(r.winner)), reasonText(r),
+        const isLocal2p = local2p();
+        const youWon = !isLocal2p && r.winner === playerIndex;
+        const happy = isLocal2p || youWon;
+        const title = isLocal2p ? STR.roundWin(nameOf(r.winner)) : (youWon ? STR.youWinRound : STR.youLoseRound);
+        return resultCard(happy ? "🎉" : "😅", title, reasonText(r),
             '<button type="button" class="whi-btn" data-next>' + STR.nextRound + "</button>");
     }
 
     function buildMatchEnd() {
         const w = state.matchWinner;
         const best = readBest();
-        const happy = w === playerIndex || local2p();
+        const isLocal2p = local2p();
+        const youWon = !isLocal2p && w === playerIndex;
+        const happy = isLocal2p || youWon;
+        const title = isLocal2p ? STR.matchWin(nameOf(w)) : (youWon ? STR.youWinMatch : STR.youLoseMatch);
         const sub = STR.finalScore + " · " + (state.roundResult ? reasonText(state.roundResult) : "") +
             (best ? " · 🏅 " + STR.best(best) : "");
-        return resultCard(happy ? "🏆" : "🤖", STR.matchWin(nameOf(w)), sub,
-            '<button type="button" class="whi-btn" data-rematch>' + STR.playAgain + "</button>" +
+        return resultCard(happy ? "🏆" : "🤖", title, sub,
+            '<button type="button" class="whi-btn" data-rematch">' + STR.playAgain + "</button>" +
             '<button type="button" class="whi-btn secondary" data-exit>Exit game</button>');
     }
 
@@ -1100,7 +1111,12 @@ export function mount(root, context) {
         setHud("p2-name", nameOf(1));
         setHud("p1", String(Math.min(TARGET, state.scores[0])));
         setHud("p2", String(Math.min(TARGET, state.scores[1])));
-        setHud("miss", state.settings.threeMiss ? Math.min(MAX_MISS, state.wrong[v].length) + "/" + MAX_MISS : "off");
+        const missN = state.wrong[v].length;
+        const skipN = state.skipped[v];
+        setHud("miss", state.settings.threeMiss ? Math.min(MAX_MISS, missN) + "/" + MAX_MISS : "off");
+        setHud("skip", Math.min(MAX_SKIP, skipN) + "/" + MAX_SKIP);
+        const missWrap = root.querySelector('[data-hud-wrap="miss"]');
+        if (missWrap) missWrap.classList.toggle("is-warn", (state.settings.threeMiss && missN >= MAX_MISS - 1) || skipN >= MAX_SKIP - 1);
 
         const pbtn = root.querySelector("[data-pause]");
         if (pbtn) {
@@ -1127,6 +1143,8 @@ export function mount(root, context) {
             if (sc) sc.innerHTML = pips(state.scores[i], TARGET);
             const ms = root.querySelector('[data-miss="' + i + '"]');
             if (ms) ms.innerHTML = state.settings.threeMiss ? pips(state.wrong[i].length, MAX_MISS) : "";
+            const sk = root.querySelector('[data-skip="' + i + '"]');
+            if (sk) sk.innerHTML = pips(state.skipped[i], MAX_SKIP);
             const pl = root.querySelector('[data-player="' + i + '"]');
             if (pl) pl.classList.toggle("active", state.phase === "playing" && state.turn === i);
         }
@@ -1233,7 +1251,7 @@ export function mount(root, context) {
     /* ----------------------------- events ------------------------------ */
 
     function handleClick(event) {
-        const el = event.target.closest("[data-exit],[data-help],[data-help-close],[data-cheats],[data-close],[data-pause],[data-resume],[data-restart],[data-sound],[data-cheat-skip],[data-cheat-score],[data-start-bot],[data-start-local],[data-start-online],[data-card],[data-ask],[data-guess-mode],[data-guess-confirm],[data-guess-cancel],[data-ready],[data-next],[data-rematch]");
+        const el = event.target.closest("[data-exit],[data-help],[data-help-close],[data-cheats],[data-close],[data-pause],[data-resume],[data-restart],[data-sound],[data-cheat-skip],[data-cheat-score],[data-start-online],[data-card],[data-ask],[data-guess-mode],[data-guess-confirm],[data-guess-cancel],[data-ready],[data-next],[data-rematch]");
         if (!el) return;
         if (el.hasAttribute("data-exit")) { onExit(); return; }
         if (el.hasAttribute("data-help")) { toggleHelp(); return; }
@@ -1253,12 +1271,12 @@ export function mount(root, context) {
         if (el.hasAttribute("data-cheat-skip")) { cheatAction("skip"); return; }
         if (el.hasAttribute("data-cheat-score")) { cheatAction("score"); return; }
         if (!state || helpOpen || cheatsOpen || isPaused()) return;
-        if (el.hasAttribute("data-start-bot") || el.hasAttribute("data-start-local") || el.hasAttribute("data-start-online")) {
+        if (el.hasAttribute("data-start-online")) {
             const missEl = root.querySelector("[data-opt-miss]");
             const diffEl = root.querySelector("[data-opt-diff]");
             submitAction({
                 type: "start",
-                vsBot: el.hasAttribute("data-start-bot"),
+                vsBot: false,
                 threeMiss: missEl ? missEl.checked : true,
                 difficulty: diffEl ? diffEl.value : "easy",
             });
@@ -1329,7 +1347,12 @@ export function mount(root, context) {
         }
     } else {
         state = initialState();
-        render();
+        applyAction({
+            type: "start",
+            vsBot: mode !== "local",
+            threeMiss: true,
+            difficulty: "easy",
+        }, 0);
     }
 
     const tickTimer = setInterval(tick, 250);

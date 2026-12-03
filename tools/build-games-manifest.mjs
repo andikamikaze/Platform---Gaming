@@ -105,7 +105,8 @@ for (const file of fileNames) {
   } else if (/export\s+(async\s+)?function\s+mount/.test(source)) {
     entry = await readEsmModule(file, id);
   } else {
-    throw new Error(`${file}: bukan modul game yang dikenali (MGP_REGISTER atau mount).`);
+    warnings.push(`${file}: dilewati (bukan modul game yang dikenali).`);
+    continue;
   }
 
   // Cover art diambil dari library ikon pusat; META.art lama tidak dipakai lagi.

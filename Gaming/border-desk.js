@@ -12,6 +12,16 @@
 
 import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
+export const META = {
+  id: "border-desk",
+  name: "Border Desk",
+  category: "puzzle",
+  catLabel: "Puzzle",
+  desc: "Periksa dokumen di gerbang perbatasan. Mainkan shift harian: periksa pelamar, bayar biaya hidup, dan bertahan hari demi hari.",
+  bg: ["#5eead4", "#0f766e"],
+  bestKey: "borderDeskBest",
+};
+
 const GAME_CSS = `
 .bd{--ink:var(--gui-ink);--mute:var(--gui-muted);--line:var(--gui-line);--bg:var(--gui-surface-soft);--surf:var(--gui-surface);--acc:var(--gui-accent);--ok:var(--gui-green);--bad:var(--gui-red);--warn:var(--gui-amber);
  position:relative;display:flex;flex-direction:column;min-height:0;color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);

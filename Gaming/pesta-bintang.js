@@ -1,5 +1,5 @@
 ﻿/*
- * pesta-bintang.js â€” "Pesta Bintang"
+ * pesta-bintang.js â€” "Party Superstar"
  * Party board game ala Mario Party Superstars (aset & karakter 100% orisinal).
  * Layout mengikuti sistem game-layout-redesign (HUD + board fill + overlay internal).
  */
@@ -7,7 +7,7 @@ import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui
 
 export const META = {
     id: "pesta-bintang",
-    name: "Pesta Bintang",
+    name: "Party Superstar",
     category: "board",
     catLabel: "Board Game",
     desc: "Pesta papan 2-4 pemain: lempar dadu 1-10, kumpulkan koin, beli Bintang (20 koin), lalu adu skill di 10 minigame. Bintang bonus di akhir bisa membalikkan keadaan!",
@@ -24,7 +24,7 @@ const CHARS = [
 ];
 const ITEMS = [
     { id: "double", name: "Dadu Ganda", emoji: "\u{1F3B2}", desc: "Lempar 2 dadu di giliran ini" },
-    { id: "magnet", name: "Magnet Koin", emoji: "\u{1F9F2}", desc: "Curi 5 koin dari pemain berikutnya" },
+    { id: "magnet", name: "Magnet Koin", emoji: "\u{1F9F2}", desc: "Curi 5 koin dari pemain di depanmu (peringkat teratas)" },
     { id: "swap", name: "Tukar Tempat", emoji: "\u{1F500}", desc: "Tukar posisi dengan pemain pilihan" },
 ];
 const MEMO = ["\u{1F34E}", "\u{1F34B}", "\u{1F347}", "\u{1F340}"];
@@ -265,7 +265,7 @@ export function mount(root, context = {}) {
             ] },
             { title: "Item", items: [
               "Dadu Ganda: 2 dadu giliran ini.",
-              "Magnet Koin: curi 5 koin dari pemain berikutnya.",
+              "Magnet Koin: curi 5 koin dari pemain di depanmu (peringkat teratas).",
               "Tukar Tempat: tukar posisi dengan pemain pilihan.",
             ] },
             { title: "Kontrol", items: [
@@ -342,6 +342,14 @@ export function mount(root, context = {}) {
     function note(t) { state.log.push(t); if (state.log.length > 6) state.log.shift(); }
     function gain(pi, n) { const p = state.players[pi]; p.coins += n; p.stats.gained += n; }
     function lose(pi, n) { const p = state.players[pi]; p.coins = Math.max(0, p.coins - n); }
+    function standingCmp(a, b) {
+        const A = state.players[a], B = state.players[b];
+        return B.stars - A.stars || B.coins - A.coins || B.stats.mg - A.stats.mg || B.stats.gained - A.stats.gained || a - b;
+    }
+    function frontOf(pi) {
+        const others = [...Array(state.count).keys()].filter((i) => i !== pi).sort(standingCmp);
+        return others[0] ?? pi;
+    }
     function canAct(pi) {
         const p = state?.players[pi];
         if (!p || !p.human || p.cpu) return false;
@@ -565,7 +573,7 @@ export function mount(root, context = {}) {
       <ellipse cx="480" cy="310" rx="330" ry="170" fill="#1e293b"/>
       <polygon points="${outer}" fill="none" stroke="#475569" stroke-width="10" stroke-linejoin="round"/>
       <polyline points="${branchPts}" fill="none" stroke="#475569" stroke-width="8" stroke-dasharray="8 7"/>
-      <text x="480" y="300" text-anchor="middle" font-size="30" fill="#334155" font-weight="bold">PESTA BINTANG</text>
+      <text x="480" y="300" text-anchor="middle" font-size="30" fill="#334155" font-weight="bold">PARTY SUPERSTAR</text>
       <text x="480" y="330" text-anchor="middle" font-size="14" fill="#64748b">\u2B50 = lokasi Bintang saat ini</text>
       ${spaces}
       <text x="${star.x}" y="${star.y - 24}" text-anchor="middle" font-size="26" class="ps-starpulse">\u2B50</text>
@@ -597,16 +605,18 @@ export function mount(root, context = {}) {
         return `<div class="ps-turnbox"><div>${c.emoji} Giliran <b>${esc(p.name)}</b></div>${dice}${inner}</div>`;
     }
     function logBox() { return `<div class="ps-log">${state.log.slice().reverse().map((t) => `<div>${esc(t)}</div>`).join("")}</div>`; }
-    const shopBtns = () => '<div class="ps-lobrow"><button class="ps-btn primary" data-act="shop" data-v="buy">\u2B50 Beli (\u221220 \u{1FA99})</button><button class="ps-btn" data-act="shop" data-v="skip">Lewati</button></div>';
+    const shopBtns = (afford) => `<div class="ps-lobrow"><button class="ps-btn primary" data-act="shop" data-v="buy" ${afford ? "" : "disabled"}>\u2B50 Beli (\u221220 \u{1FA99})</button><button class="ps-btn" data-act="shop" data-v="skip">Lewati</button></div>${afford ? "" : '<p class="ps-dim">Koin belum cukup untuk membeli Bintang.</p>'}`;
     const waitMsg = () => `<p class="ps-dim">Menunggu pilihan ${esc(state.players[state.current].name)}\u2026</p>`;
     function promptOverlay() {
         const s = state, pr = s.prompt;
         if (!pr || helpOpen || cheatsOpen) return "";
         const act = canAct(s.current);
+        const p = s.players[s.current];
+        const affordStar = p.coins >= 20;
         let body = "";
         if (pr.kind === "fork") body = `<h3>\u{1F531} Percabangan!</h3><p>Pilih jalur:</p>${act ? `<div class="ps-lobrow">${pr.opts.map((o) => `<button class="ps-btn primary" data-act="fork" data-v="${o}">${o >= N_OUT ? "\u2197\uFE0F Jalur Pintas" : "\u2B06\uFE0F Jalur Luar"}</button>`).join("")}</div>` : waitMsg()}`;
-        else if (pr.kind === "shopPass") body = `<h3>\u2B50 Melewati Bintang!</h3><p>Berhenti di sini dan beli Bintang (20 \u{1FA99})? Sisa langkahmu hangus.</p>${act ? shopBtns() : waitMsg()}`;
-        else if (pr.kind === "shop") body = `<h3>\u2B50 Toko Bintang</h3><p>Beli 1 Bintang seharga 20 \u{1FA99}? Koinmu: ${s.players[s.current].coins}</p>${act ? shopBtns() : waitMsg()}`;
+        else if (pr.kind === "shopPass") body = `<h3>\u2B50 Melewati Bintang!</h3><p>Berhenti di sini dan beli Bintang (20 \u{1FA99})? Sisa langkahmu hangus.</p>${act ? shopBtns(affordStar) : waitMsg()}`;
+        else if (pr.kind === "shop") body = `<h3>\u2B50 Toko Bintang</h3><p>Beli 1 Bintang seharga 20 \u{1FA99}? Koinmu: ${p.coins}</p>${act ? shopBtns(affordStar) : waitMsg()}`;
         else if (pr.kind === "swap") body = `<h3>\u{1F500} Tukar Tempat</h3><p>Pilih pemain:</p>${act ? `<div class="ps-lobrow">${[...Array(s.count).keys()].filter((i) => i !== s.current).map((i) => `<button class="ps-btn" data-act="itemTarget" data-v="${i}">${CHARS[s.players[i].char].emoji} ${esc(s.players[i].name)}</button>`).join("")}</div>` : waitMsg()}`;
         return `<div class="ps-overlay"><div class="ps-modal">${body}</div></div>`;
     }
@@ -748,7 +758,7 @@ export function mount(root, context = {}) {
       ${rank.map((pi) => { const p = s.players[pi]; return `<tr><td>${places[pi]}</td><td>${CHARS[p.char].emoji} ${esc(p.name)}${p.cpu ? " \u{1F916}" : ""}</td><td>${p.stars}</td><td>${p.coins}</td><td>${p.stats.mg}</td><td>${p.stats.events}</td></tr>`; }).join("")}</table>
       <p class="ps-dim">Rekor tersimpan: \u2B50 ${readBest().stars} \u00B7 \u{1F3C6} ${readBest().wins} kemenangan</p>
       <div class="ps-lobrow">
-        ${!online || room.isHost ? '<button class="ps-btn primary" data-act="again">\u{1F501} Main Lagi</button><button class="ps-btn" data-act="again">\u2699\uFE0F Ubah Pengaturan</button>' : '<span class="ps-dim">Menunggu host untuk main lagi\u2026</span>'}
+        ${!online || room.isHost ? '<button class="ps-btn primary" data-act="play-again">\u{1F501} Main Lagi</button><button class="ps-btn" data-act="change-settings">\u2699\uFE0F Ubah Pengaturan</button>' : '<span class="ps-dim">Menunggu host untuk main lagi\u2026</span>'}
         <button class="ps-btn" data-act="menu">\u{1F3E0} Menu Utama</button>
       </div></div>`;
     }
@@ -762,7 +772,7 @@ export function mount(root, context = {}) {
         <li>\u2696\uFE0F Seri? Adu koin \u2192 adu kemenangan minigame \u2192 sudden death.</li>
       </ul>
       <h4>\u{1F392} Item</h4>
-      <ul><li>\u{1F3B2} Dadu Ganda: 2 dadu giliran ini.</li><li>\u{1F9F2} Magnet Koin: curi 5 koin dari pemain berikutnya.</li><li>\u{1F500} Tukar Tempat: tukar posisi dengan pemain pilihan.</li></ul>
+      <ul><li>\u{1F3B2} Dadu Ganda: 2 dadu giliran ini.</li><li>\u{1F9F2} Magnet Koin: curi 5 koin dari pemain di depanmu (peringkat teratas).</li><li>\u{1F500} Tukar Tempat: tukar posisi dengan pemain pilihan.</li></ul>
       <h4>\u2328\uFE0F Kontrol</h4>
       <ul><li>Papan: klik tombol / Spasi / Enter. Bantuan: H \u00B7 Cheat: C \u00B7 Jeda: P / Esc \u00B7 Ulangi: R.</li><li>Minigame hotseat: P1=A, P2=L, P3=\u25C0, P4=\u25B6 (atau tap tombol masing-masing).</li><li>Online: Spasi / tap tombolmu sendiri. Tombol Aturan di papan membuka panduan ini lagi.</li></ul>`;
     }
@@ -851,7 +861,13 @@ export function mount(root, context = {}) {
         }
         if (state.paused) return;
         if (state.phase === "lobby") { lobbyAction(a, actor); return; }
-        if (state.phase === "results") { if (a.t === "again" && (!online || actor === 0)) { restartSession(); state = lobbyState(state); renderKey = ""; publish(); } return; }
+        if (state.phase === "results") {
+            if (!online || actor === 0) {
+                if (a.t === "change-settings" || a.t === "again") { restartSession(); state = lobbyState(state); renderKey = ""; publish(); }
+                else if (a.t === "play-again") { restartSession(); state = lobbyState(state); renderKey = ""; publish(); void startGame().catch(console.warn); }
+            }
+            return;
+        }
         if (a.t === "mg") { mgInput(a, actor); return; }
         if (waiter && waiter.kinds.includes(a.t) && actor === waiter.p) {
             if (a.t === "fork" && (!state.prompt || state.prompt.kind !== "fork" || !state.prompt.opts.includes(a.v))) return;
@@ -924,6 +940,7 @@ export function mount(root, context = {}) {
     }
     async function mainLoop() {
         const ep = epoch, s = state;
+        s.phase = "board";
         for (let r = 1; r <= s.settings.turns; r++) {
             s.round = r; s.banner = null;
             const rem = s.settings.turns - r + 1;
@@ -991,10 +1008,10 @@ export function mount(root, context = {}) {
         const s = state, p = s.players[pi];
         if (it === "double") { s.double = true; note(`\u{1F3B2} ${p.name} memakai Dadu Ganda!`); }
         else if (it === "magnet") {
-            const oi = s.order[(s.order.indexOf(pi) + 1) % s.order.length];
+            const oi = frontOf(pi);
             const t = s.players[oi], st = Math.min(5, t.coins);
             t.coins -= st; gain(pi, st);
-            note(`\u{1F9F2} ${p.name} mencuri ${st} \u{1FA99} dari ${t.name}`); sfx("coin");
+            note(`\u{1F9F2} ${p.name} mencuri ${st} \u{1FA99} dari ${t.name} (pemain di depan)`); sfx("coin");
         } else if (it === "swap") {
             const t = s.players[target];
             [p.pos, t.pos] = [t.pos, p.pos];
@@ -1023,8 +1040,8 @@ export function mount(root, context = {}) {
         if (idx >= 0) { p.items.splice(idx, 1); applyItem(pi, "double"); publish(); return; }
         idx = p.items.indexOf("magnet");
         if (idx >= 0) {
-            const oi = s.order[(s.order.indexOf(pi) + 1) % s.order.length];
-            if (s.players[oi].coins >= 5) { p.items.splice(idx, 1); applyItem(pi, "magnet"); publish(); return; }
+            const oi = frontOf(pi);
+            if (oi !== pi && s.players[oi].coins >= 5) { p.items.splice(idx, 1); applyItem(pi, "magnet"); publish(); return; }
         }
         idx = p.items.indexOf("swap");
         if (idx >= 0 && Math.random() < 0.35) {
@@ -1132,7 +1149,11 @@ export function mount(root, context = {}) {
         const mg = { id, phase: "intro", tick: 0, dur: G.dur, players: [...parts], scores: parts.map(() => 0), count: 5, sudden: !!opts.sudden, early: false, flash: "" };
         const sh = shuffle([...parts]);
         if (G.type === "2v2") { const h = Math.ceil(sh.length / 2); mg.teams = [sh.slice(0, h), sh.slice(h)]; }
-        if (G.type === "1v3") { mg.solo = sh[0]; mg.group = sh.slice(1); }
+        if (G.type === "1v3") {
+            const ranked = [...parts].sort(standingCmp);
+            mg.solo = ranked[ranked.length - 1];
+            mg.group = ranked.slice(0, -1);
+        }
         if (G.engine === "coin") { mg.off = parts.map(() => ri(100)); mg.lock = parts.map(() => 0); }
         if (G.engine === "spike") { mg.arr = parts.map(() => 30 + ri(25)); mg.lives = parts.map(() => 3); mg.dead = parts.map(() => 0); mg.dodge = parts.map(() => 0); }
         if (G.engine === "memory") { mg.round = 0; mg.stage = "show"; mg.seq = Array.from({ length: 4 }, () => ri(4)); mg.idx = parts.map(() => 0); mg.miss = parts.map(() => 0); mg.ok = parts.map(() => 0); mg.next = parts.map(() => 0); }

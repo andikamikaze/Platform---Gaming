@@ -157,6 +157,30 @@ const GAME_CSS = `
 @media (pointer:coarse){
   .gui.touch .mbr-ctrl,.mbr-app.show-pad .mbr-ctrl{display:block}
 }
+/* Control position/scale (PRD 7.2 adjustable button size & position) */
+.mbr-app.ctrl-left .mbr-joy{left:auto;right:8px}
+.mbr-app.ctrl-left .mbr-atk{right:auto;left:18px}
+.mbr-app.ctrl-left .mbr-s1{right:auto;left:108px}
+.mbr-app.ctrl-left .mbr-s2{right:auto;left:152px}
+.mbr-app.ctrl-left .mbr-ult{right:auto;left:92px}
+.mbr-app.ctrl-left .mbr-dodge{right:auto;left:24px}
+.mbr-app.ctrl-left .mbr-side{right:auto;left:8px}
+.mbr-app.size-s .mbr-btn{width:48px;height:48px}
+.mbr-app.size-s .mbr-atk{width:66px;height:66px}
+.mbr-app.size-s .mbr-joy{width:110px;height:110px}
+.mbr-app.size-l .mbr-btn{width:62px;height:62px}
+.mbr-app.size-l .mbr-atk{width:86px;height:86px}
+.mbr-app.size-l .mbr-joy{width:144px;height:144px}
+@media (max-width:640px){
+  .mbr-app.ctrl-left .mbr-joy{right:4px}
+  .mbr-app.ctrl-left .mbr-atk{left:10px}
+  .mbr-app.ctrl-left .mbr-s1{left:92px}
+  .mbr-app.ctrl-left .mbr-s2{left:132px}
+  .mbr-app.ctrl-left .mbr-ult{left:82px}
+  .mbr-app.ctrl-left .mbr-dodge{left:18px}
+  .mbr-app.ctrl-left .mbr-side{left:8px}
+}
+
 @media (prefers-reduced-motion:reduce){
   .mbr-card,.mbr-btn,.mbr-selfhp .bar i,.mbr-selfhp .bar b,.mbr-lv .bar i{transition:none!important}
 }
@@ -195,14 +219,16 @@ export function mount(root, context = {}) {
     };
 
     /* ---------------- profil & settings (persisten) ---------------- */
+    const FRAG_UNLOCK = 20; // Tani: 250 koin ATAU 20 fragment
     const profile = Object.assign(
-        { coins: 0, matches: 0, wins: 0, hero: "max", xp: { max: 0, ted: 0, tani: 0 }, unlocked: { max: true, ted: true, tani: false } },
+        { coins: 0, matches: 0, wins: 0, hero: "max", xp: { max: 0, ted: 0, tani: 0 }, unlocked: { max: true, ted: true, tani: false }, frags: { tani: 0 } },
         store.get("mbrProfile", {})
     );
     profile.xp = Object.assign({ max: 0, ted: 0, tani: 0 }, profile.xp);
     profile.unlocked = Object.assign({ max: true, ted: true, tani: false }, profile.unlocked);
+    profile.frags = Object.assign({ tani: 0 }, profile.frags || {});
     let best = store.get("mbrBest", 0);
-    const settings = Object.assign({ q: "med", size: "m", sound: true, cb: false }, store.get("mbrSettings", {}));
+    const settings = Object.assign({ q: "med", size: "m", sound: true, cb: false, ctrlPos: "right" }, store.get("mbrSettings", {}));
     const saveProfile = () => { store.set("mbrProfile", profile); store.set("mbrBest", best); };
     const saveSettings = () => store.set("mbrSettings", settings);
 
@@ -531,8 +557,8 @@ export function mount(root, context = {}) {
     let guestHero = "ted";        // pilihan hero tamu (room)
     let paused = false, infoOpen = false, cheatsOpen = false, helpOpen = false, pauseStart = 0;
     const frozen = () => paused || helpOpen || cheatsOpen || infoOpen;
-    // Show How to play on every game entry; H reopens. Info (i) stays separate for zone/settings.
-    helpOpen = true;
+    // Help available via H; keep lobby/hero selection visible on entry.
+    helpOpen = false;
     try { localStorage.setItem("miniBattleRoyaleHelpSeen", "1"); } catch (e) { /* storage blocked */ }
     const fx = { floaters: [], parts: [], shake: 0, flash: 0 };
     const cam = { x: 600, y: 600 };
@@ -630,6 +656,7 @@ export function mount(root, context = {}) {
         spectate.on = false; spectate.target = -1; resultShown = false; profilePaid = false;
         const me = S.players[myPid]; cam.x = me.x; cam.y = me.y;
         screen = "match"; setScreen(); updateSkillIcons(S); SFX.play("count");
+        banner("🛡️ DROP IN! Spawn shield 3 detik", "gold");
         publish(true);
     }
 
@@ -657,7 +684,7 @@ export function mount(root, context = {}) {
         vic.hp -= amt; vic.hot = null; // potion terinterupsi saat terkena damage
         if (!o.dot) {
             const me = vic.id === myPid;
-            floater(vic.x + rndi(-8, 8), vic.y - 26, "-" + Math.round(amt), me ? "#f87171" : o.crit ? "#fbbf24" : "#fff", o.crit ? 17 : 13);
+            floater(vic.x + rndi(-8, 8), vic.y - 26, "-" + Math.round(amt) + (o.crit ? "!" : ""), me ? "#f87171" : o.crit ? "#ff4d5a" : "#fff", o.crit ? 20 : 13);
             puff(vic.x, vic.y, me ? "#f87171" : "#fca5a5", 3, 70, 2);
         }
         if (att && att !== vic && att.alive) {
@@ -1044,6 +1071,8 @@ export function mount(root, context = {}) {
         ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
         const col = p.id === lead ? "#facc15" : p.id === myPid ? (settings.cb ? "#3b82f6" : "#22d3ee") : (settings.cb ? "#f97316" : "#ef4444");
         ctx.fillStyle = col; ctx.fillRect(bx, by, bw * clamp(p.hp / p.mhp, 0, 1), 5);
+        ctx.strokeStyle = "rgba(15,23,42,.55)"; ctx.lineWidth = 1;
+        for (let si = 1; si < 4; si++) { const sx = bx + (bw / 4) * si; ctx.beginPath(); ctx.moveTo(sx, by); ctx.lineTo(sx, by + 5); ctx.stroke(); }
         if (p.sh > 0) { ctx.fillStyle = "rgba(96,165,250,.9)"; ctx.fillRect(bx, by, bw * Math.min(1, p.sh / p.mhp), 2); }
         ctx.fillStyle = "#1e293b"; rr(ctx, bx - 17, by - 3, 15, 11, 3); ctx.fill();
         ctx.fillStyle = "#fde68a"; ctx.font = "900 8px system-ui"; ctx.fillText(p.lv, bx - 9.5, by + 3);
@@ -1197,14 +1226,15 @@ export function mount(root, context = {}) {
 
     /* ---------------- modal & pause controls ---------------- */
     function syncUI() {
-        el.lobby.hidden = screen !== "lobby" || cheatsOpen || helpOpen;
-        el.queue.hidden = screen !== "queue" || cheatsOpen || helpOpen;
-        el.results.hidden = screen !== "results" || cheatsOpen || helpOpen;
+        el.lobby.hidden = screen !== "lobby" || cheatsOpen;
+        el.queue.hidden = screen !== "queue" || cheatsOpen;
+        el.results.hidden = screen !== "results" || cheatsOpen;
         el.info.hidden = !infoOpen || cheatsOpen || helpOpen;
         el.hud.hidden = screen !== "match";
         ov.pause.hidden = !paused || cheatsOpen || helpOpen || infoOpen;
         ov.cheat.hidden = !cheatsOpen || helpOpen;
         ov.help.hidden = !helpOpen;
+        [el.lobby, el.queue, el.results].forEach((node) => { if (node) node.style.zIndex = helpOpen ? "2" : ""; });
         const pb = root.querySelector("[data-pause]");
         if (pb) {
             const label = pb.querySelector(".gui-btn-label");
@@ -1274,25 +1304,37 @@ export function mount(root, context = {}) {
     function heroCard(id, guest) {
         const h = HEROES[id], locked = !guest && !profile.unlocked[id], sel = (guest ? guestHero : selHero) === id;
         const mastery = Math.floor((profile.xp[id] || 0) / 150) + 1;
+        const frags = profile.frags[id] || 0;
+        const canCoin = !locked ? false : profile.coins >= (h.cost || 0);
+        const canFrag = !locked ? false : (h.cost ? frags >= FRAG_UNLOCK : false);
+        const lockHtml = locked
+            ? '<div class="lock">🔒 Terkunci'
+                + '<div class="mbr-stat" style="text-align:left;margin:0">🪙 ' + profile.coins + '/' + h.cost + ' • 🧩 ' + frags + '/' + FRAG_UNLOCK + ' fragmen</div>'
+                + '<div class="mbr-row" style="gap:6px;flex-wrap:wrap">'
+                + '<button type="button" data-unlock="' + id + '" data-pay="coin"' + (canCoin ? "" : " disabled") + '>Buka • ' + h.cost + ' 🪙</button>'
+                + '<button type="button" data-unlock="' + id + '" data-pay="frag"' + (canFrag ? "" : " disabled") + '>Buka • ' + FRAG_UNLOCK + ' 🧩</button>'
+                + '</div></div>'
+            : "";
         return '<div class="mbr-card' + (sel ? " sel" : "") + '" data-hero="' + id + '">'
             + '<div class="av">' + h.emoji + "</div><h4>" + h.name + '</h4><div class="role">' + h.role + "</div>"
             + '<div class="kit">' + h.s1.ico + " " + h.s1.n + "<br>" + h.s2.ico + " " + h.s2.n + "<br>" + h.ult.ico + " " + h.ult.n + " (Ult)</div>"
             + '<div class="mbr-stat" style="text-align:center;margin-top:4px">HP ' + h.hp + " • Mastery Lv." + mastery + "</div>"
-            + (locked ? '<div class="lock">🔒 Terkunci<button type="button" data-unlock="' + id + '" ' + (profile.coins < h.cost ? "disabled" : "") + ">Buka • " + h.cost + " 🪙</button></div>" : "")
+            + lockHtml
             + "</div>";
     }
     function renderLobby() {
         const guest = online && !isHost;
+        const fragInfo = profile.unlocked.tani ? "" : '<span class="mbr-chip">🧩 Tani ' + (profile.frags.tani || 0) + '/' + FRAG_UNLOCK + '</span>';
         el.lobby.innerHTML = "<h3>🏙️ Mini Battle Royale</h3>"
-            + '<div class="mbr-row"><span class="mbr-chip">🪙 ' + profile.coins + '</span><span class="mbr-chip">🏆 Best: ' + best + '</span><span class="mbr-chip">🎮 ' + profile.matches + " match • " + profile.wins + " win</span></div>"
-            + '<div class="mbr-stat">' + (guest ? "Pilih hero kamu — host yang memulai pertandingan." : "Pilih hero, lalu mulai. 12 pemain: kamu " + (online ? "+ 1 pemain room + 10 bot" : "+ 11 bot") + ".") + "</div>"
+            + '<div class="mbr-row"><span class="mbr-chip">🪙 ' + profile.coins + '</span><span class="mbr-chip">🏆 Best: ' + best + '</span><span class="mbr-chip">🎮 ' + profile.matches + " match • " + profile.wins + " win</span>" + fragInfo + '</div>'
+            + '<div class="mbr-stat">' + (guest ? "Pilih hero kamu — host yang memulai pertandingan." : "Pilih hero kamu, lalu mulai. 12 pemain: kamu " + (online ? "+ 1 pemain room + 10 bot" : "+ 11 bot") + ".") + "</div>"
             + '<div class="mbr-cards">' + ["max", "ted", "tani"].map((id) => heroCard(id, guest)).join("") + "</div>"
             + (guest ? '<div class="mbr-stat">⏳ Menunggu host memulai…</div>' : '<button class="mbr-big" type="button" data-start">' + iconSVG("play", { size: 14 }) + ' MULAI BERTANDING</button>')
-            + '<div class="mbr-stat">🕹️ Joystick/WASD gerak • serang auto-aim (tahan+geser = bidik manual) • J/K skill • L ult • Shift dodge • 1/2 potion</div>';
+            + '<div class="mbr-stat">🕹️ Joystick/WASD gerak • serang auto-aim (tahan+geser = bidik manual) • J/K skill • L ult • Shift dodge • 1/2 potion • I info</div>';
     }
     function startQueue() {
         if (!(online && isHost && S && !S.over)) S = null;
-        screen = "queue"; queue = { t: 0, names: [playerName || "Kamu"], next: 0.12, done: false };
+        screen = "queue"; queue = { t: 0, names: [playerName || "Kamu"], next: 0.35, done: false };
         el.qnames.innerHTML = ""; el.qfill.textContent = "1/12 pemain"; setScreen();
         publish(true);
     }
@@ -1302,7 +1344,7 @@ export function mount(root, context = {}) {
         if (!queue.done) {
             queue.next -= dt;
             if (queue.next <= 0 && queue.names.length < 12) {
-                queue.next = 0.1 + rnd() * 0.15;
+                queue.next = 0.28 + rnd() * 0.24; // ~5 detik total matchmaking
                 const n = online && queue.names.length === 1 ? (remote.name || "Player 2") : (BOT_NAMES[queue.names.length - 1] || "Bot" + queue.names.length);
                 queue.names.push(n);
                 el.qfill.textContent = queue.names.length + "/12 pemain";
@@ -1322,13 +1364,26 @@ export function mount(root, context = {}) {
         const pc = PLACE_COINS(mine.place), kc = (mine.kills - (mine.kb || 0)) * 20 + (mine.kb || 0) * 12, total = pc + kc + mine.coins;
         const xp = PLACE_XP(mine.place) + (mine.kills - (mine.kb || 0)) * 10 + (mine.kb || 0) * 6;
         const score = mine.kills * 100 + mine.dmg + mine.time;
-        if (!profilePaid) { profilePaid = true; profile.coins += total; profile.matches++; if (mine.place === 1) profile.wins++; profile.xp[mine.hero] = (profile.xp[mine.hero] || 0) + xp; if (score > best) best = score; saveProfile(); }
+        let fragGain = 0;
+        if (!profile.unlocked.tani) {
+            const chance = mine.place === 1 ? 1 : mine.place <= 3 ? 0.6 : mine.place <= 6 ? 0.3 : 0.15;
+            if (Math.random() < chance) fragGain = mine.place === 1 ? 3 : mine.place <= 3 ? 2 : 1;
+        }
+        if (!profilePaid) {
+            profilePaid = true; profile.coins += total; profile.matches++; if (mine.place === 1) profile.wins++;
+            profile.xp[mine.hero] = (profile.xp[mine.hero] || 0) + xp;
+            if (fragGain > 0) profile.frags.tani = (profile.frags.tani || 0) + fragGain;
+            if (score > best) best = score; saveProfile();
+        } else fragGain = 0;
         const win = mine.place === 1;
+        const fragRow = !profile.unlocked.tani
+            ? "<tr><td>🧩 Fragmen Tani</td><td>+" + fragGain + " (" + (profile.frags.tani || 0) + "/" + FRAG_UNLOCK + ")</td></tr>"
+            : "";
         el.results.innerHTML = '<div class="mbr-res">'
             + '<div class="place' + (win ? " win" : "") + '">' + (win ? "🏆 VICTORY!" : "#" + mine.place) + "</div>"
             + '<div class="mbr-stat">' + (win ? "Kamu yang terakhir bertahan!" : "Peringkat " + mine.place + " dari 12") + " • " + esc(mine.name) + "</div>"
             + "<table><tr><td>⚔️ Eliminasi</td><td>" + mine.kills + "</td></tr><tr><td>💥 Damage</td><td>" + mine.dmg + "</td></tr><tr><td>⏱ Bertahan</td><td>" + fmtT(mine.time) + "</td></tr><tr><td>⭐ Skor</td><td>" + score + "</td></tr></table>"
-            + "<table><tr><td>🪙 Bonus peringkat</td><td>+" + pc + "</td></tr><tr><td>🪙 Kill (" + (mine.kb || 0) + " bot ×12, " + (mine.kills - (mine.kb || 0)) + " pemain ×20)</td><td>+" + kc + "</td></tr><tr><td>🪙 Koin dipungut</td><td>+" + mine.coins + "</td></tr><tr><td><b>Total koin</b></td><td><b>+" + total + "</b></td></tr><tr><td>✨ " + HEROES[mine.hero].name + " XP</td><td>+" + xp + "</td></tr></table>"
+            + "<table><tr><td>🪙 Bonus peringkat</td><td>+" + pc + "</td></tr><tr><td>🪙 Kill (" + (mine.kb || 0) + " bot ×12, " + (mine.kills - (mine.kb || 0)) + " pemain ×20)</td><td>+" + kc + "</td></tr><tr><td>🪙 Koin dipungut</td><td>+" + mine.coins + "</td></tr><tr><td><b>Total koin</b></td><td><b>+" + total + "</b></td></tr><tr><td>✨ " + HEROES[mine.hero].name + " XP</td><td>+" + xp + "</td></tr>" + fragRow + "</table>"
             + '<div class="mbr-row" style="margin-top:8px"><button class="mbr-big" type="button" data-again>🔁 MAIN LAGI</button><button class="mbr-ghost" type="button" data-tolobby>🏠 Lobi</button></div>'
             + "</div>";
         if (win) { const me = view.players[myPid]; puff(me.x, me.y, "#fbbf24", 30, 200, 4); puff(me.x, me.y, "#22d3ee", 20, 160, 3); }
@@ -1342,7 +1397,8 @@ export function mount(root, context = {}) {
             + (me ? "<h4>🦸 Statistik Kamu</h4><div>Hero: " + HEROES[me.hero].name + " • LV." + me.lv + " • HP " + Math.ceil(me.hp) + "/" + me.mhp + "<br>Senjata: " + w.n + " (dmg " + w.dmg + ", jarak " + w.range + ")<br>Bonus damage: +" + Math.round((dmgMult(me) - 1) * 100) + "% • CDR: " + Math.round(cdr(me) * 100) + "%</div>" : "")
             + '<h4>⚙️ Pengaturan</h4><div class="mbr-set">'
             + '<label>Kualitas <select data-q><option value="low"' + (settings.q === "low" ? " selected" : "") + '>Low</option><option value="med"' + (settings.q === "med" ? " selected" : "") + '>Medium</option><option value="high"' + (settings.q === "high" ? " selected" : "") + '>High</option></select></label>'
-            + '<label>Tombol <select data-size><option value="s"' + (settings.size === "s" ? " selected" : "") + '>S</option><option value="m"' + (settings.size === "m" ? " selected" : "") + '>M</option><option value="l"' + (settings.size === "l" ? " selected" : "") + '>L</option></select></label>'
+            + '<label>Ukuran Tombol <select data-size><option value="s"' + (settings.size === "s" ? " selected" : "") + '>Kecil</option><option value="m"' + ((settings.size || "m") === "m" ? " selected" : "") + '>Normal</option><option value="l"' + (settings.size === "l" ? " selected" : "") + '>Besar</option></select></label>'
+            + '<label>Posisi Kontrol <select data-ctrlpos><option value="right"' + (settings.ctrlPos !== "left" ? " selected" : "") + '>Kanan (default)</option><option value="left"' + (settings.ctrlPos === "left" ? " selected" : "") + '>Kiri</option></select></label>'
             + '<label><input type="checkbox" data-sound' + (settings.sound ? " checked" : "") + '> Suara</label>'
             + '<label><input type="checkbox" data-cb' + (settings.cb ? " checked" : "") + '> Buta warna</label></div>'
             + "<h4>🕹️ Kontrol</h4><div>Joystick / WASD: gerak • Serang / Spasi: auto-aim (tahan & geser: bidik manual) • J/K: skill • L: ultimate • Shift: dodge • 1/2: potion • E: emote • I: info</div>"
@@ -1388,7 +1444,15 @@ export function mount(root, context = {}) {
         if (t.closest("[data-exit]")) { destroy(); onExit(); return; }
         if (t.closest("[data-start]")) { SFX.play("click"); if (online && isHost && S && !S.over) { screen = "match"; setScreen(); } else startQueue(); return; }
         const un = t.closest("[data-unlock]");
-        if (un) { const id = un.getAttribute("data-unlock"), h = HEROES[id]; if (h && profile.coins >= h.cost && !profile.unlocked[id]) { profile.coins -= h.cost; profile.unlocked[id] = true; selHero = id; profile.hero = id; saveProfile(); SFX.play("crate"); renderLobby(); } return; }
+        if (un) {
+            const id = un.getAttribute("data-unlock"), h = HEROES[id], pay = un.getAttribute("data-pay") || "coin";
+            if (h && !profile.unlocked[id]) {
+                const frags = profile.frags[id] || 0;
+                if (pay === "frag" && h.cost && frags >= FRAG_UNLOCK) { profile.frags[id] = frags - FRAG_UNLOCK; profile.unlocked[id] = true; selHero = id; profile.hero = id; saveProfile(); SFX.play("crate"); renderLobby(); }
+                else if (pay === "coin" && profile.coins >= h.cost) { profile.coins -= h.cost; profile.unlocked[id] = true; selHero = id; profile.hero = id; saveProfile(); SFX.play("crate"); renderLobby(); }
+            }
+            return;
+        }
         const hc = t.closest("[data-hero]");
         if (hc) { const id = hc.getAttribute("data-hero"); if (HEROES[id]) { if (online && !isHost) { guestHero = id; submitAction({ a: "hero", h: id }); } else if (profile.unlocked[id]) { selHero = id; profile.hero = id; saveProfile(); } SFX.play("click"); renderLobby(); } return; }
         if (t.closest("[data-qcancel]")) { queue = null; screen = "lobby"; setScreen(); publish(true); return; }
@@ -1413,10 +1477,16 @@ export function mount(root, context = {}) {
         const t = e.target; if (!t || !t.matches) return;
         if (t.matches("[data-q]")) { settings.q = t.value; saveSettings(); }
         else if (t.matches("[data-size]")) { settings.size = t.value; saveSettings(); applySettings(); }
+        else if (t.matches("[data-ctrlpos]")) { settings.ctrlPos = t.value; saveSettings(); applySettings(); }
         else if (t.matches("[data-sound]")) { settings.sound = t.checked; saveSettings(); }
         else if (t.matches("[data-cb]")) { settings.cb = t.checked; saveSettings(); applySettings(); }
     }
-    function applySettings() { app.classList.remove("size-s", "size-m", "size-l"); app.classList.add("size-" + settings.size); app.classList.toggle("cb", !!settings.cb); }
+    function applySettings() {
+        app.classList.remove("size-s", "size-m", "size-l", "ctrl-left", "ctrl-right");
+        app.classList.add("size-" + (settings.size || "m"));
+        app.classList.add(settings.ctrlPos === "left" ? "ctrl-left" : "ctrl-right");
+        app.classList.toggle("cb", !!settings.cb);
+    }
 
     /* ---------------- input (pointer + keyboard) ---------------- */
     let joyId = null, atkId = null, atkStart = null;
@@ -1511,7 +1581,7 @@ export function mount(root, context = {}) {
         if (s.zone && s.zone.phase !== net.lastPhase) { if (net.lastPhase && s.zone.phase > net.lastPhase) { banner("🌐 ZONA MENYUSUT! Fase " + s.zone.phase, "red"); SFX.play("warn"); } net.lastPhase = s.zone.phase; }
         const evs = s.events || [];
         for (const e of evs) {
-            if (e.k === "hit") { if (!e.dot) { floater(e.x, e.y - 26, "-" + e.d, e.v === myPid ? "#f87171" : e.c ? "#fbbf24" : "#fff", e.c ? 17 : 13); puff(e.x, e.y, "#fca5a5", 3, 70, 2); } if (e.v === myPid && !e.dot) { fx.shake = 5; fx.flash = 0.3; SFX.play("hurt"); } else if (e.a === myPid && !e.dot) SFX.play("hit"); }
+            if (e.k === "hit") { if (!e.dot) { floater(e.x, e.y - 26, "-" + e.d + (e.c ? "!" : ""), e.v === myPid ? "#f87171" : e.c ? "#ff4d5a" : "#fff", e.c ? 20 : 13); puff(e.x, e.y, "#fca5a5", 3, 70, 2); } if (e.v === myPid && !e.dot) { fx.shake = 5; fx.flash = 0.3; SFX.play("hurt"); } else if (e.a === myPid && !e.dot) SFX.play("hit"); }
             else if (e.k === "die") { puff(e.x, e.y, "#f87171", 14, 160, 4); if (e.v === myPid) { spectate.on = true; const k = s.players[e.a]; spectate.target = (k && k.alive) ? e.a : (s.players.find((p) => p.alive) || { id: -1 }).id; banner("☠️ TERELIMINASI — Peringkat #" + (s.players[myPid] ? s.players[myPid].place : "?"), "red"); SFX.play("die"); } }
             else if (e.k === "lvl") { floater(e.x, e.y - 30, "LEVEL UP!", "#c084fc", 15); puff(e.x, e.y, "#c084fc", 10, 120); if (e.p === myPid) { banner("⬆️ LEVEL UP!", "gold"); SFX.play("lvl"); } }
             else if (e.k === "pick") { puff(e.x, e.y, "#a5f3fc", 4, 70, 2); if (e.p === myPid) SFX.play("pick"); }
