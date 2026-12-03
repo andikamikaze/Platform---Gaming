@@ -34,6 +34,86 @@ export function mount(root, context = {}) {
         try { localStorage.setItem("sorryHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
 
+    /* ---------------- recovered game CSS (no GAME_CSS helper; this file only) ---------------- */
+const SORRY_STYLE_ID = "sorry-game-style";
+const SORRY_CSS = `
+[data-sorry].game-fill>.s-board-area[data-board]{position:relative;display:flex;flex-direction:column;gap:10px;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:58px 12px 12px;overflow:hidden}
+[data-sorry].game-fill>.s-board-area[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+[data-sorry] .s-msg{margin:0;flex:none;font-size:12px;line-height:1.45;color:var(--gui-muted);min-height:1.45em}
+[data-sorry] .s-wrap{display:flex;gap:12px;align-items:stretch;flex:1 1 auto;min-height:0}
+[data-sorry] .s-board{flex:1 1 0;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+[data-sorry] .s-board svg{display:block;width:100%;height:auto;max-height:100%;max-width:720px}
+[data-sorry] .s-side{flex:0 0 220px;min-width:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding-right:2px}
+[data-sorry] .s-deck{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;text-align:left;font:inherit}
+[data-sorry] .s-deck:hover{border-color:var(--gui-accent)}
+[data-sorry] .s-deck:focus-visible{outline:2px solid var(--gui-accent);outline-offset:2px}
+[data-sorry] .s-deck.hot{border-color:var(--gui-accent);box-shadow:inset 0 0 0 1px var(--gui-accent)}
+[data-sorry] .s-deck svg{width:28px;height:28px;flex:none;color:var(--gui-accent)}
+[data-sorry] .s-deck b{display:block;font-size:13px;line-height:1.2}
+[data-sorry] .s-deck span{display:block;font-size:11px;color:var(--gui-muted)}
+[data-sorry] .s-card{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);min-height:72px}
+[data-sorry] .s-card .s-ic{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--gui-accent-soft);color:var(--gui-accent)}
+[data-sorry] .s-card .s-ic svg{width:20px;height:20px;display:block}
+[data-sorry] .s-card .s-tx b{display:block;font-size:12px;line-height:1.3;color:var(--gui-ink);margin-bottom:2px}
+[data-sorry] .s-card .s-tx span{display:block;font-size:11px;line-height:1.45;color:var(--gui-muted)}
+[data-sorry] .s-c-swipe .s-ic{background:#fef3c7;color:#b45309}
+[data-sorry] .s-c-sorry .s-ic{background:#fee2e2;color:#b91c1c}
+[data-sorry] .s-c-split .s-ic{background:#ccfbf1;color:#0f766e}
+[data-sorry] .s-c-n .s-ic{background:#eef2ff;color:#4f46e5}
+[data-sorry] .s-split,[data-sorry] .s-pad-split{display:flex;gap:8px;flex-wrap:wrap}
+[data-sorry] .s-split[hidden],[data-sorry] .s-pad-split[hidden]{display:none !important}
+[data-sorry] .s-btn{appearance:none;border:1px solid var(--gui-line);background:var(--gui-surface);color:var(--gui-ink);border-radius:10px;padding:8px 12px;font:600 12px/1.2 inherit;cursor:pointer;min-height:36px}
+[data-sorry] .s-btn:hover:not(:disabled){border-color:var(--gui-accent)}
+[data-sorry] .s-btn:disabled{opacity:.45;cursor:default}
+[data-sorry] .s-btn.primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary,#fff)}
+[data-sorry] .s-tip{font-size:11px;line-height:1.5;color:var(--gui-muted);padding:10px 12px;border:1px dashed var(--gui-line);border-radius:10px;background:color-mix(in srgb,var(--gui-surface) 70%,transparent)}
+[data-sorry] .s-keys{font-size:11px;line-height:1.7;color:var(--gui-muted)}
+[data-sorry] .s-kbd{display:inline-block;padding:1px 6px;border:1px solid var(--gui-line);border-bottom-width:2px;border-radius:5px;background:var(--gui-surface);font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink);vertical-align:baseline}
+[data-sorry] .s-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+[data-sorry] .s-chip{gap:6px}
+[data-sorry] .sorry-pawn{cursor:pointer;transition:filter .15s}
+[data-sorry] .sorry-pawn .ring{opacity:0;transition:opacity .15s}
+[data-sorry] .sorry-pawn.movable .ring,[data-sorry] .sorry-pawn.target .ring{opacity:1}
+[data-sorry] .sorry-pawn.target .ring{stroke:#f59e0b}
+[data-sorry] .sorry-pawn.hopping{filter:drop-shadow(0 4px 4px rgba(0,0,0,.25))}
+[data-sorry] .s-bigic{width:72px;height:72px;margin:0 auto 12px;border-radius:18px;display:grid;place-items:center}
+[data-sorry] .s-bigic svg{width:40px;height:40px;display:block}
+[data-sorry] .s-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+[data-sorry] .s-win{color:#16a34a}
+[data-sorry] .s-lose{color:#dc2626}
+[data-sorry] .s-pad{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+[data-sorry] .s-pad .s-btn{min-width:72px}
+[data-sorry] .s-pad-split{justify-content:center;margin-top:8px}
+[data-sorry] .gui-ov[hidden]{display:none !important}
+[data-sorry] .gui-ov{z-index:4}
+[data-sorry] .gui-board-top{z-index:3}
+@media (max-width:900px){
+  [data-sorry] .s-wrap{flex-direction:column}
+  [data-sorry] .s-side{flex:0 0 auto;width:100%;max-width:none;overflow:visible;padding-right:0}
+  [data-sorry] .s-board{min-height:240px}
+}
+@media (max-width:640px){
+  [data-sorry].game-fill>.s-board-area[data-board]{padding:52px 8px 8px;gap:8px}
+  [data-sorry] .s-side{gap:8px}
+  [data-sorry] .s-tip,[data-sorry] .s-keys{display:none}
+  [data-sorry] .s-board{padding:4px}
+}
+:root[data-theme="dark"] [data-sorry] .s-c-swipe .s-ic{background:rgba(180,83,9,.2);color:#fbbf24}
+:root[data-theme="dark"] [data-sorry] .s-c-sorry .s-ic{background:rgba(185,28,28,.2);color:#f87171}
+:root[data-theme="dark"] [data-sorry] .s-c-split .s-ic{background:rgba(15,118,110,.2);color:#2dd4bf}
+:root[data-theme="dark"] [data-sorry] .s-c-n .s-ic{background:rgba(79,70,229,.2);color:#a5b4fc}
+`;
+function ensureSorryStyle() {
+    if (document.getElementById(SORRY_STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = SORRY_STYLE_ID;
+    style.textContent = SORRY_CSS;
+    document.head.appendChild(style);
+}
+function removeSorryStyle() {
+    document.getElementById(SORRY_STYLE_ID)?.remove();
+}
+
     /* ---------------- konstanta papan ---------------- */
     const CELL = 36;
     const SVGNS = "http://www.w3.org/2000/svg";
@@ -58,6 +138,7 @@ export function mount(root, context = {}) {
     /* encoding progres: -1 = pen, 0..39 = loop, 40..41 = cabang, 42 = home */
 
     /* ---------------- shell (design minimalis) ---------------- */
+    ensureSorryStyle();
     /* ---------------- shell (UI kit) ---------------- */
     const kit = createGameShell(root, {
       prefix: "sorry-app",
@@ -1073,6 +1154,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
             subs.forEach((u) => { try { u(); } catch (_) { } });
+            removeSorryStyle();
             root.replaceChildren();
         },
     };

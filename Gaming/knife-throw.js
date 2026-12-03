@@ -6,7 +6,40 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- knife-throw (.kt-) ---- */
+.kt.game-fill{gap:10px}
+.kt.game-fill>.kt-board[data-board]{position:relative;flex:1 1 auto;min-height:320px;width:min(100%,560px);margin:0 auto;padding:56px 0 0;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:radial-gradient(ellipse at 50% 38%,#2a2118 0%,#17120d 70%,#110e0a 100%)}
+.kt.game-fill>.kt-board[data-board] .gui-board-top{z-index:3}
+.kt.game-fill>.kt-board[data-board] .gui-ov{z-index:4}
+.kt.game-fill>.kt-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.kt-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
+.kt-log{fill:#8b5e34;stroke:#6d4623;stroke-width:3}
+.kt-ring{fill:none;stroke:#a97444;stroke-width:2;opacity:.55}
+.kt-core{fill:#6b4524;stroke:#5a381c;stroke-width:2}
+.kt-dotc{fill:#c89b5a;opacity:.8}
+.kt-launch{fill:rgba(255,255,255,.25)}
+.kt-blade{fill:#d7dde5;stroke:#8f9aa8;stroke-width:1}
+.kt-grip{fill:#5b3a21;stroke:#3f2715;stroke-width:1}
+.kt-grip.g1{fill:#4a5568;stroke:#2d3748}
+.kt-grip.gp{fill:#6b7280;stroke:#4b5563}
+.kt-guard{fill:#b8894b;stroke:#8b6532;stroke-width:.8}
+.kt-banner{font:700 18px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:#f3e7d3;letter-spacing:.08em;paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:3px}
+.kt-dots{display:inline-flex;gap:3px;align-items:center;margin:0 2px}
+.kt-dots i{display:block;width:8px;height:8px;border-radius:50%;background:var(--gui-line)}
+.kt-dots i.on{background:var(--gui-amber);box-shadow:0 0 0 2px color-mix(in srgb,var(--gui-amber) 20%,transparent)}
+.kt-bar{display:inline-block;width:52px;height:5px;border-radius:3px;background:var(--gui-line);overflow:hidden;vertical-align:middle;margin:0 2px}
+.kt-bar>i{display:block;height:100%;width:0;background:var(--gui-accent);transition:width .15s ease}
+.kt-status .game-status-dot{background:var(--gui-amber)}
+.kt-status.is-you .game-status-dot{background:var(--gui-green)}
+@media (max-width:640px){
+  .kt.game-fill>.kt-board[data-board]{flex:0 0 auto;width:100%;aspect-ratio:420/500;min-height:320px;padding-top:64px}
+  .kt.game-fill>.kt-board[data-board]:has(.gui-ov:not([hidden])){aspect-ratio:auto;min-height:min(70dvh,620px)}
+}
+`;
+
 
 export const META = {
     id: "knife-throw", // harus sama dengan nama file (tanpa .js)
@@ -65,6 +98,7 @@ function preplacedAngles(level) {
 }
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"knife-throw"), GAME_CSS);
     const { onExit = () => { } } = context;
 
     /* ---------------- constants ---------------- */
@@ -614,7 +648,7 @@ export function mount(root, context = {}) {
             if (ca.dataset.cheatAct === "clear") { state.stuck = []; publish(true); }
             else if (ca.dataset.cheatAct === "skip") {
                 if (state.level < LEVELS.length) { applyLevel(state.level + 1); publish(true); }
-                else finishByScore();
+                else finish(0, "All levels cleared");
             }
             return;
         }
@@ -674,6 +708,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"knife-throw"));
             active = false;
             if (raf) cancelAnimationFrame(raf);
             raf = 0;
@@ -681,7 +716,6 @@ export function mount(root, context = {}) {
             boardEl.removeEventListener("pointerdown", handlePointer);
             document.removeEventListener("keydown", handleKey);
             document.removeEventListener("visibilitychange", handleVis);
-            for (const u of unsubs) { try { u(); } catch (e) { /* ignore */ } }
             clearCosmetics();
         },
     };

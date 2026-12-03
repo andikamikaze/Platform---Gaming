@@ -6,7 +6,90 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- true-or-false (.tf-) ---- */
+.game-app.tf{color:var(--gui-ink);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.game-panel.tf-board{position:relative;display:flex;flex-direction:column;min-height:0;padding:54px 14px 14px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.game-app.tf.game-fill>.game-panel.tf-board{flex:1 1 auto}
+.game-app.tf.game-fill>.game-panel.tf-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.tf-arena{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px}
+.tf-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tf-stat{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.tf-stat-label{font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--gui-muted)}
+.tf-stat-value{font:800 14px/1 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink);font-variant-numeric:tabular-nums}
+.tf-hearts{display:inline-flex;gap:4px;font-size:18px;line-height:1}
+.tf-hp{color:var(--gui-red,#ef4444);transition:opacity .2s,color .2s}
+.tf-hp.off{color:var(--gui-muted);opacity:.35}
+.tf-notice{font:600 12px/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted);text-align:center}
+.tf-timer{height:8px;border-radius:999px;background:color-mix(in srgb,var(--gui-ink) 10%,transparent);overflow:hidden;flex:none}
+.tf-fill{height:100%;width:100%;border-radius:999px;background:var(--gui-green,#22c55e);transition:width .15s linear,background .2s,opacity .2s}
+.tf-fill.warn{background:var(--gui-amber,#f59e0b)}
+.tf-fill.danger{background:var(--gui-red,#ef4444)}
+.tf-fill.idle{opacity:.35}
+.tf-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tf-dots{font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-accent);letter-spacing:1px}
+.tf-secs{margin-left:auto;font:800 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);font-variant-numeric:tabular-nums}
+.tf-st{flex:1 1 auto;min-height:88px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:clamp(20px,3.6vw,28px);font-weight:700;line-height:1.45;padding:12px 8px;color:var(--gui-ink);text-wrap:balance}
+.tf-btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;flex:none}
+.tf-btn{flex:1 1 0;max-width:240px;min-height:56px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 16px;border-radius:12px;border:1px solid var(--gui-line);background:var(--gui-surface);color:var(--gui-ink);font:800 16px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:border-color .15s,background .15s,color .15s,transform .08s}
+.tf-btn:hover:not(:disabled){border-color:var(--gui-accent)}
+.tf-btn:active:not(:disabled){transform:scale(.98)}
+.tf-btn.true:hover:not(:disabled){border-color:var(--gui-green,#22c55e);color:var(--gui-green,#22c55e)}
+.tf-btn.false:hover:not(:disabled){border-color:var(--gui-red,#ef4444);color:var(--gui-red,#ef4444)}
+.tf-btn.good{background:color-mix(in srgb,var(--gui-green,#22c55e) 14%,var(--gui-surface));border-color:var(--gui-green,#22c55e);color:var(--gui-green,#22c55e)}
+.tf-btn.bad{background:color-mix(in srgb,var(--gui-red,#ef4444) 14%,var(--gui-surface));border-color:var(--gui-red,#ef4444);color:var(--gui-red,#ef4444)}
+.tf-btn.hint{border-style:dashed;border-color:var(--gui-accent);color:var(--gui-accent)}
+.tf-btn:disabled{cursor:default;opacity:.72}
+.tf-btn.good:disabled,.tf-btn.bad:disabled{opacity:1}
+.tf-ansicon{display:inline-flex;align-items:center;justify-content:center}
+.tf-ansicon svg{width:20px;height:20px;display:block}
+.tf-kbd{border:1px solid var(--gui-line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.tf-fb{min-height:22px;text-align:center;font:700 14px/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.tf-fb.good{color:var(--gui-green,#22c55e)}
+.tf-fb.bad{color:var(--gui-red,#ef4444)}
+.tf-why{border:1px solid var(--gui-line);border-left:3px solid var(--gui-accent);border-radius:10px;background:var(--gui-surface);padding:12px 14px;font:500 13px/1.65 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink)}
+.tf-why b{display:block;margin-bottom:4px;font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--gui-accent)}
+.tf-next{align-self:center;flex:none;min-height:42px;display:inline-flex;align-items:center;gap:8px;border:1px solid var(--gui-accent);background:transparent;color:var(--gui-accent);font:800 13px/1 ui-sans-serif,system-ui,sans-serif;border-radius:999px;padding:8px 18px;cursor:pointer;transition:background .15s}
+.tf-next:hover{background:var(--gui-accent-soft)}
+.tf-score-line{font:800 15px/1.4 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink);margin:4px 0}
+.tf-note{font:600 12px/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--gui-amber,#d97706);margin:6px 0 0}
+.tf-status .game-status-dot{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+.tf-status{gap:6px}
+
+.game-app.tf .gui-pad.custom-pad{display:none}
+.game-app.tf.touch .gui-pad.custom-pad{display:block;padding:8px 0 0}
+.tf-touch{display:flex;gap:10px}
+.tf-tbtn{flex:1;min-height:56px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;border:1px solid var(--gui-line);background:var(--gui-surface);color:var(--gui-ink);font:800 16px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .08s,border-color .15s,background .15s,color .15s}
+.tf-tbtn:active:not(:disabled){transform:scale(.97)}
+.tf-tbtn.true{background:color-mix(in srgb,var(--gui-green,#22c55e) 12%,var(--gui-surface));border-color:color-mix(in srgb,var(--gui-green,#22c55e) 45%,var(--gui-line));color:var(--gui-green,#22c55e)}
+.tf-tbtn.false{background:color-mix(in srgb,var(--gui-red,#ef4444) 12%,var(--gui-surface));border-color:color-mix(in srgb,var(--gui-red,#ef4444) 45%,var(--gui-line));color:var(--gui-red,#ef4444)}
+.tf-tbtn.good{background:color-mix(in srgb,var(--gui-green,#22c55e) 24%,var(--gui-surface));border-color:var(--gui-green,#22c55e)}
+.tf-tbtn.bad{background:color-mix(in srgb,var(--gui-red,#ef4444) 24%,var(--gui-surface));border-color:var(--gui-red,#ef4444)}
+.tf-tbtn.hint{border-style:dashed;border-color:var(--gui-accent)}
+.tf-tbtn:disabled{opacity:.55;cursor:default}
+.tf-tbtn.good:disabled,.tf-tbtn.bad:disabled{opacity:1}
+.tf-tbtn svg{width:20px;height:20px;display:block}
+
+@media (max-width:640px){
+  .game-panel.tf-board{padding:48px 10px 10px}
+  .tf-arena{gap:8px}
+  .tf-st{min-height:72px;font-size:clamp(18px,5vw,24px);padding:8px 4px}
+  .tf-btns{gap:8px}
+  .tf-btn{min-height:50px;font-size:15px}
+  .tf-kbd{display:none}
+  .tf-top{gap:8px}
+}
+@media (pointer:coarse){
+  .game-app.tf .tf-btns{display:none}
+  .game-app.tf .gui-pad.custom-pad{display:block}
+}
+@media (prefers-reduced-motion:reduce){
+  .tf-fill,.tf-btn,.tf-tbtn,.tf-next,.tf-hp{transition:none !important}
+}
+`;
+
 
 export const META = {
     id: "true-or-false",
@@ -188,6 +271,7 @@ function generateDeck(level) {
 }
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"true-or-false"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
     let dead = false;
@@ -570,15 +654,8 @@ export function mount(root, context = {}) {
             if (em) em.textContent = on ? "ON" : "OFF";
         }
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".gui-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
             const iconName = paused ? "play" : "pause";
-            if (pauseBtn.dataset.iconState !== iconName) {
-                pauseBtn.dataset.iconState = iconName;
-                const svg = pauseBtn.querySelector("svg");
-                if (svg) svg.replaceWith(iconSVG(iconName, { size: 14 }));
-            }
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
+            ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: iconName });
             pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         }
         hudBest.textContent = best > 0 ? "LV " + best : "—";
@@ -735,6 +812,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"true-or-false"));
             dead = true;
             clearInterval(beat);
             for (const rec of timers.values()) clearTimeout(rec.id);

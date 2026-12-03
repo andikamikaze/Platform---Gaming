@@ -1,8 +1,66 @@
 /* ==== GAME: edm-pad.js ==== */
 /* EDM Pad — minimalist synth pads, loop studio, VS Bot / online battle. */
 
-import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- edm-pad (.ep-) ---- */
+.ep{--ep-tile:var(--gui-surface);--ep-bg:var(--gui-surface-soft);--ep-ink:var(--gui-ink);--ep-mut:var(--gui-muted);--ep-line:var(--gui-line)}
+.ep *{box-sizing:border-box}
+.ep.game-fill{display:flex;flex-direction:column;flex:1 1 auto;gap:10px;width:100%;min-height:0}
+.ep.game-fill>.ep-board[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:calc(52px + clamp(10px,1.6vw,16px)) clamp(10px,1.6vw,16px) clamp(10px,1.6vw,16px);border:1px solid var(--ep-line);border-radius:14px;background:var(--ep-bg);overflow:hidden}
+.ep.game-fill>.ep-board[data-board]>.gui-board-top{z-index:3}
+.ep.game-fill>.ep-board[data-board]>.gui-ov{z-index:4}
+.ep.game-fill>.ep-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.ep-pads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(8px,1.2vw,14px);width:100%;max-width:760px;margin:0 auto;flex:0 0 auto}
+.ep-pad{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;min-width:0;min-height:clamp(64px,10vh,92px);padding:10px 12px;border:1px solid var(--h);border-radius:14px;background:linear-gradient(155deg,var(--hs),var(--ep-tile));color:var(--ep-ink);font:800 clamp(11px,1.3vw,14px)/1.15 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation;transition:transform .12s,background .12s,box-shadow .12s,color .12s;overflow:hidden}
+.ep-pad i{flex:none;width:14px;height:14px;border-radius:50%;background:var(--h);box-shadow:0 0 12px color-mix(in srgb,var(--h) 65%,transparent)}
+.ep-pad .ep-keys{position:absolute;top:6px;right:8px;font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ep-mut)}
+.ep-pad:hover{transform:translateY(-2px);box-shadow:0 6px 18px color-mix(in srgb,var(--h) 24%,transparent)}
+.ep-pad:active{transform:translateY(0)}
+.ep-pad.lit{background:var(--h);border-color:var(--h);color:#0b1020;box-shadow:0 0 24px color-mix(in srgb,var(--h) 70%,transparent),inset 0 0 0 1px #ffffff80;transform:translateY(-2px)}
+.ep-pad.lit i{background:#0b1020;box-shadow:none}
+.ep-pad.lit .ep-keys{color:#0b1020aa}
+.ep-pad .ripple{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.7) 0%,rgba(255,255,255,0) 70%);transform:scale(0);animation:ep-ripple .6s ease-out forwards;pointer-events:none}
+@keyframes ep-ripple{0%{transform:scale(0);opacity:1}100%{transform:scale(3);opacity:0}}
+.ep-visualizer{display:flex;align-items:flex-end;justify-content:center;gap:3px;height:40px;margin:0 auto 10px;padding:6px 10px;width:100%;max-width:760px;border:1px solid var(--ep-line);border-radius:10px;background:color-mix(in srgb,var(--ep-tile) 88%,transparent);overflow:hidden;flex:0 0 auto}
+.ep-viz-bar{width:6px;min-height:2px;height:2px;border-radius:3px;background:linear-gradient(to top,var(--gui-accent),#fff);box-shadow:0 0 6px color-mix(in srgb,var(--gui-accent) 45%,transparent);transition:height .08s ease-out}
+.ep-steps{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:clamp(3px,.5vw,6px);width:100%;max-width:760px;margin:clamp(12px,2vh,20px) auto 0;flex:0 0 auto}
+.ep-bar{display:block;min-width:0;height:clamp(22px,4vh,34px);border:1px solid var(--ep-line);border-radius:6px;background:var(--ep-tile);transition:background .08s,box-shadow .08s,border-color .08s}
+.ep-bar:nth-child(4n+1){border-color:color-mix(in srgb,var(--gui-accent) 55%,var(--ep-line))}
+.ep-bar.rec{background:var(--gui-accent);border-color:var(--gui-accent);box-shadow:0 0 12px var(--gui-accent-soft)}
+.ep-bar.hint{outline:2px solid var(--gui-amber);outline-offset:-2px}
+.ep-bar.cur{box-shadow:inset 0 0 0 2px var(--ep-ink)}
+.ep-bar.rec.cur{box-shadow:inset 0 0 0 2px var(--ep-ink),0 0 14px var(--gui-accent);filter:brightness(1.2)}
+.ep-transport{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:auto;padding-top:clamp(12px,2vh,20px)}
+.ep-btn{min-height:38px;padding:8px 14px;border:1px solid var(--ep-line);border-radius:9px;background:var(--ep-tile);color:var(--ep-ink);font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;transition:border-color .12s,background .12s,color .12s}
+.ep-btn:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.ep-btn.primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.ep-btn.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.ep-btn:disabled{opacity:.45;cursor:not-allowed}
+.ep-status i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--gui-accent);box-shadow:0 0 8px var(--gui-accent-soft)}
+.ep-status.good i{background:var(--gui-green);box-shadow:0 0 8px color-mix(in srgb,var(--gui-green) 55%,transparent)}
+.ep-status.bad i{background:var(--gui-red);box-shadow:0 0 8px color-mix(in srgb,var(--gui-red) 55%,transparent)}
+.ep-lives{display:inline-flex;gap:3px;vertical-align:middle}
+.ep-life{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gui-red)}
+.ep-life.off{background:var(--gui-line);opacity:.8}
+.ep-empty{padding:18px;text-align:center;color:var(--ep-mut);font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+.ep-loop-item{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;padding:8px 10px;border:1px solid var(--ep-line);border-radius:10px;background:var(--ep-tile)}
+.ep-loop-item .name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:var(--ep-ink)}
+.ep-loop-item .meta{font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ep-mut)}
+.ep-loop-item .ep-btn{min-height:32px;padding:5px 10px;font-size:9px}
+@media (max-width:640px){
+  .ep.game-fill>.ep-board[data-board]{padding:calc(52px + 10px) 10px 10px}
+  .ep-pads{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .ep-pad{min-height:56px;padding:8px 10px}
+  .ep-bar{height:24px;border-radius:4px}
+  .ep-transport{gap:6px}
+  .ep-btn{min-height:44px;padding:6px 10px;font-size:9px}
+  .ep-loop-item .ep-btn{min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){.ep-pad,.ep-bar,.ep-btn,.ep-viz-bar,.ep-pad .ripple{transition:none;animation:none}}
+`;
+
 
 export const META = {
     id: "edm-pad", // harus sama dengan nama file (tanpa .js)
@@ -16,6 +74,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"edm-pad"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0; 
@@ -37,232 +96,6 @@ export function mount(root, context = {}) {
         { label: "Lead", type: "lead", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5-6.5 4.5 2-7.5-5.5-4.5h7z" fill="currentColor" fill-opacity="0.2"/></svg>' },
     ];
     const HUES = ["#f472b6", "#fb923c", "#facc15", "#4ade80", "#38bdf8", "#a78bfa", "#f87171", "#2dd4bf"];
-
-    // INJECT NEON 3D CSS
-    const style = document.createElement('style');
-    style.textContent = `
-      .ep-board {
-        perspective: 1200px;
-        max-width: 900px;
-        margin: 0 auto;
-        padding-bottom: 40px;
-      }
-      .ep-pads {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 16px;
-        padding: 24px;
-        background: linear-gradient(145deg, #1a1a2e, #0f0f1a);
-        border-radius: 24px;
-        box-shadow: 
-          0 25px 50px -12px rgba(0, 0, 0, 0.8),
-          inset 0 2px 10px rgba(255, 255, 255, 0.05),
-          inset 0 -5px 15px rgba(0, 0, 0, 0.5);
-        transform: rotateX(4deg) translateZ(0);
-        transform-style: preserve-3d;
-        border: 1px solid rgba(255, 255, 255, 0.05);
-        margin-bottom: 20px;
-      }
-      .ep-pad {
-        position: relative;
-        height: 100px;
-        border: none;
-        border-radius: 20px;
-        background: linear-gradient(145deg, var(--pad-bg), var(--pad-bg-dark));
-        box-shadow: 
-          8px 8px 16px rgba(0,0,0,0.6),
-          -4px -4px 12px rgba(255,255,255,0.03),
-          inset 0 -6px 10px rgba(0,0,0,0.4),
-          inset 0 6px 10px rgba(255,255,255,0.1);
-        transform: translateZ(20px);
-        transition: all 0.1s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        color: #fff;
-        font-family: 'Segoe UI', system-ui, sans-serif;
-        font-weight: 800;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-        overflow: hidden;
-        cursor: pointer;
-        outline: none;
-        text-shadow: 0 2px 4px rgba(0,0,0,0.5);
-        user-select: none;
-      }
-      .ep-pad:hover { filter: brightness(1.1); transform: translateZ(25px) scale(1.02); }
-      .ep-pad i {
-        margin-bottom: 6px;
-        filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .ep-pad .ep-keys {
-        position: absolute;
-        top: 6px; right: 8px;
-        font-size: 11px;
-        opacity: 0.6;
-        font-weight: 600;
-        text-transform: none;
-      }
-      
-      /* 3D Press & Glow */
-      .ep-pad:active, .ep-pad.lit {
-        transform: translateZ(5px) scale(0.95);
-        box-shadow: 
-          2px 2px 5px rgba(0,0,0,0.6),
-          inset 0 4px 10px rgba(0,0,0,0.6),
-          0 0 40px var(--h);
-        filter: brightness(1.3) saturate(1.2);
-      }
-      
-      /* Ripple */
-      .ep-pad .ripple {
-        position: absolute;
-        border-radius: 50%;
-        background: radial-gradient(circle, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 70%);
-        transform: scale(0);
-        animation: ep-ripple 0.6s ease-out forwards;
-        pointer-events: none;
-        mix-blend-mode: screen;
-      }
-      @keyframes ep-ripple {
-        0% { transform: scale(0); opacity: 1; }
-        100% { transform: scale(3); opacity: 0; }
-      }
-
-      /* Pad Variations */
-      .ep-pad.type-kick { border-radius: 50%; height: 120px; box-shadow: 8px 8px 20px rgba(0,0,0,0.8), inset 0 -10px 20px rgba(0,0,0,0.6); }
-      .ep-pad.type-snare { border-radius: 30%; background: linear-gradient(145deg, #5a5a5a, #2a2a2a); }
-      .ep-pad.type-hat { border-radius: 10px; height: 80px; }
-      .ep-pad.type-clap { border-radius: 40% 60% 60% 40% / 60% 30% 70% 40%; }
-      .ep-pad.type-bass { border-radius: 16px; }
-      .ep-pad.type-stab { clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%); height: 120px; box-shadow: none; filter: drop-shadow(0 10px 15px rgba(0,0,0,0.6)); }
-      .ep-pad.type-stab:active, .ep-pad.type-stab.lit { filter: drop-shadow(0 2px 5px rgba(0,0,0,0.5)) brightness(1.3) saturate(1.2); transform: scale(0.9); }
-      .ep-pad.type-lead { border-radius: 50% 20% 50% 20%; }
-
-      /* Visualizer */
-      .ep-visualizer {
-        display: flex;
-        align-items: flex-end;
-        justify-content: center;
-        gap: 3px;
-        height: 60px;
-        margin-bottom: 16px;
-        padding: 10px;
-        background: rgba(0,0,0,0.4);
-        border-radius: 12px;
-        box-shadow: inset 0 2px 5px rgba(0,0,0,0.8);
-        overflow: hidden;
-      }
-      .ep-viz-bar {
-        width: 6px;
-        background: linear-gradient(to top, #ff0055, #fff);
-        border-radius: 3px;
-        transition: height 0.08s ease-out;
-        box-shadow: 0 0 8px #ff0055;
-        height: 2px;
-      }
-
-      /* Step Sequencer 3D */
-      .ep-steps {
-        display: flex;
-        gap: 6px;
-        padding: 16px;
-        background: #0a0a12;
-        border-radius: 16px;
-        box-shadow: 
-          inset 0 8px 16px rgba(0,0,0,0.9),
-          0 4px 8px rgba(255,255,255,0.02);
-        margin-top: 24px;
-        transform: rotateX(6deg) translateZ(0);
-        transform-style: preserve-3d;
-      }
-      .ep-bar {
-        flex: 1;
-        height: 40px;
-        background: #1f1f2e;
-        border-radius: 8px;
-        box-shadow: 
-          inset 0 4px 8px rgba(0,0,0,0.8),
-          0 2px 4px rgba(255,255,255,0.03);
-        position: relative;
-        transition: all 0.15s;
-        min-width: 20px;
-      }
-      .ep-bar.cur {
-        background: #fff;
-        box-shadow: 0 0 20px #fff, inset 0 0 10px rgba(255,255,255,0.8);
-      }
-      .ep-bar.rec {
-        background: var(--rec-color, #ff0055);
-        box-shadow: 0 0 20px var(--rec-color, #ff0055), inset 0 0 10px rgba(255,255,255,0.4);
-      }
-      .ep-bar.hint {
-        background: #38bdf8;
-        box-shadow: 0 0 20px #38bdf8;
-      }
-
-      /* Transport Buttons */
-      .ep-transport {
-        display: flex;
-        gap: 8px;
-        justify-content: center;
-        flex-wrap: wrap;
-        margin-top: 16px;
-      }
-      .ep-btn {
-        padding: 10px 18px;
-        background: linear-gradient(145deg, #2d2d44, #1a1a2e);
-        border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 10px;
-        color: #fff;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.2s;
-        box-shadow: 0 4px 6px rgba(0,0,0,0.3), inset 0 1px 2px rgba(255,255,255,0.1);
-        text-shadow: 0 1px 2px rgba(0,0,0,0.5);
-      }
-      .ep-btn:active { transform: translateY(2px); box-shadow: 0 2px 4px rgba(0,0,0,0.3); }
-      .ep-btn.primary { background: linear-gradient(145deg, #ff416c, #ff4b2b); border-color: #ff416c; }
-      .ep-btn.on { background: linear-gradient(145deg, #00c6ff, #0072ff); border-color: #00c6ff; box-shadow: 0 0 15px rgba(0, 198, 255, 0.5); }
-
-      /* Status Chips & HUD tweaks */
-      .ep-chip {
-        background: rgba(0,0,0,0.4) !important;
-        backdrop-filter: blur(8px);
-        border: 1px solid rgba(255,255,255,0.1) !important;
-      }
-      .ep-chip.good { border-color: #4ade80 !important; box-shadow: 0 0 15px rgba(74, 222, 128, 0.4); }
-      .ep-chip.bad { border-color: #f87171 !important; box-shadow: 0 0 15px rgba(248, 113, 113, 0.4); }
-      
-      .ep-life {
-        display: inline-block;
-        width: 10px; height: 10px;
-        background: #ff416c;
-        border-radius: 50%;
-        margin: 0 2px;
-        box-shadow: 0 0 8px #ff416c;
-      }
-      .ep-life.off { background: #333; box-shadow: none; }
-      
-      .ep-loop-item {
-        display: flex; align-items: center; gap: 10px; padding: 10px;
-        background: rgba(255,255,255,0.05); border-radius: 8px; margin-bottom: 8px;
-      }
-      .ep-loop-item .name { flex: 1; font-weight: 600; }
-      .ep-loop-item .meta { opacity: 0.7; font-size: 0.9em; }
-      
-      @media (max-width: 600px) {
-        .ep-pads { grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 16px; }
-        .ep-pad { height: 80px; }
-        .ep-pad.type-kick { height: 100px; }
-        .ep-pad.type-stab { height: 100px; }
-      }
-    `;
-    root.appendChild(style);
 
     function circDiff(a, b) {
         const d = Math.abs(a - b) % STEPS;
@@ -410,7 +243,7 @@ export function mount(root, context = {}) {
     const phaseDur = (p) => (CYCLES[p] || 0) * STEPS * state.stepMs;
 
     /* ---------------- shell (UI kit) ---------------- */
-    createGameShell(root, {
+    const ui = createGameShell(root, {
       prefix: "ep",
       category: context.category || META.category,
       hud: {
@@ -519,8 +352,7 @@ export function mount(root, context = {}) {
     const $ = (s) => root.querySelector(s);
     const padsEl = $('[data-el="pads"]'), stepsEl = $('[data-el="steps"]');
     const statusEl = $('[data-status]'), statusChip = $('[data-el="status"]');
-    const pauseBtn = $('[data-pause]');
-    
+
     let vizBars = [];
     function initViz() {
         vizBars = Array.from(root.querySelectorAll(".ep-viz-bar"));
@@ -553,7 +385,6 @@ export function mount(root, context = {}) {
     }
     initViz();
 
-    let pauseIconState = "pause";
     const ov = {
         lobby: $('[data-ov="lobby"]'), over: $('[data-ov="over"]'), pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'), loops: $('[data-ov="loops"]'), help: $('[data-ov="help"]'),
@@ -710,17 +541,10 @@ export function mount(root, context = {}) {
         $('[data-help]').classList.toggle("on", helpOpen);
         $('[data-cheats]').classList.toggle("on", cheatsOpen || anyCheatActive());
         $('[data-el="loopsbtn"]').classList.toggle("on", loopsOpen);
-        if (pauseBtn) {
-            const label = pauseBtn.querySelector(".gui-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
-            const icon = paused ? "play" : "pause";
-            if (icon !== pauseIconState) {
-                pauseIconState = icon;
-                const svg = pauseBtn.querySelector("svg");
-                if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
-            }
-        }
+        ui.setButton("pause", {
+            label: paused ? "Resume" : "Pause",
+            icon: paused ? "play" : "pause",
+        });
         paintSteps(uiMode === "loop" ? Math.floor(loop.pos / BASE_STEP) % STEPS : (battle && state.t0 ? battleClock().s : -1));
     }
 
@@ -1085,6 +909,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"edm-pad"));
             destroyed = true;
             clearInterval(ticker);
             root.removeEventListener("click", handleClick);

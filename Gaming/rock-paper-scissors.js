@@ -12,7 +12,44 @@ cheat, pause, start and result overlays. Engine rules unchanged.
 
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- rock-paper-scissors (.rps-) ---- */
+.game-app[data-rps] > .game-panel[data-board]{position:relative;display:flex;overflow:hidden;border-radius:12px;background:radial-gradient(circle at 50% 35%,rgba(168,85,247,.12),rgba(8,16,30,.36))}
+.game-app[data-rps] > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.rps-arena{width:100%;height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:8px;padding:56px 10px 10px;box-sizing:border-box}
+.rps-call{font-size:clamp(16px,4vw,20px);font-weight:800;color:#fde047;min-height:26px;line-height:1.3;text-align:center}
+.rps-hands{display:flex;align-items:center;justify-content:center;gap:clamp(14px,6vw,34px);width:100%}
+.rps-hand-col{display:flex;flex-direction:column;align-items:center;gap:8px}
+.rps-hand{width:clamp(84px,22vw,130px);max-height:26vh;aspect-ratio:1;border-radius:14px;background:#182148;border:1px solid rgba(255,255,255,.14);display:grid;place-items:center;color:#c7d2fe;transition:transform .15s,border-color .2s,box-shadow .2s;position:relative}
+.rps-hand svg{width:56%;height:56%}
+.rps-hand.foe{color:#fca5a5}
+.rps-hand.win{border-color:#34d399;box-shadow:0 0 0 3px #34d39944;transform:scale(1.06)}
+.rps-hand.lose{border-color:#f87171;opacity:.75;transform:scale(.94)}
+.rps-hand.bump{animation:rps-bump .35s}
+@keyframes rps-bump{0%,100%{transform:translateY(0)}30%{transform:translateY(-12px)}60%{transform:translateY(3px)}}
+.rps-name{font-size:11px;font-weight:800;letter-spacing:.08em;color:#8b93a7;text-transform:uppercase;text-align:center}
+.rps-vs{font-size:14px;font-weight:800;color:#64748b;align-self:center}
+.rps-result{font-size:clamp(18px,5vw,21px);font-weight:800;min-height:28px;line-height:1.3;text-align:center}
+.rps-result.win{color:#34d399}
+.rps-result.lose{color:#f87171}
+.rps-result.tie{color:#fbbf24}
+.rps-picks{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.rps-pick{width:clamp(68px,18vw,88px);height:clamp(68px,18vw,88px);aspect-ratio:1;padding:0;display:grid;place-items:center;border-radius:14px;border:1px solid rgba(255,255,255,.18);background:#182148;color:#e5e7eb;cursor:pointer;transition:border-color .15s,background .15s}
+.rps-pick:hover:not(:disabled){border-color:#a855f7;background:rgba(168,85,247,.12)}
+.rps-pick:disabled{opacity:.4;cursor:default}
+.rps-pick svg{width:64%;height:64%;color:#c7d2fe}
+.rps-win{color:#34d399}
+.rps-lose{color:#f87171}
+@media (max-width:640px){
+  .game-app[data-rps] > .game-panel[data-board]:not(:has(.gui-ov:not([hidden]))){aspect-ratio:1;flex:0 0 auto}
+  .rps-arena{padding:52px 8px 8px;gap:6px}
+  .rps-hands{gap:14px}
+  .rps-picks{gap:8px}
+}
+@media (prefers-reduced-motion:reduce){.rps-hand,.rps-pick{animation:none!important;transition:none!important}}
+`;
 
 const TARGET = 5;
 const MOVES = ["rock", "paper", "scissors"];
@@ -78,6 +115,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { } } = context;
     const $ = (s, r) => (r || root).querySelector(s);
 
@@ -91,7 +129,7 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- shell dari UI kit bersama ---------- */
-    createGameShell(root, {
+    const ui = createGameShell(root, {
       prefix: "rps",
       category: context.category || META.category,
       hud: {
@@ -118,7 +156,11 @@ export function mount(root, context = {}) {
           mk("div", { class: "rps-hand foe", "data-el": "foe" }, foe);
           mk("div", { class: "rps-name", text: "Machine" }, foe);
           mk("div", { class: "rps-result", "data-el": "result" }, arena);
-          mk("div", { class: "rps-picks", "data-el": "picks" }, arena);
+          const picks = mk("div", { class: "rps-picks", "data-el": "picks" }, arena);
+          for (const move of MOVES) {
+            const b = mk("button", { class: "rps-pick", type: "button", "data-move": move, "aria-label": LABEL[move] }, picks);
+            b.innerHTML = moveSvg(move, 52);
+          }
           return {};
         },
       },
@@ -203,7 +245,6 @@ export function mount(root, context = {}) {
     /* UI-kit alias: tombol overlay memakai data-act/data-cheat seperti game lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
     root.querySelectorAll("[data-cheatact]").forEach((b) => { b.dataset.act = "cheat-" + b.dataset.cheatact; });
-    Array.from(picksEl.children).forEach((b, i) => { b.innerHTML = moveSvg(MOVES[i], 52); });
     youEl.innerHTML = Q_SVG;
     foeEl.innerHTML = Q_SVG;
 
@@ -447,15 +488,14 @@ export function mount(root, context = {}) {
         ov.help.hidden = !helpOpen;
         setPicksEnabled(started && !over && !busy && !freeze);
         if (pauseBtn) {
-            const label = pauseBtn.querySelector(".gui-btn-label");
-            if (label) label.textContent = paused ? "Resume" : "Pause";
             const iconName = paused ? "play" : "pause";
+            const label = paused ? "Resume" : "Pause";
             if (pauseBtn.dataset.iconState !== iconName) {
                 pauseBtn.dataset.iconState = iconName;
-                const svg = pauseBtn.querySelector("svg");
-                if (svg) svg.replaceWith(iconSVG(iconName, { size: 14 }));
+                ui.setButton("pause", { label, icon: iconName });
+            } else {
+                ui.setButton("pause", { label });
             }
-            pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
             pauseBtn.setAttribute("title", paused ? "Resume (P)" : "Pause (P)");
         }
         if (cheatsOpen) cheatsUiSync();
@@ -554,6 +594,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             picksEl.removeEventListener("pointerdown", onPick);
             root.removeEventListener("keydown", handleKey);
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

@@ -17,7 +17,56 @@ export const META = {
     bestKey: "hauntedHouseBestTime",
 };
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- haunted-house (.hh-) — papan & gameplay ---- */
+.game-app[data-hh]{color:var(--gui-ink);font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-user-select:none;user-select:none}
+.game-app[data-hh] [data-board] .gui-board-top{z-index:3}
+.game-app[data-hh] [data-board] .gui-ov{z-index:4}
+.game-app[data-hh].game-fill>.game-panel.hh-panel[data-board]{position:relative;display:block;flex:1 1 auto;min-height:320px;width:100%;padding:56px 0 0;border:1px solid var(--gui-line);border-radius:12px;overflow:hidden;background:#080c14;box-sizing:border-box}
+.game-app[data-hh].game-fill>.game-panel.hh-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.hh-canvas{display:block;width:100%;height:100%;touch-action:none}
+.hh-panel:has(.gui-ov:not([hidden]))>.hh-canvas{position:absolute;left:0;top:calc(50% + 28px);width:100%;height:auto;aspect-ratio:16/9;transform:translateY(-50%)}
+.hh-toast{position:absolute;left:50%;top:62px;z-index:5;transform:translateX(-50%);max-width:86%;padding:7px 14px;border:1px solid #46536f;border-radius:999px;background:#111831ee;color:#e7eaf2;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity .18s}
+.hh-flash{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 50%,rgba(248,113,113,.12),rgba(127,29,29,.78))}
+.hh-batt{display:inline-block;vertical-align:middle;width:54px;height:5px;border-radius:3px;overflow:hidden;background:var(--gui-line)}
+.hh-batt i{display:block;height:100%;width:100%;background:#22d3ee;transition:width .15s linear}
+.hh-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
+.hh .gui-card{font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.hh-list{margin:0;padding-left:18px;text-align:left;color:var(--gui-ink);font-size:12px;line-height:1.8}
+.hh-list b{color:var(--gui-accent)}
+.hh-digits{display:flex;justify-content:center;gap:8px;margin:0 0 12px}
+.hh-digits span{display:grid;place-items:center;width:42px;height:50px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-ink);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.hh-pad{display:grid;grid-template-columns:repeat(3,minmax(0,64px));gap:8px;justify-content:center;margin-top:8px}
+.hh-pad button{min-height:44px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.hh-pad button:hover{border-color:var(--gui-accent)}
+@keyframes hhShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.hh-shake{animation:hhShake .36s ease}
+.game-app[data-hh].touch>.gui-pad.custom-pad{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:0;padding:10px 14px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface)}
+.hh-touch-layout{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.hh-dpad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,44px);gap:4px}
+.hh-row{display:contents}
+.hh-dpad [data-vk="u"]{grid-area:1/2}
+.hh-dpad [data-vk="l"]{grid-area:2/1}
+.hh-dpad [data-vk="d"]{grid-area:3/2}
+.hh-dpad [data-vk="r"]{grid-area:2/3}
+.hh-acts{display:flex;gap:8px}
+.hh-acts [data-va="match"]{color:var(--gui-amber);border-color:var(--gui-amber)}
+.hh-acts [data-va="flash"]{color:#22d3ee;border-color:#22d3ee}
+.hh-acts [data-va="interact"]{color:var(--gui-accent);border-color:var(--gui-accent)}
+@media (pointer:coarse){.game-app[data-hh]>.gui-pad.custom-pad{display:flex}}
+@media (max-width:640px){
+  .game-app[data-hh].game-fill>.game-panel.hh-panel[data-board]{padding-top:108px;border-radius:10px;min-height:260px}
+  .game-app[data-hh].game-fill>.game-panel.hh-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+  .hh-panel:has(.gui-ov:not([hidden]))>.hh-canvas{top:calc(50% + 54px)}
+  .hh-dpad{grid-template-columns:repeat(3,42px);grid-template-rows:repeat(3,42px);gap:3px}
+  .hh-acts .gui-key{width:56px;height:56px}
+  .hh-toast{top:114px;font-size:10px}
+}
+@media (prefers-reduced-motion:reduce){.hh-shake{animation:none}.hh-batt i,.hh-toast{transition:none}}
+`;
+
 
 /* ================= pure helpers (also used by tests) ================= */
 
@@ -245,6 +294,7 @@ export const _test = { mulberry32, genLevel, makeLevel, buildAdj, bfs, isSolvabl
 /* ============================ mount ============================ */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"haunted-house"), GAME_CSS);
     const { onExit = () => { } } = context;
 
     let state = null;
@@ -1375,6 +1425,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"haunted-house"));
             destroyed = true;
             if (raf) cancelAnimationFrame(raf);
             document.removeEventListener("keydown", onKeyDown);

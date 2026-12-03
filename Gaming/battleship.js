@@ -1,6 +1,124 @@
 ﻿/* ==== battleship.js — ES module (mount/destroy template) ==== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 import { iconSVG } from "../JS/icons.js";
+
+const GAME_CSS = `
+/* ---- battleship (.bsr) ---- */
+.bsr{--bs-acc:#6366f1;--bs-warn:#fbbf24;--bs-ink:#e2e8f0;--bs-mut:#8b95a9;--bs-line:#263244;--bs-soft:#111827;
+  width:100%;max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:10px;min-height:0;color:var(--gui-ink)}
+.bsr *{box-sizing:border-box}
+.bsr .bs-chip.status[data-tone="you"]{color:#34d399;border-color:#34d39955}
+.bsr .bs-chip.status[data-tone="foe"]{color:#f87171;border-color:#f8717155}
+.bsr .bs-chip.status[data-tone="idle"],.bsr .bs-chip.warn{color:var(--gui-amber);border-color:#fbbf2455}
+.bsr .bs-b{background:var(--gui-surface);border:1px solid var(--gui-line);color:var(--gui-ink);border-radius:9px;padding:8px 12px;min-height:36px;font-size:12.5px;font-weight:600;cursor:pointer;transition:border-color .15s,background .15s}
+.bsr .bs-b:hover:not(:disabled){border-color:var(--gui-accent)}
+.bsr .bs-b:disabled{opacity:.4;cursor:default}
+.bsr .bs-b.pri{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.bsr .bs-b.on{border-color:var(--gui-amber);color:var(--gui-amber);background:var(--gui-accent-soft)}
+.bsr .bs-b.danger{color:var(--gui-red);border-color:#f8717155}
+.bsr .bs-b.danger:hover:not(:disabled){border-color:var(--gui-red)}
+.bsr .bs-b em{font-style:normal;color:var(--gui-amber);margin-left:4px;font-size:11px}
+.bsr .bs-b.icon{display:inline-flex;align-items:center;justify-content:center;padding:8px 10px}
+.bsr .bs-b.icon svg{display:block;transition:transform .15s}
+.bsr [data-rotate][data-vert="1"] svg{transform:rotate(90deg)}
+/* Board owns all remaining height; its SVG content keeps its 1:1 viewBox ratio. */
+.bsr .game-panel.bs-stage{position:relative;display:flex;flex-direction:column;gap:8px;padding:56px 12px 12px;min-width:0;min-height:420px;flex:1 1 auto;overflow:hidden;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft)}
+.bsr [data-board] .gui-board-top{z-index:3}
+.bsr [data-board] .gui-ov{z-index:4}
+.bsr .bs-bar{display:flex;flex-direction:column;gap:8px;align-items:center;flex:none;min-width:0}
+.bsr .bs-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.bsr .bs-shop{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:6px}
+.bsr .bs-ships{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.bsr .bs-ship{background:var(--gui-surface);border:1px solid var(--gui-line);border-radius:9px;padding:8px 12px;min-height:36px;font-size:11.5px;font-weight:600;color:var(--gui-muted);cursor:pointer}
+.bsr .bs-ship.sel{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.bsr .bs-ship.done{opacity:.35;cursor:default}
+.bsr .bs-boards{flex:1 1 auto;min-height:0;display:flex;gap:16px;justify-content:center;align-items:stretch;min-width:0}
+.bsr .bs-col{display:flex;flex-direction:column;gap:6px;align-items:center;min-width:0;min-height:0;flex:1 1 320px;max-width:380px}
+.bsr .bs-head{font-size:10px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:var(--gui-muted);flex:none}
+.bsr .bs-board{flex:1 1 auto;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;padding:0;border:0;background:transparent}
+.bsr .bs-board svg{width:100%;height:100%;display:block;border-radius:12px;background:#0a0f1c;border:1px solid #1e293b}
+.bsr .bs-board[data-board-side="foe"] svg{cursor:crosshair}
+.bsr .bs-board[data-board-side="you"] svg{cursor:pointer}
+.bsr .bs-board.aim svg{box-shadow:0 0 0 2px rgba(99,102,241,.5)}
+.bsr .bs-cell{display:initial;fill:#0d1526;stroke:#1c2740;stroke-width:1}
+.bsr .bs-buffer{fill:rgba(148,163,184,.045);stroke:#33415588;stroke-width:1;stroke-dasharray:4 3}
+.bsr .bs-gb-ok{fill:none;stroke:#34d39988;stroke-width:1;stroke-dasharray:4 3}
+.bsr .bs-gb-bad{fill:none;stroke:#f8717188;stroke-width:1;stroke-dasharray:4 3}
+.bsr .bs-g-ok{fill:rgba(52,211,153,.18);stroke:#34d399;stroke-width:1.4}
+.bsr .bs-g-bad{fill:rgba(248,113,113,.16);stroke:#f87171;stroke-width:1.4}
+.bsr .bs-g-aim{fill:rgba(251,191,36,.12);stroke:#fbbf24;stroke-width:1.2;stroke-dasharray:5 3}
+.bsr .bs-g-nuke{fill:rgba(248,113,113,.2);stroke:#f87171;stroke-width:1.4;stroke-dasharray:6 3}
+.bsr .bs-cursor{fill:none;stroke:var(--bs-ink);stroke-width:1.5;stroke-dasharray:5 4}
+.bsr .bs-shipart .hull{fill:#2c4a7c;stroke:#8fb0ff;stroke-width:1.6}
+.bsr .bs-shipart .deck{fill:#3a5c96}
+.bsr .bs-shipart .bridge{fill:#5b7bb4;stroke:#a9c4f5;stroke-width:.8}
+.bsr .bs-shipart .turret{fill:#22355c;stroke:#8fb0ff;stroke-width:1}
+.bsr .bs-shipart .barrel{stroke:#8fb0ff;stroke-width:1.6;stroke-linecap:round}
+.bsr .bs-shipart .mast{fill:#c7d8f7}
+.bsr .bs-shipart.sunk .hull{fill:#471c24;stroke:#f87171}
+.bsr .bs-shipart.sunk .deck{fill:#571f29}
+.bsr .bs-shipart.sunk .bridge{fill:#6b2530;stroke:#f87171}
+.bsr .bs-shipart.sunk .turret{fill:#3a161d;stroke:#f87171}
+.bsr .bs-shipart.sunk .barrel{stroke:#f87171}
+.bsr .bs-shipart.sunk .mast{fill:#fca5a5}
+.bsr .bs-shipart.ghost{opacity:.32}
+.bsr .bs-shipart.ghost .hull{stroke-dasharray:4 3}
+.bsr .bs-missdot{fill:none;stroke:#64748b;stroke-width:1.6}
+.bsr .bs-mine{fill:#1f2937;stroke:#f59e0b;stroke-width:1.4}
+.bsr .bs-spike{stroke:#f59e0b;stroke-width:1.2;stroke-linecap:round}
+.bsr .bs-scan1{fill:none;stroke:#fbbf24;stroke-width:1.4}
+.bsr .bs-scan0{fill:#475569}
+.bsr .bs-scan2{stroke:#f87171;stroke-width:1.6;stroke-linecap:round}
+.bsr .bs-fleet{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;gap:3px;width:100%;flex:none}
+.bsr .bs-frow{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--gui-muted);background:var(--gui-surface);border-radius:6px;padding:3px 6px}
+.bsr .bs-frow.sunk{color:#f87171}
+.bsr .bs-frow.sunk span:first-child{text-decoration:line-through}
+.bsr .bs-pips{display:flex;gap:3px}
+.bsr .bs-pips i{width:8px;height:8px;border-radius:2px;background:#26324a}
+.bsr .bs-pips i.on{background:#fb923c}
+.bsr .bs-frow.sunk .bs-pips i{background:#ef4444}
+.bsr .bs-toasts{position:absolute;top:4px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;z-index:6;pointer-events:none;max-width:calc(100% - 16px)}
+.bsr .bs-toast{background:#0f172aee;border:1px solid #ffffff22;color:#e5e7eb;padding:6px 14px;border-radius:999px;font-size:12px;font-weight:600;text-align:center;animation:bsToast 2.6s forwards}
+.bsr .bs-toast.good{border-color:#34d39966;color:#a7f3d0}
+.bsr .bs-toast.bad{border-color:#f8717166;color:#fecaca}
+@keyframes bsToast{0%{opacity:0;transform:translateY(-6px)}10%{opacity:1;transform:none}82%{opacity:1}100%{opacity:0}}
+.bsr .bs-fx .ring{fill:none;stroke:#7dd3fc;stroke-width:2;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsRing 1.15s ease-out forwards}
+.bsr .fx-miss .r2{animation-delay:.22s;stroke:#38bdf8}
+.bsr .fx-miss .splash{fill:#bae6fd;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsSplash 1s ease-out forwards}
+.bsr .fx-hit .flash,.bsr .fx-sunk .flash,.bsr .fx-mine .flash{fill:#fbbf24;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsFlash .95s ease-out forwards}
+.bsr .fx-mine .flash{fill:#f59e0b}
+.bsr .fx-hit .ring,.bsr .fx-sunk .ring,.bsr .fx-mine .ring{stroke:#fb923c}
+.bsr .bs-fx .boom{fill:#fb923c;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsBoom 1.3s cubic-bezier(.2,.9,.3,1.15) forwards}
+.bsr .bs-fx .smoke{fill:#94a3b8;opacity:0;animation:bsSmoke 1.45s ease-out forwards}
+.bsr .bs-fx .s2{animation-delay:.16s}
+.bsr .fx-sunk .sink{stroke:#f87171;animation-duration:1.5s}
+.bsr .fx-scan .ring{stroke:#fbbf24;animation-duration:1.3s}
+.bsr .fx-repair .ring{stroke:#34d399}
+.bsr .bs-fx .nuke-blast{fill:#fbbf24;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsNukeBlast 1.4s ease-out forwards}
+.bsr .bs-fx .nuke-ring{fill:none;stroke:#fca5a5;stroke-width:3;opacity:0;transform-box:fill-box;transform-origin:center;animation:bsRing 1.5s ease-out forwards}
+.bsr .bs-fx .nuke-ring.r2{animation-delay:.18s;stroke:#fbbf24}
+.bsr .bs-torpedo{transition:transform .11s linear;pointer-events:none}
+.bsr .bs-torpedo .wake{stroke:#7dd3fc;stroke-width:2.4;stroke-linecap:round;opacity:.75}
+.bsr .bs-torpedo .body{fill:#e2e8f0;stroke:#38bdf8;stroke-width:1.2}
+.bsr .bs-torpedo .tip.vert{transform:rotate(90deg)}
+@keyframes bsNukeBlast{0%{transform:scale(.1);opacity:.95}35%{transform:scale(1.1);opacity:.85}100%{transform:scale(1.7);opacity:0}}
+@keyframes bsRing{0%{transform:scale(.15);opacity:.9}100%{transform:scale(1.9);opacity:0}}
+@keyframes bsFlash{0%{transform:scale(.2);opacity:.95}55%{transform:scale(1.25);opacity:.5}100%{transform:scale(1.6);opacity:0}}
+@keyframes bsBoom{0%{transform:scale(.1);opacity:0}30%{transform:scale(1.15);opacity:1}70%{transform:scale(.95);opacity:1}100%{transform:scale(.85);opacity:0}}
+@keyframes bsSmoke{0%{opacity:0;transform:translateY(0)}25%{opacity:.7}100%{opacity:0;transform:translateY(-14px)}}
+@keyframes bsSplash{0%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(1.5)}}
+.bsr.game-fill > .bs-stage:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+@media (max-width:640px){
+.bsr .bs-boards{flex-direction:column;gap:10px;align-items:center}
+.bsr .bs-col{flex:0 0 auto;width:100%;max-width:340px}
+.bsr .bs-board{flex:none;width:min(320px,100%);aspect-ratio:1}
+.bsr .bs-stage{padding:48px 8px 8px;min-height:360px}
+}
+@media (pointer:coarse){
+.bsr .bs-b,.bsr .bs-ship{min-height:44px;padding:10px 14px}
+}
+`;
+
 
 export const META = {
   id: "battleship",
@@ -13,6 +131,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"battleship"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = (room && room.room) || null;
@@ -1376,6 +1495,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"battleship"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             root.removeEventListener("contextmenu", handleCtx);

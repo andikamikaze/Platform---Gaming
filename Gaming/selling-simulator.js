@@ -1,5 +1,162 @@
 /* ==== GAME: selling-simulator.js ==== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- selling-simulator (.ss-) ---- */
+.ss{--ss-wood:#3a2417;--ss-wood-2:#4a2f1b;--ss-gold:#ffcf4d;--ss-cream:#fff3d9;--ss-green:#37c26e;--ss-red:#e5533c;--ss-line:#6b4423;--ss-ink:#4a2f1b}
+.ss-panel{position:relative}
+.ss.game-fill>.ss-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:flex;flex-direction:column;overflow:hidden}
+.ss :where(svg,canvas,img){max-width:100%;height:auto}
+.ss .ss-board{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px;border:2px solid var(--ss-line);border-radius:14px;background:linear-gradient(#f9edcf 0 46%,#e8d3a8 46% 52%,#b07a42 52% 100%);overflow:auto}
+.ss[data-weather="hujan"] .ss-board,.ss .ss-board[data-view="desa"]{background:linear-gradient(#dfe8ee 0 40%,#c8d8b8 40% 100%)}
+.ss[data-part="malam"] .ss-board{background:linear-gradient(#2c3c55 0 46%,#22304a 46% 52%,#4a3524 52% 100%)}
+.ss .ss-topbar{display:flex;gap:8px;flex-wrap:wrap}
+.ss .ss-customer{flex:1 1 280px;position:relative;background:var(--ss-cream);border:3px solid var(--ss-line);border-radius:14px;padding:9px 12px;color:var(--ss-ink);box-shadow:0 4px 12px #0004;overflow:hidden}
+.ss .ss-customer::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;background:repeating-linear-gradient(90deg,#e5533c 0 22px,#ffcf4d 22px 44px)}
+.ss .ss-cust-top{display:flex;align-items:center;gap:8px;margin-top:4px;font-size:13px;flex-wrap:wrap}
+.ss .ss-cust-top b{color:#c0392b}
+.ss .ss-tag{background:var(--ss-gold);border:1px solid #c79a1e;color:#3a2417;border-radius:8px;padding:1px 7px;font-size:10px;font-weight:700}
+.ss .ss-cust-pat{margin-left:auto;font-size:11px;font-weight:700;color:#8a6d1a}
+.ss .ss-cust-say{font-size:12px;line-height:1.4;margin:5px 0}
+.ss .ss-cust-say b{color:#8e2318}
+.ss .ss-cust-items{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.ss .ss-order-chip{background:#fff;border:1px solid #d9c49c;border-radius:999px;padding:2px 8px;font-size:10.5px;font-weight:700}
+.ss .ss-pat{height:8px;border-radius:4px;background:#eee3c8;overflow:hidden}
+.ss .ss-pat i{display:block;height:100%;background:var(--ss-green);transition:width .15s linear}
+.ss .ss-season{flex:0 0 auto;min-width:180px;background:#2b1c10cc;border:2px solid var(--ss-line);border-radius:12px;padding:6px 10px;color:#ffe9a8;font-size:10px;font-weight:700;display:flex;flex-direction:column;gap:2px}
+.ss .ss-season span:last-child{color:#8dff9f}
+.ss .ss-cols{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:1.12fr 1fr;gap:10px}
+.ss .ss-board[data-view="desa"] .ss-cols{display:none}
+.ss .ss-col{display:flex;flex-direction:column;gap:10px;min-height:0}
+.ss .ss-card{display:flex;flex-direction:column;min-height:0;padding:10px;border:2px solid var(--ss-line);border-radius:14px;background:linear-gradient(#4a2f1b,#33200f);box-shadow:0 6px 16px #0005;color:var(--ss-cream)}
+.ss .ss-head{flex:none;font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--ss-gold);text-align:center;padding-bottom:7px;margin-bottom:7px;border-bottom:1px dashed #ffffff30}
+.ss .ss-sub{font-size:9px;letter-spacing:0;text-transform:none;color:#e8d3a8;font-weight:600}
+.ss .ss-menu{flex:1 1 auto;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:7px;padding-right:2px}
+.ss .ss-tile{border:2px solid transparent;border-radius:10px;background:#ffffff0d;padding:5px 3px;text-align:center;cursor:pointer;transition:transform .12s,background .15s,border-color .15s}
+.ss .ss-tile:hover{transform:translateY(-2px);background:#ffffff1c;border-color:var(--ss-gold)}
+.ss .ss-tile.zero{opacity:.5}
+.ss .ss-tile-top{display:flex;align-items:flex-start;justify-content:center;position:relative}
+.ss .ss-emoji{font-size:25px;line-height:1.1}
+.ss .ss-cnt{position:absolute;top:-2px;right:4px;min-width:19px;height:19px;border-radius:10px;background:#20130a;border:1px solid #8a6a42;color:#fff;font-size:10px;display:grid;place-items:center;padding:0 3px}
+.ss .ss-tile-name{font-size:9.5px;line-height:1.2;margin-top:2px;color:#f3e2c2}
+.ss .ss-tile-price{font-size:10px;font-weight:700;color:var(--ss-gold)}
+.ss .ss-cook{width:100%;margin-top:4px;padding:4px 2px;border-radius:7px;border:1px solid #2eb562;background:linear-gradient(#5fe394,#2eb562);color:#fff;font-size:9px;font-weight:700;cursor:pointer}
+.ss .ss-cook:disabled{opacity:.4;cursor:not-allowed}
+.ss .ss-ing{flex:none;display:flex;flex-wrap:wrap;gap:5px;max-height:120px;overflow:auto}
+.ss .ss-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #8a6a42;border-radius:999px;background:#fff3d9;color:var(--ss-ink);padding:3px 8px;font-size:10px;font-weight:700;cursor:pointer}
+.ss .ss-pill:hover:not(:disabled){background:var(--ss-gold)}
+.ss .ss-pill b{color:#8e2318}
+.ss .ss-pill em{font-style:normal;font-size:9px;color:#9c6a12}
+.ss .ss-pill:disabled{opacity:.45;cursor:not-allowed}
+.ss .ss-plate{flex:none;display:grid;grid-template-columns:repeat(8,1fr);gap:5px}
+.ss .ss-slot{aspect-ratio:1;display:grid;place-items:center;border:2px dashed #ffffff40;border-radius:9px;background:#ffffff08;font-size:21px}
+.ss .ss-slot.filled{border-style:solid;border-color:var(--ss-gold);background:var(--ss-cream)}
+.ss .ss-barwrap{flex:none;margin-top:8px}
+.ss .ss-bar{position:relative;height:16px;border-radius:8px;overflow:hidden;border:1px solid #00000060;background:linear-gradient(90deg,#e5533c 0 40%,#ffcf4d 40% 60%,#e5533c 60%)}
+.ss .ss-zone{position:absolute;left:40%;width:20%;top:0;bottom:0;border:2px dashed #fff;background:#ffffff35}
+.ss .ss-marker{position:absolute;top:-3px;width:5px;height:22px;border-radius:3px;background:#1d1d24;box-shadow:0 0 0 1px #fff8;left:0}
+.ss .ss-barwrap.ss-fry .ss-bar{background:linear-gradient(90deg,#e5533c 0 65%,#37c26e 65% 90%,#e5533c 90%)}
+.ss .ss-barwrap.ss-fry .ss-zone{left:65%;width:25%}
+.ss .ss-barhint{font-size:9.5px;text-align:center;color:#ffe9a8;margin-top:4px;font-weight:600}
+.ss .ss-actions{flex:none;display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ss .ss-btn{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:5px 10px;border:1px solid #8a6a42;border-radius:9px;background:#2b1c10;color:#ffe9a8;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.ss .ss-btn:hover:not(:disabled){border-color:var(--ss-gold);color:var(--ss-gold)}
+.ss .ss-btn:disabled{opacity:.4;cursor:not-allowed}
+.ss .ss-btn.ss-primary{background:linear-gradient(#ffd76e,#f0a92e);border-color:#c79a1e;color:#3a2417}
+.ss .ss-btn.ss-close{margin-top:8px;width:100%;justify-content:center;background:linear-gradient(#ff8a72,#e5533c);border-color:#a53225;color:#fff}
+.ss .ss-btn kbd{font:inherit;opacity:.65;font-size:9px}
+.ss .ss-pulse{animation:ssPulse .7s ease-in-out infinite}
+@keyframes ssPulse{50%{box-shadow:0 0 0 3px #ffcf4d55}}
+.ss .ss-note{flex:none;min-height:16px;margin-top:6px;font-size:10.5px;font-weight:600;line-height:1.35;color:#ffe0a8}
+.ss .ss-change{flex:none;margin-top:7px;padding:8px;border:2px solid var(--ss-gold);border-radius:11px;background:var(--ss-cream);color:var(--ss-ink)}
+.ss .ss-change-head{font-size:11px;font-weight:700;margin-bottom:6px}
+.ss .ss-denoms{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.ss .ss-denoms button,.ss .ss-change-foot button{border:1px solid #c79a1e;border-radius:8px;background:linear-gradient(#ffd76e,#f0a92e);color:#3a2417;font-size:10px;font-weight:800;padding:5px;cursor:pointer}
+.ss .ss-denoms button:disabled{opacity:.4;cursor:not-allowed}
+.ss .ss-change-foot{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:6px;font-size:10px}
+.ss .ss-change-foot span{margin-right:auto}
+.ss .ss-change-time{height:5px;border-radius:3px;background:#e5d9c0;overflow:hidden;margin-top:6px}
+.ss .ss-change-time i{display:block;height:100%;background:var(--ss-green)}
+.ss .ss-ledger{flex:none;font-size:11px}
+.ss .ss-kasrow{display:flex;justify-content:space-between;gap:8px;padding:3px 2px;border-bottom:1px dashed #ffffff25}
+.ss .ss-kasrow b{color:#fff}
+.ss .ss-kasrow b.plus{color:#8dff9f}
+.ss .ss-kasrow b.minus{color:#ff9a8a}
+.ss .ss-progress{height:7px;border-radius:4px;background:#ffffff20;overflow:hidden;margin-top:7px}
+.ss .ss-progress i{display:block;height:100%;background:linear-gradient(#8dff9f,#37c26e)}
+.ss .ss-target-note{font-size:9.5px;color:#e8d3a8;margin-top:3px;text-align:center}
+.ss .ss-packs{flex:none;max-height:96px;overflow:auto;margin-top:6px}
+.ss .ss-packrow{display:flex;align-items:center;gap:6px;justify-content:space-between;font-size:10px;padding:4px 2px;border-bottom:1px dashed #ffffff25}
+.ss .ss-packrow button{border:1px solid #2eb562;border-radius:7px;background:#37c26e;color:#fff;font-size:9px;font-weight:700;padding:3px 7px;cursor:pointer}
+.ss .ss-turn{border-color:var(--ss-gold);color:var(--ss-gold)}
+.ss .ss-report{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.ss .ss-report div{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:9px;background:#fff3d9;border:1px solid #d9c49c;color:#4a2f1b;font-size:11px}
+.ss .ss-report b{color:#8e2318}
+.ss .ss-village{flex:1 1 auto;min-height:0;overflow:auto;padding:6px 2px}
+.ss .ss-vil-head{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--ss-ink);font-weight:800;font-size:12px;margin-bottom:8px}
+.ss .ss-vil-head span{font-size:10px;font-weight:600;color:#6b4a2f}
+.ss .ss-vil-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-bottom:10px}
+.ss .ss-vil-spot{border:2px solid #8a6a42;border-radius:12px;background:#fff7e6;color:var(--ss-ink);padding:10px;text-align:left;cursor:pointer}
+.ss .ss-vil-spot:hover{border-color:var(--ss-gold);background:#fff1c8}
+.ss .ss-vil-spot i{font-style:normal;font-size:22px;display:block}
+.ss .ss-vil-spot b{display:block;font-size:11px;margin-top:4px}
+.ss .ss-vil-spot small{display:block;font-size:9px;color:#6b4a2f;line-height:1.3}
+.ss .ss-vil-panel{background:#ffffffcc;border:2px solid #d9c49c;border-radius:12px;padding:10px;color:var(--ss-ink)}
+.ss .ss-phone{color:var(--ss-ink)}
+.ss .ss-ph-nav{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
+.ss .ss-ph-app{border:1px solid #d9c49c;border-radius:8px;background:#fff7e6;color:#4a2f1b;padding:4px 8px;font-size:10px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.ss .ss-ph-app.on{background:#fff0c2;border-color:#c79a1e}
+.ss .ss-ph-body{max-height:60vh;overflow:auto}
+.ss .ss-ph-home{display:flex;flex-direction:column;gap:10px}
+.ss .ss-ph-hero{background:linear-gradient(#4a2f1b,#33200f);color:#ffe9a8;border-radius:12px;padding:12px}
+.ss .ss-ph-hero b{font-size:22px;display:block;color:#8dff9f}
+.ss .ss-ph-hero span{font-size:11px}
+.ss .ss-ph-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.ss .ss-ph-tile{border:1px solid #d9c49c;border-radius:12px;background:#fff7e6;padding:10px;text-align:center;cursor:pointer;color:#4a2f1b}
+.ss .ss-ph-tile i{font-style:normal;font-size:22px;display:block}
+.ss .ss-ph-tile span{font-size:10px;font-weight:700}
+.ss .ss-ph-sec h4{font-size:12px;margin:8px 0 4px;color:#4a2f1b}
+.ss .ss-ph-sec h4 small{font-weight:600;color:#6b4a2f}
+.ss .ss-ph-list{display:flex;flex-direction:column;gap:4px}
+.ss .ss-ph-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 6px;border-bottom:1px dashed #e5d9c0;font-size:11px}
+.ss .ss-ph-row.col{flex-direction:column;align-items:flex-start}
+.ss .ss-ph-row.me{background:#fff0c2;border-radius:6px}
+.ss .ss-ph-row span small,.ss .ss-ph-note small{color:#6b4a2f;font-size:10px}
+.ss .ss-ph-row b.ok{color:#1e8a4a}
+.ss .ss-ph-row b.bad{color:#c0392b}
+.ss .ss-ph-note{font-size:10px;color:#6b4a2f;margin-top:4px;line-height:1.4}
+.ss .ss-ph-btn{border:1px solid #c79a1e;border-radius:7px;background:#fff3d9;color:#4a2f1b;padding:3px 8px;font-size:10px;font-weight:700;cursor:pointer}
+.ss .ss-ph-btn.on{background:linear-gradient(#ffd76e,#f0a92e)}
+.ss .ss-ph-btn.bad{background:#ffe0da;border-color:#c0392b;color:#a93226}
+.ss .ss-ph-btn.wide{width:100%;justify-content:center;margin-top:6px}
+.ss .ss-ph-btn:disabled{opacity:.5;cursor:not-allowed}
+.ss .ss-ph-bar{width:100%;height:6px;border-radius:3px;background:#eee3c8;overflow:hidden}
+.ss .ss-ph-bar i{display:block;height:100%;background:linear-gradient(#8dff9f,#37c26e)}
+.ss .ss-ph-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-bottom:8px}
+.ss .ss-ph-stats div{background:#fff3d9;border:1px solid #e5d9c0;border-radius:8px;padding:6px;font-size:10px}
+.ss .ss-ph-stats b{display:block;font-size:13px;color:#1e8a4a}
+.ss .ss-ph-stats u{text-decoration:none;color:#6b4a2f;font-size:9px}
+.ss .ss-ph-markup{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.ss .ss-ph-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:6px 0}
+.ss .ss-cal-d{background:#fff;border:1px solid #e5d9c0;border-radius:6px;padding:4px 2px;text-align:center;font-size:10px;font-weight:700;color:#4a2f1b;min-height:28px}
+.ss .ss-cal-d.on{background:#ffd76e;border-color:#c79a1e}
+.ss .ss-cal-d small{display:block;font-size:8px}
+@media (max-width:760px){
+.ss .ss-topbar{flex-direction:column}
+.ss .ss-season{min-width:auto}
+.ss .ss-board{padding:8px;gap:8px}
+.ss .ss-cols{grid-template-columns:1fr;overflow:auto}
+.ss .ss-card{min-height:auto}
+.ss .ss-menu{grid-template-columns:repeat(auto-fill,minmax(78px,1fr));max-height:220px}
+.ss .ss-plate{grid-template-columns:repeat(8,1fr)}
+.ss .ss-slot{font-size:18px}
+.ss .ss-ing{max-height:none}
+}
+@media (pointer:coarse){
+.ss .ss-cook,.ss .ss-btn,.ss .ss-pill{min-height:40px}
+}
+`;
+
 
 /* Selling Simulator — village warung tycoon (Phase A+).
    Core loop: stock etalase, time the wok/fry, serve patient customers, make change.
@@ -22,6 +179,7 @@ const SAVE_KEY = "sellingSimSave_v1";
 const SAVE_VER = 2;
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"selling-simulator"), GAME_CSS);
     const { category = META.category, onExit = () => { } } = context;
 
     /* ---------------- constants ---------------- */
@@ -1631,6 +1789,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"selling-simulator"));
             try { saveState(); } catch (_) {}
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);

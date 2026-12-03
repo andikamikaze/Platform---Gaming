@@ -18,7 +18,66 @@
     A-Z, Enter (start), Esc (tutup panel) dan mouse untuk desktop.
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- word-guess (.wg-) ---- */
+.wg-board[data-board]{position:relative;display:flex;flex-direction:column;min-height:0;padding:14px;overflow:hidden}
+.wg-play{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;gap:12px}
+.wg-main{display:grid;grid-template-columns:minmax(160px,240px) minmax(0,1fr);gap:16px;align-items:stretch;flex:1 1 auto;min-height:0}
+.wg-left,.wg-right{display:flex;flex-direction:column;min-width:0;gap:12px}
+.wg-left{align-items:center;justify-content:center;padding:12px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft)}
+.wg-fig{width:min(100%,220px);height:auto;display:block}
+.wg-part{opacity:.08;transition:opacity .18s ease}
+.wg-part.wg-on{opacity:1}
+.wg-hintbox{width:100%;padding:10px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-muted);font:600 12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+.wg-hintbox b{color:var(--gui-ink)}
+.wg-unlocked{margin-top:4px;color:var(--gui-ink)}
+.wg-right{justify-content:center;padding:12px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface)}
+.wg-slots{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;min-height:56px}
+.wg-slot{width:clamp(34px,4.5vw,48px);height:clamp(42px,5.2vw,56px);display:grid;place-items:center;border-bottom:3px solid var(--gui-line);color:var(--gui-muted);font:700 clamp(20px,3vw,30px)/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+.wg-slot span{opacity:0;transform:translateY(6px);transition:opacity .15s ease,transform .15s ease}
+.wg-slot.wg-in{color:var(--gui-ink);border-bottom-color:var(--gui-accent)}
+.wg-slot.wg-in span,.wg-slot.wg-reveal span{opacity:1;transform:none}
+.wg-slot.wg-reveal{color:var(--gui-red);border-bottom-color:var(--gui-red)}
+.wg-slot.wg-new span{animation:wgPop .22s ease}
+@keyframes wgPop{0%{transform:translateY(6px) scale(.8);opacity:0}100%{transform:none;opacity:1}}
+.wg-last{min-height:20px;text-align:center;color:var(--gui-muted);font:600 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.wg-keys{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:6px;width:100%}
+.wg-key{min-height:44px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-ink);font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;transition:border-color .12s ease,background .12s ease,color .12s ease,transform .08s ease}
+.wg-key:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.wg-key:active:not(:disabled){transform:translateY(1px)}
+.wg-key:disabled{cursor:default}
+.wg-key.wg-hit{background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.wg-key.wg-miss{background:transparent;color:var(--gui-muted);opacity:.45}
+.wg-key.wg-off{opacity:.7}
+.wg-banner{padding:10px 14px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);color:var(--gui-ink);text-align:center;font:600 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.wg-banner b{color:var(--gui-accent)}
+.wg-toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%) translateY(8px);padding:8px 14px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;z-index:3;box-shadow:var(--gui-shadow)}
+.wg-toast.wg-on{opacity:1;transform:translateX(-50%) translateY(0)}
+.wg-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.wg-peek-word{padding:14px 16px;margin:0 0 10px;border:1px dashed var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);color:var(--gui-ink);font:700 clamp(24px,5vw,40px)/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-align:center}
+.wg-final{font:700 13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.wg-badge{display:inline-flex;align-items:center;padding:5px 10px;border:1px solid var(--gui-amber);border-radius:999px;color:var(--gui-amber);font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase}
+@media (max-width:900px){
+.wg-main{grid-template-columns:1fr;gap:12px}
+.wg-left{flex-direction:row;align-items:center;justify-content:center;gap:12px}
+.wg-fig{width:min(38vw,180px)}
+.wg-hintbox{flex:1 1 0}
+}
+@media (max-width:640px){
+.wg-board[data-board]{padding:10px}
+.wg-left{flex-direction:column}
+.wg-fig{width:min(52vw,170px)}
+.wg-keys{grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.wg-key{min-height:42px;font-size:12px}
+.wg-slot{width:clamp(28px,8vw,40px);height:clamp(38px,10vw,48px)}
+}
+@media (prefers-reduced-motion:reduce){
+.wg-part,.wg-slot span,.wg-key,.wg-toast{transition:none;animation:none}
+}
+`;
+
 
 export const META = {
   id: "word-guess", // harus sama dengan nama file (tanpa .js)
@@ -280,6 +339,7 @@ function applyGuess(word, guessed, letter) {
 /* ---------- end pure logic ---------- */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"word-guess"), GAME_CSS);
   const { onExit = () => {} } = context;
   let state = null;
 
@@ -906,6 +966,7 @@ export function mount(root, context = {}) {
 
   return {
     destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"word-guess"));
       root.removeEventListener("click", handleClick);
       document.removeEventListener("keydown", handleKey);
       clearTimers();

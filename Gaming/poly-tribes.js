@@ -5,7 +5,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
     id: "poly-tribes",
@@ -16,6 +16,65 @@ export const META = {
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 39L21 15l14 24"/><path d="M15 39v-9h12v9"/><path d="M5 39h32"/><path d="M40 41l4-28"/><path d="M44 13l-3 3m3-3l3 3"/></svg>',
     bg: ["#22c55e", "#14532d"],
 };
+
+const GAME_CSS = `
+/* ---- poly-tribes (.pt) ---- */
+.game-app.pt{color:var(--gui-ink)}
+.game-app.pt > .pt-board[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:clamp(320px,58vh,640px);padding:64px 10px 10px;border:1px solid var(--gui-line);border-radius:12px;background:#0c1117;overflow:hidden}
+.game-app.pt > .pt-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(72dvh,640px)}
+.pt-mapwrap{flex:1 1 auto;min-height:0;overflow:auto;border-radius:10px;touch-action:pan-x pan-y;overscroll-behavior:contain;background:#0c1117}
+.pt-mapwrap svg{display:block;max-width:none;height:auto}
+.pt-hit{fill:transparent;cursor:pointer}
+.pt-hit:hover{fill:rgba(255,255,255,.06)}
+.pt-selr{animation:pt-sel 1.2s ease-in-out infinite;transform-origin:center}
+@keyframes pt-sel{0%,100%{opacity:.55}50%{opacity:1}}
+.pt-zoom{position:absolute;right:16px;bottom:16px;z-index:2;display:flex;flex-direction:column;gap:6px}
+.pt-zoom .gui-btn{width:38px;height:38px;min-height:38px;padding:0;border-radius:10px;background:color-mix(in srgb,var(--gui-surface) 92%,transparent);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.pt-zoom .gui-btn svg{width:18px;height:18px}
+.pt-dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+.pt-toast{position:absolute;left:50%;bottom:14px;z-index:2;transform:translateX(-50%);max-width:min(92%,520px);padding:8px 14px;border:1px solid var(--gui-line);border-radius:999px;background:color-mix(in srgb,var(--gui-surface) 94%,transparent);color:var(--gui-ink);font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif;text-align:center;box-shadow:var(--gui-shadow);pointer-events:none}
+/* modal content */
+.pt-modal-scroll{display:flex;flex-direction:column;gap:10px;color:var(--gui-ink);font:500 13px/1.55 ui-sans-serif,system-ui,sans-serif}
+.pt-modal-scroll h3{margin:0;font:700 18px/1.2 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink)}
+.pt-modal-scroll h4{margin:4px 0 0;font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--gui-muted)}
+.pt-modal-scroll p{margin:0;color:var(--gui-muted)}
+.pt-modal-scroll ul{margin:0;padding-left:18px;color:var(--gui-muted)}
+.pt-modal-scroll li{margin:2px 0}
+.pt-modal-scroll b{color:var(--gui-ink)}
+.pt-chips{display:flex;flex-wrap:wrap;gap:8px}
+.pt-tribe,.pt-pick,.pt-card,.pt-row{border:1px solid var(--gui-line);background:var(--gui-surface-soft);color:var(--gui-ink);border-radius:10px}
+.pt-tribe,.pt-pick,.pt-card{display:flex;flex-direction:column;gap:2px;padding:10px 12px;text-align:left;cursor:pointer;font:inherit}
+.pt-tribe b,.pt-pick b,.pt-card b,.pt-row b{font-size:13px;color:var(--gui-ink)}
+.pt-tribe small,.pt-card small,.pt-row small,.pt-note{font-size:12px;line-height:1.45;color:var(--gui-muted)}
+.pt-tribe:hover,.pt-pick:hover,.pt-card:hover:not(:disabled){border-color:var(--gui-accent)}
+.pt-tribe.on,.pt-pick.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.pt-tribe.on b,.pt-tribe.on small,.pt-pick.on b{color:inherit}
+.pt-pick{flex-direction:row;align-items:center;justify-content:center;min-height:38px;padding:8px 12px;font-weight:700;font-size:12px}
+.pt-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.pt-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px}
+.pt-rl{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pt-owned{font:700 12px/1 ui-monospace,monospace;color:var(--gui-green);white-space:nowrap}
+.pt-input{width:100%;min-height:42px;padding:9px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-ink);font:600 13px/1.2 ui-monospace,monospace}
+.pt-input:focus{outline:2px solid var(--gui-accent);outline-offset:1px;border-color:var(--gui-accent)}
+.pt-modalbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.pt-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:8px 14px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1 ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
+.pt-btn:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.pt-btn.primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.pt-btn.primary:hover:not(:disabled){color:var(--gui-on-primary);opacity:.92}
+.pt-btn.ghost{background:transparent}
+.pt-btn.small{min-height:34px;padding:6px 10px;font-size:10px}
+.pt-btn:disabled,.pt-card:disabled{opacity:.45;cursor:not-allowed}
+.pt-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--gui-line);border-bottom-width:2px;border-radius:5px;background:var(--gui-surface-soft);color:var(--gui-ink);font:600 11px/1.2 ui-monospace,monospace}
+@media (max-width:640px){
+  .game-app.pt > .pt-board[data-board]{min-height:clamp(300px,56vh,560px);padding:88px 8px 8px}
+  .game-app.pt > .pt-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,560px)}
+  .pt-zoom{right:12px;bottom:12px}
+  .pt-zoom .gui-btn{width:36px;height:36px;min-height:36px}
+  .pt-cards{grid-template-columns:1fr}
+  .pt-row{flex-direction:column;align-items:stretch}
+  .pt-owned,.pt-row .pt-btn{align-self:flex-start}
+}
+`;
 
 /* ================= konstanta aturan main ================= */
 
@@ -435,6 +494,7 @@ function runBot(st) {
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0; // indeks koneksi: host=0, guest=1
@@ -1411,6 +1471,7 @@ export function mount(root, context = {}) {
             window.removeEventListener("pointermove", onPointerMove);
             window.removeEventListener("pointerup", onPointerUp);
             window.removeEventListener("keydown", handleKey);
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

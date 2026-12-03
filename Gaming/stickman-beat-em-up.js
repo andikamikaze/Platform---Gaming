@@ -491,6 +491,73 @@ export function mount(root, context = {}) {
     let state = null;
     let level = null;
 
+    /* ---------- recovered game styles (no GAME_CSS helper) ---------- */
+    const sbeuStyle = document.createElement("style");
+    sbeuStyle.dataset.sbeu = "1";
+    sbeuStyle.textContent = `[data-sb]{--bg:#0b1122;--panel:#0e162e;--line:#1f2b47;--txt:#dbe4f3;--dim:#8fa3c8;--acc:#22d3ee;--bad:#fb7185;--warn:#fbbf24;--good:#34d399;color:var(--txt);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+[data-sb] *{box-sizing:border-box}
+[data-sb].game-fill{gap:0}
+[data-sb] .sb-board{position:relative;width:100%;aspect-ratio:960/430;flex:0 0 auto;background:#070c1c;border:1px solid var(--line);border-radius:12px;overflow:hidden;touch-action:none}
+[data-sb] .sb-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+[data-sb] .sb-banner{position:absolute;top:13%;left:0;right:0;text-align:center;pointer-events:none;opacity:0;z-index:2}
+@keyframes sbBanner{0%{opacity:0;transform:translateY(10px)}12%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
+@keyframes sbPulse{0%,100%{opacity:1}50%{opacity:.5}}
+[data-sb] .sb-banner.show{animation:sbBanner 2s ease forwards}
+[data-sb] .sb-banner b{display:block;font-size:26px;font-weight:900;letter-spacing:.18em;text-shadow:0 2px 14px #000}
+[data-sb] .sb-banner span{font-size:12px;color:var(--dim);letter-spacing:.08em}
+[data-sb] .sb-chip{display:inline-flex;align-items:center;gap:6px;font-size:10px;color:var(--dim);border:1px solid var(--line);border-radius:99px;padding:5px 9px;white-space:nowrap;background:color-mix(in srgb,var(--panel) 92%,transparent)}
+[data-sb] .sb-chip b,[data-sb] .sb-chip .sb-bar+b{color:var(--txt);font-variant-numeric:tabular-nums}
+[data-sb] .sb-bar{display:inline-block;width:90px;height:7px;border-radius:99px;background:#16223f;overflow:hidden;vertical-align:middle}
+[data-sb] .sb-bar i{display:block;height:100%;width:100%;background:var(--acc);border-radius:99px;transition:width .15s,background .3s}
+[data-sb] .sb-ally{color:var(--dim)}
+[data-sb] .sb-ally b{color:#a3e635}
+[data-sb] .sb-pips{display:inline-flex;gap:3px}
+[data-sb] .sb-pips i{width:8px;height:8px;border-radius:99px;background:#16223f;border:1px solid var(--line);transition:background .12s}
+[data-sb] .sb-pips i.on{background:var(--acc);border-color:var(--acc)}
+[data-sb] .sb-pips.ready i{box-shadow:0 0 8px #22d3ee99;animation:sbPulse 1s infinite}
+[data-sb] .sb-areas{display:inline-flex;gap:4px;align-items:center}
+[data-sb] .sb-areas i{width:8px;height:8px;border-radius:2px;background:#16223f;border:1px solid var(--line);transform:rotate(45deg)}
+[data-sb] .sb-areas i.done{background:var(--good);border-color:var(--good)}
+[data-sb] .sb-areas i.cur{border-color:var(--acc);box-shadow:0 0 6px #22d3ee66}
+[data-sb] .sb-sub{margin:0 0 12px;font-size:12px;color:var(--dim);line-height:1.5}
+[data-sb] .sb-how{margin:0 0 10px;padding:0;list-style:none;display:grid;gap:7px;font-size:12px;color:var(--txt)}
+[data-sb] .sb-how li{padding-left:16px;position:relative;line-height:1.45}
+[data-sb] .sb-how li::before{content:"";position:absolute;left:0;top:7px;width:6px;height:6px;border-radius:2px;background:var(--acc);transform:rotate(45deg)}
+[data-sb] .sb-how b{color:var(--acc);font-weight:700}
+[data-sb] .sb-note{font-size:11px;color:var(--warn);margin:0;line-height:1.4}
+[data-sb] .sb-endtitle{font-size:24px;font-weight:900;letter-spacing:.14em;margin:0}
+[data-sb] .sb-endtitle.win{color:var(--good)}
+[data-sb] .sb-endtitle.lose{color:var(--bad)}
+[data-sb] .sb-endscore{font-size:13px;margin:0 0 12px;color:var(--dim);line-height:1.5}
+[data-sb] .sb-endscore b{color:var(--txt);font-size:17px}
+[data-sb] .sb-touch{display:none;justify-content:space-between;align-items:center;margin-top:8px;padding:6px;gap:10px;user-select:none;-webkit-user-select:none}
+[data-sb] .sb-tleft,[data-sb] .sb-tright{display:flex;gap:10px}
+[data-sb] .sb-tbtn{width:60px;height:60px;border-radius:99px;border:1px solid var(--line);background:#121e3a;color:var(--txt);font-size:15px;font-weight:900;touch-action:none;-webkit-tap-highlight-color:transparent;cursor:pointer}
+[data-sb] .sb-tbtn:active,[data-sb] .sb-tbtn.held{background:#1c2c52;border-color:var(--acc)}
+[data-sb] .sb-ta{background:#3f1d2b;border-color:#6b2440;color:#fecdd3}
+[data-sb] .sb-ta:active,[data-sb] .sb-ta.held{background:#7f1d3a}
+[data-sb] .sb-ts{background:#12303a;border-color:#155e6e;color:#a5f3fc;font-size:12px}
+[data-sb] .sb-ts.ready{box-shadow:0 0 14px #22d3ee88;border-color:var(--acc);animation:sbPulse 1s infinite}
+[data-sb] .sb-tj{font-size:11px}
+@media (pointer:coarse),(max-width:760px){[data-sb] .sb-touch{display:flex}[data-sb] .sb-bar{width:80px}}
+@media (max-width:640px){[data-sb] .gui-board-top .sb-chip{padding:3px 6px;font-size:9px}[data-sb] .gui-board-top .sb-chip .sb-bar{width:56px}[data-sb] .sb-note{display:none}}
+@media (max-width:480px){
+[data-sb] .sb-touch{flex-wrap:wrap;justify-content:center;gap:8px}
+[data-sb] .sb-tleft,[data-sb] .sb-tright{justify-content:center;gap:8px}
+[data-sb] .sb-tbtn{width:44px;height:44px;min-width:44px;min-height:44px}
+[data-sb] .sb-ts{font-size:10px}
+}
+@media (prefers-reduced-motion:reduce){[data-sb] *{animation:none!important;transition:none!important}}
+[data-sb].game-fill > .sb-board{aspect-ratio:960/430;flex:0 0 auto;min-height:0}
+@media (max-width:640px){
+[data-sb].game-fill > .sb-board:not(:has(.gui-ov:not([hidden]))){aspect-ratio:960/430;flex:0 0 auto}
+[data-sb].game-fill > .sb-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+[data-sb].game-fill > .sb-board:has(.gui-ov:not([hidden])) .sb-canvas{position:absolute;top:50%;height:auto;aspect-ratio:960/430;transform:translateY(-50%)}
+}
+[data-sb] .gui-btn.off{opacity:.45}
+[data-sb] .gui-btn.on{border-color:var(--acc);color:var(--acc)}
+[data-sb] .sb-chip[data-wpnchip][hidden]{display:none}`;
+
     /* ---------- shell (UI kit) ---------- */
     const shell = createGameShell(root, {
       prefix: "sb",
@@ -512,7 +579,12 @@ export function mount(root, context = {}) {
         { raw: '<span class="sb-chip" data-chip="mode"><b data-status>VS BOTS · READY</b></span>' },
       ],
       controls: [
+        { icon: "helpCircle", label: "Help", attrs: ' data-help aria-label="How to play" title="How to play (H)"' },
+        { icon: "wrench", label: "Cheats", attrs: ' data-cheats aria-label="Cheats" title="Cheats (C)"' },
         { icon: "volume", label: "Sound", attrs: ' data-mute aria-label="Sound" title="Sound (M)"' },
+        { icon: "pause", label: "Pause", attrs: ' data-pause aria-label="Pause" title="Pause (P)"' },
+        { icon: "refresh", label: "Restart", attrs: ' data-restart aria-label="Restart" title="Restart (R)"' },
+        { icon: "logOut", label: "Exit", attrs: ' data-exit aria-label="Exit game" title="Exit game"' },
       ],
       board: {
         type: "builder",
@@ -594,6 +666,7 @@ export function mount(root, context = {}) {
         },
       },
     });
+    root.appendChild(sbeuStyle);
 
     /* ---------- dom refs ---------- */
     const $ = (s, r) => (r || root).querySelector(s);

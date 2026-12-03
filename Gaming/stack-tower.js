@@ -8,7 +8,104 @@
   Jalankan: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- stack-tower (.st-) — recovered gameplay CSS + layout fixes ---- */
+.st.game-fill { gap: 10px; min-width: 0; }
+.st.game-fill > .st-board[data-board] {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: min(100%, 460px);
+  margin: 0 auto;
+  padding: 48px 8px 8px;
+  overflow: hidden;
+  border: 1px solid var(--gui-line);
+  border-radius: 12px;
+  background: var(--gui-surface-soft);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+.st.game-fill > .st-board[data-board]:has(.gui-ov:not([hidden])) {
+  flex: 0 0 auto;
+  min-height: min(70dvh, 620px);
+}
+.st-board.mine { cursor: pointer; }
+
+/* Board-top overlay (z-3) and modals (z-4) are handled by game-ui.css.
+   Keep board-top compact so it doesn't cover the tower play area. */
+.st .gui-board-top { gap: 4px; }
+.st .gui-board-top .gui-info { gap: 4px; }
+.st .gui-board-top .gui-info .gui-chip { font-size: 10px; padding: 3px 7px; }
+
+.st-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.st-target { fill: rgba(99, 102, 241, .08); stroke: rgba(99, 102, 241, .35); stroke-width: 1; stroke-dasharray: 4 3; }
+.st-guide { fill: rgba(34, 197, 94, .18); stroke: rgba(34, 197, 94, .55); stroke-width: 1; }
+.st-cut { fill: rgba(239, 68, 68, .72); stroke: rgba(239, 68, 68, .9); stroke-width: 1; animation: st-fall .72s ease-in forwards; transform-origin: center; }
+.st-flash { fill: rgba(250, 204, 21, .28); stroke: #eab308; stroke-width: 1.5; animation: st-flash .45s ease-out forwards; }
+@keyframes st-fall {
+  0% { opacity: .9; transform: translateY(0) rotate(0deg); }
+  100% { opacity: 0; transform: translateY(48px) rotate(8deg); }
+}
+@keyframes st-flash {
+  0% { opacity: .9; }
+  100% { opacity: 0; }
+}
+
+.st .game-status .game-status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gui-accent);
+  vertical-align: middle;
+  margin-right: 2px;
+}
+
+/* Pad / drop controls — sibling after board, always visible for this game. */
+.st .gui-pad { display: flex; margin-top: 0; padding: 0; }
+.st-controls { display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(100%, 460px); margin: 0 auto; }
+.st-drop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 1px solid var(--gui-accent);
+  border-radius: 12px;
+  background: var(--gui-accent);
+  color: var(--gui-on-primary, #fff);
+  font: 700 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform .08s ease, opacity .15s ease, filter .15s ease;
+  touch-action: manipulation;
+}
+.st-drop:hover:not(:disabled) { filter: brightness(1.04); }
+.st-drop:active:not(:disabled) { transform: translateY(1px); }
+.st-drop:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.2); }
+.st-hint { margin: 0; color: var(--gui-muted); font: 600 11px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center; }
+
+@media (max-width: 640px) {
+  .st.game-fill > .st-board[data-board] { width: 100%; padding: 42px 6px 6px; }
+  .st.game-fill > .st-board[data-board]:has(.gui-ov:not([hidden])) { aspect-ratio: auto; min-height: min(70dvh, 620px); }
+  .st-controls { width: 100%; }
+  .st-drop { min-height: 48px; font-size: 12px; }
+  .st-hint { font-size: 10px; }
+}
+`;
 
 export const META = {
     id: "stack-tower", // harus sama dengan nama file (tanpa .js)
@@ -146,6 +243,7 @@ function freshState(seed, seats, first) {
 
 /* ============================ MOUNT ============================ */
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
@@ -780,6 +878,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+            removeGameStyle(META.id);
             destroyed = true;
             cancelAnimationFrame(raf);
             root.removeEventListener("click", handleClick);

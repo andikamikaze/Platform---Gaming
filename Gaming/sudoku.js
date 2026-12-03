@@ -13,7 +13,95 @@ SUDOKU - minimalist 9x9 sudoku (template: export META + mount)
 ============================================================= */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- sudoku (.sdk-) ---- */
+.sdk{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--box:#94a3b8;--soft:#f8fafc;--blue:#2563eb;--blue-bg:#dbeafe;--amber:#d97706;--green:#059669;--red:#dc2626}
+.sdk :where(svg,canvas,img){max-width:100%;height:auto}
+.sdk-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.sdk.game-fill>.sdk-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.sdk-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:calc(var(--sdk-top, 56px) + 16px) 8px 8px;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden;container-type:size}
+.sdk-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.sdk-gridboard{width:min(100cqw,100cqh,432px);height:auto;max-width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(9,1fr);background:#fff;border:2px solid #334155;border-radius:10px;overflow:hidden;box-shadow:0 4px 12px rgba(15,23,42,.08);user-select:none;touch-action:manipulation}
+.sdk-cell{position:relative;display:flex;align-items:center;justify-content:center;font-size:clamp(15px,4.6cqw,22px);font-weight:600;color:var(--blue);cursor:pointer;background:#fff;border-right:1px solid var(--line);border-bottom:1px solid var(--line);transition:background .12s;box-sizing:border-box}
+.sdk-cell:hover{background:#f1f5f9}
+.sdk-cell.sdk-given{color:var(--ink);font-weight:700}
+.sdk-cell.sdk-sel{background:var(--blue-bg)!important;box-shadow:inset 0 0 0 2px var(--blue)}
+.sdk-cell.sdk-peer{background:#f1f5f9}
+.sdk-cell.sdk-same:not(.sdk-sel){background:#bfdbfe}
+.sdk-cell.sdk-ghost{color:#94a3b8;font-style:italic}
+.sdk-cell.sdk-p1{color:var(--amber)}
+.sdk-cell.sdk-bl{border-left:2px solid #334155}
+.sdk-cell.sdk-bt{border-top:2px solid #334155}
+.sdk-cell.sdk-nr{border-right:0}
+.sdk-cell.sdk-nb{border-bottom:0}
+.sdk-notes{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:100%;height:100%;font-size:clamp(7px,1.5cqw,10px);line-height:1;color:var(--mut);font-weight:600}
+.sdk-notes i{display:flex;align-items:center;justify-content:center;font-style:normal}
+.sdk-hintv{color:var(--green)}
+.sdk-flash{animation:sdk-fl .5s}
+.sdk-pop{animation:sdk-pop .25s}
+@keyframes sdk-fl{0%,100%{background:#fee2e2}50%{background:#fecaca}}
+@keyframes sdk-pop{0%{transform:scale(1.16)}100%{transform:scale(1)}}
+/* pad */
+.sdk-padmain{display:flex;gap:10px;align-items:flex-start;justify-content:center;flex-wrap:wrap;width:100%}
+.sdk-padkeys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;flex:1 1 180px;max-width:300px}
+.sdk-key{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;height:46px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-family:inherit;touch-action:manipulation}
+.sdk-key b{font-size:19px;font-weight:700;color:var(--ink)}
+.sdk-key small{font-size:9.5px;color:var(--mut);line-height:1}
+.sdk-key:hover:not(:disabled){background:var(--soft);border-color:var(--box)}
+.sdk-key:disabled{opacity:.3;cursor:default}
+.sdk-sidrest{display:flex;flex-direction:column;gap:8px;align-items:center;flex:0 0 auto}
+.sdk-tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.sdk-tool{min-height:36px;padding:6px 12px;font-size:11px;font-weight:700;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);cursor:pointer;font-family:inherit}
+.sdk-tool:hover:not(:disabled){border-color:var(--box);background:var(--soft)}
+.sdk-tool:disabled{opacity:.45;cursor:not-allowed}
+.sdk-dpad{display:grid;grid-template-columns:repeat(3,40px);grid-template-rows:repeat(2,40px);gap:4px;justify-items:center;align-items:center}
+.sdk-dpad>span{width:40px;height:40px}
+.sdk-dbtn{width:40px;height:40px;min-height:40px;padding:0;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font-size:14px;cursor:pointer;display:grid;place-items:center;font-family:inherit}
+.sdk-dbtn:hover:not(:disabled){background:var(--soft);border-color:var(--box)}
+.sdk-dbtn:disabled{opacity:.35;cursor:not-allowed}
+.sdk-legend{display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:center;font-size:11px;color:var(--mut)}
+.sdk-legend span{display:inline-flex;align-items:center;gap:4px}
+/* overlay content */
+.sdk-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.sdk-head h3{margin:0;font-size:13px;font-weight:700;color:var(--ink)}
+.sdk-body{flex:1 1 auto;min-height:0;overflow:auto;font-size:12px;line-height:1.6;color:var(--mut)}
+.sdk-body p{margin:0 0 10px}
+.sdk-sub{margin:0 0 10px;font-size:12px;line-height:1.6;color:var(--mut)}
+.sdk-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;flex-wrap:wrap}
+.sdk-note{font-size:10px;color:var(--mut);font-weight:600}
+.sdk-tag{font:600 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 9px}
+.sdk-seg{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.sdk-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:8px 12px;min-height:36px;font-size:11px;font-weight:700;letter-spacing:.04em;cursor:pointer;font-family:inherit}
+.sdk-btn:hover:not(:disabled){border-color:var(--box);background:var(--soft)}
+.sdk-btn:disabled{opacity:.45;cursor:not-allowed}
+.sdk-btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.sdk-btn.primary:hover:not(:disabled){opacity:.92;background:var(--blue)}
+.sdk-btn.active,.sdk-btn.on{border-color:var(--blue);color:var(--blue);background:var(--blue-bg)}
+.sdk-btn.sdk-big{min-height:42px;padding:10px 18px}
+.sdk-stats{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.sdk-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sdk-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:11px;font-weight:600;color:var(--mut);background:var(--soft);white-space:nowrap}
+.sdk-chip b{color:var(--ink);font-weight:700}
+.sdk-badge{display:inline-block;margin:6px 0;padding:4px 10px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700}
+.sdk-cheats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:10px}
+.sdk-cheat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;min-height:56px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-family:inherit}
+.sdk-cheat span{font-size:12px;font-weight:700;color:var(--ink)}
+.sdk-cheat small{font-size:10px;color:var(--mut);line-height:1.4;font-weight:500}
+.sdk-cheat:hover:not(:disabled){border-color:var(--box);background:var(--soft)}
+.sdk-cheat:disabled{opacity:.45;cursor:not-allowed}
+@media (max-width:640px){
+.sdk-board{padding:calc(var(--sdk-top, 56px) + 12px) 6px 8px}
+.sdk.game-fill>.sdk-board[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.sdk .sdk-gridboard{width:min(100cqw,100cqh,432px)}
+.sdk .sdk-padkeys{flex:1 1 100%;max-width:none}
+.sdk-dpad{grid-template-columns:repeat(3,36px);grid-template-rows:repeat(2,36px)}
+.sdk-dpad>span,.sdk-dbtn{width:36px;height:36px;min-height:36px}
+.sdk-cheats{grid-template-columns:1fr}
+}
+`;
+
 
 export const META = {
     id: "sudoku",
@@ -196,6 +284,7 @@ function popcount(x) {
 
 /* ---------------- game mount ---------------- */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"sudoku"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -263,7 +352,7 @@ export function mount(root, context = {}) {
     hud: { keys: { time: "time" }, },
     info: [
     { raw: "<span class=\"sdk-chip gui-chip\"><i class=\"sdk-dot\" data-el=\"dot\"></i><b data-el=\"statustxt\">Ready</b></span>" },
-    { raw: "<span class=\"sdk-chips gui-chip\" data-el=\"chips\"></span>" }
+    { raw: "<span class=\"sdk-chips\" data-el=\"chips\"></span>" }
     ],
     controls: [
     { label: "Easy", attrs: "type=\"button\" data-act=\"diff\" data-el=\"diff\"" },
@@ -300,15 +389,15 @@ export function mount(root, context = {}) {
       },
     wait: {
       title: "Connecting…",
-      body: "<div ></div><div class=\"sdk-body\"><p >Waiting for the host to set up the game.</p></div>",
+      body: "<p class=\"sdk-sub\">Waiting for the host to set up the game.</p>",
     },
     lobby: {
-      title: "lobby",
-      body: "",
+      title: "Sudoku",
+      body: "<p class=\"sdk-sub\">Preparing game…</p>",
     },
     over: {
-      title: "over",
-      body: "",
+      title: "Game over",
+      body: "<p class=\"sdk-sub\">Preparing results…</p>",
     }
     },
   pad: {
@@ -345,9 +434,9 @@ export function mount(root, context = {}) {
         pad: $('[data-el="pad"]'),
         chips: $('[data-el="chips"]'),
         legend: $('[data-el="legend"]'),
-        lobbycard: $('[data-el="lobbycard"]'),
-        overcard: $('[data-el="overcard"]'),
-        cheatcard: $('[data-el="cheatcard"]'),
+        lobbycard: $('[data-ov="lobby"] .gui-card'),
+        overcard: $('[data-ov="over"] .gui-card'),
+        cheatcard: $('[data-ov="cheats"] .gui-card'),
         dot: $('[data-el="dot"]'),
         statustxt: $('[data-el="statustxt"]'),
         time: $('[data-hud="time"]'),
@@ -367,6 +456,12 @@ export function mount(root, context = {}) {
         ovHelp: $('[data-ov="help"]'),
     };
     const dpadBtns = root.querySelectorAll('[data-act="move"]');
+    const boardTop = root.querySelector(".gui-board-top");
+    function syncBoardTop() {
+        if (!boardTop) return;
+        const h = Math.ceil(boardTop.getBoundingClientRect().height);
+        els.board.style.setProperty("--sdk-top", h + "px");
+    }
 
     /* ----- board + pad DOM (built once) ----- */
     const cells = [];
@@ -863,7 +958,7 @@ export function mount(root, context = {}) {
         if (versus) h += item("turn", "⏭ Force my turn", "Steal the move from your rival.");
         h += item("solve", "⚑ Solve everything", "Fill the whole board and win instantly.");
         h += "</div>";
-        h += '<div class="sdk-foot"><span class="sdk-note">Press Esc to close</span><button class="sdk-btn" type="button" data-act="closecheats">Close</button></div>';
+        h += '<div class="sdk-foot"><span class="sdk-note">Press Esc to close</span></div>';
         return h;
     }
 
@@ -942,11 +1037,14 @@ export function mount(root, context = {}) {
         els.dot.style.background = si.c;
 
         /* HUD controls: update labels, never button.textContent */
-        els.diff.textContent = cap(st ? st.difficulty : "easy");
+        const diffLabel = els.diff.querySelector(".gui-btn-label");
+        if (diffLabel) diffLabel.textContent = cap(st ? st.difficulty : "easy");
+        else els.diff.textContent = cap(st ? st.difficulty : "easy");
         els.diff.disabled = !st || blocked();
         els.erasebtn.disabled = !playing || blocked();
         els.notesbtn.disabled = !playing || blocked();
         els.notesbtn.classList.toggle("active", notesMode);
+        els.notesbtn.classList.toggle("on", notesMode);
         els.notesbtn.setAttribute("aria-pressed", String(notesMode));
         els.notesbtn.setAttribute("aria-label", notesMode ? "Notes on" : "Notes off");
         const hintLabel = els.hintbtn.querySelector(".sdk-btn-label");
@@ -984,6 +1082,7 @@ export function mount(root, context = {}) {
         if (!els.ovLobby.hidden && els.lobbycard) els.lobbycard.innerHTML = lobbyHTML();
         if (!els.ovOver.hidden && els.overcard) els.overcard.innerHTML = overHTML();
         if (showCheats && els.cheatcard) els.cheatcard.innerHTML = cheatHTML();
+        syncBoardTop();
     }
 
     /* ----- player input ----- */
@@ -1166,6 +1265,7 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", onKey);
     els.board.addEventListener("contextmenu", onCtx);
+    window.addEventListener("resize", syncBoardTop);
     tickTimer = setInterval(() => {
         if (!destroyed && state && state.phase === "playing" && !paused)
             els.time.textContent = fmt(elapsed());
@@ -1204,10 +1304,12 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"sudoku"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
             els.board.removeEventListener("contextmenu", onCtx);
+            window.removeEventListener("resize", syncBoardTop);
             clearInterval(tickTimer);
             clearTimeout(botTimer);
             clearTimeout(toastTimer);

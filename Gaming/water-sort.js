@@ -5,7 +5,73 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- water-sort (.ws-) ---- */
+.ws-game{width:100%;max-width:900px;margin:0 auto;padding:0 12px calc(12px + env(safe-area-inset-bottom));color:var(--ink)}
+.ws-game.game-fill{display:flex;flex-direction:column}
+.ws-game [hidden]{display:none!important}
+.ws-game button{font-family:inherit}
+.ws-board{position:relative;flex:1 1 auto;min-height:0;border-radius:14px;overflow:hidden;background:var(--surface-soft);padding:10px;display:flex;flex-direction:column}
+.ws-boards{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:flex-start;flex:1 1 auto;min-height:0;align-content:center}
+.ws-board-card{display:flex;flex-direction:column;align-items:center;gap:6px;max-width:100%}
+.ws-board-head{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut)}
+.ws-board-head b{color:var(--ink);font-size:13px}
+.ws-mini{font-size:11px;color:var(--mut)}
+.ws-seat-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.ws-turn-badge{font-size:10px;padding:2px 8px;border-radius:999px;background:rgba(14,165,233,.12);color:var(--acc,#0ea5e9);font-weight:700}
+.ws-svg{display:block;width:min(100%,560px);height:auto;max-height:min(56vh,420px)}
+.ws-bottle{fill:rgba(255,255,255,.06);stroke:rgba(148,163,184,.55);stroke-width:2;cursor:pointer}
+.ws-bottle.sel{stroke:var(--acc,#0ea5e9);stroke-width:2.5}
+.ws-bottle.done{stroke:var(--green,#22c55e);stroke-width:2.2}
+.ws-bottle.bad{stroke:var(--red,#ef4444);stroke-width:2.5}
+.ws-bottle.hint-s{stroke:var(--amber,#f59e0b);stroke-width:3;stroke-dasharray:6 4}
+.ws-bottle.hint-d{stroke:var(--amber,#f59e0b);stroke-width:3;stroke-dasharray:6 4;animation:wsPulse 1s infinite}
+.ws-mouth{stroke:var(--mut);stroke-width:1.5;opacity:.45}
+.ws-cursor{fill:none;stroke:var(--mut);stroke-width:1.5;stroke-dasharray:4 4;opacity:.85}
+.ws-layer{pointer-events:none;opacity:.92}
+.ws-layer.ws-new{animation:wsDrop .25s ease}
+.ws-idx{fill:var(--mut);font-size:10px;text-anchor:middle;pointer-events:none}
+.ws-idx.ok{fill:var(--green);font-weight:700}
+.ws-hit{cursor:pointer}
+.ws-waiting{margin:auto;color:var(--mut);font-size:14px;text-align:center;padding:24px}
+.ws-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
+.ws-toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:var(--ink);color:var(--bg);font-size:12px;padding:6px 14px;border-radius:999px;z-index:6;pointer-events:none;max-width:92%;text-align:center;box-shadow:0 6px 18px rgb(15 23 42 / .2)}
+.ws-game .gui-pad.custom-pad{display:none;margin-top:10px;justify-content:center;user-select:none}
+.gui.touch .ws-game .gui-pad.custom-pad,.ws-game.ws-pad-on .gui-pad.custom-pad{display:flex}
+.ws-pad{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.ws-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation}
+.ws-btn:disabled{opacity:.45;cursor:default}
+.ws-btn.primary{background:var(--acc,#0ea5e9);border-color:var(--acc,#0ea5e9);color:#fff}
+.ws-pad-btn{min-width:56px}
+.ws-game .gui-card p,.ws-game .gui-card ul{font-size:12.5px;line-height:1.55;color:var(--mut)}
+.ws-game .gui-card b{color:var(--ink)}
+@keyframes wsDrop{from{transform:translateY(-8px);opacity:.4}to{transform:translateY(0);opacity:.92}}
+@keyframes wsPulse{0%,100%{opacity:1}50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.ws-game *{animation:none!important;transition:none!important}}
+.ws-game.game-fill>.ws-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+@media (max-width:640px){
+  .ws-game.game-fill>.ws-board:not(:has(.gui-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
+  .ws-game.game-fill>.ws-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+  .ws-game .gui-body,.ws-game .gui-help,.ws-game .gui-cheats{scrollbar-width:none}
+  .ws-game .gui-body::-webkit-scrollbar,.ws-game .gui-help::-webkit-scrollbar,.ws-game .gui-cheats::-webkit-scrollbar{display:none}
+  .ws-game .gui-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
+  .ws-svg{max-height:min(52vh,360px)}
+}
+
+
+
+
+
+
+
+
+
+
+/* ===== PUZZLE CATEGORY â€” gameplay CSS (shared Game UI kit migration) ===== */
+`;
+
 
 export const META = {
     id: "water-sort",
@@ -167,6 +233,7 @@ export const _test = {
 /* ============================ GAME ============================ */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"water-sort"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
     let destroyed = false;
@@ -771,6 +838,7 @@ export function mount(root, context = {}) {
         else if (kind === "win") submitAction({ type: "cheat", kind: "win" });
     }
 
+    function markHelp() {}
     function toggleHelp(on) {
         showHelp = typeof on === "boolean" ? on : !showHelp;
         if (showHelp) {
@@ -858,6 +926,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"water-sort"));
             destroyed = true;
             stopAuto();
             for (const rec of Array.from(pending)) cancelTimer(rec);

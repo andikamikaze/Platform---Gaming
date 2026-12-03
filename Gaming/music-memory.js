@@ -41,7 +41,43 @@
         flashMs,
     };
 
-    /* ---------- inline icons (no ESM import; keeps classic MGP) ---------- */
+    const META = {
+        id: "music-memory",
+        name: "Music Memory",
+        category: "music",
+        catLabel: "Music",
+        desc: "Watch the tune, play it back - grow the sequence to 8 notes.",
+        art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="9"/><circle cx="32" cy="20" r="7"/><circle cx="20" cy="33" r="7"/><path d="M40 38c3-2 4-6 3-9"/><path d="M44 30l1-3 3 2"/></svg>',
+        bg: ["#bfdbfe", "#3b82f6"],
+    };
+
+    /* Shared UI kit (ESM). Dynamic import keeps classic MGP script loading. */
+    let _gui = null;
+    import("../JS/game-ui.js").then((m) => { _gui = m; }).catch(() => {});
+    function ensureGameStyle(id, cssText) {
+        if (_gui && typeof _gui.ensureGameStyle === "function") return _gui.ensureGameStyle(id, cssText);
+        if (!id || !cssText || typeof document === "undefined") return null;
+        let node = document.querySelector('style[data-game-style="' + id + '"]');
+        if (!node) {
+            node = document.createElement("style");
+            node.dataset.gameStyle = id;
+            node.textContent = cssText;
+            document.head.append(node);
+        } else if (node.textContent !== cssText) {
+            node.textContent = cssText;
+        }
+        return node;
+    }
+    function removeGameStyle(id) {
+        if (_gui && typeof _gui.removeGameStyle === "function") return _gui.removeGameStyle(id);
+        if (!id || typeof document === "undefined") return;
+        const node = document.querySelector('style[data-game-style="' + id + '"]');
+        if (node) node.remove();
+    }
+
+    /* ---------- icon handling (shared icons.js, with local fallback) ---------- */
+    let _sharedIconSVG = null;
+    import("../JS/icons.js").then((m) => { _sharedIconSVG = m.iconSVG || null; }).catch(() => {});
     const ICON_PATHS = {
         helpCircle: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"],
         wrench: ["M14.7 6.3a4 4 0 0 0 5 5l-9 9a2.8 2.8 0 0 1-4-4z", "M6 16l-3 3", "M14.5 4.5 19 9"],
@@ -54,18 +90,90 @@
         volumeX: ["M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z", "m16.5 14.5 5-5", "m16.5 9.5 5 5"],
     };
     function iconSVG(name, size) {
+        if (_sharedIconSVG) {
+            try { return _sharedIconSVG(name, { size: size }); } catch (_) { /* fallback below */ }
+        }
         const paths = ICON_PATHS[name] || ICON_PATHS.helpCircle;
         return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + paths.map(function (d) { return '<path d="' + d + '"/>'; }).join("") + "</svg>";
     }
 
+    /* Per-game gameplay CSS (shared UI kit style lifecycle). */
+    const GAME_CSS = `
+#music-memory-app [hidden]{display:none!important}
+#music-memory-app.mm{--panel:#111a33;--court:#0b1020;--line:#ffffff1f;--ink:#e5e7eb;--mut:#9ca3af;--acc:#60a5fa;--warn:#fde047;--danger:#fb7185;display:flex;flex-direction:column;gap:8px;width:100%;height:100%;min-height:0}
+#music-memory-app.mm *{box-sizing:border-box}
+#music-memory-app .mm-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+#music-memory-app .mm-info{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
+#music-memory-app .mm-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+#music-memory-app .mm-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--mut);white-space:nowrap}
+#music-memory-app .mm-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
+#music-memory-app .mm-chip[data-hud="status"]{max-width:230px;overflow:hidden;text-overflow:ellipsis}
+#music-memory-app .mm-chip .game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);flex:none}
+#music-memory-app .mm-chip.watch .game-status-dot{background:var(--warn)}
+#music-memory-app .mm-chip.go .game-status-dot{background:#6ee7b7}
+#music-memory-app .mm-btn{appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;min-height:36px;padding:0 11px;font:inherit;font-size:11px;font-weight:700;letter-spacing:.04em;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#music-memory-app .mm-btn:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
+#music-memory-app .mm-btn:disabled{opacity:.4;cursor:default}
+#music-memory-app .mm-btn.acc{border-color:var(--acc);color:var(--acc)}
+#music-memory-app .mm-btn.on{border-color:var(--warn);color:var(--warn)}
+#music-memory-app .mm-icon-btn{display:inline-flex;align-items:center;gap:6px}
+#music-memory-app .mm-icon-btn svg{flex:none;display:block}
+#music-memory-app .mm-board{position:relative;width:100%;flex:1 1 auto;min-height:0;border:1px solid var(--line);border-radius:12px;background:var(--court);overflow:hidden;padding:0;display:flex;align-items:stretch;justify-content:center}
+#music-memory-app .mm-board [data-gui-board-top],#music-memory-app .mm-board .gui-board-top{z-index:3}
+#music-memory-app .mm-wrap{display:flex;align-items:center;justify-content:center;flex:1 1 auto;width:100%;min-height:0;padding:14px;padding-top:56px}
+#music-memory-app .mm-grid{width:min(100%,min(420px,52vh));max-height:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:12px}
+#music-memory-app .mm-pad{border:0;border-radius:16px;cursor:pointer;position:relative;min-height:0;transition:transform .15s,filter .15s;box-shadow:inset 0 -6px 0 #00000040}
+#music-memory-app .mm-pad:active{transform:scale(.97)}
+#music-memory-app .mm-pad.lit{filter:brightness(1.75);transform:scale(1.04)}
+#music-memory-app .mm-pad.win{filter:brightness(1.4)}
+#music-memory-app .mm-pad .mm-note{position:absolute;right:12px;bottom:8px;color:#00000055;font-weight:800;font-size:13px;letter-spacing:1px}
+#music-memory-app .mm-board .gui-ov,#music-memory-app .mm-ov{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(11,16,32,.86);backdrop-filter:blur(3px)}
+#music-memory-app .mm-card{width:min(520px,100%);max-height:100%;min-height:220px;display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden;text-align:center}
+#music-memory-app .mm-card h2,#music-memory-app .mm-card h3{margin:0;font-size:17px}
+#music-memory-app .mm-win{color:var(--acc)}
+#music-memory-app .mm-lose{color:var(--danger)}
+#music-memory-app .mm-sub{font-size:12px;line-height:1.55;color:var(--mut);margin:0}
+#music-memory-app .mm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
+#music-memory-app .mm-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
+#music-memory-app .mm-cheats,#music-memory-app .mm-help{display:grid;gap:8px;flex:1 1 auto;min-height:0;overflow:auto}
+#music-memory-app .mm-cheats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+#music-memory-app .mm-help{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;text-align:left}
+#music-memory-app .mm-help b{display:block;margin-bottom:5px;color:var(--mut);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+#music-memory-app .mm-help ul{margin:0 0 10px;padding-left:16px;color:var(--mut);font-size:12px;line-height:1.6}
+#music-memory-app .mm-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--court);color:var(--ink);font:inherit}
+#music-memory-app .mm-note{color:var(--mut);font-size:11px;line-height:1.5}
+#music-memory-app .mm-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--court);font-size:12px;text-align:left}
+#music-memory-app .mm-switch{position:relative;width:40px;height:22px;border-radius:999px;border:1px solid var(--line);background:var(--court);cursor:pointer;flex:none;padding:0}
+#music-memory-app .mm-switch:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--mut)}
+#music-memory-app .mm-switch[aria-pressed="true"]{border-color:var(--acc);background:rgba(96,165,250,.15)}
+#music-memory-app .mm-switch[aria-pressed="true"]:after{left:20px;background:var(--acc)}
+@media (prefers-reduced-motion:reduce){#music-memory-app .mm-pad{transition:none}}
+/* --- layout redesign overrides (keep last) --- */
+#music-memory-app.mm.game-fill > .mm-board{flex:1 1 auto;min-height:0}
+@media (max-width:640px){
+#music-memory-app.mm.game-fill > .mm-board:not(:has(.mm-ov:not([hidden]))){flex:1 1 auto;min-height:240px;aspect-ratio:auto}
+#music-memory-app.mm.game-fill > .mm-board:has(.mm-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+#music-memory-app .mm-hud{gap:5px;flex-direction:column;align-items:stretch}
+#music-memory-app .mm-info{gap:5px}
+#music-memory-app .mm-tools{gap:5px;flex-wrap:nowrap;justify-content:space-between}
+#music-memory-app .mm-chip{padding:4px 6px;min-height:0;font-size:9px}
+#music-memory-app .mm-chip[data-hud="notes"]{display:none}
+#music-memory-app .mm-btn{min-height:32px;padding:5px 6px;font-size:9px}
+#music-memory-app .mm-icon-btn .mm-label{display:none}
+#music-memory-app .mm-wrap{padding:10px;padding-top:48px}
+#music-memory-app .mm-grid{width:min(100%,44vh,320px);gap:8px}
+#music-memory-app .mm-board .gui-ov,#music-memory-app .mm-ov{padding:8px}
+#music-memory-app .mm-card{width:100%;height:100%;max-height:100%;min-height:180px;padding:12px;border-radius:12px}
+#music-memory-app .mm-cheats,#music-memory-app .mm-help{scrollbar-width:none}
+#music-memory-app .mm-cheats::-webkit-scrollbar,#music-memory-app .mm-help::-webkit-scrollbar{display:none}
+#music-memory-app .mm-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
+#music-memory-app .mm-note{display:none}
+}
+@media (pointer:coarse){#music-memory-app .mm-hud .mm-btn{min-height:32px}}
+`;
+
     MGP_REGISTER({
-        id: "music-memory",
-        name: "Music Memory",
-        category: "music",
-        catLabel: "Music",
-        desc: "Watch the tune, play it back - grow the sequence to 8 notes.",
-        art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="9"/><circle cx="32" cy="20" r="7"/><circle cx="20" cy="33" r="7"/><path d="M40 38c3-2 4-6 3-9"/><path d="M44 30l1-3 3 2"/></svg>',
-        bg: ["#bfdbfe", "#3b82f6"],
+        ...META,
         _test: TEST,
 
         build(app, context) {
@@ -83,6 +191,7 @@
                 { hue: "#3b82f6", dark: "#1d4ed8" },
             ];
             app.className = "mgp-app game-app mm game-fill";
+            ensureGameStyle(META.id, GAME_CSS);
 
             /* ---------- tiny synth ---------- */
             let AC = null,
@@ -125,78 +234,6 @@
             }
 
             app.innerHTML = `
-<style>
-#music-memory-app [hidden]{display:none!important}
-#music-memory-app.mm{--panel:#111a33;--court:#0b1020;--line:#ffffff1f;--ink:#e5e7eb;--mut:#9ca3af;--acc:#60a5fa;--warn:#fde047;--danger:#fb7185;display:flex;flex-direction:column;gap:8px;width:100%;height:100%;min-height:0}
-#music-memory-app.mm *{box-sizing:border-box}
-#music-memory-app .mm-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-#music-memory-app .mm-info{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto;min-width:0}
-#music-memory-app .mm-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-#music-memory-app .mm-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--mut);white-space:nowrap}
-#music-memory-app .mm-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
-#music-memory-app .mm-chip[data-hud="status"]{max-width:230px;overflow:hidden;text-overflow:ellipsis}
-#music-memory-app .mm-chip .game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--acc);flex:none}
-#music-memory-app .mm-chip.watch .game-status-dot{background:var(--warn)}
-#music-memory-app .mm-chip.go .game-status-dot{background:#6ee7b7}
-#music-memory-app .mm-btn{appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;min-height:36px;padding:0 11px;font:inherit;font-size:11px;font-weight:700;letter-spacing:.04em;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-#music-memory-app .mm-btn:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
-#music-memory-app .mm-btn:disabled{opacity:.4;cursor:default}
-#music-memory-app .mm-btn.acc{border-color:var(--acc);color:var(--acc)}
-#music-memory-app .mm-btn.on{border-color:var(--warn);color:var(--warn)}
-#music-memory-app .mm-icon-btn{display:inline-flex;align-items:center;gap:6px}
-#music-memory-app .mm-icon-btn svg{flex:none;display:block}
-#music-memory-app .mm-board{position:relative;width:100%;flex:1 1 auto;min-height:0;border:1px solid var(--line);border-radius:12px;background:var(--court);overflow:hidden;padding:0;display:flex;align-items:stretch;justify-content:center}
-#music-memory-app .mm-wrap{display:flex;align-items:center;justify-content:center;flex:1 1 auto;width:100%;min-height:0;padding:14px}
-#music-memory-app .mm-grid{width:min(100%,min(420px,52vh));max-height:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:12px}
-#music-memory-app .mm-pad{border:0;border-radius:16px;cursor:pointer;position:relative;min-height:0;transition:transform .15s,filter .15s;box-shadow:inset 0 -6px 0 #00000040}
-#music-memory-app .mm-pad:active{transform:scale(.97)}
-#music-memory-app .mm-pad.lit{filter:brightness(1.75);transform:scale(1.04)}
-#music-memory-app .mm-pad.win{filter:brightness(1.4)}
-#music-memory-app .mm-pad .mm-note{position:absolute;right:12px;bottom:8px;color:#00000055;font-weight:800;font-size:13px;letter-spacing:1px}
-#music-memory-app .mm-ov{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(11,16,32,.86);backdrop-filter:blur(3px)}
-#music-memory-app .mm-card{width:min(520px,100%);max-height:100%;display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden;text-align:center}
-#music-memory-app .mm-card h2,#music-memory-app .mm-card h3{margin:0;font-size:17px}
-#music-memory-app .mm-win{color:var(--acc)}
-#music-memory-app .mm-lose{color:var(--danger)}
-#music-memory-app .mm-sub{font-size:12px;line-height:1.55;color:var(--mut);margin:0}
-#music-memory-app .mm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-#music-memory-app .mm-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;text-align:left}
-#music-memory-app .mm-cheats,#music-memory-app .mm-help{display:grid;gap:8px;flex:1 1 auto;min-height:0;overflow:auto}
-#music-memory-app .mm-cheats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-#music-memory-app .mm-help{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;text-align:left}
-#music-memory-app .mm-help b{display:block;margin-bottom:5px;color:var(--mut);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
-#music-memory-app .mm-help ul{margin:0 0 10px;padding-left:16px;color:var(--mut);font-size:12px;line-height:1.6}
-#music-memory-app .mm-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--court);color:var(--ink);font:inherit}
-#music-memory-app .mm-note{color:var(--mut);font-size:11px;line-height:1.5}
-#music-memory-app .mm-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--court);font-size:12px;text-align:left}
-#music-memory-app .mm-switch{position:relative;width:40px;height:22px;border-radius:999px;border:1px solid var(--line);background:var(--court);cursor:pointer;flex:none;padding:0}
-#music-memory-app .mm-switch:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--mut)}
-#music-memory-app .mm-switch[aria-pressed="true"]{border-color:var(--acc);background:rgba(96,165,250,.15)}
-#music-memory-app .mm-switch[aria-pressed="true"]:after{left:20px;background:var(--acc)}
-@media (prefers-reduced-motion:reduce){#music-memory-app .mm-pad{transition:none}}
-/* --- layout redesign overrides (keep last) --- */
-#music-memory-app.mm.game-fill > .mm-board{flex:1 1 auto;min-height:0}
-@media (max-width:640px){
-#music-memory-app.mm.game-fill > .mm-board:not(:has(.mm-ov:not([hidden]))){flex:1 1 auto;min-height:240px;aspect-ratio:auto}
-#music-memory-app.mm.game-fill > .mm-board:has(.mm-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-#music-memory-app .mm-hud{gap:5px;flex-direction:column;align-items:stretch}
-#music-memory-app .mm-info{gap:5px}
-#music-memory-app .mm-tools{gap:5px;flex-wrap:nowrap;justify-content:space-between}
-#music-memory-app .mm-chip{padding:4px 6px;min-height:0;font-size:9px}
-#music-memory-app .mm-chip[data-hud="notes"]{display:none}
-#music-memory-app .mm-btn{min-height:32px;padding:5px 6px;font-size:9px}
-#music-memory-app .mm-icon-btn .mm-label{display:none}
-#music-memory-app .mm-wrap{padding:10px}
-#music-memory-app .mm-grid{width:min(100%,44vh,320px);gap:8px}
-#music-memory-app .mm-ov{padding:8px}
-#music-memory-app .mm-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
-#music-memory-app .mm-cheats,#music-memory-app .mm-help{scrollbar-width:none}
-#music-memory-app .mm-cheats::-webkit-scrollbar,#music-memory-app .mm-help::-webkit-scrollbar{display:none}
-#music-memory-app .mm-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}
-#music-memory-app .mm-note{display:none}
-}
-@media (pointer:coarse){#music-memory-app .mm-hud .mm-btn{min-height:32px}}
-</style>
 <div class="mm-hud">
   <div class="mm-info">
     <span class="mm-chip game-status" data-chip="status"><i class="game-status-dot"></i><span data-hud="status">Press Start to play</span></span>
@@ -681,6 +718,7 @@
 
             /* ---------------- open / close ---------------- */
             function open() {
+                ensureGameStyle(META.id, GAME_CSS);
                 active = true;
                 if (!started || over) {
                     helpOpen = true;
@@ -696,6 +734,7 @@
                 clearTimers();
                 clearLights();
                 silence(true);
+                removeGameStyle(META.id);
                 if (!over && started) {
                     setPhase(
                         "idle",

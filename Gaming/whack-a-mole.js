@@ -1,6 +1,248 @@
 /* ==== GAME: whack-a-mole.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- whack-a-mole (.wam-) ---- */
+.game-app[data-wam].game-fill > .game-panel.wam-panel[data-board],
+.game-app.wam.game-fill > .game-panel.wam-panel[data-board]{
+  position:relative;display:flex;flex:1 1 auto;min-height:0;width:100%;
+  padding:0;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;
+  background:linear-gradient(180deg,#dff3c8 0%,#b7d98a 100%);
+}
+.game-app[data-wam].game-fill > .game-panel.wam-panel[data-board]:has(.gui-ov:not([hidden])),
+.game-app.wam.game-fill > .game-panel.wam-panel[data-board]:has(.gui-ov:not([hidden])){
+  flex:0 0 auto;min-height:min(70dvh,620px);
+}
+.wam .wam-board{display:block;width:100%;height:100%;flex:1 1 auto;min-height:0;touch-action:manipulation;user-select:none}
+.wam .wam-bg{fill:transparent}
+.wam .wam-pit{fill:#5b3a29}
+.wam .wam-lip{fill:#7a5235}
+.wam .wam-rim{fill:none;stroke:#4a2f21;stroke-width:2.5}
+.wam .wam-mole-body{fill:#8b5e3c;stroke:#5c3a24;stroke-width:2}
+.wam .wam-mole-belly{fill:#c49a6c}
+.wam .wam-mole-eye{fill:#2b2118}
+.wam .wam-mole-nose{fill:#d9777c;stroke:#8b3a3a;stroke-width:1.2}
+.wam .wam-dizzy{fill:none;stroke:#2b2118;stroke-width:2.2;stroke-linecap:round}
+.wam .wam-doll-body{fill:#f9a8d4;stroke:#be185d;stroke-width:2}
+.wam .wam-doll-ear{fill:#f9a8d4;stroke:#be185d;stroke-width:2}
+.wam .wam-doll-ear-in{fill:#fbcfe8}
+.wam .wam-doll-eye{fill:#1f2937}
+.wam .wam-doll-stitch{fill:none;stroke:#831843;stroke-width:1.8;stroke-linecap:round}
+.wam .wam-doll-heart{fill:#fb7185;stroke:#be123c;stroke-width:1.2}
+.wam .wam-key{fill:rgba(55,65,81,.55);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;pointer-events:none}
+.wam .wam-tag{font:800 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;letter-spacing:.04em;pointer-events:none}
+.wam .wam-tag.m{fill:#92400e}
+.wam .wam-tag.d{fill:#9d174d}
+.wam .wam-hitzone{fill:transparent;cursor:pointer}
+.wam .wam-board.is-waiting .wam-hitzone{cursor:default}
+.wam .wam-board.is-reveal .wam-tag{opacity:1}
+.wam .wam-toast{
+  position:absolute;left:50%;top:12px;transform:translateX(-50%) translateY(-8px);
+  padding:8px 14px;border-radius:999px;background:rgba(17,24,39,.88);color:#fff;
+  font:700 12px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:3;white-space:nowrap;
+}
+.wam .wam-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.wam .game-status-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-muted);display:inline-block;flex:none}
+.wam .game-status-dot.live{background:var(--gui-green);box-shadow:0 0 0 3px color-mix(in srgb,var(--gui-green) 20%,transparent)}
+.wam .game-status-dot.warn{background:var(--gui-amber)}
+.wam .wam-pips-chip{gap:4px}
+.wam .wam-pips-chip i{width:10px;height:10px;border-radius:50%;border:1px solid var(--gui-line);background:var(--gui-surface-soft);display:inline-block}
+.wam .wam-pips-chip i.on{background:var(--gui-red,#dc2626);border-color:var(--gui-red,#dc2626)}
+.wam .wam-big{font:800 clamp(32px,6vw,52px)/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink);text-align:center;margin:4px 0 10px;font-variant-numeric:tabular-nums}
+.wam .wam-final{display:flex;justify-content:center;margin:8px 0 12px}
+.wam .wam-final-score{display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 20px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);min-width:160px}
+.wam .wam-final-score span{font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--gui-muted)}
+.wam .wam-final-score b{font:800 clamp(28px,5vw,40px)/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink);font-variant-numeric:tabular-nums}
+.wam .gui-body .sub{margin:0 0 10px;color:var(--gui-muted);font:600 12px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wam .gui-body .sub:last-child{margin-bottom:0}
+
+/* Touch pad for whack-a-mole */
+.wam .wam-pad-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:min(100%,320px);margin:0 auto}
+.wam .wam-pad-btn{
+  min-height:52px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);
+  color:var(--gui-ink);font:800 18px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;touch-action:manipulation;
+}
+.wam .wam-pad-btn:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+.wam .wam-pad-btn:disabled{opacity:.45;cursor:default}
+.wam .gui-pad{display:none}
+.wam.touch .gui-pad{display:block}
+
+@media (max-width:640px){
+  .game-app[data-wam].game-fill > .game-panel.wam-panel[data-board],
+  .game-app.wam.game-fill > .game-panel.wam-panel[data-board]{min-height:280px}
+  .game-app[data-wam].game-fill > .game-panel.wam-panel[data-board]:has(.gui-ov:not([hidden])),
+  .game-app.wam.game-fill > .game-panel.wam-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,560px)}
+  .wam .wam-key{font-size:10px}
+  .wam .wam-pad-btn{min-height:48px;font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){
+  .wam .wam-toast,.wam .wam-pad-btn{transition:none !important}
+}
+
+/* =============================================================
+ * UNO
+ * ============================================================= */
+.game-app[data-uno].game-fill > .game-panel.uno-panel[data-board]{
+  position:relative;display:flex;flex-direction:column;min-height:0;
+  padding:10px;border:1px solid var(--gui-line);border-radius:12px;
+  background:var(--gui-surface-soft);overflow:hidden;
+}
+.game-app[data-uno].game-fill > .game-panel.uno-panel[data-board]:has(.gui-ov:not([hidden])){
+  flex:0 0 auto;min-height:min(70dvh,620px);
+}
+.uno-board{display:flex;flex-direction:column;gap:10px;min-height:0;flex:1 1 auto}
+.uno-zone{display:flex;flex-direction:column;gap:6px;min-width:0}
+.uno-zlabel{
+  font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--gui-muted);
+  display:flex;align-items:center;gap:8px;
+}
+.uno-badge{
+  display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;
+  font:800 9px/1 ui-monospace,monospace;letter-spacing:.06em;
+  color:#fff;background:var(--gui-red,#ef4444);
+}
+.uno-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-muted);display:inline-block;flex:none}
+
+/* Opponents */
+.uno-opps{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.uno-opp{
+  border:1px solid var(--gui-line);border-radius:10px;padding:8px;
+  background:var(--gui-surface);min-width:0;
+}
+.uno-opp.cur{border-color:var(--gui-accent);box-shadow:0 0 0 1px var(--gui-accent-soft,rgba(122,167,255,.18))}
+.uno-opphead{display:flex;align-items:center;gap:6px;margin-bottom:6px;min-width:0}
+.uno-opphead b{font:700 12px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--gui-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.uno-count{
+  margin-left:auto;font:700 11px/1 ui-monospace,monospace;color:var(--gui-muted);
+  font-variant-numeric:tabular-nums;
+}
+.uno-backs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:28px}
+.uno-back{
+  width:18px;height:26px;border-radius:4px;background:#1e293b;border:1px solid rgba(255,255,255,.12);
+  display:inline-block;flex:none;
+}
+.uno-mini{width:22px;height:33px;display:inline-block;flex:none}
+.uno-mini svg{width:100%;height:100%;display:block}
+.uno-more{font:700 11px/1 ui-monospace,monospace;color:var(--gui-muted)}
+
+/* Table */
+.uno-tablezone{flex:0 0 auto}
+.uno-table{
+  display:flex;align-items:center;justify-content:center;gap:clamp(12px,3vw,28px);
+  padding:14px 12px;border:1px dashed var(--gui-line);border-radius:12px;
+  background:var(--gui-surface);flex-wrap:wrap;
+}
+.uno-deck{
+  position:relative;width:72px;height:108px;padding:0;border:0;border-radius:10px;
+  background:linear-gradient(160deg,#334155,#1e293b);color:#fff;cursor:pointer;
+  box-shadow:0 4px 14px rgba(0,0,0,.12);transition:transform .12s,box-shadow .12s;
+}
+.uno-deck:hover:not([aria-disabled="true"]){transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.16)}
+.uno-deck[aria-disabled="true"]{cursor:default;opacity:.85}
+.uno-deck.ready{box-shadow:0 0 0 2px var(--gui-accent-soft,rgba(122,167,255,.25)),0 4px 14px rgba(0,0,0,.12)}
+.uno-deck.hint{box-shadow:0 0 0 3px color-mix(in srgb,var(--gui-amber,#f59e0b) 45%,transparent),0 4px 14px rgba(0,0,0,.12)}
+.uno-deckcount{
+  position:absolute;right:6px;bottom:6px;min-width:22px;height:22px;padding:0 5px;
+  border-radius:999px;background:rgba(255,255,255,.18);color:#fff;
+  font:700 11px/22px ui-monospace,monospace;text-align:center;font-variant-numeric:tabular-nums;
+}
+.uno-piletag{margin-top:6px;text-align:center;font:700 9px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--gui-muted)}
+.uno-dir{display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--gui-muted);min-width:64px;text-align:center}
+.uno-dir b{font-size:28px;line-height:1;color:var(--gui-ink)}
+.uno-dir small{font:700 9px/1 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase}
+.uno-discard{width:72px;height:108px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.uno-discard svg{width:100%;height:100%;display:block}
+.uno-discard.pop{animation:uno-pop .18s ease-out}
+@keyframes uno-pop{from{transform:scale(.96)}to{transform:scale(1)}}
+.uno-colorchip{
+  margin-top:8px;display:inline-flex;align-items:center;gap:6px;padding:4px 8px;
+  border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface-soft);
+  font:700 10px/1 ui-monospace,monospace;color:var(--gui-ink);text-transform:uppercase;
+}
+.uno-dotcard{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;border:1px solid rgba(0,0,0,.08)}
+.uno-last{
+  min-height:18px;font:600 11px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color:var(--gui-muted);text-align:center;
+}
+
+/* Picker */
+.uno-picker{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;
+  padding:10px;border:1px solid var(--gui-accent);border-radius:12px;
+  background:var(--gui-surface);box-shadow:var(--gui-shadow,0 8px 24px rgba(0,0,0,.08));
+}
+.uno-picker > span{font:700 11px/1 ui-monospace,monospace;color:var(--gui-ink);margin-right:4px}
+.uno-colorbtn{
+  display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:8px 12px;
+  border:0;border-radius:9px;color:#fff;cursor:pointer;font:700 11px/1 ui-sans-serif,system-ui,sans-serif;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);
+}
+.uno-colorbtn:hover{filter:brightness(1.05)}
+.uno-colorbtn small{font:700 10px/1 ui-monospace,monospace;opacity:.85}
+
+/* Hand */
+.uno-hand{
+  display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:6px 2px 10px;
+  min-height:124px;align-items:flex-end;scrollbar-width:thin;
+  -webkit-overflow-scrolling:touch;
+}
+.uno-hand:empty::before{content:"No cards";color:var(--gui-muted);font:600 12px/1 ui-sans-serif,system-ui,sans-serif;padding:20px 0}
+.uno-card{
+  flex:0 0 auto;width:72px;padding:0;border:0;border-radius:10px;background:transparent;
+  cursor:pointer;transition:transform .12s,filter .12s,opacity .12s;touch-action:manipulation;
+}
+.uno-card svg{display:block;width:100%;height:auto;border-radius:10px}
+.uno-card.hot:hover,.uno-card.sel{transform:translateY(-8px)}
+.uno-card.hot svg{box-shadow:0 0 0 2px var(--gui-accent),0 8px 18px rgba(0,0,0,.12)}
+.uno-card.sel svg{box-shadow:0 0 0 3px var(--gui-accent),0 10px 22px rgba(0,0,0,.16)}
+.uno-card.off{opacity:.55}
+.uno-card.off:hover{transform:none}
+.uno-card.idle{opacity:.88;cursor:default}
+.uno-card:focus-visible{outline:2px solid var(--gui-accent);outline-offset:2px;border-radius:10px}
+
+/* Toasts */
+.uno-toasts{
+  position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:6px;
+  z-index:3;pointer-events:none;max-width:min(280px,calc(100% - 20px));
+}
+.uno-toast{
+  padding:8px 10px;border-radius:10px;border:1px solid var(--gui-line);
+  background:var(--gui-surface);color:var(--gui-ink);box-shadow:var(--gui-shadow,0 4px 12px rgba(0,0,0,.08));
+  font:600 11px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+.uno-toast.good{border-color:color-mix(in srgb,var(--gui-green,#22c55e) 45%,var(--gui-line));}
+.uno-toast.warn{border-color:color-mix(in srgb,var(--gui-amber,#f59e0b) 45%,var(--gui-line));}
+
+.uno-ovhint{font:600 11px/1.4 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted);align-self:center}
+
+/* Touch pad */
+.game-app[data-uno] .gui-pad.custom-pad{display:none}
+.game-app[data-uno].touch .gui-pad.custom-pad{display:block}
+.uno-pad{display:flex;gap:8px;justify-content:center;align-items:center}
+.uno-pad .gui-btn{min-width:64px}
+
+@media (max-width:640px){
+  .game-app[data-uno].game-fill > .game-panel.uno-panel[data-board]{padding:8px}
+  .uno-opps{grid-template-columns:1fr 1fr;gap:6px}
+  .uno-opp{padding:6px}
+  .uno-opphead b{font-size:11px}
+  .uno-table{gap:10px;padding:10px 8px}
+  .uno-deck,.uno-discard{width:60px;height:90px}
+  .uno-dir b{font-size:24px}
+  .uno-hand{min-height:108px;gap:6px}
+  .uno-card{width:60px}
+  .uno-card.hot:hover,.uno-card.sel{transform:translateY(-5px)}
+  .uno-toasts{top:8px;right:8px;left:8px;max-width:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .uno-deck,.uno-card,.uno-discard.pop,.uno-toast{transition:none !important;animation:none !important}
+}
+.wam [data-time].is-low{color:var(--gui-red,#dc2626);font-weight:800}
+`;
+
 /*
   Whack A Mole — singleplayer score chase.
   - Template baru: export META + export mount(root, context).
@@ -164,6 +406,7 @@ let uidCounter = 0; // unique SVG clip ids per mount (fixes id-collision bug)
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"whack-a-mole"), GAME_CSS);
   const { onExit = () => {}, category = META.category } = context;
   let state = null;
 
@@ -904,6 +1147,7 @@ export function mount(root, context = {}) {
 
   return {
     destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"whack-a-mole"));
       cancelAnimationFrame(raf);
       clearTimers();
       if (toastTimer) clearTimeout(toastTimer);

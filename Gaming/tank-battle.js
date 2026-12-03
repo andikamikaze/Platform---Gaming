@@ -330,6 +330,63 @@ function reduce(state, action, actor, env = {}) {
     return state;
 }
 
+const TB_STYLE_ID = "tb-style";
+const TB_CSS = `
+/* ---- tank-battle (.tb-) ---- */
+.game-app.tb [hidden]{display:none!important}
+.game-app.tb.game-fill > .game-panel[data-board]{position:relative;flex:1 1 auto;min-height:clamp(240px,48vw,520px);width:100%;padding:0;border:0;border-radius:14px;overflow:hidden;background:#0b1226;user-select:none;-webkit-user-select:none}
+.game-app.tb .gui-board-top{z-index:3}
+.game-app.tb .gui-ov{z-index:4}
+.game-app.tb .tb-svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.game-app.tb .tb-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#94a3b8;flex:0 0 auto;box-shadow:0 0 0 2px rgba(255,255,255,.08)}
+.game-app.tb .tb-pips{display:inline-flex;gap:3px;align-items:center;vertical-align:middle;margin-left:2px}
+.game-app.tb .tb-pip{width:10px;height:10px;border-radius:3px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.08)}
+.game-app.tb .tb-pip.on{background:var(--c,#818cf8);border-color:transparent;box-shadow:0 0 0 1px rgba(255,255,255,.08) inset}
+.game-app.tb .tb-ap .tb-pip.on{background:#fbbf24}
+.game-app.tb .tb-log{padding:8px 10px;margin:0 0 8px;border-radius:10px;background:color-mix(in srgb,var(--gui-surface,#fff) 88%,transparent);border:1px solid var(--gui-line,#e5e7eb);font-size:12px;line-height:1.35;color:var(--gui-muted,#6b7280);min-height:36px}
+.game-app.tb .tb-controls{display:flex;align-items:stretch;justify-content:center;gap:10px;flex-wrap:wrap}
+.game-app.tb .tb-pad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(2,52px);gap:6px;align-items:center;justify-items:center}
+.game-app.tb .tb-pad > span{width:52px;height:52px}
+.game-app.tb .tb-btn{width:52px;height:52px;border-radius:12px;border:1px solid var(--gui-line,#d1d5db);background:color-mix(in srgb,var(--gui-surface,#fff) 92%,transparent);color:var(--gui-ink,#111827);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:transform .08s ease,background .12s ease}
+.game-app.tb .tb-btn:hover:not(:disabled){background:var(--gui-surface-2,#f3f4f6)}
+.game-app.tb .tb-btn:active:not(:disabled){transform:translateY(1px)}
+.game-app.tb .tb-btn:disabled,.game-app.tb .tb-end:disabled,.game-app.tb .tb-fire:disabled{opacity:.45;cursor:not-allowed}
+.game-app.tb .tb-mid{display:flex;flex-direction:column;gap:8px;justify-content:center;min-width:124px}
+.game-app.tb .tb-rotrow{display:flex;gap:8px;justify-content:center}
+.game-app.tb .tb-end{min-height:44px;padding:10px 14px;border-radius:12px;border:1px solid var(--gui-line,#d1d5db);background:color-mix(in srgb,var(--gui-surface,#fff) 92%,transparent);color:var(--gui-ink,#111827);font-weight:700;font-size:12px;letter-spacing:.04em;cursor:pointer;touch-action:manipulation}
+.game-app.tb .tb-end:hover:not(:disabled){background:var(--gui-surface-2,#f3f4f6)}
+.game-app.tb .tb-fire{width:96px;min-height:110px;border-radius:18px;border:1px solid color-mix(in srgb,#ef4444 40%,var(--gui-line,#d1d5db));background:linear-gradient(180deg,#ef4444,#dc2626);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-weight:800;font-size:20px;letter-spacing:.04em;cursor:pointer;touch-action:manipulation;box-shadow:0 8px 20px rgba(220,38,38,.28)}
+.game-app.tb .tb-fire small{font-size:11px;font-weight:700;opacity:.9;letter-spacing:0}
+.game-app.tb .tb-fire:hover:not(:disabled){filter:brightness(1.03)}
+.game-app.tb .tb-fire:active:not(:disabled){transform:translateY(1px)}
+.game-app.tb .tb-keys{margin-top:8px;text-align:center;font-size:11px;line-height:1.4;color:var(--gui-muted,#6b7280)}
+.game-app.tb .tb-active{animation:tb-pulse 1.2s ease-in-out infinite}
+@keyframes tb-pulse{0%,100%{opacity:.55}50%{opacity:1}}
+.game-app.tb .tb-trace{animation:tb-trace .28s ease-out forwards}
+@keyframes tb-trace{from{stroke-dashoffset:var(--len,120);opacity:.95}to{stroke-dashoffset:0;opacity:0}}
+.game-app.tb .tb-boom{transform-origin:center;transform-box:fill-box;animation:tb-boom .45s ease-out forwards}
+@keyframes tb-boom{0%{opacity:.9;transform:scale(.2)}70%{opacity:.55;transform:scale(1)}100%{opacity:0;transform:scale(1.35)}}
+@media (max-width:700px){
+  .game-app.tb.game-fill > .game-panel[data-board]{min-height:clamp(220px,62vw,420px);border-radius:12px}
+  .game-app.tb .tb-controls{gap:8px}
+  .game-app.tb .tb-pad{grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);gap:5px}
+  .game-app.tb .tb-pad > span,.game-app.tb .tb-btn{width:46px;height:46px;border-radius:10px}
+  .game-app.tb .tb-mid{min-width:104px}
+  .game-app.tb .tb-fire{width:82px;min-height:96px;font-size:18px;border-radius:16px}
+  .game-app.tb .tb-keys{display:none}
+}
+`;
+function injectTBStyle() {
+    if (document.getElementById(TB_STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = TB_STYLE_ID;
+    style.textContent = TB_CSS;
+    document.head.appendChild(style);
+}
+function removeTBStyle() {
+    document.getElementById(TB_STYLE_ID)?.remove();
+}
+
 /* Bot: tembak kalau ada garis pandang -> mendekat via BFS ->
    jebol bata penghalang -> langkah fallback. Ada sedikit randomness. */
 function decideBot(state, actor, rand, frozen) {
@@ -394,6 +451,7 @@ export function mount(root, context = {}) {
     const solo = !online;
     let roomData = room?.room || null;
     let state = null;
+    injectTBStyle();
 
     /* ---------- state lokal (tidak ikut disinkronkan) ---------- */
     let destroyed = false;
@@ -1070,6 +1128,7 @@ export function mount(root, context = {}) {
             fxTimers.clear();
             if (botTimer != null) { clearTimeout(botTimer); botTimer = null; }
             unsubs.forEach((u) => { try { u(); } catch (_) { } });
+            removeTBStyle();
         },
     };
 }

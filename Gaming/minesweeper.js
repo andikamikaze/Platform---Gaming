@@ -1,6 +1,34 @@
 /* ==== GAME: minesweeper.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- minesweeper (.msw-) ---- */
+.msw{--msw-bg:#0b1020;--msw-panel:#111a30;--msw-ink:#e2e8f0;--msw-mut:#94a3b8;--msw-line:#334155;--msw-acc:#6366f1;--msw-ok:#22c55e;--msw-warn:#f59e0b;--msw-danger:#ef4444}
+.msw :where(svg,canvas,img){max-width:100%}
+.msw-board{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:320px;padding:58px 10px 10px;border:1px solid var(--msw-line);border-radius:14px;background:var(--msw-bg);overflow:hidden}
+.msw [data-board] .gui-board-top{z-index:3}
+.msw [data-board] .gui-ov{z-index:4}
+.msw-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.msw-svg{display:block;width:min(100%,720px);height:auto;max-height:100%;aspect-ratio:var(--msw-ratio,1);touch-action:manipulation;user-select:none}
+.msw-cell{cursor:pointer}
+.msw-hid{fill:#1e293b;stroke:#334155;stroke-width:1}
+.msw-hid:hover{fill:#26354d}
+.msw-open{fill:#0f172a;stroke:#1e293b;stroke-width:1;cursor:default}
+.msw-dead{fill:#7f1d1d;stroke:#ef4444;stroke-width:1.5}
+.msw-cur{fill:none;stroke:#f59e0b;stroke-width:2.2;pointer-events:none}
+.msw-xray{fill:rgba(239,68,68,.18);stroke:rgba(239,68,68,.45);stroke-width:1;pointer-events:none}
+.msw-num{pointer-events:none;user-select:none}
+.msw-chip[data-state="ready"]{color:var(--msw-mut)}
+.msw-chip[data-state="play"]{color:#93c5fd}
+.msw-chip[data-state="paused"]{color:var(--msw-warn)}
+.msw-chip[data-state="over"]{color:#fca5a5}
+.msw-chip[data-outcome="win"]{color:#86efac}
+.msw [data-act="flag"].on{background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.55);color:#fcd34d}
+.msw.game-fill > .msw-board{flex:1 1 auto;min-height:320px;aspect-ratio:auto}
+.msw.game-fill > .msw-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+`;
+
 
 /* =============================================================
 MINESWEEPER - MGP puzzle module (ESM layout redesign)
@@ -19,6 +47,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"minesweeper"), GAME_CSS);
     const { onExit = () => { } , category = META.category} = context;
 
     /* ---------- scoped styles + shell ---------- */  const kitUI = createGameShell(root, {
@@ -929,6 +958,7 @@ export function mount(root, context = {}) {
     /* ---------- public API ---------- */
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"minesweeper"));
             active = false;
             stopTimer();
             stopOverTimer();

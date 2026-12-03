@@ -11,7 +11,101 @@
 /* =============================================================== */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- periodic-quiz (.pq-) ---- */
+.game-app.pq{--pq-accent:var(--gui-accent,#ec4899);--pq-good:var(--gui-green,#16a34a);--pq-bad:var(--gui-red,#dc2626);--pq-soft:var(--gui-surface-soft,#f8fafc);color:var(--gui-ink)}
+.game-app.pq [data-board] .gui-board-top{z-index:3}
+.game-app.pq [data-board] .gui-ov{z-index:4}
+.game-app.pq>.game-panel.pq-panel{position:relative;display:flex;flex-direction:column;min-height:0;padding:52px 10px 10px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.game-app.pq.game-fill>.game-panel.pq-panel{flex:1 1 auto}
+.game-app.pq.game-fill>.game-panel.pq-panel:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.pq-content{display:flex;flex-direction:column;gap:10px;min-height:0;flex:1 1 auto;overflow:auto;scrollbar-width:none}
+.pq-content::-webkit-scrollbar{display:none}
+.pq-card{border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);padding:10px;min-width:0}
+.pq-center{text-align:center}
+.pq-prompt{display:flex;flex-direction:column;gap:4px}
+.pq-kind{font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--gui-muted)}
+.pq-q{font:700 clamp(14px,2.2vh,18px)/1.35 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink);overflow-wrap:anywhere}
+.pq-tablewrap{overflow:auto;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);padding:8px;scrollbar-width:thin}
+.pq-table{display:grid;grid-template-columns:repeat(18,minmax(34px,1fr));gap:3px;min-width:680px;align-items:stretch}
+.pq-cell{appearance:none;position:relative;display:flex;align-items:center;justify-content:center;min-height:40px;padding:10px 2px 2px;border:1px solid rgba(0,0,0,.08);border-radius:6px;color:#1f2937;font:700 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:default;transition:transform .12s,border-color .12s,box-shadow .12s;touch-action:manipulation}
+.pq-table.live .pq-cell{cursor:pointer}
+.pq-table.live .pq-cell:hover{transform:translateY(-1px);border-color:rgba(0,0,0,.28);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.pq-cell.cur{outline:2px solid var(--pq-accent);outline-offset:1px;z-index:1}
+.pq-cell.good{box-shadow:inset 0 0 0 2px var(--pq-good)}
+.pq-cell.bad{box-shadow:inset 0 0 0 2px var(--pq-bad);opacity:.75}
+.pq-cell.hint{box-shadow:inset 0 0 0 2px var(--pq-accent),0 0 0 2px color-mix(in srgb,var(--pq-accent) 20%,transparent)}
+.pq-cell.scan{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--gui-amber,#f59e0b) 60%,transparent)}
+.pq-z{position:absolute;top:2px;left:3px;font:600 8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:.72}
+.pq-ph{display:flex;align-items:center;justify-content:center;min-height:40px;border:1px dashed var(--gui-line);border-radius:6px;font:600 10px/1 ui-monospace,monospace;color:var(--gui-muted);background:var(--gui-surface-soft)}
+.pq-spacer{height:8px}
+.pq-legend{display:flex;flex-wrap:wrap;gap:6px 10px;padding:0 2px;font:600 11px/1.2 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.pq-legend span{display:inline-flex;align-items:center;gap:4px}
+.pq-legend i{width:10px;height:10px;border-radius:3px;border:1px solid rgba(0,0,0,.08);display:inline-block}
+.pq-strip{display:flex;align-items:center;gap:8px;padding:0 2px}
+.pq-focus{font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.pq-focus b{color:var(--gui-ink);margin-right:6px}
+.pq-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pq-opt{display:flex;align-items:center;gap:8px;min-width:0;min-height:48px;padding:10px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:600 14px/1.35 ui-sans-serif,system-ui,sans-serif;text-align:left;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.pq-opt kbd{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--gui-surface-soft);border:1px solid var(--gui-line);font:700 11px/1 ui-monospace,monospace;color:var(--gui-muted)}
+.pq-opt:hover:not(:disabled){border-color:var(--pq-accent);background:var(--gui-surface-soft);transform:translateY(-1px)}
+.pq-opt:disabled{cursor:default}
+.pq-opt.good{border-color:var(--pq-good);background:color-mix(in srgb,var(--pq-good) 12%,var(--gui-surface))}
+.pq-opt.bad{border-color:var(--pq-bad);background:color-mix(in srgb,var(--pq-bad) 10%,var(--gui-surface))}
+.pq-opt.hint{border-color:var(--pq-accent);box-shadow:inset 0 0 0 1px var(--pq-accent)}
+.pq-opt.gone{visibility:hidden;pointer-events:none}
+.pq-fb{min-height:22px;padding:0 2px;font:700 13px/1.45 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.pq-fb.good{color:var(--pq-good)}
+.pq-fb.bad{color:var(--pq-bad)}
+.pq-menu h3,.pq-over h3{margin:0 0 6px;font:800 20px/1.2 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink)}
+.pq-sub{margin:0 0 10px;font:600 13px/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.pq-levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.pq-level{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-ink);text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.pq-level b{font:700 13px/1.2 ui-sans-serif,system-ui,sans-serif}
+.pq-level span{font:600 11px/1.4 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.pq-level:hover{border-color:var(--pq-accent)}
+.pq-level.sel{border-color:var(--pq-accent);background:color-mix(in srgb,var(--pq-accent) 10%,var(--gui-surface))}
+.pq-facts{margin:10px 0;padding-left:18px;font:600 12px/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.pq-facts li+li{margin-top:4px}
+.pq-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px}
+.pq-cta,.pq-mini{appearance:none;border:1px solid var(--gui-line);border-radius:10px;padding:10px 14px;font:700 13px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer}
+.pq-cta{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary,#fff)}
+.pq-cta.alt,.pq-mini{background:var(--gui-surface);color:var(--gui-ink)}
+.pq-cta:hover,.pq-mini:hover{filter:brightness(.98)}
+.pq-best{margin:10px 0 0;font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.pq-best b{color:var(--gui-ink)}
+.pq-badge{display:inline-block;margin:6px 0;padding:4px 8px;border-radius:999px;background:color-mix(in srgb,var(--gui-amber,#f59e0b) 14%,var(--gui-surface));color:var(--gui-amber,#b45309);font:700 11px/1 ui-sans-serif,system-ui,sans-serif}
+.pq-stats{display:grid;gap:8px;margin-top:10px}
+.pq-stat{display:flex;flex-direction:column;gap:2px;padding:10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);text-align:left}
+.pq-stat b{font:700 13px/1.2 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink)}
+.pq-stat span{font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.pq-clock{gap:6px}
+.pq-bar{display:inline-block;width:54px;height:4px;border-radius:2px;background:var(--gui-line);overflow:hidden;vertical-align:middle}
+.pq-bar i{display:block;height:100%;width:100%;background:var(--pq-good);transition:width .2s linear,background .2s}
+.pq-bar i.low{background:var(--gui-amber,#f59e0b)}
+.game-app.pq .gui-pad.custom-pad{display:none;padding:8px 0 0;background:transparent;border:0}
+.gui.touch .game-app.pq .gui-pad.custom-pad,.game-app.pq.show-pad .gui-pad.custom-pad{display:flex;justify-content:center}
+.pq-pad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,44px);gap:6px;justify-content:center}
+.pq-pad button{appearance:none;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 16px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+.pq-pad button:disabled{opacity:.45;cursor:default}
+.pq-pad .pq-pick{font-size:13px}
+@media (max-width:900px){
+  .pq-levels{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .game-app.pq>.game-panel.pq-panel{padding:46px 8px 8px}
+  .pq-table{min-width:640px}
+  .pq-cell{min-height:36px;font-size:11px}
+  .pq-opts{grid-template-columns:1fr}
+  .pq-q{font-size:15px}
+}
+@media (prefers-reduced-motion:reduce){
+  .pq-cell,.pq-opt,.pq-level,.pq-bar i{transition:none!important}
+}
+`;
+
 
 export const META = {
     id: "periodic-quiz", // must match the file name (without .js)
@@ -405,6 +499,7 @@ function reduce(state, action) {
 /* mount() - UI + input + networking wiring (template contract)     */
 /* =============================================================== */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"periodic-quiz"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -1016,6 +1111,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"periodic-quiz"));
             root.removeEventListener("click", handleClick);
             root.removeEventListener("pointerover", handleOver);
             document.removeEventListener("keydown", onKey);

@@ -21,12 +21,81 @@ export const META = {
     bestKey: "starCatcherBest",
 };
 
+const STAR_CSS = `
+.game-app.star{--line:#e6e8ef;--ink:#111827;--mut:#6b7280;--acc:#4f46e5;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
+.game-app.star [hidden]{display:none!important}
+.game-app.star .star-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;font-size:11px}
+.game-app.star .star-chip{display:inline-flex;align-items:baseline;gap:6px;padding:5px 9px;border:1px solid var(--line);border-radius:9px;background:#fff;white-space:nowrap}
+.game-app.star .star-chip small{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.game-app.star .star-chip b{font-size:14px;font-variant-numeric:tabular-nums}
+.game-app.star .star-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--acc);align-self:center}
+.game-app.star .star-spacer{flex:1 1 auto}
+.game-app.star .star-pips i{display:inline-block;width:9px;height:9px;border-radius:3px;background:#e5e7eb;margin-left:3px}
+.game-app.star .star-pips i.on{background:var(--acc)}
+.game-app.star .star-btn{appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:7px 11px;font-size:12.5px;font-weight:600;cursor:pointer}
+.game-app.star .star-btn:hover{background:#f5f6fa}
+.game-app.star .star-btn.primary{background:var(--acc);border-color:transparent;color:#fff}
+.game-app.star .star-btn.primary:hover{background:#4338ca}
+.game-app.star .star-icon-btn{display:inline-flex;align-items:center;gap:6px}
+.game-app.star .star-icon-btn svg{flex:none;display:block}
+.game-app.star .star-board{position:relative;width:100%;aspect-ratio:800/520;max-height:70vh;padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#0d1126}
+.game-app.star.game-fill > .star-board{flex:1 1 auto;min-height:0;max-height:none;aspect-ratio:auto}
+.game-app.star .star-board > svg[data-svg]{display:block;width:100%;height:100%;touch-action:none}
+.game-app.star .gui-ov{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;background:rgba(13,17,38,.55);backdrop-filter:blur(3px);padding:16px;overflow:auto}
+.game-app.star .star-card{display:flex;flex-direction:column;overflow:hidden;max-height:100%;background:#fff;border:1px solid var(--line);border-radius:14px;max-width:520px;width:100%;box-shadow:0 12px 40px rgba(15,23,42,.18)}
+.game-app.star .star-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 20px 10px}
+.game-app.star .star-head h3{margin:0;font-size:18px}
+.game-app.star .star-body{flex:1 1 auto;min-height:0;overflow:auto;padding:2px 20px 8px}
+.game-app.star .star-foot{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 20px 16px}
+.game-app.star .star-foot .star-note{margin-right:auto}
+.game-app.star .star-body h4{margin:12px 0 6px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
+.game-app.star .star-body p{margin:0 0 10px;color:var(--mut);font-size:13px;line-height:1.55}
+.game-app.star .star-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.game-app.star .star-note{font-size:11.5px;color:#9ca3af;line-height:1.4}
+.game-app.star .star-list{display:grid;gap:8px;margin:0 0 12px}
+.game-app.star .star-switch{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font-size:13px;color:var(--ink)}
+.game-app.star .star-switch .pill{font-size:10px;letter-spacing:.06em;padding:3px 8px;border-radius:999px;background:#eef0f4;color:var(--mut)}
+.game-app.star .star-switch[aria-pressed="true"]{border-color:var(--acc);background:#f5f6ff}
+.game-app.star .star-switch[aria-pressed="true"] .pill{background:var(--acc);color:#fff}
+.game-app.star kbd{border:1px solid #d6d9e0;border-bottom-width:2px;border-radius:6px;padding:1px 6px;font-size:11px;background:#f8f9fb;font-family:ui-monospace,monospace}
+.game-app.star .star-legend{display:grid;grid-template-columns:34px 1fr;gap:8px 10px;align-items:center;font-size:12.5px;color:#374151;margin:0 0 12px}
+.game-app.star .star-count{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;pointer-events:none;color:#fff;text-align:center}
+.game-app.star .star-count b{font-size:56px;line-height:1;text-shadow:0 4px 24px rgba(0,0,0,.5)}
+.game-app.star .star-count span{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c7d2fe}
+.game-app.star .star-toast{position:absolute;left:50%;top:12px;z-index:3;transform:translateX(-50%);background:rgba(17,24,39,.9);color:#fff;padding:7px 14px;border-radius:999px;font-size:12px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
+.game-app.star .star-toast.show{opacity:1}
+.game-app.star .star-pad{display:none;grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px);gap:8px;justify-content:center;margin-top:12px}
+.game-app.star .star-pad button{border:1px solid var(--line);background:#fff;border-radius:12px;color:var(--ink);touch-action:none;cursor:pointer;padding:14px}
+.game-app.star .star-pad button:active{background:#eef2ff;border-color:var(--acc);color:var(--acc)}
+.game-app.star .star-pad svg{width:100%;height:100%}
+@media (pointer:coarse){.game-app.star .star-pad{display:grid}}
+@media (max-width:720px){.game-app.star .star-pad{display:grid}}
+@keyframes star-tw{0%,100%{transform:scale(1)}50%{transform:scale(.72)}}
+.game-app.star .star-star{transform-box:fill-box;transform-origin:center;animation:star-tw 1.15s ease-in-out infinite}
+.game-app.star :focus-visible,.game-app.star button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.game-app.star .star-btn,.game-app.star .star-pad button{min-height:44px}
+@media (pointer:coarse){.game-app.star button:not(:disabled){min-height:44px}}
+@media (prefers-reduced-motion:reduce){.game-app.star *{animation:none!important;transition:none!important}}
+@media (max-width:640px){
+.game-app.star.game-fill > .star-board:not(:has(.gui-ov:not([hidden]))){aspect-ratio:800/520;flex:0 0 auto}
+.game-app.star.game-fill > .star-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.game-app.star .gui-ov{padding:8px}
+.game-app.star .star-card{width:100%;height:100%;max-height:100%;padding:0;border-radius:12px}
+.game-app.star .star-head,.game-app.star .star-foot{padding:10px 12px}
+.game-app.star .star-body{padding:0 12px 8px}
+.game-app.star .star-body,.game-app.star .star-list{scrollbar-width:none}
+.game-app.star .star-body::-webkit-scrollbar,.game-app.star .star-list::-webkit-scrollbar{display:none}
+.game-app.star .star-note{display:none}
+}
+`;
+
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
     let state = null;
+    root.insertAdjacentHTML("afterbegin", `<style data-star-style>${STAR_CSS}</style>`);
 
     /* ================= konstanta & util ================= */
     const W = 800, H = 520;
@@ -370,6 +439,8 @@ export function mount(root, context = {}) {
     };
     const chipSolo = $('[data-chip="solo"]'), chipRace = $('[data-chip="race"]'), chipBest = $('[data-chip="best"]');
     const ov = $('[data-ov="panel"]'), countBox = $("[data-count]"), countN = $("[data-count-n]"), countT = $("[data-count-t]"), toastEl = $("[data-toast]");
+    // Use a single panel overlay for all modals/phases to avoid z-index overlap.
+    ["help", "cheats", "pause"].forEach((n) => root.querySelector(`[data-ov="${n}"]`)?.remove());
     const pauseBtn = $("[data-pause]"), pauseLabel = pauseBtn.querySelector(".gui-btn-label");
     const restartBtn = $('[data-restart]');
     let pauseLabelText = "Pause";

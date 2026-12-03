@@ -1,6 +1,79 @@
 /* ==== GAME: wordle.js ==== */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* =============================================================
+   WORDLE Ã¢â‚¬â€ gameplay-only (shell from game-ui.css)
+   ============================================================= */
+.game-app.wl{--wl-bg:#fafaf9;--wl-panel:#ffffff;--wl-ink:#1c1917;--wl-mut:#78716c;--wl-line:#e7e5e4;--wl-key:#f5f5f4;--wl-ok:#16a34a;--wl-near:#d97706;--wl-no:#a8a29e;--wl-bad:#dc2626}
+:root[data-theme="dark"] .game-app.wl{--wl-bg:#1c1917;--wl-panel:#292524;--wl-ink:#fafaf9;--wl-mut:#a8a29e;--wl-line:#44403c;--wl-key:#44403c;--wl-no:#57534e}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .game-app.wl{--wl-bg:#1c1917;--wl-panel:#292524;--wl-ink:#fafaf9;--wl-mut:#a8a29e;--wl-line:#44403c;--wl-key:#44403c;--wl-no:#57534e}}
+.game-app.wl .wl-status-dot{width:8px;height:8px;border-radius:50%;background:var(--wl-ok);display:inline-block}
+.game-app.wl[data-thinking="1"] .wl-status-dot{animation:wl-pulse 1s ease-in-out infinite}
+@keyframes wl-pulse{50%{opacity:.25}}
+.game-app.wl .wl-board{position:relative;display:flex;flex-direction:column;width:100%;min-height:0;padding:12px;border:1px solid var(--wl-line);background:var(--wl-bg);border-radius:14px;overflow:hidden}
+.game-app.wl .wl-play{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;flex:1 1 auto;min-height:0;overflow:auto;padding:46px 2px 2px;justify-content:flex-start}
+.game-app.wl .wl-main{display:grid;gap:12px;justify-items:center;align-items:start;flex:0 0 auto;width:100%;max-width:560px}
+.game-app.wl .wl-left{display:flex;flex-direction:column;align-items:center;width:min(100%,360px);min-width:0;gap:8px}
+.game-app.wl .wl-grid{display:grid;gap:8px;width:100%}
+.game-app.wl .wl-row{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.game-app.wl .wl-tile{aspect-ratio:1;display:grid;place-items:center;border:1px solid var(--wl-line);border-radius:8px;background:var(--wl-panel);font-weight:800;font-size:clamp(18px,4.5vw,25px);text-transform:uppercase;transition:background .15s,border-color .15s,color .15s;color:var(--wl-ink)}
+.game-app.wl .wl-tile.fill{border-color:var(--wl-mut)}
+.game-app.wl .wl-tile.ok{background:var(--wl-ok);border-color:var(--wl-ok);color:#fff}
+.game-app.wl .wl-tile.near{background:var(--wl-near);border-color:var(--wl-near);color:#fff}
+.game-app.wl .wl-tile.no{background:var(--wl-no);border-color:var(--wl-no);color:#fff}
+.game-app.wl .wl-msg{min-height:20px;margin:8px auto 0;font-size:12.5px;font-weight:600;color:var(--wl-near);text-align:center;max-width:360px}
+.game-app.wl .wl-side{display:grid;gap:8px}
+.game-app.wl .wl-mini,.game-app.wl .wl-hintcard,.game-app.wl .wl-leg{border:1px solid var(--wl-line);background:var(--wl-panel);border-radius:12px;padding:12px}
+.game-app.wl .wl-card-t{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--wl-mut);margin:0 0 8px}
+.game-app.wl .wl-tag{border:1px solid var(--wl-line);border-radius:999px;padding:2px 8px;font-size:10px}
+.game-app.wl .wl-mini-grid{display:grid;gap:4px}
+.game-app.wl .wl-mrow{display:flex;gap:4px}
+.game-app.wl .wl-mt{width:24px;height:24px;display:grid;place-items:center;border-radius:6px;font-size:12px;font-weight:800;text-transform:uppercase;border:1px solid var(--wl-line);color:var(--wl-ink)}
+.game-app.wl .wl-mt.ok{background:var(--wl-ok);border-color:var(--wl-ok);color:#fff}
+.game-app.wl .wl-mt.near{background:var(--wl-near);border-color:var(--wl-near);color:#fff}
+.game-app.wl .wl-mt.no{background:var(--wl-no);border-color:var(--wl-no);color:#fff}
+.game-app.wl .wl-mempty{font-size:12px;color:var(--wl-mut)}
+.game-app.wl .wl-hint{margin:0;font-size:13px;line-height:1.5;color:var(--wl-ink)}
+.game-app.wl .wl-pattern{display:flex;gap:8px;margin-top:8px}
+.game-app.wl .wl-pc{width:26px;height:26px;border:1px dashed var(--wl-mut);border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:13px;text-transform:uppercase;color:var(--wl-mut)}
+.game-app.wl .wl-pc.on{border-style:solid;border-color:var(--wl-ok);color:var(--wl-ok)}
+.game-app.wl .wl-leg .wl-card-t{margin-bottom:4px}
+.game-app.wl .wl-legrow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--wl-mut);margin:4px 0}
+.game-app.wl .wl-dot{width:12px;height:12px;border-radius:4px;display:inline-block}
+.game-app.wl .wl-dot.ok{background:var(--wl-ok)}
+.game-app.wl .wl-dot.near{background:var(--wl-near)}
+.game-app.wl .wl-dot.no{background:var(--wl-no)}
+.game-app.wl .wl-kb{display:grid;gap:8px;width:min(100%,520px);flex:0 0 auto}
+.game-app.wl .wl-krow{display:flex;justify-content:center;gap:8px}
+.game-app.wl .wl-key{flex:1;max-width:46px;height:48px;border:1px solid var(--wl-line);border-radius:8px;background:var(--wl-key);color:var(--wl-ink);font-weight:700;font-size:13px;text-transform:uppercase;cursor:pointer;touch-action:manipulation;user-select:none;transition:background .12s,transform .05s}
+.game-app.wl .wl-key:hover:not(:disabled){background:var(--wl-line)}
+.game-app.wl .wl-key:active:not(:disabled){transform:scale(.94)}
+.game-app.wl .wl-key:disabled{opacity:.5;cursor:default}
+.game-app.wl .wl-key.wide{flex:1.7;max-width:74px;font-size:10.5px}
+.game-app.wl .wl-key.ok{background:var(--wl-ok);border-color:var(--wl-ok);color:#fff}
+.game-app.wl .wl-key.near{background:var(--wl-near);border-color:var(--wl-near);color:#fff}
+.game-app.wl .wl-key.no{background:var(--wl-no);border-color:var(--wl-no);color:#fff;opacity:.75}
+@media(pointer:coarse){.game-app.wl .wl-key{height:52px;font-size:14px}.game-app.wl .wl-key.wide{font-size:11px}}
+.game-app.wl .wl-exrow{display:flex;gap:8px;margin:12px 0 4px}
+.game-app.wl .wl-ex{width:34px;height:34px;display:grid;place-items:center;border-radius:8px;font-weight:800;border:1px solid var(--wl-line);text-transform:uppercase;color:var(--wl-ink)}
+.game-app.wl .wl-ex.ok{background:var(--wl-ok);border-color:var(--wl-ok);color:#fff}
+.game-app.wl .wl-ex.near{background:var(--wl-near);border-color:var(--wl-near);color:#fff}
+.game-app.wl .wl-ex.no{background:var(--wl-no);border-color:var(--wl-no);color:#fff}
+.game-app.wl .wl-warn{font-size:12px;color:var(--wl-near);margin:8px 0 12px}
+.game-app.wl .wl-peek{font-size:22px;font-weight:800;letter-spacing:.35em;text-transform:uppercase;text-align:center;margin:8px 0;color:var(--wl-ok)}
+.game-app.wl .wl-res-title.win{color:var(--wl-ok)}
+.game-app.wl .wl-res-title.lose{color:var(--wl-bad)}
+.game-app.wl .wl-shake{animation:wl-shake .32s ease}
+@keyframes wl-shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.game-app.wl .wl-pop{animation:wl-pop .16s ease}
+@keyframes wl-pop{from{transform:scale(.85)}}
+@media (prefers-reduced-motion:reduce){.game-app.wl *{animation:none!important;transition:none!important}}
+
+
+`;
+
 
 /* =============================================================
 WORDLE RACE - tebak kata 5 huruf, adu cepat vs bot / pemain lain.
@@ -100,6 +173,7 @@ function hintText(answer, wrong) {
    MOUNT - singleplayer Wordle.
    ============================================================= */
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -670,6 +744,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+            removeGameStyle(META.id);
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
             clearTimers();

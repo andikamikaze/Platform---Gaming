@@ -46,6 +46,72 @@ export function mount(root, context = {}) {
 
     /* ---------------- shell: HUD + board + overlays ---------------- */
     /* ---------------- shell (UI kit) ---------------- */
+    const STYLE_ID = "snk-io-styles";
+    const STYLE_CSS = `
+.game-app.snk-io{--ink:#18181b;--mut:#71717a;--line:#e4e4e7;--acc:#10b981;--card:#fff}
+:root[data-theme="dark"] .game-app.snk-io{--ink:#e4e4e7;--mut:#a1a1aa;--line:#3f3f46;--acc:#34d399;--card:#18181b}
+.game-app.snk-io [hidden]{display:none!important}
+
+/* board */
+.game-app.snk-io .snk-stage{position:relative;width:100%;aspect-ratio:1/1;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
+.game-app.snk-io .snk-stage svg.arena{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+
+/* board-top overlay (z-3) over canvas, modals above (z-4) */
+.game-app.snk-io .gui-board-top{z-index:3}
+.game-app.snk-io .gui-ov{z-index:4}
+
+/* info chips in board-top */
+.game-app.snk-io .snk-chip{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--card) 92%,transparent);color:var(--mut);white-space:nowrap;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.game-app.snk-io .snk-chip b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
+.game-app.snk-io .snk-chip.cheat{border-color:#f59e0b;color:#b45309}
+.game-app.snk-io .snk-status i{width:8px;height:8px;border-radius:50%;background:#a1a1aa;display:inline-block;flex:none}
+.game-app.snk-io .snk-status.run i{background:var(--acc)}
+.game-app.snk-io .snk-status.end i{background:#e11d48}
+.game-app.snk-io .snk-legend{gap:2px}
+.game-app.snk-io .snk-leg{display:inline-flex;align-items:center;gap:3px}
+.game-app.snk-io .snk-leg span{display:none}
+.game-app.snk-io .snk-leg i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.game-app.snk-io .snk-leg.dead{opacity:.4;text-decoration:line-through}
+
+/* toast */
+.game-app.snk-io .snk-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--card);font-size:11.5px;font-weight:600;padding:6px 12px;border-radius:999px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:3;white-space:nowrap;max-width:94%;overflow:hidden;text-overflow:ellipsis}
+.game-app.snk-io .snk-toast.show{opacity:1}
+
+/* touch pad */
+.game-app.snk-io .snk-pad{display:none;gap:8px;justify-content:center}
+.game-app.snk-io .snk-pad button{min-width:56px;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;display:grid;place-items:center;touch-action:none;color:var(--ink)}
+.game-app.snk-io .snk-pad button:active{background:color-mix(in srgb,var(--ink) 8%,var(--card))}
+.game-app.snk-io .snk-pad button svg{width:20px;height:20px}
+.game-app.snk-io .snk-pad .boost{min-width:92px;font-size:11px;font-weight:800;letter-spacing:.5px;color:var(--acc);border-color:var(--acc)}
+@media (pointer:coarse),(max-width:640px){.game-app.snk-io .snk-pad{display:flex}}
+
+/* pulse */
+@keyframes snk-pulse{0%,100%{opacity:.14}50%{opacity:.4}}
+.game-app.snk-io .pulse{animation:snk-pulse 1.7s ease-in-out infinite}
+
+/* overlay text */
+.game-app.snk-io .snk-sub{font-size:12.5px;color:var(--mut);line-height:1.6;margin:4px 0 12px}
+.game-app.snk-io .snk-note{font-size:10.5px;color:var(--mut)}
+.game-app.snk-io .snk-ov-title.win{color:var(--acc)}
+.game-app.snk-io .snk-ov-title.lose{color:#e11d48}
+
+/* fill height + mobile */
+@media (max-width:640px){
+  .game-app.snk-io.game-fill > .snk-stage:not(:has(.gui-ov:not([hidden]))){aspect-ratio:1/1;flex:0 0 auto}
+  .game-app.snk-io.game-fill > .snk-stage:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+  .game-app.snk-io .gui-board-top .snk-chip{padding:4px 6px;font-size:9px}
+  .game-app.snk-io .gui-board-top .snk-chip[data-chip="rivals"]{display:none}
+}
+@media (prefers-reduced-motion:reduce){.game-app.snk-io *{animation:none!important;transition:none!important}}
+`;
+    let styleEl = document.getElementById(STYLE_ID);
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = STYLE_ID;
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = STYLE_CSS;
+
     const shell = createGameShell(root, {
       prefix: "snk-io",
       dataKey: "snk",
@@ -1031,6 +1097,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);
             subs.forEach((u) => { try { u(); } catch (e) { /* abaikan */ } });
+            document.getElementById(STYLE_ID)?.remove();
             root.replaceChildren();
         },
     };

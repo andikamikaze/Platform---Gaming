@@ -12,7 +12,42 @@
    - No level generator, no emoji, no assets.
    ============================================================= */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- connect-four (.cf) — papan kotak + lubang/disc SVG ---- */
+.cf{--cf-board:var(--color-surface-muted);--cf-slot:var(--gui-surface);--cf-edge:var(--gui-line);width:100%;height:100%;min-height:0;font-variant-numeric:tabular-nums}
+.cf.game-fill{display:flex;flex-direction:column}
+.cf.game-fill > .cf-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;width:min(100%,560px);max-width:100%;aspect-ratio:auto;margin:0 auto;padding:58px clamp(8px,1.5vw,16px) clamp(8px,1.5vw,16px);overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--cf-board)}
+.cf.game-fill > .cf-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.cf .cf-panel[data-board] .gui-board-top{z-index:3}
+.cf .cf-panel[data-board] .gui-ov{z-index:4}
+.cf .cf-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;background:var(--cf-board);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.cf .cf-frame{fill:var(--cf-board);stroke:var(--cf-edge);stroke-width:2}
+.cf .cf-hole{fill:var(--cf-slot);stroke:var(--cf-edge);stroke-width:1}
+.cf .cf-hit{fill:transparent;pointer-events:all;cursor:pointer}
+.cf .cf-hl{fill:#fff;pointer-events:none}
+.cf .cf-disc{stroke:rgba(0,0,0,.35);stroke-width:1.5}
+.cf .cf-disc.cf-winner{stroke:var(--gui-ink);stroke-width:2.5}
+.cf .cf-ghost{opacity:0;pointer-events:none;transition:opacity .12s}
+.cf .cf-ghost.cf-on{opacity:.85}
+.cf .cf-threat{fill:none;stroke:var(--gui-amber);stroke-width:3;stroke-dasharray:5 4;pointer-events:none}
+.cf .cf-chance{fill:none;stroke:var(--gui-green);stroke-width:3;pointer-events:none}
+.cf .cf-threat-n{fill:var(--gui-ink);font:800 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:var(--gui-surface);stroke-width:2px}
+.cf .cf-ring{fill:none;stroke:var(--gui-ink);stroke-width:3;pointer-events:none}
+.cf .cf-hintmark{pointer-events:none}
+.cf .cf-hintlabel{fill:var(--gui-ink);font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-anchor:middle;pointer-events:none}
+.cf .cf-svg.cf-dim .cf-disc:not(.cf-winner){opacity:.45}
+.cf .cf-dot{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--gui-muted)}
+.cf .cf-meta{margin:0;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.cf .cf-thinking{animation:cf-pulse 1s ease-in-out infinite}
+@keyframes cf-pulse{50%{opacity:.45}}
+@media (max-width:640px){
+.cf.game-fill > .cf-panel[data-board]{padding:96px 6px 6px}
+.cf.game-fill > .cf-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+}
+`;
+
 
 export const META = {
     id: "connect-four", // harus sama dengan nama file (tanpa .js)
@@ -260,6 +295,7 @@ function bestColumn(g, seat, depth, smart = true) {
 /* ---------- end pure helpers ---------- */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"connect-four"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
@@ -992,6 +1028,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"connect-four"));
             destroyed = true;
             clearTimers();
             root.removeEventListener("click", handleClick);

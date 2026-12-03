@@ -5,7 +5,68 @@
 /* =============================================================== */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- coin-flip (.cf-) â€” gaya papan yang hilang saat migrasi ke UI kit ---- */
+.cf-app{--cf-gold:#fde68a;--cf-coin:#eab308;--cf-good:#3ecf8e;--cf-bad:#ff6b6b;color:var(--gui-ink);min-width:0;user-select:none;-webkit-user-select:none}
+.cf-app.game-fill > .cf-panel[data-board]{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(10px,1.6vw,16px);flex:1 1 auto;min-height:320px;width:100%;padding:56px 12px 16px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.cf-app.game-fill > .cf-panel[data-board] > .gui-board-top{z-index:3}
+.cf-app.game-fill > .cf-panel[data-board] .gui-ov{z-index:4}
+.cf-app.game-fill > .cf-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.cf-app .cf-score{display:grid;grid-template-columns:repeat(2,minmax(0,220px));gap:12px;width:100%;max-width:460px}
+.cf-app .cf-seat{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);transition:border-color .16s,background .16s}
+.cf-app .cf-seat.active{border-color:var(--cf-coin);background:color-mix(in srgb,var(--cf-coin) 10%,var(--gui-surface))}
+.cf-app .cf-seat-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;color:var(--gui-muted);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase}
+.cf-app .cf-seat.active .cf-seat-top{color:var(--cf-gold)}
+.cf-app .cf-tag{padding:1px 5px;border:1px solid var(--gui-line);border-radius:6px;font-size:10px;letter-spacing:0}
+.cf-app .cf-turn{width:6px;height:6px;flex:none;margin-left:auto;border-radius:50%;background:var(--cf-coin);opacity:0;transition:opacity .16s}
+.cf-app .cf-seat.active .cf-turn{opacity:1}
+.cf-app .cf-big{font-size:28px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.cf-app .cf-big span{color:var(--gui-muted);font-size:13px;font-weight:600}
+.cf-app .cf-mini{color:var(--gui-muted);font-size:11px}
+.cf-app .cf-rec{color:var(--gui-muted);font-size:10px;opacity:.8}
+.cf-app .cf-dots{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.cf-app .cf-dot{width:8px;height:8px;border:1px solid var(--gui-line);border-radius:50%;background:var(--gui-surface-soft)}
+.cf-app .cf-dot.hit{background:var(--cf-good);border-color:transparent}
+.cf-app .cf-dot.miss{background:var(--cf-bad);border-color:transparent}
+.cf-app .cf-scene{position:relative;flex:none;width:144px;height:144px;perspective:900px}
+.cf-app .cf-coin3d{position:absolute;inset:0;transform-style:preserve-3d;will-change:transform;cursor:pointer}
+.cf-app .cf-side{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.cf-app .cf-side svg{display:block;width:100%;height:100%;filter:drop-shadow(0 10px 14px rgba(0,0,0,.35))}
+.cf-app .cf-back{transform:rotateX(180deg)}
+.cf-app .cf-shadow{position:absolute;left:50%;bottom:-8px;width:104px;height:12px;margin-left:-52px;border-radius:50%;background:rgba(0,0,0,.5);filter:blur(5px)}
+.cf-app .cf-face{min-height:16px;color:var(--gui-muted);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.3em}
+.cf-app .cf-peek{padding:3px 8px;border:1px dashed var(--cf-coin);border-radius:8px;color:var(--cf-gold);font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.18em}
+.cf-app .cf-banner{min-height:20px;color:var(--gui-muted);font:600 13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
+.cf-app .cf-banner.good{color:var(--cf-good)}
+.cf-app .cf-banner.bad{color:var(--cf-bad)}
+.cf-app [data-ov="call"] .gui-card{width:min(440px,100%)}
+.cf-app .cf-pick-hint{margin:0 0 14px;color:var(--gui-muted);font:600 12px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
+.cf-app .cf-pick-hint.bad{color:var(--cf-bad)}
+.cf-app .cf-pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cf-app .cf-pick .cf-call{flex-direction:column;gap:8px;min-height:112px;padding:14px 10px;font-size:12px}
+.cf-app .cf-pick .cf-call svg{flex:none;width:44px;height:44px;filter:drop-shadow(0 3px 4px rgba(0,0,0,.25))}
+.cf-app .cf-pick .cf-call.sel{border-color:var(--cf-coin);color:var(--cf-gold);background:color-mix(in srgb,var(--cf-coin) 14%,transparent);box-shadow:inset 0 0 0 1px var(--cf-coin)}
+.cf-app [data-ov="call"] .gui-foot{justify-content:center}
+.cf-app [data-ov="call"] .gui-primary{background:var(--cf-coin);border-color:var(--cf-coin);color:#3b2500}
+.cf-app [data-ov="call"] .gui-primary:hover{color:#3b2500;opacity:.92}
+.cf-app [data-gui-hud] [data-cheats] .cf-cheat-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--cf-coin);vertical-align:middle}
+.cf-app [data-over-title].good{color:var(--cf-good)}
+.cf-app [data-over-title].bad{color:var(--cf-bad)}
+@media (max-width:640px){
+  .cf-app.game-fill > .cf-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+  .cf-app .cf-panel{padding:48px 8px 12px;gap:10px}
+  .cf-app .cf-score{max-width:100%;gap:8px}
+  .cf-app .cf-seat{padding:8px;gap:6px}
+  .cf-app .cf-big{font-size:22px}
+  .cf-app .cf-scene{width:128px;height:128px}
+  .cf-app [data-ov="call"] .gui-card{height:auto;max-height:100%;margin:auto}
+  .cf-app .cf-pick .cf-call{min-height:100px;padding:10px 6px}
+  .cf-app .cf-pick .cf-call svg{width:38px;height:38px}
+}
+`;
+
 
 export const META = {
     id: "coin-flip", // harus sama dengan nama file (tanpa .js)
@@ -28,6 +89,7 @@ const opposite = (f) => (f === "heads" ? "tails" : "heads");
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"coin-flip"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0; // 0 = host, 1 = guest
@@ -850,6 +912,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"coin-flip"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);

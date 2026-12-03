@@ -6,7 +6,74 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- war-of-survivors (.wos-) ---- */
+.wos{--ok:var(--gui-green);--warn:var(--gui-amber);--bad:var(--gui-red);--acc:var(--gui-accent);--line:var(--gui-line);--soft:var(--gui-surface-soft);--ink:var(--gui-ink);--mut:var(--gui-muted)}
+.wos-board[data-board]{position:relative;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.wos.game-fill>.wos-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.wos-board .gui-ov{align-items:start;padding-top:clamp(12px,3vh,28px)}
+.wos-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.wos-sec{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--gui-surface)}
+.wos-step{margin-bottom:10px;font:700 9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
+.wos-hud-note{margin:0;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut)}
+.wos-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.wos-card{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--soft);cursor:pointer;min-width:0}
+.wos-card:hover{border-color:var(--acc)}
+.wos-card.sel{border-color:var(--acc);background:var(--gui-accent-soft)}
+.wos-card.dead{opacity:.55;cursor:default}
+.wos-cname{display:flex;align-items:center;justify-content:space-between;gap:6px;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
+.wos-cname b{font-weight:700}
+.wos-trait{font:600 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.wos-tags{display:flex;flex-wrap:wrap;gap:4px}
+.wos-tag{display:inline-flex;align-items:center;padding:2px 6px;border:1px solid var(--line);border-radius:999px;font:600 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut);background:var(--gui-surface)}
+.wos-tag.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--line))}
+.wos-tag.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
+.wos-g{display:grid;grid-template-columns:32px 1fr 28px;align-items:center;gap:6px;font:600 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut)}
+.wos-g .lbl{letter-spacing:.04em}
+.wos-g .val{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.wos-track{height:5px;border-radius:3px;background:color-mix(in srgb,var(--line) 70%,transparent);overflow:hidden}
+.wos-track i{display:block;height:100%;border-radius:3px}
+.wos-act-pill{margin-top:2px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--gui-surface);font:700 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);text-align:center}
+.wos-scene{margin-bottom:10px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#141a26}
+.wos-scene svg{display:block;width:100%;height:auto}
+.wos-fore,.wos-turn{padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);margin-bottom:10px;background:var(--soft)}
+.wos-fore.ok{border-color:color-mix(in srgb,var(--ok) 40%,var(--line));color:var(--ok)}
+.wos-fore.bad{border-color:color-mix(in srgb,var(--bad) 40%,var(--line));color:var(--bad)}
+.wos-turn b{color:var(--ink)}
+.wos-acts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.wos-act,.wos-zone,.wos-go{border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);font:700 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}
+.wos-act{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;padding:8px 4px;text-align:center}
+.wos-act small,.wos-zone small{display:block;font:600 9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut);font-weight:600}
+.wos-act:hover:not(:disabled),.wos-zone:hover:not(:disabled),.wos-go:hover:not(:disabled){border-color:var(--acc)}
+.wos-act.on,.wos-zone.on{border-color:var(--acc);background:var(--gui-accent-soft);color:var(--acc)}
+.wos-act.on small,.wos-zone.on small{color:var(--acc)}
+.wos-act:disabled,.wos-zone:disabled,.wos-go:disabled{opacity:.45;cursor:not-allowed}
+.wos-zones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.wos-zone{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 10px;text-align:left}
+.wos-zone span{display:block}
+.wos-go{width:100%;min-height:44px;padding:10px 14px;background:var(--acc);border-color:var(--acc);color:var(--gui-on-primary);font-size:11px;letter-spacing:.04em}
+.wos-go:hover:not(:disabled){opacity:.92;color:var(--gui-on-primary)}
+.wos-report{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.wos-report li{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut)}
+.wos-check{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wos-check li{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut)}
+.wos-check li.done{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 30%,var(--line))}
+.wos-check .mk{flex:none;width:16px;font-weight:700}
+.wos-status{gap:8px}
+.wos-status-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent);flex:none}
+.wos-seed{display:flex;gap:8px;align-items:center;width:100%}
+.wos-seed input{flex:1;min-width:0;min-height:38px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--gui-surface);color:var(--ink);font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+.wos-vpad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:8px 0 0;width:100%}
+.wos-vpad button{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);font:700 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;touch-action:manipulation}
+.wos-vpad button:hover:not(:disabled){border-color:var(--acc)}
+.wos-vpad button:disabled{opacity:.45;cursor:not-allowed}
+.wos-vpad .end{background:var(--acc);border-color:var(--acc);color:var(--gui-on-primary)}
+@media(max-width:860px){.wos-cards{grid-template-columns:1fr}.wos-acts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.wos-board .gui-ov{padding-top:8px}.wos-scroll{padding:10px;gap:8px}.wos-sec{padding:10px}.wos-acts{grid-template-columns:repeat(2,minmax(0,1fr))}.wos-zones{grid-template-columns:1fr}.wos-seed{flex-direction:column;align-items:stretch}}
+`;
+
 
 export const META = {
     id: "war-of-survivors",
@@ -340,6 +407,7 @@ function newGame(seed, seats) {
 /* ================= mount: UI + modes + input ================= */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"war-of-survivors"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -928,6 +996,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"war-of-survivors"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             root.removeEventListener("contextmenu", handleCtx);

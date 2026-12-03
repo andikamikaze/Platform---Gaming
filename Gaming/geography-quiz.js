@@ -7,7 +7,7 @@
 /* Layout: single HUD bar + fill-height board + internal help.      */
 /* =============================================================== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 /* ---------- fact bank (well-known facts) ---------- */
 /* [country, capital, continent] */
@@ -181,14 +181,15 @@ export const META = {
     bg: ["#bae6fd", "#0ea5e9"],
 };
 
-/* Gaya papan hilang saat migrasi ke UI kit. Disimpan di modul ini agar game
-   tetap mandiri (cakupannya hanya .gq) dan memakai token --gui-* supaya
-   tampil konsisten di tema light/dark. */
-const GQ_STYLE = `
+/* Gameplay CSS (board-top overlay z-3, modals z-4). Scoped to .gq and
+   uses --gui-* tokens for light/dark consistency. */
+const GAME_CSS = `
 .gq{min-width:0;color:var(--gui-ink)}
 .gq [hidden]{display:none!important}
-.gq.game-fill > .gq-board[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;width:100%;padding:clamp(10px,2vh,18px);border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.gq.game-fill > .gq-board[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;width:100%;padding:calc(48px + clamp(8px,1.5vh,14px)) clamp(10px,2vh,18px) clamp(10px,2vh,18px);border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
 .gq.game-fill > .gq-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.gq .gui-board-top{z-index:3}
+.gq [data-board] > .gui-ov{z-index:4}
 .gq .gq-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(8px,1.6vh,14px);width:100%;max-width:560px;min-width:0;max-height:100%;overflow:auto;scrollbar-width:none}
 .gq .gq-wrap::-webkit-scrollbar{display:none}
 .gq .gq-prompt{flex:none;display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 8px;font-size:clamp(16px,2.6vh,21px);font-weight:800;line-height:1.35;color:var(--gui-ink);text-align:center;overflow-wrap:anywhere}
@@ -304,7 +305,7 @@ export function mount(root, context = {}) {
         },
       },
     });
-    ui.app.insertAdjacentHTML("afterbegin", `<style>${GQ_STYLE}</style>`);
+    ensureGameStyle(META.id, GAME_CSS);
 
     /* ---------------- refs ---------------- */
     const $ = (sel) => root.querySelector(sel);
@@ -685,6 +686,7 @@ export function mount(root, context = {}) {
         clearTimers();
         freezeAt = 0;
         document.removeEventListener("keydown", onKey);
+        removeGameStyle(META.id);
         root.replaceChildren();
     }
     return { destroy };

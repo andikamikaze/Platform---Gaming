@@ -9,7 +9,63 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+.shs{--ink:var(--gui-ink);--mut:var(--gui-muted);--acc:var(--gui-accent);--line:var(--gui-line);--card:var(--gui-surface);--bg:var(--gui-surface-soft,var(--gui-surface));--good:var(--gui-green);--bad:var(--gui-red)}
+.shs,.shs *{box-sizing:border-box}
+.shs [hidden]{display:none!important}
+.shs .shs-board{position:relative;display:flex;flex-direction:column;min-height:340px;padding-top:56px;overflow:hidden;aspect-ratio:14/9}
+.shs.game-fill > .shs-board{aspect-ratio:auto;flex:1 1 auto}
+.shs .shs-svg{display:block;flex:1 1 auto;min-height:0;width:100%;height:auto;user-select:none;-webkit-user-select:none;font-family:inherit}
+.shs .shs-bin{cursor:pointer;touch-action:manipulation}
+.shs .shs-bin .shs-bin-bg{fill:var(--card);stroke:var(--line);stroke-width:1.5;transition:stroke .16s ease,fill .16s ease}
+.shs .shs-bin:hover .shs-bin-bg{stroke:var(--acc);fill:color-mix(in srgb,var(--acc) 6%,var(--card))}
+.shs .shs-bin.shs-locked{cursor:default}
+.shs .shs-bin.shs-locked:hover .shs-bin-bg{stroke:var(--line);fill:var(--card)}
+.shs .shs-bin.shs-good .shs-bin-bg{fill:color-mix(in srgb,var(--good) 12%,var(--card));stroke:var(--good);animation:shsFlash .55s ease}
+.shs .shs-bin.shs-bad .shs-bin-bg{fill:color-mix(in srgb,var(--bad) 10%,var(--card));stroke:var(--bad);animation:shsFlash .55s ease}
+.shs .shs-item{animation:shsIn .35s ease both}
+.shs .shs-ghost{animation:shsGhost .55s cubic-bezier(.45,.05,.7,.4) both;pointer-events:none}
+.shs .shs-ring{animation:shsRing 1.1s linear infinite}
+.shs .shs-toast{position:absolute;left:50%;top:60px;z-index:2;transform:translateX(-50%) translateY(-6px);opacity:0;pointer-events:none;
+  background:var(--ink);color:var(--gui-surface,#fff);font-size:12px;font-weight:700;border-radius:9px;padding:6px 12px;transition:opacity .2s ease,transform .2s ease;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+.shs .shs-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.shs .shs-hint{margin:0 2px 6px;font-size:12px;color:var(--mut);font-weight:600;text-align:center;min-height:18px;line-height:1.45}
+.shs .shs-hint b{color:var(--acc)}
+.shs .shs-vbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.shs .shs-vbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:56px;
+  background:var(--card);border:1px solid var(--line);border-radius:12px;cursor:pointer;font-family:inherit;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:border-color .16s ease,transform .05s ease;padding:6px 4px}
+.shs .shs-vbtn:hover{border-color:var(--acc)}
+.shs .shs-vbtn:active{transform:translateY(1px)}
+.shs .shs-vbtn.shs-vlock{opacity:.55}
+.shs .shs-vkey{font-size:9.5px;font-weight:800;color:var(--mut);letter-spacing:.5px}
+.shs .shs-vlabel{font-size:12.5px;font-weight:800;color:var(--ink);letter-spacing:.5px;display:flex;align-items:center;gap:5px;justify-content:center;flex-wrap:wrap}
+.shs .shs-vdot{width:11px;height:11px;border-radius:50%;display:inline-block;flex:none}
+.shs .shs-hearts{display:inline-flex;gap:1px;align-items:center}
+.shs .shs-live{border-color:var(--acc)!important;color:var(--acc)!important}
+.shs .shs-live b{color:var(--acc)}
+.shs .shs-coin{background:color-mix(in srgb,var(--acc) 10%,var(--card));border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:700;color:var(--acc);margin:8px 0}
+.shs .shs-leg{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut);padding:4px 0;line-height:1.4}
+.shs .shs-leg b{color:var(--ink)}
+.shs .shs-leg-ic{flex:0 0 74px;text-align:center;font-size:11px;font-weight:800;color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--card));border-radius:8px;padding:5px 2px;letter-spacing:1px}
+.shs .shs-note{font-size:11px;color:var(--mut);line-height:1.45}
+.shs .shs-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.shs .shs-stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--mut)}
+.shs .shs-stat b{display:block;font-size:16px;color:var(--ink);margin-bottom:2px}
+.shs.shs-shake [data-board],.shs .shs-shake{animation:shsShake .4s ease}
+@keyframes shsIn{from{transform:translateY(-14px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes shsGhost{0%{transform:translate(0,0);opacity:1}40%{transform:translate(calc(var(--dx)*.5),-26px);opacity:1}100%{transform:translate(var(--dx),var(--dy));opacity:0}}
+@keyframes shsFlash{0%{stroke-width:1.5}40%{stroke-width:4}100%{stroke-width:1.5}}
+@keyframes shsShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-7px)}55%{transform:translateX(6px)}80%{transform:translateX(-3px)}}
+@keyframes shsRing{to{stroke-dashoffset:-26}}
+@media (max-width:560px){
+  .shs .shs-vbar{gap:4px}
+  .shs .shs-stats{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){.shs *{animation:none!important;transition-duration:.01ms!important}}
+`;
 
 export const META = {
     id: "shape-sorter", // harus sama dengan nama file (tanpa .js)
@@ -23,6 +79,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     /* roleIndex: 0 = host / pemain lokal, 1 = guest / bot (basis template).
@@ -187,7 +244,7 @@ export function mount(root, context = {}) {
     function binSvg(bin, i, locked, revealed) {
         const x = BIN_X0 + i * (BIN_W + BIN_GAP);
         const cx = BIN_CX[i];
-        let s = '<g class="shs-bin' + (locked ? " ss-locked" : "") + '" data-bin="' + i + '">';
+        let s = '<g class="shs-bin' + (locked ? " shs-locked" : "") + '" data-bin="' + i + '">';
         s += '<rect class="shs-bin-bg" x="' + x + '" y="' + BIN_Y + '" width="' + BIN_W + '" height="' + BIN_H + '" rx="16"/>';
         s += '<circle cx="' + (x + 17) + '" cy="' + (BIN_Y + 17) + '" r="9" fill="#f1f5f9" stroke="#e2e8f0"/>';
         s += '<text x="' + (x + 17) + '" y="' + (BIN_Y + 21) + '" font-size="10" font-weight="700" text-anchor="middle" fill="#64748b">' + (i + 1) + "</text>";
@@ -864,6 +921,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+            removeGameStyle(META.id);
             root.removeEventListener("click", handleClick);
             root.removeEventListener("animationend", handleAnimEnd);
             document.removeEventListener("keydown", handleKey);

@@ -3,7 +3,94 @@
    Local: Solo or VS Bot. Online: host-authoritative 1v1 duel.
    Random solvable arenas, randomized fair starts, local cheat overlay. */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+.snk{--ink:var(--gui-ink);--mut:var(--gui-muted);--line:var(--gui-line);--soft:var(--gui-surface-soft);--acc:var(--gui-accent);--bad:var(--gui-danger,#ef4444);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.snk *{box-sizing:border-box}
+.snk [hidden]{display:none !important}
+.snk .gui-board-top .snk-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:4px 8px;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut);background:color-mix(in srgb,var(--gui-surface) 92%,transparent);white-space:nowrap;text-transform:uppercase;letter-spacing:.03em;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.snk-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:5px 9px;font-size:10.5px;color:var(--mut);background:var(--gui-surface);white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}
+.snk-chip b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:700}
+.snk-sw{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.snk-spacer{flex:1 1 auto}
+.snk-btn{min-height:38px;min-width:32px;padding:0 10px;border:1px solid var(--line);background:var(--gui-surface);border-radius:9px;color:var(--ink);cursor:pointer;font-size:10px;font-weight:700;letter-spacing:.03em;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-family:inherit}
+.snk-btn:hover{background:var(--soft)}
+.snk-btn:disabled{opacity:.4;cursor:default}
+.snk-btn svg{flex:none;width:14px;height:14px;display:block}
+.snk-icon-btn{display:inline-flex;align-items:center;gap:5px}
+.snk-icon-btn svg{flex:none;display:block}
+.snk-btn.on{border-color:var(--acc);color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--gui-surface))}
+.snk-boardwrap{position:relative;width:min(100%,620px);max-height:100%;aspect-ratio:1/1;background:var(--gui-surface);border:1px solid var(--line);border-radius:16px;padding:10px;box-shadow:0 1px 2px rgba(15,23,42,.05);margin:auto}
+.snk-svg{width:100%;height:100%;display:block;border-radius:10px;touch-action:none;cursor:crosshair;background:var(--soft)}
+.snk-card{display:flex;flex-direction:column;width:min(460px,100%);max-height:100%;overflow:hidden;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--gui-surface);box-shadow:var(--gui-shadow,0 10px 30px rgba(15,23,42,.08));text-align:center}
+.snk-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;margin-bottom:10px;text-align:left}
+.snk-head h3{margin:0;font-size:17px;letter-spacing:-.02em}
+.snk-tag{font:600 9px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:5px 8px;white-space:nowrap}
+.snk-body{flex:1 1 auto;min-height:0;overflow:auto;text-align:left}
+.snk-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
+.snk-sub{color:var(--mut);font-size:12.5px;margin:0 0 12px;line-height:1.55}
+.snk-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0;text-align:left}
+.snk-field{display:flex;flex-direction:column;gap:4px;font-size:10.5px;color:var(--mut);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.snk-field select{min-height:44px;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--gui-surface);color:var(--ink);font-size:13px;padding:0 8px;font-family:inherit;width:100%}
+.snk-btn.primary{background:var(--ink);border-color:var(--ink);color:var(--gui-surface)}
+.snk-btn.primary:hover{opacity:.88}
+.snk-btnrow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:6px}
+.snk-howto{text-align:left;font-size:12.5px;color:var(--ink);line-height:1.6;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:12px 0 0;background:var(--gui-surface)}
+.snk-howto ul{margin:4px 0 0;padding-left:16px}
+.snk-link{background:none;border:0;color:var(--acc);cursor:pointer;font-size:12px;font-weight:700;padding:0;font-family:inherit}
+.snk-fair,.snk-note{font-size:10.5px;color:var(--mut);margin:12px 0 0;line-height:1.5}
+.snk-count{font-size:60px;font-weight:800;letter-spacing:-.04em;line-height:1.1;text-align:center}
+.snk-toast{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--gui-surface);font-size:12px;font-weight:600;padding:6px 13px;border-radius:999px;z-index:3;white-space:nowrap;box-shadow:0 4px 14px rgba(15,23,42,.25)}
+.snk-pad{display:flex;justify-content:center;margin-top:6px;touch-action:none;user-select:none;-webkit-user-select:none}
+.snk-dpad{display:grid;grid-template-columns:repeat(3,40px);grid-template-rows:repeat(2,40px);gap:5px;touch-action:none;user-select:none;-webkit-user-select:none}
+.snk-dbtn{border:1px solid var(--line);background:var(--gui-surface);border-radius:11px;color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.snk-dbtn:active{background:var(--soft);transform:scale(.94)}
+.snk-dbtn svg{width:18px;height:18px}
+.snk-help{text-align:left;font-size:12.5px;line-height:1.6;color:var(--ink)}
+.snk-help h4{margin:14px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.snk-help h4:first-child{margin-top:0}
+.snk-help p{margin:0 0 6px}
+.snk-help ul{margin:0;padding-left:18px}
+.snk kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;font-size:11px;background:var(--soft);font-family:inherit;white-space:nowrap}
+.snk-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);text-align:left}
+.snk-cheatrow:last-of-type{border-bottom:0}
+.snk-cheatrow b{font-size:13px;display:block}
+.snk-cheatrow small{color:var(--mut);font-size:11.5px;line-height:1.4;display:block}
+.snk-switch{appearance:none;-webkit-appearance:none;width:38px;height:22px;border-radius:999px;background:var(--line);position:relative;cursor:pointer;flex:none;transition:background .15s;border:0;margin:0}
+.snk-switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.snk-switch:checked{background:var(--acc)}
+.snk-switch:checked::after{left:19px}
+.snk-stats{font-size:12.5px;color:var(--ink);font-weight:600;margin:0 0 12px}
+.snk-win{color:var(--acc)}
+.snk-lose{color:var(--bad)}
+.snk :focus-visible,.snk button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.snk-btn{min-height:44px}
+.snk-grid{gap:12px}
+.snk-toast{box-shadow:none;border:1px solid var(--line)}
+.snk.game-fill > [data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:grid;place-items:center;padding:52px 8px 8px;border:0;background:transparent;border-radius:12px;overflow:hidden}
+.snk.game-fill > [data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.snk .gui-ov{z-index:4}
+@media (pointer:coarse){
+  .snk-dpad{grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px)}
+  .snk button:not(:disabled){min-height:44px}
+}
+@media (max-width:640px){
+  .snk.game-fill > [data-board]{padding:42px 4px 4px}
+  .snk-boardwrap{padding:6px;border-radius:12px}
+  .snk .gui-ov{padding:8px;z-index:4}
+  .snk .snk-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
+  .snk .snk-body{scrollbar-width:none}
+  .snk .snk-body::-webkit-scrollbar{display:none}
+  .snk .snk-foot{position:static;margin:10px 0 0;padding-top:10px;border-top:1px solid var(--line)}
+  .snk .snk-note{display:none}
+  .snk .snk-grid{grid-template-columns:1fr}
+  .snk .gui-board-top .snk-chip{padding:3px 6px;font-size:9px}
+  .snk .gui-board-top .snk-chip[data-chip="map"],
+  .snk .gui-board-top .snk-chip[data-chip="goal"]{display:none}
+}
+@media (prefers-reduced-motion:reduce){.snk *{animation:none!important;transition:none!important}}
+`;
 
 export const META = {
     id: "snake", // must match the file name (snake.js)
@@ -47,7 +134,7 @@ export function mount(root, context = {}) {
     const uid = "snk" + Math.random().toString(36).slice(2, 7);
 
     /* ---------- local session data ---------- */
-    const settings = { mode: "bot", map: "random", size: "classic", speed: "normal", bot: "normal" };
+    const settings = { mode: mode === "solo" ? "solo" : "bot", map: "random", size: "classic", speed: "normal", bot: "normal" };
     const cheats = { ghost: false, slow: false, freeze: false, magnet: false, auto: false, double: false };
     const CHEAT_LIST = [
         ["ghost", "Ghost mode", "Pass through walls and snakes. Edges wrap around."],
@@ -77,6 +164,7 @@ export function mount(root, context = {}) {
     let prevPhase = "";
     const timers = {};
     const subs = [];
+    ensureGameStyle(META.id, GAME_CSS);
 
     /* ---------- shell ---------- */
     /* ---------- shell (UI kit) ---------- */
@@ -106,42 +194,12 @@ export function mount(root, context = {}) {
               <rect width="100%" height="100%" fill="url(#${uid}g)"/>
               <g data-walls></g><g data-dyn></g>
             </svg>`);
-          mk("div", { class: "snk-toast", "data-toast": "", hidden: "" }, wrap);
+          mk("div", { class: "snk-toast", "data-toast": "", hidden: "" }, board);
           return {};
         },
       },
       overlays: {
         panel: { title: "Snake" },
-        help: {
-          title: "How to play",
-          closeLabel: "Close", closeAction: "help-close",
-          sections: [
-            { title: "Goal", paragraphs: [`Solo: grow to length ${TARGET_SOLO}. Duel: first to length ${TARGET_DUEL}, or be the last snake alive.`] },
-            { title: "Desktop", items: [
-              '<span class="gui-kbd">WASD</span> / arrows to steer; click the board to steer toward a point.',
-              '<span class="gui-kbd">Space</span> start / pause · <span class="gui-kbd">R</span> restart · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">Esc</span> close.',
-            ] },
-            { title: "Mobile", items: ["Swipe on the board, or use the virtual D-pad.", "Tap a spot to steer toward it."] },
-            { title: "Rules", items: [
-              "Each food is worth 10 points and grows you by one cell.",
-              "Walls, blocks and any snake body (including your own) are deadly.",
-              "You cannot reverse 180°; up to two turns are buffered.",
-              "Every arena is flood-fill verified, so food is always reachable.",
-            ] },
-          ],
-          note: "Press H to reopen this guide",
-          primary: "Got it", primaryAction: "help-close",
-        },
-        cheats: {
-          title: "Cheats",
-          closeLabel: "Close", closeAction: "cheat-close",
-          toggles: CHEAT_LIST.map(([k, label]) => ({ key: "cheat", value: k, label })),
-          note: "Using any cheat disables Best-score saving for this run.",
-        },
-        pause: {
-          title: "Paused",
-          primary: "Resume", primaryAction: "resume",
-        },
       },
       pad: {
         build(padEl, { mk }) {
@@ -1173,6 +1231,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerup", onPointerUp);
             document.removeEventListener("keydown", onKey);
             for (const un of subs) { try { un(); } catch (e) { /* ignore */ } }
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

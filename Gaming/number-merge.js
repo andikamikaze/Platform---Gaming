@@ -1,6 +1,82 @@
 /* ==== GAME: number-merge.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- number-merge (.nm-) ---- */
+.nm{--nm-bg:#f8fafc;--nm-card:#fff;--nm-line:#e2e8f0;--nm-ink:#0f172a;--nm-mut:#64748b;--nm-acc:#4f46e5;--nm-accsoft:#eef2ff;--nm-p2:#d97706;--nm-bad:#dc2626;--nm-ok:#059669}
+.nm .nm-board{position:relative;width:100%;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:var(--nm-card);border:1px solid var(--nm-line);border-radius:16px;padding:60px 8px 8px;box-shadow:0 1px 2px rgba(15,23,42,.05);overflow:hidden}
+.nm .gui-board-top{z-index:3}
+.nm .gui-ov{z-index:4}
+.nm.game-fill > .game-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.nm .nm-svg{display:block;width:min(100%,360px);max-height:min(62dvh,560px);height:auto;aspect-ratio:332/582;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
+.nm.nm-erase .nm-svg{cursor:crosshair}
+.nm .nm-colbg{fill:#f8fafc;stroke:#eef2f7;stroke-width:1}
+.nm .nm-colbg.aim{fill:var(--nm-accsoft);stroke:#c7d2fe}
+.nm .nm-colbg.warn{fill:#fffbeb;stroke:#fde68a}
+.nm .nm-colbg.full{fill:#fef2f2;stroke:#fecaca}
+.nm .nm-colbg.hint{stroke:var(--nm-acc);stroke-width:2}
+.nm .nm-tile text{font-family:inherit;font-weight:700;text-anchor:middle;pointer-events:none}
+.nm .nm-ghost rect{fill-opacity:.3;stroke:var(--nm-acc);stroke-width:1.5;stroke-dasharray:5 4}
+.nm .nm-ghost text{fill:var(--nm-acc);font-family:inherit;font-weight:700;text-anchor:middle}
+.nm .nm-ghost.bad rect{stroke:var(--nm-bad);fill:#fecaca}
+.nm .nm-ghost.bad text{fill:var(--nm-bad)}
+.nm .nm-guide{stroke:var(--nm-acc);stroke-width:1.5;stroke-dasharray:6 6;opacity:.45}
+.nm .nm-erasehl{fill:none;stroke:var(--nm-bad);stroke-width:2.5}
+.nm .nm-danger{animation:nmBlink .55s linear infinite}
+.nm .nm-fall{animation:nmFall .18s ease-out}
+.nm .nm-pop{transform-box:fill-box;transform-origin:center;animation:nmPop .3s ease-out}
+@keyframes nmFall{from{transform:translateY(var(--dy))}to{transform:translateY(0)}}
+@keyframes nmPop{0%{transform:scale(.5)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+@keyframes nmBlink{50%{opacity:.35}}
+.nm .nm-cols{display:flex;gap:6px;width:min(100%,360px);justify-content:center}
+.nm .nm-cols .nm-btn,.nm .gui-pad .nm-btn{min-width:44px;min-height:38px;padding:6px 10px}
+.nm .nm-keys{margin:0;font-size:11px;color:var(--nm-mut);text-align:center;line-height:1.7}
+.nm .nm-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--gui-line,var(--nm-line));border-bottom-width:2px;border-radius:5px;background:var(--gui-surface-soft,#f1f5f9);color:var(--gui-ink,var(--nm-ink));font:inherit;font-size:10px}
+.nm .nm-toast{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(15,23,42,.82);color:#fff;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;pointer-events:none;z-index:3}
+.nm .nm-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.nm .nm-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--gui-line,var(--nm-line));border-radius:999px;background:var(--gui-surface,#fff);color:var(--gui-muted,var(--nm-mut));font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+.nm .nm-chip b{color:var(--gui-ink,var(--nm-ink));font-weight:700}
+.nm .nm-chip .nm-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-green,#22c55e);display:inline-block}
+.nm .nm-chip.on{border-color:var(--gui-accent,var(--nm-acc));color:var(--gui-accent,var(--nm-acc))}
+.nm .nm-badge{display:inline-flex;align-items:center;padding:4px 8px;border:1px solid var(--gui-amber,#f59e0b);border-radius:999px;color:var(--gui-amber,#f59e0b);font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase}
+.nm .nm-nextval{display:inline-flex;align-items:center;justify-content:center;min-width:28px;padding:2px 6px;border-radius:6px;font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+.nm .nm-rows{display:grid;gap:8px}
+.nm .nm-mode{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;width:100%;text-transform:none;letter-spacing:normal}
+.nm .nm-mode small{font-size:11px;font-weight:500;color:var(--gui-muted,var(--nm-mut));line-height:1.45;text-transform:none}
+.nm .nm-howto h4{margin:12px 0 6px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;color:var(--gui-muted,var(--nm-mut));text-transform:uppercase}
+.nm .nm-howto ul{margin:0 0 10px;padding-left:16px;font:600 11px/1.7 ui-monospace,monospace;color:var(--gui-muted,var(--nm-mut))}
+.nm .nm-howto li b{color:var(--gui-ink,var(--nm-ink))}
+.nm .nm-cheatgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;margin-top:8px}
+.nm .nm-scoreline{font-size:13px;font-weight:600;margin:8px 0 0;color:var(--gui-ink,var(--nm-ink))}
+.nm .nm-note{font:600 10px/1.4 ui-monospace,monospace;color:var(--gui-muted,var(--nm-mut));margin:8px 0 0}
+.nm .nm-win{color:var(--gui-green,#059669)}
+.nm .nm-lose{color:var(--gui-red,#dc2626)}
+.nm .gui-body .sub{margin:0 0 10px;font:600 12px/1.6 ui-monospace,monospace;color:var(--gui-muted,var(--nm-mut))}
+.nm .gui-foot .nm-rows{width:100%}
+.nm .gui-foot .gui-note{flex:1 1 auto}
+.nm :where(svg,canvas,img){max-width:100%;height:auto}
+.nm.game-fill{display:flex;flex-direction:column;gap:8px;min-height:0;width:100%;max-width:560px;margin:0 auto}
+.nm.game-fill > .game-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+:root[data-theme="dark"] .nm{--nm-bg:#171b23;--nm-card:#1b2029;--nm-line:#2b3340;--nm-ink:#e8ecf3;--nm-mut:#9aa4b5;--nm-acc:#7aa7ff;--nm-accsoft:rgba(122,167,255,.18);--nm-p2:#f0b357;--nm-bad:#ff6b6b;--nm-ok:#3ecf8e}
+:root[data-theme="dark"] .nm .nm-board{box-shadow:none}
+:root[data-theme="dark"] .nm .nm-colbg{fill:#1e2430;stroke:#303848}
+:root[data-theme="dark"] .nm .nm-colbg.aim{fill:rgba(122,167,255,.18);stroke:#5f86cc}
+:root[data-theme="dark"] .nm .nm-colbg.warn{fill:rgba(240,179,87,.14);stroke:#8a6a2f}
+:root[data-theme="dark"] .nm .nm-colbg.full{fill:rgba(255,107,107,.14);stroke:#8b4b4b}
+:root[data-theme="dark"] .nm .nm-colbg.hint{stroke:#7aa7ff}
+:root[data-theme="dark"] .nm .nm-toast{background:rgba(232,236,243,.14);color:#e8ecf3;border:1px solid #3a4557}
+@media (pointer:coarse){
+.nm .nm-keys{display:none}
+}
+@media (max-width:640px){
+.nm .nm-board{padding-top:56px}
+.nm .nm-keys{display:none}
+.nm .nm-cols{width:100%}
+.nm .nm-svg{max-height:min(56dvh,520px)}
+}
+`;
+
 /*
   NUMBER MERGE - drop-merge tower, 5 kolom x 8 baris.
   Mengikuti template game baru: export META + export mount(root, context).
@@ -202,6 +278,7 @@ function genLevel(seed, level) {
 
 /* ================= mount (template game baru) ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"number-merge"), GAME_CSS);
     const { onExit = () => { }, category = META.category } = context;
     let state = null;
     let overlay = "start"; /* main phase: start | wait | over | null */
@@ -330,7 +407,7 @@ export function mount(root, context = {}) {
         if (parent) parent.appendChild(el);
         return el;
     };
-    const gameEl = $(".nm-game") || root;
+    const gameEl = kitUI.app;
     const svg = $("[data-svg]");
     const gCols = $('[data-g="cols"]'), gTiles = $('[data-g="tiles"]'), gFx = $('[data-g="fx"]');
     const chipsEl = $("[data-chips]"), toastEl = $("[data-toast]");
@@ -920,6 +997,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"number-merge"));
             mounted = false;
             clearTimers(); stopHold();
             root.removeEventListener("click", handleClick);

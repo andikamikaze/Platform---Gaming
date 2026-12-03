@@ -10,7 +10,7 @@ STICKMAN FIGHTER — duel 2D side-scrolling realtime.
 - Overlay tutorial & overlay cheat (khusus mode AI).
 ============================================================= */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
     id: "stickman-fighter", // harus sama dengan nama file (tanpa .js)
@@ -321,8 +321,153 @@ function sanitizeIn(k) {
     return o;
 }
 
+const GAME_CSS = `
+/* ---- stickman-fighter (.sf) ---- */
+.sf{--sf-red:#fb7185;--sf-cyan:#38bdf8;--sf-gold:#fde047;--sf-ok:#34d399}
+.sf [data-board], .sf .sf-board{
+  position:relative;overflow:hidden;
+  background:linear-gradient(180deg,#0b1026 0%,#171d3a 100%);
+  border-radius:12px;
+}
+.sf.game-fill > [data-board]:not(:has(.gui-ov:not([hidden]))){
+  flex:1 1 auto;min-height:0;
+}
+.sf.game-fill > [data-board]:has(.gui-ov:not([hidden])){
+  flex:0 0 auto;min-height:min(70dvh,560px);
+}
+
+/* Board-top overlay (z-3) and modals (z-4) */
+.sf .gui-board-top{z-index:3}
+.sf .gui-ov{z-index:4}
+
+/* SVG arena */
+.sf .sf-svg{display:block;width:100%;height:100%;min-height:240px;aspect-ratio:16/7}
+
+/* Flash & banner - above canvas, below modals/board-top */
+.sf .sf-flash{
+  position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:radial-gradient(circle at 50% 40%, rgba(255,255,255,.55), rgba(255,255,255,0) 70%);
+  opacity:0;transition:opacity .08s linear;
+}
+.sf .sf-banner{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.96);
+  z-index:2;pointer-events:none;text-align:center;
+  padding:12px 20px;border-radius:14px;
+  background:color-mix(in srgb, var(--gui-surface, #171b23) 82%, transparent);
+  border:1px solid var(--gui-line, #2b3340);
+  color:var(--gui-ink, #e8ecf3);backdrop-filter:blur(4px);
+  box-shadow:0 8px 24px rgba(0,0,0,.28);
+}
+.sf .sf-banner b{display:block;font:800 clamp(20px,3.2vw,34px)/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em}
+.sf .sf-banner span{display:block;margin-top:6px;font:700 11px/1.3 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--gui-muted,#9aa4b5)}
+.sf .sf-banner.sf-pop{animation:sf-pop .28s ease-out}
+@keyframes sf-pop{from{transform:translate(-50%,-50%) scale(.88);opacity:.2}to{transform:translate(-50%,-50%) scale(.96);opacity:1}}
+
+/* HUD info chips */
+.sf .gui-board-top .gui-info{align-items:stretch;gap:6px}
+.sf .sf-side,.sf .sf-mid{
+  display:flex;flex-direction:column;gap:4px;
+  padding:6px 8px;border:1px solid var(--gui-line);
+  border-radius:10px;background:color-mix(in srgb, var(--gui-surface) 92%, transparent);
+  box-shadow:0 1px 2px rgba(0,0,0,.04);min-width:0;
+}
+.sf .sf-side{flex:1 1 180px;max-width:280px}
+.sf .sf-mid{flex:0 0 auto;align-items:center;justify-content:center;min-width:110px}
+.sf .sf-right .sf-name{justify-content:flex-end}
+.sf .sf-right .sf-name b{text-align:right}
+.sf .sf-name{display:flex;align-items:center;gap:6px;min-width:0;font:700 11px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--gui-ink)}
+.sf .sf-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.sf .sf-tag{
+  flex:none;padding:2px 5px;border-radius:999px;
+  font:800 8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;
+  color:#052e1a;background:var(--sf-ok);
+}
+.sf .sf-bar{
+  position:relative;height:10px;border-radius:999px;overflow:hidden;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.08);
+}
+.sf .sf-ghost,.sf .sf-fill{position:absolute;left:0;top:0;bottom:0;display:block;border-radius:999px}
+.sf .sf-ghost{background:rgba(255,255,255,.18);transition:width .35s ease}
+.sf .sf-fill{background:linear-gradient(90deg,#22c55e,#4ade80);transition:width .12s linear}
+.sf .sf-right .sf-fill{left:auto;right:0;background:linear-gradient(90deg,#f87171,#fb7185)}
+.sf .sf-right .sf-ghost{left:auto;right:0}
+.sf .sf-sp{
+  display:block;height:5px;border-radius:999px;overflow:hidden;
+  background:rgba(255,255,255,.08);
+}
+.sf .sf-sp i{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#818cf8);transition:width .12s linear}
+.sf .sf-sp.sf-ready i{background:linear-gradient(90deg,#fde047,#fb923c);box-shadow:0 0 8px rgba(253,224,71,.45)}
+.sf .sf-timer{font:800 22px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink);font-variant-numeric:tabular-nums}
+.sf .sf-pips{display:flex;align-items:center;gap:4px;font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);letter-spacing:.04em}
+.sf .sf-pips i{width:10px;height:10px;border-radius:50%;border:1px solid var(--gui-line);background:var(--gui-surface-soft);display:inline-block}
+.sf .sf-pips i.sf-w0{background:#fb7185;border-color:#fb7185}
+.sf .sf-pips i.sf-w1{background:#38bdf8;border-color:#38bdf8}
+.sf .sf-pips b{margin:0 2px;white-space:nowrap}
+.sf .sf-status{gap:6px}
+.sf .sf-status .game-status-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-green);box-shadow:0 0 0 3px var(--gui-accent-soft);display:inline-block;flex:none}
+
+/* Menu: hero & difficulty */
+.sf .sf-heroes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.sf .sf-hero{
+  display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:left;
+  padding:10px;border:1px solid var(--gui-line);border-radius:12px;
+  background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;min-height:44px;
+}
+.sf .sf-hero b{font:800 13px/1.1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--hc,var(--gui-accent))}
+.sf .sf-hero span{font:600 10px/1.35 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--gui-muted)}
+.sf .sf-hero:hover{border-color:var(--hc,var(--gui-accent))}
+.sf .sf-hero.sf-sel{border-color:var(--hc,var(--gui-accent));background:color-mix(in srgb, var(--hc,var(--gui-accent)) 12%, var(--gui-surface));box-shadow:inset 0 0 0 1px var(--hc,var(--gui-accent))}
+.sf .sf-diff{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.sf .sf-diff button{
+  flex:1 1 0;min-height:40px;padding:8px 10px;border:1px solid var(--gui-line);border-radius:10px;
+  background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;
+}
+.sf .sf-diff button:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.sf .sf-diff button.sf-sel{border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+
+/* Cheat badge on HUD button */
+.sf .sf-badge{
+  position:absolute;top:-2px;right:-2px;width:10px;height:10px;border-radius:50%;
+  background:var(--gui-amber);box-shadow:0 0 0 2px var(--gui-surface);
+}
+.sf [data-cheats]{position:relative}
+
+/* Touch pad */
+.sf .gui-pad.custom-pad{display:none;justify-content:space-between;align-items:center;gap:12px;padding:10px 4px 0}
+.sf.touch .gui-pad.custom-pad{display:flex}
+.sf .gui-pad.custom-pad > div{display:flex;gap:8px;align-items:center}
+.sf .sf-vb{
+  min-width:56px;min-height:52px;padding:10px 12px;border:1px solid var(--gui-line);border-radius:12px;
+  background:var(--gui-surface);color:var(--gui-ink);
+  font:800 11px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  letter-spacing:.03em;cursor:pointer;touch-action:none;user-select:none;
+}
+.sf .sf-vb svg{display:block;width:20px;height:20px}
+.sf .sf-vb:active,.sf .sf-vb.on{border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+.sf .sf-vb-a{color:#fda4af;border-color:rgba(251,113,133,.45)}
+.sf .sf-vb-b{color:#93c5fd;border-color:rgba(96,165,250,.45)}
+.sf .sf-vb-s{color:#fde68a;border-color:rgba(250,204,21,.45)}
+
+@media (max-width:640px){
+  .sf .sf-svg{min-height:220px;aspect-ratio:16/9}
+  .sf .gui-board-top .gui-info{gap:4px}
+  .sf .sf-side{flex:1 1 120px;padding:5px 6px}
+  .sf .sf-mid{min-width:88px;padding:5px 6px}
+  .sf .sf-timer{font-size:18px}
+  .sf .sf-name{font-size:10px}
+  .sf .sf-tag{display:none}
+  .sf .sf-pips b{font-size:8px}
+  .sf .sf-heroes{grid-template-columns:1fr}
+  .sf .sf-banner{padding:10px 14px}
+}
+@media (prefers-reduced-motion:reduce){
+  .sf .sf-flash,.sf .sf-ghost,.sf .sf-fill,.sf .sf-sp i,.sf .sf-banner{transition:none !important;animation:none !important}
+}
+`;
+
 /* ============================ mount ============================ */
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || Boolean(room.isHost);
@@ -743,7 +888,7 @@ export function mount(root, context = {}) {
     /* ---------- input: mouse di arena ---------- */
     function onBoardDown(e) {
         if (helpOpen || cheatOpen || pausePaused) return;
-        if (e.target.closest(".sf-ov,button")) return;
+        if (e.target.closest(".gui-ov,button")) return;
         if (e.button === 2) src.mouse.b = true; else src.mouse.a = true;
     }
     function onWinUp(e) { if (e.button === 2) src.mouse.b = false; else src.mouse.a = false; }
@@ -1120,6 +1265,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);
             for (const u of unsubs) { try { u(); } catch (e) { } }
+            removeGameStyle(META.id);
         },
     };
 }

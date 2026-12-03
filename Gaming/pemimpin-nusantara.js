@@ -4,7 +4,65 @@
  * Jalankan `node tools/build-games-manifest.mjs` setelah mengubah file ini.
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- pemimpin-nusantara (.pn-) ---- */
+.pn{--l:color-mix(in srgb,currentColor 16%,transparent);--m:color-mix(in srgb,currentColor 58%,transparent);width:100%;font-size:14px;line-height:1.5}
+.pn *{box-sizing:border-box}
+.pn [hidden]{display:none!important}
+.pn.game-fill > .pn-board{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:min(70dvh,620px);aspect-ratio:auto;width:100%;padding:0;border:1px solid var(--l);border-radius:12px;overflow:hidden}
+.pn .pn-content{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:60px 12px 12px}
+.pn [data-board] .gui-board-top{z-index:3}
+.pn [data-board] .gui-ov{z-index:4}
+.pn-row{display:flex;justify-content:space-between;gap:8px;color:var(--m);font-size:12px;margin:8px 0}
+.pn-pl{display:grid;grid-template-columns:1fr;gap:8px}
+.pn-p{border:1px solid var(--l);border-radius:10px;padding:12px}
+.pn-p.me{border-color:currentColor}
+.pn-ph{display:flex;justify-content:space-between;gap:8px;margin-bottom:4px}
+.pn-ph span{color:var(--m);font-size:11px;white-space:nowrap}
+.pn-s{display:grid;grid-template-columns:1fr auto;font-size:11px;color:var(--m);margin-top:8px}
+.pn-bar{grid-column:1/3;height:4px;background:var(--l);border-radius:2px;overflow:hidden;margin-top:4px}
+.pn-bar i{display:block;height:100%;background:currentColor;transition:width .18s}
+.pn-bar i.lo{background:#e5484d}
+.pn-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 8px;position:sticky;top:48px;background:Canvas;padding:8px 0;z-index:2}
+.pn-tab{all:unset;box-sizing:border-box;text-align:center;cursor:pointer;border:1px solid var(--l);border-radius:8px;padding:12px 4px;min-height:44px;font-size:12px;color:var(--m)}
+.pn-tab.on{border-color:currentColor;color:CanvasText;font-weight:600}
+.pn-tab b{display:inline-block;min-width:16px;padding:0 4px;margin-left:3px;border-radius:8px;background:#e5484d;color:#fff;font-size:10px}
+.pn-ev{margin-top:8px;border:1px solid var(--l);border-radius:12px;padding:16px}
+.pn-ev small,.pn-m{color:var(--m)}
+.pn-ev h3{margin:8px 0 12px;font-size:16px;line-height:1.35;font-weight:600}
+.pn-op{display:grid;gap:8px}
+.pn-o{all:unset;box-sizing:border-box;cursor:pointer;border:1px solid var(--l);border-radius:10px;padding:12px;min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.pn-o:hover:not(:disabled),.pn-o.on{border-color:currentColor}
+.pn-o:disabled{opacity:.55;cursor:default}
+.pn-o.hint{box-shadow:inset 3px 0 0 currentColor}
+.pn-o:focus-visible,.pn-tab:focus-visible,.pn-btn:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.pn-fx{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;white-space:nowrap}
+.pn-fx u{text-decoration:none}.pn-fx .up{color:#2a9d5c}.pn-fx .dn{color:#e5484d}
+.pn-log{list-style:none;margin:12px 0 0;padding:0;color:var(--m);font-size:12px;display:grid;gap:4px}
+.pn-btn{border:1px solid var(--l);border-radius:8px;padding:10px 12px;min-height:44px;background:none;color:inherit;font:inherit;cursor:pointer;transition:border-color .15s}
+.pn-btn:hover{border-color:currentColor}
+.pn-btn:disabled{opacity:.5;cursor:default}
+.pn-kb{color:var(--m);font-size:11px;margin:12px 0 0}
+.pn-sl{display:grid;grid-template-columns:96px 1fr 40px;gap:8px;align-items:center;margin:10px 0 2px;font-size:13px}
+.pn-sl input{accent-color:currentColor;width:100%}.pn-sl b{text-align:right;font-weight:500}
+.pn-rp{border:1px solid var(--l);border-radius:10px;padding:10px;margin-bottom:8px;font-size:13px}
+.pn-rp.viral{border-color:#e5484d;box-shadow:inset 3px 0 0 #e5484d}
+.pn-rp .pn-rh{display:flex;justify-content:space-between;gap:6px;font-weight:600}
+.pn-rp .pn-rb{margin:5px 0;color:var(--m);font-size:12px;line-height:1.4}
+.pn-rp .pn-ra{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pn-rp .pn-ra .pn-btn{padding:6px 8px;font-size:12px}
+.pn-rp select{background:Canvas;color:CanvasText;border:1px solid var(--l);border-radius:8px;padding:5px;font:inherit;font-size:12px;max-width:100%}
+.pn-tag{font-size:10px;color:var(--m);border:1px solid var(--l);border-radius:6px;padding:1px 5px}
+.pn-tag.hot{color:#e5484d;border-color:#e5484d}
+.pn-mem{border:1px solid var(--l);border-radius:10px;padding:9px;margin-bottom:7px;display:grid;grid-template-columns:1fr auto;gap:4px;font-size:12px}
+.pn-mem b{font-size:13px}
+.pn-stat{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--m);margin:6px 0}
+@media(max-width:640px){.pn.game-fill > .pn-board{min-height:min(70dvh,620px)}.pn .pn-content{padding-top:52px}.pn .pn-tabs{top:40px}.pn .pn-pl{grid-template-columns:1fr}.pn .pn-sl{grid-template-columns:72px 1fr 36px}}
+@media(prefers-reduced-motion:reduce){.pn *{transition-duration:.01ms!important}}
+`;
+
 
 export const META = {
     id: "pemimpin-nusantara",
@@ -26,6 +84,7 @@ const ST = [
     ["Integritas", "Itg"],
 ];
 const START = [50, 50, 50, 50, 70];
+const HELP_KEY = "pemimpinNusantaraHelp";
 const CAREER_KEY = "pemimpinNusantaraCareer";
 const RANK_KEY = "pemimpinNusantaraRank";
 const BEAM = 400;
@@ -418,6 +477,7 @@ function finishLevel(tier, reg, d, deck, term, gov, fin) {
 
 /* ---------- Game ---------- */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"pemimpin-nusantara"), GAME_CSS);
     const { playerName = "Player", onExit = () => { } } = context;
     const me = 0;
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer:coarse)").matches;
@@ -450,7 +510,13 @@ export function mount(root, context = {}) {
       controls: [
         { label: "Setup", icon: "settings", attrs: ' data-setup title="Setup"' },
       ],
-      board: { type: "builder", build() { return {}; } },
+      board: {
+        type: "builder",
+        build(board, { mk }) {
+          const content = mk("div", { class: "pn-content", "data-pn-content": "" }, board);
+          return { content };
+        },
+      },
       overlays: {
         help: {
           title: "Cara bermain",
@@ -1012,7 +1078,7 @@ export function mount(root, context = {}) {
     }
 
     function render() {
-        const b = $("[data-board]");
+        const b = ui.content || $("[data-pn-content]") || $("[data-board]");
         if (!b) return;
         if (!state) {
             b.innerHTML = '<p class="pn-m">Memuat permainan…</p>';
@@ -1223,6 +1289,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"pemimpin-nusantara"));
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);
             root.removeEventListener("input", handleInput);

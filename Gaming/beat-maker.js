@@ -4,7 +4,54 @@
    Register its metadata + module path in GAMES inside app.js. */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- beat-maker (.bm-) ---- */
+.bm{--bm-label:88px;--bm-gap:4px;--bm-panel:#121930;--bm-cell:#1b2440;--bm-ink:#e8edff;--bm-mut:#93a1c4}
+.bm *{box-sizing:border-box}
+.bm.game-fill{display:flex;flex-direction:column;flex:1 1 auto;gap:10px;width:100%;min-height:0}
+.bm.game-fill>.bm-board[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:calc(56px + 12px) 12px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--bm-panel);overflow:hidden}
+.bm.game-fill>.bm-board[data-board]>.gui-board-top{z-index:3}
+.bm.game-fill>.bm-board[data-board]>.gui-ov{z-index:4}
+.bm.game-fill>.bm-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.bm-grid{display:grid;grid-template-columns:var(--bm-label) repeat(16,minmax(0,1fr));grid-auto-rows:minmax(30px,1fr);gap:var(--bm-gap);width:100%;height:auto;flex:1 1 auto;min-height:0;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.bm-num,.bm-label{display:flex;align-items:center;gap:6px;min-width:0;font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--bm-mut)}
+.bm-num{justify-content:center;font-variant-numeric:tabular-nums}
+.bm-num:nth-child(5n+2){color:var(--bm-ink)}
+.bm-label i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--h);box-shadow:0 0 8px color-mix(in srgb,var(--h) 55%,transparent)}
+.bm-cell{position:relative;min-width:0;min-height:0;padding:0;border:1px solid color-mix(in srgb,var(--h) 28%,transparent);border-radius:6px;background:color-mix(in srgb,var(--h) 11%,var(--bm-cell));color:var(--bm-ink);cursor:pointer;transition:background .12s,border-color .12s,transform .12s}
+.bm-cell:hover:not(:disabled){background:color-mix(in srgb,var(--h) 28%,var(--bm-cell));border-color:var(--h);transform:translateY(-1px)}
+.bm-cell:active{transform:translateY(0)}
+.bm-grid.locked .bm-cell{cursor:default}
+.bm-grid.locked .bm-cell:hover{background:color-mix(in srgb,var(--h) 11%,var(--bm-cell));border-color:color-mix(in srgb,var(--h) 28%,transparent);transform:none}
+.bm-cell.used{border-color:var(--h);background:color-mix(in srgb,var(--h) 25%,var(--bm-cell))}
+.bm-cell.on{background:var(--h);border-color:color-mix(in srgb,var(--h) 70%,#fff);box-shadow:0 0 12px color-mix(in srgb,var(--h) 65%,transparent),inset 0 0 0 1px #ffffff66}
+.bm-cell.on::before{content:"";position:absolute;inset:4px;border-radius:3px;background:linear-gradient(180deg,#ffffff55,transparent)}
+.bm-cell.playcol{box-shadow:inset 0 0 0 2px #ffffff99}
+.bm-cell.on.playcol{filter:brightness(1.3)}
+.bm-track{display:grid;grid-template-columns:var(--bm-label) repeat(16,minmax(0,1fr));gap:var(--bm-gap);margin-top:8px;flex:none;align-items:center}
+.bm-track-label{font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;color:var(--bm-mut)}
+.bm-beat{display:block;height:8px;border-radius:4px;background:#2b3654;border:1px solid #ffffff12;transition:background .08s,box-shadow .08s}
+.bm-beat:nth-child(5n+2){background:#3c476a}
+.bm-beat.on{background:var(--gui-accent);border-color:var(--gui-accent);box-shadow:0 0 10px var(--gui-accent)}
+.bm-cell.hint{outline:2px solid var(--gui-amber);outline-offset:-2px}
+.bm-cell.cursor{outline:2px solid var(--gui-ink);outline-offset:-2px}
+.bm-cell.flash{animation:bm-flash .2s ease-out}
+.bm-cell.pop{animation:bm-pop .26s ease-out}
+.bm-cell.bad{animation:bm-bad .26s ease-out}
+@keyframes bm-flash{0%,100%{filter:brightness(1)}45%{filter:brightness(2.4);box-shadow:0 0 12px var(--h)}}
+@keyframes bm-pop{0%{transform:scale(.72)}60%{transform:scale(1.16)}100%{transform:scale(1)}}
+@keyframes bm-bad{0%,100%{background:color-mix(in srgb,var(--h) 11%,var(--bm-cell))}40%{background:var(--gui-red)}}
+@media (max-width:640px){
+  .bm{--bm-label:58px;--bm-gap:3px}
+  .bm.game-fill>.bm-board[data-board]{padding:calc(56px + 8px) 8px 8px}
+  .bm-label{font-size:9px;gap:4px}
+  .bm-label i{width:7px;height:7px}
+  .bm-num{font-size:8px}
+}
+`;
+
 
 export const META = {
   id: "beat-maker",
@@ -17,6 +64,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"beat-maker"), GAME_CSS);
     const { mode = "solo", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0; // connection index (host = 0)
@@ -812,6 +860,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"beat-maker"));
             clearTimers();
             if (seqTimer) { clearInterval(seqTimer); seqTimer = null; }
             playing = false;

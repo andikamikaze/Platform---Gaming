@@ -4,7 +4,50 @@
  * Setelah menyalin/mengubah file ini, jalankan: node tools/build-games-manifest.mjs
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- cat-vs-dog (.cvd-) ---- */
+.cvd{width:100%;height:100%;min-height:0;font-variant-numeric:tabular-nums}
+.cvd .game-panel[data-board]{position:relative;width:100%;overflow:hidden;border:1px solid var(--gui-line);border-radius:10px;background:#f8fafc;box-sizing:border-box;padding-top:60px;min-height:320px}
+.cvd [data-board] .gui-board-top{z-index:3}
+.cvd [data-board] .gui-ov{z-index:4}
+.cvd.game-fill > .cvd-board{flex:1 1 auto;min-height:320px;aspect-ratio:auto}
+.cvd.game-fill > .cvd-board:not(:has(.gui-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:900/420}
+.cvd.game-fill > .cvd-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.cvd .cvd-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.cvd .cvd-board:has(.gui-ov:not([hidden])) .cvd-svg{position:absolute;inset:0;top:60px;height:calc(100% - 60px)}
+.cvd .gui-info{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cvd .gui-info .cvd-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);color:var(--gui-muted);font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+.cvd .cvd-chip b{color:var(--gui-ink)}
+.cvd .cvd-status-dot{width:7px;height:7px;border-radius:50%;background:var(--gui-muted);flex:none}
+.cvd .cvd-name{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cvd .cvd-dot{width:7px;height:7px;border-radius:50%;background:var(--gui-muted);flex:none}
+.cvd .cvd-dot.on{background:#22c55e;box-shadow:0 0 0 2px rgba(34,197,94,.2)}
+.cvd .cvd-hpbar{width:48px;height:5px;border-radius:3px;background:var(--gui-line);overflow:hidden;flex:none}
+.cvd .cvd-hpbar i{display:block;height:100%;background:#6366f1;transition:width .12s linear}
+.cvd .cvd-hpbar.lo i{background:#f87171}
+.cvd .cvd-hpnum{font-variant-numeric:tabular-nums;color:var(--gui-ink)}
+.cvd .cvd-windrow{display:inline-flex;align-items:center;gap:4px}
+.cvd .cvd-windrow svg{display:block}
+.cvd .cvd-wval{color:var(--gui-ink)}
+.cvd .cvd-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cvd .cvd-pick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:92px;padding:10px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);font-size:12px;font-weight:700;cursor:pointer}
+.cvd .cvd-pick:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.cvd .cvd-pick svg{display:block}
+.cvd .cvd-charge{fill:#f59e0b;font:800 14px/1 ui-monospace,monospace;text-anchor:middle}
+.cvd .cvd-pop{fill:var(--gui-ink);font:800 16px/1 ui-monospace,monospace;paint-order:stroke;stroke:var(--gui-surface);stroke-width:3px;pointer-events:none;text-anchor:middle}
+.cvd .cvd-shake{animation:cvd-shake .42s ease-in-out}
+@keyframes cvd-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+@media (max-width:640px){
+  .cvd .game-panel[data-board]{padding-top:76px}
+  .cvd .cvd-board:has(.gui-ov:not([hidden])) .cvd-svg{top:76px;height:calc(100% - 76px)}
+  .cvd .gui-info .cvd-chip{padding:3px 6px;font-size:9px}
+  .cvd .cvd-hpbar{width:32px}
+  .cvd .cvd-name{max-width:96px}
+}
+`;
+
 
 export const META = {
     id: "cat-vs-dog", // harus sama dengan nama file (tanpa .js)
@@ -17,6 +60,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"cat-vs-dog"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -895,6 +939,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"cat-vs-dog"));
             destroyed = true;
             if (raf) cancelAnimationFrame(raf);
             clearTimers();

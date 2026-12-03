@@ -11,7 +11,7 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
     id: "one-page-quest", // harus sama dengan nama file (tanpa .js)
@@ -218,12 +218,14 @@ function compute(state, chosen) {
 /* Modul                                                                  */
 /* ===================================================================== */
 
-const OPQ_STYLE = `
+const GAME_CSS = `
 .opq{min-width:0;color:var(--gui-ink)}
 .opq [hidden]{display:none!important}
 .opq.game-fill>.opq-board[data-board]{position:relative;display:flex;flex:1 1 auto;min-width:0;min-height:0;width:100%;padding:clamp(10px,1.8vh,16px);border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
 .opq.game-fill>.opq-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
-.opq .opq-content{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;width:100%;overflow:auto;scrollbar-width:thin}
+.opq .gui-board-top{z-index:3}
+.opq .gui-ov{z-index:4}
+.opq .opq-content{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;width:100%;padding-top:84px;overflow:auto;scrollbar-width:thin}
 .opq .opq-inner{display:flex;flex-direction:column;gap:10px;width:100%;max-width:980px;margin:0 auto;min-width:0}
 .opq h3{margin:0;font:800 13px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--gui-ink)}
 .opq p{margin:0}
@@ -339,7 +341,7 @@ export function mount(root, context = {}) {
         },
       },
     });
-    ui.app.insertAdjacentHTML("afterbegin", `<style>${OPQ_STYLE}</style>`);
+    ensureGameStyle(META.id, GAME_CSS);
 
     const $ = (sel) => root.querySelector(sel);
     const contentEl = $("[data-content]");
@@ -892,6 +894,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("contextmenu", onContext);
             document.removeEventListener("keydown", onKeyDown);
             saveBest();
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

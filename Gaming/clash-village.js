@@ -1,4 +1,4 @@
-﻿import { createGameShell } from "../JS/game-ui.js";
+﻿import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 import {
   CATS, DEF, DISTRICTS, ARCH, METRICS, DEFAULT_WEIGHTS, GRADE, GRID, LVLMAX, LVLNAME,
   clamp, deepCopy, uid, hashStr, mulberry32, modeKeyOf,
@@ -6,6 +6,69 @@ import {
   analyze, generateLayout, scoreLayout, mutateOnce, optimizeLayout,
   battleConfidence, battleStatus, recordAutoBattle, defaultGbisState, loadGbisState, saveGbisState,
 } from "./clash-village-gbis.js";
+
+const GAME_CSS = `
+/* ---- clash village (.cv-) ---- */
+.game-app.cv.game-fill{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,320px);grid-template-rows:auto minmax(0,1fr) auto;gap:10px;width:100%;min-height:0}
+.game-app.cv .gui-hud,.game-app.cv .gui-pad{grid-column:1/-1}
+.game-app.cv .cv-board[data-board]{position:relative;grid-column:1;grid-row:2;display:flex;align-items:center;justify-content:center;min-width:0;min-height:min(52dvh,520px);padding:52px 8px 8px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft)}
+.game-app.cv .cv-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.game-app.cv .cv-bsvg{display:block;width:min(100%,560px);height:auto;max-height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.game-app.cv .cv-cell{cursor:pointer}
+.game-app.cv .cv-cell.ok{stroke:rgba(62,207,142,.55)}
+.game-app.cv .cv-cell.no{stroke:rgba(255,107,107,.35)}
+.game-app.cv .cv-cell.dep.on{stroke:rgba(242,178,62,.55)}
+.game-app.cv .cv-hp{pointer-events:none}
+.game-app.cv .cv-side{grid-column:2;grid-row:2;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
+.game-app.cv .cv-card{flex:1 1 auto;min-height:0;overflow:auto;padding:10px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface)}
+.game-app.cv .cv-note{min-height:16px;font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-amber)}
+.game-app.cv .cv-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.game-app.cv .cv-pill{display:inline-flex;align-items:center;padding:2px 7px;border:1px solid var(--gui-line);border-radius:999px;font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);white-space:nowrap}
+.game-app.cv .cv-pill.on{border-color:var(--gui-accent);color:var(--gui-accent)}
+.game-app.cv .cv-row{display:flex;flex-wrap:wrap;gap:6px}
+.game-app.cv .cv-gap{margin-bottom:8px}
+.game-app.cv .cv-sel{flex:1 1 80px;min-width:0;padding:6px 8px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface-soft);color:var(--gui-ink);font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
+.game-app.cv .cv-sec{margin:10px 0 6px;font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);text-transform:uppercase;letter-spacing:.06em}
+.game-app.cv .cv-shop{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto;padding-right:2px}
+.game-app.cv .cv-cat{display:flex;align-items:center;gap:6px;font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.game-app.cv .cv-cat-dot{width:8px;height:8px;border-radius:2px;flex:none}
+.game-app.cv .cv-shop-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.game-app.cv .cv-shop-btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:6px 7px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface-soft);color:var(--gui-ink);font:600 10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left;cursor:pointer}
+.game-app.cv .cv-shop-btn:hover{border-color:var(--gui-accent)}
+.game-app.cv .cv-shop-btn.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.game-app.cv .cv-shop-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.game-app.cv .cv-shop-meta{font:600 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.game-app.cv .cv-ins{padding:8px;border-radius:8px;background:var(--gui-surface-soft);font:600 11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.game-app.cv .cv-dim,.game-app.cv .cv-muted{font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.game-app.cv .cv-train{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.game-app.cv .cv-bar{width:100%;height:7px;border-radius:4px;background:var(--gui-line);overflow:hidden}
+.game-app.cv .cv-bar i{display:block;height:100%;background:var(--gui-accent);transition:width .12s linear}
+.game-app.cv .cv-grade{font:800 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;margin-left:4px}
+.game-app.cv .cv-big{font:800 28px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.game-app.cv .cv-gbis{display:flex;flex-direction:column;gap:10px;max-height:min(60vh,520px);overflow:auto}
+.game-app.cv .cv-gbis-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.game-app.cv .cv-gbis-body{display:flex;flex-direction:column;gap:8px}
+.game-app.cv .cv-gbis-score{display:flex;align-items:center;gap:10px;padding:8px;border-radius:10px;background:var(--gui-surface-soft)}
+.game-app.cv .cv-metrics{display:flex;flex-direction:column;gap:6px}
+.game-app.cv .cv-metric{display:grid;grid-template-columns:minmax(0,1fr) 90px 28px;gap:8px;align-items:center;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.game-app.cv .cv-list{margin:0;padding-left:16px;font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.game-app.cv .cv-matrix{display:flex;flex-wrap:wrap;gap:6px}
+.game-app.cv .cv-log{display:flex;flex-direction:column;gap:4px;max-height:240px;overflow:auto}
+.game-app.cv .cv-log-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;background:var(--gui-surface-soft);font:600 10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace}
+.game-app.cv .cv-weights{display:flex;flex-direction:column;gap:6px}
+.game-app.cv .cv-wrow{display:grid;grid-template-columns:100px 1fr 28px;gap:8px;align-items:center;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.game-app.cv .cv-wrow input[type=range]{width:100%}
+.game-app.cv .cv-ovstat{padding:4px 0;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.game-app.cv .gui-pad.custom-pad{justify-content:center;flex-wrap:wrap}
+@media (max-width:760px){
+  .game-app.cv.game-fill{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto}
+  .game-app.cv .cv-board[data-board]{grid-column:1;grid-row:2;flex:none;width:100%;min-height:320px}
+  .game-app.cv .cv-side{grid-column:1;grid-row:3}
+  .game-app.cv .gui-pad{grid-column:1;grid-row:4}
+  .game-app.cv .cv-bsvg{max-width:100%}
+  .game-app.cv .cv-shop{max-height:180px}
+}
+`;
 
 export const META = {
   id: "clash-village",
@@ -19,6 +82,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"clash-village"), GAME_CSS);
   const { onExit = () => {} } = context;
   const NS = "http://www.w3.org/2000/svg";
   const ATK_TIME = 90, DEF_TIME = 75;
@@ -1100,7 +1164,7 @@ export function mount(root, context = {}) {
   renderAll();
   raf = requestAnimationFrame(frame);
 
-  return () => { cancelAnimationFrame(raf); clearTimeout(anTimer); for (const t of fxTimers) clearT(t); for (const rec of liveTimers.values()) clearTimeout(rec.id); window.removeEventListener("keydown", onKey); };
+  return () => { removeGameStyle(((typeof META!=="undefined"&&META.id)||"clash-village")); cancelAnimationFrame(raf); clearTimeout(anTimer); for (const t of fxTimers) clearT(t); for (const rec of liveTimers.values()) clearTimeout(rec.id); window.removeEventListener("keydown", onKey); };
 }
 
 

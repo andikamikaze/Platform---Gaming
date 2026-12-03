@@ -9,7 +9,61 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- block-fill (.bf-) ---- */
+.bf{--ink:#0f172a;--sub:#64748b;--line:#e2e8f0;--accent:#6366f1;--accent-soft:#eef2ff;--foe:#f59e0b;--start:#10b981;--end:#f43f5e}
+.bf :where(svg,canvas,img){max-width:100%;height:auto}
+.bf-panel{position:relative;display:flex;flex-direction:column;gap:8px;overflow:visible}
+.bf [data-board] .gui-board-top{z-index:3}
+.bf [data-board] .gui-ov{z-index:4}
+.bf.game-fill > .bf-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.bf.game-fill > .bf-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.bf-panel[data-board]:has(.gui-board-top){padding-top:52px}
+.bf .bf-boards{display:flex;flex:1 1 auto;min-height:0;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap}
+.bf .bf-main{flex:0 1 420px;width:100%;max-width:420px;min-width:200px}
+.bf .bf-side{display:flex;flex-direction:column;align-items:center;gap:8px;width:132px}
+.bf .bf-side .bf-side-label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--sub)}
+.bf svg.bf-svg{width:100%;height:auto;display:block;touch-action:none;transition:opacity .2s}
+.bf svg.bf-svg.bf-mini{width:120px;pointer-events:none}
+.bf svg.bf-svg.bf-wait{opacity:.55}
+.bf .bf-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.bf .bf-dot-you{background:var(--accent)}
+.bf .bf-dot-foe{background:var(--foe)}
+.bf .bf-turnpill{font-size:12px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:#f8fafc;color:var(--sub);text-align:center}
+.bf .bf-turnpill.bf-mine{background:var(--accent-soft);color:var(--accent);border-color:transparent;font-weight:600}
+.bf .bf-cell{fill:#f8fafc;stroke:#e2e8f0;stroke-width:1;transition:fill .12s}
+.bf .bf-main .bf-cell:not(.bf-on):not(.bf-wall):hover{fill:#eef2ff}
+.bf .bf-cell.bf-s{fill:#ecfdf5}
+.bf .bf-cell.bf-e{fill:#fff1f2}
+.bf .bf-cell.bf-wall{fill:#94a3b8;stroke:#64748b}
+.bf .bf-cell.bf-on{fill:#eef2ff}
+.bf .bf-x{stroke:#0f172a;stroke-width:3.4;stroke-linecap:round;opacity:.85;fill:none}
+.bf .bf-line{fill:none;stroke:var(--accent);stroke-width:10;stroke-linecap:round;stroke-linejoin:round;opacity:.95;pointer-events:none}
+.bf .bf-mini .bf-line{stroke:var(--foe);stroke-width:12}
+.bf .bf-head{fill:#fff;stroke:var(--accent);stroke-width:3;pointer-events:none}
+.bf .bf-mini .bf-head{stroke:var(--foe)}
+.bf .bf-ico-s{fill:var(--start)}
+.bf .bf-ico-e{fill:var(--end)}
+.bf .bf-ico-glyph{fill:#fff;pointer-events:none}
+.bf .bf-ico-pole{stroke:#fff;stroke-width:2.6;stroke-linecap:round;fill:none;pointer-events:none}
+.bf .bf-ghost{fill:none;stroke:#c7d2fe;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:2 9;pointer-events:none}
+.bf .bf-toast{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;font-size:12px;padding:6px 14px;border-radius:999px;pointer-events:none;z-index:5;white-space:nowrap}
+.bf .gui-toggle.bf-active{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.bf .gui-pad.custom-pad{display:none;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px);gap:6px;justify-content:center;margin-top:10px}
+.bf.touch .gui-pad.custom-pad{display:grid}
+.bf .gui-pad.custom-pad button{border:1px solid var(--line);background:#fff;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--ink);cursor:pointer}
+.bf .gui-pad.custom-pad button:disabled{opacity:.4}
+.bf .gui-pad.custom-pad [data-pad="up"]{grid-area:1/2}
+.bf .gui-pad.custom-pad [data-pad="left"]{grid-area:2/1}
+.bf .gui-pad.custom-pad [data-pad="undo"]{grid-area:2/2}
+.bf .gui-pad.custom-pad [data-pad="right"]{grid-area:2/3}
+.bf .gui-pad.custom-pad [data-pad="down"]{grid-area:3/2}
+@media(pointer:coarse){.bf .gui-pad.custom-pad{display:grid}}
+@media(max-width:560px){.bf-panel[data-board]:has(.gui-board-top){padding-top:64px}.bf .bf-side{flex-direction:row;width:100%;justify-content:center}.bf svg.bf-svg.bf-mini{width:88px}}
+`;
+
 
 export const META = {
     id: "block-fill", // harus sama dengan nama file (tanpa .js)
@@ -237,6 +291,7 @@ function completion(prefix, L, ws) {
 }
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"block-fill"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
@@ -291,13 +346,24 @@ export function mount(root, context = {}) {
       },
     win: {
       title: "<span data-win-title>Level clear</span>",
-      body: "<div ></div> <p data-win-sub=\"\"></p> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-next=\"\">Next level</button> <button class=\"gui-btn\" type=\"button\" data-replay=\"\">Replay</button> </div>",
+      body: '<p data-win-sub="" style="margin:0"></p>',
+      primary: "Next level",
+      primaryAction: "next",
+      actions: [{ label: "Replay", attrs: " data-replay" }],
     }
     },
   pad: {
-    build(padEl, { mk }) {
+    build(padEl) {
       padEl.setAttribute("data-pad", "");
-      padEl.insertAdjacentHTML("beforeend", "<button type=\"button\" data-pad=\"up\" aria-label=\"Up\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n    <button type=\"button\" data-pad=\"left\" aria-label=\"Left\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 6l-6 6 6 6\"></path></svg></button>\r\n    <button type=\"button\" data-pad=\"undo\" aria-label=\"Undo\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 14L4 9l5-5\"></path><path d=\"M4 9h10a6 6 0 0 1 0 12h-3\"></path></svg></button>\r\n    <button type=\"button\" data-pad=\"right\" aria-label=\"Right\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 6l6 6-6 6\"></path></svg></button>\r\n    <button type=\"button\" data-pad=\"down\" aria-label=\"Down\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 10l6 6 6-6\"></path></svg></button>");
+      const btn = (pad, label, icon) =>
+        `<button type="button" data-pad="${pad}" aria-label="${label}">${iconSVG(icon, { size: 20 })}</button>`;
+      padEl.insertAdjacentHTML("beforeend", [
+        btn("up", "Up", "arrowUp"),
+        btn("left", "Left", "arrowLeft"),
+        btn("undo", "Undo", "rotateCcw"),
+        btn("right", "Right", "arrowRight"),
+        btn("down", "Down", "arrowDown"),
+      ].join(""));
     },
   },
   });
@@ -787,6 +853,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"block-fill"));
             destroyed = true;
             clearInterval(tick);
             clearTimeout(toastTimer);

@@ -5,7 +5,41 @@
    Host-authoritative multiplayer, local AI otherwise. */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- badminton (.bdm-) ---- */
+.bdm{color:#e7ecf2;font-family:system-ui,-apple-system,sans-serif;width:100%;min-width:0}
+.bdm .game-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;border-radius:12px;overflow:hidden;background:#0f1216;min-height:0}
+.bdm .game-panel[data-board]:has(.gui-board-top){padding-top:52px}
+.bdm .game-panel[data-board] .gui-board-top{z-index:3}
+.bdm .game-panel[data-board] .gui-ov{z-index:4}
+.bdm.game-fill > .bdm-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.bdm.game-fill > .bdm-board:not(:has(.gui-ov:not([hidden]))){aspect-ratio:480/840;flex:0 0 auto}
+.bdm.game-fill > .bdm-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.bdm .bdm-canvas{display:block;height:100%;width:auto;max-width:100%;aspect-ratio:480/840;margin:0 auto;touch-action:none;cursor:crosshair}
+.bdm .bdm-board:has(.gui-ov:not([hidden])) .bdm-canvas{position:absolute;top:50%;height:auto;aspect-ratio:480/840;transform:translateY(-50%)}
+.bdm .bdm-dot{width:7px;height:7px;border-radius:50%;background:#34d399;display:inline-block;flex:none}
+.bdm .bdm-me{color:#60a5fa}
+.bdm .bdm-op{color:#fb7185}
+.bdm .bdm-score .bdm-me,.bdm .bdm-score .bdm-op{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.bdm .bdm-score b{font-size:15px;font-variant-numeric:tabular-nums;color:#e7ecf2}
+.bdm .bdm-sep{color:#8b95a3}
+.bdm .bdm-sv{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:0;flex:none}
+.bdm .bdm-sv.on{opacity:1}
+.bdm .bdm-mp{font-size:10px;color:#f59e0b;border:1px solid #f59e0b55;border-radius:999px;padding:2px 7px;font-weight:700;flex:none}
+.bdm .bdm-shot i{width:7px;height:7px;border-radius:50%;background:#8b95a3;flex:none}
+.bdm .bdm-cheatflag{color:#f59e0b;border-color:#f59e0b66}
+.bdm .bdm-touch{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:4px 16px 8px;touch-action:none}
+.bdm .bdm-joy{position:relative;width:96px;height:96px;flex:none;border-radius:50%;border:1px solid var(--gui-line);background:var(--gui-surface-soft);touch-action:none}
+.bdm .bdm-joy::before{content:"";position:absolute;inset:19px;border:1px dashed var(--gui-line);border-radius:50%}
+.bdm .bdm-joyknob{position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;border:2px solid var(--gui-ink);background:var(--gui-accent);box-shadow:0 2px 6px #0005;pointer-events:none}
+.bdm .bdm-atk{width:72px;height:72px;flex:none;border-radius:50%;border:2px solid #f87171;background:#7f1d1d;color:#fff;font:800 13px/1 system-ui;letter-spacing:.08em;cursor:pointer;touch-action:none;box-shadow:0 4px 14px #0006}
+.bdm .bdm-atk:active{transform:scale(.94);background:#b91c1c}
+@media(pointer:coarse){.bdm .gui-pad{display:flex}}
+@media(max-width:640px){.bdm .game-panel[data-board]:has(.gui-board-top){padding-top:64px}}
+`;
+
 
 export const META = {
     id: "badminton",
@@ -130,6 +164,7 @@ export const _test = {
 /* ---------------- module ---------------- */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"badminton"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -595,11 +630,13 @@ export function mount(root, context = {}) {
             board.style.minHeight = "0";
             board.style.aspectRatio = "auto";
         }
-        const availW = Math.max(1, board?.clientWidth || canvas.clientWidth || W);
-        const availH = Math.max(1, board?.clientHeight ||
-            Math.min((window.innerHeight || 800) * 0.72, availW * H / W));
+        const cs = board ? getComputedStyle(board) : null;
+        const padX = cs ? parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) : 0;
+        const padY = cs ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) : 0;
+        const availW = Math.max(1, (board?.clientWidth || canvas.clientWidth || W) - padX);
+        const availH = Math.max(1, (board?.clientHeight || Math.min((window.innerHeight || 800) * 0.72, (availW + padX) * H / W)) - padY);
         const dpr = Math.min(2, window.devicePixelRatio || 1);
-        // Canvas diskalakan agar seluruh lapangan muat di dalam panel.
+        // Canvas diskalakan agar seluruh lapangan muat di dalam area konten board.
         const cssW = Math.max(1, Math.min(availW, availH * W / H));
         const cssH = cssW * H / W;
         const wPx = `${cssW}px`, hPx = `${cssH}px`;
@@ -1114,6 +1151,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"badminton"));
             destroyed = true;
             if (rafId) cancelAnimationFrame(rafId);
             rafId = null;

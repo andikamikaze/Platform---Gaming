@@ -4,7 +4,62 @@
    hindari palu, kalahkan squad musuh, lalu hadapi bos dengan sisa runner
    lebih banyak dari angka bos. */
 
-import { createGameShell } from "../js/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- count-master (.cm-) ---- */
+.cm-root{
+  --cm-bg:#f4f4f5;--cm-track:#ffffff;--cm-line:#d4d4d8;--cm-grid:#e4e4e7;
+  --cm-label:#a1a1aa;--cm-muted:#71717a;--cm-ink:#18181b;
+  --cm-you:#a21caf;--cm-good:#047857;--cm-bad:#b91c1c;
+  --cm-enemy:#e11d48;--cm-boss:#27272a;--cm-hammer:#d97706
+}
+:root[data-theme="dark"] .cm-root{
+  --cm-bg:#18181b;--cm-track:#232328;--cm-line:#3f3f46;--cm-grid:#2e2e33;
+  --cm-label:#71717a;--cm-muted:#a1a1aa;--cm-ink:#f4f4f5;
+  --cm-you:#e879f9;--cm-good:#34d399;--cm-bad:#f87171;
+  --cm-enemy:#fb7185;--cm-boss:#f4f4f5;--cm-hammer:#fbbf24
+}
+.game-window-content > .mgp-app.cm-root{background:var(--cm-bg);color:var(--cm-ink)}
+.cm{width:100%;min-height:0;font-variant-numeric:tabular-nums}
+.cm.game-fill > .game-panel[data-board]{
+  position:relative;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;
+  flex:1 1 auto;min-width:0;min-height:0;aspect-ratio:auto;
+  width:min(100%,520px);margin:0 auto;padding:0;
+  border:1px solid var(--gui-line);border-radius:12px;
+  background:var(--cm-bg);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none
+}
+.cm.game-fill > .game-panel[data-board]:has(.gui-board-top){padding-top:11.667%}
+.cm.game-fill > .game-panel[data-board]:not(:has(.gui-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:480/676}
+.cm.game-fill > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);padding-top:0}
+.cm [data-board] .gui-board-top{z-index:3}
+.cm [data-board] .gui-ov{z-index:4}
+.cm .cm-svg{display:block;width:100%;flex:1 1 auto;min-height:0;height:auto;max-width:100%;max-height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.cm .cm-count{position:absolute;left:50%;top:40%;z-index:3;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;text-align:center}
+.cm .cm-count span{font:800 clamp(48px,10vw,76px)/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cm-you);text-shadow:0 4px 16px rgba(0,0,0,.18)}
+.cm .cm-count small{font:700 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;color:var(--cm-muted)}
+.cm .gui-info .cm-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);color:var(--gui-muted);font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+.cm .gui-info .cm-chip b{color:var(--gui-ink)}
+.cm .cm-status-dot{width:7px;height:7px;border-radius:50%;background:var(--gui-green);flex:none}
+.cm .cm-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.cm .cm-pop{font:800 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;paint-order:stroke;stroke:var(--gui-surface);stroke-width:3px;pointer-events:none}
+.cm .cm-res-title.win{color:var(--gui-green)}
+.cm .cm-res-title.lose{color:var(--gui-red)}
+.cm .cm-res-sub{margin:0 0 8px;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.cm .gui-pad.custom-pad{justify-content:center;margin-top:2px}
+.cm .cm-pad{display:flex;justify-content:center;gap:14px;width:100%}
+.cm .cm-pad button{display:grid;place-items:center;min-width:64px;min-height:48px;padding:0;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);touch-action:none;cursor:pointer}
+.cm .cm-pad button:active,.cm .cm-pad button.on{border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+@media (pointer:coarse){.cm .gui-pad.custom-pad{display:flex}}
+@media (max-width:640px){
+  .cm.game-fill > .game-panel[data-board]{width:100%}
+  .cm.game-fill > .game-panel[data-board]:has(.gui-board-top){padding-top:13.333%}
+  .cm.game-fill > .game-panel[data-board]:not(:has(.gui-ov:not([hidden]))){aspect-ratio:480/684}
+  .cm.game-fill > .game-panel[data-board]:has(.gui-ov:not([hidden])){padding-top:0}
+  .cm .cm-count span{font-size:clamp(40px,14vw,64px)}
+}
+`;
+
 
 export const META = {
     id: "count-master",
@@ -242,6 +297,7 @@ class ParticleSystem {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"count-master"), GAME_CSS);
     const { category, onExit = () => { } } = context;
     let state = null;
     const particles = new ParticleSystem();
@@ -1358,6 +1414,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"count-master"));
             if (raf) cancelAnimationFrame(raf);
             raf = null;
             ac.abort();

@@ -1,4 +1,5 @@
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+import { iconSVG } from "../JS/icons.js";
 
 /*
  * mini-battle-royale.js — Mini Battle Royale (working title)
@@ -28,6 +29,139 @@ export const META = {
     bg: ["#22d3ee", "#a855f7"],
     bestKey: "mbrBest",
 };
+
+const GAME_CSS = `
+.mbr-app-board{position:relative;overflow:hidden;min-height:min(72dvh,680px);background:#0b1020;border-radius:14px;isolation:isolate;--mbr-top-clear:52px}
+.mbr-app-board:has(.gui-ov:not([hidden])){min-height:min(72dvh,620px)}
+.mbr-cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.mbr-worldhud{position:absolute;inset:0;pointer-events:none;color:#e2e8f0;font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace}
+.mbr-worldhud[hidden],.mbr-screen[hidden],.mbr-info[hidden],.mbr-spect[hidden]{display:none!important}
+.mbr-mini{position:absolute;top:calc(10px + var(--mbr-top-clear, 0px));left:10px;width:108px;height:108px;border-radius:50%;border:2px solid rgba(34,211,238,.45);background:rgba(15,23,42,.55);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.mbr-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:999px;background:rgba(15,23,42,.62);border:1px solid rgba(148,163,184,.28);color:#e2e8f0;white-space:nowrap;backdrop-filter:blur(4px)}
+.mbr-chip b{font-weight:800;color:#f8fafc}
+.mbr-topc{position:absolute;top:calc(10px + var(--mbr-top-clear, 0px));left:50%;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:min(58%,520px)}
+.mbr-topr{position:absolute;top:calc(10px + var(--mbr-top-clear, 0px));right:10px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(34%,220px)}
+.mbr-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mbr-feed{display:flex;flex-direction:column;gap:3px;align-items:flex-end;font-size:10px;color:#cbd5e1;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+.mbr-feed div{padding:2px 6px;border-radius:6px;background:rgba(15,23,42,.45)}
+.mbr-banner{position:absolute;top:calc(84px + var(--mbr-top-clear, 0px));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;width:min(92%,560px);text-align:center}
+.mbr-banner div{padding:8px 14px;border-radius:12px;background:rgba(15,23,42,.72);border:1px solid rgba(148,163,184,.3);color:#e2e8f0;font-weight:800;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.mbr-banner .gold{border-color:rgba(250,204,21,.55);color:#fde68a}
+.mbr-banner .red{border-color:rgba(244,63,94,.55);color:#fda4af}
+.mbr-count{position:absolute;top:46%;left:50%;transform:translate(-50%,-50%);font:900 clamp(48px,10vw,96px)/1 system-ui,sans-serif;color:#f8fafc;text-shadow:0 6px 30px rgba(34,211,238,.45),0 2px 8px rgba(0,0,0,.8)}
+.mbr-selfhp{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:min(320px,56vw);text-align:center}
+.mbr-selfhp>span{display:block;margin-bottom:4px;font-weight:800;font-size:11px;color:#f8fafc;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.mbr-selfhp .bar,.mbr-lv .bar{position:relative;height:10px;border-radius:999px;background:rgba(15,23,42,.7);border:1px solid rgba(148,163,184,.35);overflow:hidden}
+.mbr-selfhp .bar i,.mbr-lv .bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#22c55e,#4ade80);transition:width .12s linear}
+.mbr-selfhp .bar b{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(96,165,250,.85);transition:width .12s linear}
+.mbr-net{position:absolute;left:10px;bottom:10px;display:flex;gap:8px;font-size:10px;color:#94a3b8;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.mbr-lv{position:absolute;right:10px;bottom:10px;width:min(180px,30vw);text-align:right;font-size:10px;color:#cbd5e1;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.mbr-lv b{color:#fde68a;margin-right:4px}
+.mbr-lv .bar{margin-top:4px;height:8px}
+.mbr-lv .bar i{background:linear-gradient(90deg,#a855f7,#22d3ee)}
+
+/* Screens (lobby/queue/results) */
+.mbr-screen{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:12px;padding:24px 16px;overflow:auto;background:linear-gradient(180deg,rgba(11,16,32,.72),rgba(11,16,32,.88));color:#e2e8f0;text-align:center}
+.mbr-screen h3{margin:0;font:800 clamp(22px,4vw,34px)/1.1 system-ui,sans-serif;color:#f8fafc;letter-spacing:-.02em}
+.mbr-stat{font:600 12px/1.5 system-ui,sans-serif;color:#94a3b8;max-width:720px}
+.mbr-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:min(920px,100%);margin:4px 0}
+.mbr-card{position:relative;display:flex;flex-direction:column;gap:6px;padding:14px;border-radius:16px;border:1px solid rgba(148,163,184,.24);background:rgba(15,23,42,.62);cursor:pointer;text-align:left;transition:border-color .15s,transform .15s,background .15s}
+.mbr-card:hover{border-color:rgba(34,211,238,.5);transform:translateY(-1px)}
+.mbr-card.sel{border-color:#22d3ee;background:rgba(34,211,238,.12);box-shadow:0 0 0 1px rgba(34,211,238,.35),0 10px 30px rgba(34,211,238,.08)}
+.mbr-card .av{font-size:34px;line-height:1}
+.mbr-card h4{margin:0;font:800 16px/1.2 system-ui,sans-serif;color:#f8fafc}
+.mbr-card .role{font:700 11px/1 ui-monospace,monospace;color:#67e8f9;letter-spacing:.04em;text-transform:uppercase}
+.mbr-card .kit{font:600 11px/1.5 system-ui,sans-serif;color:#cbd5e1}
+.mbr-card .lock{margin-top:auto;padding-top:8px;display:flex;flex-direction:column;gap:6px;font:700 11px/1.3 system-ui,sans-serif;color:#fda4af}
+.mbr-card .lock button,.mbr-big,.mbr-ghost,.mbr-spect button{appearance:none;border:1px solid rgba(148,163,184,.3);border-radius:10px;background:rgba(15,23,42,.7);color:#e2e8f0;font:700 12px/1 system-ui,sans-serif;padding:10px 14px;cursor:pointer}
+.mbr-card .lock button:hover:not(:disabled),.mbr-big:hover,.mbr-ghost:hover,.mbr-spect button:hover{border-color:#22d3ee;color:#67e8f9}
+.mbr-card .lock button:disabled{opacity:.45;cursor:not-allowed}
+.mbr-big{background:linear-gradient(135deg,#0891b2,#7c3aed);border-color:rgba(34,211,238,.45);color:#fff;padding:14px 22px;font-size:14px;letter-spacing:.03em;box-shadow:0 10px 30px rgba(34,211,238,.18)}
+.mbr-big:hover{color:#fff;filter:brightness(1.06)}
+.mbr-ghost{background:rgba(15,23,42,.45)}
+.mbr-qnames{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:680px}
+.mbr-qnames span{padding:6px 10px;border-radius:999px;background:rgba(30,41,59,.8);border:1px solid rgba(148,163,184,.2);font:600 12px/1 system-ui,sans-serif;color:#cbd5e1}
+.mbr-res{display:flex;flex-direction:column;gap:12px;width:min(560px,100%);padding:20px;border-radius:20px;background:rgba(15,23,42,.72);border:1px solid rgba(148,163,184,.24);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.mbr-res .place{font:900 clamp(40px,8vw,72px)/1 system-ui,sans-serif;color:#e2e8f0}
+.mbr-res .place.win{color:#fde68a;text-shadow:0 0 30px rgba(250,204,21,.35)}
+.mbr-res table,.mbr-info .box table{width:100%;border-collapse:collapse;font:600 12px/1.4 system-ui,sans-serif}
+.mbr-res td,.mbr-info .box td,.mbr-info .box th{padding:7px 4px;border-bottom:1px solid rgba(148,163,184,.14);text-align:left}
+.mbr-res td:last-child,.mbr-info .box td:last-child{text-align:right;color:#f8fafc;font-weight:700}
+.mbr-res tr:last-child td,.mbr-info .box tr:last-child td{border-bottom:0}
+
+/* In-board info panel (zone/stats/settings) */
+.mbr-info{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.5)}
+.mbr-info .box{width:min(680px,100%);max-height:100%;overflow:auto;padding:18px;border-radius:16px;background:rgba(15,23,42,.95);border:1px solid rgba(148,163,184,.24);color:#e2e8f0;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.mbr-info .box h4{margin:14px 0 8px;font:800 11px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#67e8f9}
+.mbr-info .box h4:first-child{margin-top:0}
+.mbr-info .box table{margin-bottom:4px}
+.mbr-info .box th{color:#94a3b8;font-weight:700}
+.mbr-set{display:grid;gap:8px;font:600 12px/1.4 system-ui,sans-serif}
+.mbr-set label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;background:rgba(30,41,59,.55);border:1px solid rgba(148,163,184,.14)}
+.mbr-set select,.mbr-set input[type="checkbox"]{accent-color:#22d3ee}
+.mbr-set select{background:#0f172a;color:#e2e8f0;border:1px solid rgba(148,163,184,.3);border-radius:8px;padding:6px 8px;font:inherit}
+
+/* Custom touch controls */
+.mbr-app .gui-pad.custom-pad{display:none;margin-top:10px;padding:0;background:transparent;border:0;flex-direction:column;align-items:stretch;gap:8px}.gui.touch .mbr-app .gui-pad.custom-pad,.mbr-app.show-pad .gui-pad.custom-pad{display:flex}
+.mbr-ctrl{display:none;position:relative;width:100%;min-height:188px;touch-action:none;user-select:none}
+.gui.touch .mbr-ctrl,.mbr-app.show-pad .mbr-ctrl{display:block}
+.mbr-joy{position:absolute;left:8px;bottom:8px;width:132px;height:132px}
+.mbr-joy .base{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,rgba(30,41,59,.55),rgba(15,23,42,.85));border:2px solid rgba(148,163,184,.28)}
+.mbr-joy .knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#67e8f9,#0891b2);border:2px solid rgba(165,243,252,.55);box-shadow:0 8px 24px rgba(34,211,238,.25)}
+.mbr-btn{position:absolute;appearance:none;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;border:2px solid rgba(148,163,184,.3);background:rgba(15,23,42,.72);color:#e2e8f0;padding:0;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent}
+.mbr-btn .ico{font:700 20px/1 system-ui,sans-serif;pointer-events:none}
+.mbr-btn .cool{position:absolute;inset:3px;border-radius:50%;background:rgba(2,6,23,.55);pointer-events:none}
+.mbr-btn .cdtxt,.mbr-btn .cnt{position:absolute;font:800 10px/1 ui-monospace,monospace;color:#f8fafc;text-shadow:0 1px 3px rgba(0,0,0,.9);pointer-events:none}
+.mbr-btn .cdtxt{bottom:-16px;left:50%;transform:translateX(-50%);color:#cbd5e1;white-space:nowrap}
+.mbr-btn .cnt{right:-2px;bottom:-2px;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#0f172a;border:1px solid rgba(148,163,184,.35);display:grid;place-items:center}
+.mbr-btn:active{transform:scale(.96)}
+.mbr-atk{right:18px;bottom:14px;width:78px;height:78px;border-color:rgba(251,191,36,.55);background:rgba(120,53,15,.35)}
+.mbr-atk .ico{font-size:28px;color:#fde68a}
+.mbr-s1{right:108px;bottom:22px}
+.mbr-s2{right:152px;bottom:78px}
+.mbr-ult{right:92px;bottom:128px;border-color:rgba(168,85,247,.55)}
+.mbr-ult.ready{border-color:rgba(250,204,21,.8);box-shadow:0 0 0 2px rgba(250,204,21,.2),0 0 24px rgba(250,204,21,.2)}
+.mbr-dodge{right:24px;bottom:102px}
+.mbr-pots{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:10px}
+.mbr-pots .mbr-btn{position:relative;width:52px;height:52px}
+.mbr-side{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:8px}
+.mbr-side .mbr-btn{position:relative;width:44px;height:44px}
+.mbr-spect{display:none;align-items:center;justify-content:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(15,23,42,.72);border:1px solid rgba(148,163,184,.24);color:#e2e8f0;font:700 12px/1.2 system-ui,sans-serif}
+.gui.touch .mbr-spect:not([hidden]),.mbr-app.show-pad .mbr-spect:not([hidden]){display:flex}
+.mbr-spect span{min-width:90px;text-align:center}
+
+@media (max-width:900px){
+  .mbr-cards{grid-template-columns:1fr;max-width:520px}
+  .mbr-topc{max-width:52%}
+}
+@media (max-width:640px){
+  .mbr-app-board{min-height:min(62dvh,560px);border-radius:12px}
+  .mbr-mini{width:82px;height:82px;top:calc(8px + var(--mbr-top-clear, 0px));left:8px}
+  .mbr-topc{top:calc(8px + var(--mbr-top-clear, 0px));gap:4px;max-width:58%}
+  .mbr-topr{top:calc(8px + var(--mbr-top-clear, 0px));right:8px;max-width:42%}
+  .mbr-chip{padding:3px 6px;font-size:10px}
+  .mbr-selfhp{width:min(280px,68vw);bottom:10px}
+  .mbr-lv{width:min(150px,36vw)}
+  .mbr-screen{padding:18px 12px}
+  .mbr-ctrl{min-height:168px}
+  .mbr-joy{width:116px;height:116px;left:4px;bottom:4px}
+  .mbr-joy .knob{width:52px;height:52px;margin:-26px 0 0 -26px}
+  .mbr-btn{width:52px;height:52px}
+  .mbr-atk{width:70px;height:70px;right:10px;bottom:10px}
+  .mbr-s1{right:92px;bottom:16px}
+  .mbr-s2{right:132px;bottom:66px}
+  .mbr-ult{right:82px;bottom:112px}
+  .mbr-dodge{right:18px;bottom:90px}
+  .mbr-pots .mbr-btn,.mbr-side .mbr-btn{width:46px;height:46px}
+}
+@media (pointer:coarse){
+  .gui.touch .mbr-ctrl,.mbr-app.show-pad .mbr-ctrl{display:block}
+}
+@media (prefers-reduced-motion:reduce){
+  .mbr-card,.mbr-btn,.mbr-selfhp .bar i,.mbr-selfhp .bar b,.mbr-lv .bar i{transition:none!important}
+}
+
+`;
 
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
@@ -210,28 +344,32 @@ export function mount(root, context = {}) {
           const joy = mk("div", { class: "mbr-joy", "data-joy": "" }, ctrl);
           mk("div", { class: "base", "data-joybase": "" }, joy);
           mk("div", { class: "knob", "data-joyknob": "" }, joy);
-          for (const [key, cls, glyph] of [
-            ["atk", "mbr-atk", "✦"], ["s1", "mbr-s1", "◈"], ["s2", "mbr-s2", "◇"],
-            ["ult", "mbr-ult", "⚡"], ["dodge", "mbr-dodge", "◐"],
+          for (const [key, cls, icon] of [
+            ["atk", "mbr-atk", "target"], ["s1", "mbr-s1", "sparkles"], ["s2", "mbr-s2", "shield"],
+            ["ult", "mbr-ult", "lightning"], ["dodge", "mbr-dodge", "wind"],
           ]) {
             const b = mk("button", { class: `mbr-btn ${cls}`, ["data-" + key]: "", type: "button" }, ctrl);
-            mk("span", { class: "ico", ["data-" + key + "ico"]: "", text: glyph }, b);
+            const ico = mk("span", { class: "ico", ["data-" + key + "ico"]: "" }, b);
+            ico.innerHTML = iconSVG(icon, { size: 20 });
             if (key !== "atk") {
               mk("span", { class: "cool", ["data-" + key + "cool"]: "" }, b);
               mk("span", { class: "cdtxt", ["data-" + key + "txt"]: "" }, b);
             }
           }
           const pots = mk("div", { class: "mbr-pots" }, ctrl);
-          for (const [key, glyph, n] of [["ph", "＋", "1"], ["pe", "▣", "0"]]) {
+          for (const [key, icon, n] of [["ph", "plus", "1"], ["pe", "droplet", "0"]]) {
             const b = mk("button", { class: "mbr-btn", ["data-" + key]: "", type: "button" }, pots);
-            mk("span", { class: "ico", text: glyph }, b);
+            const ico = mk("span", { class: "ico" }, b);
+            ico.innerHTML = iconSVG(icon, { size: 18 });
             mk("span", { class: "cnt", ["data-" + key + "n"]: "", text: n }, b);
           }
           const side = mk("div", { class: "mbr-side" }, ctrl);
-          mk("button", { class: "mbr-btn", "data-info-btn": "", type: "button" }, side).insertAdjacentHTML("beforeend", '<span class="ico">i</span>');
-          mk("button", { class: "mbr-btn", "data-emote": "", type: "button" }, side).insertAdjacentHTML("beforeend", '<span class="ico">:)</span>');
+          const infoBtn = mk("button", { class: "mbr-btn", "data-info-btn": "", type: "button" }, side);
+          infoBtn.innerHTML = '<span class="ico">' + iconSVG("info", { size: 18 }) + '</span>';
+          const emoteBtn = mk("button", { class: "mbr-btn", "data-emote": "", type: "button" }, side);
+          emoteBtn.innerHTML = '<span class="ico">' + iconSVG("smile", { size: 18 }) + '</span>';
           const spect = mk("div", { class: "mbr-spect", "data-spect": "", hidden: "" }, padEl);
-          spect.insertAdjacentHTML("beforeend", '<span><b data-specname>-</b></span><button type="button" data-specprev>◀</button><button type="button" data-specnext>▶</button><button type="button" data-specres>Hasil</button>');
+          spect.insertAdjacentHTML("beforeend", '<span><b data-specname>-</b></span><button type="button" data-specprev aria-label="Previous">' + iconSVG("chevronLeft", { size: 14 }) + '</button><button type="button" data-specnext aria-label="Next">' + iconSVG("chevronRight", { size: 14 }) + '</button><button type="button" data-specres>Hasil</button>');
         },
       },
     });
@@ -1054,7 +1192,7 @@ export function mount(root, context = {}) {
         el.ping.textContent = online ? (isHost ? "📶 HOST" : "📶 ~" + Math.round(net.syncMs || 200) + "ms") : "📶 LOKAL";
         updateAtkIcon();
     }
-    function updateAtkIcon() { const view = getView(); if (!view || !view.players) return; const me = view.players[myPid]; if (me) el.atkico.textContent = WEAPONS[me.wpn].kind === "melee" ? "🗡️" : "🔫"; }
+    function updateAtkIcon() { const view = getView(); if (!view || !view.players) return; const me = view.players[myPid]; if (me) el.atkico.innerHTML = iconSVG(WEAPONS[me.wpn].kind === "melee" ? "swords" : "target", { size: 20 }); }
     function updateSkillIcons(v) { const view = v || getView(); if (!view || !view.players) return; const me = view.players[myPid]; if (!me) return; const h = HEROES[me.hero]; el.s1ico.textContent = h.s1.ico; el.s2ico.textContent = h.s2.ico; el.ultico.textContent = h.ult.ico; updateAtkIcon(); }
 
     /* ---------------- modal & pause controls ---------------- */
@@ -1149,7 +1287,7 @@ export function mount(root, context = {}) {
             + '<div class="mbr-row"><span class="mbr-chip">🪙 ' + profile.coins + '</span><span class="mbr-chip">🏆 Best: ' + best + '</span><span class="mbr-chip">🎮 ' + profile.matches + " match • " + profile.wins + " win</span></div>"
             + '<div class="mbr-stat">' + (guest ? "Pilih hero kamu — host yang memulai pertandingan." : "Pilih hero, lalu mulai. 12 pemain: kamu " + (online ? "+ 1 pemain room + 10 bot" : "+ 11 bot") + ".") + "</div>"
             + '<div class="mbr-cards">' + ["max", "ted", "tani"].map((id) => heroCard(id, guest)).join("") + "</div>"
-            + (guest ? '<div class="mbr-stat">⏳ Menunggu host memulai…</div>' : '<button class="mbr-big" type="button" data-start>▶ MULAI BERTANDING</button>')
+            + (guest ? '<div class="mbr-stat">⏳ Menunggu host memulai…</div>' : '<button class="mbr-big" type="button" data-start">' + iconSVG("play", { size: 14 }) + ' MULAI BERTANDING</button>')
             + '<div class="mbr-stat">🕹️ Joystick/WASD gerak • serang auto-aim (tahan+geser = bidik manual) • J/K skill • L ult • Shift dodge • 1/2 potion</div>';
     }
     function startQueue() {

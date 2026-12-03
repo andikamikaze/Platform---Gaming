@@ -5,7 +5,83 @@
  * Setelah menyalin file ini, jalankan: node tools/build-games-manifest.mjs
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- farkle (.fk-) ---- */
+.game-app[data-fk]{color:var(--gui-ink);font:600 12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-user-select:none;user-select:none}
+.game-app[data-fk].game-fill>.game-panel.fk-board[data-board]{position:relative;display:flex;flex:1 1 auto;min-height:0;width:100%;padding:0;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft)}
+.game-app[data-fk].game-fill>.game-panel.fk-board[data-board]>.gui-board-top{z-index:3}
+.game-app[data-fk].game-fill>.game-panel.fk-board[data-board]>.gui-ov{z-index:4}
+.game-app[data-fk].game-fill>.game-panel.fk-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.fk-layout{display:grid;grid-template-columns:minmax(190px,248px) minmax(0,1fr);flex:1 1 auto;min-width:0;min-height:0;width:100%}
+.game-app[data-fk] .fk-board[data-board]:has(.gui-board-top) .fk-layout{padding-top:56px}
+
+/* kartu skor di sisi kiri board */
+.fk-side{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;padding:14px 12px;border-right:1px solid var(--gui-line);background:var(--gui-surface);overflow:auto}
+.fk-side-head{font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--gui-accent)}
+.fk-combo-list{display:flex;flex-direction:column;gap:4px}
+.fk-combo{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;min-height:30px;padding:4px 6px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface-soft)}
+.fk-combo-dice{display:inline-flex;align-items:center;gap:2px}
+.fk-mini-die{display:block;width:16px;height:16px;flex:none}
+.fk-mini-bg{fill:var(--gui-surface);stroke:var(--gui-line);stroke-width:5}
+.fk-mini-pip{fill:var(--gui-ink)}
+.fk-combo-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--gui-muted);font-size:11px}
+.fk-combo-pts{color:var(--gui-ink);font-size:11px;font-variant-numeric:tabular-nums}
+.fk-side-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--gui-line);color:var(--gui-muted);font-size:10px;line-height:1.5}
+
+/* nampan dadu */
+.fk-main{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-width:0;min-height:0;padding:clamp(12px,2vw,22px)}
+.fk-tray{position:relative;display:flex;align-items:center;justify-content:center;width:100%;max-width:760px;min-height:220px;padding:clamp(18px,3vw,34px);border:1px solid var(--gui-line);border-radius:14px;background:radial-gradient(ellipse at 50% 38%,color-mix(in srgb,var(--gui-accent-soft) 55%,var(--gui-surface-soft)),var(--gui-surface-soft) 72%);box-shadow:inset 0 2px 0 color-mix(in srgb,var(--gui-surface) 70%,transparent),inset 0 -12px 24px color-mix(in srgb,var(--gui-ink) 7%,transparent)}
+.fk-tray::before{content:"";position:absolute;inset:8px;border:1px solid var(--gui-line);border-radius:10px;opacity:.7;pointer-events:none}
+.fk-tray::after{content:"";position:absolute;left:8%;right:8%;bottom:8px;height:1px;background:var(--gui-line);opacity:.6;pointer-events:none}
+.fk-dice{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:clamp(10px,1.8vw,20px);width:100%;max-width:640px;perspective:800px}
+.fk-die{--fk-tilt:rotateX(9deg) rotateZ(-3deg);position:relative;flex:none;width:clamp(52px,7.5vw,76px);height:clamp(56px,8vw,82px);padding:0;border:0;background:none;color:var(--gui-ink);cursor:pointer;transform:var(--fk-tilt);transform-style:preserve-3d;touch-action:manipulation;transition:transform .16s ease,filter .16s ease,opacity .16s ease}
+.fk-die svg{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 7px 5px color-mix(in srgb,var(--gui-ink) 24%,transparent))}
+.fk-die-side{fill:color-mix(in srgb,var(--gui-ink) 20%,var(--gui-surface))}
+.fk-die-bg{fill:var(--gui-surface);stroke:var(--gui-line);stroke-width:2;transition:fill .15s ease,stroke .15s ease}
+.fk-pip{fill:var(--gui-ink);transition:fill .15s ease}
+.fk-die:not(.locked):hover{transform:var(--fk-tilt) translateY(-4px)}
+.fk-die:not(.locked):hover .fk-die-bg{stroke:var(--gui-accent)}
+.fk-die.sel{transform:var(--fk-tilt) translateY(-7px) scale(1.04)}
+.fk-die.sel svg{filter:drop-shadow(0 10px 8px color-mix(in srgb,var(--gui-accent) 40%,transparent))}
+.fk-die.sel .fk-die-bg{fill:var(--gui-accent-soft);stroke:var(--gui-accent);stroke-width:3}
+.fk-die.sel .fk-pip{fill:var(--gui-accent)}
+.fk-die.ghost .fk-die-bg{fill:none;stroke:var(--gui-line);stroke-dasharray:5 6}
+.fk-die.ghost .fk-die-side{opacity:0}
+.fk-die.ghost svg{filter:none;opacity:.7}
+.fk-die.off{opacity:.2;filter:grayscale(1);pointer-events:none}
+.fk-die.locked{cursor:default}
+.fk-die.dead .fk-die-bg{fill:color-mix(in srgb,var(--gui-red) 12%,var(--gui-surface));stroke:var(--gui-red)}
+.fk-die.dead .fk-pip{fill:var(--gui-red)}
+.fk-die.spent{opacity:.55}
+.fk-die.rolling{animation:fkRoll .46s ease-in-out}
+@keyframes fkRoll{0%{transform:rotateX(9deg) rotateZ(-3deg) translateY(0)}25%{transform:rotateX(9deg) rotateZ(-11deg) translateY(-9px)}50%{transform:rotateX(9deg) rotateZ(4deg) translateY(-2px)}75%{transform:rotateX(9deg) rotateZ(-7deg) translateY(-7px)}100%{transform:rotateX(9deg) rotateZ(-3deg) translateY(0)}}
+.fk-die.nope{animation:fkNope .38s ease-out}
+@keyframes fkNope{0%,100%{transform:var(--fk-tilt) translateX(0)}25%{transform:var(--fk-tilt) translateX(-5px)}50%{transform:var(--fk-tilt) translateX(5px)}75%{transform:var(--fk-tilt) translateX(-3px)}}
+.fk-note{max-width:min(100%,640px);min-height:1.5em;text-align:center;color:var(--gui-muted);font-size:clamp(11px,1.6vw,13px);letter-spacing:.03em}
+.fk-result{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+.fk-result b{font-size:clamp(22px,4vw,34px);font-weight:800;line-height:1.1}
+.fk-result span{color:var(--gui-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.fk-result.win b{color:var(--gui-green)}
+.fk-result.lose b{color:var(--gui-red)}
+.fk-result.draw b{color:var(--gui-amber)}
+@media (max-width:640px){
+.fk-layout{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);overflow:auto}
+.game-app[data-fk] .fk-board[data-board]:has(.gui-board-top) .fk-layout{padding-top:72px}
+.fk-side{max-height:228px;padding:10px;border-right:0;border-bottom:1px solid var(--gui-line)}
+.fk-combo-list{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.fk-combo{min-height:24px;padding:3px 5px}
+.fk-combo-label{font-size:10px}
+.fk-combo-pts{font-size:10px}
+.fk-main{justify-content:flex-start;padding:12px 8px}
+.fk-tray{min-height:160px;padding:16px 10px}
+.fk-dice{gap:6px}
+.fk-die{width:clamp(44px,13vw,58px);height:clamp(48px,14vw,62px)}
+}
+@media (prefers-reduced-motion:reduce){.fk-die,.fk-die-bg,.fk-pip{transition:none}.fk-die.rolling,.fk-die.nope{animation:none}}
+`;
+
 
 export const META = {
     id: "farkle", // harus sama dengan nama file (tanpa .js)
@@ -209,6 +285,7 @@ function botPlan(st) {
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"farkle"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
@@ -929,6 +1006,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"farkle"));
             destroyed = true;
             stopAnim();
             clearTimers();

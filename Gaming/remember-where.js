@@ -13,7 +13,98 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- remember-where (.rw-) ---- */
+.rw{--rw-bg:#fafaf9;--rw-card:#fff;--rw-line:#e7e5e4;--rw-ink:#1c1917;--rw-mut:#78716c;--rw-acc:#e11d48;--rw-ok:#059669;--rw-bad:#dc2626;--rw-p1:#4f46e5;--rw-p2:#e11d48}
+.rw.game-fill > .rw-panel[data-board]{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;flex:1 1 auto;min-height:420px;aspect-ratio:auto;padding:64px 12px 16px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft);overflow:hidden}
+.rw.game-fill > .rw-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(72dvh,640px)}
+.rw-timer{width:min(100%,320px);height:8px;border-radius:999px;background:color-mix(in srgb,var(--gui-line) 70%,transparent);overflow:hidden;flex:none}
+.rw-timer.rw-off{visibility:hidden}
+.rw-timer-fill{height:100%;width:100%;background:var(--rw-acc);border-radius:999px;transition:width .08s linear}
+.rw-grid{display:grid;grid-template-columns:repeat(var(--rw-cols,4),1fr);gap:8px;width:min(100%,calc(var(--rw-cols,4)*76px))}
+.rw-cell{position:relative;aspect-ratio:1/1;padding:0;border-radius:12px;background:var(--rw-card,#fff);border:1px solid var(--rw-line,#e7e5e4);display:grid;place-items:center;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;touch-action:manipulation;color:var(--rw-ink,#1c1917)}
+.rw-cell:hover{border-color:#d6d3d1;box-shadow:0 1px 4px #0000000d}
+.rw-cell svg{width:62%;height:62%;pointer-events:none}
+.rw-cell.rw-cursor{outline:2px dashed var(--rw-acc);outline-offset:2px}
+.rw-cell.rw-found{background:#ecfdf5;border-color:#a7f3d0}
+.rw-cell.rw-found::after{content:"";position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--rw-ok)}
+.rw-cell[data-seat="0"]::after{background:var(--rw-p1)}
+.rw-cell[data-seat="1"]::after{background:var(--rw-p2)}
+.rw-cell.rw-ghost{border-style:dashed;border-color:#fda4af}
+.rw-cell.rw-ghost svg{opacity:.3}
+.rw-cell.rw-reveal{border-style:dashed}
+.rw-cell.rw-reveal svg{opacity:.45}
+.rw-cell.rw-over{border-color:var(--rw-acc);box-shadow:0 0 0 3px #e11d4822}
+.rw-cell.rw-miss{animation:rw-shake .45s;background:#fef2f2;border-color:#fecaca}
+.rw-cell.rw-pop svg{animation:rw-pop .4s}
+.rw-grid.rw-flash{animation:rw-flash .7s;border-radius:14px}
+.rw-tray-wrap{width:100%;display:flex;justify-content:center;min-height:60px}
+.rw-tray{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-content:center}
+.rw-tray.rw-dim{opacity:.45;pointer-events:none}
+.rw-tray.rw-pulse{animation:rw-pulse .5s}
+.rw-tray-hint{font-size:12px;color:var(--rw-mut);align-self:center;text-align:center;padding:8px;line-height:1.5}
+.rw-obj{position:relative;width:56px;height:56px;padding:0;border-radius:12px;border:1px solid var(--rw-line,#e7e5e4);background:var(--rw-card,#fff);display:grid;place-items:center;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .12s;touch-action:manipulation;color:var(--rw-ink,#1c1917)}
+.rw-obj:hover{border-color:#d6d3d1;box-shadow:0 1px 4px #0000000d}
+.rw-obj.rw-sel{border-color:var(--rw-acc);box-shadow:0 0 0 3px #e11d4822}
+.rw-obj.rw-dragging{opacity:.45}
+.rw-obj svg{width:60%;height:60%;pointer-events:none}
+.rw-key{position:absolute;top:3px;left:5px;font-size:9.5px;font-weight:700;color:var(--rw-mut);line-height:1}
+.rw-keys-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.rw-keys-table td{padding:4px 6px;border-bottom:1px solid var(--rw-line);vertical-align:top;color:var(--rw-mut)}
+.rw-keys-table td:first-child{white-space:nowrap;font-weight:700;color:var(--rw-ink)}
+.rw-hintline{margin-top:10px;font-size:11.5px;color:var(--rw-mut);text-align:center;line-height:1.6}
+.rw-hint-touch{display:none}
+.rw-toast{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);padding:8px 14px;border-radius:999px;background:rgba(28,25,23,.88);color:#fff;font:600 12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:0;pointer-events:none;z-index:2;max-width:min(92%,420px);text-align:center}
+.rw-toast.rw-show{animation:rw-toast 2.2s ease forwards}
+.rw-stat{gap:4px}
+.rw-stat.rw-active{border-color:var(--gui-accent);color:var(--gui-accent)}
+.rw-lives{display:inline-flex;gap:2px;align-items:center;vertical-align:middle}
+.rw-badge{border-color:var(--gui-amber);color:var(--gui-amber);font-weight:800}
+.rw-scroll{max-height:min(56vh,420px);overflow:auto;padding-right:2px}
+.rw-howto{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+.rw-howto li{display:flex;gap:10px;align-items:flex-start;font:600 12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.rw-howto b{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:999px;background:var(--gui-accent-soft);color:var(--gui-accent);font-size:11px}
+.rw-ov-title{margin:0;font-size:18px;font-weight:700;color:var(--gui-ink)}
+.rw-ov-title.rw-win{color:var(--gui-green)}
+.rw-ov-title.rw-lose{color:var(--gui-red)}
+.rw-ov-sub{margin:10px 0 0;font:600 12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.rw-panel .gui-board-top{z-index:3}
+.rw-panel .gui-ov{z-index:4}
+.rw .gui-pad.custom-pad{display:none;flex-direction:column;gap:10px;margin-top:10px;padding:10px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft);user-select:none}
+.rw .gui-pad.custom-pad:not([hidden]){display:flex}
+.rw-dpad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,48px);gap:6px;justify-content:center}
+.rw-pad{display:grid;place-items:center;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;touch-action:none}
+.rw-pad:active{background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.rw-pad svg{width:20px;height:20px;display:block}
+.rw-pad-up{grid-area:1/2}.rw-pad-left{grid-area:2/1}.rw-pad-right{grid-area:2/3}.rw-pad-down{grid-area:3/2}
+.rw-vactions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.rw-btn{min-height:44px;padding:8px 10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;touch-action:manipulation}
+.rw-btn:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.rw-btn.rw-primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.rw-btn.rw-primary:hover{color:var(--gui-on-primary);opacity:.92}
+.rw-btn:disabled,.rw-pad:disabled{opacity:.45;cursor:not-allowed}
+@media (pointer:coarse){
+.rw-hint-desktop{display:none}
+.rw-hint-touch{display:block}
+.rw .gui-pad.custom-pad:not([hidden]){display:flex}
+}
+@media (max-width:640px){
+.rw.game-fill > .rw-panel[data-board]{padding:58px 8px 12px;min-height:380px}
+.rw-grid{gap:6px}
+.rw-obj{width:52px;height:52px}
+.rw-vactions{grid-template-columns:1fr}
+.rw-dpad{grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,44px)}
+}
+@keyframes rw-pop{0%{transform:scale(.5)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+@keyframes rw-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+@keyframes rw-flash{30%{box-shadow:0 0 0 6px #05966922}}
+@keyframes rw-toast{0%{opacity:0;transform:translate(-50%,-6px)}12%,80%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-4px)}}
+@keyframes rw-pulse{30%{transform:scale(1.04)}}
+.rw :where(svg,canvas,img){max-width:100%;height:auto}
+`;
+
 
 export const META = {
     id: "remember-where", // harus sama dengan nama file tanpa .js
@@ -148,6 +239,7 @@ function heartsHtml(lives) {
 /* ============================ mount ============================ */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"remember-where"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -787,8 +879,11 @@ export function mount(root, context = {}) {
         const pauseLabel = btnPause.querySelector(".rw-btn-label");
         if (pauseLabel) pauseLabel.textContent = manualPause ? "Lanjut" : "Jeda";
         btnPause.setAttribute("aria-label", manualPause ? "Lanjutkan" : "Jeda");
-        const pauseIcon = btnPause.querySelector(".rw-btn-icon-svg");
-        if (pauseIcon) pauseIcon.innerHTML = iconSVG(manualPause ? "play" : "pause", { size: 14 });
+        const pauseIcon = btnPause.querySelector("[data-pause-icon]") || btnPause.querySelector(".rw-btn-icon-svg") || btnPause.querySelector("svg");
+        if (pauseIcon) {
+            if (pauseIcon.tagName === "svg") pauseIcon.outerHTML = iconSVG(manualPause ? "play" : "pause", { size: 14 });
+            else pauseIcon.innerHTML = iconSVG(manualPause ? "play" : "pause", { size: 14 });
+        }
 
         /* pad virtual */
         vpadEl.hidden = !vpadOn;
@@ -1078,6 +1173,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"remember-where"));
             destroyed = true;
             clearTimers();
             cancelAnimationFrame(raf);

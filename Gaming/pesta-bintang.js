@@ -3,7 +3,7 @@
  * Party board game ala Mario Party Superstars (aset & karakter 100% orisinal).
  * Layout mengikuti sistem game-layout-redesign (HUD + board fill + overlay internal).
  */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
     id: "pesta-bintang",
@@ -77,6 +77,137 @@ const BOARD = (() => {
 })();
 
 
+const GAME_CSS = `
+.ps-app.game-fill{display:flex;flex-direction:column;gap:8px;height:100%;min-height:0;color:#e2e8f0;font:14px/1.45 system-ui,sans-serif}
+.ps-app.game-fill > .ps-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;overflow:auto;border:1px solid rgba(148,163,184,.22);border-radius:12px;padding:0;background:linear-gradient(160deg,#0b1220,#131c33)}
+.ps-root{position:relative;min-height:100%;padding:52px 14px 14px;background:linear-gradient(160deg,#0b1220,#131c33);border-radius:12px}
+.ps-root *{box-sizing:border-box}
+.ps-hud{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+.ps-chip{display:inline-flex;align-items:center;gap:4px;padding:5px 8px;border:1px solid rgba(148,163,184,.25);border-radius:8px;background:rgba(15,23,42,.55);font-size:10px;white-space:nowrap}
+.ps-chip b{color:#fbbf24;font-weight:700}
+.ps-spacer{flex:1 1 auto}
+.ps-icon-btn{display:inline-flex;align-items:center;gap:6px}
+.ps-icon-btn svg{flex:none;display:block}
+.ps-btn{border:0;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;background:#334155;color:#fff;font-size:14px}
+.ps-btn:disabled{opacity:.45;cursor:default}
+.ps-btn.primary{background:linear-gradient(135deg,#f59e0b,#ec4899)}
+.ps-btn.big{font-size:17px;padding:12px 22px}
+.ps-btn.small{padding:4px 9px;font-size:13px}
+.ps-btn.seg{background:#1e293b}
+.ps-btn.seg.on{background:#f59e0b;color:#111}
+.ps-btn.char{font-size:20px;padding:4px 8px;background:#1e293b;border:2px solid transparent}
+.ps-btn.char.on{border-color:#f59e0b}
+.ps-dim{opacity:.65;font-size:12px}
+.ps-main{display:flex;gap:12px;flex-wrap:wrap}
+.ps-boardcol{flex:1 1 460px;min-width:290px}
+.ps-side{flex:1 1 250px;max-width:340px;display:flex;flex-direction:column;gap:8px}
+.ps-svg{width:100%;height:auto;display:block;border-radius:16px}
+.ps-topbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.ps-round b{color:#fbbf24}
+.ps-ordchip{font-size:17px;opacity:.45}
+.ps-ordchip.on{opacity:1}
+.ps-starhint{font-size:12px;opacity:.8}
+.ps-banner{background:rgba(245,158,11,.15);border:1px solid #f59e0b;border-radius:10px;padding:6px 10px;margin:6px 0;font-size:13px}
+.ps-pcard{background:#1e293b;border-radius:12px;padding:8px 10px;border-left:4px solid var(--pc)}
+.ps-pcard.on{outline:2px solid #f59e0b}
+.ps-pchead{display:flex;gap:6px;align-items:center}
+.ps-av{font-size:20px}
+.ps-pstats{margin:3px 0}
+.ps-items{display:flex;gap:4px;align-items:center;min-height:26px}
+.ps-item{font-size:16px}
+.ps-itembtn{background:#0f172a;border:1px solid #f59e0b;border-radius:8px;font-size:16px;padding:2px 6px;cursor:pointer}
+.ps-badge{background:#334155;border-radius:6px;padding:1px 6px;font-size:10px}
+.ps-badge.you{background:#f59e0b;color:#111}
+.ps-turnbox{background:#1e293b;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.ps-dice{display:flex;gap:8px}
+.ps-die{width:44px;height:44px;border-radius:10px;background:#fff;color:#111;font-size:24px;font-weight:800;display:grid;place-items:center}
+.ps-dice.roll .ps-die{animation:ps-shake .25s infinite}
+.ps-log{font-size:12px;opacity:.85;display:flex;flex-direction:column;gap:3px;max-height:120px;overflow:hidden}
+.ps-legend{font-size:11px;opacity:.75;margin-top:4px}
+.ps-overlay{position:absolute;inset:0;background:rgba(2,6,23,.75);display:flex;align-items:center;justify-content:center;z-index:30;border-radius:12px;padding:14px}
+.ps-overlay[hidden]{display:none}
+.ps-modal{background:#1e293b;border-radius:14px;padding:18px;max-width:460px;text-align:center;max-height:100%;overflow:auto}
+.ps-card{width:min(620px,100%);max-height:100%;padding:16px;border-radius:14px;background:#1e293b;box-shadow:0 10px 30px rgba(2,6,23,.45);display:flex;flex-direction:column;overflow:hidden}
+.ps-head,.ps-foot{flex:none}
+.ps-help,.ps-cheats{flex:1 1 auto;min-height:0;overflow:auto}
+.ps-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid #334155}
+.ps-note{font-size:11px;opacity:.7}
+.ps-lobrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.ps-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.ps-slot{background:#1e293b;border-radius:12px;padding:10px;border-left:4px solid var(--pc)}
+.ps-chars{display:flex;gap:4px;margin:6px 0}
+.ps-resrow,.ps-bonusrow{display:flex;justify-content:space-between;gap:10px;padding:6px;border-bottom:1px solid #334155}
+.ps-mghead{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.ps-mgicon{font-size:30px}
+.ps-mgtimer{flex:1;position:relative;height:16px;background:#0f172a;border-radius:8px;min-width:90px}
+.ps-mgtimebar{height:100%;background:linear-gradient(90deg,#22c55e,#f59e0b);border-radius:8px;width:100%}
+.ps-mgtimer span{position:absolute;right:6px;top:0;font-size:11px}
+.ps-mgintro{text-align:center;padding:16px}
+.ps-bigcount{font-size:56px;font-weight:800;color:#fbbf24}
+.ps-mgpanels{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.ps-mgpanel{background:#1e293b;border-radius:12px;padding:10px;border-top:4px solid #64748b}
+.ps-mgphead{display:flex;justify-content:space-between;gap:6px;align-items:center;margin-bottom:6px}
+.ps-mgphead b{font-size:18px;color:#fbbf24}
+.ps-mash{width:100%;padding:13px;font-size:16px}
+.ps-bar{height:18px;background:#0f172a;border-radius:9px;position:relative;overflow:hidden;margin:6px 0}
+.ps-zone{position:absolute;left:42%;width:16%;height:100%;background:rgba(34,197,94,.5)}
+.ps-marker{position:absolute;top:0;width:6px;height:100%;background:#fbbf24;border-radius:3px}
+.ps-spikefill{height:100%;background:#ef4444;width:0}
+.ps-spikefill.hot{background:#22c55e}
+.ps-lives{font-size:12px;min-height:16px}
+.ps-seqbtns{display:flex;gap:6px;justify-content:center;margin:6px 0;flex-wrap:wrap}
+.ps-memseq{font-size:34px;text-align:center;margin:10px 0;letter-spacing:8px}
+.ps-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:8px 0}
+.ps-cell{aspect-ratio:1;background:#334155;border-radius:6px}
+.ps-cell.t0{background:#3b82f6}
+.ps-cell.t1{background:#ef4444}
+.ps-lanes{display:flex;gap:8px;margin:8px 0}
+.ps-lanebox{flex:1;background:#1e293b;border-radius:10px;padding:8px;text-align:center}
+.ps-laneocc{font-size:22px;min-height:32px}
+.ps-rope{height:26px;background:#1e293b;border-radius:13px;position:relative;margin:14px 0}
+.ps-ropemid{position:absolute;left:50%;width:2px;height:100%;background:#64748b}
+.ps-ropemark{position:absolute;top:-6px;font-size:22px;transform:translateX(-50%);left:50%}
+.ps-track{position:relative;background:#1e293b;border-radius:10px;padding:6px 36px 6px 6px;margin:8px 0}
+.ps-trackrow{height:26px;position:relative}
+.ps-runner{position:absolute;font-size:20px;transition:left .2s;left:0}
+.ps-finish{position:absolute;right:6px;top:6px;bottom:6px;font-size:18px}
+.ps-mgflash{text-align:center;min-height:22px;font-size:15px;font-weight:700;color:#fbbf24;margin-top:6px}
+.ps-bombbadge{font-size:12px;font-weight:700;color:#f87171;min-height:16px}
+.ps-teamsinfo{margin:8px 0}
+.ps-podium{display:flex;gap:10px;align-items:flex-end;justify-content:center;margin:12px 0}
+.ps-podcol{text-align:center;flex:1;max-width:120px}
+.ps-podemoji{font-size:30px}
+.ps-podname{font-size:12px;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis}
+.ps-podbar{border-radius:8px 8px 0 0;display:flex;align-items:flex-start;justify-content:center;color:#fff;font-size:20px;font-weight:800;padding-top:4px}
+.ps-table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
+.ps-table td,.ps-table th{padding:5px;border-bottom:1px solid #334155;text-align:left}
+.ps-starpulse{animation:ps-pulse 1.2s infinite}
+.ps-tokenon{filter:drop-shadow(0 0 6px #fbbf24)}
+.ps-wait{padding:30px;text-align:center}
+.ps-rules h4{margin:10px 0 4px}
+.ps-rules ul{margin:4px 0;padding-left:18px;text-align:left}
+@keyframes ps-pulse{50%{opacity:.5}}
+@keyframes ps-shake{25%{transform:rotate(-8deg)}75%{transform:rotate(8deg)}}
+@media(max-width:640px){.ps-side{max-width:none}.ps-mgpanels{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
+
+/* --- layout overrides: board-top/overlay clearance + UI kit alignment --- */
+.ps-app [data-board] .gui-board-top{z-index:3}
+.ps-app [data-board] .gui-ov{z-index:4}
+.ps-app.game-fill > .ps-board:not(:has(.ps-overlay:not([hidden]),.gui-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.ps-app.game-fill > .ps-board:has(.ps-overlay:not([hidden]),.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+@media(max-width:640px){
+.ps-app .ps-root{padding-top:44px}
+.ps-app.game-fill > .ps-board:not(:has(.ps-overlay:not([hidden]),.gui-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.ps-app.game-fill > .ps-board:has(.ps-overlay:not([hidden]),.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.ps-app .ps-overlay{padding:8px}
+.ps-app .ps-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
+.ps-app .ps-help,.ps-app .ps-cheats{scrollbar-width:none}
+.ps-app .ps-help::-webkit-scrollbar,.ps-app .ps-cheats::-webkit-scrollbar{display:none}
+.ps-app .ps-foot{position:static;margin:8px 0 0;padding:10px 0 0;border-top:1px solid #334155}
+.ps-app .ps-note{display:none}
+}
+`;
+
 /* ---------- Mount ---------- */
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
@@ -91,6 +222,7 @@ export function mount(root, context = {}) {
     const HELP_FLAG = "pestaBintangHelpSeen";
     const prefs = { sfx: 0.8, music: 0.3 };
     const timers = new Set();
+    ensureGameStyle(META.id, GAME_CSS);
 
     /* Bantuan internal: tampil sekali pada peluncuran pertama. */
     try {
@@ -1384,6 +1516,7 @@ export function mount(root, context = {}) {
             if (waiter) waiter.done(null);
             if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
             if (AC) { try { AC.close(); } catch { } AC = null; }
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

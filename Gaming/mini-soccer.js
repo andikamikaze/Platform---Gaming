@@ -1,5 +1,57 @@
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- mini-soccer (.ms-) ---- */
+.ms-game{--ms-blue:#2563eb;--ms-red:#ef4444;--ms-pitch:#fbfdfc;--ms-pitch-a:#e9f6ec;--ms-pitch-b:#f1faf3;--ms-line:#94a8b8;--ms-net:#ffffff;--ms-net-line:#dbe4ea;--ms-obs:#dbe4ea;--ms-obs-line:#b9c6cf;--ms-post:#0f172a;max-width:920px;width:100%;margin:0 auto;color:var(--gui-ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+:root[data-theme="dark"] .ms-game{--ms-blue:#5b93ff;--ms-red:#ff6b6b;--ms-pitch:#18222d;--ms-pitch-a:#1d2b24;--ms-pitch-b:#19261f;--ms-line:#6f8496;--ms-net:#243140;--ms-net-line:#3a4d5f;--ms-obs:#314254;--ms-obs-line:#5a7187;--ms-post:#dbe7f3}
+.ms-game .game-panel[data-board]{position:relative;width:100%;aspect-ratio:880/520;padding:52px 0 0;box-sizing:border-box;border:1px solid var(--gui-line);border-radius:12px;background:var(--ms-pitch);overflow:hidden}
+.ms-game [data-board] .gui-board-top{z-index:3}
+.ms-game [data-board] .gui-ov{z-index:4}
+.ms-game.game-fill > .ms-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.ms-game.game-fill > .ms-board:not(:has(.gui-ov:not([hidden]))){aspect-ratio:880/520;flex:0 0 auto}
+.ms-game.game-fill > .ms-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.ms-game .ms-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.ms-game .ms-flash{position:absolute;top:36%;left:50%;transform:translate(-50%,-50%);font-size:clamp(18px,3.6vw,32px);font-weight:800;letter-spacing:.04em;color:var(--gui-ink);text-shadow:0 1px 0 rgba(0,0,0,.15),0 6px 24px rgba(0,0,0,.25);opacity:0;transition:opacity .16s;pointer-events:none;text-align:center;width:92%;z-index:2}
+.ms-game .ms-ring{animation:msSpin 7s linear infinite;transform-box:fill-box;transform-origin:center}
+@keyframes msSpin{to{transform:rotate(360deg)}}
+.ms-game .ms-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.ms-game .ms-status-dot{background:#16a34a}
+.ms-game .ms-status-chip{max-width:160px;overflow:hidden}
+.ms-game .ms-status-chip b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms-game .ms-power{display:inline-flex;align-items:center;width:56px;height:8px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface-soft);overflow:hidden;opacity:.35;transition:opacity .16s;padding:0;flex:none}
+.ms-game .ms-power i{display:block;height:100%;width:0;background:#16a34a;border-radius:999px;transition:width .05s linear}
+.ms-game .ms-btn-n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#16a34a;color:#fff;font-size:10px;font-weight:700;line-height:1;flex:none}
+.ms-game .ms-tag{font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--gui-muted);border:1px solid var(--gui-line);border-radius:999px;padding:5px 9px;background:var(--gui-surface)}
+.ms-game .ms-body{display:flex;flex-direction:column;gap:10px}
+.ms-game .ms-body p,.ms-game .ms-help p{font-size:12.5px;color:var(--gui-muted);line-height:1.55}
+.ms-game .ms-note{font-size:10.5px;color:var(--gui-muted);line-height:1.45}
+.ms-game .ms-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;font-weight:600;text-align:left}
+.ms-game .ms-select{border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);padding:8px 10px;min-height:40px;font-size:12.5px;font-weight:600;color:var(--gui-ink);min-width:130px;max-width:100%}
+.ms-game .ms-tabs{display:flex;background:var(--gui-surface-soft);border:1px solid var(--gui-line);border-radius:9px;padding:3px;gap:3px}
+.ms-game .ms-tabs button{flex:1;min-width:0;border:0;background:transparent;border-radius:8px;padding:8px;font-size:12.5px;font-weight:700;color:var(--gui-muted);cursor:pointer}
+.ms-game .ms-tabs button.on{background:var(--gui-surface);color:var(--gui-ink)}
+.ms-game .ms-help{text-align:left;font-size:12.5px;line-height:1.6;color:var(--gui-ink);display:flex;flex-direction:column;gap:8px}
+.ms-game .ms-help h4{margin:2px 0 0;font-size:11px;letter-spacing:.1em;color:var(--gui-muted)}
+.ms-game .ms-help ul{margin:0;padding-left:16px}
+.ms-game .ms-help li{margin:2px 0}
+.ms-game .ms-help kbd{border:1px solid var(--gui-line);border-bottom-width:2px;border-radius:5px;background:var(--gui-surface-soft);padding:0 5px;font-size:11px;font-family:inherit;font-weight:700}
+.ms-game .ms-cheats{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;text-align:left}
+.ms-game .ms-ops{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.ms-game .ms-spin{width:26px;height:26px;border:3px solid var(--gui-line);border-top-color:var(--gui-accent);border-radius:50%;margin:0 auto;animation:msRot 1s linear infinite}
+@keyframes msRot{to{transform:rotate(360deg)}}
+.ms-game .ms-dpad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px);gap:4px}
+.ms-game .ms-dpad span{visibility:hidden}
+.ms-game .ms-tbtn{border:1px solid var(--gui-line);background:var(--gui-surface);border-radius:10px;color:var(--gui-ink);display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;font-size:10px;font-weight:800;letter-spacing:.05em;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent}
+.ms-game .ms-tbtn svg{width:20px;height:20px;pointer-events:none}
+.ms-game .ms-tbtn.on,.ms-game .ms-tbtn:active{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.ms-game .ms-tbtn.cd{opacity:.4}
+.ms-game .ms-acts{display:flex;align-items:flex-end;gap:8px}
+.ms-game .ms-acts .ms-tbtn{width:52px;height:52px;border-radius:50%}
+.ms-game .ms-acts .shoot{width:68px;height:68px;background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary);font-size:11px}
+@media (max-width:640px){.ms-game .game-panel[data-board]{padding-top:62px}}
+`;
+
 
 /*
   mini-soccer.js — Mini Soccer (mengikuti template mount()/META).
@@ -541,6 +593,7 @@ export const _test = { genLevel, levelSolvable, stepBall, circleRect, makeState,
 
 /* ============================ mount ============================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"mini-soccer"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1356,6 +1409,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"mini-soccer"));
             if (rafId) cancelAnimationFrame(rafId);
             document.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("keyup", onKeyUp);

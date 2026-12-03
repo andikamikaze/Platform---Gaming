@@ -31,7 +31,163 @@ export const META = {
     bestKey: "pokerBestLevel",
 };
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- poker (.pk-) ---- */
+.game-app[data-pk] .pk-board[data-board]{
+  position:relative;display:flex;flex-direction:column;gap:10px;
+  padding:56px 12px 12px;min-height:420px;overflow:hidden;
+}
+.game-app[data-pk] .pk-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(72dvh,640px)}
+.game-app[data-pk] .gui-board-top{z-index:3}
+.game-app[data-pk] .gui-ov{z-index:4}
+
+/* rivals */
+.pk-opps{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;width:100%}
+.pk-seat{
+  flex:1 1 160px;max-width:240px;min-width:0;
+  display:flex;flex-direction:column;align-items:center;gap:6px;
+  padding:10px;border:1px solid var(--gui-line);border-radius:12px;
+  background:var(--gui-surface);color:var(--gui-ink);
+  transition:opacity .2s,border-color .2s,box-shadow .2s;
+}
+.pk-seat.folded{opacity:.5}
+.pk-seat.out{opacity:.35;filter:grayscale(.7)}
+.pk-seat.acting{border-color:var(--gui-accent);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.pk-sname{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;min-width:0}
+.pk-sname>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-dot{width:10px;height:10px;border-radius:50%;flex:none}
+.pk-dbtn{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:20px;height:20px;border-radius:50%;
+  background:var(--gui-accent);color:var(--gui-on-primary);
+  font:700 10px/1 ui-monospace,monospace;
+}
+.pk-cards{display:flex;gap:6px;align-items:center;justify-content:center;min-height:72px}
+.pk-schips{font-size:11px;color:var(--gui-muted);font-variant-numeric:tabular-nums}
+.pk-schips b{color:var(--gui-ink)}
+.pk-bet{min-height:30px;display:flex;align-items:center;justify-content:center}
+.pk-status{min-height:16px;font-size:11px;color:var(--gui-muted);text-align:center}
+
+/* table */
+.pk-table{
+  position:relative;flex:1 1 auto;min-height:180px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  padding:14px;border:1px solid var(--gui-line);border-radius:14px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--gui-green) 18%,var(--gui-surface-soft)),var(--gui-surface-soft));
+}
+.pk-tbar{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;flex-wrap:wrap}
+.pk-stage-lab{font:700 10px/1 ui-monospace,monospace;letter-spacing:.12em;color:var(--gui-muted);text-transform:uppercase}
+.pk-pot{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--gui-ink);font-variant-numeric:tabular-nums}
+.pk-pot .pk-chip{width:28px;height:28px}
+.pk-comm{display:flex;gap:8px;align-items:center;justify-content:center;min-height:96px;flex-wrap:wrap}
+.pk-slot{width:68px;height:96px;display:flex;align-items:center;justify-content:center}
+.pk-slot:empty::before{
+  content:"";width:64px;height:90px;border-radius:7px;
+  border:1px dashed var(--gui-line);background:color-mix(in srgb,var(--gui-surface) 40%,transparent);
+}
+.pk-log{
+  width:min(100%,520px);max-height:84px;overflow:auto;
+  font:600 11px/1.5 ui-monospace,monospace;color:var(--gui-muted);
+  display:flex;flex-direction:column;gap:2px;
+}
+.pk-log>div{padding:1px 0}
+.pk-l-win{color:var(--gui-green)}
+.pk-l-bad{color:var(--gui-red)}
+.pk-l-ev{color:var(--gui-accent)}
+
+/* hand-end banner inside table */
+.pk-banner{
+  position:absolute;inset:0;z-index:2;
+  display:grid;place-items:center;padding:12px;
+  background:color-mix(in srgb,var(--gui-surface) 72%,transparent);
+  border-radius:14px;
+}
+.pk-banner[hidden]{display:none!important}
+.pk-bcard{
+  display:flex;flex-direction:column;align-items:center;gap:10px;
+  padding:16px 20px;border:1px solid var(--gui-line);border-radius:12px;
+  background:var(--gui-surface);box-shadow:var(--gui-shadow);text-align:center;max-width:min(100%,420px);
+}
+.pk-btitle{font-size:16px;font-weight:800;color:var(--gui-ink)}
+.pk-blines{font-size:12px;color:var(--gui-muted);line-height:1.5}
+.pk-blines>div+div{margin-top:2px}
+
+/* player */
+.pk-me{
+  display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;
+  padding:12px;border:1px solid var(--gui-line);border-radius:14px;
+  background:var(--gui-surface);color:var(--gui-ink);
+}
+.pk-me.folded{opacity:.55}
+.pk-me.out{opacity:.4;filter:grayscale(.7)}
+.pk-me.acting{border-color:var(--gui-accent);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.pk-mecards{display:flex;gap:8px;align-items:center;justify-content:center}
+.pk-meinfo{min-width:0;display:flex;flex-direction:column;gap:4px}
+.pk-mchips{font-size:13px;color:var(--gui-muted);font-variant-numeric:tabular-nums}
+.pk-mchips b{color:var(--gui-ink);font-size:15px}
+.pk-handname{font-size:13px;font-weight:700;color:var(--gui-ink);min-height:1.2em}
+.pk-hint{font-size:12px;font-weight:600;min-height:1.2em;color:var(--gui-muted)}
+.pk-hint.pk-good{color:var(--gui-green)}
+.pk-hint.pk-mid{color:var(--gui-amber)}
+.pk-hint.pk-bad{color:var(--gui-red)}
+.pk-me .pk-bet{justify-content:flex-start}
+
+/* controls */
+.pk-controls{display:flex;flex-direction:column;gap:8px;min-width:0;width:min(100%,420px)}
+.pk-msg{font-size:12px;color:var(--gui-muted);text-align:center;min-height:1.2em}
+.pk-raiseline{display:flex;flex-direction:column;gap:6px}
+.pk-slider{width:100%;accent-color:var(--gui-accent)}
+.pk-presets{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.pk-btnrow{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.pk-btn{min-height:44px;font-size:12px}
+.pk-btn.pk-danger{border-color:color-mix(in srgb,var(--gui-red) 45%,var(--gui-line));color:var(--gui-red)}
+.pk-btn.pk-danger:hover:not(:disabled){background:color-mix(in srgb,var(--gui-red) 10%,var(--gui-surface))}
+.pk-btn.pk-accent{border-color:color-mix(in srgb,var(--gui-accent) 45%,var(--gui-line));color:var(--gui-accent)}
+.pk-btn.pk-accent:hover:not(:disabled){background:var(--gui-accent-soft)}
+.pk-btn.pk-ghost{background:var(--gui-surface-soft)}
+
+/* cards & chips */
+.pk-card{display:block;width:64px;height:90px;flex:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.12))}
+.pk-card.pk-big{width:76px;height:107px}
+.pk-chip{display:block;width:34px;height:34px;flex:none}
+.pk-chip.pk-big{width:40px;height:40px}
+.pk-in{animation:pkIn .22s ease-out both}
+.pk-flip{animation:pkFlip .28s ease-out both}
+@keyframes pkIn{from{opacity:0;transform:translateY(-10px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes pkFlip{from{opacity:.2;transform:rotateY(90deg)}to{opacity:1;transform:none}}
+
+/* help ranks table */
+.pk-ranks{display:grid;gap:4px;font-size:11px}
+.pk-ranks>div{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-bottom:1px solid var(--gui-line)}
+.pk-ranks>div:last-child{border-bottom:0}
+.pk-ranks b{color:var(--gui-ink)}
+.pk-ranks span{color:var(--gui-muted);text-align:right}
+.pk-ovtitle.pk-good{color:var(--gui-green)}
+.pk-ovtitle.pk-bad{color:var(--gui-red)}
+.pk-cheat{border-color:var(--gui-amber);color:var(--gui-amber)}
+.pk-status-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-muted);display:inline-block;flex:none}
+
+@media (max-width:720px){
+  .game-app[data-pk] .pk-board[data-board]{padding:64px 8px 8px;gap:8px;min-height:380px}
+  .pk-me{grid-template-columns:1fr;justify-items:center;text-align:center;gap:10px}
+  .pk-meinfo{align-items:center}
+  .pk-me .pk-bet{justify-content:center}
+  .pk-controls{width:100%}
+  .pk-btnrow{grid-template-columns:repeat(2,1fr)}
+  .pk-card{width:54px;height:76px}
+  .pk-card.pk-big{width:64px;height:90px}
+  .pk-slot{width:56px;height:79px}
+  .pk-slot:empty::before{width:52px;height:73px}
+  .pk-comm{min-height:82px;gap:6px}
+  .pk-table{min-height:160px;padding:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  .pk-in,.pk-flip{animation:none}
+  .pk-seat,.pk-me{transition:none}
+}
+`;
 
 /* ================================================================ */
 /* Pure card helpers                                                 */
@@ -715,6 +871,7 @@ function createGame(deps) {
 /* mount — DOM, rendering, input (template contract)                 */
 /* ================================================================ */
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1500,6 +1657,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("wheel", handleWheel);
             document.removeEventListener("keydown", handleKey);
             offs.forEach((fn) => { if (typeof fn === "function") fn(); });
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

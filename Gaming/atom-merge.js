@@ -12,7 +12,56 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- atom-merge (.am-) ---- */
+.game-app[data-am] > .game-panel[data-board]{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:420px;padding:56px 10px 10px;box-sizing:border-box}
+.game-app[data-am] > .game-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.game-app[data-am] [data-board] .gui-board-top{z-index:3}
+.game-app[data-am] [data-board] .gui-ov{z-index:4}
+.am-player{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid rgba(128,128,128,.25);border-radius:12px;min-width:168px;transition:border-color .2s}
+.am-player.is-active{border-color:currentColor}
+.am-pdot{width:7px;height:7px;border-radius:50%;background:rgba(128,128,128,.35);flex:none}
+.am-player.is-active .am-pdot{background:#34d399}
+.am-meta{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}
+.am-pname{color:var(--gui-ink);font-weight:700}
+.am-pscore{color:var(--gui-ink);font-weight:700;font-variant-numeric:tabular-nums}
+.am-pbest{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:18px;padding:0 5px;border-radius:6px;font-size:9px;font-weight:800;color:#20263b}
+.am-queue{display:inline-flex;align-items:center;gap:8px;padding-left:10px;border-left:1px solid var(--gui-line)}
+.am-q{display:inline-flex;align-items:center;gap:5px}
+.am-q em{font-style:normal;font-size:9px;letter-spacing:.05em;color:var(--gui-muted)}
+.am-q b{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:18px;padding:0 5px;border-radius:6px;background:rgba(128,128,128,.14);font-size:11px}
+.am-tiers{gap:4px}
+.am-tier{display:inline-flex;align-items:center;gap:3px;opacity:.45;transition:opacity .2s}
+.am-tier.is-reached,.am-tier.is-current{opacity:1}
+.am-tier b{font-weight:800}
+.am-tier i{font-style:normal;font-size:9px;color:var(--gui-muted)}
+.am-sep{color:var(--gui-muted);opacity:.7;margin:0 2px}
+.game-app[data-am] [data-cheat-els]{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
+.game-app[data-am] [data-cheat-els]::before{content:"Set next drop";flex:1 0 100%;margin-bottom:2px;font:700 9px/1 ui-monospace,monospace;letter-spacing:.12em;color:var(--gui-muted);text-transform:uppercase}
+.game-app[data-am] .am-elbtn{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:30px;padding:0 8px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface-soft);color:var(--c,var(--gui-ink));font-size:11px;font-weight:800;cursor:pointer}
+.game-app[data-am] .am-elbtn:hover{border-color:var(--c)}
+.game-app[data-am] .am-elbtn.is-on{border-color:var(--c);background:var(--c);color:#20263b;box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 28%,transparent)}
+.game-app[data-am] [data-ov="cheat"] .gui-toggle{min-height:48px;border-radius:12px}
+.game-app[data-am] [data-ov="cheat"] .gui-toggle em{padding:3px 6px;border-radius:6px;background:rgba(128,128,128,.14);letter-spacing:.06em}
+.game-app[data-am] [data-ov="cheat"] .gui-toggle.on em{color:var(--gui-accent);background:color-mix(in srgb,var(--gui-accent) 16%,transparent)}
+.am-svg{display:block;width:100%;height:auto;aspect-ratio:520/420;max-height:100%;margin:0 auto;touch-action:none;-webkit-user-select:none;user-select:none}
+.am-svg.is-mine{cursor:crosshair}
+.am-arena{fill:rgba(128,128,128,.05);stroke:rgba(128,128,128,.4);stroke-width:1.5}
+.am-pop{transform-box:fill-box;transform-origin:center;animation:am-pop .3s ease-out}
+@keyframes am-pop{0%{transform:scale(.4)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+@keyframes am-warn{50%{stroke-opacity:.3}}
+@media (max-width:560px){
+.am-player{min-width:0;flex:1}
+}
+.am :where(svg,canvas,img){max-width:100%;height:auto}
+@media (max-width:640px){
+.game-app[data-am] > .game-panel[data-board]{padding-top:72px;min-height:360px}
+.am-player{min-width:0;padding:4px 8px}
+}
+`;
+
 
 export const META = {
     id: "atom-merge",
@@ -25,6 +74,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"atom-merge"), GAME_CSS);
     const { playerName = "Player", onExit = () => { } , category = META.category} = context;
     let state = null;
 
@@ -670,6 +720,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"atom-merge"));
             cancelAnimationFrame(rafId);
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);

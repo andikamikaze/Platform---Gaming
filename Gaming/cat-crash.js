@@ -1,5 +1,5 @@
 /* ==== JS/games/cat-crash.js ==== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 /*
  * CAT CRASH — Angry-Birds-inspired, 2D side-scrolling, SINGLEPLAYER.
@@ -18,35 +18,36 @@ export const META = {
     bestKey: "catCrashBest",
 };
 
-/* Style modul tidak disuntikkan otomatis oleh createGameShell. */
-const CSS = `
+const GAME_CSS = `
 .cc-app{--cc-ink:#1f2937;--cc-muted:#64748b;--cc-line:rgba(148,163,184,.45);--cc-surface:rgba(255,255,255,.94);color:var(--cc-ink);font:600 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
-.cc-app.game-fill > .game-panel[data-board]{position:relative;display:flex;flex:1 1 auto;min-height:0;aspect-ratio:auto;width:100%;padding:0;border:0;border-radius:12px;overflow:hidden;background:#f8fafc;user-select:none;-webkit-user-select:none}
+.cc-app.game-fill > .game-panel[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;aspect-ratio:auto;width:100%;padding:52px 0 0;box-sizing:border-box;border:0;border-radius:12px;overflow:hidden;background:#f8fafc;user-select:none;-webkit-user-select:none}
 .cc-app.game-fill > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
-.cc-svg{display:block;width:100%;height:100%;min-height:0;touch-action:none}
-.cc-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--cc-line);border-radius:999px;background:var(--cc-surface);color:var(--cc-muted);font:700 10px/1 ui-monospace,monospace;white-space:nowrap}
-.cc-chip b{color:var(--cc-ink);font-variant-numeric:tabular-nums}
-.cc-ammo{display:inline-flex;align-items:center;gap:6px}
-.cc-ammo button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;padding:4px 7px;border:1px solid var(--cc-line);border-radius:9px;background:var(--cc-surface);color:var(--cc-ink);font:700 10px/1 ui-monospace,monospace;cursor:pointer}
-.cc-ammo button:hover:not(:disabled){border-color:#4f46e5;color:#4f46e5}
-.cc-ammo button.sel{border-color:#4f46e5;background:#eef2ff;color:#4f46e5;box-shadow:0 0 0 2px rgba(79,70,229,.18)}
-.cc-ammo button:disabled{opacity:.45;cursor:not-allowed}
-.cc-ammo button .n{min-width:1ch;text-align:center;font-variant-numeric:tabular-nums}
-.cc-val{display:inline-flex;align-items:center;padding:5px 9px;border:1px solid var(--cc-line);border-radius:999px;background:var(--cc-surface);color:var(--cc-ink);font:700 10px/1 ui-monospace,monospace;font-variant-numeric:tabular-nums}
-.cc-banner{position:absolute;left:50%;top:14px;z-index:2;max-width:calc(100% - 28px);transform:translateX(-50%);pointer-events:none}
-.cc-card{padding:10px 16px;border:1px solid var(--cc-line);border-radius:12px;background:var(--cc-surface);color:var(--cc-ink);text-align:center;box-shadow:0 8px 28px rgba(15,23,42,.16)}
-.cc-card h3{margin:0;font-size:12px;font-weight:800}
-.cc-card p{margin:4px 0 0;color:var(--cc-muted);font-size:10px}
-.cc-pop{fill:#b45309;font:800 15px/1 ui-monospace,monospace;paint-order:stroke;stroke:#fff;stroke-width:3px}
-.cc-ring{opacity:.9}
-.cc-debris{opacity:.85}
-.cc-streak{opacity:.8}
+.cc-app .cc-svg{display:block;flex:1 1 0;width:100%;min-height:0;height:auto;touch-action:none}
+.cc-app .cc-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--cc-line);border-radius:999px;background:var(--cc-surface);color:var(--cc-muted);font:700 10px/1 ui-monospace,monospace;white-space:nowrap}
+.cc-app .cc-chip b{color:var(--cc-ink);font-variant-numeric:tabular-nums}
+.cc-app .cc-ammo{display:inline-flex;align-items:center;gap:6px}
+.cc-app .cc-ammo button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px;padding:4px 7px;border:1px solid var(--cc-line);border-radius:9px;background:var(--cc-surface);color:var(--cc-ink);font:700 10px/1 ui-monospace,monospace;cursor:pointer}
+.cc-app .cc-ammo button:hover:not(:disabled){border-color:#4f46e5;color:#4f46e5}
+.cc-app .cc-ammo button.sel{border-color:#4f46e5;background:#eef2ff;color:#4f46e5;box-shadow:0 0 0 2px rgba(79,70,229,.18)}
+.cc-app .cc-ammo button:disabled{opacity:.45;cursor:not-allowed}
+.cc-app .cc-ammo button .n{min-width:1ch;text-align:center;font-variant-numeric:tabular-nums}
+.cc-app .cc-val{display:inline-flex;align-items:center;padding:5px 9px;border:1px solid var(--cc-line);border-radius:999px;background:var(--cc-surface);color:var(--cc-ink);font:700 10px/1 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.cc-app .cc-banner{position:absolute;left:50%;top:60px;z-index:2;max-width:calc(100% - 28px);transform:translateX(-50%);pointer-events:none}
+.cc-app .cc-card{padding:10px 16px;border:1px solid var(--cc-line);border-radius:12px;background:var(--cc-surface);color:var(--cc-ink);text-align:center;box-shadow:0 8px 28px rgba(15,23,42,.16)}
+.cc-app .cc-card h3{margin:0;font-size:12px;font-weight:800}
+.cc-app .cc-card p{margin:4px 0 0;color:var(--cc-muted);font-size:10px}
+.cc-app .cc-pop{fill:#b45309;font:800 15px/1 ui-monospace,monospace;paint-order:stroke;stroke:#fff;stroke-width:3px}
+.cc-app .cc-ring{opacity:.9}
+.cc-app .cc-debris{opacity:.85}
+.cc-app .cc-streak{opacity:.8}
 @media (max-width:640px){
+  .cc-app.game-fill > .game-panel[data-board]{padding-top:46px}
   .cc-app .gui-info{gap:4px}
   .cc-app .gui-info .cc-chip,.cc-app .gui-info .cc-val{padding:4px 6px;font-size:9px}
-  .cc-ammo{gap:4px}
-  .cc-ammo button{min-width:36px;padding:3px 5px}
-  .cc-card{padding:8px 12px}
+  .cc-app .cc-ammo{gap:4px}
+  .cc-app .cc-ammo button{min-width:36px;padding:3px 5px}
+  .cc-app .cc-banner{top:52px}
+  .cc-app .cc-card{padding:8px 12px}
 }
 `;
 
@@ -143,6 +144,8 @@ export function mount(root, context = {}) {
     const refreshFreeze = () => setFrozen(paused || helpOpen);
 
     /* ---------- shell UI (UI kit) ---------- */
+    ensureGameStyle(META.id, GAME_CSS);
+
     const ui = createGameShell(root, {
       prefix: "cc-app",
       dataKey: "cc",
@@ -246,10 +249,6 @@ export function mount(root, context = {}) {
         },
       },
     });
-
-    const style = document.createElement("style");
-    style.textContent = CSS;
-    ui.app.prepend(style);
 
     const $ = (s, r) => (r || root).querySelector(s);
     /* UI-kit alias: standar tombol memakai data-act seperti game lama. */
@@ -873,6 +872,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerdown", onHoldDown);
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", onChange);
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

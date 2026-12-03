@@ -5,7 +5,67 @@
  * 3. Jalankan: node tools/build-games-manifest.mjs
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- color-block (.cbx-) ---- */
+.cbx{--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--soft:#f6f7f9;--acc:#4f46e5}
+.cbx-dot{width:8px;height:8px;border-radius:50%;background:#9ca3af;flex:none}
+.cbx-dot.me{background:#10b981}
+/* Padding-top memberi ruang agar konten tidak tertutup gui-board-top overlay.
+   Saat modal terbuka, min-height memberi ruang kartu overlay. */
+.cbx.game-fill>.cbx-board{position:relative;flex:0 1 auto;min-height:320px;width:min(100%,560px);margin-inline:auto;aspect-ratio:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-width:0;padding:56px 8px 8px;border:1px solid var(--line);border-radius:14px;background:#fff;overflow:hidden}
+.cbx [data-board] .gui-board-top{z-index:3}
+.cbx [data-board] .gui-ov{z-index:4}
+/* Overlay butuh ruang lebih besar dari papan; sembunyikan papan di belakangnya
+   supaya kartu tidak terpotong oleh tinggi dialog. */
+.cbx.game-fill>.cbx-board:has(.gui-ov:not([hidden])){flex:0 0 auto;width:min(100%,760px);min-height:min(70dvh,620px);height:min(70dvh,620px)}
+.cbx.game-fill>.cbx-board:has(.gui-ov:not([hidden]))>.cbx-svg,
+.cbx.game-fill>.cbx-board:has(.gui-ov:not([hidden]))>.cbx-tray-row{visibility:hidden}
+.cbx-svg{display:block;width:100%;height:auto;aspect-ratio:1;flex:0 1 auto;min-height:0;max-width:100%;max-height:100%;touch-action:manipulation}
+.cbx-tray-row{display:flex;align-items:center;justify-content:center;gap:10px;flex:none;padding-top:2px}
+.cbx-tray{display:flex;gap:10px;justify-content:center;flex:none}
+.cbx-rotate{display:grid;place-items:center;flex:none;width:46px;height:46px;padding:0;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font:700 24px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:border-color .15s,transform .15s}
+.cbx-rotate:hover:not(:disabled){border-color:var(--acc);transform:rotate(25deg)}
+.cbx-rotate:disabled{opacity:.4;cursor:default}
+.cbx-slot{position:relative;width:78px;height:78px;border:1px solid var(--line);border-radius:14px;background:#fff;
+  display:grid;place-items:center;cursor:pointer;padding:0;font:inherit;transition:border-color .15s,box-shadow .15s,opacity .2s}
+.cbx-slot:hover:not(:disabled){border-color:#c7cbd4}
+.cbx-slot.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.cbx-slot:disabled{cursor:default}
+.cbx-slot.empty{opacity:.35}
+.cbx-slot.dead{opacity:.3;filter:grayscale(.9)}
+.cbx-slot kbd{position:absolute;top:5px;left:7px;font-size:9px;color:#b0b5bf;font-family:inherit}
+.cbx-slot svg{display:block}
+.cbx-result{margin:0;color:var(--gui-muted);font:600 11px/1.7 ui-monospace,monospace}
+/* Dark mode: papan dan sel mengikuti token gelap, bukan putih hardcoded. */
+:root[data-theme="dark"] .cbx.game-fill>.cbx-board{background:#111620;border-color:var(--gui-line)}
+:root[data-theme="dark"] .cbx [data-bg] rect{fill:var(--gui-surface-soft)}
+:root[data-theme="dark"] .cbx [data-cursor] rect{stroke:var(--gui-accent)}
+:root[data-theme="dark"] .cbx-slot{background:var(--gui-surface);border-color:var(--gui-line);color:var(--gui-ink)}
+:root[data-theme="dark"] .cbx-slot:hover:not(:disabled){border-color:var(--gui-accent)}
+:root[data-theme="dark"] .cbx-slot.sel{border-color:var(--gui-accent)}
+:root[data-theme="dark"] .cbx-slot kbd{color:var(--gui-muted)}
+:root[data-theme="dark"] .cbx-rotate{background:var(--gui-surface);border-color:var(--gui-line);color:var(--gui-ink)}
+:root[data-theme="dark"] .cbx-rotate:hover:not(:disabled){border-color:var(--gui-accent)}
+.cbx-fill rect{transform-box:fill-box;transform-origin:center}
+.cbx-pop{animation:cbxPop .28s cubic-bezier(.2,.9,.3,1.4)}
+@keyframes cbxPop{from{transform:scale(.5);opacity:.3}to{transform:scale(1);opacity:1}}
+.cbx-burst{transform-box:fill-box;transform-origin:center;animation:cbxBurst .55s ease-out forwards;pointer-events:none}
+@keyframes cbxBurst{
+  0%{transform:scale(1) rotate(0deg);opacity:.95}
+  100%{transform:scale(1.7) rotate(14deg);opacity:0}}
+@media (max-width:640px){
+.cbx.game-fill>.cbx-board{min-height:280px;padding-top:52px}
+.cbx.game-fill>.cbx-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.cbx .cbx-tray-row{gap:6px}
+.cbx .cbx-tray{gap:8px}
+.cbx .cbx-slot{width:64px;height:64px}
+.cbx .cbx-rotate{width:42px;height:42px;font-size:21px}
+}
+`;
+
 
 export const META = {
     id: "color-block",
@@ -172,6 +232,7 @@ function bestMove(state) {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"color-block"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -764,6 +825,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"color-block"));
             destroyed = true;
             clearTimeout(fxTimer); fxTimer = null;
             root.removeEventListener("click", handleClick);

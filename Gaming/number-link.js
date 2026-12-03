@@ -5,7 +5,96 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- number-link (.nl-) ---- */
+.nl-board{position:relative}
+.nl{--bg:#0b1220;--panel:#111a2e;--cell:#1a2440;--grid:#3b4a6b;--text:#e8edf7;--mut:#93a1bd;--line:#26324e;--disc:#0b1220;--block:#05070d;--blockline:#31405f;--accent:#6366f1}
+.nl.game-fill > .nl-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;width:100%;padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden;gap:10px}
+.nl.game-fill > .nl-board.nl-menu{overflow:auto}
+.nl-stage{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;width:100%;overflow:hidden}
+.nl-stage.nl-stage-menu{align-items:flex-start;justify-content:flex-start;overflow:auto}
+.nl-stage.nl-stage-game{overflow:hidden}
+.nl .nl-board > .nl-stage > svg.nl-board,.nl .nl-stage > svg.nl-board{display:block;max-width:100%;max-height:100%;touch-action:none;cursor:pointer}
+.nl .nl-stage > svg.nl-board.nl-shake{animation:nl-shake .22s}
+.nl-controls{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}
+.nl-controls[hidden]{display:none!important}
+.nl-solwrap:empty{display:none}
+.nl-sol-banner{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid #fbbf2444;background:#fbbf2414;color:var(--text);border-radius:12px;font-size:.85rem}
+.nl-sol-banner .gui-btn{margin-left:auto}
+.nl [data-board] .gui-board-top{z-index:3}
+.nl [data-board] .gui-ov,.nl [data-board] .nl-overlay{z-index:4}
+.nl.game-fill > .nl-board{padding-top:58px;min-height:320px}
+.nl-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:14px;background:rgba(2,6,23,.55);backdrop-filter:blur(2px);z-index:4}
+.nl-overlay[hidden]{display:none!important}
+.nl-modal{width:min(560px,100%);max-height:min(100%,560px);overflow:auto;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--text);box-shadow:0 20px 40px rgba(0,0,0,.35)}
+.nl-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.nl-head h3{margin:0;font-size:1.05rem}
+.nl-body{padding:14px 16px;display:grid;gap:10px}
+.nl-foot{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line)}
+.nl-sub{margin:0;color:var(--mut);font-size:.9rem;line-height:1.5}
+.nl-note{font-size:.78rem;color:var(--mut);margin-right:auto}
+.nl-btn{appearance:none;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:10px;padding:9px 14px;font:inherit;font-weight:700;cursor:pointer}
+.nl-btn:hover{filter:brightness(1.05)}
+.nl-btn.nl-ghost{background:transparent;color:var(--text);border-color:var(--line)}
+.nl-btn.nl-warn{background:#b45309;border-color:#b45309;color:#fff}
+.nl-icon-btn{appearance:none;border:1px solid var(--line);background:transparent;color:var(--text);width:36px;height:36px;border-radius:10px;cursor:pointer;font:inherit}
+.nl-linkbtn{appearance:none;border:0;background:none;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline;padding:4px}
+.nl-home{width:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:18px 8px}
+.nl-home-logo{width:88px;height:88px}
+.nl-home h3{margin:0;font-size:1.6rem}
+.nl-home-stars{font-weight:700;color:#fbbf24}
+.nl-home-btns{display:grid;gap:8px;width:min(320px,100%)}
+.nl-lv-head{display:flex;align-items:center;gap:10px;width:100%;margin-bottom:12px}
+.nl-lv-head h3{margin:0;flex:1;font-size:1.1rem}
+.nl-tier-title{width:100%;margin:14px 0 8px;font-size:.78rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.nl-tier-title.nl-tier-easy{color:#4ade80}
+.nl-tier-title.nl-tier-medium{color:#fbbf24}
+.nl-tier-title.nl-tier-hard{color:#f87171}
+.nl-tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;width:100%;}
+.nl-tile{appearance:none;border:1px solid var(--line);background:var(--cell);color:var(--text);border-radius:12px;min-height:56px;padding:6px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;}
+.nl-tile:not(:disabled):hover{border-color:var(--accent);}
+.nl-tile:disabled{opacity:.4;cursor:default;}
+.nl-tile-num{font-weight:800;font-size:1.05rem;line-height:1;}
+.nl-tile-stars{font-size:.6rem;letter-spacing:1px;color:#fbbf24;}
+.nl-tile-stars .off{color:var(--grid);}
+.nl-tile.nl-done{border-color:#fbbf2466;}
+.nl-tut-list{display:grid;gap:10px}
+.nl-tut-list > div{display:flex;gap:10px;align-items:flex-start;line-height:1.45;font-size:.92rem}
+.nl-tut-list .ic{width:28px;flex:0 0 28px;text-align:center}
+.nl-cheats{display:grid;gap:8px}
+.nl-stars-big{display:flex;justify-content:center;gap:6px;padding:16px 16px 0;font-size:2rem;color:var(--grid)}
+.nl-stars-big .on{color:#fbbf24}
+.nl-win-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.nl-win-stats span{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px;border:1px solid var(--line);border-radius:10px;font-size:.75rem;color:var(--mut)}
+.nl-win-stats b{font-size:1rem;color:var(--text)}
+.nl-switch{appearance:none;border:1px solid var(--line);background:var(--cell);color:var(--text);border-radius:999px;padding:6px 12px;font:inherit;font-weight:700;cursor:pointer;min-width:72px}
+.nl-switch.on{background:var(--accent);border-color:var(--accent);color:#fff}
+@keyframes nl-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
+svg.nl-board{display:block;width:100%;height:auto;touch-action:none;cursor:pointer;}
+svg.nl-board .nl-cell{fill:var(--cell);stroke:var(--grid);stroke-width:2;stroke-dasharray:1 7;stroke-linecap:round;}
+svg.nl-board .nl-blocked{fill:var(--block);stroke:var(--blockline);stroke-dasharray:none;}
+svg.nl-board .nl-path{fill:none;stroke-width:30;stroke-linecap:round;stroke-linejoin:round;opacity:.8;transition:opacity .12s;}
+svg.nl-board .nl-path.nl-active{stroke-width:34;opacity:1;}
+svg.nl-board .nl-end circle{fill-opacity:.16;transition:fill-opacity .18s;}
+svg.nl-board .nl-end text{font-size:46px;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none;}
+svg.nl-board .nl-end.nl-done circle{fill-opacity:1;}
+svg.nl-board .nl-end.nl-done text{fill:var(--disc);}
+svg.nl-board .nl-end.nl-target circle{animation:nl-pulse 1s ease-in-out infinite;}
+@keyframes nl-pulse{0%,100%{fill-opacity:.16}50%{fill-opacity:.45}}
+svg.nl-board .nl-flash{fill:#ef4444;opacity:.55;animation:nl-fade .3s forwards;pointer-events:none;}
+@keyframes nl-fade{to{opacity:0}}
+@keyframes nl-pop{0%{transform:scale(.2);opacity:0}60%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
+.nl-set-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:.9rem;}
+.nl-set-row:last-of-type{border-bottom:0;}
+@media (max-width:640px){
+.nl .nl-board{padding:6px}
+.nl-tiles{grid-template-columns:repeat(5,1fr);gap:6px}
+.nl-win-stats{grid-template-columns:1fr 1fr 1fr}
+}
+`;
+
 
 export const META = {
     id: "number-link",
@@ -122,6 +211,7 @@ const STORE_SETTINGS = "numberLinkSettings_v1";
 
 /* ============================= MOUNT ============================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"number-link"), GAME_CSS);
     // PRD §1.2: multiplayer = non-goal. Mode room diabaikan; game selalu lokal.
     const { playerName = "Player", onExit = () => { } , category = META.category} = context;
 
@@ -135,7 +225,6 @@ export function mount(root, context = {}) {
     /* ---------- overlay kit ---------- */
     const HELP_FLAG = "numberLinkHelpSeen";
     try { localStorage.setItem(HELP_FLAG, "1"); } catch (_) { /* storage blocked */ }
-    const ui = kitUI;
 
     const starsOf = (id) => progress.levels[id]?.stars || 0;
     const totalStars = () => LEVELS.reduce((s, l) => s + starsOf(l.id), 0);
@@ -245,9 +334,9 @@ export function mount(root, context = {}) {
         board.insertAdjacentHTML("beforeend",
           '<div class="nl-stage" data-stage></div>' +
           '<div class="nl-controls" data-controls>' +
-            '<button class="gui-btn gui-btn-small" type="button" data-action="undo" data-undo>↩ Undo</button>' +
-            '<button class="gui-btn gui-btn-small" type="button" data-action="reset">⟳ Reset</button>' +
-            '<button class="gui-btn gui-btn-small gui-primary" type="button" data-action="hint">💡 Petunjuk</button>' +
+            `<button class="gui-btn gui-btn-small" type="button" data-action="undo" data-undo>${iconSVG("rotateCcw", { size: 14 })}<span class="gui-btn-label">Undo</span></button>` +
+            `<button class="gui-btn gui-btn-small" type="button" data-action="reset">${iconSVG("refresh", { size: 14 })}<span class="gui-btn-label">Reset</span></button>` +
+            `<button class="gui-btn gui-btn-small gui-primary" type="button" data-action="hint">${iconSVG("lightbulb", { size: 14 })}<span class="gui-btn-label">Petunjuk</span></button>` +
             '<button class="gui-btn gui-btn-small" type="button" data-action="show-solution" data-solbtn hidden>Lihat Solusi</button>' +
           '</div>' +
           '<div class="nl-solwrap" data-solbanner></div>' +
@@ -283,6 +372,7 @@ export function mount(root, context = {}) {
       },
     },
   });
+  const ui = kitUI;
 
   if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
   kitUI.app.classList.add("nl-app");
@@ -991,6 +1081,7 @@ ${group("easy", 0, 10)}${group("medium", 10, 20)}${group("hard", 20, 30)}`;
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"number-link"));
             clearInterval(timerId);
             timeouts.forEach(clearTimeout); timeouts.clear();
             document.removeEventListener("keydown", onKeyDown);

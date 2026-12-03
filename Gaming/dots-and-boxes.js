@@ -9,7 +9,25 @@
    Esc close; virtual D-pad appears automatically on touch devices. Layout:
    single HUD bar + fill-height board + internal How-to-play modal. */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- dots-and-boxes (.dab-) ---- */
+.game-app[data-dab]{color:var(--gui-ink);font:600 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-user-select:none;user-select:none}
+.game-app[data-dab].game-fill>.dab-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;width:100%;aspect-ratio:auto;padding:58px clamp(8px,1.5vw,16px) clamp(8px,1.5vw,16px);border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.game-app[data-dab].game-fill>.dab-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.game-app[data-dab] .dab-svg{display:block;width:100%;height:100%;min-height:0;max-height:100%;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.game-app[data-dab] .dab-hit{cursor:pointer}
+.game-app[data-dab] .dab-cdot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--gui-muted)}
+.game-app[data-dab] .dab-pulse{animation:dab-pulse 1.2s ease-in-out infinite}
+@keyframes dab-pulse{50%{opacity:.3}}
+@media (max-width:640px){
+.game-app[data-dab].game-fill>.dab-panel[data-board]{padding:96px 6px 6px}
+.game-app[data-dab].game-fill>.dab-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+}
+@media (prefers-reduced-motion:reduce){.game-app[data-dab] .dab-pulse{animation:none}}
+`;
+
 
 export const META = {
     id: "dots-and-boxes", // harus sama dengan nama file (tanpa .js)
@@ -22,6 +40,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"dots-and-boxes"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
@@ -616,6 +635,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"dots-and-boxes"));
             destroyed = true;
             clearTimers();
             root.removeEventListener("click", handleClick);

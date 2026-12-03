@@ -5,7 +5,32 @@
  * Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- circuit-sprint (.csr-) ---- */
+.csr.game-fill > .csr-board[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;aspect-ratio:auto;padding:52px 8px 8px;overflow:hidden;border-radius:12px;background:#101418;box-sizing:border-box}
+.csr.game-fill > .csr-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.csr-board[data-board] .gui-board-top{z-index:3}
+.csr-board[data-board] .gui-ov{z-index:4}
+.csr-canvas{display:block;width:100%;height:auto;max-width:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.csr-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.csr-tracks{grid-template-columns:repeat(3,minmax(0,1fr))}
+.csr-track{min-height:44px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font-size:11px;font-weight:700;letter-spacing:.04em;cursor:pointer;transition:border-color .15s,background .15s}
+.csr-track:hover{border-color:var(--gui-accent)}
+.csr-track.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.csr-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--gui-line)}
+.csr-row:last-child{border-bottom:0}
+.csr-pos{font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.csr-name{flex:1;min-width:0;color:var(--gui-ink);font-weight:600}
+.csr-time{font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);font-variant-numeric:tabular-nums}
+@media (max-width:640px){
+  .csr.game-fill > .csr-board[data-board]{flex:0 0 auto;aspect-ratio:880/520;padding:42px 6px 6px}
+  .csr.game-fill > .csr-board[data-board]:has(.gui-ov:not([hidden])){aspect-ratio:auto}
+  .csr-tracks{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+`;
+
 
 export const META = {
     id: "circuit-sprint",
@@ -19,6 +44,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"circuit-sprint"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -973,6 +999,7 @@ export function mount(root, context = {}) {
     /* ---------------- destroy ---------------- */
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"circuit-sprint"));
             active = false;
             cancelAnimationFrame(rafId);
             if (hiddenTimer) clearInterval(hiddenTimer);

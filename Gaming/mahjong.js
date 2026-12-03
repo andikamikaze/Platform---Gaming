@@ -4,7 +4,32 @@
 ==================================================================== */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- mahjong (.mjx-) ---- */
+.mjx.game-fill>.mjx-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:52px 8px 8px;background:var(--gui-surface-soft);border:1px solid var(--gui-line);border-radius:14px;overflow:hidden}
+.mjx.game-fill>.mjx-panel:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.mjx svg.mjx-board{display:block;width:100%;height:100%;max-width:100%;max-height:100%;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.mjx .tile .fx{transform-box:fill-box;transform-origin:center;transition:transform .12s ease}
+.mjx .tile .face{fill:#fff;stroke:#cbd5e1;stroke-width:1.4;transition:stroke .12s}
+.mjx .tile.locked{opacity:.42}
+.mjx .tile.free{cursor:pointer}
+.mjx .tile.free:hover .fx{transform:translateY(-2px)}
+.mjx .tile.free:hover .face{stroke:#94a3b8}
+.mjx .tile.rev .face{stroke:#a5b4fc;stroke-width:2}
+.mjx .tile.cursor .face{stroke:#64748b;stroke-width:2;stroke-dasharray:5 3}
+.mjx .tile.sel .fx{transform:translateY(-3px)}
+.mjx .tile.sel .face{stroke:#0f172a;stroke-width:2.4}
+.mjx .tile.hint .face{stroke:#059669;stroke-width:2.6;animation:mjx-pulse .5s ease-in-out 4 alternate}
+.mjx .tile.shake .fx{animation:mjx-shake .3s ease}
+.mjx .ghost .fx{animation:mjx-gone .3s ease forwards}
+@keyframes mjx-pulse{from{stroke-opacity:.25}to{stroke-opacity:1}}
+@keyframes mjx-shake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+@keyframes mjx-gone{to{opacity:0;transform:translateY(-8px) scale(.6)}}
+.mjx :where(svg,canvas,img){max-width:100%}
+`;
+
 
 export const META = {
     id: "mahjong",
@@ -220,6 +245,7 @@ function fmtTime(sec) {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"mahjong"), GAME_CSS);
     const { onExit = () => {}, category = META.category } = context;
     const rand = Math.random;
     const BEST_KEY = "mahjong-best";
@@ -823,6 +849,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"mahjong"));
             alive = false;
             stopClock();
             root.removeEventListener("click", handleClick);

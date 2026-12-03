@@ -10,7 +10,64 @@
    - Layout: HUD bar + fill-height board, overlays are internal modals. */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- lucky-wheel (.lw-app) ---- */
+.lw-app{color:var(--gui-ink)}
+.lw-app.game-fill > .lw-board[data-board]{position:relative;display:flex;flex:1 1 auto;min-height:0;width:100%;padding:52px 12px 12px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft)}
+.lw-app.game-fill > .lw-board[data-board] > .gui-board-top{z-index:3}
+.lw-app.game-fill > .lw-board[data-board] > .gui-ov{z-index:4}
+.lw-app.game-fill > .lw-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.lw-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,300px);gap:16px;align-items:center;width:100%;min-height:0}
+.lw-wheel-wrap{position:relative;display:grid;place-items:center;min-width:0;width:min(100%,520px);max-width:100%;aspect-ratio:1/1;margin:0 auto}
+.lw-wheel{display:block;width:100%;height:100%;max-width:100%;max-height:100%;border-radius:50%;cursor:pointer;transition:transform 3.7s cubic-bezier(.12,.8,.08,1);filter:drop-shadow(0 10px 24px rgba(0,0,0,.28))}
+.lw-wheel.off{cursor:default}
+.lw-pointer{position:absolute;top:-2px;left:50%;transform:translateX(-50%);z-index:3;pointer-events:none;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))}
+.lw-hub{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2}
+.lw-spin{pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:84px;height:84px;padding:0;border:4px solid #e3b341;border-radius:50%;background:radial-gradient(circle at 35% 30%,#2b3650,#111827 72%);color:#f8fafc;font:inherit;cursor:pointer;box-shadow:0 0 0 4px #0b1020,0 8px 20px rgba(0,0,0,.35);transition:transform .15s,border-color .15s,opacity .15s}
+.lw-spin b{font-size:15px;font-weight:800;letter-spacing:.08em;line-height:1}
+.lw-spin small{font-size:10px;font-weight:700;color:#e3b341;line-height:1}
+.lw-spin:hover:not(:disabled){transform:scale(1.04);border-color:#fcd34d}
+.lw-spin:active:not(:disabled){transform:scale(.97)}
+.lw-spin:disabled{opacity:.55;cursor:default;filter:saturate(.35)}
+.lw-side{display:flex;flex-direction:column;gap:12px;min-width:0;align-self:stretch;justify-content:center}
+.lw-player{padding:14px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface)}
+.lw-player.active{border-color:var(--gui-accent);box-shadow:inset 0 0 0 1px var(--gui-accent)}
+.lw-p-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13px;font-weight:700;color:var(--gui-ink)}
+.lw-p-head .lw-dot{width:8px;height:8px;margin-left:auto;border-radius:50%;background:var(--gui-line);flex:none}
+.lw-player.active .lw-p-head .lw-dot{background:var(--gui-accent);box-shadow:0 0 0 4px var(--gui-accent-soft)}
+.lw-pos{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:22px;padding:0 6px;border-radius:999px;background:var(--gui-surface-soft);border:1px solid var(--gui-line);font-size:10px;font-weight:800;letter-spacing:.04em;color:var(--gui-muted)}
+.lw-tag{margin-left:auto;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--gui-red) 12%,transparent);color:var(--gui-red);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.lw-nums{display:flex;flex-wrap:wrap;gap:6px 14px;margin-bottom:12px;font-size:12px;color:var(--gui-muted)}
+.lw-nums b{color:var(--gui-ink);font-size:14px;font-variant-numeric:tabular-nums}
+.lw-next{padding:2px 8px;border-radius:999px;background:var(--gui-accent-soft);color:var(--gui-accent);font-size:10px;font-weight:700}
+.lw-coll{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.lw-cell{display:grid;place-items:center;aspect-ratio:1/1;min-width:0;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-muted);opacity:.45;transition:opacity .15s,border-color .15s,background .15s}
+.lw-cell svg{display:block;width:22px;height:22px;max-width:100%;max-height:100%}
+.lw-cell.got{opacity:1;border-color:color-mix(in srgb,var(--gui-accent) 45%,var(--gui-line));background:color-mix(in srgb,var(--gui-accent-soft) 70%,var(--gui-surface))}
+.lw-banner{min-height:44px;padding:10px 14px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-muted);font-size:12px;line-height:1.5;text-align:center;display:grid;place-items:center}
+.lw-banner b{color:var(--gui-ink)}
+@media (max-width:900px){
+  .lw-layout{grid-template-columns:1fr;gap:12px;align-items:stretch}
+  .lw-wheel-wrap{width:min(100%,420px)}
+  .lw-side{align-self:auto}
+}
+@media (max-width:640px){
+  .lw-app.game-fill > .lw-board[data-board]{padding:46px 10px 10px}
+  .lw-wheel-wrap{width:min(100%,340px)}
+  .lw-spin{width:72px;height:72px;border-width:3px}
+  .lw-spin b{font-size:13px}
+  .lw-player{padding:12px}
+  .lw-coll{gap:5px}
+  .lw-cell{border-radius:8px}
+  .lw-cell svg{width:20px;height:20px}
+}
+@media (prefers-reduced-motion:reduce){
+  .lw-wheel{transition-duration:.01ms !important}
+}
+`;
+
 
 const SEGMENTS = [
     { icon: "star", label: "Star", short: "Star", weight: 2, collect: "star", pay: 8 },
@@ -70,6 +127,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"lucky-wheel"), GAME_CSS);
     const { onExit = () => {} } = context;
     let state = null;
 
@@ -635,6 +693,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"lucky-wheel"));
             destroyed = true;
             timers.forEach((rec) => { if (rec.id) clearTimeout(rec.id); });
             timers.clear();

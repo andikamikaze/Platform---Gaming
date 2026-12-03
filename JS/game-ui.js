@@ -329,6 +329,35 @@ const SVG_TAGS = new Set([
   "polygon", "text", "tspan", "defs", "linearGradient", "stop", "use", "clipPath",
 ]);
 
+const mountedGameStyles = new Map();
+
+/** Pasang CSS gameplay milik game. Idempotent per id. */
+export function ensureGameStyle(id, cssText) {
+  if (!id || !cssText) return null;
+  let node = mountedGameStyles.get(id);
+  if (!node || !node.isConnected) {
+    node = document.querySelector(`style[data-game-style="${escapeSelector(id)}"]`);
+    if (!node) {
+      node = document.createElement("style");
+      node.dataset.gameStyle = id;
+      node.textContent = cssText;
+      document.head.append(node);
+    }
+    mountedGameStyles.set(id, node);
+  } else if (node.textContent !== cssText) {
+    node.textContent = cssText;
+  }
+  return node;
+}
+
+/** Lepas CSS gameplay milik game saat destroy/unmount. */
+export function removeGameStyle(id) {
+  if (!id) return;
+  const node = mountedGameStyles.get(id) || document.querySelector(`style[data-game-style="${escapeSelector(id)}"]`);
+  node?.remove();
+  mountedGameStyles.delete(id);
+}
+
 /** Pembuat elemen DOM/SVG untuk board builder (tanpa string HTML). */
 export function mk(tag, attrs = {}, parent) {
   const node = SVG_TAGS.has(tag)

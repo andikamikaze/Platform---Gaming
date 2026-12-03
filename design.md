@@ -333,11 +333,11 @@ Semua halaman penting harus memiliki state yang dirancang:
 
 Seluruh elemen UI di dalam game dibuat oleh satu kit bersama:
 
-- `JS/game-ui.js` — `createGameShell(root, config)` membangun HUD, panel info, panel kontrol, board, overlay, dan touch pad. Modul game hanya mengirim data; dilarang menulis `root.innerHTML` atau `<style>` sendiri.
+- `JS/game-ui.js` — `createGameShell(root, config)` membangun HUD, board-top overlay (info + aksi game), board, modal overlay, dan touch pad. Modul game hanya mengirim data; dilarang menulis `root.innerHTML` sendiri. CSS gameplay dipasang via `ensureGameStyle(id, css)` / `removeGameStyle(id)`.
 - `CSS/game-ui.css` — satu-satunya stylesheet untuk chrome UI. Warna memakai namespace `--gui-*` yang diturunkan dari token di §5, dengan override dark mode terpusat. Aturan mobile juga ada di sini, bukan per game.
-- `CSS/games.css` — kumpulan blok CSS **gameplay** per game dengan prefix masing-masing (board, canvas, karakter, partikel). Tidak boleh berisi aturan HUD/overlay/pad.
+- `Gaming/*.js` — tiap game menyimpan CSS gameplay ber-prefix di konstanta `GAME_CSS` (board, canvas, karakter, partikel). Tidak boleh berisi aturan HUD/overlay/pad.
 
-HUD terdiri dari chip sesuai preset kategori dan tepat lima tombol ikon: **Help · Cheats · Pause · Restart · Exit**. Tombol aksi khusus game (Undo, Roll, Shoot, Hint, dll) dipindah ke panel kontrol di atas board atau ke dalam overlay; fungsinya tetap ada. Stat yang tidak masuk preset tidak ditampilkan sebagai placeholder kosong.
+HUD terdiri dari chip sesuai preset kategori dan tepat lima tombol ikon: **Help · Cheats · Pause · Restart · Exit**. Tombol aksi khusus game (Undo, Roll, Shoot, Hint, dll) dirender di board-top overlay atau di dalam overlay; fungsinya tetap ada. Stat yang tidak masuk preset tidak ditampilkan sebagai placeholder kosong.
 
 Overlay mengikuti kontrak yang sama di semua game:
 

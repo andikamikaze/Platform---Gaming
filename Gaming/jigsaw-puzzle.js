@@ -9,7 +9,75 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- jigsaw-puzzle (.jp-) ---- */
+.jp{--jp-bg:#f6f7f9;--jp-panel:#fff;--jp-line:#e4e7ec;--jp-ink:#16181d;--jp-mut:#69707d;--jp-acc:#4f46e5;--jp-acc-soft:#eef2ff;--jp-s0:#4f46e5;--jp-s1:#d97706}
+:root[data-theme="dark"] .jp{--jp-bg:#171b23;--jp-panel:#1b2029;--jp-line:#2b3340;--jp-ink:#e8ecf3;--jp-mut:#9aa4b5;--jp-acc:#7aa7ff;--jp-acc-soft:rgba(122,167,255,.18);--jp-s0:#7aa7ff;--jp-s1:#f0b357}
+.jp .jp-stage{position:relative;display:flex;flex-direction:column;background:var(--jp-bg);border:1px solid var(--jp-line);border-radius:14px;padding:76px 12px 12px;min-height:0;overflow:hidden}
+.jp.game-fill > .jp-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.jp.game-fill > .jp-stage:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.jp [data-board] .gui-board-top{z-index:3}
+.jp [data-board] .gui-ov{z-index:4}
+.jp .jp-layout{display:flex;gap:12px;align-items:stretch;flex:1 1 auto;min-height:0}
+.jp .jp-board-col{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center}
+.jp .jp-board{position:relative;width:min(100%,560px);aspect-ratio:4/3;display:grid;background:color-mix(in srgb,var(--jp-panel) 72%, var(--jp-bg));border:1px solid var(--jp-line);border-radius:10px;overflow:visible}
+.jp .jp-ghost{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .2s;z-index:0}
+.jp .jp-ghost.on{opacity:.22}
+.jp .jp-ghost svg{width:100%;height:100%;display:block}
+.jp .jp-cell{position:relative;border:0;padding:0;margin:0;background:transparent;cursor:pointer;min-width:0;min-height:0;z-index:1;overflow:visible}
+.jp .jp-cell::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:2px}
+.jp .jp-slot-shape path{fill:color-mix(in srgb,var(--jp-panel) 55%, transparent);stroke:color-mix(in srgb,var(--jp-mut) 45%, transparent);stroke-width:1.4}
+.jp .jp-cell:hover:not(:disabled):not(.locked) .jp-slot-shape path{fill:color-mix(in srgb,var(--jp-acc) 10%, transparent);stroke:color-mix(in srgb,var(--jp-acc) 55%, transparent)}
+.jp .jp-cell.cur .jp-slot-shape path{fill:color-mix(in srgb,var(--jp-acc) 14%, transparent);stroke:var(--jp-acc);stroke-width:2.2}
+.jp .jp-cell.locked{cursor:default;z-index:2}
+.jp .jp-cell.locked::after{display:none}
+.jp .jp-cell svg{position:absolute;display:block;pointer-events:none;overflow:visible}
+.jp .jp-cell.pop svg{animation:jp-pop .3s ease}
+.jp .jp-own{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:var(--jp-s0);box-shadow:0 0 0 2px var(--jp-panel);pointer-events:none}
+.jp .jp-own.s1{background:var(--jp-s1)}
+.jp .jp-side{flex:0 0 280px;min-width:0;display:flex;flex-direction:column;gap:8px}
+.jp .jp-tray-head{display:flex;align-items:center;justify-content:space-between;font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;color:var(--jp-mut);text-transform:uppercase;padding:0 2px}
+.jp .jp-tray{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;justify-content:flex-start;padding:10px;background:var(--jp-panel);border:1px solid var(--jp-line);border-radius:12px;min-height:120px;flex:1 1 auto;overflow-y:auto}
+.jp .jp-piece{position:relative;width:86px;height:86px;padding:12px;border:1px solid transparent;border-radius:12px;background:transparent;cursor:pointer;overflow:visible;transition:transform .15s,filter .15s;-webkit-tap-highlight-color:transparent}
+.jp .jp-piece:hover{transform:translateY(-1px)}
+.jp .jp-piece:hover .jp-frame svg{filter:drop-shadow(0 2px 6px rgba(0,0,0,.12))}
+.jp .jp-piece.sel{z-index:3}
+.jp .jp-piece.sel .jp-edge{stroke:var(--jp-acc);stroke-width:2.6}
+.jp .jp-piece.sel .jp-frame svg{filter:drop-shadow(0 2px 8px color-mix(in srgb,var(--jp-acc) 28%, transparent))}
+.jp .jp-frame{position:relative;display:block;width:100%;height:100%;overflow:visible}
+.jp .jp-piece svg,.jp .jp-frame svg{display:block;transform:rotate(var(--rot,0deg));transition:transform .16s ease,filter .15s;pointer-events:none;overflow:visible}
+.jp .jp-piece.shake{animation:jp-shake .3s}
+.jp .jp-empty{width:100%;padding:18px 10px;text-align:center;font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--jp-mut)}
+.jp .jp-toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%) translateY(8px);padding:8px 12px;border-radius:999px;background:rgba(22,24,29,.88);color:#fff;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:5;white-space:nowrap}
+.jp .jp-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.jp .jp-art{width:min(100%,320px);margin:0 auto 12px;border:1px solid var(--jp-line);border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--jp-panel) 72%, var(--jp-bg))}
+.jp .jp-art svg{display:block;width:100%;height:auto}
+.jp .jp-meta{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 14px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--jp-mut)}
+.jp .jp-meta span{padding:4px 8px;border:1px solid var(--jp-line);border-radius:999px;background:var(--jp-panel)}
+.jp .jp-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.jp .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 5px;vertical-align:middle}
+.jp .dot.s0{background:var(--jp-s0)}
+.jp .dot.s1{background:var(--jp-s1)}
+@keyframes jp-pop{0%{transform:scale(.6)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
+@keyframes jp-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}50%{transform:translateX(5px)}75%{transform:translateX(-3px)}}
+@media (max-width:900px){
+.jp .jp-layout{flex-direction:column}
+.jp .jp-board-col{flex:0 0 auto;width:100%}
+.jp .jp-side{flex:0 0 auto;width:100%}
+.jp .jp-tray{max-height:220px}
+}
+@media (max-width:720px){
+.jp .jp-stage{padding-top:104px}
+.jp .jp-piece{width:62px;height:62px}
+}
+@media (pointer:coarse){
+.jp .jp-piece{width:64px;height:64px}
+}
+.jp :where(svg,canvas,img){max-width:100%;height:auto}
+`;
+
 
 /* ---------- artwork: 5 gambar, tanpa defs/id sehingga string yang sama
    bisa ditanam di setiap keping; viewBox per keping memotong gambar ---------- */
@@ -219,19 +287,7 @@ const ARTS = [
 </g>` },
 ];
 
-/* ---------- ikon UI (inline SVG, stroke currentColor) ---------- */
-const ICONS = {
-    rotate: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
-    eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
-    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
-    flask: '<path d="M9 3h6"/><path d="M10 3v5.5L4.8 18a2 2 0 0 0 1.8 3h10.8a2 2 0 0 0 1.8-3L14 8.5V3"/><line x1="7.5" y1="14" x2="16.5" y2="14"/>',
-    refresh: '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
-    play: '<polygon points="6 4 20 12 6 20 6 4"/>',
-    shuffle: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
-};
-const icon = (n) =>
-    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    ICONS[n] + "</svg>";
+/* Icons use iconSVG from ../JS/icons.js via game-ui kit. */
 
 /* ---------- helper murni ---------- */
 const randInt = (n) => Math.floor(Math.random() * n);
@@ -326,6 +382,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"jigsaw-puzzle"), GAME_CSS);
     const { onExit = () => { }, category = META.category } = context;
     let state = null;
     let destroyed = false;
@@ -749,8 +806,8 @@ export function mount(root, context = {}) {
                 '<div class="jp-art">' + fullArt(state.artIdx) + "</div>" +
                 '<div class="jp-meta"><span>' + state.cols + " x " + state.rows + "</span><span>" +
                 (state.rotation ? "Rotation on" : "No rotation") + "</span><span>" + ARTS[state.artIdx].name + "</span></div>" +
-                '<div class="jp-row"><button type="button" class="gui-btn gui-primary" data-act="start">' + icon("play") +
-                ' Start</button><button type="button" class="gui-btn" data-act="reroll">' + icon("shuffle") + " New picture</button></div>";
+                '<div class="jp-row"><button type="button" class="gui-btn gui-primary" data-act="start">' + iconSVG("play", { size: 15 }) +
+                ' Start</button><button type="button" class="gui-btn" data-act="reroll">' + iconSVG("shuffle", { size: 15 }) + " New picture</button></div>";
         }
 
         /* popup hasil level */
@@ -1050,6 +1107,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"jigsaw-puzzle"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             root.removeEventListener("contextmenu", handleContext);

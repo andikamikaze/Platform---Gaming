@@ -7,7 +7,51 @@
 /* Water costs a penalty stroke, sand slows the roll, each hole     */
 /* caps at 8 strokes.                                               */
 /* =============================================================== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- golf-mini (.gm-) ---- */
+.game-app.gm{color:var(--gui-ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.game-app.gm > .game-panel[data-board]{
+  position:relative;flex:0 0 auto;width:min(100%,calc((100dvh - 230px) * 560 / 340));
+  min-width:0;min-height:320px;aspect-ratio:560/340;margin-inline:auto;
+  padding:52px 8px 8px;box-sizing:border-box;
+  border:1px solid var(--gui-line);border-radius:12px;overflow:hidden;background:#0b1020;
+  user-select:none;-webkit-user-select:none;touch-action:none
+}
+.game-app.gm > .game-panel[data-board]:has(.gui-ov:not([hidden])){
+  width:100%;margin-inline:0;min-height:min(70dvh,620px);aspect-ratio:auto;padding:8px
+}
+.gm .gui-board-top{z-index:3}
+.gm .gui-ov{z-index:4}
+.gm .gm-svg{display:block;width:100%;height:100%;min-height:0;touch-action:none;cursor:crosshair}
+.gm .gm-board:has(.gui-ov:not([hidden])) .gm-svg{position:absolute;inset:0}
+.gm .gm-fair{fill:#14532d;stroke:#052e16;stroke-width:4;stroke-linejoin:round}
+.gm .gm-wall{stroke:#e2e8f0;stroke-width:5;stroke-linecap:round}
+.gm .gm-water{fill:#2563eb;opacity:.9}
+.gm .gm-wave{stroke:#dbeafe;stroke-width:1.6;opacity:.4;stroke-linecap:round}
+.gm .gm-sand{fill:#d6b25e;opacity:.95}
+.gm .gm-cup{fill:#0b1020;stroke:#f8fafc;stroke-width:1.5}
+.gm .gm-pole{stroke:#f8fafc;stroke-width:2;stroke-linecap:round}
+.gm .gm-flag{fill:#ef4444;stroke:none}
+.gm .gm-tee{fill:#f8fafc;opacity:.5}
+.gm .gm-ball{fill:#f8fafc;stroke:#0f172a;stroke-width:1.2}
+.gm .gm-aim{stroke:#fde047;stroke-width:2.5;stroke-linecap:round}
+.gm .gm-aimhead{fill:#fde047;stroke:none}
+.gm .gm-power{fill:#1f2a55;stroke:#8792c8;stroke-width:1.5}
+.gm .gm-powerfill{fill:#a3e635}
+.gm .gm-txt{font-family:inherit;text-anchor:middle}
+.gm .gm-hint{text-anchor:start;letter-spacing:.06em}
+.gm .gm-status span[data-hud]{max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gm .gm-win{color:var(--gui-green)}
+.gm .gm-lose{color:var(--gui-red)}
+.gm .gm-sub{margin:0;color:var(--gui-muted);font:600 11px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (max-width:640px){
+  .game-app.gm > .game-panel[data-board]{padding-top:62px}
+  .game-app.gm > .game-panel[data-board]:has(.gui-ov:not([hidden])){padding:8px}
+}
+`;
+
 
 export const META = {
     id: "golf-mini",
@@ -385,6 +429,7 @@ export const _test = {
 
 /* ---------------- module ---------------- */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"golf-mini"), GAME_CSS);
     const { category = META.category, onExit = () => {} } = context;
     const fx = (n) => (Math.round(n * 10) / 10).toFixed(1);
     const VIEW = { x: 0, y: 40, w: VW, h: 340 };
@@ -1024,6 +1069,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"golf-mini"));
             destroyed = true;
             charging = false;
             pointerId = null;

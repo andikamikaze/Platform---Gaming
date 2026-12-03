@@ -6,7 +6,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
     id: "traffic-control",
@@ -19,6 +19,107 @@ export const META = {
     bestKey: "trafficControlBest",
 };
 
+const GAME_CSS = `
+/* ---- traffic-control (.tc-) ---- */
+.game-app[data-tc] > .game-panel[data-board]{
+  position:relative;display:flex;flex-direction:column;min-height:0;
+  padding:10px;overflow:hidden;
+  border:1px solid var(--gui-line);border-radius:12px;
+  background:var(--gui-surface-soft);
+}
+.game-app[data-tc] > .game-panel[data-board]:has(.gui-board-top){
+  padding-top:56px;
+}
+.game-app[data-tc] > .game-panel[data-board]:has(.gui-ov:not([hidden])){
+  flex:0 0 auto;min-height:min(70dvh,620px);
+}
+.game-app[data-tc] [data-svg]{
+  display:block;width:100%;height:100%;flex:1 1 0;min-height:0;
+  border-radius:8px;
+}
+/* HUD/info chips */
+.tc-dot{
+  width:8px;height:8px;border-radius:50%;background:var(--gui-muted);
+  display:inline-block;flex:none;vertical-align:middle;
+}
+.tc-turnbar{
+  display:inline-flex;align-items:center;width:42px;height:6px;margin-left:4px;
+  border-radius:999px;background:color-mix(in srgb,var(--gui-ink) 12%,transparent);overflow:hidden;vertical-align:middle;
+}
+.tc-turnbar > i{
+  display:block;height:100%;width:100%;border-radius:999px;
+  background:var(--gui-accent);transition:width .12s linear;
+}
+.tc-cheatbadge{
+  font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.06em;color:var(--gui-amber,#d97706);
+  border-color:color-mix(in srgb,var(--gui-amber,#d97706) 45%,var(--gui-line)) !important;
+  background:color-mix(in srgb,var(--gui-amber,#d97706) 10%,var(--gui-surface));
+}
+[data-tc] [data-chip-turn]{
+  gap:6px;
+}
+[data-tc] [data-chip-turn] [data-turn-name]{font-weight:700}
+[data-tc] [data-chip-turn] [data-turn-time]{
+  font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);font-variant-numeric:tabular-nums;
+}
+[data-tc] [data-chip-queue].warn{color:var(--gui-red,#dc2626);border-color:color-mix(in srgb,var(--gui-red,#dc2626) 35%,var(--gui-line))}
+/* Intro / overlay info */
+.tc-mapinfo{
+  display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 12px;
+}
+.tc-chip{
+  display:inline-flex;align-items:center;gap:4px;padding:4px 8px;
+  border:1px solid var(--gui-line);border-radius:999px;
+  background:var(--gui-surface-soft);color:var(--gui-muted);
+  font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+.tc-chip b{color:var(--gui-ink);font-weight:700}
+.tc-seg{
+  display:inline-flex;gap:4px;padding:4px;border:1px solid var(--gui-line);
+  border-radius:10px;background:var(--gui-surface-soft);margin:4px 0 10px;
+}
+.tc-seg button{
+  appearance:none;border:1px solid transparent;border-radius:7px;
+  padding:8px 12px;background:transparent;color:var(--gui-muted);
+  font:700 12px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  cursor:pointer;transition:background .15s,color .15s,border-color .15s;
+}
+.tc-seg button:hover{color:var(--gui-ink)}
+.tc-seg button.on{
+  background:var(--gui-surface);color:var(--gui-ink);
+  border-color:var(--gui-line);box-shadow:0 1px 2px rgba(0,0,0,.04);
+}
+/* Pad / switch button */
+.tc-switch{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  width:min(100%,320px);min-height:64px;padding:12px 16px;
+  border:1px solid var(--gui-accent);border-radius:14px;
+  background:color-mix(in srgb,var(--gui-accent) 10%,var(--gui-surface));
+  color:var(--gui-ink);font:700 14px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  cursor:pointer;touch-action:manipulation;
+  transition:transform .08s,background .15s,border-color .15s,opacity .15s;
+}
+.tc-switch > span{display:inline-flex;align-items:center;gap:8px}
+.tc-switch small{
+  font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);font-variant-numeric:tabular-nums;
+}
+.tc-switch:hover:not(:disabled){background:color-mix(in srgb,var(--gui-accent) 16%,var(--gui-surface))}
+.tc-switch:active:not(:disabled){transform:scale(.98)}
+.tc-switch:disabled{opacity:.55;cursor:default;border-color:var(--gui-line);background:var(--gui-surface-soft)}
+.game-app[data-tc] .gui-pad.custom-pad{justify-content:center;padding:8px 0 0}
+.game-app[data-tc].touch .gui-pad.custom-pad{display:flex}
+@media (max-width:640px){
+  .game-app[data-tc] > .game-panel[data-board]{padding:8px}
+  .game-app[data-tc] > .game-panel[data-board]:has(.gui-board-top){padding-top:64px}
+  .tc-turnbar{width:34px}
+  .tc-switch{min-height:58px;font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){
+  .tc-turnbar > i,.tc-switch,.tc-seg button{transition:none !important}
+}
+`;
+
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
@@ -26,6 +127,7 @@ export function mount(root, context = {}) {
     const authority = !online || room.isHost; /* only host/local runs the simulation */
     let roomData = room?.room || null;
     let state = null;
+    ensureGameStyle(META.id, GAME_CSS);
 
     /* ---------------- constants ---------------- */
     const VIEW_W = 960, VIEW_H = 820;
@@ -968,6 +1070,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", handleKey);
             carEls.clear();
             laneCache.clear();
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

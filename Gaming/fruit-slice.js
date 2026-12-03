@@ -4,7 +4,33 @@
   2. Setelah mengubah META, jalankan: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- fruit-slice (.fs-) ---- */
+.fs-app.game-fill{gap:10px}
+.fs-app [data-board] .gui-board-top{z-index:3}
+.fs-app [data-board] .gui-ov{z-index:4}
+.fs-app.game-fill>.fs-board[data-board]{position:relative;flex:1 1 auto;min-height:320px;width:min(100%,680px);margin:0 auto;padding:52px 0 0;box-sizing:border-box;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:#0b1220}
+.fs-app.game-fill>.fs-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.fs-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.fs-flash{position:absolute;inset:0;z-index:2;background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.35),rgba(248,113,113,.7));opacity:0;pointer-events:none}
+.fs-flash.on{animation:fs-flash .32s ease-out}
+@keyframes fs-flash{0%{opacity:.85}100%{opacity:0}}
+.fs-board.shake{animation:fs-shake .3s ease-out}
+@keyframes fs-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+.fs-hearts{display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
+.fs-dot{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:var(--gui-accent)}
+.fs-combo{color:var(--gui-amber);border-color:var(--gui-amber)}
+.fs-pop{font:800 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;paint-order:stroke;stroke:#0b1220;stroke-width:3px;pointer-events:none}
+.fs-bump{animation:fs-bump .2s ease-out}
+@keyframes fs-bump{0%{transform:scale(1)}50%{transform:scale(1.25)}100%{transform:scale(1)}}
+@media (max-width:640px){
+  .fs-app.game-fill>.fs-board[data-board]{flex:0 0 auto;width:100%;aspect-ratio:560/520;min-height:320px}
+  .fs-app.game-fill>.fs-board[data-board]:has(.gui-ov:not([hidden])){aspect-ratio:auto;min-height:min(70dvh,620px)}
+}
+`;
+
 
 export const META = {
     id: "fruit-slice",
@@ -18,6 +44,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"fruit-slice"), GAME_CSS);
     const { category = META.category, onExit = () => { } } = context;
 
     /* ---------------- constants ---------------- */
@@ -783,6 +810,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"fruit-slice"));
             cancelAnimationFrame(raf);
             raf = 0;
             root.removeEventListener("click", handleClick);

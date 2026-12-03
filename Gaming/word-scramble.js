@@ -8,7 +8,56 @@
   - Layout mengikuti UI kit bersama: HUD bar + info panel + board + overlay modal.
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- word-scramble (.wsc-) ---- */
+.wsc{color:var(--gui-ink);font:600 12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-user-select:none;user-select:none}
+.wsc.game-fill>.wsc-board[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;width:100%;padding:16px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft)}
+.wsc.game-fill>.wsc-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.wsc-play{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(10px,2vh,18px);flex:1 1 auto;min-height:0;width:100%;max-width:760px;margin:0 auto}
+.wsc-hint{width:min(100%,560px);padding:8px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-muted);font-size:11px;line-height:1.5;text-align:center}
+.wsc-hint b{color:var(--gui-accent)}
+.wsc-hint.wsc-hint-cheat{border-color:var(--gui-amber);color:var(--gui-amber)}
+.wsc-bank,.wsc-answer{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;width:100%}
+.wsc-bank.wsc-dim{opacity:.72}
+.wsc-tile,.wsc-slot{display:grid;place-items:center;width:clamp(42px,8vw,58px);height:clamp(46px,8.5vw,62px);padding:0;border:1px solid var(--gui-line);border-bottom-width:3px;border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;font-size:clamp(18px,4vw,26px);font-weight:800;line-height:1;text-transform:uppercase;cursor:pointer;touch-action:manipulation;transition:border-color .12s ease,background .12s ease,color .12s ease,transform .12s ease}
+.wsc-tile:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent);transform:translateY(-1px)}
+.wsc-tile.wsc-used,.wsc-tile:disabled{opacity:.38;cursor:default;transform:none}
+.wsc-slot{border-style:dashed;color:var(--gui-muted);background:color-mix(in srgb,var(--gui-surface) 82%,transparent)}
+.wsc-slot.wsc-full{border-style:solid;color:var(--gui-accent);background:var(--gui-accent-soft);border-color:var(--gui-accent)}
+.wsc-slot.wsc-full:hover:not(:disabled){transform:translateY(-1px)}
+.wsc-slot.wsc-slot-ok{border-style:solid;border-color:var(--gui-green);background:color-mix(in srgb,var(--gui-green) 14%,var(--gui-surface));color:var(--gui-green);cursor:default}
+.wsc-slot:disabled{cursor:default}
+.wsc-toast{min-height:20px;text-align:center;color:var(--gui-muted);font-size:11px;font-weight:700;line-height:1.4}
+.wsc-toast.wsc-good{color:var(--gui-green)}
+.wsc-toast.wsc-bad{color:var(--gui-red)}
+.wsc-keys{max-width:min(100%,620px);text-align:center;color:var(--gui-muted);font-size:10px;line-height:1.5}
+.wsc-keys-m{display:none}
+.wsc-dots{display:inline-flex;align-items:center;gap:4px;padding:4px 8px}
+.wsc-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-line);display:inline-block;flex:none}
+.wsc-dot.wsc-ok{background:var(--gui-green)}
+.wsc-dot.wsc-skip{background:var(--gui-amber)}
+.wsc-dot.wsc-miss{background:var(--gui-red)}
+.wsc-dot.wsc-now{box-shadow:0 0 0 3px var(--gui-accent-soft);background:var(--gui-accent)}
+.wsc-bar{min-width:72px;padding:4px 8px}
+.wsc-bar>i{display:block;height:6px;width:100%;border-radius:3px;background:var(--gui-accent);transition:width .2s linear}
+.wsc-bar>i.wsc-low{background:var(--gui-red)}
+.wsc-low{color:var(--gui-red)!important}
+.wsc-flag{border-color:var(--gui-amber)!important;color:var(--gui-amber)!important;font-weight:800}
+.wsc-shake{animation:wscShake .28s ease}
+@keyframes wscShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-3px)}80%{transform:translateX(3px)}}
+@media (max-width:640px){
+.wsc.game-fill>.wsc-board[data-board]{padding:10px}
+.wsc-play{gap:10px}
+.wsc-tile,.wsc-slot{width:clamp(38px,12vw,48px);height:clamp(42px,13vw,52px);font-size:clamp(16px,5.5vw,22px);border-radius:8px}
+.wsc-keys-d{display:none}
+.wsc-keys-m{display:inline}
+.wsc-bar{min-width:56px}
+}
+@media (prefers-reduced-motion:reduce){.wsc-tile,.wsc-slot,.wsc-bar>i{transition:none}.wsc-shake{animation:none}}
+`;
+
 
 export const META = {
     id: "word-scramble",
@@ -158,6 +207,7 @@ const clean = (s) => String(s || "").toUpperCase().replace(/[^A-Z]/g, "");
    MOUNT
 ============================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"word-scramble"), GAME_CSS);
     const { onExit = () => { } } = context;
 
     let state = null;
@@ -788,6 +838,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"word-scramble"));
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);
             clearTimers();

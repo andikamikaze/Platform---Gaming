@@ -9,7 +9,7 @@
   After editing META run: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
     id: "ship-combat",
@@ -525,8 +525,57 @@ function stepWorld(st, inputs, dt, r) {
     return st;
 }
 
+const GAME_CSS = `
+/* ship-combat gameplay styles (recovered from pre-migration inline CSS, adapted for gui kit) */
+[data-sc]{--sc-line:#ffffff14;--sc-ink:#e2e8f0;--sc-dim:#8fa3b8;--sc-acc:#22d3ee;color:var(--sc-ink)}
+[data-sc] [hidden]{display:none!important}
+
+/* Board-top overlay + modal layering (inside [data-board]) */
+[data-sc] [data-board] { position: relative; }
+[data-sc] .gui-board-top { z-index: 3; }
+[data-sc] .gui-ov { z-index: 4; }
+/* Clear the absolute board-top overlay and give modals room */
+[data-sc] [data-board] { padding-top: 52px; box-sizing: border-box; min-height: 320px; }
+[data-sc].game-fill > .game-panel[data-board] { min-height: 320px; }
+.sc-panel{position:relative;overflow:hidden}
+
+.sc-board{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+
+/* Info-panel chips (game-specific raw markup) */
+.sc-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.03em;padding:5px 10px;border:1px solid var(--sc-line);border-radius:999px;background:#ffffff07;color:var(--sc-dim);white-space:nowrap}
+.sc-chip b{color:var(--sc-ink);font-weight:600;font-variant-numeric:tabular-nums}
+.sc-bar{display:inline-block;width:46px;height:4px;border-radius:2px;background:#ffffff1a;overflow:hidden}
+.sc-bar i{display:block;height:100%;width:100%;background:var(--sc-acc);transition:width .12s linear}
+
+/* Ship picker */
+.sc-ships{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0 4px}
+.sc-ship{border:1px solid var(--sc-line);background:#ffffff06;border-radius:12px;padding:10px 12px;color:var(--sc-ink);cursor:pointer;text-align:left;font:inherit;min-height:44px}
+.sc-ship.on{border-color:var(--sc-acc);background:#22d3ee14}
+.sc-ship b{display:block;font-size:13px}
+.sc-ship small{display:block;color:var(--sc-dim);font-size:11px;margin-top:3px;line-height:1.4}
+
+/* Touch controls */
+.sc-touch{display:none;gap:10px;justify-content:center;padding:12px 0 2px;flex-wrap:wrap}
+@media (pointer:coarse),(max-width:760px){.sc-touch{display:flex}}
+.sc-tbtn{width:56px;height:48px;border-radius:14px;border:1px solid var(--sc-line);background:#ffffff0a;color:var(--sc-ink);display:grid;place-items:center;user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer;padding:0}
+.sc-tbtn:active{background:#ffffff22}
+.sc-tbtn svg{width:22px;height:22px}
+.sc-tbtn.fire{width:72px;background:#7f1d1d4d;border-color:#f8717144}
+.sc-tbtn.spec{width:72px;background:#1e3a5f4d;border-color:#38bdf844}
+
+/* Mobile refinements */
+@media (max-width:640px){
+[data-sc] [data-board]{padding-top:46px;min-height:min(70dvh,620px)}
+[data-sc] .sc-chip{padding:4px 6px;font-size:9px}
+[data-sc] .sc-chip[data-hud="ship"]{max-width:104px;overflow:hidden;text-overflow:ellipsis}
+}
+
+@media (prefers-reduced-motion:reduce){[data-sc] *{animation:none!important;transition:none!important}}
+`;
+
 /* ================= mount (DOM + input + net) ================= */
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || Boolean(room.isHost);
@@ -550,6 +599,7 @@ export function mount(root, context = {}) {
       ],
       board: {
         type: "builder",
+        boardClass: "sc-panel",
         build(board, { mk }) {
           board.insertAdjacentHTML("beforeend", '<svg class="sc-board" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Naval battle theater"><g data-g="static"></g><g data-g="world"></g><g data-g="screen"></g></svg>');
           return {};
@@ -1353,6 +1403,7 @@ export function mount(root, context = {}) {
             for (const u of unsubs) { if (typeof u === "function") { try { u(); } catch (e) { } } }
             posCache.clear(); touchPts.clear();
             state = null; netState = null;
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

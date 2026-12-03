@@ -3,7 +3,65 @@
 - Template: export META + mount(root, context).
 - Setelah mengubah file ini jalankan: node tools/build-games-manifest.mjs
 */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- chess (.cx-) ---- */
+.game-app[data-cx].game-fill{display:flex;flex-direction:column;gap:10px;width:100%;height:100%;min-height:0;color:var(--gui-ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.game-app[data-cx].game-fill>.cx-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;width:100%;aspect-ratio:auto;padding:58px 10px 10px;border:1px solid var(--gui-line);border-radius:12px;overflow:hidden;background:var(--gui-surface)}
+.game-app[data-cx].game-fill>.cx-panel[data-board]>.gui-board-top{z-index:3}
+.game-app[data-cx].game-fill>.cx-panel[data-board]>.gui-ov{z-index:4}
+.game-app[data-cx].game-fill>.cx-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.cx *{box-sizing:border-box}
+.cx-main{display:flex;align-items:center;justify-content:center;gap:16px;width:100%;height:100%;min-width:0;min-height:0;flex-wrap:wrap;padding:8px 12px}
+.cx-eval{position:relative;width:8px;align-self:stretch;max-height:520px;border-radius:99px;background:var(--gui-surface-soft);overflow:hidden;flex:none}
+.cx-eval i{position:absolute;left:0;right:0;bottom:0;height:50%;background:var(--gui-ink);opacity:.85;transition:height .2s}
+.cx-bwrap{position:relative;flex:0 1 auto;width:min(520px,100%,calc(100dvh - 210px));min-width:0;max-height:100%}
+.cx-bwrap svg[data-svg]{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:10px;border:1px solid var(--gui-line);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.cx [data-i]{cursor:pointer}
+.cx g[data-i]:hover{opacity:.86}
+.cx .cx-sq-l{fill:#eef0f3}
+.cx .cx-sq-d{fill:#9faab8}
+.cx .cx-co{fill:#6b7280;font-size:12px;font-family:inherit;text-anchor:middle}
+.cx .cx-last{fill:#5b5bd6;opacity:.18}
+.cx .cx-chk{fill:#e5484d;opacity:.35}
+.cx .cx-sel{fill:#5b5bd6;opacity:.3}
+.cx .cx-dot-mk{fill:#5b5bd6;opacity:.4}
+.cx .cx-ring{fill:none;stroke:#5b5bd6;stroke-width:4;opacity:.75}
+.cx .cx-cursor{fill:none;stroke:var(--gui-ink);stroke-width:2;stroke-dasharray:5 4}
+.cx .cx-hint{fill:none;stroke:#0e9f9f;stroke-width:3.5}
+.cx .cx-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none;background:var(--gui-muted)}
+.cx .cx-dot.w{background:#fbfbf9;border:1px solid #39404d}
+.cx .cx-dot.b{background:#39404d}
+.cx .cx-chip-last{display:inline-flex;align-items:center;gap:6px;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cx .cx-chip-last i{width:8px;height:8px;border-radius:50%;flex:none;font-style:normal}
+.cx .cx-side{display:flex;flex-direction:column;gap:8px;flex:0 0 196px;width:196px;min-width:0;max-height:100%}
+.cx .cx-tray{display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-height:20px;font-size:11px;color:var(--gui-muted)}
+.cx .cx-tray .cx-adv{margin-left:4px;font-weight:600;color:var(--gui-ink)}
+.cx .cx-dotc{width:9px;height:9px;border-radius:50%;flex:none;margin-right:4px;border:1px solid var(--gui-ink)}
+.cx .cx-moves{flex:1 1 auto;min-height:90px;max-height:min(352px,42vh);overflow-y:auto;background:var(--gui-surface-soft);border:1px solid var(--gui-line);border-radius:10px;padding:6px 9px}
+.cx .cx-mr{display:grid;grid-template-columns:24px 1fr 1fr;gap:4px;font-size:12.5px;color:var(--gui-ink);padding:3px 0}
+.cx .cx-mr>span:first-child{color:var(--gui-muted)}
+.cx .cx-mv{white-space:nowrap}
+.cx .cx-badge{font-style:normal;font-weight:700;font-size:10.5px;margin-left:3px}
+.cx .cx-empty{color:var(--gui-muted);font-size:12px;padding:2px 0}
+.cx .gui-card{width:min(680px,100%)}
+@media (max-width:820px){
+  .cx-main{flex-wrap:wrap;padding:8px}
+  .cx-side{flex:1 1 100%;width:100%;max-height:none}
+  .cx-moves{max-height:170px;min-height:90px}
+  .cx-bwrap{width:min(520px,100%)}
+  .cx-eval{display:none}
+}
+@media (max-width:640px){
+  .game-app[data-cx].game-fill>.cx-panel[data-board]{padding:74px 6px 8px}
+  .game-app[data-cx].game-fill>.cx-panel[data-board]:not(:has(.gui-ov:not([hidden]))){flex:0 0 auto}
+  .game-app[data-cx].game-fill>.cx-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+  .cx .gui-info .cx-chip-last{display:none}
+  .cx .cx-moves{max-height:150px;min-height:80px}
+}
+`;
+
 
 export const META = {
     id: "chess",
@@ -456,6 +514,7 @@ const posKey = (st) =>
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"chess"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -1165,6 +1224,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"chess"));
             destroyed = true;
             clearAITimer();
             root.removeEventListener("click", handleClick);

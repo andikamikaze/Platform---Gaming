@@ -9,7 +9,33 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- hole-io (.hi-) ---- */
+.hi.game-fill > .hi-board[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;aspect-ratio:auto;padding:64px 0 0;border:0;border-radius:12px;overflow:hidden;background:#fbfbfd;user-select:none;-webkit-user-select:none}
+.hi.game-fill > .hi-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.hi [data-board] .gui-board-top{z-index:3}
+.hi [data-board] .gui-ov{z-index:4}
+.hi .hi-svg{display:block;width:100%;height:100%;min-height:0;flex:1 1 auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.hi .hi-toast{position:absolute;left:50%;top:72px;z-index:3;transform:translateX(-50%);max-width:70%;padding:6px 12px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);box-shadow:var(--gui-shadow);font:700 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;opacity:0;pointer-events:none;transition:opacity .18s}
+.hi .hi-toast[data-show="1"]{opacity:1}
+.hi .hi-win{color:var(--gui-green)}
+.hi .hi-lose{color:var(--gui-red)}
+.hi .gui-pad.custom-pad{display:none;align-items:center;justify-content:center;margin-top:0}
+.hi.touch .gui-pad.custom-pad{display:flex}
+.hi .hi-pad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,44px);gap:4px}
+.hi .hi-pbtn{display:grid;place-items:center;min-width:46px;min-height:44px;padding:0;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);touch-action:none;cursor:pointer}
+.hi .hi-pbtn svg{width:1.15em;height:1.15em;display:block}
+.hi .hi-pbtn:active{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+@media (max-width:640px){
+  .hi.game-fill > .hi-board[data-board]{flex:0 0 auto;aspect-ratio:800/520;padding-top:72px}
+  .hi.game-fill > .hi-board[data-board]:has(.gui-ov:not([hidden])){aspect-ratio:auto;min-height:min(70dvh,620px)}
+  .hi .hi-toast{top:80px}
+}
+@media (pointer:coarse){.hi .gui-pad.custom-pad{display:flex}}
+`;
+
 
 export const META = {
     id: "hole-io", // harus sama dengan nama file (tanpa .js)
@@ -245,6 +271,7 @@ function saveBest(v) { try { localStorage.setItem(META.bestKey, String(v)); } ca
    MOUNT
 ============================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"hole-io"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -342,14 +369,14 @@ export function mount(root, context = {}) {
       pad: {
         build(padEl, { mk }) {
           const pad = mk("div", { class: "hi-pad", "data-pad": "" }, padEl);
-          for (const [dir, label, d] of [
-            ["up", "Atas", "M6 15l6-7 6 7"],
-            ["left", "Kiri", "M15 6l-7 6 7 6"],
-            ["right", "Kanan", "M9 6l7 6-7 6"],
-            ["down", "Bawah", "M6 9l6 7 6-7"],
+          for (const [dir, label, icon] of [
+            ["up", "Atas", "arrowUp"],
+            ["left", "Kiri", "arrowLeft"],
+            ["right", "Kanan", "arrowRight"],
+            ["down", "Bawah", "arrowDown"],
           ]) {
             const b = mk("button", { class: "hi-pbtn", type: "button", "data-dir": dir, "aria-label": label, style: `grid-area:${dir === "up" ? "1/2" : dir === "left" ? "2/1" : dir === "right" ? "2/3" : "3/2"}` }, pad);
-            b.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`);
+            b.insertAdjacentHTML("beforeend", iconSVG(icon, { size: 18 }));
           }
         },
       },
@@ -1015,6 +1042,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"hole-io"));
             destroyed = true;
             if (raf) { cancelAnimationFrame(raf); raf = null; }
             clearTimers();

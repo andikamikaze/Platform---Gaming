@@ -1,5 +1,44 @@
 /* ==== GAME: hill-climb.js ==== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- hill-climb (.hc-) ---- */
+.hc.game-fill{width:100%;min-height:0}
+.hc.game-fill > .game-panel[data-board]{
+  position:relative;display:flex;flex:1 1 auto;min-width:0;min-height:320px;aspect-ratio:auto;
+  width:100%;padding:56px 0 0;border:0;border-radius:12px;overflow:hidden;box-sizing:border-box;
+  background:var(--gui-surface-soft);user-select:none;-webkit-user-select:none;touch-action:none
+}
+.hc.game-fill > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+/* Board-top overlay (z-3) and modals (z-4) inside [data-board] */
+.hc [data-board] .gui-board-top{z-index:3}
+.hc [data-board] .gui-ov{z-index:4}
+.hc .hc-svg{display:block;width:100%;height:100%;min-height:0;touch-action:none}
+.hc-toast{position:absolute;left:50%;top:64px;z-index:3;transform:translateX(-50%);max-width:calc(100% - 28px);padding:6px 14px;border:1px solid var(--gui-accent);border-radius:999px;background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;opacity:0;pointer-events:none;transition:opacity .18s}
+.hc-toast.show{opacity:1}
+.hc .hc-coin{display:inline-block;flex:none;width:10px;height:10px;border:1px solid #b45309;border-radius:50%;background:#f59e0b}
+.hc .hc-gap.up{color:var(--gui-green)}
+.hc .hc-gap.down{color:var(--gui-red)}
+.hc .hc-fuel{flex:none}
+.hc .hc-fuel i{display:block;width:64px;height:6px;border-radius:3px;background:var(--gui-green);transition:width .12s linear}
+.hc .hc-fuel.low i{background:var(--gui-red)}
+.hc .hc-progress{position:relative;flex:none;width:80px;height:10px;padding:0;border-radius:999px}
+.hc .hc-progress b{position:absolute;top:50%;left:0;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--gui-muted)}
+.hc .hc-progress b.me{z-index:1;background:var(--gui-accent);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.hc .gui-card .sub{margin:0 0 10px;font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.hc .hc-row{display:flex;align-items:center;gap:10px;min-height:34px;border-top:1px solid var(--gui-line)}
+.hc .hc-lbl{flex:1;color:var(--gui-ink);font-size:11px}
+.hc .hc-pips{display:flex;gap:3px}
+.hc .hc-pips i{width:12px;height:6px;border-radius:3px;background:var(--gui-line)}
+.hc .hc-pips i.on{background:var(--gui-accent)}
+.hc .hc-max{font:700 9px/1 ui-monospace,monospace;color:var(--gui-muted)}
+.hc .hc-bank{color:var(--gui-ink)}
+.hc .gui-card .gui-actions{margin-top:12px}
+.hc .hc-pedal{display:flex;flex-direction:column;gap:2px;min-width:88px;min-height:52px;border-radius:12px}
+.hc .hc-pedal kbd{font:600 9px/1 ui-monospace,monospace;color:var(--gui-muted)}
+.hc .gui-pad.custom-pad{justify-content:center;margin-top:0;padding:8px 10px 0}
+`;
+
 /* Hill Climb — balapan bukit 2D side-scrolling realtime (SVG murni).
    Format template: export META + export mount(root, context).
    Mode "ai"  : pemain vs bot (garage, upgrade, cheat tersedia).
@@ -104,6 +143,7 @@ const projectSpeed = (vx, vy, slope) => vx * Math.cos(slope) + vy * Math.sin(slo
 
 /* =================================================================== */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"hill-climb"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0; // indeks koneksi (bukan seat)
@@ -997,8 +1037,11 @@ ${!online ? `<button class="gui-btn" type="button" data-act="garage"><span class
 
     /* ---------- ukuran responsif (area gameplay luas) ---------- */
     function fit() {
+        const cs = getComputedStyle(board);
+        const pt = parseFloat(cs.paddingTop) || 0;
+        const pb = parseFloat(cs.paddingBottom) || 0;
         const w = board.clientWidth || 960;
-        const h = board.clientHeight || Math.round(w * VH / 960);
+        const h = (board.clientHeight - pt - pb) || Math.round(w * VH / 960);
         viewW = clamp(Math.round(w), 560, 1160);
         /* Rasio viewBox mengikuti board agar tidak ada letterbox/celah gelap. */
         viewH = Math.max(VH, Math.round(viewW * h / Math.max(1, w)));
@@ -1039,6 +1082,7 @@ ${!online ? `<button class="gui-btn" type="button" data-act="garage"><span class
     /* ---------- cleanup ---------- */
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"hill-climb"));
             destroyed = true;
             if (raf) cancelAnimationFrame(raf);
             raf = null;

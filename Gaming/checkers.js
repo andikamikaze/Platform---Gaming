@@ -6,7 +6,46 @@
  * After editing: node tools/build-games-manifest.mjs
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- checkers (.ck-) ---- */
+.game-app[data-ck].game-fill{display:flex;flex-direction:column;gap:10px;width:100%;max-width:620px;margin:0 auto;min-height:0}
+.game-app[data-ck] > .ck-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;width:100%;padding:8px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft);overflow:hidden}
+.game-app[data-ck] > .ck-panel[data-board]:has(.gui-board-top){padding-top:60px}
+.game-app[data-ck] > .ck-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.ck .ck-board{display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-width:0;min-height:0}
+.ck .ck-board > svg{display:block;width:auto;height:100%;max-width:100%;max-height:100%;aspect-ratio:1/1;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.ck .sq-l{fill:#f2dfbd}
+.ck .sq-d{fill:#78936f}
+.ck .coord{fill:var(--gui-muted);font:600 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;pointer-events:none}
+.ck .ck-piece{cursor:default}
+.ck .ck-piece.can{cursor:pointer}
+.ck .ck-disc{filter:drop-shadow(0 2px 2px rgba(0,0,0,.35));transition:filter .12s}
+.ck .ck-piece.can:hover .ck-disc{filter:drop-shadow(0 2px 4px rgba(0,0,0,.5)) brightness(1.12)}
+.ck .hl-dot{fill:var(--gui-accent);opacity:.8;pointer-events:none}
+.ck .hl-cur{fill:none;stroke:var(--gui-accent);stroke-width:2.5;pointer-events:none}
+.ck .hl-last{fill:none;stroke:var(--gui-amber);stroke-width:2.5;opacity:.8;pointer-events:none}
+.ck .hl-sel{fill:none;stroke:var(--gui-accent);stroke-width:3;pointer-events:none}
+.ck .hl-forced{fill:none;stroke:var(--gui-amber);stroke-width:3;pointer-events:none}
+.ck .hl-cap{fill:none;stroke:var(--gui-red);stroke-width:3;pointer-events:none}
+.ck .hl-x{fill:none;stroke:var(--gui-red);stroke-width:3;stroke-dasharray:5 4;pointer-events:none}
+.ck .ck-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--gui-muted)}
+.ck .ck-dot.r{background:#e05555}
+.ck .ck-dot.b{background:#2f333c;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+.ck .ck-sep{color:var(--gui-muted)}
+.ck .ck-eloselect select{max-width:138px;padding:3px 6px;border:1px solid var(--gui-line);border-radius:7px;background:var(--gui-surface);color:var(--gui-ink);font:inherit}
+.ck .ck-win{color:var(--gui-green)}
+.ck .ck-lose{color:var(--gui-red)}
+@media (max-width:640px){
+  .game-app[data-ck].game-fill{gap:8px;max-width:100%}
+  .game-app[data-ck] > .ck-panel[data-board]{padding:4px;border-radius:10px}
+  .game-app[data-ck] > .ck-panel[data-board]:has(.gui-board-top){padding-top:72px}
+  .game-app[data-ck] > .ck-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+  .ck .coord{font-size:11px}
+}
+`;
+
 
 export const META = {
     id: "checkers",
@@ -19,6 +58,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"checkers"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -956,6 +996,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"checkers"));
             alive = false;
             clearTimers();
             botQueue = [];

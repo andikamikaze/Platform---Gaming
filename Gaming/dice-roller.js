@@ -5,7 +5,56 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- dice-roller (.dd-) ---- */
+.dd-app{color:var(--gui-ink);font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-user-select:none;user-select:none}
+.dd-app.game-fill>.dd-panel[data-board]{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;flex:1 1 auto;min-height:320px;width:100%;padding:56px 12px 16px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft)}
+.dd-app.game-fill>.dd-panel[data-board]>.gui-board-top{z-index:3}
+.dd-app.game-fill>.dd-panel[data-board] .gui-ov{z-index:4}
+.dd-app.game-fill>.dd-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.dd-app .dd-score{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;max-width:520px;flex:none}
+.dd-app .dd-seat{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);transition:border-color .16s,background .16s}
+.dd-app .dd-seat.on{border-color:var(--gui-accent);background:var(--gui-accent-soft)}
+.dd-app .dd-seat-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.dd-app .dd-seat-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--gui-muted);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.dd-app .dd-seat.on .dd-seat-name{color:var(--gui-accent)}
+.dd-app .dd-seat-left{flex:none;color:var(--gui-muted);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dd-app .dd-seat-score{color:var(--gui-ink);font-size:28px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.dd-app .dd-seat-score small{color:var(--gui-muted);font-size:12px;font-weight:600}
+.dd-app .dd-bar{height:4px;border-radius:99px;background:var(--gui-line);overflow:hidden}
+.dd-app .dd-bar i{display:block;height:100%;width:0;border-radius:99px;background:var(--gui-accent);transition:width .2s}
+.dd-app .dd-rolled{min-height:14px;color:var(--gui-muted);font-size:11px;letter-spacing:.06em;text-align:center;text-transform:uppercase}
+.dd-app .dd-dice{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;min-height:52px;max-width:100%}
+.dd-app .dd-die{width:52px;height:52px;flex:none}
+.dd-app .dd-die svg{display:block;width:100%;height:100%}
+.dd-app .dd-die-bg{fill:var(--gui-surface);stroke:var(--gui-line);stroke-width:2}
+.dd-app .dd-pip{fill:var(--gui-ink)}
+.dd-app .dd-die.rolling{animation:ddTumble .22s linear infinite}
+@keyframes ddTumble{0%{transform:rotate(0) translateY(0)}25%{transform:rotate(-10deg) translateY(-6px)}50%{transform:rotate(7deg) translateY(-3px)}75%{transform:rotate(-5deg) translateY(-7px)}100%{transform:rotate(0) translateY(0)}}
+.dd-app .dd-result{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:12px;min-height:32px}
+.dd-app .dd-total{color:var(--gui-accent);font-size:28px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.dd-app .dd-bonus{padding:4px 10px;border:1px solid color-mix(in srgb,var(--gui-amber) 35%,transparent);border-radius:999px;color:var(--gui-amber);font-size:11.5px;font-weight:700}
+.dd-app .dd-num{min-width:30px;min-height:30px;padding:4px 8px;border-radius:8px;font-variant-numeric:tabular-nums}
+.dd-app .dd-num.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.dd-app [data-ov="roll"] .gui-body p{margin:0 0 12px;color:var(--gui-muted);font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.dd-app .dd-picks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.dd-app .dd-picks .dd-num{width:100%;min-height:44px;padding:0;font-size:14px}
+.dd-app [data-ovtitle].win{color:var(--gui-green)}
+.dd-app [data-ovtitle].lose{color:var(--gui-red)}
+@media (max-width:640px){
+.dd-app.game-fill>.dd-panel[data-board]{gap:10px;padding:48px 8px 12px;min-height:260px}
+.dd-app.game-fill>.dd-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.dd-app .dd-score{gap:8px}
+.dd-app .dd-seat{padding:8px}
+.dd-app .dd-seat-score{font-size:24px}
+.dd-app .dd-dice{gap:8px}
+.dd-app .dd-die{width:44px;height:44px}
+}
+@media (prefers-reduced-motion:reduce){.dd-app .dd-die.rolling{animation:none}.dd-app .dd-seat,.dd-app .dd-bar i,.dd-app .dd-num{transition:none}}
+`;
+
 
 export const META = {
     id: "dice-roller", // harus sama dengan nama file (tanpa .js)
@@ -18,6 +67,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"dice-roller"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = online ? Boolean(room.isHost) : true;
@@ -706,6 +756,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"dice-roller"));
             destroyed = true;
             gen += 1;
             cancelBot();

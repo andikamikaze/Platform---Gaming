@@ -5,7 +5,7 @@
 /* Random, guaranteed-solvable levels. One enemy type, no boss.     */
 /* ================================================================ */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
     id: "space-invaders", // harus sama dengan nama file (tanpa .js)
@@ -137,6 +137,145 @@ function fleetSpeed(lvl, aliveN) {
     return lvl.base * (1 + 2.2 * (1 - aliveN / lvl.count));
 }
 
+/* ---------------- gameplay CSS (recovered / scoped) ---------------- */
+const GAME_CSS = `
+.si .si-board[data-board] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden;
+  background: #0b1020;
+}
+.si.game-fill > .si-board[data-board]:has(.gui-ov:not([hidden])) {
+  flex: 0 0 auto;
+  min-height: min(70dvh, 620px);
+}
+.si .si-board > svg.board {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.si .si-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--gui-line) 85%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--gui-surface) 88%, transparent);
+  color: var(--gui-muted);
+  font: 700 10px/1.2 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.si .si-chip b { color: var(--gui-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.si .si-chip .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gui-muted);
+  flex: none;
+}
+.si .si-chip.s0 .dot { background: #4f7dff; }
+.si .si-chip.s1 .dot { background: #f5a524; }
+.si .si-chip.onturn {
+  border-color: color-mix(in srgb, var(--gui-accent) 55%, var(--gui-line));
+  color: var(--gui-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gui-accent) 25%, transparent);
+}
+.si .si-chip.cheat {
+  border-color: color-mix(in srgb, var(--gui-amber) 55%, var(--gui-line));
+  color: var(--gui-amber);
+  background: color-mix(in srgb, var(--gui-amber) 12%, var(--gui-surface));
+}
+.si .si-lives {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 18px;
+  min-height: 12px;
+  vertical-align: middle;
+}
+.si .si-lives svg { display: block; flex: none; }
+.si .si-bar-chip { min-width: 92px; }
+.si .si-bar {
+  display: block;
+  width: 72px;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gui-line) 70%, transparent);
+  overflow: hidden;
+}
+.si .si-bar > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gui-accent);
+  transition: width .12s linear;
+}
+.si .game-status.si-chip[data-state="wait"] .game-status-dot { background: var(--gui-amber); }
+.si .game-status.si-chip[data-state="over"] .game-status-dot { background: var(--gui-red); }
+.si .game-status.si-chip[data-state="play"] .game-status-dot { background: var(--gui-green); }
+.si .si-tut { color: var(--gui-ink); font-size: 13px; line-height: 1.55; }
+.si .si-tut p { margin: 0 0 10px; color: var(--gui-ink); }
+.si .si-tut ul { margin: 0; padding-left: 18px; }
+.si .si-tut li { margin: 0 0 8px; }
+.si .si-tut li:last-child { margin-bottom: 0; }
+.si .si-tut kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid var(--gui-line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--gui-surface-soft);
+  color: var(--gui-ink);
+  font: 600 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.si .si-touch {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 360px);
+  margin: 0 auto;
+}
+.si .si-touch button {
+  min-height: 48px;
+  border: 1px solid var(--gui-line);
+  border-radius: 12px;
+  background: var(--gui-surface);
+  color: var(--gui-ink);
+  font: 700 14px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.si .si-touch button.fire {
+  background: color-mix(in srgb, var(--gui-accent) 14%, var(--gui-surface));
+  border-color: color-mix(in srgb, var(--gui-accent) 45%, var(--gui-line));
+  color: var(--gui-accent);
+  letter-spacing: .04em;
+}
+.si .si-touch button:active {
+  transform: translateY(1px);
+  background: var(--gui-surface-soft);
+}
+@media (max-width: 640px) {
+  .si .si-board[data-board] { padding: 6px; }
+  .si .si-chip { font-size: 9px; padding: 3px 6px; gap: 4px; min-height: 24px; }
+  .si .si-bar { width: 56px; }
+}
+`;
+
 /* ================================================================ */
 /* mount                                                            */
 /* ================================================================ */
@@ -147,6 +286,7 @@ export function mount(root, context = {}) {
     const myConn = isHost ? 0 : 1; /* identitas koneksi: 0 host, 1 guest */
     let roomData = (room && room.room) || null;
     let state = null;
+    ensureGameStyle(META.id, GAME_CSS);
 
     /* ---------------- UI (HUD + board) ---------------- */
     const TUT = `
@@ -775,6 +915,7 @@ export function mount(root, context = {}) {
         return [who + " \u00b7 " + Math.max(Math.ceil(state.turnT), 0) + "s", "play"];
     }
     function render() {
+        shell.app.classList.toggle("touch", touchOn);
         if (labelPause) labelPause.textContent = paused ? "Resume" : "Pause";
         if (btnPause) {
             btnPause.setAttribute("aria-label", paused ? "Resume" : "Pause");
@@ -1230,6 +1371,7 @@ export function mount(root, context = {}) {
             svg.removeEventListener("pointercancel", onBoardUp);
             svg.removeEventListener("pointerleave", onBoardLeave);
             unsubs.forEach((u) => { try { u(); } catch (e) { } });
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

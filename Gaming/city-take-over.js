@@ -1,6 +1,36 @@
 /* ==== GAME: city-take-over.js ==== */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- city-take-over (.ct-) ---- */
+.ct-app.game-fill{display:flex;flex-direction:column;gap:10px;width:100%;min-height:0;font-variant-numeric:tabular-nums}
+.ct-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 auto;width:min(100%,calc((100dvh - 290px) * 800 / 520));max-width:100%;min-height:300px;margin:0 auto;aspect-ratio:800/520;padding:54px 8px 8px;box-sizing:border-box;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:#0b1220}
+.ct-app.game-fill > .ct-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.ct-map{display:block;width:100%;height:100%;touch-action:none;-webkit-user-select:none;user-select:none}
+.ct-panel:has(.gui-ov:not([hidden])) .ct-map{position:absolute;inset:0;width:100%;height:100%}
+.ct-city{cursor:pointer}
+.ct-map.dragging .ct-city{cursor:grabbing}
+.ct-hit{fill:#0f172a;fill-opacity:0;pointer-events:all}
+.ct-stars,.ct-star{pointer-events:none}
+.ct-star{stroke:#0b1220;stroke-width:.7px;paint-order:stroke;stroke-linejoin:round}
+.ct-u{fill:#f8fafc;font:700 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;pointer-events:none}
+.ct-tn,.ct-fx{font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;paint-order:stroke;stroke:#0b1220;stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+.ct-path,.ct-aim,.ct-selring{fill:none;pointer-events:none}
+.ct-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-muted);flex:none}
+.ct-dim{opacity:.7}
+.ct-why{margin:0;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.ct-app [data-over-title].win{color:var(--gui-green)}
+.ct-app [data-over-title].lose{color:var(--gui-red)}
+@media (max-width:640px){
+  .ct-panel[data-board]{border-radius:10px;padding-top:72px}
+  .ct-app.game-fill > .ct-panel[data-board]:not(:has(.gui-ov:not([hidden]))){flex:0 0 auto;aspect-ratio:800/520}
+  .ct-app.game-fill > .ct-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+  .ct-u{font-size:20px}
+  .ct-tn,.ct-fx{font-size:16px}
+}
+`;
+
 
 export const META = {
     id: "city-take-over", // harus sama dengan nama file (tanpa .js)
@@ -254,6 +284,7 @@ function stepGame(st, dt, withAI) {
    MOUNT
    ========================================================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"city-take-over"), GAME_CSS);
     const { mode = "ai", room = null, onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || room.isHost;
@@ -983,6 +1014,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"city-take-over"));
             closed = true;
             cancelAnimationFrame(raf);
             clearPress();

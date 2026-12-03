@@ -9,7 +9,96 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- number-learning (.nlx-) ---- */
+.game-app.nlx > .game-panel[data-board]{position:relative;overflow:auto}
+.game-app.nlx > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.game-app.nlx > .game-panel[data-board] .gui-board-top{z-index:3}
+.game-app.nlx > .game-panel[data-board] .gui-ov{z-index:4}
+.nlx .nl-shell{width:100%;max-width:760px;margin:0 auto;padding:56px 12px 12px}
+.nlx .nl-qcard{display:flex;flex-direction:column;gap:14px;background:var(--gui-surface,#fff);border:1px solid var(--gui-border,#e5e7eb);border-radius:16px;padding:18px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.nlx .nl-progress{height:8px;background:var(--gui-border,#e5e7eb);border-radius:999px;overflow:hidden}
+.nlx .nl-progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,#8b5cf6,#a78bfa);border-radius:999px;transition:width .25s ease}
+.nlx .nl-prompt{font-size:1.15rem;font-weight:700;color:var(--gui-text,#111827);text-align:center;line-height:1.35}
+.nlx .nl-display{min-height:120px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:8px 0}
+.nlx .nl-dots{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:420px}
+.nlx .nl-dots svg{width:44px;height:44px;flex:0 0 44px}
+.nlx .nl-dots.sm svg{width:34px;height:34px;flex:0 0 34px}
+.nlx .nl-word{font-size:clamp(1.8rem,4vw,2.6rem);font-weight:800;color:#6d28d9;text-align:center}
+.nlx .nl-num{font-size:clamp(2.4rem,6vw,3.6rem);font-weight:800;color:#111827;line-height:1}
+.nlx .nl-seq{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.nlx .nl-seq b{display:inline-flex;align-items:center;justify-content:center;min-width:56px;height:56px;padding:0 12px;border-radius:14px;background:#f5f3ff;color:#4c1d95;font-size:1.8rem;font-weight:800}
+.nlx .nl-seq b.miss{background:#ede9fe;color:#7c3aed;border:2px dashed #a78bfa}
+.nlx .nl-cmp{display:grid;grid-template-columns:1fr 1fr;gap:16px;width:100%;max-width:520px}
+.nlx .nl-cmp > div{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px;border:1px solid var(--gui-border,#e5e7eb);border-radius:14px;background:var(--gui-surface-soft,#f9fafb)}
+.nlx .nl-cmp label{font-size:.72rem;font-weight:800;letter-spacing:.08em;color:var(--gui-muted,#6b7280)}
+.nlx .nl-eq{font-size:clamp(1.8rem,4vw,2.5rem);font-weight:800;color:#111827;text-align:center}
+.nlx .nl-eqdots{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.nlx .nl-eqdots > span{font-size:1.6rem;font-weight:800;color:var(--gui-muted,#6b7280)}
+.nlx .nl-money{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center}
+.nlx .nl-money svg{width:64px;height:64px}
+.nlx .nl-buffer{min-width:120px;min-height:56px;padding:8px 18px;border:2px dashed #a78bfa;border-radius:14px;background:#faf5ff;font-size:2rem;font-weight:800;color:#4c1d95;text-align:center;letter-spacing:.04em}
+.nlx .nl-buffer i{display:inline-block;width:2px;height:1.2em;background:#7c3aed;margin-left:2px;vertical-align:-0.15em;animation:nlx-blink 1s steps(1) infinite}
+@keyframes nlx-blink{50%{opacity:0}}
+.nlx .nl-opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.nlx .nl-opts.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.nlx .nl-opts.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.nlx .nl-opt{appearance:none;border:1px solid var(--gui-border,#d1d5db);background:var(--gui-surface,#fff);color:var(--gui-text,#111827);border-radius:14px;min-height:64px;padding:10px;font-size:1.5rem;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:transform .08s,border-color .15s,background .15s,box-shadow .15s}
+.nlx .nl-opt:hover:not(:disabled){border-color:#a78bfa;background:#faf5ff;transform:translateY(-1px)}
+.nlx .nl-opt:active:not(:disabled){transform:translateY(0)}
+.nlx .nl-opt:disabled{opacity:.65;cursor:default}
+.nlx .nl-opt.txt{font-size:1.05rem}
+.nlx .nl-opt.good{background:#ecfdf5;border-color:#34d399;color:#065f46}
+.nlx .nl-opt.bad{background:#fef2f2;border-color:#f87171;color:#991b1b}
+.nlx .nl-opt.hint{border-style:dashed;border-color:#8b5cf6;box-shadow:inset 0 0 0 2px rgba(139,92,246,.15)}
+.nlx .nl-opt .nl-dots{gap:4px;max-width:none}
+.nlx .nl-opt .nl-dots svg{width:24px;height:24px;flex:0 0 24px}
+.nlx .nl-pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-width:320px;margin:0 auto;width:100%}
+.nlx .nl-key{appearance:none;border:1px solid var(--gui-border,#d1d5db);background:var(--gui-surface,#fff);color:var(--gui-text,#111827);border-radius:14px;min-height:52px;font-size:1.35rem;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s,border-color .15s,transform .08s}
+.nlx .nl-key:hover:not(:disabled){background:#faf5ff;border-color:#a78bfa}
+.nlx .nl-key:active:not(:disabled){transform:translateY(1px)}
+.nlx .nl-key:disabled{opacity:.45;cursor:default}
+.nlx .nl-key.ok{background:#7c3aed;color:#fff;border-color:#7c3aed;font-size:1rem}
+.nlx .nl-key.ok:hover:not(:disabled){background:#6d28d9}
+.nlx .nl-key svg{width:22px;height:22px}
+.nlx .nl-fb{min-height:48px;padding:12px 14px;border-radius:12px;font-weight:600;text-align:center;font-size:.95rem;line-height:1.4}
+.nlx .nl-fb.mut{background:var(--gui-surface-soft,#f9fafb);color:var(--gui-muted,#6b7280)}
+.nlx .nl-fb.good{background:#ecfdf5;color:#065f46}
+.nlx .nl-fb.bad{background:#fef2f2;color:#991b1b}
+.nlx .nl-kbd{display:flex;flex-wrap:wrap;gap:10px 14px;justify-content:center;font-size:.72rem;color:var(--gui-muted,#6b7280)}
+.nlx .nl-kbd kbd{display:inline-block;padding:1px 5px;border:1px solid var(--gui-border,#d1d5db);border-bottom-width:2px;border-radius:5px;background:var(--gui-surface,#fff);font:inherit;font-size:.68rem;font-weight:700;color:var(--gui-text,#374151)}
+.nlx .nl-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.nlx .nl-stat{background:var(--gui-surface-soft,#f9fafb);border:1px solid var(--gui-border,#e5e7eb);border-radius:12px;padding:12px;text-align:center}
+.nlx .nl-stat b{display:block;font-size:1.5rem;color:var(--gui-text,#111827)}
+.nlx .nl-stat span{font-size:.75rem;color:var(--gui-muted,#6b7280)}
+.nlx .nl-win{color:#059669}
+.nlx .nl-lose{color:#dc2626}
+.nlx-status i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#9ca3af;margin-right:6px;vertical-align:middle}
+.nlx-status.live i{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.15)}
+.nlx .nl-chart{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:8px 0}
+.nlx .nl-chart-cell,.nlx .nl-cell{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;border:1px solid var(--gui-border,#e5e7eb);border-radius:10px;background:var(--gui-surface-soft,#f9fafb)}
+.nlx .nl-chart-cell svg,.nlx .nl-cell svg{width:42px;height:50px}
+.nlx .nl-chart-cell span,.nlx .nl-cell span{font-size:.65rem;color:var(--gui-muted,#6b7280);text-transform:capitalize}
+@media (max-width:640px){
+  .nlx .nl-shell{padding:44px 8px 8px}
+  .nlx .nl-qcard{padding:14px;gap:12px}
+  .nlx .nl-dots svg{width:36px;height:36px;flex-basis:36px}
+  .nlx .nl-dots.sm svg{width:28px;height:28px;flex-basis:28px}
+  .nlx .nl-opt{min-height:56px;font-size:1.3rem}
+  .nlx .nl-opt.txt{font-size:.95rem}
+  .nlx .nl-seq b{min-width:48px;height:48px;font-size:1.5rem}
+  .nlx .nl-money svg{width:52px;height:52px}
+  .nlx .nl-kbd{display:none}
+}
+@media (max-width:420px){
+  .nlx .nl-opts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nlx .nl-opts.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .nlx .nl-cmp{gap:10px}
+}
+`;
+
 
 export const META = {
     id: "number-learning",
@@ -295,11 +384,12 @@ function traceDigit(d) {
     return '<svg viewBox="0 0 30 36" aria-hidden="true"><text x="15" y="27" text-anchor="middle" font-size="26" font-weight="800" font-family="inherit" fill="none" stroke="#a78bfa" stroke-width="1.3" stroke-dasharray="3 2.4">' + d + "</text></svg>";
 }
 
-const BACK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5H9L3 12l6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="M12 9l6 6M18 9l-6 6"/></svg>';
+const BACK_SVG = iconSVG("back");
 
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"number-learning"), GAME_CSS);
     const { onExit = () => {} } = context;
     let state = null;
     let destroyed = false;
@@ -863,6 +953,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"number-learning"));
             destroyed = true;
             clearTimers();
             root.removeEventListener("click", handleClick);

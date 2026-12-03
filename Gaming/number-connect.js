@@ -4,7 +4,46 @@
   - Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+import { iconSVG } from "../JS/icons.js";
+
+const GAME_CSS = `
+/* ---- number-connect (.ncx-) ---- */
+.ncx{--ncx-acc:#0d9488;--ncx-accent:var(--ncx-acc);--ncx-line:#dbe4ee;--ncx-ink:#0f172a;--ncx-mut:#64748b;--ncx-surface:#fff;--ncx-bg:#f8fafc}
+.ncx .gui-board-top{z-index:3}
+.ncx .gui-ov{z-index:4}
+.ncx-dot{width:7px;height:7px;border-radius:50%;background:var(--ncx-acc);flex:none}
+.ncx .ncx-status{gap:6px}
+.ncx.game-fill>.ncx-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:56px 8px 8px;border:1px solid var(--ncx-line);border-radius:12px;overflow:hidden;background:var(--ncx-surface)}
+.ncx.game-fill>.ncx-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.ncx svg.ncx-svg{display:block;width:100%;height:100%;max-width:min(100%,560px);max-height:100%;touch-action:none;-webkit-user-select:none;user-select:none}
+.ncx svg.ncx-live{cursor:pointer}
+.ncx .ncx-cell{fill:#f8fafc}
+.ncx .ncx-tile rect{stroke:rgba(15,23,42,.10);stroke-width:1}
+.ncx .ncx-tile text{font-family:inherit;font-weight:600;text-anchor:middle;pointer-events:none}
+.ncx .ncx-pop{transform-box:fill-box;transform-origin:center;animation:ncx-pop .3s ease-out}
+@keyframes ncx-pop{0%{transform:scale(.55)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+.ncx .ncx-line{fill:none;stroke:var(--ncx-acc);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;opacity:.8;pointer-events:none}
+.ncx .ncx-hl{fill:rgba(13,148,136,.12);stroke:rgba(13,148,136,.35);stroke-width:1.5;pointer-events:none}
+.ncx .ncx-last{fill:none;stroke:var(--ncx-acc);stroke-width:2.5;pointer-events:none}
+.ncx .ncx-badge{font-family:inherit;font-size:11px;font-weight:700;fill:#0f766e;text-anchor:middle;pointer-events:none}
+.ncx .ncx-cursor{fill:none;stroke:#94a3b8;stroke-width:1.5;stroke-dasharray:4 4;pointer-events:none}
+.ncx .ncx-hint{fill:none;stroke:#f59e0b;stroke-width:2;stroke-dasharray:5 4;pointer-events:none}
+.ncx .ncx-hintline{fill:none;stroke:#f59e0b;stroke-width:2;stroke-dasharray:5 4;opacity:.7;pointer-events:none}
+.ncx .ncx-note{position:absolute;left:50%;bottom:12px;transform:translateX(-50%) translateY(8px);padding:8px 12px;border-radius:10px;background:rgba(15,23,42,.88);color:#fff;font:600 12px/1.3 system-ui,sans-serif;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:3;max-width:min(92%,420px);text-align:center}
+.ncx .ncx-note.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.ncx [data-padwrap].gui-pad{display:none;gap:12px;align-items:center;justify-content:space-between;padding:8px 0 0}
+.ncx [data-padwrap].gui-pad.show{display:flex}
+.ncx .ncx-dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px}
+.ncx .ncx-padacts{display:grid;grid-template-columns:repeat(2,minmax(64px,1fr));gap:8px}
+.ncx .ncx-padbtn{min-width:44px;min-height:44px;border:1px solid var(--ncx-line);border-radius:10px;background:var(--ncx-surface);color:var(--ncx-ink);font:600 12px/1 system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation}
+.ncx .ncx-padbtn:active{background:#f1f5f9}
+.ncx .ncx-padbtn.go{background:var(--ncx-acc);border-color:var(--ncx-acc);color:#fff}
+.ncx-round-body p{margin:0 0 8px;color:var(--gui-muted,#64748b);font:500 13px/1.5 system-ui,sans-serif}
+.ncx-round-body p:last-child{margin-bottom:0}
+.ncx-round-score{font-weight:700;color:var(--gui-ink,#0f172a)}
+`;
+
 
 export const META = {
     id: "number-connect",
@@ -18,6 +57,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"number-connect"), GAME_CSS);
     const { onExit = () => { }, category = META.category } = context;
     let state = null;
     let solution = null;
@@ -154,10 +194,10 @@ export function mount(root, context = {}) {
                 padEl.setAttribute("data-padwrap", "");
                 padEl.insertAdjacentHTML("beforeend",
                     '<div class="ncx-dpad">' +
-                    '<span></span><button class="ncx-padbtn" type="button" data-pad="up" aria-label="Move up"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"></path></svg></button><span></span>' +
-                    '<button class="ncx-padbtn" type="button" data-pad="left" aria-label="Move left"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"></path></svg></button><span></span>' +
-                    '<button class="ncx-padbtn" type="button" data-pad="right" aria-label="Move right"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"></path></svg></button><span></span>' +
-                    '<button class="ncx-padbtn" type="button" data-pad="down" aria-label="Move down"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"></path></svg></button><span></span>' +
+                    `<span></span><button class="ncx-padbtn" type="button" data-pad="up" aria-label="Move up">${iconSVG("chevronUp", { size: 20 })}</button><span></span>` +
+                    `<button class="ncx-padbtn" type="button" data-pad="left" aria-label="Move left">${iconSVG("chevronLeft", { size: 20 })}</button><span></span>` +
+                    `<button class="ncx-padbtn" type="button" data-pad="right" aria-label="Move right">${iconSVG("chevronRight", { size: 20 })}</button><span></span>` +
+                    `<button class="ncx-padbtn" type="button" data-pad="down" aria-label="Move down">${iconSVG("chevronDown", { size: 20 })}</button><span></span>` +
                     '</div><div class="ncx-padacts">' +
                     '<button class="ncx-padbtn" type="button" data-pad="pick">Pick</button>' +
                     '<button class="ncx-padbtn go" type="button" data-pad="merge">Merge</button>' +
@@ -977,6 +1017,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"number-connect"));
             disposed = true;
             clearTimers();
             stopPadHold();

@@ -4,8 +4,54 @@
  * Setelah mengubah file ini jalankan: node tools/build-games-manifest.mjs
  */
 
-import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- bunker-prepper (.bpr-) ---- */
+.bpr{--bpr-line:rgba(148,163,184,.28);--bpr-soft:rgba(148,163,184,.08);--bpr-bg:#0f1626;--bpr-ink:#e8ecf3;--bpr-mut:#9aa4b5;--bpr-amber:#f59e0b;--bpr-blue:#38bdf8}
+.bpr.game-fill > .bpr-board[data-board]{position:relative;display:flex;align-items:flex-start;gap:12px;flex:0 0 auto;min-height:320px;aspect-ratio:auto;overflow:hidden;padding:56px 10px 10px;box-sizing:border-box}
+.bpr.game-fill > .bpr-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.bpr [data-board] .gui-board-top{z-index:3}
+.bpr [data-board] .gui-ov{z-index:4}
+.bpr svg[data-el="svg"]{display:block;flex:1 1 auto;align-self:flex-start;width:100%;min-width:0;height:auto;border:1px solid var(--bpr-line);border-radius:10px;background:var(--bpr-bg)}
+/* Layer klik harus transparan: tanpa ini rect SVG menutup papan (fill hitam). */
+.bpr .bpr-cell{fill:transparent}
+.bpr .bpr-cell.act{cursor:pointer}
+.bpr .bpr-cell.act:hover{fill:color-mix(in srgb,var(--bpr-amber) 22%,transparent)}
+.bpr .bpr-cell.build{cursor:copy;fill:color-mix(in srgb,var(--bpr-blue) 18%,transparent)}
+.bpr .bpr-cell.no{cursor:default}
+.bpr .bpr-toast{position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:2;max-width:min(92%,620px);padding:6px 12px;border:1px solid var(--bpr-line);border-radius:999px;background:rgba(11,16,31,.92);color:var(--bpr-ink);font:600 10px/1.3 ui-monospace,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.bpr .bpr-toast:empty{display:none}
+.bpr .bpr-side{flex:0 0 250px;width:250px;min-width:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding-right:2px}
+.bpr .bpr-side.locked{opacity:.5;pointer-events:none}
+.bpr .bpr-card{padding:8px 10px;border:1px solid var(--bpr-line);border-radius:10px;background:var(--bpr-soft);color:var(--bpr-mut);font:600 10px/1.5 ui-monospace,monospace}
+.bpr .bpr-card.on{border-color:var(--bpr-amber);background:color-mix(in srgb,var(--bpr-amber) 10%,transparent)}
+.bpr .bpr-card .nm{display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:700}
+.bpr .bpr-card .nm em{font-style:normal;color:var(--bpr-ink)}
+.bpr .bpr-bar{height:5px;margin:6px 0;border-radius:3px;background:rgba(148,163,184,.2);overflow:hidden}
+.bpr .bpr-bar i{display:block;height:100%;border-radius:3px;background:var(--bpr-amber)}
+.bpr .bpr-card.s1 .bpr-bar i{background:var(--bpr-blue)}
+.bpr .bpr-stats{display:flex;flex-wrap:wrap;gap:2px 10px}
+.bpr .bpr-stats b{color:var(--bpr-ink);font-weight:700}
+.bpr .bpr-stats b.warn{color:#ff6b6b}
+.bpr .bpr-sec{padding:8px;border:1px solid var(--bpr-line);border-radius:10px;background:var(--bpr-soft)}
+.bpr .bpr-h{margin-bottom:6px;font:700 9px/1 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--bpr-mut)}
+.bpr .bpr-row{display:flex;gap:6px}
+.bpr .bpr-btn{flex:1;min-height:34px;padding:6px 4px;border:1px solid var(--bpr-line);border-radius:8px;background:var(--bpr-soft);color:var(--bpr-ink);font:700 10px/1 ui-monospace,monospace;cursor:pointer}
+.bpr .bpr-btn:hover:not(:disabled){border-color:var(--bpr-amber);color:var(--bpr-amber)}
+.bpr .bpr-btn:disabled,.bpr .bpr-pal button:disabled{opacity:.4;cursor:not-allowed}
+.bpr .bpr-pal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.bpr .bpr-pal button{display:flex;flex-direction:column;gap:2px;min-height:44px;padding:6px 8px;border:1px solid var(--bpr-line);border-radius:8px;background:var(--bpr-soft);color:var(--bpr-ink);font:700 10px/1.2 ui-monospace,monospace;text-align:left;cursor:pointer}
+.bpr .bpr-pal button small{font:600 8px/1.3 ui-monospace,monospace;color:var(--bpr-mut)}
+.bpr .bpr-pal button:hover:not(:disabled){border-color:var(--bpr-amber)}
+.bpr .bpr-pal button.on{border-color:var(--bpr-blue);color:var(--bpr-blue);background:color-mix(in srgb,var(--bpr-blue) 14%,transparent)}
+.bpr .bpr-dpad{display:none;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px;justify-content:center;margin-top:auto}
+.bpr .bpr-dpad button{border:1px solid var(--bpr-line);border-radius:10px;background:var(--bpr-soft);color:var(--bpr-ink);font:700 15px/1 ui-monospace,monospace;cursor:pointer;touch-action:manipulation}
+.bpr.touch .bpr-dpad{display:grid}
+@media(max-width:640px){.bpr.game-fill > .bpr-board[data-board]{flex-direction:column;overflow:auto;padding:48px 8px 8px}.bpr .bpr-toast{top:48px}.bpr svg[data-el="svg"]{flex:0 0 auto;width:100%;max-height:none}.bpr .bpr-side{flex:0 0 auto;width:100%;overflow:visible}.bpr .bpr-dpad{display:grid;margin-top:0}}
+@media(pointer:coarse){.bpr .bpr-dpad{display:grid}}
+`;
+
 
 export const META = {
     id: "bunker-prepper", // harus sama dengan nama file (tanpa .js)
@@ -539,6 +585,7 @@ function botChoose(st, seat) {
  * MOUNT — UI minimalis, input mouse/keyboard/sentuh, online & bot.
  * ================================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"bunker-prepper"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
@@ -1088,6 +1135,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"bunker-prepper"));
             if (botTimer) clearTimeout(botTimer);
             root.removeEventListener("click", handleClick);
             root.removeEventListener("contextmenu", handleContext);

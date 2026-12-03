@@ -379,8 +379,11 @@ async function launchGame(gameId, mode, room = null) {
     const internalHelpBtn = host.querySelector('[data-ui-action="help"], [data-help]');
     const internalHelpOv = host.querySelector('[data-ov="help"]');
     if (internalHelpBtn || internalHelpOv) {
-      if (internalHelpBtn) internalHelpBtn.click();
-      else internalHelpOv.hidden = false;
+      const visible = internalHelpOv ? !internalHelpOv.hidden : false;
+      if (!visible) {
+        if (internalHelpBtn) internalHelpBtn.click();
+        else internalHelpOv.hidden = false;
+      }
     } else {
       showGameHowTo();
     }

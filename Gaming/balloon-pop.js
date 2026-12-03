@@ -6,7 +6,34 @@
    - Rockets use balloon colors as decoys: clicking one explodes and costs a life. */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- balloon-pop (.blp-) ---- */
+.game-app[data-blp] > .game-panel[data-board]{position:relative;display:flex;flex:1 1 auto;align-items:center;justify-content:center;min-height:min(62dvh,560px);overflow:hidden;padding:72px 12px 12px}
+.game-app[data-blp] .gui-board-top{z-index:3}
+.game-app[data-blp] [data-board] .gui-ov{z-index:4}
+.game-app[data-blp] > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.blp-board{display:block;height:100%;width:auto;max-width:100%;aspect-ratio:480/640;margin:0 auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.bp-bal{cursor:pointer}
+.bp-glow{filter:drop-shadow(0 0 6px rgba(14,165,233,.85))}
+.bp-badge circle{fill:#fff;stroke:#cbd5e1;stroke-width:1}
+.bp-badge text{font-size:10px;font-weight:700;fill:#64748b;text-anchor:middle;dominant-baseline:central}
+.bp-flame{animation:blp-flick .3s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center top}
+@keyframes blp-flick{from{transform:scaleY(.7)}to{transform:scaleY(1.15)}}
+.bp-shake{animation:blp-shake .3s ease-in-out}
+@keyframes blp-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}55%{transform:translateX(7px)}80%{transform:translateX(-3px)}}
+.blp-target-pop{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:10px;padding:14px 22px;border-radius:16px;color:#fff;font:800 18px/1.25 system-ui,sans-serif;box-shadow:0 16px 40px rgba(15,23,42,.35);opacity:0;transition:opacity .25s ease;pointer-events:none;white-space:nowrap;z-index:2}
+.game-app[data-blp] .gui-pad.custom-pad{display:none;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:12px;justify-content:stretch;align-items:stretch}
+.game-app[data-blp] .gui-pad.custom-pad button{height:44px;min-width:0;border:1px solid var(--gui-line,#e2e8f0);border-radius:9px;background:var(--gui-surface,#fff);color:var(--gui-muted,#64748b);font-size:15px;font-weight:700;cursor:pointer;touch-action:manipulation}
+.game-app[data-blp] .gui-pad.custom-pad button:active{background:var(--gui-line,#e2e8f0);transform:scale(.97)}
+@media (pointer:coarse),(max-width:640px){.game-app[data-blp] .gui-pad.custom-pad{display:grid}}
+@media (max-width:640px){
+  .game-app[data-blp] > .game-panel[data-board]{padding:62px 8px 8px}
+  .game-app[data-blp] > .game-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,560px)}
+}
+@media (prefers-reduced-motion:reduce){.game-app[data-blp] *{animation:none!important;transition-duration:.01ms!important}}
+`;
 
 export const META = {
   id: "balloon-pop",
@@ -19,6 +46,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "solo", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const solo = !online; /* singleplayer: no bot, no opponent */
@@ -799,6 +827,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKey);
             unsubs.forEach((u) => { try { u(); } catch (_) { } });
             clearBoard();
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

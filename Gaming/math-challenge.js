@@ -7,7 +7,83 @@
 /* Layout: HUD bar + fill-height board + internal help/cheat/pause.  */
 /* =============================================================== */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- math-challenge (.mch-) ---- */
+.game-app[data-mch].game-fill > .game-panel.mch-board[data-board]{
+  position:relative;display:flex;flex:1 1 auto;min-height:0;width:100%;
+  padding:56px clamp(12px,2vw,20px) clamp(12px,2vw,20px);overflow:hidden;
+  border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);
+}
+.game-app[data-mch].game-fill > .game-panel.mch-board[data-board]:has(.gui-ov:not([hidden])){
+  flex:0 0 auto;min-height:min(70dvh,620px);
+}
+.game-app[data-mch] [data-board] .gui-board-top{z-index:3}
+.game-app[data-mch] [data-board] .gui-ov{z-index:4}
+.game-app[data-mch] .mch-wrap{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:clamp(12px,2vh,20px);flex:1 1 auto;min-height:0;width:min(100%,720px);margin:0 auto;
+}
+.game-app[data-mch] .mch-timer{
+  flex:none;width:100%;height:10px;border:1px solid var(--gui-line);border-radius:999px;
+  background:var(--gui-surface);overflow:hidden;
+}
+.game-app[data-mch] .mch-timer-fill{
+  width:100%;height:100%;border-radius:inherit;background:var(--gui-accent);
+  transition:width .15s linear, background-color .2s ease;
+}
+.game-app[data-mch] .mch-timer-fill.warn{background:var(--gui-amber,#d97706)}
+.game-app[data-mch] .mch-timer-fill.danger{background:var(--gui-red,#dc2626)}
+.game-app[data-mch] .mch-question{
+  flex:none;width:100%;padding:clamp(16px,3vw,28px);text-align:center;
+  border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface);
+  color:var(--gui-ink);font:800 clamp(28px,5vw,48px)/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.02em;font-variant-numeric:tabular-nums;
+}
+.game-app[data-mch] .mch-feedback{
+  flex:none;min-height:24px;text-align:center;color:var(--gui-muted);
+  font:700 14px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+.game-app[data-mch] .mch-feedback.good{color:var(--gui-green,#16a34a)}
+.game-app[data-mch] .mch-feedback.bad{color:var(--gui-red,#dc2626)}
+.game-app[data-mch] .mch-opts{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:100%;
+}
+.game-app[data-mch] .mch-opt{
+  min-height:56px;padding:14px 16px;border:1px solid var(--gui-line);border-radius:12px;
+  background:var(--gui-surface);color:var(--gui-ink);
+  font:700 clamp(18px,3vw,28px)/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-variant-numeric:tabular-nums;cursor:pointer;touch-action:manipulation;
+  transition:border-color .15s,background-color .15s,color .15s,transform .15s;
+}
+.game-app[data-mch] .mch-opt:hover:not(:disabled){
+  border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent);transform:translateY(-1px);
+}
+.game-app[data-mch] .mch-opt:focus-visible{outline:2px solid var(--gui-accent);outline-offset:2px}
+.game-app[data-mch] .mch-opt:disabled{cursor:default;opacity:.92}
+.game-app[data-mch] .mch-opt.good{
+  border-color:var(--gui-green,#16a34a);background:color-mix(in srgb,var(--gui-green,#16a34a) 14%,var(--gui-surface));
+  color:var(--gui-green,#16a34a);
+}
+.game-app[data-mch] .mch-opt.bad{
+  border-color:var(--gui-red,#dc2626);background:color-mix(in srgb,var(--gui-red,#dc2626) 12%,var(--gui-surface));
+  color:var(--gui-red,#dc2626);
+}
+.game-app[data-mch] .mch-win{color:var(--gui-green,#16a34a)}
+.game-app[data-mch] .mch-lose{color:var(--gui-red,#dc2626)}
+@media (max-width:640px){
+  .game-app[data-mch].game-fill > .game-panel.mch-board[data-board]{padding:52px 10px 10px}
+  .game-app[data-mch] .mch-wrap{gap:10px}
+  .game-app[data-mch] .mch-question{padding:14px 12px;border-radius:12px}
+  .game-app[data-mch] .mch-opts{gap:8px}
+  .game-app[data-mch] .mch-opt{min-height:52px;padding:12px 10px;border-radius:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  .game-app[data-mch] .mch-timer-fill,.game-app[data-mch] .mch-opt{transition:none}
+}
+`;
+
 
 export const META = {
     id: "math-challenge",
@@ -83,6 +159,7 @@ function makeQuestion(i) {
 export const _test = { TARGET, LIVES, TIME_LIMIT, makeQuestion };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"math-challenge"), GAME_CSS);
     const { onExit = () => {} } = context;
     const $ = (s) => root.querySelector(s);
 
@@ -521,6 +598,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"math-challenge"));
             destroyed = true;
             stopTick();
             root.removeEventListener("click", handleClick);

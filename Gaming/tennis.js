@@ -5,7 +5,39 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- tennis (.tn-) ---- */
+.tn-app{color:var(--gui-ink);width:100%}
+.tn-app .game-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;padding:62px 0 0;box-sizing:border-box;min-height:0;border:1px solid var(--gui-line);border-radius:10px;background:#eef2f6;overflow:hidden}
+.tn-app.game-fill > .tn-panel{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.tn-app.game-fill > .tn-panel:not(:has(.gui-ov:not([hidden]))){aspect-ratio:600/800;flex:0 0 auto}
+.tn-app.game-fill > .tn-panel:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto;padding-top:0}
+.tn-app .tn-court{display:block;height:100%;width:auto;max-width:100%;aspect-ratio:600/800;border-radius:9px;touch-action:none;cursor:crosshair;background:#eef2f6}
+.tn-app .tn-panel:has(.gui-ov:not([hidden])) .tn-court{position:absolute;inset:0;width:100%;height:100%}
+.tn-app .tn-banner{position:absolute;left:50%;top:36%;transform:translate(-50%,-50%);background:rgba(15,23,42,.92);color:#fff;font-weight:700;font-size:16px;padding:8px 12px;border-radius:9px;opacity:0;pointer-events:none;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;z-index:4}
+.tn-app .tn-banner.good{background:rgba(22,163,74,.94)}
+.tn-app .tn-banner.bad{background:rgba(220,38,38,.92)}
+.tn-app .tn-banner.show{animation:tn-pop 1.15s ease forwards}
+@keyframes tn-pop{0%{opacity:0;transform:translate(-50%,-40%)}15%{opacity:1;transform:translate(-50%,-50%)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-62%)}}
+.tn-app .tn-toast{position:absolute;left:50%;top:66px;transform:translateX(-50%);background:var(--gui-surface);border:1px solid var(--gui-line);color:var(--gui-ink);font-size:12px;font-weight:600;padding:6px 12px;border-radius:9px;opacity:0;pointer-events:none;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;z-index:4}
+.tn-app .tn-toast.show{animation:tn-toast 2.6s ease forwards}
+@keyframes tn-toast{0%{opacity:0;transform:translate(-50%,-6px)}12%{opacity:1;transform:translate(-50%,0)}82%{opacity:1}100%{opacity:0}}
+.tn-app .tn-power{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:80%;max-width:100%;background:var(--gui-surface);border:1px solid var(--gui-line);border-radius:10px;padding:8px 12px;z-index:3}
+.tn-app .tn-power-top{display:flex;justify-content:space-between;gap:8px;font-size:11px;font-weight:600;color:var(--gui-muted);margin-bottom:4px}
+.tn-app .tn-power-bar{position:relative;height:10px;border-radius:999px;background:linear-gradient(90deg,#e2e8f0 0 45%,#bbf7d0 45% 85%,#fecaca 85% 100%)}
+.tn-app .tn-power-mark{position:absolute;top:-3px;width:3px;height:16px;border-radius:2px;background:var(--gui-ink);transform:translateX(-50%)}
+.tn-app .tn-power-hint{font-size:10.5px;color:var(--gui-muted);margin-top:4px;text-align:center;line-height:1.4}
+.tn-app .tn-dot{width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block;flex:none}
+.tn-app .tn-num{font-size:16px}
+.tn-app .tn-cheatflag{color:var(--gui-amber);border-color:var(--gui-amber)}
+.tn-app .tn-good{color:#16a34a}
+.tn-app .tn-bad{color:#dc2626}
+.tn-app .tn-swing{width:84px;height:84px;border-radius:50%;border:none;background:var(--gui-accent);color:var(--gui-on-primary);font-weight:800;font-size:13px;letter-spacing:.06em;touch-action:none;cursor:pointer}
+@media(max-width:640px){.tn-app .game-panel[data-board]{padding-top:54px}.tn-app .tn-toast{top:58px}}
+`;
+
 
 export const META = {
     id: "tennis", // harus sama dengan nama file (tanpa .js)
@@ -217,6 +249,7 @@ export const __test = { C, G, PT, REACH, PSPEED, SWEET, rng, stepBall, landPos, 
    MOUNT
    ============================================================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"tennis"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || Boolean(room.isHost);
@@ -1330,6 +1363,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"tennis"));
             active = false;
             if (raf) cancelAnimationFrame(raf);
             clearTimeout(view.overTimer);

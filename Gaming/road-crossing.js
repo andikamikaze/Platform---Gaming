@@ -1,7 +1,71 @@
 /* ==== js/games/road-crossing.js ==== */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+.rc{--rc-ink:var(--gui-ink);--rc-mut:var(--gui-muted);--rc-line:var(--gui-line);--rc-soft:var(--gui-surface-soft);--rc-acc:var(--gui-accent);--rc-bad:var(--gui-danger,#ef4444);color:var(--rc-ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.rc *{box-sizing:border-box}
+.rc [hidden]{display:none !important}
+.rc .gui-board-top .rc-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--rc-line);border-radius:999px;padding:4px 8px;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--rc-mut);background:color-mix(in srgb,var(--gui-surface) 92%,transparent);white-space:nowrap;text-transform:uppercase;letter-spacing:.03em;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.rc-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--rc-line);border-radius:999px;padding:5px 9px;font-size:10.5px;color:var(--rc-mut);background:var(--gui-surface);white-space:nowrap;text-transform:uppercase;letter-spacing:.03em}
+.rc-chip b{color:var(--rc-ink);font-variant-numeric:tabular-nums;font-weight:700}
+.rc-chip small{color:var(--rc-mut);font-weight:600}
+.rc-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.rc-heart{width:12px;height:12px;color:var(--rc-bad);flex:none}
+.rc-bar{width:42px;height:4px;border-radius:2px;background:var(--rc-line);overflow:hidden;display:inline-block}
+.rc-bar i{display:block;height:100%;width:0;background:var(--rc-acc);transition:width .12s linear}
+.rc-badge{border-color:var(--gui-amber,#f59e0b);color:var(--gui-amber,#f59e0b);font-weight:800}
+.rc-status-dot{width:7px;height:7px;border-radius:50%;background:var(--rc-mut);display:inline-block;flex:none}
+.rc-chip[data-state="running"] .rc-status-dot{background:var(--gui-green,#22c55e);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.rc-chip[data-state="paused"] .rc-status-dot{background:var(--gui-amber,#f59e0b)}
+.rc-chip[data-state="finished"] .rc-status-dot{background:var(--rc-acc)}
+.rc-board{position:relative;display:grid;place-items:center;min-height:0;overflow:hidden;border-radius:12px;background:var(--rc-soft)}
+.rc-svg{display:block;width:min(100%,720px);height:auto;max-height:100%;aspect-ratio:400 / 560;border-radius:10px;touch-action:none;user-select:none}
+.rc-toast{position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:3;padding:6px 13px;border-radius:999px;background:color-mix(in srgb,var(--gui-surface) 94%,transparent);border:1px solid var(--rc-line);color:var(--rc-ink);font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.08);pointer-events:none}
+.rc-role{display:inline-block;margin-bottom:8px;padding:3px 9px;border:1px solid var(--rc-line);border-radius:999px;font:700 10px/1.4 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--rc-acc);background:var(--gui-surface-soft)}
+.rc-bullets{margin:0 0 10px;padding-left:18px;font:600 11px/1.7 ui-monospace,monospace;color:var(--rc-mut)}
+.rc-bullets li{margin:0 0 4px}
+.rc-bullets b,.rc-note b{color:var(--rc-ink)}
+.rc-note{margin:0;font:600 10.5px/1.6 ui-monospace,monospace;color:var(--rc-mut)}
+.rc-count{font:800 clamp(48px,10vw,72px)/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--rc-ink);text-align:center;letter-spacing:-.04em}
+.rc-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0}
+.rc-stats > div{border:1px solid var(--rc-line);border-radius:10px;padding:10px;font:600 11px/1.5 ui-monospace,monospace;color:var(--rc-mut);background:var(--gui-surface-soft)}
+.rc-stats b{display:block;margin-top:4px;font-size:16px;color:var(--rc-ink);font-variant-numeric:tabular-nums}
+.rc-win{color:var(--gui-green,#22c55e)}
+.rc-lose{color:var(--rc-bad)}
+.rc-blink{animation:rc-blink .35s steps(2,end) infinite}
+@keyframes rc-blink{50%{opacity:.15}}
+.rc .gui-pad.custom-pad{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;user-select:none}
+.rc-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.rc-dpad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,44px);gap:4px;touch-action:none}
+.rc-dpad > span{display:block}
+.rc-dpad [data-dir="up"]{grid-area:1/2}
+.rc-dpad [data-dir="left"]{grid-area:2/1}
+.rc-dpad [data-dir="down"]{grid-area:3/2}
+.rc-dpad [data-dir="right"]{grid-area:2/3}
+.rc-dbtn{display:grid;place-items:center;border:1px solid var(--rc-line);border-radius:10px;background:var(--gui-surface);color:var(--rc-ink);cursor:pointer;padding:0;min-height:44px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.rc-dbtn:hover{border-color:var(--rc-acc);color:var(--rc-acc)}
+.rc-dbtn:active{background:var(--rc-soft);transform:scale(.96)}
+.rc-dbtn svg{width:20px;height:20px;display:block}
+.rc-side{flex:1 1 auto;display:flex;justify-content:flex-end}
+.rc-hint{font:600 10.5px/1.5 ui-monospace,monospace;color:var(--rc-mut);text-align:right}
+.rc.game-fill > [data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:grid;place-items:center;padding:52px 8px 8px;border:0;background:transparent;border-radius:12px;overflow:hidden}
+.rc.game-fill > [data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+@media (pointer:coarse){
+  .rc-dpad{grid-template-columns:repeat(3,56px);grid-template-rows:repeat(3,52px)}
+}
+@media (max-width:640px){
+  .rc.game-fill > [data-board]{padding:44px 4px 4px}
+  .rc .gui-board-top .rc-chip{padding:3px 6px;font-size:9px;gap:4px}
+  .rc .gui-board-top .rc-chip[data-first-chip],.rc .gui-board-top .rc-badge{display:none}
+  .rc-toast{top:44px;font-size:10px;padding:5px 10px}
+  .rc-hint{display:none}
+  .rc-controls{justify-content:center}
+  .rc-side{display:none}
+}
+@media (prefers-reduced-motion:reduce){.rc *{animation:none!important;transition:none!important}}
+`;
 
 /*
   Road Crossing — race bergaya Crossy Road.
@@ -209,6 +273,7 @@ export function mount(root, context = {}) {
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
     let state = null;
+    ensureGameStyle(META.id, GAME_CSS);
 
     /* ---------- state lokal (tidak diserialisasi) ---------- */
     let destroyed = false, paused = false, pausedAt = 0, raf = null, lastT = 0, forcePub = false;
@@ -1117,6 +1182,7 @@ export function mount(root, context = {}) {
             hitRect.removeEventListener("pointerup", onBoardUp);
             padTimers.forEach((_, btn) => stopPad(btn));
             offs.forEach((u) => { try { u(); } catch (_) { } });
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

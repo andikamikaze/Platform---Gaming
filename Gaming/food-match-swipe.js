@@ -7,7 +7,42 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- food-match-swipe (.fms-) ---- */
+.fms .gui-info .gui-chip{flex:0 0 auto;white-space:nowrap}
+.fms-goal-chip svg{display:block;width:13px;height:13px}
+.fms-good{color:#34d399;border-color:#34d39966}
+.fms-bad{color:#f87171;border-color:#f8717166}
+.fms-best{font:600 10px/1.4 ui-monospace,monospace;color:var(--gui-muted)}
+.fms .gui-pad.custom-pad{justify-content:center;gap:8px;flex-wrap:wrap}
+.fms-padbtn{width:52px;height:44px;border-radius:12px;border:1px solid #ffffff1f;background:#ffffff08;color:#e2e8f0;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;padding:0}
+.fms-padbtn[data-pad="ok"]{border-color:#38bdf8;color:#38bdf8}
+/* Board presis square: panel mengikuti papan, overlay pas di papan (tidak ke HUD). */
+.game-app.fms > .fms-board{flex:0 0 auto;width:min(100%,62dvh,620px);max-width:100%;margin-inline:auto}
+.fms-board{position:relative;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:60px 10px 10px;background:#0b1220;border:1px solid #ffffff12;border-radius:16px;overflow:hidden}
+.fms-board .gui-board-top{z-index:3}
+.fms-board .gui-ov{z-index:4}
+.fms-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.fms-svg{width:100%;height:auto;aspect-ratio:1;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+.fms-svg [data-r]{cursor:pointer}
+.fms-tile{transition:transform .3s cubic-bezier(.25,.8,.3,1.05);will-change:transform;pointer-events:none}
+.fms-tin{transform-origin:0 0}
+.fms-pop{animation:fmsPop .3s ease-out forwards}
+@keyframes fmsPop{0%{transform:scale(1);opacity:1}55%{transform:scale(1.22);opacity:.9}100%{transform:scale(0);opacity:0}}
+.fms-shake{animation:fmsShake .32s}
+@keyframes fmsShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}50%{transform:translateX(4px)}75%{transform:translateX(-3px)}}
+.fms-hint{animation:fmsPulse 1s ease-in-out infinite}
+@keyframes fmsPulse{0%,100%{opacity:.25}50%{opacity:.9}}
+@keyframes fmsFade{from{opacity:0}to{opacity:1}}
+.fms :where(svg,canvas,img){max-width:100%}
+@media (max-width:640px){
+  .fms-board{padding:76px 8px 8px}
+  .fms-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+}
+`;
+
 
 export const META = {
     id: "food-match-swipe",
@@ -247,6 +282,7 @@ export const _test = {
    MOUNT
 ============================================================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -1029,6 +1065,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(META.id);
             destroyed = true;
             clearTimers();
             root.removeEventListener("click", handleClick);

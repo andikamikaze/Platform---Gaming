@@ -1,7 +1,94 @@
 /* ==== GAME: domino.js ==== */
 /* Domino - Draw / Block / All Fives. Solo vs bot or online (room). */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- domino (.dm-) ---- */
+.dm{color:var(--gui-ink);font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-user-select:none;user-select:none}
+.dm *{box-sizing:border-box}
+.dm.game-fill>.dm-panel[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;padding:58px 12px 12px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft);overflow:hidden}
+.dm.game-fill>.dm-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.dm .dm-panel[data-board] .gui-board-top{z-index:3}
+.dm .dm-panel[data-board] .gui-ov{z-index:4}
+.dm .dm-board{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;min-width:0}
+.dm .dm-opp{flex:none}
+.dm .dm-label{display:block;margin-bottom:5px;color:var(--gui-muted);font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase}
+.dm .dm-row{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;min-width:0}
+.dm .dm-chip{font:inherit}
+.dm .dm-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--gui-green)}
+.dm .dm-tile{flex:none;display:block;width:66px;height:44px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.28))}
+.dm .dm-vert{width:44px;height:88px}
+.dm .dm-mini{width:42px;height:28px}
+.dm .dm-vert.dm-mini{width:24px;height:48px}
+.dm .dm-back{flex:none;width:42px;height:28px;border:1px solid #64748b;border-radius:5px;background:repeating-linear-gradient(45deg,#334155 0 5px,#475569 5px 10px);box-shadow:inset 0 0 0 2px #1e293b}
+.dm .dm-chainwrap{display:flex;align-items:center;justify-content:center;gap:12px;flex:1 1 auto;min-height:100px;min-width:0;padding:6px 0;border-top:1px solid var(--gui-line);border-bottom:1px solid var(--gui-line)}
+.dm .dm-chainbox{display:flex;align-items:center;flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;padding:6px 2px;touch-action:pan-x;scrollbar-width:thin}
+.dm .dm-chain{display:flex;align-items:center;gap:2px;flex:none;margin:0 auto}
+.dm .dm-empty{color:var(--gui-muted);font-size:22px}
+.dm .dm-end{display:grid;place-items:center;flex:none;width:46px;height:46px;border:1px solid var(--gui-line);border-radius:50%;background:var(--gui-surface);color:var(--gui-ink);font:800 17px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;touch-action:manipulation;transition:border-color .15s,background .15s,color .15s}
+.dm .dm-end:hover:not(:disabled){border-color:var(--gui-accent)}
+.dm .dm-end:disabled{opacity:.45;cursor:default}
+.dm .dm-end.dm-live{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.dm .dm-msg{flex:none;min-height:18px;color:var(--gui-muted);font-size:11px;text-align:center}
+.dm .dm-hand{flex-wrap:nowrap;justify-content:flex-start;justify-content:safe center;flex:none;gap:6px;min-height:52px;overflow-x:auto;padding:6px 2px;touch-action:pan-x;scrollbar-width:thin}
+.dm .dm-cell{position:relative;display:block;flex:none;padding:2px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);line-height:0;cursor:pointer;transition:border-color .15s,transform .15s,opacity .15s}
+.dm .dm-cell .dm-tile{width:60px;height:40px}
+.dm .dm-cell:hover:not(.dm-dim){border-color:var(--gui-accent)}
+.dm .dm-cell.dm-ok{border-color:var(--gui-accent);background:var(--gui-accent-soft)}
+.dm .dm-cell.dm-dim{opacity:.42}
+.dm .dm-cell.dm-sel{border-color:var(--gui-accent);outline:2px solid var(--gui-accent);outline-offset:2px;transform:translateY(-2px)}
+.dm .dm-cell.dm-hint{border-color:var(--gui-amber)}
+.dm .dm-hintbadge{position:absolute;top:-7px;right:-7px;padding:1px 4px;border:1px solid var(--gui-amber);border-radius:5px;background:var(--gui-surface);color:var(--gui-amber);font:800 9px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;line-height:1.4}
+.dm .dm-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;flex:none}
+.dm .dm-nav{display:flex;gap:6px}
+.dm .dm-primary{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.dm .dm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 12px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase;cursor:pointer;touch-action:manipulation}
+.dm .dm-btn:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.dm .dm-btn:disabled{opacity:.4;cursor:not-allowed}
+.dm .dm-btn.dm-acc,.dm .dm-btn.dm-acc:hover:not(:disabled){border-color:var(--gui-accent);background:var(--gui-accent);color:var(--gui-on-primary)}
+.dm .dm-btn.dm-acc:hover:not(:disabled){opacity:.9}
+.dm .dm-btn kbd{padding:1px 4px;border:1px solid currentColor;border-radius:4px;font:inherit;opacity:.7}
+.dm .dm-head h3{margin:0;color:var(--gui-ink);font-size:15px}
+.dm .dm-stats{display:grid;gap:8px}
+.dm .dm-stats p{margin:0;color:var(--gui-muted);font:600 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.dm .dm-stack{display:grid;gap:8px}
+.dm .dm-wide{width:100%}
+.dm .dm-wait{color:var(--gui-muted);text-align:center}
+.dm .dm-win{color:var(--gui-green)}
+.dm .dm-lose{color:var(--gui-red)}
+.dm .dm-cheats{display:grid;gap:8px}
+.dm .dm-crow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:8px 10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-ink)}
+.dm .dm-sw{position:relative;flex:none;width:42px;height:24px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);cursor:pointer}
+.dm .dm-sw span{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--gui-muted);transition:transform .15s,background .15s}
+.dm .dm-sw[aria-pressed="true"]{border-color:var(--gui-accent);background:var(--gui-accent-soft)}
+.dm .dm-sw[aria-pressed="true"] span{transform:translateX(18px);background:var(--gui-accent)}
+.dm .dm-small{min-height:30px;padding:4px 10px}
+.dm .dm-peek{display:flex;flex-wrap:wrap;gap:4px;padding:8px;border:1px solid var(--gui-line);border-radius:10px}
+.dm .dm-sep{margin:10px 0 2px;color:var(--gui-muted);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+.dm .dm-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.dm .dm-note{color:var(--gui-muted);font-size:10px}
+@media (max-width:640px){
+  .dm.game-fill>.dm-panel[data-board]{padding:62px 8px 8px}
+  .dm .dm-board{gap:6px}
+  .dm .dm-tile{width:54px;height:36px}
+  .dm .dm-vert{width:36px;height:72px}
+  .dm .dm-mini{width:36px;height:24px}
+  .dm .dm-vert.dm-mini{width:22px;height:44px}
+  .dm .dm-cell .dm-tile{width:48px;height:32px}
+  .dm .dm-chainwrap{gap:6px;min-height:80px;padding:4px 0}
+  .dm .dm-end{width:44px;height:44px;font-size:15px}
+  .dm .dm-label{font-size:9px}
+  .dm .dm-btn{min-height:44px}
+}
+@media (pointer:coarse){
+  .dm .dm-btn,.dm .dm-end,.dm .dm-sw{min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  .dm *{transition-duration:.01ms!important}
+}
+`;
+
 
 export const META = {
     id: "domino", // harus sama dengan nama file (tanpa .js)
@@ -188,6 +275,7 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) =>
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"domino"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
@@ -912,6 +1000,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"domino"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);

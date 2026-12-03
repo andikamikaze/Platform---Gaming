@@ -14,7 +14,41 @@
  * C = cheat overlay, R = restart. Hover a picture to see its name.
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- alphabet-match (.alm-) ---- */
+.game-app[data-alm] > .game-panel[data-board]{position:relative;display:flex;flex:1 1 auto;flex-direction:column;min-height:0;overflow:hidden;padding:72px 12px 12px}
+.game-app[data-alm] .gui-board-top{z-index:3}
+.game-app[data-alm] [data-board] .gui-ov{z-index:4}
+.game-app[data-alm] > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.alm-wrap{display:flex;flex:1 1 auto;align-items:flex-start;justify-content:center;min-height:0;width:100%;overflow:auto}
+.alm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(6px,1.2vw,12px);width:100%;max-width:720px;margin:0 auto}
+.alm-col{display:grid;grid-auto-rows:minmax(48px,auto);gap:8px;min-width:0}
+.alm-tile{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:8px 10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:600 13px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;touch-action:manipulation;transition:border-color .15s,background .15s}
+.alm-tile:not(:disabled):hover{border-color:var(--gui-accent);background:var(--gui-surface-soft)}
+.alm-tile.sel{border-color:var(--gui-accent);background:var(--gui-accent-soft);box-shadow:inset 0 0 0 1px var(--gui-accent)}
+.alm-tile.done{opacity:.55;cursor:default}
+.alm-tile.err{border-color:var(--gui-red);color:var(--gui-red)}
+.alm-tile.pop{animation:almPop .3s ease-out}
+@keyframes almPop{0%{transform:scale(.9)}60%{transform:scale(1.06)}100%{transform:scale(1)}}
+.alm-big{min-width:1ch;text-align:center;font-size:18px;font-weight:800}
+.alm-sub,.alm-name{font-size:11px;color:var(--gui-muted)}
+.alm-tile svg{flex:none;width:24px;height:24px;color:var(--gui-ink)}
+.alm-grid.reveal .alm-name{color:var(--gui-accent)}
+.alm-scores{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.alm-score{display:inline-flex;align-items:baseline;gap:5px;padding:2px 8px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface-soft);white-space:nowrap}
+.alm-score.on{border-color:var(--gui-accent)}
+.alm-who,.alm-mini{font:600 10px/1.4 ui-monospace,monospace;color:var(--gui-muted)}
+.alm-mini{font-size:9px}
+.alm-score b{color:var(--gui-ink);font-size:12px;font-variant-numeric:tabular-nums}
+.alm-waiting{padding:32px;text-align:center;color:var(--gui-muted)}
+@media (max-width:640px){
+  .game-app[data-alm] > .game-panel[data-board]{padding:68px 8px 8px}
+  .game-app[data-alm] > .game-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,560px)}
+}
+`;
+
 
 export const META = {
     id: "alphabet-match",
@@ -89,6 +123,7 @@ const iconSvg = (w) =>
     ICONS[w] + "</svg>";
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"alphabet-match"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -496,6 +531,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"alphabet-match"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);

@@ -6,7 +6,82 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- mini-city-builder (.mcb-) ---- */
+.mcb{--mcb-r:#3b82f6;--mcb-c:#10b981;--mcb-i:#f59e0b;--mcb-o:#8b5cf6;color:var(--gui-ink);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.game-panel.mcb-board{position:relative;display:flex;flex-direction:column;min-height:0;padding:64px 10px 10px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.mcb.game-fill>.game-panel.mcb-board{flex:1 1 auto}
+.mcb.game-fill>.game-panel.mcb-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.mcb .gui-board-top{z-index:3}
+.mcb [data-board] .gui-ov{z-index:4}
+.mcb-main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:10px;align-items:start;min-height:0;flex:1 1 auto;overflow:auto}
+.mcb-card{border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);padding:10px;min-width:0}
+.mcb-playcol{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mcb-side{display:flex;flex-direction:column;gap:10px;min-width:0}
+.mcb-cardhead{display:flex;align-items:center;justify-content:space-between;gap:8px;font:700 12px/1.2 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink)}
+.mcb-sub{font:600 11px/1 ui-monospace,monospace;color:var(--gui-muted);text-transform:uppercase;letter-spacing:.04em}
+.mcb-svg{display:block;width:100%;max-width:560px;height:auto;margin:0 auto;border-radius:10px;touch-action:manipulation}
+.mcb-cell{cursor:pointer;transition:fill .12s,stroke .12s}
+.mcb-cell.ok{fill:#dcfce7;stroke:#22c55e}
+.mcb-cell.no{fill:#f8fafc;stroke:#e2e8f0}
+.mcb-cell.demo{fill:#fee2e2;stroke:#ef4444}
+.mcb-note{min-height:20px;font:600 12px/1.45 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted);text-align:center}
+.mcb-demands{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.mcb-drow{display:grid;grid-template-columns:24px 1fr 34px;gap:8px;align-items:center}
+.mcb-dletter{display:grid;place-items:center;width:24px;height:24px;border-radius:7px;color:#fff;font:700 11px/1 ui-monospace,monospace}
+.mcb-dtrack{position:relative;height:10px;border-radius:999px;background:var(--gui-surface-soft);overflow:hidden;border:1px solid var(--gui-line)}
+.mcb-dfill{display:block;height:100%;border-radius:999px;transition:width .2s ease}
+.mcb-dval{font:700 11px/1 ui-monospace,monospace;color:var(--gui-muted);text-align:right;font-variant-numeric:tabular-nums}
+.mcb-pal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.mcb-palbtn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-ink);font:inherit;cursor:pointer;min-height:64px;transition:border-color .15s,background .15s,transform .15s}
+.mcb-palbtn svg{width:28px;height:28px;display:block}
+.mcb-palbtn span{font:600 11px/1.1 ui-sans-serif,system-ui,sans-serif;text-align:center}
+.mcb-palbtn kbd{margin-left:4px;font:700 9px/1 ui-monospace,monospace;color:var(--gui-muted)}
+.mcb-palbtn .cost{font:700 10px/1 ui-monospace,monospace;color:var(--gui-muted)}
+.mcb-palbtn:hover:not(:disabled){border-color:var(--gui-accent);transform:translateY(-1px)}
+.mcb-palbtn.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.mcb-palbtn:disabled{opacity:.45;cursor:not-allowed}
+.mcb-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+.mcb-btn{min-height:40px;padding:8px 10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-ink);font:700 12px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+.mcb-btn:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.mcb-btn.primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.mcb-btn.primary:hover:not(:disabled){opacity:.92;color:var(--gui-on-primary)}
+.mcb-btn.toggled{background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.mcb-btn:disabled{opacity:.45;cursor:not-allowed}
+.mcb-strikes b{color:var(--gui-red)}
+.game-app.mcb .gui-chip i.pos{color:var(--gui-green);font-style:normal;font-weight:700;margin-left:4px}
+.game-app.mcb .gui-chip i.neg{color:var(--gui-red);font-style:normal;font-weight:700;margin-left:4px}
+.mcb .gui-pad.custom-pad{display:none;gap:8px;justify-content:center;align-items:center;padding:8px 0 0}
+.mcb.touch .gui-pad.custom-pad{display:flex}
+.mcb-dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px}
+.mcb-dpad [data-vc="up"]{grid-area:1/2}
+.mcb-dpad [data-vc="left"]{grid-area:2/1}
+.mcb-dpad [data-vc="ok"]{grid-area:2/2}
+.mcb-dpad [data-vc="right"]{grid-area:2/3}
+.mcb-dpad [data-vc="down"]{grid-area:3/2}
+.mcb-vc{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);font:700 16px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+.mcb-vc.ok{background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.mcb-vc:active{transform:translateY(1px)}
+@media (max-width:920px){
+  .mcb-main{grid-template-columns:1fr}
+  .mcb-side{display:grid;grid-template-columns:1fr 1fr}
+}
+@media (max-width:640px){
+  .game-panel.mcb-board{padding:72px 8px 8px}
+  .mcb-main{gap:8px}
+  .mcb-side{grid-template-columns:1fr}
+  .mcb-pal{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .mcb-controls{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .mcb-card{padding:8px}
+  .mcb-cardhead{font-size:11px}
+}
+@media (prefers-reduced-motion:reduce){
+  .mcb-palbtn,.mcb-btn,.mcb-dfill,.mcb-cell{transition:none!important}
+}
+`;
+
 
 export const META = {
     id: "mini-city-builder",
@@ -19,6 +94,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"mini-city-builder"), GAME_CSS);
     const { playerName = "Player", onExit = () => { } } = context;
 
     /* ================= constants & catalog ================= */
@@ -830,6 +906,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"mini-city-builder"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             boardEl.removeEventListener("contextmenu", handleContext);

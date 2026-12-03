@@ -6,7 +6,63 @@
  * ============================================================ */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- drag-strip (.ds-) ---- */
+.ds.game-fill{display:flex;flex-direction:column;flex:1 1 auto;width:100%;gap:8px;min-height:0}
+.ds.game-fill>.ds-board[data-board]{position:relative;display:flex;flex-direction:column;justify-content:flex-start;flex:1 1 auto;min-height:360px;aspect-ratio:auto;padding:136px 0 10px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);box-sizing:border-box}
+.ds.game-fill>.ds-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(72dvh,560px)}
+.ds .gui-board-top{z-index:3}
+.ds [data-board] .gui-ov{z-index:4}
+.ds .ds-track{position:relative;flex:0 0 auto;width:100%;aspect-ratio:1280/430;touch-action:manipulation;cursor:pointer;background:#fafbfc;overflow:hidden}
+.ds .ds-track svg{display:block;width:100%;height:100%}
+.ds .ds-banner{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;padding:10px 20px;border:1px solid var(--gui-line);border-radius:12px;background:color-mix(in srgb,var(--gui-surface) 88%,transparent)}
+.ds .ds-banner b{display:block;font-size:26px;font-weight:800;letter-spacing:.5px}
+.ds .ds-banner span{font-size:12px;color:var(--gui-muted)}
+.ds .ds-prog{position:relative;height:6px;margin:8px 14px 10px;border:1px solid var(--gui-line);border-radius:3px;background:var(--gui-surface-soft)}
+.ds .ds-prog i{position:absolute;top:-3px;width:10px;height:10px;border:2px solid var(--gui-surface);border-radius:50%;transform:translateX(-50%);box-shadow:0 0 0 1px var(--gui-line)}
+.ds .ds-status i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--gui-green)}
+.ds .ds-gauges{display:inline-flex;align-items:center;gap:4px}
+.ds .ds-gauge{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--gui-line);border-radius:999px;background:color-mix(in srgb,var(--gui-surface) 92%,transparent);box-shadow:0 1px 2px rgba(0,0,0,.04);font-size:10px;color:var(--gui-muted);white-space:nowrap}
+.ds .ds-gauge svg{width:28px;height:28px;flex:none;display:block}
+.ds .ds-gauge-label{font-weight:600;letter-spacing:.04em}
+.ds .ds-gauge b{min-width:24px;color:var(--gui-ink);font-weight:700;font-size:11px;text-align:right;font-variant-numeric:tabular-nums}
+.ds .ds-gear-display b,.ds .ds-speed b,.ds .ds-opp b{color:var(--gui-ink);font-variant-numeric:tabular-nums}
+.ds .ds-gear-num{font-size:13px;line-height:1}
+.ds .ds-cheat-flag{border-color:var(--gui-amber);color:var(--gui-amber)}
+.ds .ds-veh-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ds .ds-veh{display:block;padding:10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;text-align:left;cursor:pointer}
+.ds .ds-veh:hover{border-color:var(--gui-accent)}
+.ds .ds-veh.sel{border-color:var(--gui-accent);box-shadow:inset 0 0 0 1px var(--gui-accent)}
+.ds .ds-veh:disabled{opacity:.55;cursor:default}
+.ds .ds-veh svg{display:block;width:100%;height:44px}
+.ds .ds-veh b{font-size:12.5px}
+.ds .ds-veh-tag{display:block;margin:1px 0 6px;color:var(--gui-muted);font-size:10px}
+.ds .ds-specs{display:flex;flex-wrap:wrap;gap:4px 8px;margin:4px 0 6px;color:var(--gui-muted);font-size:9.5px;font-variant-numeric:tabular-nums}
+.ds .ds-spec-item strong{color:var(--gui-ink);font-weight:700}
+.ds .ds-veh em{display:block;margin-top:6px;color:var(--gui-muted);font-style:normal;font-size:9.5px;font-variant-numeric:tabular-nums}
+.ds .ds-stat{display:flex;align-items:center;gap:6px;margin-top:3px}
+.ds .ds-stat i{flex:none;width:46px;color:var(--gui-muted);font-style:normal;font-size:8px;font-weight:700;letter-spacing:.5px}
+.ds .ds-stat-track{flex:1;height:4px;border-radius:2px;background:var(--gui-surface-soft);overflow:hidden}
+.ds .ds-stat-track span{display:block;height:100%;border-radius:2px;background:var(--gui-accent)}
+.ds .ds-over-title{display:block;font-size:22px;font-weight:800;letter-spacing:.5px}
+.ds .ds-over-score{display:block;margin:4px 0 10px;color:var(--gui-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.ds .ds-log{margin:0 0 6px;padding:0;list-style:none;color:var(--gui-muted);font-size:11.5px;line-height:1.8;font-variant-numeric:tabular-nums}
+.ds .ds-log .w{color:var(--gui-green)}
+.ds .ds-log .l{color:var(--gui-red)}
+.ds .ds-note{margin:10px 0 0;color:var(--gui-muted);font-size:10.5px}
+@media (max-width:640px){
+.ds.game-fill>.ds-board[data-board]{padding-top:132px;padding-bottom:8px;min-height:300px}
+.ds.game-fill>.ds-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(72dvh,540px)}
+.ds .ds-track{aspect-ratio:16/9}
+.ds .ds-veh-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ds .ds-banner b{font-size:19px}
+.ds .ds-gauge svg{width:24px;height:24px}
+.ds .ds-gauge{padding:2px 6px;gap:4px;font-size:9px}
+}
+`;
+
 
 export const META = {
     id: "drag-strip",
@@ -88,6 +144,7 @@ function shiftQuality(f, v, wide) {
 }
 
 export function mount(root, context = {}) {
+  ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1003,7 +1060,7 @@ export function mount(root, context = {}) {
     }
 
     function handlePointer(e) {
-        if (isFrozen() || e.target.closest(".ds-ov") || e.target.closest("button")) return;
+        if (isFrozen() || e.target.closest(".gui-ov") || e.target.closest("button")) return;
         e.preventDefault();
         contextAction();
     }
@@ -1062,6 +1119,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(META.id);
             destroyed = true;
             if (raf !== null) cancelAnimationFrame(raf);
             if (resultTimer) clearTimeout(resultTimer);

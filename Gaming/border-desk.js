@@ -10,361 +10,9 @@
  *   4. mount()         : UI singleplayer (shift harian), input, cheat
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
-export const META = {
-    id: "border-desk",
-    name: "Border Desk",
-    category: "puzzle",
-    catLabel: "Puzzle",
-    desc: "Periksa dokumen di gerbang perbatasan. Mainkan shift harian: periksa pelamar, bayar biaya hidup, dan bertahan hari demi hari.",
-    art: '<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="11" y="6" width="26" height="36" rx="3" fill="#fff"/><circle cx="20" cy="17" r="4" fill="#0f766e"/><rect x="27" y="14" width="7" height="2" rx="1" fill="#94a3b8"/><rect x="27" y="19" width="7" height="2" rx="1" fill="#94a3b8"/><rect x="16" y="26" width="16" height="2" rx="1" fill="#94a3b8"/><path d="M17 35l4 4 9-9" stroke="#0f766e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    bg: ["#5eead4", "#0f766e"],
-    bestKey: "borderDeskBest",
-};
-
-/* ========================================================================== */
-/* DATA — semua konten permainan ada di sini                                  */
-/* ========================================================================== */
-
-const BASE_DATE = "2031-03-01";
-
-const COUNTRIES = ["Altaria", "Cresten", "Ostrel", "Maravia", "Sundara", "Veldoria", "Pelmora", "Karsa"];
-const FIRST = ["Arin", "Bela", "Corin", "Dara", "Elio", "Fenna", "Gavri", "Hana", "Ilan", "Joss", "Kira", "Lior", "Mara", "Nico", "Orla", "Pavel", "Quin", "Rhea", "Soren", "Talia"];
-const LAST = ["Voss", "Halden", "Marek", "Orsin", "Pell", "Quill", "Rask", "Sable", "Tarn", "Ulric", "Varga", "Wren", "Yarrow", "Zeller"];
-const PURPOSES = ["Wisata", "Kerja", "Transit", "Keluarga"];
-const EMPLOYERS = ["Pabrik Orsa", "Galangan Tamen", "Kebun Lumo", "Tambang Reda"];
-const FACE = {
-    skin: ["#f3d5b5", "#e2ac82", "#b97a52", "#7b4b2e"],
-    hairColor: ["#2a1f18", "#6b4423", "#c8a05a", "#9ca3af"],
-    hair: ["short", "long", "bun", "curly", "bald"],
-};
-
-/* Dokumen dirender dari definisi ini (bukan digambar manual). */
-const DOC_TYPES = {
-    passport: {
-        title: "Paspor", issuer: "Federasi", minDay: 1, photo: true,
-        fields: [
-            { k: "name", l: "Nama" }, { k: "country", l: "Negara" }, { k: "dob", l: "Lahir" },
-            { k: "number", l: "Nomor" }, { k: "expiry", l: "Berlaku s/d" },
-        ],
-    },
-    permit: {
-        title: "Izin Masuk", issuer: "Brevia", minDay: 3,
-        fields: [
-            { k: "name", l: "Nama" }, { k: "passportNo", l: "No. paspor" }, { k: "purpose", l: "Tujuan" },
-            { k: "validFrom", l: "Mulai" }, { k: "validTo", l: "Sampai" },
-        ],
-    },
-    workcard: {
-        title: "Kartu Kerja", issuer: "Brevia", minDay: 6,
-        fields: [{ k: "name", l: "Nama" }, { k: "employer", l: "Pemberi kerja" }],
-    },
-};
-
-/*
- * ATURAN — cukup tambah objek baru di array ini.
- *   type : notExpired | notIn | match | dateInRange | requireDoc   (lihat CHECKERS & FORGERS)
- *   minDay: hari pertama aturan aktif   level: kehalusan pemalsuan (1-3)
- *   pick : {max} → daftar nilai ({list}) diundi ulang tiap hari
- * "doc: person" berarti pemohon yang berdiri di loket (wajahnya).
- */
-const RULES = [
-    {
-        id: "expiry", minDay: 1, level: 1, type: "notExpired", doc: "passport", field: "expiry",
-        text: "Paspor tidak boleh kedaluwarsa (bandingkan dengan tanggal hari ini).",
-        reason: "Paspor kedaluwarsa", flaw: "Paspor kedaluwarsa"
-    },
-    {
-        id: "banned", minDay: 2, level: 1, type: "notIn", doc: "passport", field: "country", pick: { max: 3 },
-        text: "Tolak pemegang paspor dari: {list}.",
-        reason: "Negara terlarang", flaw: "Negara terlarang"
-    },
-    {
-        id: "name", minDay: 3, level: 2, type: "match",
-        a: { doc: "passport", field: "name" }, b: { doc: "permit", field: "name" },
-        text: "Nama di paspor harus sama dengan nama di izin masuk.",
-        reason: "Nama tidak cocok", flaw: "Nama tidak cocok"
-    },
-    {
-        id: "photo", minDay: 4, level: 2, type: "match",
-        a: { doc: "passport", field: "face" }, b: { doc: "person", field: "face" },
-        text: "Foto di paspor harus cocok dengan wajah pemohon.",
-        reason: "Foto tidak cocok", flaw: "Foto tidak cocok"
-    },
-    {
-        id: "permitDate", minDay: 5, level: 2, type: "dateInRange", doc: "permit", from: "validFrom", to: "validTo",
-        text: "Izin masuk harus berlaku hari ini (antara tanggal Mulai dan Sampai).",
-        reason: "Izin tidak berlaku hari ini", flaw: "Izin tidak berlaku"
-    },
-    {
-        id: "workcard", minDay: 6, level: 1, type: "requireDoc", doc: "workcard",
-        when: { doc: "permit", field: "purpose", equals: "Kerja" },
-        text: "Tujuan \"Kerja\" wajib membawa Kartu Kerja.",
-        reason: "Kartu Kerja tidak ada", flaw: "Tanpa Kartu Kerja"
-    },
-    {
-        id: "passNo", minDay: 7, level: 3, type: "match",
-        a: { doc: "passport", field: "number" }, b: { doc: "permit", field: "passportNo" },
-        text: "Nomor paspor di izin harus sama dengan nomor di paspor.",
-        reason: "Nomor paspor tidak cocok", flaw: "Nomor paspor beda"
-    },
-];
-
-/* Ekonomi */
-const START_MONEY = 40;
-const MISTAKE_FINE = 10;
-const PERFECT_BONUS = 10;
-
-/* ========================================================================== */
-/* ENGINE                                                                     */
-/* ========================================================================== */
-
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const signed = (n) => (n > 0 ? "+" + n : String(n));
-const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* abaikan */ } };
-
-function mulberry32(a) {
-    return function () {
-        a |= 0; a = (a + 0x6d2b79f5) | 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
-const int = (r, a, b) => a + Math.floor(r() * (b - a + 1));
-function shuffle(r, arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1));[a[i], a[j]] = [a[j], a[i]]; }
-    return a;
-}
-const pad2 = (n) => String(n).padStart(2, "0");
-function addDays(iso, n) {
-    const d = new Date(iso + "T00:00:00Z");
-    d.setUTCDate(d.getUTCDate() + n);
-    return d.toISOString().slice(0, 10);
-}
-const dateForDay = (day) => addDays(BASE_DATE, day - 1);
-
-function instantiateRules(day, rng) {
-    return RULES.filter((r) => r.minDay <= day).map((r) => {
-        const o = { ...r };
-        if (r.pick) {
-            const n = Math.min(r.pick.max, 1 + Math.floor((day - r.minDay) / 3));
-            o.list = shuffle(rng, COUNTRIES).slice(0, n);
-        }
-        o.textResolved = r.text.replace("{list}", (o.list || []).join(", "));
-        return o;
-    });
-}
-const ruleById = (rules, id) => rules.find((r) => r.id === id);
-
-const getVal = (app, doc, field) => (doc === "person" ? app.person?.[field] : app.docs?.[doc]?.[field]);
-const keyOf = (v) => (v && typeof v === "object" ? JSON.stringify(v) : String(v));
-
-/* Pemeriksa: kembalikan daftar {doc, field} yang dilanggar, atau null. */
-const CHECKERS = {
-    notExpired: (r, app, c) => {
-        const v = getVal(app, r.doc, r.field);
-        return v != null && v < c.today ? [{ doc: r.doc, field: r.field }] : null;
-    },
-    notIn: (r, app) => {
-        const v = getVal(app, r.doc, r.field);
-        return v != null && (r.list || []).includes(v) ? [{ doc: r.doc, field: r.field }] : null;
-    },
-    match: (r, app) => {
-        const a = getVal(app, r.a.doc, r.a.field);
-        const b = getVal(app, r.b.doc, r.b.field);
-        return a != null && b != null && keyOf(a) !== keyOf(b)
-            ? [{ doc: r.a.doc, field: r.a.field }, { doc: r.b.doc, field: r.b.field }] : null;
-    },
-    dateInRange: (r, app, c) => {
-        const d = app.docs[r.doc];
-        if (!d) return null;
-        return c.today < d[r.from] || c.today > d[r.to]
-            ? [{ doc: r.doc, field: r.from }, { doc: r.doc, field: r.to }] : null;
-    },
-    requireDoc: (r, app) => {
-        const w = r.when;
-        if (w && getVal(app, w.doc, w.field) !== w.equals) return null;
-        return app.docs[r.doc] ? null : (w ? [{ doc: w.doc, field: w.field }] : []);
-    },
-};
-
-function mutateFace(f, c) {
-    const n = { ...f };
-    const t = pick(c.rng, ["skin", "hairColor", "hair", "glasses", "beard"]);
-    if (t === "glasses" || t === "beard") n[t] = !n[t];
-    else n[t] = pick(c.rng, FACE[t].filter((x) => x !== f[t]));
-    return n;
-}
-function mutate(cur, c) {
-    if (cur && typeof cur === "object") return mutateFace(cur, c);
-    if (/^[A-Z]{2}\d{6}$/.test(cur)) {
-        const i = int(c.rng, 2, 7);
-        return cur.slice(0, i) + String((+cur[i] + int(c.rng, 1, 9)) % 10) + cur.slice(i + 1);
-    }
-    if (c.subtle) return cur.slice(0, -1) + (cur.slice(-1) === "n" ? "m" : "n");
-    let n = makeName(c.rng);
-    while (n === cur) n = makeName(c.rng);
-    return n;
-}
-
-/* Pemalsu: ubah pelamar bersih supaya melanggar aturan. */
-const FORGERS = {
-    notExpired: (r, app, c) => { app.docs[r.doc][r.field] = addDays(c.today, -(c.subtle ? int(c.rng, 1, 4) : int(c.rng, 20, 500))); },
-    notIn: (r, app, c) => { app.docs[r.doc][r.field] = pick(c.rng, r.list); },
-    match: (r, app, c) => {
-        const t = r.b.doc === "person" ? r.a : r.b;
-        const d = t.doc === "person" ? app.person : app.docs[t.doc];
-        if (d) d[t.field] = mutate(d[t.field], c);
-    },
-    dateInRange: (r, app, c) => {
-        const d = app.docs[r.doc];
-        if (!d) return;
-        if (c.rng() < 0.5) d[r.to] = addDays(c.today, -(c.subtle ? 1 : int(c.rng, 5, 60)));
-        else d[r.from] = addDays(c.today, c.subtle ? 1 : int(c.rng, 3, 40));
-    },
-    requireDoc: (r, app) => {
-        if (r.when && app.docs[r.when.doc]) app.docs[r.when.doc][r.when.field] = r.when.equals;
-        delete app.docs[r.doc];
-    },
-};
-
-function evaluate(app, rules, ctx) {
-    const out = [];
-    for (const r of rules) {
-        const chk = CHECKERS[r.type];
-        const refs = chk && chk(r, app, ctx);
-        if (refs) out.push({ id: r.id, reason: r.reason, refs });
-    }
-    return out;
-}
-function judge(app, rules, today) {
-    const v = evaluate(app, rules, { today });
-    return {
-        bad: v.length > 0,
-        reasons: v.map((x) => x.reason),
-        ids: v.map((x) => x.id),
-        refs: v.flatMap((x) => x.refs).filter((x) => x.doc),
-    };
-}
-
-const makeName = (rng) => pick(rng, FIRST) + " " + pick(rng, LAST);
-const makeFace = (rng) => ({
-    skin: pick(rng, FACE.skin), hairColor: pick(rng, FACE.hairColor), hair: pick(rng, FACE.hair),
-    glasses: rng() < 0.3, beard: rng() < 0.25,
-});
-let uidc = 0;
-
-function generateApplicant(rng, ctx, flawIds = [], opts = {}) {
-    const { day, today, rules } = ctx;
-    const banned = rules.filter((r) => r.type === "notIn" && r.field === "country").flatMap((r) => r.list || []);
-    const name = makeName(rng);
-    const face = makeFace(rng);
-    const L = "ABCDEFGHJKLMNPRSTUVWXYZ";
-    const number = pick(rng, [...L]) + pick(rng, [...L]) + String(int(rng, 100000, 999999));
-    const purpose = pick(rng, PURPOSES);
-    const app = { id: "a" + ++uidc, person: { face }, docs: {}, revealed: false };
-    app.docs.passport = {
-        name, country: pick(rng, COUNTRIES.filter((c) => !banned.includes(c))),
-        dob: `${int(rng, 1950, 2005)}-${pad2(int(rng, 1, 12))}-${pad2(int(rng, 1, 28))}`,
-        number, expiry: addDays(today, int(rng, 30, 1200)), face: { ...face },
-    };
-    if (day >= DOC_TYPES.permit.minDay) {
-        app.docs.permit = {
-            name, passportNo: number, purpose,
-            validFrom: addDays(today, -int(rng, 1, 60)), validTo: addDays(today, int(rng, 1, 90)),
-        };
-    }
-    if (day >= DOC_TYPES.workcard.minDay && purpose === "Kerja") {
-        app.docs.workcard = { name, employer: pick(rng, EMPLOYERS) };
-    }
-    for (const id of flawIds) {
-        const r = ruleById(rules, id);
-        if (r) FORGERS[r.type](r, app, { rng, today, subtle: !!opts.subtle });
-    }
-    app.truth = judge(app, rules, today);
-    app.truth.subtle = !!opts.subtle && app.truth.bad;
-    return app;
-}
-
-/* Pastikan hasil sesuai niat (bersih/cacat) — dasar jaminan level bisa diselesaikan. */
-function genChecked(rng, ctx, flawIds, subtle) {
-    let app;
-    for (let i = 0; i < 8; i++) {
-        app = generateApplicant(rng, ctx, flawIds, { subtle });
-        if ((flawIds.length > 0) === app.truth.bad) return app;
-    }
-    return app;
-}
-
-function planEconomy(day) {
-    const count = Math.min(14, 7 + day);
-    let pay = 6 + Math.floor(day / 5);
-    const expenses = 20 + 3 * (day - 1);
-    while (count * pay + PERFECT_BONUS - expenses < 10) pay++; // permainan sempurna selalu menghasilkan untung
-    return { count, pay, expenses };
-}
-
-/* Generator level acak. Aturan penentu keputusan selalu terlihat di dokumen,
- * jadi setiap pelamar pasti bisa diputuskan dengan benar sebelum waktu habis. */
-function generateDay(day, seed) {
-    const rng = mulberry32(seed);
-    const rules = instantiateRules(day, rng);
-    const today = dateForDay(day);
-    const eco = planEconomy(day);
-    const flawRate = Math.min(0.55, 0.35 + 0.02 * day);
-    const subtleChance = Math.min(0.6, day * 0.06);
-    const ctx = { day, today, rules };
-    const apps = [];
-    for (let i = 0; i < eco.count; i++) {
-        let flaws = [];
-        if (rng() < flawRate) {
-            const k = day >= 5 && rng() < 0.25 ? 2 : 1;
-            flaws = shuffle(rng, rules.map((r) => r.id)).slice(0, k);
-        }
-        apps.push(genChecked(rng, ctx, flaws, rng() < subtleChance));
-    }
-    for (let t = 0; t < 20 && !apps.some((a) => a.truth.bad); t++) {
-        apps[apps.length - 1] = genChecked(rng, ctx, [pick(rng, rules).id], false);
-    }
-    for (let t = 0; t < 20 && !apps.some((a) => !a.truth.bad); t++) {
-        apps[0] = genChecked(rng, ctx, [], false);
-    }
-    const timeLimit = Math.round(Math.max(20, 46 - 2 * day) + 1.5 * rules.length);
-    return { day, today, rules, apps, timeLimit, ...eco };
-}
-
-/* ========================================================================== */
-/* TAMPILAN (SVG wajah, dokumen)                                              */
-/* ========================================================================== */
-
-function faceSVG(f, size = 64) {
-    const hc = f.hairColor, sk = f.skin;
-    const back = f.hair === "long" ? `<rect x="14" y="12" width="36" height="42" rx="15" fill="${hc}"/>` : "";
-    let front = "";
-    if (f.hair === "short" || f.hair === "long" || f.hair === "bun") {
-        front = `<path d="M18 27C18 12 26 9 32 9s14 3 14 18c-3-6-8-9-14-9s-11 3-14 9z" fill="${hc}"/>`;
-    }
-    if (f.hair === "bun") front += `<circle cx="32" cy="6" r="5" fill="${hc}"/>`;
-    if (f.hair === "curly") {
-        front = [[20, 19], [26, 12], [32, 10], [38, 12], [44, 19]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6.5" fill="${hc}"/>`).join("");
-    }
-    const beard = f.beard ? `<path d="M19 31q1 15 13 15t13-15q-5 8-13 8t-13-8z" fill="${hc}"/>` : "";
-    const glasses = f.glasses
-        ? `<g fill="none" stroke="#1f2933" stroke-width="1.4"><circle cx="26" cy="28" r="4.6"/><circle cx="38" cy="28" r="4.6"/><path d="M30.6 28h2.8"/></g>` : "";
-    return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true"><rect width="64" height="64" fill="#e6ebf0"/>`
-        + `<path d="M6 64q2-16 26-16t26 16z" fill="#8896a6"/>${back}<rect x="27" y="40" width="10" height="10" fill="${sk}"/>`
-        + `<ellipse cx="32" cy="29" rx="13" ry="15" fill="${sk}"/>${front}${beard}`
-        + `<circle cx="26" cy="28" r="1.4" fill="#1f2933"/><circle cx="38" cy="28" r="1.4" fill="#1f2933"/>${glasses}`
-        + `<path d="M28 37q4 2.4 8 0" stroke="#6a3b2a" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg>`;
-}
-
-const CSS = `
+const GAME_CSS = `
 .bd{--ink:var(--gui-ink);--mute:var(--gui-muted);--line:var(--gui-line);--bg:var(--gui-surface-soft);--surf:var(--gui-surface);--acc:var(--gui-accent);--ok:var(--gui-green);--bad:var(--gui-red);--warn:var(--gui-amber);
  position:relative;display:flex;flex-direction:column;min-height:0;color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);
  border:1px solid var(--line);border-radius:12px;overflow:hidden;-webkit-user-select:none;user-select:none}
@@ -515,12 +163,18 @@ const CSS = `
   .bd *,.bd *::before,.bd *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
 /* ==== layout system — fill board + mobile HUD/overlays (keep last) ==== */
+.bd-board{position:relative}
+.bd [data-board] .gui-board-top{z-index:3}
+.bd [data-board] .gui-ov{z-index:4}
+.bd .bd-surface{padding-top:56px;min-height:100%;display:flex;flex-direction:column}
 .bd.game-fill{flex:1 1 auto;height:100%;min-height:0}
 .bd.game-fill > .bd-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.bd.game-fill > .bd-board:has(.gui-ov:not([hidden])){min-height:min(72dvh,640px)}
 .bd .bd-hud .bd-hbtn{min-height:32px;padding:5px 9px;font-size:9px}
 @media (max-width:640px){
  .bd.game-fill > .bd-board:not(:has(.bd-ov:not([hidden]))){flex:1 1 auto;min-height:0;aspect-ratio:auto}
  .bd.game-fill > .bd-board:has(.bd-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+ .bd .bd-surface{padding-top:48px}
  .bd .bd-hud{gap:5px;margin-bottom:0}
  .bd .bd-hud .bd-chip{padding:4px 6px;font-size:9px}
  .bd .bd-hud .bd-chip[data-hud="status"],.bd .bd-hud .bd-chip[data-hud="role"],
@@ -537,11 +191,13 @@ const CSS = `
  .bd .bd-pad{position:static}
 }`;
 
+
 //* ========================================================================== */
 /* MOUNT                                                                      */
 /* ========================================================================== */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { } } = context;
     let solo = null;           // kampanye solo (lokal)
     let view = "menu";
@@ -611,10 +267,6 @@ export function mount(root, context = {}) {
         },
     });
 
-    /* Style modul tidak disuntikkan otomatis oleh createGameShell. */
-    const style = document.createElement("style");
-    style.textContent = CSS;
-    kitUI.app.prepend(style);
 
     if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) kitUI.app.classList.add("touch");
     root.querySelectorAll("[data-ui-action]").forEach((b) => {
@@ -1077,6 +729,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(META.id);
             root.removeEventListener("click", handleClick);
             root.removeEventListener("pointerdown", onPointerDown);
             document.removeEventListener("keydown", onKey);

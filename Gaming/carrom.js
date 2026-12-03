@@ -5,7 +5,48 @@
    random side assignment in room mode. */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- carrom (.ca-) ---- */
+.game-app[data-carrom].game-fill{gap:10px}
+.game-app[data-carrom] > .ca-board[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;width:min(100%,520px);margin:0 auto;padding:8px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft)}
+.game-app[data-carrom] > .ca-board[data-board]:has(.gui-board-top){padding-top:64px}
+.game-app[data-carrom] > .ca-board[data-board] .gui-board-top{z-index:3}
+.game-app[data-carrom] > .ca-board[data-board] .gui-ov{z-index:4}
+.game-app[data-carrom] > .ca-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.ca-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.ca-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;background:var(--gui-muted)}
+.ca-dot-w{background:#fff;box-shadow:inset 0 0 0 1px #b9b3a6}
+.ca-dot-b{background:#2b2f36}
+.ca-chip.on{border-color:var(--gui-accent);color:var(--gui-ink)}
+.ca-note{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ca-pop{font:800 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;fill:var(--gui-ink);paint-order:stroke;stroke:var(--gui-surface);stroke-width:3px;pointer-events:none}
+.ca-over-title.win{color:var(--gui-green)}
+.ca-over-title.lose{color:var(--gui-red)}
+.ca-over-sub{margin:0;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.game-app[data-carrom] .gui-pad.custom-pad{display:none;margin-top:2px;justify-content:center;flex-wrap:wrap;gap:10px}
+.game-app[data-carrom].touch .gui-pad.custom-pad{display:flex}
+.ca-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;width:100%}
+.ca-controls.off{opacity:.45;pointer-events:none}
+.ca-group{display:inline-flex;flex-direction:column;align-items:center;gap:5px}
+.ca-lab{font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--gui-muted)}
+.ca-btns{display:inline-flex;align-items:center;gap:4px}
+.ca-btn{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;touch-action:manipulation}
+.ca-btn:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.ca-btn svg{display:block;width:15px;height:15px}
+.ca-meter{display:block;width:84px;height:8px;border-radius:999px;background:var(--gui-line);overflow:hidden}
+.ca-meter i{display:block;height:100%;width:55%;background:var(--gui-accent);transition:width .12s linear}
+.ca-shoot{min-height:44px;padding:0 22px;border:1px solid var(--gui-accent);border-radius:10px;background:var(--gui-accent);color:var(--gui-on-primary);font:800 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;touch-action:manipulation}
+.ca-shoot:hover{opacity:.9}
+.ca-shoot:disabled{opacity:.45;cursor:not-allowed}
+@media (max-width:640px){
+  .game-app[data-carrom] > .ca-board[data-board]{width:100%;padding:6px}
+  .game-app[data-carrom] > .ca-board[data-board]:has(.gui-board-top){padding-top:88px}
+  .ca-meter{width:64px}
+}
+`;
+
 
 export const META = {
     id: "carrom", // harus sama dengan nama file (tanpa .js)
@@ -210,6 +251,7 @@ function predictPath(st, angle, maxLen = 900) {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"carrom"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1054,6 +1096,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"carrom"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);

@@ -18,6 +18,69 @@ export const META = {
     bestKey: "solitaireBest",
 };
 
+const SOL_CSS = `
+/* ---- solitaire (.sol-) ---- */
+.sol.game-fill > .sol-panel[data-board]{position:relative;flex:1 1 auto;min-height:0;min-width:0;display:flex;flex-direction:column;align-items:stretch;padding:56px 10px 10px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden;gap:8px}
+.sol.game-fill > .sol-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.sol .sol-scale{position:relative;flex:1 1 auto;min-height:0;min-width:0;display:flex;align-items:flex-start;justify-content:center;overflow:hidden}
+.sol .sol-board{position:relative;flex:none;user-select:none;-webkit-user-select:none;touch-action:manipulation;outline:none}
+.sol .sol-board *,.sol .sol-board *::before,.sol .sol-board *::after{box-sizing:border-box}
+.sol .sol-card,.sol .sol-slot{position:absolute;border-radius:6px}
+.sol .sol-slot{border:1px dashed var(--gui-line);color:var(--gui-muted)}
+.sol .sol-slot .lab{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;opacity:.55;font-size:18px;line-height:1}
+.sol .sol-slot.colslot{border-color:transparent}
+.sol .sol-slot.colslot.empty{border-color:var(--gui-line)}
+.sol .sol-slot.ok{box-shadow:0 0 0 2px var(--gui-amber)}
+.sol .sol-slot.cur{outline:2px dashed var(--gui-accent);outline-offset:2px}
+.sol .sol-count{position:absolute;right:4px;bottom:3px;padding:1px 5px;border-radius:999px;background:rgba(15,23,42,.65);color:#fff;font:700 10px/1.2 ui-sans-serif,system-ui,sans-serif}
+.sol .sol-card{border:1px solid #dfe4ea;background:#fff;box-shadow:0 1px 2px rgba(20,30,50,.18);cursor:pointer;transition:box-shadow .16s,transform .16s;overflow:hidden}
+.sol .sol-card .rk{position:absolute;top:4px;left:5px;font:700 14px/1 ui-sans-serif,system-ui,sans-serif}
+.sol .sol-card .st-sm{position:absolute;top:4px;right:4px;width:12px;height:12px}
+.sol .sol-card .st-big{position:absolute;left:50%;top:56%;width:28px;height:28px;transform:translate(-50%,-50%);opacity:.18}
+.sol .sol-card .court{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font:800 24px/1 ui-serif,Georgia,serif;opacity:.22}
+.sol .sol-card.back{background:repeating-linear-gradient(135deg,#1d4ed8 0 8px,#2563eb 8px 16px);border-color:#1e40af;cursor:default}
+.sol .sol-card.back::after{content:"";position:absolute;inset:5px;border:1px solid rgba(255,255,255,.35);border-radius:4px}
+.sol .sol-card.sel{box-shadow:0 0 0 2px var(--gui-accent),0 6px 14px rgba(20,30,50,.2);transform:translateY(-2px);z-index:2}
+.sol .sol-card.ok{box-shadow:0 0 0 2px var(--gui-amber)}
+.sol .sol-card.cur{outline:2px dashed var(--gui-accent);outline-offset:2px}
+.sol .sol-opp{flex:none;display:flex;flex-direction:column;gap:4px;align-items:center;padding-top:4px;border-top:1px solid var(--gui-line)}
+.sol .sol-opp[hidden]{display:none!important}
+.sol .sol-opp-head{font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);text-transform:uppercase;letter-spacing:.04em}
+.sol .sol-board.mini .sol-card,.sol .sol-board.mini .sol-slot{cursor:default}
+.sol .sol-bar{display:inline-flex;width:42px;height:6px;margin:0 4px;border-radius:999px;background:var(--gui-line);overflow:hidden;vertical-align:middle}
+.sol .sol-bar > i{display:block;height:100%;background:var(--gui-accent)}
+.sol .gui-chip.opp .sol-bar > i{background:var(--gui-amber)}
+.sol .sol-turnchip.mine{color:var(--gui-green);border-color:color-mix(in srgb,var(--gui-green) 35%,var(--gui-line))}
+.sol .sol-turnchip.theirs{color:var(--gui-amber);border-color:color-mix(in srgb,var(--gui-amber) 35%,var(--gui-line))}
+.sol .sol-msgchip{max-width:min(100%,420px);white-space:normal;line-height:1.35}
+.sol .sol-big{font:800 clamp(28px,5vw,42px)/1 ui-sans-serif,system-ui,sans-serif;text-align:center;margin:4px 0 8px}
+.sol .sol-big.win{color:var(--gui-green)}
+.sol .sol-big.lose{color:var(--gui-red)}
+.sol .sol-big.draw{color:var(--gui-amber)}
+@media (hover:hover){.sol .sol-card:not(.back):hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(20,30,50,.16)}.sol .sol-card.sel:hover{transform:translateY(-2px)}}
+@media (max-width:760px){
+  .sol.game-fill > .sol-panel[data-board]{padding-top:64px;padding-left:6px;padding-right:6px}
+  .sol .sol-msgchip{max-width:100%}
+}
+@media (prefers-reduced-motion:reduce){.sol .sol-card{transition:none}}
+`;
+
+function injectSolStyle() {
+    if (typeof document === "undefined") return;
+    let el = document.getElementById("sol-style");
+    if (!el) {
+        el = document.createElement("style");
+        el.id = "sol-style";
+        document.head.appendChild(el);
+    }
+    el.textContent = SOL_CSS;
+}
+
+function removeSolStyle() {
+    if (typeof document === "undefined") return;
+    document.getElementById("sol-style")?.remove();
+}
+
 /* ---------- card constants ---------- */
 const SUITS = ["spade", "heart", "diamond", "club"];
 const SUIT_MARK = {
@@ -361,6 +424,7 @@ export const _test = { mulberry32, makeSolvableDeal, replaySolution, canTableau,
 /* mount                                                            */
 /* =============================================================== */
 export function mount(root, context = {}) {
+    injectSolStyle();
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1137,6 +1201,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKey);
             window.removeEventListener("resize", onResize);
             offs.forEach((fn) => { try { fn(); } catch (e) { } });
+            removeSolStyle();
             root.replaceChildren();
         },
     };

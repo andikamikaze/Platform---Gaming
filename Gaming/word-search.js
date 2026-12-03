@@ -18,7 +18,71 @@ export const META = {
 };
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- word-search (.wse) ---- */
+.wse.game-fill>[data-board].wse-board{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:12px;overflow:hidden}
+.wse.game-fill>[data-board].wse-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.wse-main{display:flex;gap:16px;flex:1 1 auto;min-height:0;align-items:stretch}
+.wse-boardcol{display:flex;flex-direction:column;align-items:center;gap:10px;flex:1 1 auto;min-width:0;min-height:0}
+.wse-grid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;width:min(100%,520px);aspect-ratio:1;user-select:none;touch-action:none;outline:none}
+.wse-cell{display:grid;place-items:center;aspect-ratio:1;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface);color:var(--gui-ink);font:700 clamp(12px,2.2vw,18px)/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;transition:background .12s,border-color .12s,color .12s,transform .08s}
+.wse-cell:hover{border-color:color-mix(in srgb,var(--gui-accent) 45%,var(--gui-line))}
+.wse-cell.wse-sel{background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.wse-cell.wse-found{background:color-mix(in srgb,var(--gui-green) 18%,var(--gui-surface));border-color:color-mix(in srgb,var(--gui-green) 45%,var(--gui-line));color:var(--gui-green);font-weight:800}
+.wse-cell.wse-reveal{background:color-mix(in srgb,var(--gui-amber) 12%,var(--gui-surface));border-color:color-mix(in srgb,var(--gui-amber) 35%,var(--gui-line))}
+.wse-cell.wse-hint{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--gui-amber) 55%,transparent)}
+.wse-cell.wse-hintpulse{animation:wse-hintpulse 1.1s ease-in-out 3}
+.wse-cell.wse-cur{outline:2px solid var(--gui-accent);outline-offset:1px;z-index:1}
+.wse-cell.wse-good{background:color-mix(in srgb,var(--gui-green) 28%,var(--gui-surface));border-color:var(--gui-green)}
+.wse-cell.wse-bad{background:color-mix(in srgb,var(--gui-red) 14%,var(--gui-surface));border-color:color-mix(in srgb,var(--gui-red) 45%,var(--gui-line));animation:wse-shake .35s ease}
+@keyframes wse-hintpulse{0%,100%{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--gui-amber) 55%,transparent)}50%{box-shadow:inset 0 0 0 2px var(--gui-amber),0 0 0 3px color-mix(in srgb,var(--gui-amber) 20%,transparent)}}
+@keyframes wse-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
+.wse-msg{margin:0;min-height:1.4em;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);text-align:center}
+.wse-side{flex:0 0 220px;min-width:0;display:flex;flex-direction:column;gap:14px;padding:12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:auto}
+.wse-side h3{margin:0 0 8px;font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--gui-muted)}
+.wse-list,.wse-hints{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wse-item{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface);font:700 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.wse-item.wse-done{color:var(--gui-green);border-color:color-mix(in srgb,var(--gui-green) 30%,var(--gui-line));background:color-mix(in srgb,var(--gui-green) 8%,var(--gui-surface))}
+.wse-item.wse-done .wse-word{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--gui-green) 55%,transparent)}
+.wse-coord{margin-left:auto;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);font-style:normal}
+.wse-hintchip{padding:7px 10px;border:1px solid color-mix(in srgb,var(--gui-amber) 30%,var(--gui-line));border-radius:8px;background:color-mix(in srgb,var(--gui-amber) 8%,var(--gui-surface));font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.wse-hintchip b{color:var(--gui-amber)}
+.wse-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-accent);display:inline-block;flex:none}
+.wse-cheatbadge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--gui-amber) 14%,transparent);color:var(--gui-amber);font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em}
+.wse-rules{margin:10px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:6px;color:var(--gui-muted);font-size:13px;line-height:1.45}
+.wse-rules li::marker{color:var(--gui-accent)}
+.wse .gui-pad.custom-pad{display:none;justify-content:center;padding:8px 0 0}
+.wse.wse-pad-on .gui-pad.custom-pad{display:flex}
+.wse-padwrap{display:flex;flex-direction:column;align-items:center;gap:8px}
+.wse-pad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:6px}
+.wse-padbtn{display:grid;place-items:center;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.wse-padbtn:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.wse-padbtn:active{transform:translateY(1px)}
+.wse-padbtn.wse-up{grid-column:2;grid-row:1}
+.wse-padbtn.wse-left{grid-column:1;grid-row:2}
+.wse-padbtn.wse-ok{grid-column:2;grid-row:2;background:var(--gui-accent-soft);border-color:color-mix(in srgb,var(--gui-accent) 35%,var(--gui-line));color:var(--gui-accent);font-size:12px;letter-spacing:.04em}
+.wse-padbtn.wse-right{grid-column:3;grid-row:2}
+.wse-padbtn.wse-down{grid-column:2;grid-row:3}
+.wse-padcancel{border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-muted);font:600 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:8px 12px;cursor:pointer}
+.wse-padcancel:hover:not(:disabled){color:var(--gui-ink);border-color:color-mix(in srgb,var(--gui-accent) 35%,var(--gui-line))}
+.wse-padcancel:disabled{opacity:.45;cursor:default}
+@media (max-width:900px){.wse-side{flex-basis:190px}}
+@media (max-width:640px){
+  .wse.game-fill>[data-board].wse-board{padding:8px}
+  .wse-main{flex-direction:column;gap:10px}
+  .wse-boardcol{width:100%;flex:none}
+  .wse-grid{width:min(100%,420px);gap:3px}
+  .wse-cell{border-radius:6px;font-size:clamp(11px,3.8vw,16px)}
+  .wse-side{flex:none;width:100%;max-height:none;padding:10px;gap:10px}
+  .wse-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .wse-item{padding:6px 8px;font-size:11px}
+}
+@media (pointer:coarse){.wse.wse-pad-on .gui-pad.custom-pad{display:flex}}
+@media (prefers-reduced-motion:reduce){.wse-cell,.wse-padbtn{transition:none!important;animation:none!important}}
+`;
+
 
 /* ============================================================
    PURE LOGIC — seeded, deterministik, bisa dites (export _test)
@@ -147,6 +211,7 @@ export const _test = {
    MOUNT
    ============================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"word-search"), GAME_CSS);
     const { onExit = () => { } } = context;
 
     /* ---------- state & locals ---------- */
@@ -855,6 +920,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"word-search"));
             root.removeEventListener("click", handleClick);
             root.removeEventListener("pointerdown", padPointerDown);
             gridEl.removeEventListener("pointerdown", onGridDown);

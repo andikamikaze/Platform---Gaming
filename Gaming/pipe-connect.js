@@ -4,7 +4,57 @@
   2. Jalankan: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- pipe-connect (.pc-) ---- */
+.pc-status{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#64748b;background:#fff;border:1px solid #e2e8f0;border-radius:999px;padding:5px 10px;white-space:nowrap}
+.pc-status .game-status-dot{width:8px;height:8px;border-radius:50%;background:#94a3b8;display:inline-block;flex:none}
+.pc-status.pc-s-turn .game-status-dot{background:#0284c7}
+.pc-status.pc-s-wait .game-status-dot{background:#d97706}
+.pc-status.pc-s-win .game-status-dot{background:#059669}
+.pc-status.pc-s-bad .game-status-dot{background:#e11d48}
+.pc-you{color:#0284c7;border-color:#bae6fd;background:#f0f9ff}
+.pc-cheat{color:#d97706;border-color:#fde68a;background:#fffbeb}
+.pc-msg-chip{flex:1 1 150px;min-width:0;overflow:hidden;text-overflow:ellipsis;background:transparent;border-color:transparent;color:#64748b}
+.pc-msg-chip.pc-good{color:#0284c7}
+.pc-msg-chip.pc-bad{color:#e11d48}
+.pc-ov-sub{margin:0;font-size:13.5px;color:#64748b;line-height:1.55}
+.pc-draw{font-size:13px;color:#334155;background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;padding:10px 12px;line-height:1.6}
+.pc-sec{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin:4px 0 0}
+.pc-dpad{display:grid;grid-template-areas:". u ." "l . r" ". d .";gap:6px}
+.pc-u{grid-area:u}.pc-d{grid-area:d}.pc-l{grid-area:l}.pc-r{grid-area:r}
+.pc-pad-btn{width:46px;height:46px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;color:#334155;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.pc-pad-btn:active{background:#f0f9ff;border-color:#bae6fd}
+.pc-pad-btn:disabled{opacity:.4;cursor:default}
+.pc-rot{width:56px;height:56px;border-radius:16px}
+.pc-rot-main{background:#0284c7;color:#fff;border-color:#0284c7}
+.pc-rot-main:active{background:#0369a1}
+.pc-pad-col{display:flex;flex-direction:column;gap:8px;align-items:center}
+.pc-pad-cap{font-size:10.5px;color:#94a3b8;font-weight:600}
+.pc [data-board] .gui-board-top{z-index:3}
+.pc [data-board] .gui-ov{z-index:4}
+.pc-board{position:relative;padding:56px 8px 8px;min-height:320px;box-sizing:border-box}
+.pc .pc-board-wrap{width:100%;max-width:460px;max-height:100%;margin:0 auto;aspect-ratio:1/1;background:#fbfcfe;border:1px solid #e8eef5;border-radius:14px;padding:6px;display:flex;align-items:center;justify-content:center}
+.pc .pc-board-svg{width:100%;height:100%;display:block;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.pc .pc-hit rect{cursor:pointer}
+.pc .pc-row{display:flex;gap:8px;flex-wrap:wrap}
+.pc .pc-tut-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.pc .pc-tut-item{display:flex;align-items:center;gap:8px;border:1px solid #eef2f7;border-radius:10px;padding:7px 9px;background:#f8fafc;font-size:11.5px;color:#475569;font-weight:600}
+@keyframes pc-fade{from{opacity:0}to{opacity:1}}
+@keyframes pc-cw{from{transform:rotate(-90deg)}to{transform:rotate(0deg)}}
+@keyframes pc-ccw{from{transform:rotate(90deg)}to{transform:rotate(0deg)}}
+.pc .pc-anim-cw{transform-box:fill-box;transform-origin:center;animation:pc-cw .18s ease-out}
+.pc .pc-anim-ccw{transform-box:fill-box;transform-origin:center;animation:pc-ccw .18s ease-out}
+@keyframes pc-pulse{0%,100%{opacity:.55}50%{opacity:.12}}
+.pc :where(svg,canvas,img){max-width:100%;height:auto}
+.pc.game-fill > .pc-board{flex:1 1 auto;min-height:320px;aspect-ratio:auto;display:flex;align-items:center;justify-content:center;padding:56px 8px 8px;box-sizing:border-box}
+.pc.game-fill > .pc-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,560px)}
+@media (max-width:720px){
+  .pc-board,.pc.game-fill > .pc-board{padding-top:72px}
+}
+`;
+
 
 export const META = {
     id: "pipe-connect",
@@ -18,6 +68,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"pipe-connect"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -724,13 +775,13 @@ export function mount(root, context = {}) {
     }
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
-        if (helpOpen) cheatsOpen = false;
+        if (helpOpen) cheatOpen = false;
         render();
     }
     function restartGame() {
         paused = false;
         helpOpen = false;
-        cheatsOpen = false;
+        cheatOpen = false;
         submitAction({ type: "restart" });
     }
 
@@ -1001,6 +1052,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"pipe-connect"));
             destroyed = true;
             clearTimers();
             root.removeEventListener("click", handleClick);

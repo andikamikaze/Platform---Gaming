@@ -6,7 +6,54 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- screw-out (.so-) ---- */
+.so .gui-board-top{z-index:3}
+.so .gui-ov{z-index:4}
+.so-dot{width:7px;height:7px;border-radius:50%;flex:none}
+.so-chip[data-hud-chip="status"] .so-dot{background:#6366f1}
+.so-chip.turn{border-color:currentColor;background:#fff}
+.so-bar{width:52px;height:4px;border-radius:2px;background:#eef2f7;overflow:hidden;flex:none}
+.so-bar i{display:block;height:100%;background:#6366f1;transition:width .4s linear}
+.so-bar.warn i{background:#ef4444}
+.so-cheat-tag{font-size:10px;color:#b45309;background:#fef3c7;border-radius:999px;padding:3px 8px;border:1px solid #fde68a}
+.so-notice{flex:none;min-height:17px;text-align:center;font-size:12px;color:#64748b}
+.so-panel{filter:drop-shadow(0 2px 2px rgba(15,23,42,.16));transition:opacity .4s}
+.so-panel.gone{opacity:0;pointer-events:none}
+.so-screw:hover .so-head{filter:brightness(1.12)}
+.so-ghost{cursor:pointer;opacity:.7}
+.so-xray .so-ghost{opacity:1}
+.so-selring{animation:so-spin 7s linear infinite;transform-box:fill-box;transform-origin:center;pointer-events:none}
+.so-pad button{height:44px;min-width:44px;border:1px solid #e2e8f0;background:#fff;border-radius:12px;color:#334155;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0 10px}
+.so-pad button:active{background:#f1f5f9}
+.so-pad .so-pad-pick{flex:1;max-width:170px;background:#0f172a;color:#fff;border-color:#0f172a;gap:7px;font-size:13px;font-weight:600}
+.so-pad .so-pad-pick:disabled{background:#94a3b8;border-color:#94a3b8}
+.so-pad svg{width:18px;height:18px}
+.so.game-fill>.so-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;position:relative;display:flex;flex-direction:column;min-width:0;padding:64px 8px 8px;border:1px solid #eef2f7;border-radius:12px;background:#f8fafc;background-image:radial-gradient(#e2e8f0 1px,transparent 1px);background-size:16px 16px;overflow:hidden}
+.so.game-fill>.so-board:has(.gui-ov:not([hidden])){min-height:min(72dvh,560px)}
+.so-play{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;position:relative}
+.so-svg{display:block;width:100%;flex:1 1 auto;min-height:0;touch-action:manipulation;cursor:pointer}
+.so-screw{cursor:pointer}
+.so-screw.out{opacity:0;transform:rotate(540deg) scale(.15);transform-box:fill-box;transform-origin:center;transition:transform .45s ease-in,opacity .4s ease-in;pointer-events:none}
+.so-screw.loose .so-cross{transform:rotate(45deg);transform-box:fill-box;transform-origin:center}
+@keyframes so-hint{0%,100%{filter:none}50%{filter:brightness(1.5) drop-shadow(0 0 5px #f59e0b)}}
+.so-xray .so-ghost .so-gdot{transform:scale(1.7);transform-box:fill-box;transform-origin:center}
+@keyframes so-spin{to{transform:rotate(360deg)}}
+.so-tray{flex:none;display:flex;gap:10px;justify-content:center;padding:8px 0 2px;position:relative}
+.so-slot{width:76px;min-height:40px;border:1.5px dashed #cbd5e1;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:5px;padding:4px;background:#fff}
+.so-slot.full{border-style:solid;border-color:#94a3b8}
+.so-slot i{width:14px;height:14px;border-radius:50%;border:1.5px solid rgba(15,23,42,.35)}
+.so-slot.pop{animation:so-pop .4s ease}
+@keyframes so-pop{50%{transform:scale(1.12)}}
+@keyframes so-shake{30%{transform:translateX(-5px)}70%{transform:translateX(5px)}}
+.so-score-line{font-size:14px;color:#0f172a;font-weight:600}
+.so-row{display:flex;gap:8px;flex-wrap:wrap}
+.so-keys{font-size:12px;color:#475569;line-height:1.8}
+@media (max-width:640px){.so.game-fill>.so-board{padding-top:72px}}
+`;
+
 
 export const META = {
     id: "screw-out",
@@ -439,6 +486,7 @@ function reduce(prev, action, actor) {
    MOUNT - UI, physics FX, input, networking.
    ============================================================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"screw-out"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const authority = !online || room.isHost;
@@ -1225,6 +1273,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"screw-out"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);

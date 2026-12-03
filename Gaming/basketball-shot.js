@@ -1,6 +1,37 @@
 /* ==== games/basketball-shot.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- basketball-shot (.bsh-) ---- */
+.bsh{color:#e8eefb;font-variant-numeric:tabular-nums;width:100%;height:100%;min-height:0}
+.bsh .game-panel[data-board]{position:relative;width:100%;flex:1 1 auto;min-height:0;border:1px solid var(--gui-line);border-radius:10px;background:var(--court,#0f1830);overflow:hidden}
+.bsh .game-panel[data-board]:has(.gui-board-top){padding-top:56px}
+.bsh [data-board] .gui-board-top{z-index:3}
+.bsh [data-board] .gui-ov{z-index:4}
+.bsh.game-fill > .bsh-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.bsh.game-fill > .bsh-board:not(:has(.gui-ov:not([hidden]))){aspect-ratio:880/520;flex:0 0 auto}
+.bsh.game-fill > .bsh-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto;padding-top:0}
+.bsh .bsh-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.bsh .bsh-board:has(.gui-ov:not([hidden])) .bsh-svg{position:absolute;inset:0}
+.bsh .bsh-flash{position:absolute;left:0;right:0;top:15%;text-align:center;font-size:22px;font-weight:800;color:#fbbf24;pointer-events:none;letter-spacing:.02em;z-index:2}
+.bsh .gui-board-top .gui-info{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.bsh .gui-board-top .gui-info>.bsh-angle{justify-self:start}
+.bsh .bsh-score-wrap{justify-self:center}
+.bsh .bsh-score{gap:10px;padding:5px 14px;color:var(--gui-ink)}
+.bsh .bsh-score .bsh-side{display:inline-flex;align-items:center;gap:6px;color:var(--gui-muted)}
+.bsh .bsh-score .bsh-side b{font-size:19px;line-height:1;font-variant-numeric:tabular-nums;color:var(--gui-ink)}
+.bsh .bsh-score .bsh-side.on b{color:#fbbf24}
+.bsh .bsh-score .bsh-side .nm{max-width:110px;overflow:hidden;text-overflow:ellipsis}
+.bsh .bsh-score-sep{font-style:normal;color:var(--gui-muted);font-size:13px}
+.bsh .bsh-angle{min-width:52px;text-align:center;font-size:13px;color:var(--gui-muted);font-variant-numeric:tabular-nums}
+.bsh .bsh-angle b{color:var(--gui-ink);font-size:15px}
+@media (max-width:640px){
+  .bsh .game-panel[data-board]:has(.gui-board-top){padding-top:64px}
+  .bsh.game-fill > .bsh-board:has(.gui-ov:not([hidden])){padding-top:0}
+}
+`;
+
 
 /* Template-compatible module: export function mount(root, context).
    Register its metadata + module path in GAMES inside app.js, e.g.:
@@ -222,6 +253,7 @@ function freshState(names, hostSlot) {
 /* ------------------------------- module ------------------------------- */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"basketball-shot"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = false;
     let roomData = null;
@@ -1103,6 +1135,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"basketball-shot"));
             if (destroyed) return;
             destroyed = true;
             if (raf) cancelAnimationFrame(raf);

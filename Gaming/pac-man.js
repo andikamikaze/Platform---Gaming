@@ -1,5 +1,48 @@
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- pac-man (.pm-) ---- */
+.pm.game-fill{display:flex;flex-direction:column;gap:8px;min-height:0;width:100%;max-width:720px;margin:0 auto}
+.pm.game-fill>.pm-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:0;aspect-ratio:auto;padding:64px 8px 8px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.pm.game-fill>.pm-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);padding-top:64px}
+.pm.game-fill>.pm-panel[data-board]:has(.gui-board-top){padding-top:64px}
+.pm .pm-svg{display:block;width:min(100%,560px);max-width:100%;height:auto;max-height:100%;aspect-ratio:304/240;touch-action:none;user-select:none;-webkit-user-select:none}
+.pm .pm-msg{position:absolute;left:50%;top:calc(64px + 6px);transform:translateX(-50%);padding:6px 12px;border:1px solid var(--gui-line);border-radius:999px;background:color-mix(in srgb,var(--gui-surface) 92%,transparent);color:var(--gui-ink);font:600 12px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;opacity:0;pointer-events:none;transition:opacity .18s;white-space:nowrap;z-index:2}
+.pm .pm-msg.show{opacity:1}
+.pm .pm-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);color:var(--gui-muted);font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+.pm .pm-chip b{color:var(--gui-ink);font-weight:700}
+.pm .pm-dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
+.pm .pm-status{gap:5px}
+.pm .pm-status-dot{width:7px;height:7px;border-radius:50%;background:#64748b;flex:none;display:inline-block}
+.pm .pm-lives{display:inline-flex;align-items:center;gap:2px;min-height:16px}
+.pm .pm-life{width:14px;height:14px;display:block;flex:none}
+.pm .pm-row{display:flex;gap:8px;flex-wrap:wrap}
+.pm .pm-pad{display:none;align-items:center;justify-content:space-between;gap:12px;margin-top:2px;user-select:none}
+.pm.pm-touch .pm-pad,.pm.touch .pm-pad{display:flex}
+@media(pointer:coarse){.pm .pm-pad{display:flex}}
+.pm .pm-dpad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:6px}
+.pm .pm-dbtn{display:flex;align-items:center;justify-content:center;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.pm .pm-dbtn:active{background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.pm .pm-dbtn svg{width:22px;height:22px;stroke:currentColor;stroke-width:2.2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.pm .pm-dbtn[data-dir="up"]{grid-column:2;grid-row:1}
+.pm .pm-dbtn[data-dir="left"]{grid-column:1;grid-row:2}
+.pm .pm-dbtn[data-dir="right"]{grid-column:3;grid-row:2}
+.pm .pm-dbtn[data-dir="down"]{grid-column:2;grid-row:3}
+.pm .pm-hint{color:var(--gui-muted);font-size:11px;line-height:1.45;max-width:260px}
+.pm .pm-pellet{animation:pm-pellet 1s ease-in-out infinite alternate}
+@keyframes pm-pellet{from{opacity:.55;r:3.4}to{opacity:1;r:4.6}}
+@media(max-width:640px){
+  .pm.game-fill>.pm-panel[data-board]{padding:72px 6px 6px}
+  .pm.game-fill>.pm-panel[data-board]:has(.gui-ov:not([hidden])){padding-top:72px}
+  .pm.game-fill>.pm-panel[data-board]:has(.gui-board-top){padding-top:72px}
+  .pm .pm-msg{top:calc(72px + 4px)}
+  .pm .pm-hint{display:none}
+  .pm .pm-pad{justify-content:center}
+  .pm .pm-dpad{grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px);gap:5px}
+}
+`;
+
 
 /* ==== GAME: pac-man.js ==== */
 /* Pac Man — mengikuti template game (export META + mount).
@@ -182,6 +225,7 @@ function genMaze(seed) {
 
 /* ============================ mount ============================ */
 export function mount(root, context) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"pac-man"), GAME_CSS);
     context = context || {};
     const onExit = context.onExit || function () { };
     const playerIndex = 0;
@@ -289,9 +333,9 @@ export function mount(root, context) {
         build(padEl, { mk }) {
           const pad = mk("div", { class: "pm-pad" }, padEl);
           const dpad = mk("div", { class: "pm-dpad" }, pad);
-          for (const [dir, d] of [["up", "M5 15l7-7 7 7"], ["left", "M15 5l-7 7 7 7"], ["down", "M5 9l7 7 7-7"], ["right", "M9 5l7 7-7 7"]]) {
+          for (const [dir, icon] of [["up", "arrowUp"], ["left", "arrowLeft"], ["down", "arrowDown"], ["right", "arrowRight"]]) {
             const b = mk("button", { class: "pm-dbtn", type: "button", "data-dir": dir, "aria-label": dir }, dpad);
-            b.insertAdjacentHTML("beforeend", `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`);
+            b.insertAdjacentHTML("beforeend", iconSVG(icon, { size: 22 }));
           }
           mk("div", { class: "pm-hint", text: "Arrow / WASD · klik papan untuk belok · P pause · C cheats · H bantuan" }, pad);
         },
@@ -1085,6 +1129,7 @@ export function mount(root, context) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"pac-man"));
             destroyed = true;
             if (raf) cancelAnimationFrame(raf);
             document.removeEventListener("keydown", onKey);

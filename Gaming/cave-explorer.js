@@ -1,5 +1,39 @@
 /* ==== GAME: cave-explorer.js ==== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- cave-explorer (.ce-) ---- */
+.game-app[data-ce] > .ce-panel[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:min(70dvh,560px);padding:56px 8px 8px;border:0;border-radius:12px;overflow:hidden;background:#0e1322}
+.game-app[data-ce] > .ce-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.game-app[data-ce] .ce-panel[data-board] .gui-board-top{z-index:3}
+.game-app[data-ce] .ce-panel[data-board] .gui-ov{z-index:4;align-items:start;padding-top:clamp(12px,3vh,28px)}
+.ce-board{display:block;flex:1 1 0;width:100%;height:100%;min-height:0;touch-action:none;user-select:none;-webkit-user-select:none}
+.ce-ripple{position:absolute;z-index:5;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid rgba(56,189,248,.9);border-radius:50%;pointer-events:none;animation:ceRipple .5s ease-out forwards}
+@keyframes ceRipple{from{transform:scale(.3);opacity:.9}to{transform:scale(2.6);opacity:0}}
+.ce-run .ce-legA{animation:ceLeg .26s linear infinite alternate}
+.ce-run .ce-legB{animation:ceLeg .26s linear infinite alternate-reverse}
+@keyframes ceLeg{to{transform:translateY(-3px)}}
+.ce-flame{transform-origin:center bottom;animation:ceFlame .6s ease-in-out infinite alternate}
+@keyframes ceFlame{from{transform:scaleY(.85) rotate(-3deg)}to{transform:scaleY(1.08) rotate(3deg)}}
+.ce-warn{animation:ceWarn .16s linear infinite alternate}
+@keyframes ceWarn{to{opacity:.35}}
+.ce-fx{fill:var(--gui-ink);font:800 16px/1 ui-monospace,SFMono-Regular,Menlo,monospace;paint-order:stroke;stroke:var(--gui-surface);stroke-width:3px;pointer-events:none;text-anchor:middle}
+.ce-count{fill:#e2e8f0;font:800 92px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:4px;text-anchor:middle;paint-order:stroke;stroke:rgba(14,19,34,.8);stroke-width:10px;pointer-events:none}
+.ce-count.go{fill:#34d399;font-size:76px}
+.ce-count-hint{fill:#94a3b8;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:5px;text-anchor:middle;paint-order:stroke;stroke:rgba(14,19,34,.8);stroke-width:4px;pointer-events:none}
+.ce-track{position:relative;display:inline-flex;flex:none;align-items:center;width:clamp(96px,13vw,168px);height:10px;padding:0 5px;border-radius:999px}
+.ce-track b{position:absolute;z-index:0;left:5px;right:5px;top:50%;height:2px;border-radius:2px;background:var(--gui-line);transform:translateY(-50%)}
+.ce-track i{position:absolute;z-index:1;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border:2px solid var(--gui-surface);border-radius:50%;box-shadow:0 0 0 1px var(--gui-line);transition:left .12s linear}
+@media (max-width:640px){
+  .game-app[data-ce] > .ce-panel[data-board]{min-height:min(62dvh,480px);padding:72px 6px 6px}
+  .game-app[data-ce] > .ce-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,560px)}
+  .game-app[data-ce] .ce-panel[data-board] .gui-ov{padding-top:8px}
+  .ce-track{width:76px}
+  .ce-count{font-size:64px}
+  .ce-count.go{font-size:56px}
+}
+`;
+
 
 /*
 - Cave Explorer (template ES-module: export META + mount).
@@ -392,6 +426,7 @@ export const __test = {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"cave-explorer"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || Boolean(room.isHost);
@@ -1178,6 +1213,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"cave-explorer"));
             if (raf) cancelAnimationFrame(raf);
             raf = 0;
             root.removeEventListener("click", handleClick);

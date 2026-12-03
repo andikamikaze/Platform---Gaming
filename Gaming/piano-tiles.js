@@ -6,7 +6,54 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+[data-pt]{--me:#111827;--op:#0f766e;--accent:#8b5cf6;--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--bg:#fbfbfd;color:var(--ink)}
+[data-pt] .pt-board{--pt-top:52px;position:relative;width:min(100%,360px);min-height:420px;margin:0 auto;padding:var(--pt-top) 0 0;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--bg);user-select:none;box-sizing:border-box}
+[data-pt] .pt-prog{position:absolute;top:var(--pt-top);left:0;right:0;height:4px;z-index:2;background:var(--line);overflow:hidden}
+[data-pt] .pt-prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .18s}
+[data-pt] .pt-svg{width:100%;height:100%;display:block;touch-action:manipulation}
+[data-pt] .pt-lane{fill:#ffffff;stroke:#eef0f3;stroke-width:1;cursor:pointer}
+[data-pt] .pt-lane:active{fill:#f5f3ff}
+[data-pt] .pt-zone{fill:#8b5cf60d;stroke:#8b5cf633;stroke-dasharray:5 5}
+[data-pt] .pt-line{stroke:var(--accent);stroke-width:2}
+[data-pt] .pt-tile{stroke:none}
+[data-pt] .pt-tile.mine{stroke:var(--accent);stroke-width:2}
+[data-pt] .pt-tile.hit{fill:#86efac;opacity:.5;stroke:none}
+[data-pt] .pt-judge,[data-pt] .pt-toast{font-family:inherit;font-weight:800;text-anchor:middle;opacity:0}
+[data-pt] .pt-judge{font-size:26px}
+[data-pt] .pt-toast{font-size:17px;fill:var(--ink)}
+[data-pt] .pt-judge.show{animation:ptJudge .55s ease-out}
+[data-pt] .pt-toast.show{animation:ptToast 1.6s ease-out}
+@keyframes ptJudge{0%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-24px)}}
+@keyframes ptToast{0%{opacity:0}12%{opacity:1}75%{opacity:1}100%{opacity:0}}
+[data-pt] .pt-pad{flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:min(100%,360px);margin:0 auto}
+[data-pt] .pt-key{min-height:56px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:700;font-size:15px;color:var(--ink);touch-action:manipulation;transition:transform .15s,background .15s,border-color .15s}
+[data-pt] .pt-key i{width:22px;height:4px;border-radius:2px;background:var(--me)}
+[data-pt] .pt-key:active{transform:scale(.97);background:#f5f3ff;border-color:var(--accent)}
+@media (hover:hover) and (pointer:fine){[data-pt] .pt-key{min-height:44px}}
+[data-pt] .pt-legend{display:inline-flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:11px;color:var(--mut)}
+[data-pt] .pt-legend i{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:5px;vertical-align:-1px}
+[data-pt] .pt-legend [data-el="swMe"]{background:var(--me)}
+[data-pt] .pt-legend [data-el="swOp"]{background:var(--op)}
+[data-pt] .game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
+[data-pt] .pt-stats-table{width:100%;border-collapse:collapse;font-size:12px}
+[data-pt] .pt-stats-table td,[data-pt] .pt-stats-table th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+[data-pt] .pt-stats-table td:first-child,[data-pt] .pt-stats-table th:first-child{text-align:left;color:var(--mut);font-weight:400}
+[data-pt] [data-el="ovBadge"]{margin:0;font-size:11px;color:#b45309;background:#fef3c7;border-radius:8px;padding:6px 12px}
+[data-pt] [data-board] .gui-board-top{z-index:3}
+[data-pt] [data-board] .gui-ov{z-index:4}
+@media (max-width:640px){
+  [data-pt] .pt-board{--pt-top:60px}
+  [data-pt] .pt-key{min-height:60px}
+  [data-pt] .pt-legend{gap:8px;font-size:10px}
+}
+@media (prefers-reduced-motion:reduce){
+  [data-pt] .pt-prog i,[data-pt] .pt-key{transition:none}
+  [data-pt] .pt-judge.show,[data-pt] .pt-toast.show{animation:none;opacity:0}
+}
+`;
 
 export const META = {
     id: "piano-tiles",
@@ -120,6 +167,7 @@ function judge(dist, mult) {
 
 /* ============================ mount ============================ */
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
@@ -868,6 +916,7 @@ export function mount(root, context = {}) {
             document.removeEventListener("visibilitychange", handleVis);
             for (const u of subs) { try { u(); } catch (e) { } }
             if (AC) { try { AC.close(); } catch (e) { } AC = null; }
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

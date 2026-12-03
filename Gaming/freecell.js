@@ -1,4 +1,31 @@
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- freecell (.fc-) ---- */
+.fc.game-fill > .fc-panel[data-board]{position:relative;flex:1 1 auto;min-height:0;min-width:0;aspect-ratio:auto;display:flex;flex-direction:column;padding:0;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:hidden}
+.fc.game-fill > .fc-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.fc [data-board] .gui-board-top{z-index:3}
+.fc [data-board] .gui-ov{z-index:4}
+.fc .fc-wrap{position:relative;flex:1 1 auto;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:56px 8px 8px;box-sizing:border-box}
+.fc .fc-board{position:relative;flex:none;border-radius:10px;background:transparent;outline:none;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.fc .fc-board *,.fc .fc-board *::before,.fc .fc-board *::after{box-sizing:border-box}
+.fc .slot{position:absolute;border:1px dashed var(--gui-line);border-radius:6px;cursor:pointer}
+.fc .slot .lab{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--gui-muted);font-weight:700;opacity:.55}
+.fc .slot.colbase{border-color:transparent}
+.fc .slot.colbase.empty{border-color:var(--gui-line)}
+.fc .card{position:absolute;border:1px solid #dfe4ea;border-radius:6px;background:#fff;box-shadow:0 1px 2px rgba(20,30,50,.18);cursor:pointer;transition:box-shadow .16s,transform .16s}
+.fc .card .rk{position:absolute;font-weight:700;line-height:1}
+.fc .card .cs{position:absolute;line-height:0}
+.fc .card .pip{position:absolute;left:50%;top:58%;transform:translate(-50%,-50%);opacity:.13;line-height:0}
+.fc .card.sel{box-shadow:0 0 0 2px var(--gui-accent),0 4px 10px rgba(20,30,50,.18);transform:translateY(-2px)}
+.fc .card.hint,.fc .slot.hint{box-shadow:0 0 0 2px var(--gui-amber)}
+.fc .card.cur,.fc .slot.cur{outline:2px dashed var(--gui-accent);outline-offset:2px}
+.fc .fc-board.wild .card.sel{box-shadow:0 0 0 2px var(--gui-amber),0 4px 10px rgba(20,30,50,.18)}
+@media (hover:hover){.fc .card:hover{transform:translateY(-1px);box-shadow:0 3px 8px rgba(20,30,50,.16)}}
+@media (max-width:640px){.fc .fc-wrap{padding-top:64px}}
+@media (prefers-reduced-motion:reduce){.fc .card{transition:none}}
+`;
+
 
 /* ================================================================ */
 /*  freecell.js - FreeCell                                          */
@@ -19,6 +46,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"freecell"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
     let dead = false;
@@ -596,7 +624,10 @@ export function mount(root, context = {}) {
     /* ---------- rendering ---------- */
     function metrics(maxN) {
         const w = Math.max(280, wrapEl.clientWidth || 640);
-        const availH = wrapEl.clientHeight || 0;
+        const cs = getComputedStyle(wrapEl);
+        const padTop = parseFloat(cs.paddingTop) || 0;
+        const padBottom = parseFloat(cs.paddingBottom) || 0;
+        const availH = Math.max(0, (wrapEl.clientHeight || 0) - padTop - padBottom);
         const pad = w < 460 ? 8 : 14;
         const gap = w < 460 ? 5 : 8;
         let cw = Math.floor((w - pad * 2 - gap * 7) / 8);
@@ -930,6 +961,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"freecell"));
             dead = true;
             root.removeEventListener("click", handleClick);
             boardEl.removeEventListener("dblclick", handleDbl);

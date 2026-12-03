@@ -10,7 +10,7 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
     id: "stickman-hack-slash", // harus sama dengan nama file (tanpa .js)
@@ -22,6 +22,34 @@ export const META = {
     bg: ["#7f1d1d", "#1e1b4b"],
     bestKey: "stickmanHsBest",
 };
+
+/* CSS gameplay (recovered from git history; board-top overlay z-3, modals z-4 via game-ui). */
+const GAME_CSS = `
+  .hs-app .hs-statusdot{width:7px;height:7px;border-radius:50%;background:#34d399;display:inline-block;animation:hsPulse 2s infinite;flex:none}
+  @keyframes hsPulse{50%{opacity:.35}}
+  .hs-app .hs-hpbar{width:90px;height:7px;background:#1e2749;border-radius:99px;overflow:hidden;display:inline-block;vertical-align:middle}
+  .hs-app .hs-hpfill{height:100%;width:100%;background:#34d399;border-radius:99px;transition:width .15s,background .3s;display:block}
+  .hs-app .hs-progress{position:relative;width:120px;height:10px;background:#10152b;border:1px solid #232b52;border-radius:99px;flex:none;display:inline-block;vertical-align:middle}
+  .hs-app .hs-pdot{position:absolute;top:50%;width:10px;height:10px;border-radius:50%;transform:translate(-50%,-50%);transition:left .12s linear;border:2px solid #0b0e1a;z-index:2}
+  .hs-app .hs-pflag{position:absolute;right:4px;top:50%;transform:translateY(-50%);font-size:9px;line-height:1}
+  .hs-app .hs-cptick{position:absolute;top:-2px;bottom:-2px;width:2px;background:#334155;border-radius:2px}
+  .hs-app .hs-panel{position:relative;width:100%;aspect-ratio:16/9;min-height:260px;background:#0b0e1a;border:1px solid #1f2748;border-radius:14px;overflow:hidden}
+  .hs-app .hs-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+  .hs-app .hs-banner{position:absolute;top:24%;left:0;right:0;text-align:center;font-size:clamp(20px,4vw,34px);font-weight:800;color:#fff;letter-spacing:2px;text-shadow:0 4px 18px #000;pointer-events:none;z-index:2;animation:hsPop .45s ease}
+  .hs-app .hs-banner[hidden]{display:none}
+  @keyframes hsPop{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+  .hs-app .hs-vbtn{width:62px;height:62px;border-radius:50%;border:1px solid rgba(148,163,184,.35);background:rgba(15,20,40,.55);color:#e2e8f0;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;backdrop-filter:blur(2px);cursor:pointer}
+  .hs-app .hs-vbtn svg{width:26px;height:26px;pointer-events:none}
+  .hs-app .hs-vbtn:active{transform:scale(.92);background:rgba(125,211,252,.25)}
+  .hs-app .hs-vbtn.jmp{border-color:rgba(125,211,252,.55);color:#7dd3fc}
+  .hs-app .hs-vbtn.atk{border-color:rgba(253,224,71,.55);color:#fde047}
+  @media (max-width:640px){
+    .hs-app .hs-progress{width:84px}
+    .hs-app .hs-hpbar{width:60px}
+  }
+  @media (max-width:390px){.hs-app .hs-vbtn{width:56px;height:56px}}
+  @media (prefers-reduced-motion:reduce){.hs-app *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+`;
 
 /* ============================================================
    BAGIAN MURNI (tanpa DOM) — konstanta fisika & generator level.
@@ -245,6 +273,7 @@ export function mount(root, context = {}) {
         },
       },
     });
+    ensureGameStyle(META.id, GAME_CSS);
 
     const qs = (s, r) => (r || root).querySelector(s);
     const appEl = ui.app;
@@ -1232,6 +1261,7 @@ export function mount(root, context = {}) {
             if (raf) cancelAnimationFrame(raf);
             clearTimeout(inTimer);
             if (AC) { try { AC.close(); } catch (e) { } }
+            removeGameStyle(META.id);
         },
     };
 }

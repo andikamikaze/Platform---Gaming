@@ -5,7 +5,62 @@
   - Setelah menyalin file ini, jalankan: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+import { iconSVG } from "../JS/icons.js";
+
+const GAME_CSS = `
+/* ---- mob-control (.mc-) ---- */
+.game-app[data-mc] > .mc-board[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:0;width:100%;padding:46px 8px 8px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:#0b1526}
+.game-app[data-mc] > .mc-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.game-app[data-mc] [data-board] .gui-board-top{z-index:3}
+.game-app[data-mc] [data-board] .gui-ov{z-index:4}
+.game-app[data-mc] .mc-canvas{display:block;width:min(100%,420px);max-height:100%;height:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.game-app[data-mc] .mc-toast{position:absolute;left:50%;top:48px;transform:translateX(-50%);z-index:2;padding:6px 12px;border-radius:999px;background:rgba(11,21,38,.88);border:1px solid rgba(148,163,184,.28);color:#e2e8f0;font:700 11px/1.2 ui-monospace,monospace;letter-spacing:.03em;white-space:nowrap;pointer-events:none}
+.game-app[data-mc] .mc-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);color:var(--gui-muted);font:600 10px/1 ui-monospace,monospace;white-space:nowrap}
+.game-app[data-mc] .mc-chip b{color:var(--gui-ink);font-weight:700;font-variant-numeric:tabular-nums}
+.game-app[data-mc] .mc-side{font-weight:700}
+.game-app[data-mc] .mc-status{color:var(--gui-ink)}
+.game-app[data-mc] .gui-info .mc-chip{font-size:10px}
+
+/* Overlays */
+.game-app[data-mc] .mc-sub{margin:0 0 10px;font:600 11px/1.6 ui-monospace,monospace;color:var(--gui-muted)}
+.game-app[data-mc] .mc-howto{margin:0;padding-left:18px;display:grid;gap:8px;font:600 11px/1.65 ui-monospace,monospace;color:var(--gui-muted)}
+.game-app[data-mc] .mc-howto b{color:var(--gui-ink)}
+.game-app[data-mc] .mc-key,.game-app[data-mc] .gui-kbd{display:inline-block;padding:1px 5px;border:1px solid var(--gui-line);border-bottom-width:2px;border-radius:5px;background:var(--gui-surface-soft);color:var(--gui-ink);font:inherit;line-height:1.2}
+.game-app[data-mc] .mc-win{color:var(--gui-green)}
+.game-app[data-mc] .mc-lose{color:var(--gui-red)}
+
+/* SVG labels */
+.game-app[data-mc] .mc-baselab{font:700 11px/1 ui-monospace,monospace;letter-spacing:.08em;text-anchor:middle;fill:currentColor}
+.game-app[data-mc] .mc-gatetx{font:800 13px/1 ui-monospace,monospace;text-anchor:middle}
+.game-app[data-mc] .mc-champtx{font:800 10px/1 ui-monospace,monospace;text-anchor:middle;fill:#422006}
+.game-app[data-mc] .mc-youtx{font:700 9px/1 ui-monospace,monospace;text-anchor:middle;letter-spacing:.06em}
+
+/* Touch pad */
+.game-app[data-mc] .gui-pad.custom-pad{margin-top:10px}
+.game-app[data-mc] .mc-pad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:100%}
+.game-app[data-mc] .mc-pad button{min-height:48px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);font:700 12px/1 ui-monospace,monospace;letter-spacing:.04em;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.game-app[data-mc] .mc-pad button svg{display:block;flex:none}
+.game-app[data-mc] .mc-pad button:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.game-app[data-mc] .mc-pad button:active,.game-app[data-mc] .mc-pad button.on{background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.game-app[data-mc] .mc-pad .mc-fire{color:#f59e0b;border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08)}
+.game-app[data-mc] .mc-pad .mc-fire:active,.game-app[data-mc] .mc-pad .mc-fire.on{background:rgba(245,158,11,.18);color:#fbbf24}
+.game-app[data-mc] .mc-pad .mc-champbtn{color:#38bdf8;border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.08);font-size:11px}
+.game-app[data-mc] .mc-pad .mc-champbtn:disabled{opacity:.45;cursor:not-allowed}
+.game-app[data-mc] .mc-hint{margin:8px 0 0;font:600 10px/1.5 ui-monospace,monospace;color:var(--gui-muted);text-align:center}
+
+@media (max-width:640px){
+  .game-app[data-mc] > .mc-board[data-board]{padding:42px 6px 6px;border-radius:10px}
+  .game-app[data-mc] .mc-canvas{width:min(100%,100%)}
+  .game-app[data-mc] .mc-toast{top:44px;font-size:10px;padding:5px 10px;max-width:calc(100% - 16px);white-space:normal;text-align:center}
+  .game-app[data-mc] .mc-pad{gap:6px}
+  .game-app[data-mc] .mc-pad button{min-height:44px;font-size:11px;border-radius:10px}
+}
+@media (pointer:coarse){
+  .game-app[data-mc] .gui-pad.custom-pad{display:flex;flex-direction:column}
+}
+`;
+
 
 export const META = {
     id: "mob-control",
@@ -375,6 +430,7 @@ export const __test = {
    guest mengirim input & merender snapshot yang diinterpolasi.
 ===================================================================== */
 export function mount(root, context = {}) {
+  ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || room.isHost;
@@ -516,7 +572,12 @@ export function mount(root, context = {}) {
             ["right", "Move cannon right", ""],
             ["fire", "Hold to fire", "mc-fire"],
             ["champ", "Deploy champion", "mc-champbtn"],
-          ]) mk("button", { type: "button", class: cls, "data-pad": v, "data-hud": v === "champ" ? "champ" : undefined, "aria-label": label, text: v === "fire" ? "FIRE" : v === "champ" ? "CHAMP ×3" : v === "left" ? "◀" : "▶" }, pad);
+          ]) {
+            const btn = mk("button", { type: "button", class: cls, "data-pad": v, "data-hud": v === "champ" ? "champ" : undefined, "aria-label": label }, pad);
+            if (v === "left") btn.innerHTML = iconSVG("arrowLeft", { size: 18 });
+            else if (v === "right") btn.innerHTML = iconSVG("arrowRight", { size: 18 });
+            else btn.textContent = v === "fire" ? "FIRE" : "CHAMP ×3";
+          }
           mk("p", { class: "mc-hint", "data-hint": "" }, padEl);
         },
       },
@@ -1010,6 +1071,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(META.id);
             destroyed = true;
             if (raf) cancelAnimationFrame(raf);
             root.removeEventListener("click", handleClick);

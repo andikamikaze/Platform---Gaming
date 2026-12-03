@@ -3,7 +3,28 @@
    Fixed, hand-validated levels. Grab the gold key, outstep the dead, escape.
    Enemies telegraph and move on a cadence, so damage is never guaranteed. */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- mini-dungeon (.md-) ---- */
+.game-app[data-md] > .md-board[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:min(70dvh,560px);padding:56px 8px 8px;border:0;border-radius:12px;overflow:hidden;background:#0a0e15}
+.game-app[data-md] > .md-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.game-app[data-md] .md-board[data-board] .gui-board-top{z-index:3}
+.game-app[data-md] .md-board[data-board] .gui-ov{z-index:4;align-items:start;padding-top:clamp(12px,3vh,28px)}
+.md-canvas{display:block;flex:1 1 0;width:100%;height:100%;min-height:0;touch-action:none;user-select:none;-webkit-user-select:none}
+.md-hearts{display:inline-flex;gap:2px;align-items:center}
+.md-hearts svg{display:block;flex:none}
+.md-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-muted);display:inline-block;flex:none;margin-right:6px;vertical-align:middle}
+.md-dot.on{background:var(--gui-green);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.md-beat{width:10px;height:10px;border-radius:2px;background:var(--gui-accent-soft);display:inline-block;flex:none;transform:rotate(45deg);vertical-align:middle}
+.md-toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:6px 12px;border:1px solid var(--gui-line);border-radius:999px;background:color-mix(in srgb,var(--gui-surface) 92%,transparent);color:var(--gui-ink);font:600 11px/1.2 ui-monospace,monospace;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .2s;z-index:3;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
+@media (max-width:640px){
+  .game-app[data-md] > .md-board[data-board]{min-height:min(62dvh,480px);padding:72px 6px 6px}
+  .game-app[data-md] > .md-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,560px)}
+  .game-app[data-md] .md-board[data-board] .gui-ov{padding-top:8px}
+}
+`;
+
 
 export const META = {
     id: "mini-dungeon",
@@ -359,6 +380,7 @@ function act(s, action, seat) {
 
 /* ---------------- mount ---------------- */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"mini-dungeon"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
     let helpOpen = true; // "How to play" appears first on game entry.
@@ -1013,6 +1035,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"mini-dungeon"));
             destroyed = true;
             if (raf) cancelAnimationFrame(raf);
             document.removeEventListener("keydown", onKey);

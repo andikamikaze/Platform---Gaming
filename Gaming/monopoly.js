@@ -1,5 +1,123 @@
 ﻿/* ==== games/monopoly.js ==== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- monopoly (.mo-root) ---- */
+.mo-root{--mo-board-max:min(760px,100%);--mo-side-min:260px;--mo-side-max:340px}
+.mo-board{position:relative;display:flex;flex-direction:column;padding:52px 12px 12px;overflow:visible}
+.mo-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.mo-board .gui-board-top{z-index:3;pointer-events:none}
+.mo-board .gui-ov{z-index:4}
+.mo-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(var(--mo-side-min),var(--mo-side-max));gap:12px;align-items:start;min-height:0;width:100%}
+.mo-boardwrap{position:relative;width:100%;max-width:min(760px,100%);margin:0 auto;aspect-ratio:1/1;min-width:0;overflow:visible}
+.mo-boardwrap>svg{display:block;width:100%;height:100%;max-width:100%;border-radius:12px;overflow:visible}
+.mo-fx,.mo-toasts{position:absolute;inset:0;pointer-events:none}
+.mo-fx{z-index:3}
+.mo-toasts{z-index:4;display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:12px}
+.mo-toast{padding:8px 12px;border:1px solid var(--gui-line);border-radius:999px;background:color-mix(in srgb,var(--gui-surface) 94%,transparent);color:var(--gui-ink);font:600 11px/1.3 ui-monospace,monospace;box-shadow:var(--gui-shadow)}
+.mo-toast.good{border-color:color-mix(in srgb,var(--gui-green) 45%,var(--gui-line));color:var(--gui-green)}
+.mo-toast.bad{border-color:color-mix(in srgb,var(--gui-red) 45%,var(--gui-line));color:var(--gui-red)}
+.mo-toast.ch{border-color:color-mix(in srgb,var(--gui-amber) 45%,var(--gui-line));color:var(--gui-amber)}
+.mo-float{position:absolute;transform:translate(-50%,-50%);font:800 14px/1 ui-monospace,monospace;text-shadow:0 1px 2px rgba(0,0,0,.35);animation:mo-float 1.3s ease-out forwards}
+.mo-float.up{color:var(--gui-green)}
+.mo-float.down{color:var(--gui-red)}
+@keyframes mo-float{from{opacity:0;transform:translate(-50%,-10%)}15%{opacity:1}to{opacity:0;transform:translate(-50%,-140%)}}
+.mo-cardov{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;width:min(320px,calc(100% - 24px));padding:16px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface);color:var(--gui-ink);box-shadow:var(--gui-shadow);text-align:center}
+.mo-cardov[hidden]{display:none!important}
+.mo-cardov.chance{border-top:4px solid var(--gui-amber)}
+.mo-cardov.chest{border-top:4px solid #60a5fa}
+.mo-ctitle{font:800 12px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--gui-muted);margin-bottom:8px}
+.mo-ctext{font:600 13px/1.5 ui-sans-serif,system-ui,sans-serif;margin-bottom:12px}
+.mo-side{display:flex;flex-direction:column;gap:10px;min-width:0}
+.mo-box{padding:10px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink)}
+.mo-boxtitle{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.08em;color:var(--gui-muted);text-transform:uppercase}
+.mo-prow,.mo-prow2{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid color-mix(in srgb,var(--gui-line) 60%,transparent);font-size:12px}
+.mo-prow:last-child,.mo-prow2:last-child{border-bottom:0;padding-bottom:0}
+.mo-prow.cur b,.mo-prow2.cur b{color:var(--gui-accent)}
+.mo-prow.out{opacity:.55}
+.mo-dot{width:10px;height:10px;border-radius:50%;flex:none}
+.mo-pcash{margin-left:auto;font:700 12px/1 ui-monospace,monospace;font-variant-numeric:tabular-nums;color:var(--gui-ink)}
+.mo-tag{padding:2px 6px;border-radius:999px;border:1px solid var(--gui-line);font:700 9px/1 ui-monospace,monospace;color:var(--gui-muted);text-transform:uppercase}
+.mo-tag.dead{color:var(--gui-red);border-color:color-mix(in srgb,var(--gui-red) 40%,var(--gui-line))}
+.mo-tag.jail{color:var(--gui-amber);border-color:color-mix(in srgb,var(--gui-amber) 40%,var(--gui-line))}
+.mo-tag.free{color:var(--gui-green);border-color:color-mix(in srgb,var(--gui-green) 40%,var(--gui-line))}
+.mo-status{font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted);margin-bottom:8px;min-height:1.4em}
+.mo-actbtns,.mo-deedbtns,.mo-hudacts,.mo-diffrow{display:flex;flex-wrap:wrap;gap:8px}
+.mo-hudacts{margin-left:auto}
+.mo-hudacts:empty{display:none}
+.mo-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;min-height:36px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-ink);font:700 11px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+.mo-btn:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.mo-btn.primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.mo-btn.primary:hover:not(:disabled){opacity:.92;color:var(--gui-on-primary)}
+.mo-btn.ghost{background:transparent}
+.mo-btn.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.mo-btn:disabled{opacity:.45;cursor:not-allowed}
+.mo-btn:focus-visible{outline:2px solid var(--gui-accent);outline-offset:2px}
+.mo-key{display:inline-flex;align-items:center;justify-content:center;padding:1px 5px;border:1px solid currentColor;border-radius:5px;font:700 9px/1 ui-monospace,monospace;opacity:.7}
+.mo-deedbar{height:10px;border-radius:999px;margin-bottom:8px}
+.mo-deedname{font:800 16px/1.2 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink)}
+.mo-deedsub{font:600 11px/1.4 ui-monospace,monospace;color:var(--gui-muted);margin:2px 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.mo-rows{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font:600 12px/1.4 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted)}
+.mo-rows b{color:var(--gui-ink);text-align:right;font-variant-numeric:tabular-nums}
+.mo-rows .hl{color:var(--gui-accent)}
+.mo-pips{display:inline-flex;gap:3px;align-items:center}
+.mo-pip{width:10px;height:10px;border-radius:2px;border:1px solid var(--gui-line);background:var(--gui-surface-soft)}
+.mo-pip.h{background:var(--gui-green);border-color:var(--gui-green)}
+.mo-pip.hotel{background:var(--gui-red);border-color:var(--gui-red);width:12px}
+.mo-bills{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px}
+.mo-bill{padding:8px;border-radius:10px;color:#1f2937;font:800 12px/1 ui-monospace,monospace;text-align:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+.mo-bill small{display:block;margin-top:4px;font:700 10px/1 ui-monospace,monospace;opacity:.75}
+.mo-bill.zero{opacity:.35;filter:grayscale(.3)}
+.mo-bill.flash{animation:mo-bill .4s ease}
+@keyframes mo-bill{50%{transform:scale(1.04)}}
+.mo-log{max-height:180px;overflow:auto;font:600 11px/1.5 ui-monospace,monospace;color:var(--gui-muted)}
+.mo-log>div{padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--gui-line) 45%,transparent)}
+.mo-log>div:last-child{border-bottom:0}
+.mo-log .ev{color:var(--gui-ink)}
+.mo-log .bad{color:var(--gui-red)}
+.mo-log .ch,.mo-log .cc{color:var(--gui-amber)}
+.mo-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;margin-top:12px}
+.mo-stat{padding:10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);text-align:center}
+.mo-stat b{display:block;font:800 18px/1 ui-monospace,monospace;color:var(--gui-ink);font-variant-numeric:tabular-nums}
+.mo-stat span{display:block;margin-top:4px;font:700 9px/1 ui-monospace,monospace;color:var(--gui-muted);letter-spacing:.06em}
+.mo-rigrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font:600 11px/1.4 ui-monospace,monospace;color:var(--gui-muted)}
+.mo-rigrow select{padding:4px 8px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface-soft);color:var(--gui-ink);font:inherit}
+.mo-vbar{display:flex;flex-wrap:wrap;gap:8px}
+.mo-vbar:empty{display:none}
+.mo-root .gui-pad.custom-pad{display:none;padding:0;margin-top:10px;border:0;background:transparent}
+.gui.touch.mo-root .gui-pad.custom-pad{display:flex}
+.mo-statusdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--gui-green);margin-right:6px;vertical-align:middle}
+.mo-hit{cursor:pointer}
+.mo-hit:hover{fill:rgba(255,255,255,.06)}
+.mo-tok{transition:transform .16s linear;pointer-events:none}
+.mo-tok.moving{transition-duration:.12s}
+.mo-pcash.pulse-up{color:var(--gui-green)}
+.mo-pcash.pulse-down{color:var(--gui-red)}
+.mo-root [data-side].locked{opacity:.72}
+.mo-port[hidden]{display:none!important}
+@media (max-width:1120px){
+  .mo-layout{grid-template-columns:1fr}
+  .mo-boardwrap{width:100%;max-width:min(720px,100%)}
+  .mo-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mo-side>.mo-log,.mo-side>.mo-port{grid-column:1/-1}
+}
+@media (max-width:640px){
+  .mo-board{padding:46px 8px 8px}
+  .mo-layout{gap:10px}
+  .mo-side{grid-template-columns:1fr}
+  .mo-bills{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .mo-btn{min-height:40px}
+  .mo-hudacts .mo-btn{min-height:32px;padding:6px 8px;font-size:10px}
+}
+@media (pointer:coarse){
+  .mo-root .gui-pad.custom-pad{display:flex}
+  .mo-vbar .mo-btn{flex:1 1 0;min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  .mo-tok,.mo-float,.mo-bill.flash{animation:none!important;transition:none!important}
+}
+`;
+
 /* Monopoly â€” random city edition.
    Template-compliant: export META + export mount(root, context).
    Host-authoritative state machine: every mutation goes through coreApply(),
@@ -622,6 +740,7 @@ function coreApply(s, a, actor) {
 
 /* ================= mount: DOM, rendering, input, sync ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"monopoly"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1436,6 +1555,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"monopoly"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             root.removeEventListener("dblclick", handleDbl);

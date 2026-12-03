@@ -8,7 +8,45 @@
 /* Layout: single HUD bar + fill-height board + overlays/help.      */
 /* =============================================================== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+[data-t24] [data-board]{background:linear-gradient(160deg,#0f172a,#1e293b)}
+[data-t24] .t24-status .game-status-dot{width:7px;height:7px;border-radius:50%;background:#94a3b8;display:inline-block}
+[data-t24] .t24-timebar{display:inline-block;width:54px;height:4px;border-radius:2px;background:rgba(255,255,255,.14);overflow:hidden;vertical-align:middle}
+[data-t24] .t24-timebar i{display:block;height:100%;width:100%;background:#34d399;transition:width .2s linear,background .2s}
+[data-t24] .t24-timebar i.warn{background:#fbbf24}
+[data-t24] .t24-timebar i.danger{background:#f87171}
+[data-t24] .t24-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;max-width:560px;min-width:0;max-height:100%;margin:0 auto;padding:56px 8px 8px;box-sizing:border-box}
+[data-t24] .t24-goal{display:flex;align-items:baseline;justify-content:center;gap:8px;flex-wrap:wrap;text-align:center}
+[data-t24] .t24-big{font-size:clamp(36px,10vw,44px);font-weight:800;color:#34d399;line-height:1}
+[data-t24] .t24-sub{color:#94a3b8;font-size:13px;font-weight:700;line-height:1.4}
+[data-t24] .t24-tiles{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;min-height:80px;width:100%}
+[data-t24] .t24-tile{flex:0 1 88px;min-width:72px;height:88px;border-radius:12px;border:1px solid #ffffff24;background:#182148;color:#fff;font-size:clamp(24px,7vw,29px);font-weight:800;padding:8px 12px;transition:transform .12s,border-color .15s,background .15s;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+[data-t24] .t24-tile small{font-size:9.5px;font-weight:700;color:#8b93a7;letter-spacing:.3px;max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-t24] .t24-tile:hover{transform:translateY(-2px)}
+[data-t24] .t24-tile.sel{border-color:#14b8a6;background:#134e4a}
+[data-t24] .t24-tile.merged{border-color:#14b8a666}
+[data-t24] .t24-ops{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+[data-t24] .t24-op{width:56px;height:48px;border-radius:10px;border:1px solid #ffffff24;background:#182148;color:#e5e7eb;font-size:22px;font-weight:800;padding:0;transition:transform .1s,border-color .15s;cursor:pointer}
+[data-t24] .t24-op:hover{border-color:#14b8a6;transform:translateY(-2px)}
+[data-t24] .t24-op.sel{border-color:#14b8a6;background:#134e4a}
+[data-t24] .t24-expr{min-height:20px;font-size:14px;line-height:1.4;color:#94a3b8;font-weight:700;text-align:center;max-width:520px;overflow-wrap:anywhere}
+[data-t24] .t24-feedback{min-height:22px;font-weight:800;font-size:15px;line-height:1.4;text-align:center}
+[data-t24] .t24-feedback.good{color:#34d399}
+[data-t24] .t24-feedback.bad{color:#f87171}
+@media (max-width:640px){
+  [data-t24] .t24-wrap{gap:8px;padding-top:48px}
+  [data-t24] .t24-goal{gap:6px}
+  [data-t24] .t24-big{font-size:34px}
+  [data-t24] .t24-sub{font-size:11px}
+  [data-t24] .t24-tiles{gap:6px;min-height:76px}
+  [data-t24] .t24-tile{min-width:68px;height:76px}
+  [data-t24] .t24-ops{gap:6px}
+  [data-t24] .t24-expr{font-size:12px}
+  [data-t24] .t24-feedback{font-size:13.5px}
+}
+`;
 
 const ROUNDS = 5,
     PASS = 3,
@@ -114,6 +152,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => {} } = context;
 
     /* ---------------- shell dari UI kit bersama ---------------- */
@@ -365,7 +404,7 @@ export function mount(root, context = {}) {
         if (pauseBtn.dataset.iconState !== iconName) {
             pauseBtn.dataset.iconState = iconName;
             const svg = pauseBtn.querySelector("svg");
-            if (svg) svg.replaceWith(iconSVG(iconName, { size: 14 }));
+            if (svg) svg.outerHTML = iconSVG(iconName, { size: 14 });
         }
         pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
     }
@@ -737,6 +776,7 @@ export function mount(root, context = {}) {
         clearTimers();
         freezeAt = 0;
         document.removeEventListener("keydown", onKey);
+        removeGameStyle(META.id);
         root.replaceChildren();
     }
     return { destroy };

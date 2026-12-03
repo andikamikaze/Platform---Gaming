@@ -6,7 +6,37 @@
  * The entire static shell (HUD, info, controls, overlays) comes from the
  * shared UI kit in JS/game-ui.js. This module only supplies data and gameplay.
  */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+import { iconSVG } from "../JS/icons.js";
+
+const GAME_CSS = `
+/* ---- guess-who (.gw-) ---- */
+.game-app.gw{color:var(--gui-ink)}
+.game-app.gw.game-fill>.gw-board[data-board]{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:72px 14px 14px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);overflow:auto}
+.game-app.gw.game-fill>.gw-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);overflow:hidden}
+.game-app.gw [data-board] .gui-board-top{z-index:3}
+.game-app.gw [data-board] .gui-ov{z-index:4}
+.gw-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;max-width:540px;min-width:0;margin:auto}
+.gw-tile{flex:none;display:grid;place-items:center;width:120px;height:120px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface);color:var(--gui-accent);transition:border-color .16s,background .16s,color .16s}
+.gw-tile svg{width:64px;height:64px}
+.gw-tile.solved{border-color:var(--gui-green);background:color-mix(in srgb,var(--gui-green) 16%,var(--gui-surface));color:var(--gui-green)}
+.gw-clues{display:flex;flex-direction:column;gap:8px;width:100%;max-width:460px;min-height:96px}
+.gw-clue{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font-size:14.5px;line-height:1.45;animation:gwIn .18s ease-out}
+.gw-clue .gw-n{flex:0 0 22px;height:22px;display:grid;place-items:center;margin-top:1px;border-radius:999px;background:var(--gui-accent);color:var(--gui-on-primary);font-size:12px;font-weight:800}
+.gw-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;justify-content:center;width:100%;max-width:460px}
+.gw-opt{min-height:56px;padding:12px 10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 16.5px/1.2 ui-sans-serif,system-ui,sans-serif;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:border-color .16s,background .16s}
+.gw-opt:not(:disabled):hover{border-color:var(--gui-accent)}
+.gw-opt.good{border-color:var(--gui-green);background:color-mix(in srgb,var(--gui-green) 22%,var(--gui-surface));color:var(--gui-green)}
+.gw-opt.bad{border-color:var(--gui-red);background:color-mix(in srgb,var(--gui-red) 22%,var(--gui-surface));color:var(--gui-red)}
+.gw-opt:disabled{cursor:default;opacity:.9}
+.gw-feedback{min-height:24px;color:var(--gui-ink);font:800 14px/1.4 ui-sans-serif,system-ui,sans-serif;text-align:center}
+.gw-feedback.good{color:var(--gui-green)}
+.gw-feedback.bad{color:var(--gui-red)}
+@media (max-width:640px){.game-app.gw.game-fill>.gw-board[data-board]{padding-top:64px}}
+@keyframes gwIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.gw-clue{animation:none}}
+`;
+
 
 export const META = {
     id: "guess-who",
@@ -125,6 +155,7 @@ function pickRound(i, deck) {
 export const TEST = { ROUNDS, LIVES, DECK, pickRound, shuffleFn };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"guess-who"), GAME_CSS);
     const { category = META.category, onExit = () => { } } = context;
     /* Singleplayer only: no mode switch, no room wiring and no AI/bot opponent. */
 
@@ -148,14 +179,7 @@ export function mount(root, context = {}) {
             build(board, { mk }) {
                 const wrap = mk("div", { class: "gw-wrap" }, board);
                 const tile = mk("div", { class: "gw-tile", "data-el": "tile" }, wrap);
-                const svg = mk("svg", {
-                    viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
-                    "stroke-width": "1.8", "stroke-linecap": "round",
-                    "stroke-linejoin": "round", "aria-hidden": "true",
-                }, tile);
-                mk("circle", { cx: 11, cy: 11, r: 7 }, svg);
-                mk("path", { d: "M20 20l-4.2-4.2" }, svg);
-                mk("path", { d: "M8.5 11h5M11 8.5v5" }, svg);
+                tile.innerHTML = iconSVG("search");
                 return {
                     tile,
                     clues: mk("div", { class: "gw-clues", "data-el": "clues" }, wrap),
@@ -537,6 +561,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"guess-who"));
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
             clearTimers();

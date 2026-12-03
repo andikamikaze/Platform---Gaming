@@ -1,4 +1,58 @@
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- hexa-polis (.hx-app / .hx-panel) ---- */
+.game-app.hx-app{color:var(--gui-ink);font:12px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.game-app.hx-app > .hx-panel[data-board]{position:relative;flex:1 1 auto;min-height:min(56dvh,520px);aspect-ratio:auto;padding:0;border:1px solid var(--gui-line);border-radius:12px;overflow:hidden;background:var(--gui-surface-soft)}
+.game-app.hx-app > .hx-panel[data-board]:has(.gui-board-top){padding-top:52px}
+.game-app.hx-app > .hx-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;height:min(70dvh,620px);min-height:min(70dvh,620px)}
+.game-app.hx-app > .hx-panel[data-board] > .gui-board-top{z-index:3}
+.game-app.hx-app > .hx-panel[data-board] > .gui-ov{z-index:4}
+.hx-main{display:grid;grid-template-columns:minmax(0,1fr) 268px;height:100%;min-height:0}
+.hx-mapwrap{position:relative;display:grid;place-items:center;min-width:0;min-height:0;overflow:hidden}
+.hx-mapwrap [data-el="map"]{display:block;width:100%;height:100%}
+.hx-mapwrap [data-g="hexes"] [data-key]{cursor:pointer}
+.hx-done{opacity:.45}
+.hx-toast{position:absolute;left:50%;top:10px;z-index:2;transform:translateX(-50%);max-width:calc(100% - 20px);padding:6px 10px;border:1px solid var(--gui-line);border-radius:999px;background:color-mix(in srgb,var(--gui-surface) 92%,transparent);color:var(--gui-ink);box-shadow:var(--gui-shadow);font-size:11px;font-weight:700;text-align:center;pointer-events:none}
+.hx-toast:empty{display:none}
+.hx-side{min-width:0;min-height:0;overflow:auto;padding:12px;border-left:1px solid var(--gui-line);background:var(--gui-surface);color:var(--gui-ink);scrollbar-width:thin}
+.hx-ptitle{margin:0 0 8px;color:var(--gui-ink);font:700 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase}
+.hx-ptitle + .hx-ptitle{margin-top:14px}
+.hx-note{margin:0 0 8px;color:var(--gui-muted);font-size:11px;line-height:1.5}
+.hx-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.hx-stat{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface-soft)}
+.hx-stat span{color:var(--gui-muted);font:600 9px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
+.hx-stat b{color:var(--gui-ink);font-size:11px;font-variant-numeric:tabular-nums}
+.hx-bar{height:6px;margin-bottom:8px;border-radius:3px;background:var(--gui-line);overflow:hidden}
+.hx-bar i{display:block;height:100%}
+.hx-train{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.hx-brow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.hx-brow b{display:block;font-size:11px}
+.hx-brow small{display:block;color:var(--gui-muted);font-size:10px}
+.game-app.hx-app button:not(.gui-btn){color:var(--gui-ink);background:var(--gui-surface);border:1px solid var(--gui-line);border-radius:8px;padding:7px 9px;font:inherit;cursor:pointer;touch-action:manipulation}
+.game-app.hx-app button:not(.gui-btn):hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.game-app.hx-app button:not(.gui-btn):disabled{opacity:.45;cursor:not-allowed}
+.hx-btn small{display:block;margin-top:2px;color:var(--gui-muted);font-size:9px}
+.hx-legend{display:grid;gap:4px;margin:10px 0 12px;padding-top:10px;border-top:1px solid var(--gui-line)}
+.hx-leg{display:flex;align-items:center;gap:7px;color:var(--gui-muted);font-size:10px}
+.hx-leg i{flex:none;width:12px;height:12px;border:1px solid var(--gui-line);border-radius:3px}
+.hx-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
+.hx-factions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.hx-faction{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;min-height:64px;text-align:left}
+.hx-faction .nm{display:flex;align-items:center;gap:6px;font-weight:700}
+.hx-faction small{color:var(--gui-muted);font-size:10px;line-height:1.4}
+.game-app.hx-app .gui-pad.custom-pad{align-items:center;justify-content:space-between;gap:12px;margin-top:0;padding:10px 14px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface)}
+.game-app.hx-app.touch .gui-pad.custom-pad{display:flex}
+@media (pointer:coarse){.game-app.hx-app .gui-pad.custom-pad{display:flex}}
+@media (max-width:640px){
+  .game-app.hx-app > .hx-panel[data-board]:has(.gui-board-top){padding-top:84px}
+  .hx-main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}
+  .hx-side{border-left:0;border-top:1px solid var(--gui-line);max-height:38dvh}
+  .hx-factions{grid-template-columns:1fr}
+  .hx-toast{font-size:10px}
+}
+`;
+
 
 /*
   Hexa Polis — minimalist hex civilization strategy.
@@ -498,6 +552,7 @@ function newGame(factionId, online) {
 /* ================= mount: rendering, input, networking ================= */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"hexa-polis"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1367,6 +1422,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"hexa-polis"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             wrap.removeEventListener("keydown", onKey);

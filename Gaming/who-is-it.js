@@ -5,7 +5,137 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- who-is-it (.whi-) ---- */
+.whi.whi > .whi-board{flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:0}
+.whi-board{position:relative;display:flex;flex-direction:column;overflow:hidden;padding:0;background:var(--gui-surface,#fff)}
+.whi-screen{flex:1 1 auto;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column}
+.whi-wrap{display:flex;flex-direction:column;gap:12px;min-height:0}
+.whi-muted{color:var(--gui-muted,#64748b);font-size:13px;line-height:1.45;margin:0}
+.whi-big{font-size:42px;line-height:1;margin-bottom:4px}
+
+/* Setup */
+.whi-setup{display:flex;flex-direction:column;align-items:center;gap:14px;padding:20px 10px;text-align:center;max-width:560px;margin:0 auto;width:100%}
+.whi-faces-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.whi-modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;width:100%}
+.whi-mode-btn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:16px 14px;border:1px solid var(--gui-line,#dbe4ee);border-radius:14px;background:var(--gui-surface,#fff);color:var(--gui-ink,#1e293b);font:600 15px/1.3 inherit;cursor:pointer;transition:border-color .15s,background .15s,transform .1s}
+.whi-mode-btn:hover{border-color:var(--gui-accent,#6366f1);background:var(--gui-surface-soft,#f8fafc)}
+.whi-mode-btn:active{transform:translateY(1px)}
+.whi-mode-btn small{font:400 12px/1.35 inherit;color:var(--gui-muted,#64748b)}
+.whi-options{display:flex;flex-wrap:wrap;gap:10px 18px;justify-content:center;align-items:center;font-size:13px;color:var(--gui-ink,#334155)}
+.whi-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--gui-ink,#334155);cursor:pointer}
+.whi-check input[type="checkbox"]{width:16px;height:16px;accent-color:var(--gui-accent,#6366f1)}
+.whi-check select,.whi-controls select{border:1px solid var(--gui-line,#cbd5e1);border-radius:8px;padding:6px 8px;background:var(--gui-surface,#fff);color:var(--gui-ink,#1e293b);font:inherit;font-size:13px}
+
+/* Playing top */
+.whi-top{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.whi-player{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:10px;background:var(--gui-surface-soft,#f1f5f9);min-width:120px;flex:1 1 120px;font-size:13px;color:var(--gui-ink,#1e293b)}
+.whi-player.active{background:color-mix(in srgb,var(--gui-accent,#6366f1) 10%,var(--gui-surface,#fff));box-shadow:inset 0 0 0 2px var(--gui-accent,#6366f1)}
+.whi-player b{font-size:13px}
+.whi-round{margin-left:auto;align-self:center;font-size:12px;font-weight:600;color:var(--gui-muted,#64748b);padding:4px 8px;white-space:nowrap}
+.whi-pips{display:flex;gap:4px;flex-wrap:wrap;min-height:10px}
+.whi-pip{width:10px;height:10px;border-radius:50%;background:var(--gui-line,#cbd5e1);display:inline-block}
+.whi-pip.on{background:var(--gui-accent,#6366f1)}
+.whi-pips.whi-miss .whi-pip.on{background:#ef4444}
+
+/* Secrets */
+.whi-secrets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.whi-secret{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--gui-line,#e2e8f0);border-radius:10px;background:var(--gui-surface-soft,#f8fafc);font-size:12px;color:var(--gui-muted,#64748b);min-width:0}
+.whi-secret > span:last-child{line-height:1.35}
+.whi-mini{display:inline-flex;flex-direction:column;align-items:center;gap:2px;width:64px;flex:none}
+.whi-mini svg{width:64px;height:64px;display:block;border-radius:10px;background:#fff}
+.whi-mini-name{font-size:11px;font-weight:600;color:var(--gui-ink,#334155);line-height:1.2;text-align:center;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.whi-mini-hidden{justify-content:center}
+.whi-mini-hidden .whi-q{width:64px;height:64px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--gui-accent,#6366f1) 12%,var(--gui-surface,#fff));color:var(--gui-accent,#6366f1);font-size:28px;font-weight:800;border:1px dashed var(--gui-line,#cbd5e1)}
+
+/* Answer / guess bar */
+.whi-answer{padding:10px 12px;border-radius:10px;background:var(--gui-surface-soft,#f1f5f9);font-size:13px;line-height:1.45;color:var(--gui-ink,#334155);min-height:42px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.whi-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.03em}
+.whi-badge.yes{background:#dcfce7;color:#166534}
+.whi-badge.no{background:#fee2e2;color:#991b1b}
+.whi-guessbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,#f59e0b 12%,var(--gui-surface,#fff));border:1px solid color-mix(in srgb,#f59e0b 30%,var(--gui-line,#e2e8f0));font-size:13px;color:var(--gui-ink,#334155)}
+.whi-guessbar[hidden]{display:none !important}
+
+/* Grid & cards */
+.whi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.whi-card{appearance:none;border:0;padding:0;margin:0;background:none;cursor:pointer;perspective:700px;min-width:0}
+.whi-card:disabled{cursor:default}
+.whi-card-inner{display:block;position:relative;width:100%;aspect-ratio:3/4;transform-style:preserve-3d;transition:transform .32s ease}
+.whi-card.is-down .whi-card-inner{transform:rotateY(180deg)}
+.whi-face{position:absolute;inset:0;display:flex;flex-direction:column;border-radius:12px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;border:1px solid var(--gui-line,#dbe4ee);background:var(--gui-surface,#fff);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.whi-front{background:var(--gui-surface,#fff)}
+.whi-back{transform:rotateY(180deg);background:color-mix(in srgb,var(--gui-ink,#334155) 8%,var(--gui-surface,#fff));align-items:center;justify-content:center}
+.whi-face svg{width:100%;flex:1 1 auto;min-height:0;display:block}
+.whi-name{display:block;padding:4px 2px;font-size:11px;font-weight:700;line-height:1.2;text-align:center;color:var(--gui-ink,#334155);background:var(--gui-surface,#fff);border-top:1px solid var(--gui-line,#e2e8f0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.whi-back .whi-name{opacity:.65}
+.whi-back-mark{font-size:28px;font-weight:800;color:var(--gui-muted,#94a3b8);line-height:1;flex:1;display:flex;align-items:center;justify-content:center;width:100%}
+.whi-card.is-pending .whi-face{box-shadow:0 0 0 3px var(--gui-accent,#6366f1);border-color:var(--gui-accent,#6366f1)}
+.whi-card:focus-visible .whi-face{outline:2px solid var(--gui-accent,#6366f1);outline-offset:2px}
+@media(hover:hover){.whi-card:not(.is-down):hover .whi-front{border-color:color-mix(in srgb,var(--gui-accent,#6366f1) 45%,var(--gui-line,#dbe4ee))}}
+
+/* Controls */
+.whi-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.whi-controls select{flex:1 1 220px;min-width:0;max-width:100%}
+.whi-btn{appearance:none;border:1px solid var(--gui-accent,#6366f1);background:var(--gui-accent,#6366f1);color:#fff;padding:8px 14px;border-radius:10px;font:600 13px/1.2 inherit;cursor:pointer;white-space:nowrap}
+.whi-btn:hover:not(:disabled){filter:brightness(.96)}
+.whi-btn:disabled{opacity:.5;cursor:default}
+.whi-btn.secondary{background:var(--gui-surface,#fff);color:var(--gui-ink,#334155);border-color:var(--gui-line,#cbd5e1)}
+.whi-btn.warn{background:#f59e0b;border-color:#f59e0b;color:#fff}
+.whi-btn:focus-visible{outline:2px solid var(--gui-accent,#6366f1);outline-offset:2px}
+
+/* Log */
+.whi-log{border:1px solid var(--gui-line,#e2e8f0);border-radius:10px;background:var(--gui-surface-soft,#f8fafc);padding:0}
+.whi-log summary{padding:10px 12px;font-size:13px;font-weight:600;color:var(--gui-ink,#334155);cursor:pointer;user-select:none}
+.whi-log ol{margin:0;padding:0 12px 12px 28px;display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--gui-muted,#475569);line-height:1.4}
+.whi-log li b{color:var(--gui-ink,#334155)}
+
+/* Result / disconnect / handoff overlays inside screen */
+.whi-result{flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:16px;min-height:240px}
+.whi-overlay-card{width:min(100%,520px);background:var(--gui-surface,#fff);border:1px solid var(--gui-line,#e2e8f0);border-radius:16px;padding:24px 20px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.06);display:flex;flex-direction:column;align-items:center;gap:10px}
+.whi-overlay-card h3{margin:0;font-size:22px;line-height:1.2;color:var(--gui-ink,#1e293b)}
+.whi-overlay-card p{margin:0}
+.whi-overlay-card .whi-btn{margin-top:4px}
+.whi-reveal{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin:4px 0}
+.whi-reveal > div{display:flex;flex-direction:column;align-items:center;gap:4px}
+.whi-reveal small{font-size:12px;color:var(--gui-muted,#64748b);font-weight:600}
+
+/* Handoff / cheat in kit overlays */
+.whi-handoff-body{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:8px 0}
+.whi-handoff-body p{margin:0}
+.whi-cheat-body{display:flex;flex-direction:column;gap:10px}
+.whi-cheat-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--gui-ink,#334155)}
+.whi-cheat-row .whi-mini{width:56px}
+.whi-cheat-row .whi-mini svg,.whi-cheat-row .whi-mini-hidden .whi-q{width:56px;height:56px}
+
+/* HUD info chips / timer */
+.whi-chip{white-space:nowrap}
+.whi-timebar{display:inline-block;width:52px;height:6px;border-radius:999px;background:var(--gui-line,#dbe4ee);overflow:hidden;vertical-align:middle;margin-left:6px}
+.whi-timebar i{display:block;height:100%;width:0;background:var(--gui-accent,#6366f1);transition:width .25s linear}
+.whi-timebar.low i{background:#ef4444}
+.whi-chip-time{display:inline-flex;align-items:center;gap:0}
+
+/* Small screens */
+@media(max-width:620px){
+  .whi-screen{padding:10px}
+  .whi-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .whi-secrets{grid-template-columns:1fr}
+  .whi-top{gap:6px}
+  .whi-player{min-width:0}
+  .whi-round{width:100%;margin-left:0;text-align:center}
+  .whi-controls select{flex-basis:100%}
+  .whi-btn{flex:1 1 auto}
+  .whi-name{font-size:10px;padding:3px 1px}
+  .whi-back-mark{font-size:22px}
+}
+@media(max-width:400px){
+  .whi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .whi-mini,.whi-mini svg,.whi-mini-hidden .whi-q{width:52px;height:52px}
+  .whi-mini{width:52px}
+}
+`;
+
 
 export const META = {
     id: "who-is-it",
@@ -219,6 +349,7 @@ function faceSVG(c) {
 }
 
 export function mount(root, context) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"who-is-it"), GAME_CSS);
     context = context || {};
     const mode = context.mode || "ai";
     const room = context.room || null;
@@ -1210,6 +1341,7 @@ export function mount(root, context) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"who-is-it"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);

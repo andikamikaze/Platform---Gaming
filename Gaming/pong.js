@@ -6,7 +6,60 @@
   - Setelah mengubah META, jalankan: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+.pong-app{--ink:var(--gui-ink);--muted:var(--gui-muted);--line:var(--gui-line);--soft:var(--gui-surface-soft);--accent:var(--gui-accent);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.pong-app *{box-sizing:border-box}
+.pong-app [hidden]{display:none!important}
+.pong-app .gui-board-top .pg-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:4px 8px;font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);background:color-mix(in srgb,var(--gui-surface) 92%,transparent);white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.pong-app .gui-board-top .pg-chip b{color:var(--ink);font-size:13px;font-variant-numeric:tabular-nums}
+.pong-app .gui-board-top .pg-chip.me b{color:var(--accent)}
+.pong-app .pg-fx{font-size:11px;color:var(--muted);margin-left:2px}
+.pong-app .game-status{display:inline-flex;align-items:center;gap:7px}
+.pong-app .game-status-dot{width:7px;height:7px;border-radius:50%;background:#94a3b8;display:inline-block;flex:none}
+.pong-app .game-status-dot.ok{background:#10b981}
+.pong-app .game-status-dot.warn{background:#f59e0b}
+.pong-app .pg-panel{position:relative;border:1px solid var(--line);border-radius:14px;background:var(--gui-surface);overflow:hidden;padding:0;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.pong-app .pg-board{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.pong-app .pg-court{fill:color-mix(in srgb,var(--gui-surface-soft) 60%,var(--gui-surface));stroke:var(--line);stroke-width:2}
+.pong-app .pg-mid{stroke:color-mix(in srgb,var(--line) 70%,transparent);stroke-width:3;stroke-dasharray:8 12}
+.pong-app .pg-big{fill:color-mix(in srgb,var(--line) 55%,var(--gui-surface-soft));font-weight:800}
+.pong-app .pg-pad.me{fill:var(--accent)}
+.pong-app .pg-pad.foe{fill:var(--ink)}
+.pong-app .pg-ball{fill:var(--ink)}
+.pong-app .pg-ball.serve{animation:pg-blink .45s ease-in-out infinite alternate}
+@keyframes pg-blink{from{opacity:.2}to{opacity:1}}
+.pong-app .pg-obs{fill:color-mix(in srgb,var(--line) 55%,var(--gui-surface-soft));stroke:color-mix(in srgb,var(--line) 90%,var(--gui-muted));stroke-width:1}
+.pong-app .pg-shield{stroke-width:4;stroke-linecap:round;stroke-dasharray:2 9}
+.pong-app .pg-shield.me{stroke:var(--accent)}
+.pong-app .pg-shield.foe{stroke:var(--ink)}
+.pong-app .pg-pickup{animation:pg-pulse 1.6s ease-in-out infinite}
+.pong-app .pg-pickup circle{fill:var(--gui-surface);stroke-width:2}
+.pong-app .pg-pickup text{font-size:13px;text-anchor:middle;dominant-baseline:central}
+@keyframes pg-pulse{0%,100%{opacity:1}50%{opacity:.55}}
+.pong-app .pg-toast{position:absolute;top:52px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--gui-surface);font-size:12px;padding:6px 12px;border-radius:999px;z-index:3;pointer-events:none;opacity:0;transition:opacity .2s;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+.pong-app .pg-toast.show{opacity:1}
+.pong-app .pg-tut{display:grid;gap:7px;font-size:12.5px;color:var(--ink);margin:0 0 12px;padding:0;list-style:none;line-height:1.5}
+.pong-app .pg-tut b{color:var(--ink)}
+.pong-app .pg-tut .k{display:inline-block;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:11px;background:var(--soft);font-family:ui-monospace,monospace}
+.pong-app .pg-legend{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:12px;color:var(--muted);margin:0}
+.pong-app .pg-touch{display:flex;gap:12px;justify-content:center;flex:none}
+.pong-app .pg-vbtn{width:72px;height:50px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--gui-surface);font-size:18px;color:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer}
+.pong-app .pg-vbtn:active{background:var(--soft)}
+.pong-app .pg-note{font-size:11px;color:var(--muted);margin:10px 0 0}
+.pong-app.game-fill > [data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:grid;place-items:center;padding:52px 8px 8px;overflow:hidden}
+.pong-app.game-fill > [data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.pong-app .pg-board{width:min(100%, 860px);height:auto;max-height:100%;aspect-ratio:640/420}
+@media (max-width:640px){
+  .pong-app.game-fill > [data-board]{padding:42px 4px 4px}
+  .pong-app.game-fill > [data-board]:not(:has(.gui-ov:not([hidden]))){aspect-ratio:640/420;flex:0 0 auto}
+  .pong-app .gui-board-top .pg-chip{padding:3px 6px;font-size:9px}
+  .pong-app .gui-board-top .pg-fx,.pong-app .gui-board-top .pg-chip[data-hud="serve"],.pong-app .gui-board-top .pg-chip[data-hud="cheat"]{display:none}
+  .pong-app .pg-legend{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){.pong-app *{animation:none!important;transition:none!important}}
+`;
 
 export const META = {
     id: "pong", // harus sama dengan nama file (tanpa .js)
@@ -121,6 +174,7 @@ export function mount(root, context = {}) {
     let gotState = !online || room.isHost, lastStateT = 0, view = null;
     let obsSig = "";
     const subs = [];
+    ensureGameStyle(META.id, GAME_CSS);
 
     /* -------- tutorial (dipakai di overlay start & help) -------- */
     const TUT = `
@@ -923,6 +977,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);
             for (const un of subs) { try { un(); } catch (err) { } }
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

@@ -9,7 +9,37 @@ no canvas, no emoji, no assets.
 ============================================================= */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- nonogram (.nono-) ---- */
+.nono{--ink:var(--gui-text,#1f2937);--mut:var(--gui-text-secondary,#6b7280);--line:var(--gui-border,#e5e7eb);--accent:#f59e0b}
+.nono.game-fill>.nono-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.nono.game-fill>.nono-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.nono-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:58px 10px 10px;border:1px solid var(--line);border-radius:12px;background:var(--gui-surface,#ffffff);overflow:hidden}
+.nono [data-board] .gui-board-top{z-index:3}
+.nono [data-board] .gui-ov{z-index:4}
+.nono-wrap{width:100%;height:100%;min-height:0;display:flex;align-items:center;justify-content:center}
+#nonogram-svg{display:block;width:100%;height:100%;max-width:min(100%,620px);max-height:100%;touch-action:manipulation}
+.nono-cell{cursor:pointer}
+.nono-empty{fill:transparent;stroke:var(--line);stroke-width:1}
+.nono-fill{fill:var(--ink);stroke:var(--ink);stroke-width:1;cursor:default}
+.nono-tint{fill:var(--accent);stroke:var(--accent);stroke-width:1;opacity:.85}
+.nono-ghost{opacity:.35}
+.nono-clue{fill:var(--ink);font-weight:600}
+.nono-clue.nono-dim{opacity:.35;fill:var(--mut)}
+.nono-x{stroke:var(--mut);stroke-width:2.5;stroke-linecap:round;pointer-events:none}
+.nono-cursor{fill:none;stroke:var(--accent);stroke-width:2.5;pointer-events:none}
+.nono-err{fill:rgba(239,68,68,.35);pointer-events:none;animation:nonoFlash .55s ease-out forwards}
+@keyframes nonoFlash{0%{opacity:1}70%{opacity:.85}100%{opacity:0}}
+.nono-over{text-align:center;display:flex;flex-direction:column;gap:8px}
+.nono-over-title{margin:0;font-size:1.1rem;font-weight:600;color:var(--ink)}
+.nono-over-title.mgp-win{color:#22c55e}
+.nono-over-title.mgp-lose{color:#ef4444}
+.nono-over-reason{margin:0;color:var(--mut);font-size:.9rem;line-height:1.4}
+.nono-over-hint{margin:0;color:var(--mut);font-size:.8rem}
+`;
+
 
 export const META = {
     id: "nonogram",
@@ -22,6 +52,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"nonogram"), GAME_CSS);
     const { onExit = () => { } , category = META.category} = context;
     const NS = "http://www.w3.org/2000/svg";
     const $ = (s, r) => (r || root).querySelector(s);
@@ -119,7 +150,7 @@ export function mount(root, context = {}) {
     const xBtn = $("[data-xmode]");
     const xLabel = $("[data-xlabel]");
     const pBtn = $("[data-pause]");
-    const pIcon = $(".nono-picon");
+    const pIcon = $('[data-pause-icon]');
     const hud = {
         level: $('[data-hud="level"]'),
         size: $('[data-hud="size"]'),
@@ -832,6 +863,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"nonogram"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             gCells.removeEventListener("contextmenu", handleContext);

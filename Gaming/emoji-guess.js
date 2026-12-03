@@ -10,7 +10,59 @@
   lebih dulu setiap kali game dibuka.
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- emoji-guess (.eg-) ---- */
+.eg{color:var(--gui-ink);font:600 12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-user-select:none;user-select:none}
+.eg.game-fill>.eg-board[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;width:100%;padding:56px 16px 16px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft)}
+.eg.game-fill>.eg-board[data-board] .gui-board-top{z-index:3}
+.eg.game-fill>.eg-board[data-board] .gui-ov{z-index:4}
+.eg.game-fill>.eg-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.eg .gui-info .eg-seat.on{border-color:var(--gui-accent);color:var(--gui-accent)}
+.eg-cat{color:var(--gui-accent);font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.eg-dotstat{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--gui-green)}
+.eg-play{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(8px,2vh,16px);flex:1 1 auto;min-height:0;width:100%;max-width:720px;margin:0 auto}
+.eg-pics{display:flex;align-items:center;justify-content:center;gap:clamp(8px,3vw,18px);flex:0 0 auto;width:100%}
+.eg-pic{display:grid;place-items:center;width:clamp(72px,16vw,124px);aspect-ratio:1;padding:12px;border:1px solid var(--gui-line);border-radius:18px;background:var(--gui-surface);color:var(--gui-accent);box-shadow:0 6px 20px rgba(0,0,0,.14),inset 0 1px 0 rgba(255,255,255,.06)}
+.eg-pic svg{display:block;width:100%;height:100%}
+.eg-plus{flex:none;color:var(--gui-muted);font-size:clamp(18px,4vw,30px);font-weight:800}
+.eg-mask{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px;flex:0 0 auto;max-width:100%;min-height:42px}
+.eg-slot{display:grid;place-items:center;min-width:clamp(24px,6vw,34px);height:clamp(32px,7vw,42px);padding:0 3px;border:1px solid var(--gui-line);border-bottom-width:3px;border-radius:7px;background:var(--gui-surface);color:var(--gui-ink);font-size:clamp(16px,4vw,22px);font-weight:800;line-height:1;text-transform:lowercase}
+.eg-slot.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.eg-tries{display:flex;align-items:center;justify-content:center;gap:7px;flex:0 0 auto;min-height:10px}
+.eg-dot{width:9px;height:9px;border-radius:50%;background:var(--gui-line)}
+.eg-dot.on{background:var(--gui-accent);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.eg-row{display:flex;gap:8px;flex:0 0 auto;width:min(100%,420px)}
+.eg-input{flex:1 1 auto;min-width:0;padding:10px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;font-size:14px;letter-spacing:.08em;overflow:hidden;text-overflow:ellipsis}
+.eg-input::placeholder{color:var(--gui-muted);letter-spacing:normal}
+.eg-input:disabled{opacity:.55;cursor:not-allowed}
+.eg-btn{flex:none;min-height:40px;padding:8px 18px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.eg-btn.primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.eg-btn:disabled{opacity:.45;cursor:not-allowed}
+.eg-fb{flex:0 0 auto;min-height:18px;text-align:center;color:var(--gui-muted);font-size:11px;font-weight:700}
+.eg-fb.good{color:var(--gui-green)}
+.eg-fb.bad{color:var(--gui-red)}
+.eg-keys{display:flex;flex-direction:column;align-items:center;gap:5px;flex:none;width:min(100%,620px);padding-top:8px;border-top:1px solid var(--gui-line)}
+.eg-keys.off{opacity:.4;pointer-events:none}
+.eg-krow{display:flex;justify-content:center;gap:4px;width:100%}
+.eg-key{flex:1 1 0;min-width:0;max-width:44px;height:38px;border:1px solid var(--gui-line);border-radius:7px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation}
+.eg-key.wide{max-width:68px;font-size:10px;letter-spacing:.04em}
+.eg-key:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.eg-key:disabled{opacity:.45;cursor:not-allowed}
+@media (max-width:640px){
+.eg.game-fill>.eg-board[data-board]{padding:52px 10px 10px}
+.eg-play{gap:10px}
+.eg-pic{width:clamp(64px,22vw,96px);padding:10px;border-radius:14px}
+.eg-row{width:100%}
+.eg-btn{min-height:44px;padding:8px 14px}
+.eg-input{font-size:12px}
+.eg-key{height:44px;font-size:11px}
+}
+@media (pointer:coarse){.eg-key{min-height:44px}}
+@media (prefers-reduced-motion:reduce){.eg *{transition-duration:.01ms!important}}
+`;
+
 
 export const META = {
     id: "emoji-guess",
@@ -197,6 +249,7 @@ function picSvg(key) {
 
 /* ================================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"emoji-guess"), GAME_CSS);
     const { onExit = () => { } } = context;
 
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -704,6 +757,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"emoji-guess"));
             clearTimers();
             root.removeEventListener("click", handleClick);
             inputEl.removeEventListener("keydown", onInputKey);

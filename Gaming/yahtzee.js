@@ -1,6 +1,6 @@
 /* ==== GAME: yahtzee.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 /* ===================================================================== */
 /* YAHTZEE — aturan resmi: 5 dadu, maks 3 lemparan/giliran, 13 kategori.  */
 /* Bonus upper +35 (>=63), bonus Yahtzee +100 + aturan Joker.             */
@@ -187,7 +187,164 @@ function saveNum(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {
 /* MOUNT                                                                  */
 /* ===================================================================== */
 
+const GAME_CSS = `/* =============================================================
+   YAHTZEE (.yz-*) â€” dice scorecard vs bot / online
+   ============================================================= */
+.game-app[data-yz].game-fill > .game-panel.yz-panel[data-board]{
+  position:relative;display:flex;flex:1 1 auto;min-width:0;min-height:0;width:100%;
+  padding:12px;overflow:hidden;border:1px solid var(--gui-line);border-radius:14px;
+  background:var(--gui-surface-soft);
+}
+.game-app[data-yz].game-fill > .game-panel.yz-panel[data-board]:has(.gui-ov:not([hidden])){
+  flex:0 0 auto;min-height:min(72dvh,640px);
+}
+.yz-main{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);
+  gap:14px;flex:1 1 auto;min-width:0;min-height:0;width:100%;align-items:stretch;
+}
+.yz-left{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:12px;min-width:0;min-height:0;padding:8px 4px;
+}
+.yz-turnline{
+  font:700 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.04em;color:var(--gui-muted);text-align:center;min-height:1.3em;
+}
+.yz-dice{
+  display:flex;flex-wrap:wrap;justify-content:center;gap:10px;width:100%;max-width:420px;
+}
+.yz-die{
+  width:clamp(52px,8vw,72px);height:clamp(52px,8vw,72px);padding:0;border:0;
+  background:none;cursor:pointer;border-radius:14px;flex:none;
+  transition:transform .14s ease,filter .14s ease;
+}
+.yz-die svg{display:block;width:100%;height:100%;overflow:visible}
+.yz-die .face{fill:var(--gui-surface);stroke:var(--gui-line);stroke-width:2;transition:fill .14s,stroke .14s}
+.yz-die .pip{fill:var(--gui-ink);transition:fill .14s}
+.yz-die:not(.locked):hover{transform:translateY(-3px)}
+.yz-die:not(.locked):hover .face{stroke:var(--gui-accent)}
+.yz-die.held .face{fill:var(--gui-accent-soft);stroke:var(--gui-accent);stroke-width:2.5}
+.yz-die.held .pip{fill:var(--gui-accent)}
+.yz-die.locked{cursor:default;opacity:.92}
+.yz-die.rolling{animation:yz-shake .12s linear infinite}
+.yz-die:focus-visible{outline:2px solid var(--gui-accent);outline-offset:3px}
+@keyframes yz-shake{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-2px) rotate(-4deg)}75%{transform:translateY(2px) rotate(4deg)}}
+.yz-msg{
+  font:600 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+  color:var(--gui-muted);text-align:center;max-width:420px;min-height:2.8em;
+  display:flex;align-items:center;justify-content:center;
+}
+.yz-touch{width:100%;max-width:420px}
+.yz-touchrow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.yz-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:36px;padding:6px 12px;border:1px solid var(--gui-line);border-radius:9px;
+  background:var(--gui-surface);color:var(--gui-ink);
+  font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  letter-spacing:.04em;cursor:pointer;transition:border-color .14s,color .14s,background .14s;
+}
+.yz-btn:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.yz-btn:disabled{opacity:.45;cursor:not-allowed}
+.yz-btn.on{border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+.yz-btn.primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.yz-btn.primary:hover:not(:disabled){color:var(--gui-on-primary);opacity:.92}
+.yz-btn.big{min-height:42px;padding:10px 16px}
+.yz-btn:focus-visible{outline:2px solid var(--gui-accent);outline-offset:2px}
+.yz-touchrow .yz-btn{min-width:44px;min-height:44px;font-size:13px;font-weight:800}
+.yz-prog{display:flex;flex-direction:column;gap:8px;width:100%;max-width:420px}
+.yz-prow{
+  display:grid;grid-template-columns:72px 1fr auto;align-items:center;gap:8px;
+  font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);
+}
+.yz-prow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.yz-prow b{color:var(--gui-ink);font-variant-numeric:tabular-nums;min-width:52px;text-align:right}
+.yz-track{height:6px;border-radius:999px;background:var(--gui-line);overflow:hidden}
+.yz-fill{height:100%;width:0;background:var(--gui-accent);border-radius:999px;transition:width .2s ease}
+.yz-cardwrap{
+  display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;overflow:auto;
+}
+.yz-card{
+  width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--gui-line);
+  border-radius:12px;overflow:hidden;background:var(--gui-surface);font-size:12px;
+}
+.yz-card th,.yz-card td{padding:6px 8px;border-bottom:1px solid var(--gui-line);text-align:center}
+.yz-card th{
+  font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--gui-muted);background:var(--gui-surface-soft);
+}
+.yz-card th:first-child,.yz-card td.lab{text-align:left}
+.yz-card td.lab{color:var(--gui-ink);font-weight:600;white-space:nowrap}
+.yz-card td.c{font:700 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;min-width:56px}
+.yz-card tbody tr:last-child td{border-bottom:0}
+.yz-card .sub td{background:var(--gui-surface-soft);color:var(--gui-muted);font-size:11px}
+.yz-card .sub td.lab{font-weight:700}
+.yz-card .tot td{background:color-mix(in srgb,var(--gui-accent-soft) 45%,var(--gui-surface));color:var(--gui-ink);font-weight:800}
+.yz-card .hint{color:var(--gui-muted);font-weight:600;font-size:10px}
+.yz-card td.taken{color:var(--gui-ink)}
+.yz-card td.free{color:var(--gui-green,#16a34a);cursor:pointer;background:color-mix(in srgb,var(--gui-green,#16a34a) 8%,transparent)}
+.yz-card td.free:hover{background:color-mix(in srgb,var(--gui-green,#16a34a) 16%,transparent)}
+.yz-card td.free.cursor{outline:2px solid var(--gui-accent);outline-offset:-2px;border-radius:4px}
+.yz-card td.blocked{color:var(--gui-muted);opacity:.55}
+.yz-card tr.last td{background:color-mix(in srgb,var(--gui-accent-soft) 35%,var(--gui-surface))}
+.yz-joker{
+  padding:8px 10px;border:1px solid color-mix(in srgb,var(--gui-amber,#d97706) 45%,var(--gui-line));
+  border-radius:10px;background:color-mix(in srgb,var(--gui-amber,#d97706) 10%,var(--gui-surface));
+  color:var(--gui-ink);font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+.yz-legend{font:600 10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.yz-badge{border-color:var(--gui-amber,#d97706)!important;color:var(--gui-amber,#d97706)!important;font-weight:800}
+.yz-body p{margin:0 0 10px;font:600 12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.yz-body h3{margin:0 0 8px;font:700 20px/1.2 inherit;color:var(--gui-ink)}
+.yz-body h3.yz-win{color:var(--gui-green,#16a34a)}
+.yz-body h3.yz-lose{color:var(--gui-red,#dc2626)}
+.yz-foot{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.yz-ovbtns{margin-top:14px}
+.yz-note{
+  margin-top:10px;padding:8px 10px;border:1px solid var(--gui-line);border-radius:8px;
+  background:var(--gui-surface-soft);font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);
+}
+.yz-break{
+  width:100%;max-width:360px;margin:10px 0;border-collapse:collapse;font:600 12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+.yz-break td{padding:5px 6px;border-bottom:1px solid var(--gui-line);text-align:right;color:var(--gui-muted)}
+.yz-break td:first-child{text-align:left}
+.yz-break tr:first-child td{color:var(--gui-muted);font-weight:700;font-size:10px;letter-spacing:.04em;text-transform:uppercase}
+.yz-break tr.t td{color:var(--gui-ink);font-weight:800;border-bottom:0}
+.yz-cheatrow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px}
+.yz-cheatrow .lbl{min-width:90px;font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--gui-muted)}
+.yz-stepper{display:inline-flex;align-items:center;gap:6px;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink)}
+.yz-stepper b{min-width:18px;text-align:center;font-variant-numeric:tabular-nums}
+.yz-stepper .yz-btn{min-width:32px;min-height:32px;padding:0}
+@media (max-width:860px){
+  .yz-main{grid-template-columns:1fr;gap:12px}
+  .yz-cardwrap{max-width:100%}
+}
+@media (max-width:640px){
+  .game-app[data-yz].game-fill > .game-panel.yz-panel[data-board]{padding:8px;border-radius:10px}
+  .yz-main{gap:10px}
+  .yz-left{gap:10px;padding:4px 0}
+  .yz-dice{gap:8px}
+  .yz-die{width:clamp(48px,16vw,62px);height:clamp(48px,16vw,62px)}
+  .yz-msg{font-size:11px;min-height:2.4em}
+  .yz-card th,.yz-card td{padding:5px 4px}
+  .yz-card td.lab{font-size:11px;white-space:normal}
+  .yz-card td.c{min-width:44px;font-size:11px}
+  .yz-prow{grid-template-columns:58px 1fr auto;gap:6px;font-size:10px}
+  .yz-prow b{min-width:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  .yz-die,.yz-fill,.yz-btn,.yz-die .face,.yz-die .pip{transition:none;animation:none}
+}
+/* =============================================================
+/* board-top overlay (gui-info + gui-controls) rendered inside [data-board] */
+.game-app[data-yz] .yz-panel:has(.gui-board-top) .yz-main{padding-top:52px}
+@media (max-width:640px){
+  .game-app[data-yz] .yz-panel:has(.gui-board-top) .yz-main{padding-top:84px}
+}
+`;
+
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const participantIndex = online && !room.isHost ? 1 : 0;
@@ -1090,6 +1247,7 @@ export function mount(root, context = {}) {
             if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
             stopAnim();
             for (const off of offs) { try { off(); } catch (e) { /* abaikan */ } }
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

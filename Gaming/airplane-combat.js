@@ -6,7 +6,56 @@
    ============================================================ */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- airplane-combat (.sa-) ---- */
+.sa{--bg:#f8fafc;--surface:#fff;--ink:#334155;--mut:#64748b;--line:#e2e8f0;--acc:#4f46e5;--ok:#0f766e;--warn:#b45309;--danger:#dc2626}
+.sa-board{position:relative;width:100%;aspect-ratio:16/9;padding:0;border:0;background:var(--bg);border-radius:12px;overflow:hidden;box-sizing:border-box}
+.sa .sa-board[data-board]:has(.gui-board-top){padding-top:52px}
+.sa .sa-board[data-board] .gui-board-top{z-index:3}
+.sa .sa-board[data-board] .gui-ov{z-index:4}
+.sa-canvas{display:block;width:100%;height:100%;max-width:100%;touch-action:none;cursor:crosshair}
+.sa .sa-board[data-board]:has(.gui-board-top) .sa-canvas{width:auto;height:100%;max-width:100%;aspect-ratio:16/9;margin:0 auto}
+.sa.game-fill > .sa-board:not(:has(.gui-ov:not([hidden]))){aspect-ratio:16/9;flex:0 0 auto}
+.sa.game-fill > .sa-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.sa .sa-board:has(.gui-ov:not([hidden])) .sa-canvas{position:absolute;top:50%;left:0;right:0;width:100%;height:auto;max-height:100%;aspect-ratio:16/9;transform:translateY(-50%);margin:0 auto}
+.sa .gui-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.sa-craft{display:flex;flex-direction:column;align-items:center;width:100%;padding:10px 8px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;text-align:center;transition:border-color .15s,background .15s,transform .15s}
+.sa-craft:hover{border-color:var(--gui-accent);transform:translateY(-2px)}
+.sa-craft.on{border-color:var(--gui-accent);background:var(--gui-accent-soft)}
+.sa-art{display:grid;place-items:center;width:100%;height:58px;margin-bottom:7px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface-soft);color:var(--gui-accent);overflow:hidden}
+.sa-art svg{display:block;width:86px;height:48px;filter:drop-shadow(0 2px 1px rgba(15,23,42,.25))}
+.sa-craft.on .sa-art{background:var(--gui-accent-soft);border-color:var(--gui-accent)}
+.sa-craft .n{font-size:12px;font-weight:700}
+.sa-craft .s{margin-top:2px;font:600 9px/1.5 ui-monospace,monospace;letter-spacing:.06em;color:var(--gui-muted);text-transform:uppercase}
+.sa-craft .b{margin-top:1px;font:700 8px/1.4 ui-monospace,monospace;letter-spacing:.04em;color:var(--gui-amber);text-transform:uppercase}
+.sa-stat{display:grid;grid-template-columns:26px 1fr;align-items:center;gap:6px;width:100%;margin-top:4px;font:700 8px/1 ui-monospace,monospace;color:var(--gui-muted);text-align:left}
+.sa-stat i{position:relative;display:block;height:5px;border-radius:3px;background:var(--gui-line);overflow:hidden}
+.sa-stat i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--v,0%);border-radius:3px;background:var(--gui-accent)}
+.sa .gui-card.gui-wide .sa-foes{display:block}
+.sa-foe-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.sa-foe-summary span{padding:4px 9px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface-soft);font:700 9px/1.2 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--gui-muted)}
+.sa-foe-sep{display:flex;justify-content:space-between;align-items:baseline;margin:12px 0 8px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--gui-muted)}
+.sa-foe-sep b{color:var(--gui-ink)}
+.sa .gui-card.gui-wide .sa-foe-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:10px}
+.sa-foe{display:flex;flex-direction:column;padding:10px;border:1px solid var(--gui-line);border-top:3px solid var(--foe-col);border-radius:12px;background:var(--gui-surface)}
+.sa-foe-art{display:grid;place-items:center;height:58px;margin-bottom:8px;border-radius:9px;background:color-mix(in srgb,var(--foe-col) 12%,#f8fafc);overflow:hidden}
+.sa-foe-art svg{display:block;width:100px;height:52px;filter:drop-shadow(0 2px 1px rgba(15,23,42,.18))}
+.sa-foe-head{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.sa-foe .n{font-size:13px;font-weight:800;color:var(--gui-ink)}
+.sa-foe .k{flex:none;padding:2px 6px;border-radius:999px;background:var(--gui-surface-soft);font:700 8px/1.4 ui-monospace,monospace;letter-spacing:.08em;color:var(--foe-col)}
+.sa-foe .role{min-height:25px;margin:3px 0 8px;font:500 9px/1.4 ui-monospace,monospace;color:var(--gui-muted)}
+.sa .sa-foe .sa-fstat{display:grid;grid-template-columns:28px 1fr;grid-template-rows:auto auto;align-items:center;column-gap:6px;margin-top:5px}
+.sa-fstat u{font:700 8px/1 ui-monospace,monospace;letter-spacing:.06em;color:var(--gui-muted);text-decoration:none}
+.sa-fstat b{font:700 11px/1.2 ui-monospace,monospace;color:var(--gui-ink);text-align:right;font-variant-numeric:tabular-nums}
+.sa-fstat i{grid-column:2;position:relative;display:block;height:4px;margin-top:3px;border-radius:2px;background:var(--gui-line);overflow:hidden}
+.sa-fstat i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--v,0%);border-radius:2px;background:var(--foe-col)}
+.sa-ftags{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:9px}
+.sa-ftags span{padding:2px 6px;border:1px solid color-mix(in srgb,var(--foe-col) 50%,transparent);border-radius:4px;font:700 8px/1.3 ui-monospace,monospace;letter-spacing:.05em;color:var(--foe-col)}
+@media(max-width:640px){.sa-craft{padding:8px}.sa-craft .s{display:none}.sa .sa-board[data-board]:has(.gui-board-top){padding-top:64px}}
+`;
+
 
 const W = 960, H = 540, GROUND = 470;
 const BOUND = { x0: 30, x1: W - 46, y0: 42, y1: GROUND - 26 };
@@ -1077,6 +1126,7 @@ function pack(s) {
    MODULE
    ============================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"airplane-combat"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = false;
     const isHost = true;
@@ -1107,46 +1157,6 @@ export function mount(root, context = {}) {
     let best = 0;
     try { best = Number(localStorage.getItem("sky-arcade-best") || 0) || 0; } catch (err) { best = 0; }
     helpOpen = true;
-
-    /* CSS UI modern disuntik sekali (scoped .sa-app). */
-    const STYLE_ID = "sa-styles";
-    if (!document.getElementById(STYLE_ID)) {
-        const st = document.createElement("style");
-        st.id = STYLE_ID;
-        st.textContent = `
-.sa-app .sa-canvas{border-radius:14px;box-shadow:0 12px 32px rgba(2,6,23,.28),0 0 0 1px rgba(148,163,184,.25)}
-.sa-app .gui-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-.sa-app .sa-craft{position:relative;text-align:left;border:1px solid rgba(148,163,184,.3);background:linear-gradient(180deg,rgba(255,255,255,.7),rgba(241,245,249,.5));border-radius:12px;padding:10px;cursor:pointer;transition:transform .12s,box-shadow .12s}
-.sa-app .sa-craft:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(2,6,23,.15)}
-.sa-app .sa-craft.on{border-color:var(--gui-accent,#4f46e5);box-shadow:0 0 0 2px var(--gui-accent,#4f46e5),0 8px 18px rgba(2,6,23,.18)}
-.sa-app .sa-craft .sa-art{display:block;width:100%;height:auto;border-radius:8px;background:radial-gradient(circle at 50% 40%,rgba(148,163,184,.18),transparent 70%)}
-.sa-app .sa-craft .n{font-weight:800;font-size:13px;margin-top:6px}
-.sa-app .sa-craft .s{font-size:10px;color:#dc2626;font-weight:700;letter-spacing:.5px}
-.sa-app .sa-craft .b{font-size:10px;color:#b45309;font-weight:700}
-.sa-app .sa-stat{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:9px;color:#64748b}
-.sa-app .sa-stat span{width:26px;font-weight:700}
-.sa-app .sa-stat i{flex:1;height:4px;border-radius:2px;background:rgba(148,163,184,.3);position:relative;overflow:hidden}
-.sa-app .sa-stat i::after{content:"";position:absolute;inset:0;width:var(--v,50%);background:var(--gui-accent,#4f46e5);border-radius:2px}
-.sa-app .sa-foe-summary{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:#64748b;margin-bottom:8px}
-.sa-app .sa-foe-sep{display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;font-size:12px}
-.sa-app .sa-foe-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
-.sa-app .sa-foe{border:1px solid rgba(148,163,184,.3);border-left:4px solid var(--foe-col,#dc2626);border-radius:10px;padding:8px;background:rgba(255,255,255,.6)}
-.sa-app .sa-foe-art img{width:100%;height:auto;display:block}
-.sa-app .sa-foe-head{display:flex;justify-content:space-between;align-items:center}
-.sa-app .sa-foe-head .n{font-weight:800;font-size:12px}
-.sa-app .sa-foe-head .k{font-size:9px;font-weight:700;color:#64748b}
-.sa-app .sa-foe .role{font-size:10px;color:#64748b;margin:2px 0 4px}
-.sa-app .sa-fstat{display:flex;align-items:center;gap:6px;font-size:9px;color:#64748b;margin-top:3px}
-.sa-app .sa-fstat u{width:26px;text-decoration:none;font-weight:700}
-.sa-app .sa-fstat b{width:30px;text-align:right}
-.sa-app .sa-fstat i{flex:1;height:4px;border-radius:2px;background:rgba(148,163,184,.3);position:relative;overflow:hidden}
-.sa-app .sa-fstat i::after{content:"";position:absolute;inset:0;width:var(--v,0%);background:var(--foe-col,#dc2626)}
-.sa-app .sa-ftags{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
-.sa-app .sa-ftags span{font-size:8px;font-weight:800;letter-spacing:.5px;padding:2px 5px;border-radius:4px;background:var(--foe-col,#dc2626);color:#fff}
-`;
-        document.head.appendChild(st);
-    }
-    root.classList.add("sa-app");
 
     const ui = createGameShell(root, {
         prefix: "sa",
@@ -2290,6 +2300,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"airplane-combat"));
             if (raf) cancelAnimationFrame(raf);
             raf = null;
             root.removeEventListener("click", handleClick);
@@ -2310,9 +2321,6 @@ export function mount(root, context = {}) {
             for (const u of unsubs) { if (typeof u === "function") { try { u(); } catch (err) { /* ignore */ } } }
             unsubs.length = 0;
             state = null;
-            root.classList.remove("sa-app");
-            const st = document.getElementById(STYLE_ID);
-            if (st) st.remove();
             root.replaceChildren();
         },
     };

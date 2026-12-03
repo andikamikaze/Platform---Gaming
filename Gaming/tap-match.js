@@ -1,6 +1,35 @@
 /* ==== GAME: tap-match.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- tap-match (.tm-) ---- */
+.tm{--tm-bg:#fafafa;--tm-card:#fff;--tm-ink:#18181b;--tm-mut:#71717a;--tm-line:#e4e4e7;--tm-acc:#2563eb;--tm-acc2:#d97706;--tm-good:#059669;--tm-bad:#dc2626}
+.tm :where(svg,canvas,img){max-width:100%;height:auto}
+.tm.game-fill{display:flex;flex-direction:column;gap:10px;width:100%}
+@keyframes tm-bump{40%{transform:scale(1.18)}}
+.tm.game-fill > .game-panel[data-board]{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:0;border:1px solid var(--tm-line);border-radius:14px;background:var(--tm-bg);overflow:hidden}
+.tm.game-fill > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.tm-wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:10px;padding-top:calc(10px + var(--tm-top,52px))}
+.tm-play{position:relative;width:min(280px,100%);height:auto;aspect-ratio:1/1;background:var(--tm-card);border:1px solid var(--tm-line);border-radius:14px;overflow:hidden;touch-action:manipulation;outline:none;cursor:pointer;user-select:none;-webkit-user-select:none;background-image:linear-gradient(to right,rgba(24,24,27,.05) 1px,transparent 1px),linear-gradient(to bottom,rgba(24,24,27,.05) 1px,transparent 1px);background-size:12.5% 12.5%}
+.tm-play:focus-visible{box-shadow:0 0 0 2px var(--tm-acc)}
+.tm-tiles{position:absolute;inset:0}
+.tm-tile{position:absolute;left:0;top:0;width:12.5%;height:12.5%;transform:translate(var(--tx,0%),var(--ty,0%));transition:transform .34s cubic-bezier(.22,.9,.32,1.12);will-change:transform}
+.tm-tile.hl .tm-face{filter:brightness(1.07) saturate(1.05);transform:scale(1.05);box-shadow:inset 0 0 0 3px rgba(255,255,255,.85),inset 0 -3px 0 rgba(0,0,0,.14)}
+.tm-tile.pop{z-index:3}
+.tm-tile.pop .tm-face{transform:scale(1.35);opacity:0}
+.tm-cursor{position:absolute;left:0;top:0;width:12.5%;height:12.5%;transform:translate(var(--tx,0%),var(--ty,0%));transition:transform .12s ease;pointer-events:none;z-index:4}
+.tm-cursor::after{content:"";position:absolute;inset:4%;border:2px dashed var(--tm-ink);border-radius:26%;opacity:.7}
+.tm-fx{position:absolute;inset:0;pointer-events:none;z-index:5}
+@keyframes tm-rise{0%{opacity:0;transform:translate(-50%,-30%) scale(.8)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.05)}100%{opacity:0;transform:translate(-50%,-160%) scale(1)}}
+@keyframes tm-fade{from{opacity:0}to{opacity:1}}
+@keyframes tm-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.tm-steps{margin:0 0 10px;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px;font-size:12.5px;line-height:1.5}
+.tm-steps li{display:flex;gap:8px}
+.tm-stepno{flex:none;width:20px;height:20px;border-radius:6px;background:var(--tm-ink);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.tm-keys{font-size:11.5px;color:var(--tm-mut);line-height:1.8;margin:0 0 12px}
+`;
+
 /*
   Tap Match - template baru (export META + mount).
   - Mode "ai"   : lawan bot lokal, undian siapa jalan duluan.
@@ -212,6 +241,7 @@ function newGameState(online) {
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"tap-match"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -407,7 +437,12 @@ export function mount(root, context = {}) {
     function fitBoard() {
         const r = boardPanel && boardPanel.getBoundingClientRect ? boardPanel.getBoundingClientRect() : null;
         if (!r || !boardEl) return;
-        const size = Math.max(140, Math.min(r.width || 280, r.height || 280) - 20);
+        const top = boardPanel.querySelector(".gui-board-top");
+        const topH = top ? top.getBoundingClientRect().height + 12 : 0;
+        boardPanel.style.setProperty("--tm-top", topH + "px");
+        const availW = (r.width || 280) - 20;
+        const availH = (r.height || 280) - topH - 20;
+        const size = Math.max(140, Math.min(availW, availH));
         boardEl.style.width = size + "px";
         boardEl.style.height = size + "px";
     }
@@ -664,6 +699,7 @@ export function mount(root, context = {}) {
             if (label) label.textContent = paused ? "Resume" : "Pause";
             pauseBtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
         }
+        fitBoard();
         scheduleBot();
     }
 
@@ -988,6 +1024,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"tap-match"));
             disposed = true;
             clearTimers();
             if (botTimer) { clearTimeout(botTimer); botTimer = null; }

@@ -322,6 +322,66 @@ function unitIcon(key) {
     return '<svg width="24" height="24" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="5" r="2.6"/><path d="M9 8v6M9 14l-3.4 6M9 14l3.4 6"/>' + w + "</svg>";
 }
 
+const SW_STYLE_ID = "stickman-war-ui";
+const SW_CSS = `
+.sw{--sw-line:#ffffff14;--sw-tx:#e7ecf3;--sw-mut:#8fa3b8;--sw-gold:#fbbf24;--sw-ok:#34d399;--sw-bad:#f87171}
+.sw [hidden]{display:none!important}
+.sw-dot{width:7px;height:7px;border-radius:50%;background:var(--sw-ok);flex:none}
+.sw-goldv{color:var(--sw-gold)!important}
+.sw-lname{color:var(--sw-mut);font-size:11px;max-width:120px;overflow:hidden;text-overflow:ellipsis}
+.sw-bar{width:44px;height:4px;border-radius:2px;background:#ffffff14;overflow:hidden}
+.sw-bar i{display:block;height:100%;width:100%;border-radius:2px;background:var(--sw-ok)}
+.sw-inc{width:34px;height:3px}
+.sw-inc i{background:var(--sw-gold)}
+.sw-badge{color:#fbbf24;border-color:#fbbf2455;background:#fbbf2412;font-weight:800;letter-spacing:.5px}
+.sw-board{position:relative;width:100%;padding:0;border:1px solid var(--sw-line);border-radius:12px;overflow:hidden;background:#0a1410;user-select:none;-webkit-user-select:none}
+.sw-board canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.sw-board canvas:active{cursor:grabbing}
+.sw-toast{position:absolute;top:52px;left:50%;transform:translateX(-50%);background:#0d1a14ee;border:1px solid #ffffff22;color:var(--sw-tx);border-radius:999px;padding:6px 14px;font-size:12.5px;font-weight:600;pointer-events:none;opacity:0;transition:opacity .18s,top .18s;z-index:3;max-width:calc(100% - 24px);text-align:center}
+.sw-toast.show{opacity:1;top:60px}
+.sw-legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.sw-leg{background:#ffffff06;border:1px solid var(--sw-line);border-radius:8px;padding:8px;text-align:center;font-size:11px;color:var(--sw-mut)}
+.sw-leg b{display:block;color:var(--sw-tx);font-size:11.5px;margin:4px 0 2px}
+.sw-leg .sw-uic{display:flex;justify-content:center}
+.sw-win{color:var(--sw-ok)}
+.sw-lose{color:var(--sw-bad)}
+.sw-controls{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
+.sw-units{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:1;min-width:0}
+.sw-unit{position:relative;display:flex;align-items:center;gap:8px;background:#ffffff07;border:1px solid var(--sw-line);border-radius:10px;padding:8px 10px;min-height:54px;color:var(--sw-tx);cursor:pointer;transition:transform .08s,border-color .15s,background .15s;font-family:inherit}
+.sw-unit:hover{border-color:var(--uc);background:#ffffff0d}
+.sw-unit:active{transform:scale(.96)}
+.sw-unit .sw-uic{color:var(--uc);flex:none;display:flex}
+.sw-utx{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;min-width:0}
+.sw-utx b{font-size:12.5px}
+.sw-utx i{font-style:normal;font-size:11.5px;color:var(--sw-gold);font-weight:700;display:flex;align-items:center;gap:3px}
+.sw-unit kbd{position:absolute;top:4px;right:6px;font-size:9.5px;color:var(--sw-mut);border:1px solid var(--sw-line);border-radius:4px;padding:0 4px;font-family:inherit}
+.sw-unit.is-off{opacity:.45}
+.sw-unit.is-off .sw-utx i{color:var(--sw-bad)}
+.sw-unit.pulse{animation:sw-pulse .3s}
+@keyframes sw-pulse{0%{box-shadow:0 0 0 0 var(--uc)}100%{box-shadow:0 0 0 8px transparent}}
+.sw-tools{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap}
+.sw-tool{width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;background:#ffffff07;border:1px solid var(--sw-line);border-radius:8px;color:var(--sw-mut);cursor:pointer;font-size:12px;font-weight:800;font-family:inherit;flex:none}
+.sw-tool:hover{color:var(--sw-tx);border-color:#ffffff3a}
+.sw-tool[aria-pressed="true"]{color:var(--sw-ok);border-color:#34d39955;background:#34d39910}
+.sw-padbtn{display:none}
+.sw-hint{font-size:11px;color:var(--sw-mut);text-align:center;line-height:1.5}
+.sw-flash{animation:sw-flash .35s}
+@keyframes sw-flash{0%,100%{background:#ffffff08}50%{background:#f8717133;border-color:#f87171}}
+.sw.game-fill>.sw-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+@media (max-width:640px){
+.sw-units{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sw-controls{flex-direction:column}
+.sw-tools{justify-content:center}
+.sw-legend{grid-template-columns:repeat(2,1fr)}
+.sw-lname{max-width:80px}
+.sw.game-fill>.sw-board:not(:has(.gui-ov:not([hidden]))){aspect-ratio:640/400;flex:0 0 auto}
+.sw.game-fill>.sw-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.sw .sw-hint{display:none}
+}
+@media (pointer:coarse){.sw-padbtn{display:flex}.sw-unit kbd{display:none}}
+@media (prefers-reduced-motion:reduce){.sw-unit.pulse,.sw-flash{animation:none}.sw *{transition-duration:.01ms!important}}
+`;
+
 /* =============================================================
 mount() — UI, rendering canvas, input, sinkronisasi room.
 ============================================================= */
@@ -356,6 +416,16 @@ export function mount(root, context = {}) {
     const ac = new AbortController();
     const sig = { signal: ac.signal };
     const stars = (() => { const r = rng(7); const a = []; for (let i = 0; i < 70; i++) a.push({ x: r() * 2200, y: r() * 170, s: r() * 1.2 + 0.5, a: r() * 0.45 + 0.15 }); return a; })();
+
+    let styleEl = document.getElementById(SW_STYLE_ID);
+    if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = SW_STYLE_ID;
+        styleEl.textContent = SW_CSS;
+        document.head.appendChild(styleEl);
+    } else if (styleEl.textContent !== SW_CSS) {
+        styleEl.textContent = SW_CSS;
+    }
 
     /* ---------------- shell (UI kit): HUD + board + overlays ---------------- */
     const ui = createGameShell(root, {
@@ -749,7 +819,7 @@ export function mount(root, context = {}) {
         ctx.globalAlpha = 1;
     }
     function drawMinimap(v) {
-        const w = Math.min(240, viewW - 120), h = 12, x = (viewW - w) / 2, y = 8;
+        const w = Math.min(240, viewW - 120), h = 12, x = (viewW - w) / 2, y = 48;
         mm = { x, y, w, h };
         ctx.fillStyle = "#02080699"; rr(x, y, w, h, 6); ctx.fill();
         ctx.strokeStyle = "#ffffff22"; ctx.lineWidth = 1; rr(x, y, w, h, 6); ctx.stroke();
@@ -1251,6 +1321,7 @@ export function mount(root, context = {}) {
             ac.abort();
             if (ro) ro.disconnect();
             for (const off of subs) { try { if (typeof off === "function") off(); } catch (err) { } }
+            styleEl?.remove();
             root.replaceChildren();
         },
     };

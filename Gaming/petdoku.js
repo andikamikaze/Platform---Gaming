@@ -5,7 +5,69 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- petdoku (.pd-) ---- */
+.pd{--pd-bg:#fafaf9;--pd-card:#ffffff;--pd-ink:#292524;--pd-mut:#78716c;--pd-line:#e7e5e4;--pd-soft:#f5f5f4;--pd-acc:#6366f1;--pd-acc-soft:#eef2ff;--pd-warn:#dc2626;--pd-amber:#f59e0b}
+.pd :where(svg,canvas,img){max-width:100%}
+.pd.game-fill > .pd-panel[data-board]{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:0;border:1px solid var(--pd-line);border-radius:14px;background:var(--pd-bg);overflow:hidden;display:flex;align-items:center;justify-content:center}
+.pd.game-fill > .pd-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.pd .pd-content{width:min(100%,520px);height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;gap:10px;padding:72px 12px 12px;overflow:auto;scrollbar-width:none}
+.pd .pd-content::-webkit-scrollbar{display:none}
+.pd .pd-board{width:100%;max-width:440px;margin:0 auto;display:grid;grid-template-columns:16px repeat(6,minmax(0,1fr));gap:5px}
+.pd .pd-lab{font-size:10px;font-weight:600;color:var(--pd-mut);display:flex;align-items:center;justify-content:center;user-select:none}
+.pd .pd-cell{position:relative;aspect-ratio:1;background:var(--pd-card);border:1px solid var(--pd-line);border-radius:10px;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;touch-action:manipulation;transition:background .12s,border-color .12s}
+.pd .pd-cell:hover{background:var(--pd-soft)}
+.pd .pd-cell svg{width:76%;height:76%;display:block}
+.pd .pd-cell.pd-cur{outline:2px solid var(--pd-acc);outline-offset:-2px}
+.pd .pd-cell.pd-safe{background:var(--pd-acc-soft);border-color:#c7d2fe}
+.pd .pd-cell.pd-last{border-color:#a8a29e}
+.pd .pd-cell.pd-hint{animation:pd-pulse 1s ease-in-out infinite}
+.pd .pd-cell.pd-flash{animation:pd-fl .5s}
+.pd .pd-own{position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-radius:50%}
+@keyframes pd-fl{0%,100%{background:rgba(220,38,38,.28)}50%{background:rgba(220,38,38,.08)}}
+@keyframes pd-pulse{0%,100%{box-shadow:inset 0 0 0 2px var(--pd-amber)}50%{box-shadow:inset 0 0 0 3px var(--pd-amber)}}
+.pd .pd-msg{min-height:18px;font-size:12px;color:var(--pd-mut);text-align:center}
+.pd .pd-msg.pd-err{color:var(--pd-warn);font-weight:600}
+.pd .pd-tray{width:100%;max-width:440px;margin:0 auto;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.pd .pd-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px 6px;background:var(--pd-card);border:1px solid var(--pd-line);border-radius:12px;cursor:pointer;color:var(--pd-ink);font:inherit;touch-action:manipulation;transition:background .12s,border-color .12s,opacity .12s}
+.pd .pd-tile:hover{background:var(--pd-soft)}
+.pd .pd-tile.pd-sel{border-color:var(--pd-acc);background:var(--pd-acc-soft)}
+.pd .pd-tile.pd-used{opacity:.3;cursor:default}
+.pd .pd-tile svg{width:32px;height:32px}
+.pd .pd-name{font-size:11px;font-weight:600}
+.pd .pd-kbd{position:absolute;top:3px;left:5px;font-size:9px;color:var(--pd-mut)}
+.pd .pd-pad{display:none;width:100%;max-width:440px;margin:0 auto;justify-content:center;gap:16px;align-items:center}
+.pd.pd-show-pad .pd-pad{display:flex}
+.pd .pd-dpad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);gap:6px}
+.pd .pd-dpad .pd-btn{padding:0;font-size:16px}
+.pd .pd-pad-acts{display:flex;flex-direction:column;gap:6px}
+.pd .pd-btn{appearance:none;border:1px solid var(--pd-line);background:var(--pd-card);color:var(--pd-ink);border-radius:9px;min-height:32px;padding:6px 11px;font:inherit;font-size:11px;font-weight:700;letter-spacing:.02em;cursor:pointer;touch-action:manipulation;user-select:none;transition:background .12s,opacity .12s;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.pd .pd-btn:hover:not(:disabled){background:var(--pd-soft)}
+.pd .pd-btn:disabled{opacity:.4;cursor:default}
+.pd .pd-btn-primary{background:var(--pd-ink);border-color:var(--pd-ink);color:#fff}
+.pd .pd-btn-primary:hover:not(:disabled){background:#44403c}
+.pd .pd-btn svg{flex:none;display:block}
+.pd .pd-keys{font-size:11px;color:var(--pd-mut);text-align:center}
+.pd .pd-seat-dot{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}
+.pd .game-status-dot.pd-wait{background:var(--pd-amber)}
+.pd .game-status-dot.pd-off{background:#a8a29e}
+.pd .pd-body p{margin:0 0 12px;font-size:13px;color:var(--pd-mut);line-height:1.55}
+.pd .pd-body p:last-child{margin-bottom:0}
+@media (pointer:coarse){
+.pd .pd-keys-desktop{display:none}
+.pd .pd-kbd{display:none}
+}
+@media (pointer:fine){
+.pd .pd-keys-touch{display:none}
+}
+@media (max-width:640px){
+.pd .pd-content{height:auto;min-height:0;overflow:visible;justify-content:flex-start;padding:60px 10px 10px}
+.pd.game-fill > .pd-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+}
+`;
+
 
 export const META = {
     id: "petdoku",
@@ -183,6 +245,7 @@ const HELP_DIAGRAM =
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"petdoku"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -208,7 +271,27 @@ export function mount(root, context = {}) {
     board: {
       type: "builder",
       build(board, { mk }) {
-        board.insertAdjacentHTML("beforeend", "<div class=\"pd-content\">\r\n      <div class=\"pd-board\" data-el=\"board\" role=\"grid\" aria-label=\"Petdoku 6 by 6 board\"></div>\r\n      <div class=\"pd-msg\" data-el=\"msg\" aria-live=\"polite\"></div>\r\n      <div class=\"pd-tray\" data-el=\"tray\"></div>\r\n      <div class=\"pd-pad\">\r\n        <div class=\"pd-dpad\">\r\n          <span></span><button class=\"pd-btn\" type=\"button\" data-act=\"up\" aria-label=\"Move up\">↑</button><span></span>\r\n          <button class=\"pd-btn\" type=\"button\" data-act=\"left\" aria-label=\"Move left\">←</button>\r\n          <button class=\"pd-btn\" type=\"button\" data-act=\"down\" aria-label=\"Move down\">↓</button>\r\n          <button class=\"pd-btn\" type=\"button\" data-act=\"right\" aria-label=\"Move right\">→</button>\r\n        </div>\r\n        <div class=\"pd-pad-acts\">\r\n          <button class=\"pd-btn pd-btn-primary\" type=\"button\" data-act=\"place\">Place</button>\r\n          <button class=\"pd-btn\" type=\"button\" data-act=\"erase\" data-el=\"erasebtn\">Erase</button>\r\n        </div>\r\n      </div>\r\n      <div class=\"pd-keys\">\r\n        <span class=\"pd-keys-desktop\">1–6 pick a pet · Arrows/WASD move · Enter place · Backspace remove · C cheats · H help · P pause · R restart</span>\r\n        <span class=\"pd-keys-touch\">Tap a pet below, then tap a cell — or use the on-screen pad.</span>\r\n      </div>\r\n    </div>");
+        board.insertAdjacentHTML("beforeend", `<div class="pd-content">
+      <div class="pd-board" data-el="board" role="grid" aria-label="Petdoku 6 by 6 board"></div>
+      <div class="pd-msg" data-el="msg" aria-live="polite"></div>
+      <div class="pd-tray" data-el="tray"></div>
+      <div class="pd-pad">
+        <div class="pd-dpad">
+          <span></span><button class="pd-btn" type="button" data-act="up" aria-label="Move up">${iconSVG("arrowUp", { size: 16 })}</button><span></span>
+          <button class="pd-btn" type="button" data-act="left" aria-label="Move left">${iconSVG("arrowLeft", { size: 16 })}</button>
+          <button class="pd-btn" type="button" data-act="down" aria-label="Move down">${iconSVG("arrowDown", { size: 16 })}</button>
+          <button class="pd-btn" type="button" data-act="right" aria-label="Move right">${iconSVG("arrowRight", { size: 16 })}</button>
+        </div>
+        <div class="pd-pad-acts">
+          <button class="pd-btn pd-btn-primary" type="button" data-act="place">Place</button>
+          <button class="pd-btn" type="button" data-act="erase" data-el="erasebtn">Erase</button>
+        </div>
+      </div>
+      <div class="pd-keys">
+        <span class="pd-keys-desktop">1–6 pick a pet · Arrows/WASD move · Enter place · Backspace remove · C cheats · H help · P pause · R restart</span>
+        <span class="pd-keys-touch">Tap a pet below, then tap a cell — or use the on-screen pad.</span>
+      </div>
+    </div>`);
       },
     },
     overlays: {
@@ -274,7 +357,7 @@ export function mount(root, context = {}) {
 
 
     const $ = (s) => root.querySelector(s);
-    const appEl = $(".pd-root");
+    const appEl = kitUI.app;
     const boardEl = $('[data-el="board"]');
     const trayEl = $('[data-el="tray"]');
     const msgEl = $('[data-el="msg"]');
@@ -1026,6 +1109,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"petdoku"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             root.removeEventListener("contextmenu", handleContext);

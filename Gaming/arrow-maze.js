@@ -6,7 +6,42 @@
    Controls: click/tap; WASD-arrows + Enter/Space, I hint, C cheats, R restart,
    H help, P pause; on-screen D-pad on coarse pointers. */
 
-import { CATEGORY_PRESETS, createGameShell } from "../JS/game-ui.js";
+import { CATEGORY_PRESETS, createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- arrow-maze (.amaze-) — muted winding paths ---- */
+.amaze [data-board] .gui-board-top{z-index:3}
+.amaze [data-board] .gui-ov{z-index:4}
+.amaze-panel{position:relative;display:flex;align-items:center;justify-content:center;padding:56px 8px 8px;min-height:320px;box-sizing:border-box;background:linear-gradient(160deg,#1b1d33,#131528);border-color:#2a2d49;overflow:hidden}
+.amaze.game-fill > .amaze-panel{flex:1 1 auto;min-height:320px;aspect-ratio:auto;display:flex;align-items:center;justify-content:center;padding:56px 8px 8px;box-sizing:border-box}
+.amaze.game-fill > .amaze-panel:has(.gui-ov:not([hidden])){min-height:min(70dvh,560px)}
+.amaze{--amaze-err:#b98a92;--amaze-acc:#9fb3c8}
+.amaze-svg{display:block;width:min(100%,520px);max-height:100%;margin:0 auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.amaze-cell{fill:transparent;stroke:none;cursor:pointer;pointer-events:all}
+.amaze-arrow{color:#8ea9c4;cursor:pointer}
+.amaze-arrow.t1{color:#93b49b}
+.amaze-arrow.t2{color:#c99aa4}
+.amaze-arrow.t3{color:#c1ab82}
+.amaze-arrow.amaze-open,.amaze-arrow.amaze-hot{opacity:1;filter:brightness(1.3)}
+.amaze-flyer{color:#8ea9c4;pointer-events:none}
+.amaze-flyer.t1{color:#93b49b}
+.amaze-flyer.t2{color:#c99aa4}
+.amaze-flyer.t3{color:#c1ab82}
+.amaze-cursor{fill:none;stroke:var(--amaze-acc);stroke-width:.6;pointer-events:none;opacity:.85}
+.amaze-fx .amaze-ring{fill:none;pointer-events:none}
+.amaze-fx .amaze-ring.hint{stroke:var(--amaze-acc);stroke-width:.8;animation:amazePulse .45s ease-in-out 4 alternate}
+.amaze-fx .amaze-ring.bad{stroke:var(--amaze-err);stroke-width:.9;animation:amazeFade .5s ease-out forwards}
+.amaze-fx .amaze-ring.crack{stroke:#c1ab82;stroke-width:.9}
+.amaze-shake{animation:amaze-shake .32s ease}
+@keyframes amaze-shake{0%,100%{transform:translate(0,0)}30%{transform:translate(calc(var(--sx,0)*1px),calc(var(--sy,0)*1px))}65%{transform:translate(calc(var(--sx,0)*-.6px),calc(var(--sy,0)*-.6px))}}
+@keyframes amazePulse{from{opacity:.15}to{opacity:1}}
+@keyframes amazeFade{from{opacity:1}to{opacity:0}}
+.amaze :where(svg,canvas,img){max-width:100%;height:auto}
+@media (max-width:720px){
+  .amaze-panel,.amaze.game-fill > .amaze-panel{padding-top:72px}
+}
+`;
+
 
 export const META = {
     id: "arrow-maze",
@@ -259,6 +294,7 @@ function railSlice(rail, cum, from, to) {
 }
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { }, category = META.category } = context;
     let state = null;
 
@@ -384,23 +420,6 @@ export function mount(root, context = {}) {
     });
 
     if (coarse) ui.app.classList.add("touch");
-
-    /* Scoped styles: neon look + bump animation without external CSS changes. */
-    const styleEl = document.createElement("style");
-    styleEl.textContent =
-        ".amaze-svg{background:#0a0827;border-radius:12px}" +
-        ".amaze-cell{fill:transparent;stroke:none;pointer-events:all}" +
-        ".amaze-cursor{fill:rgba(255,255,255,.06);stroke:rgba(255,255,255,.35);stroke-width:.5;pointer-events:none}" +
-        ".amaze-arrow{cursor:pointer}" +
-        ".amaze-arrow.amaze-hot,.amaze-arrow.amaze-open{filter:brightness(1.3) drop-shadow(0 0 2.5px currentColor)}" +
-        ".amaze-flyer{pointer-events:none}" +
-        ".amaze-shake{animation:amaze-shake .32s ease}" +
-        "@keyframes amaze-shake{0%,100%{transform:translate(0,0)}30%{transform:translate(calc(var(--sx,0)*1px),calc(var(--sy,0)*1px))}65%{transform:translate(calc(var(--sx,0)*-.6px),calc(var(--sy,0)*-.6px))}}" +
-        ".amaze-ring{fill:none;stroke-width:1.2;pointer-events:none}" +
-        ".amaze-ring.bad{stroke:#ff4d6d;animation:amaze-ring .5s ease forwards}" +
-        ".amaze-ring.hint{stroke:#ffffff;animation:amaze-ring 1.9s ease forwards}" +
-        "@keyframes amaze-ring{0%{opacity:.95}100%{opacity:0}}";
-    root.appendChild(styleEl);
 
     const { svg, cellsG, cursorEl, fxG } = ui;
     const hintBtn = root.querySelector("[data-hintbtn]");
@@ -919,6 +938,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+            removeGameStyle(META.id);
             root.removeEventListener("click", handleClick);
             svg.removeEventListener("pointermove", handleHover);
             document.removeEventListener("keydown", handleKey);
@@ -927,7 +947,6 @@ export function mount(root, context = {}) {
             fxTimeouts.clear();
             rafIds.forEach((id) => cancelAnimationFrame(id));
             rafIds.clear();
-            if (styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
         },
     };
 }

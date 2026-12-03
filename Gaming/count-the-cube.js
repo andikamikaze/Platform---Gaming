@@ -2,7 +2,38 @@
 /* Count the Cube — solo cube counting. Random stack, rotate to inspect it,
    wireframe verification between rounds. */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- count-the-cube (.cc-) ---- */
+.cc.game-fill>.cc-board{position:relative;flex:1 1 auto;min-height:min(52dvh,420px);aspect-ratio:auto;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--gui-surface-soft)}
+.cc.game-fill>.cc-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.cc [data-board] .gui-board-top{z-index:3}
+.cc [data-board] .gui-ov{z-index:4}
+.cc-scene{position:absolute;inset:0;display:grid;place-items:center;padding:56px 16px 72px;overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.cc-scene:active{cursor:grabbing}
+.cc-scene svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%}
+.cc .cc-status-chip{display:inline-flex;align-items:center;gap:6px}
+.cc-status-dot{width:7px;height:7px;border-radius:50%;background:var(--gui-green);flex:none}
+.cc-reveal{position:absolute;top:56px;right:14px;z-index:2;padding:5px 9px;border:1px solid var(--gui-accent);border-radius:999px;background:var(--gui-accent-soft);color:var(--gui-ink);font:700 10px/1 ui-monospace,monospace;letter-spacing:.04em;pointer-events:none}
+.cc-answer{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:2}
+.cc-input{width:112px;padding:8px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 18px/1.2 ui-monospace,monospace;text-align:center;letter-spacing:.1em}
+.cc-input::placeholder{color:var(--gui-muted)}
+.cc-input:disabled{opacity:.5}
+.cc-feedback{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);z-index:2;max-width:calc(100% - 28px);padding:6px 10px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);font:600 11px/1.4 ui-monospace,monospace;text-align:center}
+.cc-feedback:empty{display:none}
+.cc-feedback.good{border-color:var(--gui-green);color:var(--gui-green)}
+.cc-feedback.bad{border-color:var(--gui-red);color:var(--gui-red)}
+.cc.touch .cc-pad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.cc .cc-key{min-height:44px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 13px/1 ui-monospace,monospace;cursor:pointer;touch-action:manipulation}
+.cc .cc-key:disabled{opacity:.45;cursor:not-allowed}
+.cc .cc-key[data-k="OK"]{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+@media (max-width:640px){
+  .cc-scene{padding-top:52px}
+  .cc-reveal{top:52px;right:10px}
+}
+`;
+
 
 export const META = {
     id: "count-the-cube", // harus sama dengan nama file (tanpa .js)
@@ -15,6 +46,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"count-the-cube"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -605,6 +637,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"count-the-cube"));
             root.removeEventListener("click", handleClick);
             padEl.removeEventListener("pointerdown", onPad);
             inputEl.removeEventListener("input", onInput);

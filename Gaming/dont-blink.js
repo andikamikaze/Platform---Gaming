@@ -14,7 +14,32 @@
  * - Cheat overlay: reveal target, slow watch, infinite lives, auto spot.
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- dont-blink (.db-) ---- */
+.game-app[data-db] > .game-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:clamp(56px,7vw,64px) clamp(8px,1.5vw,16px) clamp(8px,1.5vw,16px);border:1px solid var(--gui-line);border-radius:12px;overflow:hidden;background:var(--gui-surface-soft)}
+.game-app[data-db] > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.db-grid{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:clamp(6px,1.2vw,12px);width:min(100%,calc(var(--n,3) * 92px));margin:0 auto;aspect-ratio:1/1}
+.db-cell{position:relative;display:grid;place-items:center;min-width:0;padding:6px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;touch-action:manipulation;transition:border-color .15s,background .15s,box-shadow .15s,transform .15s}
+.db-cell svg{display:block;width:100%;height:100%;max-width:76px;max-height:76px;pointer-events:none}
+.db-cell:not(:disabled):hover{border-color:var(--gui-accent);background:var(--gui-surface-soft);transform:translateY(-1px)}
+.db-grid.locked .db-cell{cursor:default}
+.db-grid.locked .db-cell:hover{border-color:var(--gui-line);background:var(--gui-surface);transform:none}
+.db-cell.good{border-color:var(--gui-green);background:color-mix(in srgb,var(--gui-green) 14%,var(--gui-surface));box-shadow:0 0 0 2px var(--gui-green)}
+.db-cell.bad{border-color:var(--gui-red);background:color-mix(in srgb,var(--gui-red) 12%,var(--gui-surface))}
+.db-cell.hint{border-color:var(--gui-amber);box-shadow:0 0 0 2px var(--gui-amber)}
+.db-cell.cursor{outline:2px dashed var(--gui-accent);outline-offset:2px}
+.db-flash{position:absolute;inset:0;z-index:2;background:#fff;opacity:0;pointer-events:none}
+.db-flash.go{animation:db-flash .46s ease-out}
+@keyframes db-flash{0%{opacity:0}35%{opacity:.9}100%{opacity:0}}
+.db-status-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--gui-muted)}
+@media (max-width:640px){
+.db-grid{width:min(100%,calc(var(--n,3) * 64px))}
+.db-cell{padding:4px;border-radius:10px}
+}
+`;
+
 
 export const META = {
     id: "dont-blink", // harus sama dengan nama file (tanpa .js)
@@ -106,6 +131,7 @@ function cellSvg(c) {
 
 /* ---------------- mount ---------------- */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"dont-blink"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -641,6 +667,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"dont-blink"));
             destroyed = true;
             clearInterval(tickId);
             root.removeEventListener("click", handleClick);

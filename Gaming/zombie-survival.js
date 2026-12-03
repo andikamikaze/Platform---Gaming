@@ -15,7 +15,67 @@
 /* ================================================================ */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- zombie-survival (.zs-) ---- */
+.zs{--ink:#1c1917;--mut:#78716c;--line:#e7e5e4;--acc:#65a30d;color:var(--ink);width:100%;max-width:900px;margin:0 auto;padding:0 12px calc(12px + env(safe-area-inset-bottom));box-sizing:border-box}
+.zs.game-fill{display:flex;flex-direction:column}
+.zs *{box-sizing:border-box}
+.zs [hidden]{display:none!important}
+.zs button{font-family:inherit}
+.zs-chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--mut);border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 9px;font-weight:600;line-height:1.4;white-space:nowrap}
+.zs-chip b{color:var(--ink);font-weight:800;font-variant-numeric:tabular-nums}
+.zs .game-status-dot{width:8px;height:8px;border-radius:50%;background:#a8a29e;display:inline-block;flex:none}
+.zs .game-status-dot.live{background:#65a30d;box-shadow:0 0 0 3px #65a30d22}
+.zs .game-status-dot.warn{background:#f59e0b}
+.zs .game-status-dot.bad{background:#ef4444}
+.zs-hp{width:60px;height:6px;border-radius:3px;background:#e7e5e4;overflow:hidden;display:inline-block}
+.zs-hp i{display:block;height:100%;border-radius:3px;background:#10b981;transition:width .15s}
+.zs .sub{font-size:12.5px;color:var(--mut);margin:0 0 12px;line-height:1.5}
+.zs-btnrow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:0 auto}
+.zs-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.zs-arena{position:relative;width:100%;flex:1 1 auto;min-height:0;aspect-ratio:5/4;padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#161a15;line-height:0;user-select:none;-webkit-user-select:none}
+.zs-board{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.zs-boss{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:min(70%,340px);z-index:3;line-height:1.2}
+.zs-boss .nm{font-size:9.5px;font-weight:800;letter-spacing:.16em;color:#e9d5ff;text-align:center;text-shadow:0 1px 2px #000;margin-bottom:3px}
+.zs-boss .bar{height:7px;border-radius:4px;background:#ffffff22;border:1px solid #ffffff33;overflow:hidden}
+.zs-boss .bar i{display:block;height:100%;background:#a78bfa;transition:width .15s}
+.zs-toasts{position:absolute;left:10px;bottom:10px;display:flex;flex-direction:column;gap:5px;z-index:4;pointer-events:none;line-height:1.3;max-width:calc(100% - 20px)}
+.zs-toast{background:#ffffffee;border:1px solid var(--line);border-radius:9px;font-size:11px;font-weight:600;padding:5px 10px;box-shadow:0 3px 10px rgba(0,0,0,.08);max-width:270px;color:var(--ink)}
+.zs-draft{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}
+@media(max-width:420px){.zs-draft{grid-template-columns:1fr}}
+.zs-skill{padding:12px 8px;text-align:center}
+.zs-skill .ic{font-size:22px;line-height:1.2}
+.zs-skill h4{margin:5px 0 2px;font-size:12.5px;font-weight:800}
+.zs-skill p{margin:0;font-size:10.5px;color:var(--mut);line-height:1.35}
+.zs-skill .rar{font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-top:4px}
+.zs-skill .lv{display:inline-block;margin-top:6px;font-size:9.5px;font-weight:700;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:1px 7px}
+.zs-skill.picked{border-color:var(--acc);background:#f7fee7}
+.zs-skill.dim{opacity:.45;pointer-events:none}
+.zs-cheat-item{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:11.5px;font-weight:600}
+.zs-tgl{border:1px solid var(--line);border-radius:999px;font-size:10px;font-weight:800;min-height:44px;padding:4px 12px;cursor:pointer;background:#f5f5f4;color:var(--mut)}
+.zs-tgl.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.zs-mini{border:1px solid var(--line);background:#fff;border-radius:10px;font-size:11.5px;font-weight:700;min-height:44px;padding:7px 10px;cursor:pointer;text-align:left;color:var(--ink)}
+.zs-mini:hover{border-color:var(--acc);background:#f7fee7}
+.zs-pad{display:none;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);gap:5px}
+.zs-acts{display:none;align-items:center;gap:8px}
+.zs.touch .zs-pad{display:grid}
+.zs.touch .zs-acts{display:flex}
+@media (pointer:coarse){.zs .zs-pad{display:grid}.zs .zs-acts{display:flex}}
+.zs-dbtn{width:46px;height:46px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:16px;color:var(--ink);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;padding:0;line-height:1}
+.zs-dbtn:active{background:#f7fee7;border-color:var(--acc)}
+.zs-hit{width:66px;height:66px;border-radius:50%;background:var(--acc);border:none;color:#fff;font-weight:800;font-size:13px;letter-spacing:.04em;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.zs-hit:active{transform:scale(.94)}
+.zs-dashb{width:54px;height:54px;border-radius:50%;border:1.5px solid var(--ink);background:#fff;color:var(--ink);font-weight:800;font-size:10px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.zs-dashb.cool{opacity:.4}
+.zs :focus-visible,.zs button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.zs *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+.zs.game-fill > .zs-arena{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.zs.game-fill > .zs-arena:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+@media (max-width:640px){.zs{padding-left:8px;padding-right:8px}.zs .gui-body{scrollbar-width:none}.zs .gui-body::-webkit-scrollbar{display:none}.zs .gui-foot{position:static;margin:0;padding:10px 0 0;border-top:1px solid var(--line)}.zs .gui-note{display:none}}
+`;
+
 
 export const META = {
     id: "zombie-survival", // harus sama dengan nama file (tanpa .js)
@@ -241,6 +301,7 @@ export const _test = {
 /* mount — sesuai template baru                                      */
 /* ================================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"zombie-survival"), GAME_CSS);
     const { onExit = () => { } } = context;
 
     const NS = "http://www.w3.org/2000/svg";
@@ -1783,6 +1844,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"zombie-survival"));
             mounted = false;
             if (raf) cancelAnimationFrame(raf);
             root.removeEventListener("click", handleClick);

@@ -9,7 +9,67 @@
 /* ================================================================== */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- odd-one-out (.ooo-) ---- */
+.game-app[data-ooo].game-fill{display:flex;flex-direction:column}
+.game-app[data-ooo] > .ooo-panel[data-board]{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:clamp(58px,8vw,68px) clamp(10px,1.8vw,18px) clamp(10px,1.8vw,18px);border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft);overflow:hidden}
+.game-app[data-ooo] > .ooo-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.game-app[data-ooo] [data-board] > .gui-board-top{z-index:3}
+.game-app[data-ooo] [data-board] > .gui-ov{z-index:4}
+.game-app[data-ooo] .ooo-play{display:flex;flex-direction:column;align-items:center;gap:clamp(10px,1.6vw,16px);width:min(100%,560px);margin:0 auto}
+.game-app[data-ooo] .ooo-prompt{font:700 clamp(13px,2vw,18px)/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-ink);text-align:center;text-wrap:balance}
+.game-app[data-ooo] .ooo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(8px,1.4vw,14px);width:100%}
+.game-app[data-ooo] .ooo-cell{position:relative;display:grid;place-items:center;aspect-ratio:1/1;padding:8px;border:2px solid var(--gui-line);border-radius:16px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;transition:border-color .15s,background .15s,transform .12s,box-shadow .15s;touch-action:manipulation}
+.game-app[data-ooo] .ooo-grid.ooo-mine .ooo-cell:hover{border-color:var(--gui-accent);background:var(--gui-accent-soft);transform:translateY(-2px)}
+.game-app[data-ooo] .ooo-cell:focus-visible{outline:2px solid var(--gui-accent);outline-offset:2px}
+.game-app[data-ooo] .ooo-cell[aria-disabled="true"]{cursor:default}
+.game-app[data-ooo] .ooo-cell.ooo-cursor{border-color:var(--gui-accent);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.game-app[data-ooo] .ooo-cell.ooo-xray{border-color:var(--gui-amber);box-shadow:0 0 0 3px color-mix(in srgb,var(--gui-amber) 25%,transparent)}
+.game-app[data-ooo] .ooo-cell.ooo-good{border-color:var(--gui-green);background:color-mix(in srgb,var(--gui-green) 14%,var(--gui-surface));box-shadow:0 0 0 3px color-mix(in srgb,var(--gui-green) 20%,transparent)}
+.game-app[data-ooo] .ooo-cell.ooo-bad{border-color:var(--gui-red);background:color-mix(in srgb,var(--gui-red) 12%,var(--gui-surface))}
+.game-app[data-ooo] .ooo-cell.ooo-reveal{border-color:var(--gui-green);box-shadow:0 0 0 3px color-mix(in srgb,var(--gui-green) 20%,transparent)}
+.game-app[data-ooo] .ooo-cell svg{display:block;width:100%;height:100%;max-width:132px;max-height:132px;pointer-events:none}
+.game-app[data-ooo] .ooo-num{position:absolute;top:6px;left:8px;font:700 11px/1 ui-monospace,monospace;color:var(--gui-muted);opacity:.75}
+.game-app[data-ooo] .ooo-msg{min-height:1.4em;font:600 12px/1.45 ui-monospace,monospace;color:var(--gui-muted);text-align:center}
+.game-app[data-ooo] .ooo-timer-row{gap:8px}
+.game-app[data-ooo] .ooo-timer{display:inline-flex;width:clamp(72px,12vw,120px);height:8px;border-radius:999px;background:var(--gui-line);overflow:hidden}
+.game-app[data-ooo] .ooo-timer-fill{display:block;height:100%;width:100%;background:var(--gui-accent);transition:width .12s linear}
+.game-app[data-ooo] .ooo-timer-row.ooo-low .ooo-timer-fill{background:var(--gui-amber)}
+.game-app[data-ooo] .ooo-timer-row.ooo-frozen .ooo-timer-fill{background:var(--gui-muted)}
+.game-app[data-ooo] .ooo-timer-num{font:700 11px/1 ui-monospace,monospace;color:var(--gui-ink);min-width:2ch;text-align:right;font-variant-numeric:tabular-nums}
+.game-app[data-ooo] .ooo-meta{font:600 10px/1.2 ui-monospace,monospace;color:var(--gui-muted)}
+.game-app[data-ooo] .game-status{gap:6px}
+.game-app[data-ooo] .game-status-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-muted);display:inline-block;flex:none}
+.game-app[data-ooo] [data-statuswrap][data-tone="you"] .game-status-dot{background:var(--gui-green);box-shadow:0 0 0 3px color-mix(in srgb,var(--gui-green) 20%,transparent)}
+.game-app[data-ooo] [data-statuswrap][data-tone="bad"] .game-status-dot{background:var(--gui-red);box-shadow:0 0 0 3px color-mix(in srgb,var(--gui-red) 18%,transparent)}
+.game-app[data-ooo] [data-statuswrap][data-tone="wait"] .game-status-dot{background:var(--gui-amber)}
+.game-app[data-ooo] .ooo-ov-sub{margin:0 0 10px;font:600 12px/1.6 ui-monospace,monospace;color:var(--gui-muted);text-align:center}
+.game-app[data-ooo] .ooo-ov-note{margin:0;font:600 11px/1.5 ui-monospace,monospace;color:var(--gui-muted);text-align:center}
+.game-app[data-ooo] .ooo-ov-badge{margin:8px 0 0;padding:4px 10px;border:1px solid var(--gui-amber);border-radius:999px;font:700 10px/1 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--gui-amber);text-align:center}
+.game-app[data-ooo] .ooo-cheat-note{margin:0 0 10px;font:600 11px/1.6 ui-monospace,monospace;color:var(--gui-muted)}
+.game-app[data-ooo] .gui-pad.custom-pad{display:none;flex-direction:column;gap:10px;margin-top:10px;padding:10px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft)}
+.game-app[data-ooo] .gui-pad.custom-pad:not([hidden]){display:flex}
+.game-app[data-ooo] .ooo-nums{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;width:100%}
+.game-app[data-ooo] .ooo-dpad{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;width:100%}
+.game-app[data-ooo] .ooo-vbtn{min-height:44px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 14px/1 ui-monospace,monospace;cursor:pointer;touch-action:manipulation}
+.game-app[data-ooo] .ooo-vbtn:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.game-app[data-ooo] .ooo-vbtn:active{background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.game-app[data-ooo] .ooo-pick{font-size:12px;letter-spacing:.06em}
+@media (max-width:640px){
+  .game-app[data-ooo] > .ooo-panel[data-board]{padding:64px 10px 10px;border-radius:12px}
+  .game-app[data-ooo] .ooo-play{gap:10px}
+  .game-app[data-ooo] .ooo-grid{gap:8px}
+  .game-app[data-ooo] .ooo-cell{padding:6px;border-radius:12px}
+  .game-app[data-ooo] .ooo-num{top:4px;left:6px;font-size:10px}
+  .game-app[data-ooo] .ooo-prompt{font-size:14px}
+}
+@media (pointer:coarse){
+  .game-app[data-ooo] .gui-pad.custom-pad:not([hidden]){display:flex}
+}
+`;
+
 
 export const META = {
     id: "odd-one-out",
@@ -227,6 +287,7 @@ function promptFor(attr) {
 /* ================================================================== */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"odd-one-out"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
     let destroyed = false;
@@ -788,6 +849,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"odd-one-out"));
             destroyed = true;
             if (rafId) cancelAnimationFrame(rafId);
             root.removeEventListener("click", handleClick);

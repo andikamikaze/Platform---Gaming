@@ -1,6 +1,74 @@
 /* ==== GAME: shikaku.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- shikaku (.shk-) ---- */
+.shk{--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--card:#fff;--soft:#f8fafc;--bad:#ef4444;--ok:#10b981}
+.shk :where(svg,canvas,img){max-width:100%}
+
+/* Board: clear top overlay bar + keep modals readable */
+.shk .gui-board-top{z-index:3;left:10px;right:10px}
+.shk .gui-ov{z-index:4}
+.shk-board{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  width:100%;min-width:0;min-height:340px;
+  padding:76px 10px 10px;
+  border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden;
+}
+.shk.game-fill > .shk-board[data-board]{flex:1 1 auto;min-height:340px;aspect-ratio:auto}
+@media (max-width:640px){
+  .shk-board{padding:88px 8px 8px}
+  .shk.game-fill > .shk-board[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+}
+
+/* SVG board */
+.shk-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.shk-svg .shk-ln{stroke:#e2e8f0;stroke-width:1}
+.shk-svg .shk-brd{stroke:#cbd5e1;stroke-width:2;fill:none}
+.shk-svg text{pointer-events:none;user-select:none}
+.shk-flash{fill:rgba(239,68,68,.3);stroke:#ef4444;stroke-width:2.5;animation:shkfade .5s forwards}
+@keyframes shkfade{to{opacity:0}}
+
+/* Chips / status */
+.shk-dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;display:inline-block;flex:none}
+.shk-chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.shk-chip b{color:var(--ink);font-weight:600}
+.shk-chip.err{color:var(--bad);font-weight:600}
+.shk-toss{position:absolute;left:10px;bottom:8px;margin:0;font-size:12px;font-weight:600;color:var(--muted);background:rgba(248,250,252,.92);border:1px solid var(--line);border-radius:999px;padding:4px 10px;max-width:calc(100% - 20px);z-index:2;pointer-events:none}
+.shk-fineprint{font-size:11.5px;color:var(--muted);margin:0}
+
+/* Buttons (pad / in-game controls not covered by gui-btn) */
+.shk-btn{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;padding:7px 12px;border-radius:10px;cursor:pointer;transition:background .15s,border-color .15s}
+.shk-btn:hover:not(:disabled){background:var(--soft)}
+.shk-btn:active:not(:disabled){transform:translateY(1px)}
+.shk-btn:disabled{opacity:.4;cursor:default}
+.shk-btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+.shk-btn.primary:hover:not(:disabled){background:#1e293b}
+.shk-btn.on{border-color:var(--ink);background:var(--ink);color:#fff}
+
+/* Help/cheat content helpers */
+.shk-keys{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:10px}
+
+/* Custom touch pad */
+.shk .gui-pad.custom-pad{display:flex;gap:14px;align-items:center;justify-content:center;padding:8px 0;flex-wrap:wrap}
+.shk .gui-pad.custom-pad[hidden]{display:none !important}
+.shk-dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:4px}
+.shk-padbtn{border:1px solid var(--line);background:var(--card);border-radius:10px;font-size:16px;font-weight:700;color:var(--ink);cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;min-width:44px;min-height:44px}
+.shk-padbtn:active{background:var(--soft)}
+.shk-padbtn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.shk-padside{display:flex;flex-direction:column;gap:6px}
+.shk-padside .shk-btn{min-height:44px;min-width:84px}
+@media (max-width:480px){
+  .shk-dpad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(3,40px)}
+  .shk-padbtn{min-width:40px;min-height:40px}
+}
+
+/* Over overlay content */
+.shk-over-body{display:flex;flex-direction:column;gap:10px}
+.shk-over-actions{display:flex;gap:8px;flex-wrap:wrap}
+`;
+
 /*
   Shikaku - puzzle module (template-compatible).
   1. META.id harus sama dengan nama file tanpa .js  -> "shikaku".
@@ -227,6 +295,7 @@ function rectAt(st, r, c) {
 /* ===================== mount ===================== */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"shikaku"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } , category = META.category} = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -383,7 +452,15 @@ export function mount(root, context = {}) {
       },
     over: {
       title: "<span data-el=\"overtitle\">Selesai</span>",
-      body: "<div ><button class=\"gui-btn\" type=\"button\" data-act=\"over-close\" aria-label=\"Tutup\">${iconSVG(\"x\", { size: 14 })}</button></div> <p class=\"shk-fineprint\" data-el=\"oversub\"></p> <div ><span data-el=\"overnote\"></span><span ><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"next\">Level berikutnya</button><button class=\"gui-btn\" type=\"button\" data-act=\"restart\">Ulangi puzzle</button></span></div>",
+      body: `<div class="shk-over-body">
+  <p class="shk-fineprint" data-el="oversub"></p>
+  <p class="shk-fineprint" data-el="overnote"></p>
+  <div class="shk-over-actions">
+    <button class="gui-btn gui-primary" type="button" data-act="next">Level berikutnya</button>
+    <button class="gui-btn" type="button" data-act="restart">Ulangi puzzle</button>
+    <button class="gui-btn" type="button" data-act="over-close">Tutup</button>
+  </div>
+</div>`,
     }
     },
   pad: {
@@ -432,7 +509,7 @@ export function mount(root, context = {}) {
     const statusEl = $('[data-el="status"]');
     const turnDot = $('[data-el="turndot"]');
     const pauseBtn = $('[data-pause]');
-    const pauseIcon = $(".shk-picon");
+    const pauseIcon = $("[data-pause-icon]") || $(".shk-picon");
     const hud = {
         level: $('[data-hud="level"]'), size: $('[data-hud="size"]'),
         turn: $('[data-hud="turn"]'), score: $('[data-hud="score"]'),
@@ -477,11 +554,11 @@ export function mount(root, context = {}) {
 
     function showMsg(text, err) {
         msgEl.textContent = text;
-        msgEl.className = "shk-chip" + (err ? " err" : "");
+        msgEl.className = "shk-chip gui-chip" + (err ? " err" : "");
         for (const [id, rec] of timers) if (rec.msg) { clearTimeout(rec.t); timers.delete(id); }
         if (text) {
             const id = later(() => {
-                msgEl.textContent = ""; msgEl.className = "shk-chip";
+                msgEl.textContent = ""; msgEl.className = "shk-chip gui-chip";
             }, 3200);
             timers.get(id).msg = true;
         }
@@ -1231,6 +1308,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"shikaku"));
             root.removeEventListener("click", handleClick);
             root.removeEventListener("pointerdown", onPadDown);
             root.removeEventListener("pointerout", onRootOut);

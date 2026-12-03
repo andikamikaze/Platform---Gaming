@@ -7,7 +7,88 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+.rlt-app [hidden]{display:none!important}
+.rlt-app{--rlt-surface:var(--color-surface);--rlt-soft:var(--color-surface-muted,var(--gui-surface-soft));--rlt-ink:var(--color-text);--rlt-mut:var(--color-text-muted);--rlt-line:var(--color-border);color:var(--rlt-ink);min-width:0}
+
+.rlt-app .rlt-statusdot{width:7px;height:7px;border-radius:50%;background:#94a3b8;flex:none}
+.rlt-app .rlt-cheatbadge{border-color:#f59e0b;color:#b45309;background:#fffbeb}
+.rlt-app .rlt-wide{max-width:100%}
+
+.rlt-app .rlt-stage{position:relative;display:flex;flex-direction:column;gap:12px;overflow:auto;padding:12px;background:var(--rlt-surface);border:1px solid var(--rlt-line);border-radius:12px;min-width:0;min-height:420px}
+/* Keep board-top visible above scrolling content and clear of it in flow. */
+.rlt-app .gui-board-top{position:sticky;top:8px;left:auto;right:auto;order:-1;margin:0 0 2px;z-index:3}
+
+.rlt-app .rlt-players{display:flex;gap:12px;flex-wrap:wrap;min-width:0}
+.rlt-app .rlt-pcard{position:relative;flex:1 1 180px;min-width:0;border:1px solid var(--rlt-line);border-radius:10px;padding:12px;background:var(--rlt-soft);transition:border-color .16s ease,box-shadow .16s ease}
+.rlt-app .rlt-pcard.turn{border-color:#f59e0b;box-shadow:0 0 0 2px #f59e0b33;background:var(--rlt-surface)}
+.rlt-app .rlt-pname{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;flex-wrap:wrap;min-width:0}
+.rlt-app .rlt-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto}
+.rlt-app .rlt-pcard.s0 .rlt-dot{background:#f59e0b}
+.rlt-app .rlt-pcard.s1 .rlt-dot{background:#3b82f6}
+.rlt-app .rlt-ptag{font-style:normal;font-size:10px;font-weight:800;color:var(--rlt-mut);border:1px solid var(--rlt-line);border-radius:999px;padding:1px 8px}
+.rlt-app .rlt-pbank{font-size:24px;font-weight:800;letter-spacing:.01em;margin-top:4px;font-variant-numeric:tabular-nums}
+.rlt-app .rlt-psub{font-size:11.5px;color:var(--rlt-mut);margin-top:4px;line-height:1.4}
+.rlt-app .rlt-delta{position:absolute;right:12px;top:12px;pointer-events:none}
+.rlt-app .rlt-delta span{display:block;font-weight:800;font-size:15px;animation:rltFloat 1.1s ease-out forwards}
+.rlt-app .rlt-delta .pos{color:#059669}
+.rlt-app .rlt-delta .neg{color:#dc2626}
+@keyframes rltFloat{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-24px)}}
+.rlt-app .rlt-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--rlt-mut);min-width:0}
+.rlt-app .rlt-results{display:flex;gap:4px;flex-wrap:wrap}
+.rlt-app .rlt-r{font-style:normal;font-size:10.5px;font-weight:800;color:#fff;border-radius:6px;padding:2px 6px}
+.rlt-app .rlt-r.red{background:#dc2626}.rlt-app .rlt-r.black{background:#1f2937}.rlt-app .rlt-r.green{background:#059669}
+.rlt-app .rlt-layout{display:flex;flex:1 1 auto;min-height:0;flex-wrap:wrap;gap:16px;align-items:center;align-content:center;justify-content:center;min-width:0}
+.rlt-app .rlt-left{display:flex;flex-direction:column;align-items:center;gap:12px;flex:0 1 300px;width:100%;max-width:320px;min-width:0}
+.rlt-app .rlt-wheel-wrap{position:relative;width:100%;max-width:300px;aspect-ratio:1/1}
+.rlt-app .rlt-wheel{width:100%;height:100%;display:block;transition:transform 4.2s cubic-bezier(.17,.84,.26,1)}
+.rlt-app .rlt-orbit{position:absolute;inset:0;pointer-events:none;transition:transform 4.2s cubic-bezier(.2,.65,.25,1)}
+.rlt-app .rlt-ball{position:absolute;left:50%;top:4%;width:4.6%;aspect-ratio:1/1;margin-left:-2.3%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#cbd5e1 75%);box-shadow:0 2px 5px rgba(0,0,0,.4)}
+.rlt-app .rlt-pointer{position:absolute;top:-6px;left:50%;transform:translateX(-50%);z-index:3}
+.rlt-app .rlt-banner{width:100%;max-width:300px;text-align:center;background:var(--rlt-soft);border:1px solid var(--rlt-line);border-radius:10px;padding:12px;box-sizing:border-box}
+.rlt-app .rlt-bn{font-size:20px;font-weight:800;letter-spacing:.03em}
+.rlt-app .rlt-bn.red{color:#dc2626}.rlt-app .rlt-bn.black{color:var(--rlt-ink)}.rlt-app .rlt-bn.green{color:#059669}
+.rlt-app .rlt-bpay{font-size:12.5px;color:var(--rlt-mut);margin-top:4px;line-height:1.4}
+.rlt-app .rlt-right{display:flex;flex-direction:column;gap:12px;flex:1 1 300px;width:100%;max-width:480px;min-width:0}
+.rlt-app .rlt-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.rlt-app .rlt-chiplabel{font-size:11px;font-weight:800;letter-spacing:.09em;color:var(--rlt-mut);text-transform:uppercase}
+.rlt-app .rlt-chip{width:44px;height:44px;border-radius:50%;background:var(--rlt-surface);border:3px dashed #d1d5db;color:var(--rlt-ink);font-weight:800;font-size:13px;cursor:pointer;padding:0}
+.rlt-app .rlt-chip.sel{outline:3px solid #f59e0b;outline-offset:2px}
+.rlt-app .rlt-chip:disabled{opacity:.35;cursor:default}
+.rlt-app .rlt-chip.c5{border-color:#f87171}.rlt-app .rlt-chip.c10{border-color:#60a5fa}
+.rlt-app .rlt-chip.c25{border-color:#34d399}.rlt-app .rlt-chip.c50{border-color:#fbbf24}.rlt-app .rlt-chip.c100{border-color:#a78bfa}
+.rlt-app .rlt-outside{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.rlt-app .rlt-out{position:relative;background:var(--rlt-surface);border:1px solid var(--rlt-line);border-radius:8px;color:var(--rlt-ink);font-weight:700;font-size:12px;padding:10px 2px;min-height:44px;cursor:pointer}
+.rlt-app .rlt-out.red{background:#dc2626;color:#fff;border-color:#dc2626}
+.rlt-app .rlt-out.black{background:#1f2937;color:#fff;border-color:#1f2937}
+.rlt-app .rlt-grid{display:grid;grid-template-columns:repeat(13,minmax(28px,1fr));gap:4px;overflow-x:auto;overscroll-behavior-inline:contain;padding:8px 4px 4px;min-width:0}
+.rlt-app .rlt-num{position:relative;background:#1f2937;border:1px solid transparent;border-radius:6px;color:#fff;font-weight:700;font-size:12.5px;min-height:40px;cursor:pointer;padding:0}
+.rlt-app .rlt-num.red{background:#dc2626}
+.rlt-app .rlt-num.zero{background:#059669;grid-column:1;grid-row:1/span 3}
+.rlt-app .rlt-num.cur{outline:2px solid #3b82f6;outline-offset:1px}
+.rlt-app .rlt-out:not(:disabled):hover,.rlt-app .rlt-num:not(:disabled):hover{filter:brightness(1.12)}
+.rlt-app .rlt-amt{position:absolute;top:-7px;right:-4px;background:#f59e0b;color:#fff;font-size:10px;font-weight:800;font-style:normal;border-radius:999px;padding:1px 5px;z-index:1}
+.rlt-app .rlt-peek{font-size:12.5px;color:var(--rlt-mut)}
+.rlt-app .rlt-win{color:#059669}.rlt-app .rlt-lose{color:#dc2626}
+.rlt-app button:focus-visible{outline:2px solid #f59e0b;outline-offset:2px}
+@media (max-width:720px){
+.rlt-app .rlt-stage{padding:10px}
+.rlt-app .rlt-layout{gap:12px}
+.rlt-app .rlt-players{gap:8px}
+.rlt-app .rlt-left,.rlt-app .rlt-right{max-width:100%}
+.rlt-app .rlt-outside{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (pointer:coarse){.rlt-app .rlt-num{min-height:44px}.rlt-app .rlt-out{min-height:48px}}
+@media (prefers-reduced-motion:reduce){.rlt-app .rlt-delta span{animation:none}.rlt-app .rlt-wheel,.rlt-app .rlt-orbit{transition-duration:.01ms!important}.rlt-app .rlt-pcard{transition:none}}
+.rlt-app.game-fill > .rlt-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+@media (max-width:640px){
+.rlt-app.game-fill > .rlt-stage:not(:has(.gui-ov:not([hidden]))){flex:0 0 auto}
+.rlt-app.game-fill > .rlt-stage:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.rlt-app .gui-board-top .gui-chip.rlt-wide{display:none}
+}
+`;
 
 export const META = {
     id: "roulette", // harus sama dengan nama file (tanpa .js)
@@ -144,6 +225,7 @@ function freshState(seed) {
 }
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -310,7 +392,7 @@ export function mount(root, context = {}) {
         }
         if (icon) {
             const svg = b.querySelector("svg");
-            if (svg) svg.replaceWith(iconSVG(icon, { size: 14 }));
+            if (svg) svg.outerHTML = iconSVG(icon, { size: 14 });
         }
         if (active !== undefined) b.classList.toggle("on", active);
         if (disabled !== undefined) b.disabled = disabled;
@@ -913,6 +995,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+            removeGameStyle(META.id);
             root.removeEventListener("click", handleClick);
             root.removeEventListener("contextmenu", handleContext);
             root.removeEventListener("wheel", handleWheel);

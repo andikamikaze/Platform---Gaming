@@ -3,7 +3,29 @@
  * Jalankan: node tools/build-games-manifest.mjs
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- boat-slalom (.bs2) ---- */
+.bs2.game-fill > .game-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:320px;aspect-ratio:auto;padding:52px 8px 8px;overflow:hidden;border-radius:12px;background:#071c2b}
+.bs2.game-fill > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.bs2 [data-board] .gui-board-top{z-index:3}
+.bs2 [data-board] .gui-ov{z-index:4}
+.bs2 [data-svg]{display:block;width:100%;height:100%;max-width:100%;max-height:100%;border-radius:8px;touch-action:none;user-select:none;-webkit-user-select:none}
+.bs2 .bs-count{position:absolute;left:50%;bottom:14%;z-index:2;transform:translateX(-50%);pointer-events:none;font:800 clamp(40px,9vw,64px)/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#fff;text-shadow:0 3px 14px rgba(0,0,0,.75)}
+.bs2 .bs-big{margin-bottom:10px;text-align:center;font-size:clamp(18px,3vw,24px);font-weight:800;letter-spacing:.1em;color:var(--gui-ink)}
+.bs2 .bs-big.win{color:var(--gui-green)}
+.bs2 .bs-big.lose{color:var(--gui-red)}
+.bs2 .bs-sub{margin:0 0 8px;text-align:center;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.bs2 .bs-sub:last-child{margin-bottom:0}
+.bs2 .gui-pad.custom-pad{justify-content:center}
+@media (max-width:640px){
+  .bs2.game-fill > .game-panel[data-board]{flex:0 0 auto;aspect-ratio:460/640}
+  .bs2.game-fill > .game-panel[data-board]:has(.gui-ov:not([hidden])){aspect-ratio:auto}
+  .bs2 [data-svg]{width:100%;height:100%}
+}
+`;
+
 
 export const META = {
     id: "boat-slalom",
@@ -16,6 +38,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"boat-slalom"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     let roomData = room?.room || null;
@@ -908,6 +931,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"boat-slalom"));
             alive = false;
             if (rafId) cancelAnimationFrame(rafId);
             if (botTimer) clearTimeout(botTimer);

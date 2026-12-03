@@ -3,7 +3,103 @@
    Level dibangkitkan acak & divalidasi selalu bisa diselesaikan.        
    ✨ Improved: 3D design, detailed furniture, visual effects, bottom inventory bar */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- escape-room (.er-) — gameplay CSS (migrated to UI kit) ---- */
+.game-app[data-er]{color:var(--gui-ink);font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-user-select:none;user-select:none}
+.game-app[data-er].game-fill>.game-panel.er-panel[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;width:100%;padding:56px 8px 8px;border:1px solid var(--gui-line);border-radius:12px;overflow:hidden;background:#10151d;box-sizing:border-box}
+.game-app[data-er].game-fill>.game-panel.er-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.game-app[data-er] [data-board] .gui-board-top{z-index:3}
+.game-app[data-er] [data-board] .gui-ov{z-index:4}
+.er-scene-wrapper{position:relative;flex:1 1 auto;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;perspective:1400px;transform-style:preserve-3d;padding-bottom:4px}
+.er-scene{display:block;width:100%;height:100%;max-height:100%;touch-action:none;transform:rotateX(3deg) rotateY(0deg);transform-origin:center bottom;transition:transform .4s cubic-bezier(.4,0,.2,1);filter:drop-shadow(0 15px 35px rgba(0,0,0,.5));background:radial-gradient(ellipse at center,#1a2235 0%,#0a0f16 100%);border-radius:12px}
+.er-obj{cursor:pointer;transform-box:fill-box;transform-origin:center;transition:filter .25s ease,transform .25s ease}
+.er-obj *{transform-box:fill-box;transform-origin:center}
+.er-obj:hover{filter:brightness(1.15) drop-shadow(0 0 12px rgba(94,234,212,.6))}
+.er-obj.er-sel{filter:brightness(1.25) drop-shadow(0 0 18px rgba(94,234,212,.8)) drop-shadow(0 0 4px #5eead4)}
+.er-lab{fill:#667089;font-size:10px;font-family:inherit}
+.er-sel .er-lab{fill:var(--gui-accent)}
+.er-tiny{fill:var(--gui-accent);font-size:10px;letter-spacing:2px;font-family:inherit}
+.er-locki{stroke:#8b93a7;stroke-width:1.5;fill:none}
+.er-dot{fill:var(--gui-accent);animation:erPulse 2s ease-in-out infinite}
+.er-drawer,.er-cushion,.er-ventgrid,.er-doorpanel{transition:transform .5s ease,opacity .5s}
+.er-open .er-drawer{transform:translateX(16px)}
+.er-looted .er-cushion{transform:rotate(-9deg) translateY(-3px)}
+.er-open .er-ventgrid{transform:rotate(-14deg) translate(4px,6px);opacity:.45}
+.er-toast{position:absolute;top:60px;left:50%;transform:translateX(-50%) translateY(-10px);z-index:5;max-width:88%;padding:8px 16px;border:1px solid var(--gui-line);border-radius:999px;background:#111831ee;color:var(--gui-ink);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;transition:opacity .3s cubic-bezier(.4,0,.2,1),transform .3s cubic-bezier(.4,0,.2,1)}
+.er-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.er-ap{display:inline-flex;gap:4px;margin-left:4px;vertical-align:middle}
+.er-ap i{width:7px;height:7px;border-radius:50%;background:var(--gui-line)}
+.er-ap i.on{background:var(--gui-accent)}
+.er-item{min-height:28px;padding:4px 9px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;font-size:10px;cursor:pointer}
+.er-item.armed{border-color:var(--gui-accent);box-shadow:0 0 0 1px var(--gui-accent);color:var(--gui-accent)}
+.er-none{color:var(--gui-muted);font-size:10px}
+.er-win{color:var(--gui-green)}
+.er-lose{color:var(--gui-red)}
+.er-lvrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0}
+.er-lv{min-width:44px;min-height:44px;padding:8px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.er-lv.on{border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+.er-digitbar{display:flex;gap:8px;justify-content:center;margin-bottom:4px}
+.er-digitbar span{width:40px;height:48px;display:grid;place-items:center;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-ink);font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.er-padgrid{display:grid;grid-template-columns:repeat(3,minmax(0,64px));gap:8px;justify-content:center;margin:8px 0}
+.er-padgrid button{min-height:44px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.er-padgrid button:hover{border-color:var(--gui-accent)}
+.er-list{margin:0;padding-left:18px;text-align:left;font-size:12px;line-height:1.8;color:var(--gui-ink)}
+.er-list b{color:var(--gui-accent);font-weight:700}
+.er-list .dim{color:var(--gui-muted)}
+.er-code{margin-bottom:8px;color:var(--gui-accent);font-size:15px;font-weight:700;letter-spacing:4px}
+.er-bottom-bar{position:relative;flex:0 0 auto;width:100%;background:linear-gradient(180deg,rgba(16,21,29,.85) 0%,rgba(10,15,22,.98) 100%);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid #2a3140;border-top:1px solid rgba(94,234,212,.15);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:12px;margin-top:8px;box-shadow:0 -4px 20px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.05);flex-wrap:wrap;box-sizing:border-box}
+.er-bottom-section{display:flex;align-items:center;gap:8px}
+.er-bottom-label{font-size:10px;color:#667089;text-transform:uppercase;letter-spacing:.5px;font-weight:600;display:flex;flex-direction:column;gap:4px}
+.er-clue-progress{display:flex;gap:5px;align-items:center}
+.er-clue-dot{width:14px;height:14px;border-radius:50%;background:#161c28;border:2px solid #2a3140;transition:all .4s cubic-bezier(.4,0,.2,1);position:relative}
+.er-clue-dot.found{background:#5eead4;border-color:#5eead4;box-shadow:0 0 12px #5eead4,0 0 4px #5eead4;animation:erDotPop .5s ease-out}
+.er-inv-slot{width:48px;height:48px;border:2px solid #2a3140;border-radius:10px;background:linear-gradient(135deg,#161c28 0%,#0f1520 100%);display:flex;align-items:center;justify-content:center;font-size:24px;cursor:pointer;transition:all .2s cubic-bezier(.4,0,.2,1);position:relative;box-shadow:inset 0 1px 2px rgba(0,0,0,.4)}
+.er-inv-slot.empty{opacity:.4;cursor:default}
+.er-inv-slot.armed{border-color:#5eead4;box-shadow:0 0 0 2px rgba(94,234,212,.3),0 0 15px rgba(94,234,212,.5),inset 0 0 10px rgba(94,234,212,.1);transform:translateY(-3px) scale(1.05);background:linear-gradient(135deg,#1a2a35 0%,#0f1a25 100%)}
+.er-inv-slot.armed::after{content:'✓';position:absolute;bottom:-4px;right:-4px;background:#5eead4;color:#0a0f16;width:18px;height:18px;border-radius:50%;font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:bold;border:2px solid #0a0f16}
+.er-inv-slot:not(.empty):hover{border-color:#5eead4;transform:translateY(-2px);box-shadow:0 4px 12px rgba(94,234,212,.2)}
+.er-inv-slot .er-inv-label{position:absolute;bottom:-22px;left:50%;transform:translateX(-50%);font-size:9px;color:#8b93a7;white-space:nowrap;opacity:0;transition:opacity .2s;pointer-events:none}
+.er-inv-slot:hover .er-inv-label{opacity:1}
+.er-action-btn{width:40px;height:40px;border:1px solid #2a3140;border-radius:8px;background:#161c28;color:#8b93a7;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;font-size:16px}
+.er-action-btn:hover{border-color:#5eead4;color:#5eead4;background:#1b2130}
+.er-divider{width:1px;height:32px;background:linear-gradient(180deg,transparent,#2a3140,transparent)}
+.er-particle{pointer-events:none;animation:erParticleFly var(--duration,1s) cubic-bezier(.25,.46,.45,.94) forwards}
+.er-uv-beam{animation:erUvSweep 1.2s ease-out;pointer-events:none}
+.er-ambient-glow{animation:erAmbient 4s ease-in-out infinite}
+.er-obj.er-fx-clue{animation:erCluePulse .8s ease-out}
+.er-obj.er-fx-item{animation:erItemBounce .6s ease-out}
+.er-obj.er-fx-unlock{animation:erUnlockFlash .8s ease-out}
+.er-obj.er-fx-deny{animation:erDenyShake .4s ease-out}
+.er-fx-uv{animation:erGlow 1s ease}
+.er-fx-win .er-doorpanel{animation:erDoor 1s ease forwards}
+.er-fx-badcode{animation:erBadCode .4s ease-out}
+@keyframes erCluePulse{0%{filter:brightness(1)}40%{filter:brightness(2.5) drop-shadow(0 0 30px #5eead4) drop-shadow(0 0 60px #5eead4)}100%{filter:brightness(1.25) drop-shadow(0 0 18px rgba(94,234,212,.8))}}
+@keyframes erItemBounce{0%,100%{transform:translateY(0)}30%{transform:translateY(-8px)}60%{transform:translateY(-3px)}}
+@keyframes erUnlockFlash{0%{filter:brightness(1)}50%{filter:brightness(3) drop-shadow(0 0 20px #fbbf24)}100%{filter:brightness(1.15)}}
+@keyframes erDenyShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+@keyframes erParticleFly{0%{opacity:1;transform:translate(0,0) scale(1) rotate(0deg)}100%{opacity:0;transform:translate(var(--dx,0px),var(--dy,-100px)) scale(.3) rotate(var(--rot,180deg))}}
+@keyframes erUvSweep{0%{opacity:0;transform:scale(.5)}50%{opacity:.8}100%{opacity:0;transform:scale(1.5)}}
+@keyframes erAmbient{0%,100%{opacity:.3}50%{opacity:.5}}
+@keyframes erDotPop{0%{transform:scale(0)}50%{transform:scale(1.4)}100%{transform:scale(1)}}
+@keyframes erBadCode{0%,100%{transform:translateX(0)}10%,50%,90%{transform:translateX(-4px)}30%,70%{transform:translateX(4px)}}
+@keyframes erPulse{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes erGlow{0%,100%{filter:none}50%{filter:drop-shadow(0 0 10px rgba(94,234,212,.9))}}
+@keyframes erDoor{to{transform:perspective(600px) rotateY(-62deg);opacity:.55}}
+@media (max-width:640px){
+.game-app[data-er].game-fill>.game-panel.er-panel[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);padding-top:52px}
+.game-app[data-er].game-fill>.game-panel.er-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.er-scene-wrapper{flex:0 0 auto;min-height:0}
+.er-scene{height:auto;aspect-ratio:720/440}
+.er-item{min-height:32px}
+.er-bottom-bar{gap:8px;padding:8px 10px}
+.er-inv-slot{width:42px;height:42px;font-size:20px}
+.er-action-btn{width:36px;height:36px;font-size:14px}
+}
+@media (prefers-reduced-motion:reduce){.er-obj,.er-drawer,.er-cushion,.er-ventgrid,.er-doorpanel,.er-toast,.er-particle,.er-inv-slot,.er-action-btn,.er-clue-dot{transition:none}.er-dot,.er-obj.er-fx-clue,.er-obj.er-fx-item,.er-obj.er-fx-unlock,.er-obj.er-fx-deny,.er-fx-uv,.er-fx-win .er-doorpanel,.er-fx-badcode,.er-particle,.er-uv-beam,.er-ambient-glow,.er-clue-dot.found{animation:none}}
+`;
+
 
 export const META = {
     id: "escape-room",
@@ -22,10 +118,10 @@ const MAX_ROUNDS = 30;
 const LEVELS = 5;
 const LEVEL_NAME = ["Ruang Belajar", "Kantor", "Arsip", "Galeri", "Brankas Bawah Tanah"];
 const CARRIER_LABEL = { clock: "Jam", books: "Buku merah", blooms: "Bunga", desk: "Laci meja", vent: "Ventilasi", safe: "Brankas", poster: "Poster" };
-const CARRIER_ICON = { clock: "🕰️", books: "📚", blooms: "🌸", desk: "🗄️", vent: "🔲", safe: "🔐", poster: "🖼️" };
+const CARRIER_ICON = { clock: "🕒", books: "📕", blooms: "🌸", desk: "🗄️", vent: "🪟", safe: "🔒", poster: "🖼️" };
 const OBJ_LABEL = { door: "pintu", painting: "lukisan", poster: "poster", clock: "jam", books: "rak buku", blooms: "tanaman", desk: "laci meja", vent: "ventilasi", safe: "brankas", rug: "karpet", sofa: "sofa", bin: "tempat sampah" };
 const ITEM_LABEL = { key: "Kunci", screwdriver: "Obeng", crowbar: "Linggis", uv: "Senter UV" };
-const ITEM_ICON = { key: "🔑", screwdriver: "🪛", crowbar: "🪝", uv: "🔦" };
+const ITEM_ICON = { key: "🔑", screwdriver: "🪛", crowbar: "🧰", uv: "🔦" };
 const CONTAINER_REQ = { desk: "key", vent: "screwdriver", safe: "crowbar" };
 const FREE_SOURCES = ["rug", "sofa", "bin"];
 const FREE_CARRIERS = ["clock", "books", "blooms"];
@@ -131,6 +227,7 @@ function makeState(level) {
 
 /* ================================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"escape-room"), GAME_CSS);
     const { category = META.category, onExit = () => { } } = context;
     let state = null;
 
@@ -146,278 +243,6 @@ export function mount(root, context = {}) {
     let cheatCodeShown = false;
     let destroyed = false;
     let best = readBest();
-
-    /* Inject enhanced CSS for 3D effects, animations, and bottom bar */
-    const styleEl = document.createElement('style');
-    styleEl.id = 'escape-room-styles';
-    if (!document.getElementById('escape-room-styles')) {
-        styleEl.textContent = `
-        .er-scene-wrapper {
-            perspective: 1400px;
-            transform-style: preserve-3d;
-            position: relative;
-            width: 100%;
-            padding-bottom: 8px;
-        }
-        .er-scene {
-            transform: rotateX(3deg) rotateY(0deg);
-            transform-origin: center bottom;
-            transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-            filter: drop-shadow(0 15px 35px rgba(0,0,0,0.5));
-            background: radial-gradient(ellipse at center, #1a2235 0%, #0a0f16 100%);
-            border-radius: 12px;
-        }
-        .er-obj {
-            transition: filter 0.25s ease, transform 0.25s ease;
-            cursor: pointer;
-            transform-origin: center;
-        }
-        .er-obj:hover {
-            filter: brightness(1.15) drop-shadow(0 0 12px rgba(94, 234, 212, 0.6));
-        }
-        .er-obj.er-sel {
-            filter: brightness(1.25) drop-shadow(0 0 18px rgba(94, 234, 212, 0.8)) drop-shadow(0 0 4px #5eead4);
-        }
-        .er-obj.er-fx-clue {
-            animation: cluePulse 0.8s ease-out;
-        }
-        .er-obj.er-fx-item {
-            animation: itemBounce 0.6s ease-out;
-        }
-        .er-obj.er-fx-unlock {
-            animation: unlockFlash 0.8s ease-out;
-        }
-        .er-obj.er-fx-deny {
-            animation: denyShake 0.4s ease-out;
-        }
-        @keyframes cluePulse {
-            0% { filter: brightness(1); }
-            40% { filter: brightness(2.5) drop-shadow(0 0 30px #5eead4) drop-shadow(0 0 60px #5eead4); }
-            100% { filter: brightness(1.25) drop-shadow(0 0 18px rgba(94, 234, 212, 0.8)); }
-        }
-        @keyframes itemBounce {
-            0%, 100% { transform: translateY(0); }
-            30% { transform: translateY(-8px); }
-            60% { transform: translateY(-3px); }
-        }
-        @keyframes unlockFlash {
-            0% { filter: brightness(1); }
-            50% { filter: brightness(3) drop-shadow(0 0 20px #fbbf24); }
-            100% { filter: brightness(1.15); }
-        }
-        @keyframes denyShake {
-            0%, 100% { transform: translateX(0); }
-            20% { transform: translateX(-6px); }
-            40% { transform: translateX(6px); }
-            60% { transform: translateX(-4px); }
-            80% { transform: translateX(4px); }
-        }
-        .er-particle {
-            pointer-events: none;
-            animation: particleFly var(--duration, 1s) cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
-        }
-        @keyframes particleFly {
-            0% { 
-                opacity: 1; 
-                transform: translate(0, 0) scale(1) rotate(0deg); 
-            }
-            100% { 
-                opacity: 0; 
-                transform: translate(var(--dx, 0px), var(--dy, -100px)) scale(0.3) rotate(var(--rot, 180deg)); 
-            }
-        }
-        .er-bottom-bar {
-            position: relative;
-            width: 100%;
-            background: linear-gradient(180deg, rgba(16, 21, 29, 0.85) 0%, rgba(10, 15, 22, 0.98) 100%);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid #2a3140;
-            border-top: 1px solid rgba(94, 234, 212, 0.15);
-            border-radius: 12px;
-            padding: 10px 14px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            margin-top: 8px;
-            box-shadow: 0 -4px 20px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.05);
-            flex-wrap: wrap;
-        }
-        .er-bottom-section {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-        .er-bottom-label {
-            font-size: 10px;
-            color: #667089;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            font-weight: 600;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-        .er-clue-progress {
-            display: flex;
-            gap: 5px;
-            align-items: center;
-        }
-        .er-clue-dot {
-            width: 14px;
-            height: 14px;
-            border-radius: 50%;
-            background: #161c28;
-            border: 2px solid #2a3140;
-            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-            position: relative;
-        }
-        .er-clue-dot.found {
-            background: #5eead4;
-            border-color: #5eead4;
-            box-shadow: 0 0 12px #5eead4, 0 0 4px #5eead4;
-            animation: dotPop 0.5s ease-out;
-        }
-        @keyframes dotPop {
-            0% { transform: scale(0); }
-            50% { transform: scale(1.4); }
-            100% { transform: scale(1); }
-        }
-        .er-inv-slot {
-            width: 48px;
-            height: 48px;
-            border: 2px solid #2a3140;
-            border-radius: 10px;
-            background: linear-gradient(135deg, #161c28 0%, #0f1520 100%);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 24px;
-            cursor: pointer;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-            position: relative;
-            box-shadow: inset 0 1px 2px rgba(0,0,0,0.4);
-        }
-        .er-inv-slot.empty {
-            opacity: 0.4;
-            cursor: default;
-        }
-        .er-inv-slot.armed {
-            border-color: #5eead4;
-            box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.3), 0 0 15px rgba(94, 234, 212, 0.5), inset 0 0 10px rgba(94, 234, 212, 0.1);
-            transform: translateY(-3px) scale(1.05);
-            background: linear-gradient(135deg, #1a2a35 0%, #0f1a25 100%);
-        }
-        .er-inv-slot.armed::after {
-            content: '✓';
-            position: absolute;
-            bottom: -4px;
-            right: -4px;
-            background: #5eead4;
-            color: #0a0f16;
-            width: 18px;
-            height: 18px;
-            border-radius: 50%;
-            font-size: 11px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: bold;
-            border: 2px solid #0a0f16;
-        }
-        .er-inv-slot:not(.empty):hover {
-            border-color: #5eead4;
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(94, 234, 212, 0.2);
-        }
-        .er-inv-slot .er-inv-label {
-            position: absolute;
-            bottom: -22px;
-            left: 50%;
-            transform: translateX(-50%);
-            font-size: 9px;
-            color: #8b93a7;
-            white-space: nowrap;
-            opacity: 0;
-            transition: opacity 0.2s;
-            pointer-events: none;
-        }
-        .er-inv-slot:hover .er-inv-label {
-            opacity: 1;
-        }
-        .er-action-btn {
-            width: 40px;
-            height: 40px;
-            border: 1px solid #2a3140;
-            border-radius: 8px;
-            background: #161c28;
-            color: #8b93a7;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transition: all 0.2s;
-            font-size: 16px;
-        }
-        .er-action-btn:hover {
-            border-color: #5eead4;
-            color: #5eead4;
-            background: #1b2130;
-        }
-        .er-divider {
-            width: 1px;
-            height: 32px;
-            background: linear-gradient(180deg, transparent, #2a3140, transparent);
-        }
-        .er-toast {
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            opacity: 0;
-            transform: translateY(-10px);
-        }
-        .er-toast.show {
-            opacity: 1;
-            transform: translateY(0);
-        }
-        .er-uv-beam {
-            animation: uvSweep 1.2s ease-out;
-            pointer-events: none;
-        }
-        @keyframes uvSweep {
-            0% { opacity: 0; transform: scale(0.5); }
-            50% { opacity: 0.8; }
-            100% { opacity: 0; transform: scale(1.5); }
-        }
-        .er-win-overlay {
-            position: absolute;
-            inset: 0;
-            background: radial-gradient(circle, rgba(94, 234, 212, 0.3) 0%, transparent 70%);
-            animation: winFlash 2s ease-out;
-            pointer-events: none;
-            border-radius: 12px;
-        }
-        @keyframes winFlash {
-            0% { opacity: 0; }
-            30% { opacity: 1; }
-            100% { opacity: 0; }
-        }
-        .er-fx-badcode {
-            animation: badcodeShake 0.4s ease-out;
-        }
-        @keyframes badcodeShake {
-            0%, 100% { transform: translateX(0); }
-            10%, 50%, 90% { transform: translateX(-4px); }
-            30%, 70% { transform: translateX(4px); }
-        }
-        .er-ambient-glow {
-            animation: ambientPulse 4s ease-in-out infinite;
-        }
-        @keyframes ambientPulse {
-            0%, 100% { opacity: 0.3; }
-            50% { opacity: 0.5; }
-        }
-        `;
-        document.head.appendChild(styleEl);
-    }
 
     const timers = new Map();
     let deferredTimers = [];
@@ -999,7 +824,7 @@ export function mount(root, context = {}) {
         p.push('<rect x="681" y="220" width="8" height="14" rx="2" fill="url(#er-goldGrad)"/>');
         // Keypad with LED glow
         p.push('<rect x="616" y="110" width="50" height="28" rx="3" fill="#0a0f16" stroke="#5eead4" stroke-width="1"/>');
-        p.push('<text x="641" y="128" class="er-tiny" text-anchor="middle" fill="#5eead4" filter="url(#er-glow)">••••</text>');
+        p.push('<text x="641" y="128" class="er-tiny" text-anchor="middle" fill="#5eead4" filter="url(#er-glow)">• • • •</text>');
         // Keypad indicator LED
         p.push('<circle cx="672" cy="124" r="2" fill="#5eead4" filter="url(#er-glow)"/>');
         p.push('<text x="655" y="370" class="er-lab" text-anchor="middle">pintu</text>');
@@ -1044,7 +869,7 @@ export function mount(root, context = {}) {
                 p.push('<path d="M222 85 h56" stroke="#a855f7" stroke-width="2" stroke-linecap="round" opacity="0.9"/>');
                 p.push('<path d="M222 100 h42" stroke="#a855f7" stroke-width="2" stroke-linecap="round" opacity="0.9"/>');
                 p.push('<path d="M222 115 h50" stroke="#a855f7" stroke-width="2" stroke-linecap="round" opacity="0.9"/>');
-                p.push('<text x="250" y="145" text-anchor="middle" fill="#a855f7" font-size="18">✶</text>');
+                p.push('<text x="250" y="145" text-anchor="middle" fill="#a855f7" font-size="18">✦</text>');
                 p.push('</g>');
                 // UV beam effect
                 p.push('<ellipse class="er-uv-beam" cx="250" cy="110" rx="50" ry="60" fill="url(#er-uvGrad)" opacity="0.4"/>');
@@ -1444,9 +1269,9 @@ export function mount(root, context = {}) {
         html.push('<div class="er-bottom-label">');
         html.push('<span>⚡ Aksi</span>');
         html.push('<div style="display:flex;gap:6px">');
-        html.push('<button class="er-action-btn" data-virt="notes" title="Buka catatan (N)">📋</button>');
+        html.push('<button class="er-action-btn" data-virt="notes" title="Buka catatan (N)">📝</button>');
         html.push('<button class="er-action-btn" data-virt="pad" title="Keypad pintu (K)">🔢</button>');
-        html.push('<button class="er-action-btn" data-virt="end" title="Akhiri giliran (E)">⏭️</button>');
+        html.push('<button class="er-action-btn" data-virt="end" title="Akhiri giliran (E)">⏭</button>');
         html.push('</div>');
         html.push('</div>');
         html.push('</div>');
@@ -1754,14 +1579,13 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"escape-room"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
             sceneSvg.removeEventListener("wheel", onWheel);
             sceneSvg.removeEventListener("pointerover", onHover);
             clearTimers(); clearInterval(clockTimer);
-            const existingStyle = document.getElementById('escape-room-styles');
-            if (existingStyle) existingStyle.remove();
             root.replaceChildren();
         },
     };

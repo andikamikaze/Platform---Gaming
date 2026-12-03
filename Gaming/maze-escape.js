@@ -1,6 +1,110 @@
 /* ==== GAME: maze-escape.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- maze-escape (.me-) ---- */
+.game-app.me > .game-panel[data-board]{position:relative}
+.me{--bg:#fafaf9;--panel:#fff;--ink:#1c1917;--mut:#78716c;--line:#e7e5e4;--acc:#4f46e5;--acc-soft:#eef2ff;--gold:#d97706;--gem:#0d9488;--bad:#e11d48}
+
+/* Board-top overlay clearance: keep maze content visible below absolute gui-board-top */
+.me .gui-board-top{z-index:3}
+.me [data-board] .gui-ov{z-index:4}
+.me .mz-board{position:relative;border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden;box-shadow:0 1px 2px rgba(28,25,23,.04);padding:52px 10px 10px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:320px}
+.me.game-fill > .mz-board{flex:1 1 auto;min-height:320px;aspect-ratio:auto;width:100%}
+.me.game-fill > .mz-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+
+.mz-lives{display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
+.mz-lives svg{width:14px;height:14px}
+.mz-status-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;display:inline-block;flex:none}
+.mz-badge{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--acc);color:#fff;font-size:10px;font-weight:700;display:inline-grid;place-items:center;margin-left:2px}
+.mz-chip.mz-got b,.mz-chip.mz-got{color:var(--gold)}
+.mz-chip.mz-hot b,.mz-chip.mz-hot{color:var(--bad)}
+.mz-chip.mz-frozen b,.mz-chip.mz-frozen{color:#0284c7}
+
+.mz-board.mz-shaking{animation:mz-shake .4s}
+.mz-maze{display:block;width:100%;height:100%;max-height:100%;aspect-ratio:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer}
+.me .mz-maze{display:block;width:100%;height:100%;aspect-ratio:auto}
+
+.mz-msg{position:absolute;left:50%;bottom:14px;transform:translateX(-50%) translateY(8px);padding:8px 14px;border-radius:999px;background:var(--ink);color:#fff;font:600 12px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:2;white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
+.mz-msg.mz-msg-show{opacity:1;transform:translateX(-50%) translateY(0)}
+.mz-msg-info{background:#334155}
+.mz-msg-danger{background:var(--bad)}
+.mz-msg-gold{background:var(--gold);color:#fff}
+.mz-msg-cheat{background:#6366f1}
+.mz-msg-gem{background:var(--gem)}
+
+.mz-floor{fill:#fff}
+.mz-wall{fill:#1c1917}
+.mz-hack .mz-wall{opacity:.35}
+.mz-fog{fill:#f5f5f4;transition:opacity .25s}
+.mz-player{transition:transform .11s linear}
+.mz-player-body{fill:var(--acc)}
+.mz-player-eye{fill:#fff}
+.mz-ring{fill:none;stroke:var(--acc);stroke-width:2;stroke-dasharray:4 4;display:none}
+.mz-shielded .mz-ring{display:block}
+.mz-invuln{animation:mz-blink .5s steps(2) infinite}
+.mz-ghost-eye{fill:#fff}
+.mz-frozen{opacity:.45}
+.mz-gem-body{fill:var(--gem)}
+.mz-gem-facet{fill:#fff;opacity:.35}
+.mz-key-ring{fill:none;stroke:var(--gold);stroke-width:2.6}
+.mz-key-bar{fill:none;stroke:var(--gold);stroke-width:2.6;stroke-linecap:round}
+.mz-door-frame{fill:none;stroke:var(--ink);stroke-width:2.4}
+.mz-door-arch{fill:#fff;stroke:var(--ink);stroke-width:1.6}
+.mz-door.open .mz-door-arch{fill:var(--acc-soft);stroke:var(--acc)}
+.mz-door.open .mz-lock{display:none}
+.mz-lock-body{fill:var(--ink)}
+.mz-lock-shackle{fill:none;stroke:var(--ink);stroke-width:1.8}
+.mz-door-inner.mz-shake{animation:mz-shake .45s}
+.mz-cursor{fill:none;stroke:var(--acc);stroke-width:2;opacity:.55;pointer-events:none}
+.mz-target{fill:none;stroke:var(--acc);stroke-width:2;opacity:.7;pointer-events:none}
+.mz-xray{fill:none;stroke:var(--acc);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 8;opacity:.9;pointer-events:none}
+.mz-xray2{fill:none;stroke:var(--gold);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 8;opacity:.8;pointer-events:none}
+.mz-pop{transform-box:fill-box;transform-origin:center;animation:mz-pop .32s forwards}
+
+/* Overlay/modal content */
+.mz-bestline{font-size:13px;color:var(--mut);margin-bottom:6px}
+.mz-bestline b{color:var(--ink);font-variant-numeric:tabular-nums}
+.mz-fine{font-size:11px;color:var(--mut);margin:10px 0 0;line-height:1.45}
+.mz-rows{margin:0 0 6px;border-top:1px solid var(--line)}
+.mz-row{display:flex;justify-content:space-between;font-size:13px;padding:7px 0;border-bottom:1px solid var(--line)}
+.mz-row span{color:var(--mut)}
+.mz-row b{font-variant-numeric:tabular-nums}
+.mz-row-total b{color:var(--acc)}
+.mz-note,.me [data-cheatnote]{font-size:11px;color:var(--gold);margin:8px 0 0}
+.mz-newbest{display:inline-block;font-size:11px;font-weight:700;color:var(--acc);background:var(--acc-soft);border-radius:999px;padding:3px 10px;margin-bottom:8px}
+
+/* Cheat overlay (checkbox rows inside gui overlay body) */
+.mz-cheats{display:flex;flex-direction:column;gap:0}
+.mz-cheatrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.mz-cheatrow b{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+.mz-cheatrow small{display:block;font-size:11px;color:var(--mut);margin-top:1px;line-height:1.35}
+.mz-cheatrow input{position:absolute;opacity:0;pointer-events:none}
+.mz-switch{flex:none;width:36px;height:21px;border-radius:999px;background:var(--line);position:relative;transition:background .15s}
+.mz-switch::after{content:"";position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.mz-cheatrow input:checked+.mz-switch{background:var(--acc)}
+.mz-cheatrow input:checked+.mz-switch::after{transform:translateX(15px)}
+.mz-cheatrow input:focus-visible+.mz-switch{outline:2px solid var(--acc);outline-offset:2px}
+.mz-cheat-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.mz-cheat-actions .gui-btn{font-size:12px;padding:8px 10px;min-height:36px}
+.me [data-ov="cheat"] .gui-card{width:min(100%,560px)}
+.me [data-ov="help"] .gui-card{width:min(100%,560px)}
+
+@keyframes mz-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+@keyframes mz-blink{50%{opacity:.25}}
+@keyframes mz-pop{to{transform:scale(1.8);opacity:0}}
+.me :where(svg,canvas,img){max-width:100%;height:auto}
+
+@media (max-width:640px){
+  .me .mz-board{padding:46px 6px 8px;min-height:260px}
+  .me.game-fill > .mz-board:not(:has(.gui-ov:not([hidden]))){flex:1 1 auto;min-height:260px;aspect-ratio:auto}
+  .me.game-fill > .mz-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+  .mz-cheat-actions{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){.me *,.me *::before,.me *::after{animation:none!important;transition:none!important}}
+`;
+
 /*
  * Maze Escape — ESM game module (mount(root, context) -> { destroy }).
  * Metadata diekspor lewat META dan dibaca oleh tools/build-games-manifest.mjs.
@@ -202,6 +306,7 @@ function parseLevel(def) {
 
 /* ============================================================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"maze-escape"), GAME_CSS);
     const { onExit = () => {}, category = META.category } = context;
 
     let levels;
@@ -224,7 +329,8 @@ export function mount(root, context = {}) {
         });
         const h = (e) => { if (e.target.closest("[data-exit]")) onExit(); };
         root.addEventListener("click", h);
-        return { destroy() { root.removeEventListener("click", h); } };
+        return { destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"maze-escape")); root.removeEventListener("click", h); } };
     }
 
     /* ---------------- markup + scoped styles (minimalist) ---------------- */
@@ -244,7 +350,7 @@ export function mount(root, context = {}) {
         { raw: "<span class=\"mz-chip gui-chip\" data-timerchip=\"\">TIME <b data-timer=\"\">0:00</b></span>" }
       ],
     controls: [
-      { label: "Mute", attrs: "type=\"button\" data-action=\"mute\"" }
+      { label: "Mute", icon: "volume", attrs: "type=\"button\" data-action=\"mute\"" }
     ],
     board: {
       type: "builder",
@@ -267,7 +373,19 @@ export function mount(root, context = {}) {
       cheat: {
         title: "Cheats",
         closeLabel: "Close", closeAction: "cheat-close",
-        body: "<div ><button class=\"gui-btn\" type=\"button\" data-action=\"cheat-close\" aria-label=\"Close cheats\">Close</button></div> <div > <p class=\"mz-fine\">Cheats make the run easier but disable best-score saving.</p> <label ><span><b>X-Ray path</b><small>Show the route to the key / exit</small></span><input type=\"checkbox\" data-cheat=\"path\"><i class=\"mz-switch\"></i></label> <label ><span><b>Reveal map</b><small>Remove the fog of war</small></span><input type=\"checkbox\" data-cheat=\"map\"><i class=\"mz-switch\"></i></label> <label ><span><b>Wall hack</b><small>Walk through walls</small></span><input type=\"checkbox\" data-cheat=\"wallhack\"><i class=\"mz-switch\"></i></label> <label ><span><b>Freeze ghosts</b><small>Stop every ghost in place</small></span><input type=\"checkbox\" data-cheat=\"freezeghosts\"><i class=\"mz-switch\"></i></label> <label ><span><b>Freeze time</b><small>Stop the countdown</small></span><input type=\"checkbox\" data-cheat=\"freezetime\"><i class=\"mz-switch\"></i></label> <label ><span><b>Ghost shield</b><small>Ignore all ghost collisions</small></span><input type=\"checkbox\" data-cheat=\"shield\"><i class=\"mz-switch\"></i></label> <div > <button class=\"gui-btn\" type=\"button\" data-action=\"ck-gems\">Collect all gems</button> <button class=\"gui-btn\" type=\"button\" data-action=\"ck-warp\">Warp to exit</button> </div> </div> <div ><span data-cheat-count=\"\">0 cheats active</span><button class=\"gui-btn\" type=\"button\" data-action=\"cheat-off\">Disable all</button></div>",
+        body: "<p class=\"mz-fine\" style=\"margin:0 0 8px\">Cheats make the run easier but disable best-score saving.</p>" +
+          "<div class=\"mz-cheats\">" +
+          "<label class=\"mz-cheatrow\"><span><b>X-Ray path</b><small>Show the route to the key / exit</small></span><input type=\"checkbox\" data-cheat=\"path\"><i class=\"mz-switch\"></i></label>" +
+          "<label class=\"mz-cheatrow\"><span><b>Reveal map</b><small>Remove the fog of war</small></span><input type=\"checkbox\" data-cheat=\"map\"><i class=\"mz-switch\"></i></label>" +
+          "<label class=\"mz-cheatrow\"><span><b>Wall hack</b><small>Walk through walls</small></span><input type=\"checkbox\" data-cheat=\"wallhack\"><i class=\"mz-switch\"></i></label>" +
+          "<label class=\"mz-cheatrow\"><span><b>Freeze ghosts</b><small>Stop every ghost in place</small></span><input type=\"checkbox\" data-cheat=\"freezeghosts\"><i class=\"mz-switch\"></i></label>" +
+          "<label class=\"mz-cheatrow\"><span><b>Freeze time</b><small>Stop the countdown</small></span><input type=\"checkbox\" data-cheat=\"freezetime\"><i class=\"mz-switch\"></i></label>" +
+          "<label class=\"mz-cheatrow\"><span><b>Ghost shield</b><small>Ignore all ghost collisions</small></span><input type=\"checkbox\" data-cheat=\"shield\"><i class=\"mz-switch\"></i></label>" +
+          "<div class=\"mz-cheat-actions\">" +
+          "<button class=\"gui-btn gui-btn-small\" type=\"button\" data-action=\"ck-gems\">Collect all gems</button>" +
+          "<button class=\"gui-btn gui-btn-small\" type=\"button\" data-action=\"ck-warp\">Warp to exit</button>" +
+          "</div></div>",
+        footHTML: "<div class=\"gui-foot\"><span class=\"gui-note\" data-cheat-count=\"\">0 cheats active</span><button class=\"gui-btn gui-btn-small\" type=\"button\" data-action=\"cheat-off\">Disable all</button></div>",
       },
       pause: {
         title: "Paused",
@@ -301,12 +419,16 @@ export function mount(root, context = {}) {
     if (a === "restart") { b.dataset.restartBtn = ""; b.dataset.restartHud = ""; }
     if (a === "cheats") b.dataset.cheatOpen = "";
   });
+  // Pause button icon is managed by setIconButton/syncButtons.
   (() => {
-    const pb = root.querySelector('[data-ui-action="pause"]');
-    if (pb && !root.querySelector('[data-pause-icon]')) {
-      const w = document.createElement("span"); w.setAttribute("data-pause-icon", "");
-      const svgEl = pb.querySelector("svg"); if (svgEl) w.appendChild(svgEl);
-      pb.prepend(w);
+    const cb = root.querySelector('[data-ui-action="cheats"]');
+    if (cb && !root.querySelector("[data-cheatbadge]")) {
+      const b = document.createElement("span");
+      b.className = "mz-badge";
+      b.setAttribute("data-cheatbadge", "");
+      b.hidden = true;
+      b.textContent = "0";
+      cb.appendChild(b);
     }
   })();
   root.querySelector('[data-ov="level"]')?.setAttribute("data-level", "");
@@ -731,9 +853,15 @@ export function mount(root, context = {}) {
     }
     function setIconButton(btn, name, label) {
         if (!btn) return;
-        const icon = btn.querySelector(".mz-btn-icon");
-        if (icon) icon.innerHTML = iconSVG(name, { size: 14 });
-        const span = btn.querySelector(".mz-btn-label");
+        const iconWrap = btn.querySelector(".mz-btn-icon, [data-pause-icon]");
+        if (iconWrap) {
+            iconWrap.innerHTML = iconSVG(name, { size: 14 });
+        } else {
+            const svg = btn.querySelector("svg");
+            if (svg) svg.outerHTML = iconSVG(name, { size: 14 });
+            else btn.insertAdjacentHTML("afterbegin", iconSVG(name, { size: 14 }));
+        }
+        const span = btn.querySelector(".gui-btn-label, .mz-btn-label");
         if (span) span.textContent = label;
         btn.setAttribute("aria-label", label);
         btn.title = label + (btn === el.helpbtn ? " (H)" : btn === el.cheatbtn ? " (C)" : btn === el.pausebtn ? " (P)" : btn === el.mutebtn ? " (M)" : "");
@@ -1195,6 +1323,7 @@ export function mount(root, context = {}) {
             unsubs.forEach((u) => { try { u(); } catch (err) { /* already gone */ } });
             if (AC) { try { AC.close(); } catch (err) { /* already closed */ } AC = null; }
             held.clear();
+            removeGameStyle(((typeof META!=="undefined"&&META.id)||"maze-escape"));
             root.replaceChildren();
         },
     };

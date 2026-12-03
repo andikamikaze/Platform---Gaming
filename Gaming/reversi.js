@@ -13,7 +13,38 @@ Layout: single HUD bar + fill-height board + internal help,
 cheat, pause and result overlays. Engine rules unchanged.
 ============================================================= */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- reversi (.rv-) ---- */
+.game-app[data-rv].game-fill{display:flex;flex-direction:column;gap:10px;width:100%;max-width:620px;margin:0 auto;min-height:0}
+.game-app[data-rv] > .rv-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:min(60vh,480px);width:100%;padding:60px 8px 8px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft);overflow:hidden}
+.rv .rv-wrap{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-width:0;min-height:0}
+.rv .rv-svg{display:block;width:auto;height:100%;max-width:100%;max-height:100%;aspect-ratio:1/1;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.rv .rv-cell{cursor:pointer}
+.rv .rv-cell.rv-play{cursor:pointer}
+.rv .rv-disc{stroke-width:2}
+.rv .rv-disc.rv-b{fill:#0d1526;stroke:#33415e}
+.rv .rv-disc.rv-w{fill:#f4f6fb;stroke:#b9c2d4}
+.rv .rv-ring{fill:none;stroke:rgba(255,255,255,.9);stroke-width:4;pointer-events:none}
+.rv .rv-hint{fill:#facc15;opacity:.95;pointer-events:none}
+.rv .rv-cursor{fill:none;stroke:#fde047;stroke-width:3;rx:6;ry:6}
+.rv .rv-marker{fill:#facc15}
+.rv .rv-toast{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);padding:7px 12px;border-radius:999px;background:rgba(13,21,38,.82);color:#fff;font:600 12px/1.2 system-ui,sans-serif;opacity:0;pointer-events:none;transition:opacity .18s ease;white-space:nowrap;z-index:2}
+.rv .rv-toast.rv-on{opacity:1}
+.rv .rv-think{opacity:.75}
+.rv .rv-win{color:var(--gui-green,#16a34a)}
+.rv .rv-lose{color:var(--gui-red,#dc2626)}
+.rv .rv-pop{animation:rv-pop .18s ease-out;transform-box:fill-box;transform-origin:center}
+.rv .rv-flip{animation:rv-flip .3s ease;transform-box:fill-box;transform-origin:center}
+@keyframes rv-pop{0%{transform:scale(.35);opacity:.4}100%{transform:scale(1);opacity:1}}
+@keyframes rv-flip{0%{transform:scaleX(1)}50%{transform:scaleX(.08)}100%{transform:scaleX(1)}}
+@media (max-width:640px){
+  .game-app[data-rv].game-fill{gap:8px;max-width:100%}
+  .game-app[data-rv] > .rv-panel[data-board]{padding:76px 4px 4px;border-radius:10px;min-height:min(56vh,420px)}
+  .rv .rv-toast{font-size:11px;bottom:8px}
+}
+`;
 
 export const META = {
     id: "reversi",
@@ -26,6 +57,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { } } = context;
     const $ = (s, r) => (r || root).querySelector(s);
 
@@ -768,6 +800,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);
             root.removeEventListener("keydown", handleKey);
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

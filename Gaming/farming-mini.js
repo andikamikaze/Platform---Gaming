@@ -8,7 +8,46 @@
 /* ================================================================== */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- farming-mini (.ofa-) ---- */
+.game-app.ofa{color:var(--gui-ink);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.game-app.ofa [hidden]{display:none!important}
+/* Board mengisi sisa tinggi; padding-top memberi ruang agar konten tidak
+   tertutup gui-board-top overlay. Saat modal terbuka, min-height memberi
+   ruang kartu overlay agar tidak meluber. */
+.game-app.ofa > .game-panel[data-board]{position:relative;flex:1 1 auto;min-height:320px;width:100%;aspect-ratio:auto;padding:56px 0 0;box-sizing:border-box;border:1px solid var(--gui-line);border-radius:12px;overflow:hidden;background:#b3d49b;user-select:none;-webkit-user-select:none}
+.game-app.ofa > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.game-app.ofa [data-board] .gui-board-top{z-index:3}
+.game-app.ofa [data-board] .gui-ov{z-index:4}
+.ofa-board canvas[data-canvas]{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.ofa-toast{position:absolute;left:50%;top:60px;z-index:2;transform:translateX(-50%);max-width:80%;padding:6px 12px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);box-shadow:var(--gui-shadow);font-size:11px;font-weight:700;text-align:center;opacity:0;pointer-events:none;transition:opacity .18s}
+.ofa-hint{position:absolute;left:10px;bottom:10px;z-index:2;max-width:calc(100% - 20px);padding:5px 10px;border:1px solid var(--gui-line);border-radius:8px;background:color-mix(in srgb,var(--gui-surface) 88%,transparent);color:var(--gui-ink);font-size:11px;font-weight:700;pointer-events:none}
+.ofa-dot,.game-app.ofa [data-seeddot]{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
+.game-app.ofa .ofa-tool svg{flex:none;display:block;width:14px;height:14px}
+.game-app.ofa .ofa-tool.sel{border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+.game-app.ofa .ofa-seedchip{gap:6px}
+.game-app.ofa .ofa-win{color:var(--gui-green)}
+.game-app.ofa .ofa-lose{color:var(--gui-red)}
+.game-app.ofa .ofa-table{width:100%;border-collapse:collapse;font:500 11px/1.5 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink)}
+.game-app.ofa .ofa-table th,.game-app.ofa .ofa-table td{padding:5px 7px;border:1px solid var(--gui-line);text-align:left}
+.game-app.ofa .ofa-table th{color:var(--gui-muted);font-weight:700}
+.game-app.ofa .gui-pad.custom-pad{display:none;align-items:center;justify-content:space-between;gap:12px;margin-top:0;padding:10px 14px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface)}
+.game-app.ofa.touch .gui-pad.custom-pad{display:flex}
+@media (pointer:coarse){.game-app.ofa .gui-pad.custom-pad{display:flex}}
+.ofa-touch{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.ofa-stick{position:relative;flex:none;width:96px;height:96px;border:1px solid var(--gui-line);border-radius:50%;background:var(--gui-surface-soft);touch-action:none;user-select:none;-webkit-user-select:none}
+.ofa-stick i{position:absolute;left:50%;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;background:var(--gui-accent);opacity:.85}
+.ofa-use{flex:none;width:72px;height:72px;border:1px solid var(--gui-accent);border-radius:50%;background:var(--gui-accent);color:var(--gui-on-primary);font:800 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.06em;touch-action:none;cursor:pointer}
+@media (max-width:640px){
+  .ofa-stick{width:84px;height:84px}
+  .ofa-use{width:64px;height:64px}
+  .ofa-hint,.ofa-toast{font-size:10px}
+  .ofa-board canvas[data-canvas]{cursor:default}
+}
+`;
+
 
 export const META = {
     id: "farming-mini", // harus sama dengan nama file (tanpa .js)
@@ -192,6 +231,7 @@ function cropStage(pl) {
 /* mount                                                                 */
 /* ==================================================================== */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"farming-mini"), GAME_CSS);
     const { playerName = "Player", onExit = () => { } } = context;
     let state = null;
 
@@ -607,7 +647,7 @@ export function mount(root, context = {}) {
 
     /* ---------------- render canvas ---------------- */
     function resize() {
-        const r = panelEl.getBoundingClientRect();
+        const r = canvas.getBoundingClientRect();
         cw = Math.max(80, r.width); ch = Math.max(80, r.height);
         dpr = window.devicePixelRatio || 1;
         canvas.width = Math.round(cw * dpr);
@@ -1201,6 +1241,7 @@ export function mount(root, context = {}) {
     /* ---------------- destroy ---------------- */
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"farming-mini"));
             destroyed = true;
             cancelAnimationFrame(raf);
             clearTimeout(toastTimer);

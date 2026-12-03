@@ -1,5 +1,58 @@
 /* ==== GAME: lane-rush.js ==== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- lane-rush (.lr-) ---- */
+.game-app.lr{color:var(--gui-ink);font-variant-numeric:tabular-nums}
+.game-app.lr.game-fill>.lr-board[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:320px;aspect-ratio:480/640;width:min(100%,480px);margin-inline:auto;padding:56px 0 0;box-sizing:border-box;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:#0d1322}
+.lr [data-board] .gui-board-top{z-index:3}
+.lr [data-board] .gui-ov{z-index:4}
+.game-app.lr.game-fill>.lr-board[data-board][data-tracks="2"]{aspect-ratio:960/640;width:min(100%,960px)}
+.game-app.lr.game-fill>.lr-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto;width:min(100%,560px)}
+.game-app.lr.game-fill>.lr-board[data-board][data-tracks="2"]:has(.gui-ov:not([hidden])){width:min(100%,960px)}
+.lr .lr-svg{display:block;width:100%;height:100%;max-height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.lr .lr-board:has(.gui-ov:not([hidden])) .lr-svg{position:absolute;inset:0;width:100%;height:100%;opacity:.28;pointer-events:none}
+.lr .lr-go{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);padding:10px 28px;border:1px solid rgba(99,102,241,.45);border-radius:14px;background:rgba(15,23,42,.72);color:#e0e7ff;font:800 42px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.08em;pointer-events:none;z-index:2;text-shadow:0 2px 18px rgba(99,102,241,.45)}
+.lr .lr-go::before{content:"GO!"}
+.lr .gui-info .lr-bar{display:inline-flex;align-items:center;width:58px;height:6px;margin-left:4px;border-radius:3px;background:var(--gui-line);overflow:hidden;vertical-align:middle}
+.lr .gui-info .lr-bar i{display:block;height:100%;width:100%;background:var(--gui-green);transition:width .12s linear,background .12s linear}
+.lr .lr-label{margin:0 0 6px;font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;color:var(--gui-muted);text-transform:uppercase}
+.lr .lr-seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lr .lr-seg [data-seg]{min-height:44px;padding:8px 10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1.2 ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+.lr .lr-seg [data-seg]:hover{border-color:var(--gui-accent)}
+.lr .lr-seg [data-seg].on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.lr .lr-seg [data-seg]:disabled{opacity:.45;cursor:not-allowed}
+.lr .lr-rides{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.lr .lr-ride{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:44px;padding:8px 6px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.lr .lr-ride:hover{border-color:var(--gui-accent);transform:translateY(-1px)}
+.lr .lr-ride.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);box-shadow:inset 0 0 0 1px var(--gui-accent)}
+.lr .lr-ride svg{display:block;width:44px;height:72px;flex:none}
+.lr .lr-ride-name{font:700 11px/1.2 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink);text-align:center}
+.lr .lr-stat{display:block;width:100%;height:4px;border-radius:2px;background:var(--gui-line);overflow:hidden}
+.lr .lr-stat i{display:block;height:100%;border-radius:2px}
+.lr .lr-sub{margin:8px 0 0;font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);text-align:center}
+.lr .lr-count{font:800 64px/1 ui-sans-serif,system-ui,sans-serif;color:var(--gui-accent);text-align:center;font-variant-numeric:tabular-nums}
+.lr .lr-first{text-align:center;margin-top:8px}
+.lr [data-ov="count"] .gui-card,.lr [data-ov="pause"] .gui-card{width:min(360px,100%)}
+.lr [data-ov="count"] .gui-body{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:140px}
+.lr [data-ov="setup"] .gui-body{display:flex;flex-direction:column;gap:14px}
+.lr [data-ov="setup"] .gui-actions{margin-top:2px}
+.lr [data-ov="setup"] .gui-primary{min-width:160px}
+.lr [data-title].win{color:var(--gui-green)}
+.lr [data-title].lose{color:var(--gui-red)}
+@media (max-width:640px){
+  .game-app.lr.game-fill>.lr-board[data-board]{width:100%;max-width:100%;border-radius:10px}
+  .game-app.lr.game-fill>.lr-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(72dvh,640px);width:100%}
+  .lr .lr-rides{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .lr .lr-ride svg{width:38px;height:62px}
+  .lr .lr-count{font-size:56px}
+  .lr .lr-go{font-size:34px;padding:8px 22px}
+}
+@media (max-width:420px){
+  .lr .lr-rides{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+`;
+
 /* Lane Rush — sprint 4 jalur 2000 m.
    Mode: Solo, Duel vs Bot, Duel vs Pemain (room), traffic searah / 2 arah.
    Generator dijamin solvable (jalur aman random-walk maks 1 lajur/baris).
@@ -148,6 +201,7 @@ function finishSvg() {
 
 /* ============================ mount ============================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"lane-rush"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1145,6 +1199,7 @@ ${scenerySvg(state.twoWay)}
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"lane-rush"));
             cancelAnimationFrame(raf);
             document.removeEventListener("keydown", onKeyDown);
             document.removeEventListener("keyup", onKeyUp);

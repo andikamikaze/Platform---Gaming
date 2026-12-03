@@ -9,7 +9,89 @@
   Jalankan: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- tic-tac-toe (.ttt) ---- */
+.ttt{--x:#2563eb;--o:#dc2626;--ink:#111827;--mut:#6b7280;--line:#e5e7eb;--soft:#f3f4f6;
+  width:100%;max-width:720px;margin:0 auto;font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  font-variant-numeric:tabular-nums}
+.ttt [hidden]{display:none!important}
+
+/* Board: clear the absolute board-top bar, keep board centered */
+.ttt .ttt-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;
+  padding:56px 10px 10px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  container-type:size}
+.ttt .ttt-svg{display:block;width:100%;max-width:560px;aspect-ratio:1/1;height:auto;
+  margin:0 auto;touch-action:manipulation}
+@supports (width:1cqw){.ttt .ttt-svg{width:min(100cqw,calc(100cqh - 46px),560px);max-width:none}}
+.ttt .ttt-cell{fill:rgba(0,0,0,0);transition:fill .15s}
+.ttt .ttt-cell.ttt-play{cursor:pointer}
+.ttt .ttt-svg[data-turn="1"] .ttt-cell.ttt-play:hover{fill:rgba(37,99,235,.08)}
+.ttt .ttt-svg[data-turn="2"] .ttt-cell.ttt-play:hover{fill:rgba(220,38,38,.08)}
+.ttt .ttt-cell.ttt-hint-x{fill:rgba(37,99,235,.10);stroke:var(--x);stroke-width:1.5;stroke-dasharray:5 4}
+.ttt .ttt-cell.ttt-hint-o{fill:rgba(220,38,38,.10);stroke:var(--o);stroke-width:1.5;stroke-dasharray:5 4}
+.ttt .ttt-cell.ttt-wincell-x{fill:rgba(37,99,235,.10)}
+.ttt .ttt-cell.ttt-wincell-o{fill:rgba(220,38,38,.10)}
+.ttt .ttt-grid line{stroke:var(--line);stroke-width:2;stroke-linecap:round}
+.ttt .ttt-x{stroke:var(--x);stroke-width:8;stroke-linecap:round;fill:none}
+.ttt .ttt-o{stroke:var(--o);stroke-width:8;fill:none}
+.ttt .ttt-mark{transition:opacity .2s}
+.ttt .ttt-svg.ttt-dim .ttt-mark{opacity:.25}
+.ttt .ttt-svg.ttt-dim .ttt-mark.ttt-hit{opacity:1}
+.ttt .ttt-ghost{opacity:.22;pointer-events:none}
+.ttt .ttt-ax{stroke-dasharray:56;stroke-dashoffset:56;animation:ttt-draw .18s ease-out forwards}
+.ttt .ttt-ao{stroke-dasharray:128;stroke-dashoffset:128;animation:ttt-draw .28s ease-out forwards}
+@keyframes ttt-draw{to{stroke-dashoffset:0}}
+.ttt .ttt-wl{stroke-width:5;stroke-linecap:round;opacity:.9;stroke-dasharray:300;stroke-dashoffset:300;
+  animation:ttt-draw .35s .05s ease-out forwards}
+.ttt .ttt-wl.is-x{stroke:var(--x)}
+.ttt .ttt-wl.is-o{stroke:var(--o)}
+.ttt .ttt-cursor{fill:none;stroke:#9ca3af;stroke-width:1.5;stroke-dasharray:4 3;pointer-events:none}
+.ttt .ttt-hide{display:none!important}
+
+/* HUD chips rendered inside gui info bar */
+.ttt .ttt-dot{width:7px;height:7px;border-radius:50%;background:#9ca3af;display:inline-block;flex:none}
+.ttt .ttt-dot.is-you{background:var(--x)}
+.ttt .ttt-dot.is-opp{background:var(--o)}
+.ttt .ttt-dot.is-think{animation:ttt-pulse 1.1s infinite}
+@keyframes ttt-pulse{50%{opacity:.35}}
+.ttt .ttt-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;
+  padding:0 4px;border-radius:5px;font-size:10px;font-weight:700;color:#fff;vertical-align:-3px}
+.ttt .ttt-badge.is-x{background:var(--x)}
+.ttt .ttt-badge.is-o{background:var(--o)}
+
+/* Result title tones */
+.ttt .ttt-good{color:var(--x)}
+.ttt .ttt-bad{color:var(--o)}
+
+/* Keypad */
+.ttt .gui-pad{display:none;grid-template-columns:repeat(3,1fr);gap:8px;max-width:260px;margin:0 auto;width:100%;flex:none}
+@media (pointer:coarse),(max-width:640px){.ttt .gui-pad{display:grid}}
+.ttt.pad-on .gui-pad{display:grid}
+.ttt.pad-off .gui-pad{display:none}
+.ttt .ttt-key{aspect-ratio:1/1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff;
+  font-size:17px;font-weight:650;color:var(--mut);cursor:pointer}
+.ttt .ttt-key:active{background:var(--soft)}
+.ttt .ttt-key:disabled{opacity:.5;cursor:default}
+.ttt .ttt-key.has-x{color:var(--x)}
+.ttt .ttt-key.has-o{color:var(--o)}
+
+/* Fill height: board grows when no modal overlay is open */
+.ttt.game-fill{display:flex;flex-direction:column;gap:10px}
+.ttt.game-fill > .ttt-board{flex:1 1 auto;min-height:0}
+.ttt.game-fill > .ttt-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+
+@media (max-width:640px){
+  .ttt.game-fill{gap:8px}
+  .ttt .ttt-board{padding:64px 6px 8px}
+  .ttt .gui-board-top .gui-chip{padding:3px 6px;font-size:9px}
+  .ttt .gui-board-top .gui-btn{min-height:30px;padding:5px 8px;font-size:9px}
+  .ttt.game-fill > .ttt-board:not(:has(.gui-ov:not([hidden]))){flex:1 1 auto;min-height:0}
+  .ttt.game-fill > .ttt-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+}
+@media (prefers-reduced-motion:reduce){.ttt *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+`;
 
 export const META = {
     id: "tic-tac-toe", // harus sama dengan nama file (tanpa .js)
@@ -23,6 +105,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -149,11 +232,11 @@ export function mount(root, context = {}) {
         result: $('[data-ov="result"]'), pause: $('[data-ov="pause"]'),
         help: $('[data-ov="help"]'),
     };
-    const resTitle = $('[data-res="title"]');
-    const resSub = $('[data-res="sub"]');
-    const resAgain = $('[data-res="again"]');
-    const resRetry = $('[data-res="retry"]');
-    const resNew = $('[data-res="newpuzzle"]');
+    const resTitle = $('[data-el="resTitle"]');
+    const resSub = $('[data-el="resSub"]');
+    const resAgain = $('[data-el="resAgain"]');
+    const resRetry = $('[data-el="resRetry"]');
+    const resNew = $('[data-el="resNew"]');
     const btnDiff = $('[data-btn="diff"]');
     const btnPuzzle = $('[data-btn="puzzle"]');
     const btnCheats = $('[data-cheats]');
@@ -899,6 +982,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerout", onOut);
             document.removeEventListener("keydown", onKey);
             subs.forEach((off) => { if (typeof off === "function") off(); });
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

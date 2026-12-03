@@ -5,7 +5,106 @@
   3. Regenerate manifest: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+.roe-app{--p0:#8b5cf6;--p1:#fb7185;--bg:#0b1020;--panel:#111a30;--line:#ffffff14;--txt:#e5e7eb;--mut:#94a3b8;--gold:#fbbf24;--ok:#34d399;--bad:#f87171;color:var(--txt)}
+.roe-app [hidden]{display:none!important}
+.roe-app kbd{background:#0b1020;border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:10px;font-family:inherit}
+
+/* Board layout: board-top overlay sits on top, content clears it */
+.game-panel.roe-board{position:relative;display:flex;flex-direction:column;min-height:0;padding:10px;padding-top:56px;border:1px solid var(--gui-line);border-radius:12px;background:#0d1530;overflow:hidden}
+.roe-app.game-fill>.game-panel.roe-board{flex:1 1 auto}
+.roe-app.game-fill>.game-panel.roe-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(72dvh,640px)}
+.roe-main{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:10px;min-height:0;flex:1 1 auto;overflow:auto}
+.roe-stage{position:relative;padding:0;overflow:hidden;display:flex;min-height:clamp(320px,52vh,600px);background:#0d1530;border:1px solid var(--line);border-radius:14px}
+.roe-view{flex:1;display:flex;min-width:0}
+.roe-view svg{width:100%;height:100%;display:block;touch-action:manipulation}
+.roe-node{cursor:pointer}
+.roe-node:hover .roe-hit{stroke:#fbbf24;stroke-width:1.5}
+.roe-slot{cursor:pointer}
+
+/* Sheet inside board, above content but below modals */
+.roe-sheet{position:absolute;left:0;right:0;bottom:0;background:#0e1630f2;border-top:1px solid #ffffff22;padding:10px 12px;max-height:72%;overflow:auto;backdrop-filter:blur(4px);z-index:2}
+.roe-sheet h3{margin:0 0 4px;font-size:13px;color:var(--txt)}
+.roe-sheet .info{font-size:11.5px;color:var(--mut);line-height:1.5;margin:4px 0}
+.roe-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.roe-btn{border:1px solid var(--line);background:#182148;color:var(--txt);border-radius:10px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;font:inherit}
+.roe-btn.primary{background:var(--ok);border-color:transparent;color:#052e22}
+.roe-btn.on{border-color:var(--gold);background:#2a2f52}
+.roe-btn:disabled,.roe-mini:disabled{opacity:.38;cursor:default}
+.roe-bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:6px;margin-top:8px}
+.roe-bgrid button{text-align:left;border:1px solid var(--line);background:#131d3d;color:var(--txt);border-radius:10px;padding:7px 9px;font-size:11.5px;font-weight:700;cursor:pointer;font:inherit}
+.roe-bgrid button small{display:block;color:var(--gold);font-weight:600;font-size:10px;margin-top:2px}
+.roe-bgrid button:disabled{opacity:.38;cursor:default}
+
+/* Side panel */
+.roe-side{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto}
+.roe-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.roe-card h3{margin:0 0 6px;font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--mut)}
+.roe-trow{display:flex;align-items:center;gap:6px;padding:2px 0;font-size:12px}
+.roe-trow .nm{flex:1;min-width:0}
+.roe-trow .nm b{color:var(--txt)}
+.roe-trow small{color:var(--mut);font-size:10px}
+.roe-mini{border:1px solid var(--line);background:#182148;color:var(--txt);border-radius:7px;padding:3px 7px;font-size:10.5px;font-weight:700;cursor:pointer;font:inherit}
+.roe-mrow{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;padding:2px 0;align-items:center}
+.roe-log{font-size:11px;color:var(--mut);line-height:1.5;max-height:180px;overflow:auto}
+.roe-log b{color:var(--txt);font-weight:600}
+.roe-log .r{color:var(--gold);font-weight:700;margin-right:4px}
+
+/* Note bar */
+.roe-note{font-size:11.5px;color:var(--mut);padding:4px 2px 0;min-height:20px}
+
+/* HUD chips in board-top */
+.roe-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.roe-chip{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;white-space:nowrap;color:var(--mut);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.roe-chip i{width:8px;height:8px;border-radius:50%;flex:0 0 auto;display:inline-block}
+.roe-chip b{font-weight:700;color:var(--txt)}
+.roe-chip small{color:var(--mut);font-size:10px}
+.roe-res-compact{display:none}
+.game-status .game-status-dot{background:#64748b;width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.roe-app.myturn .game-status .game-status-dot{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.roe-app.wait .game-status .game-status-dot{background:var(--gold);animation:roe-blink 1s infinite}
+
+/* End turn button emphasis */
+.roe-board [data-act="end"]{background:var(--ok);border-color:var(--ok);color:#052e22}
+.roe-board [data-act="end"]:hover:not(:disabled){opacity:.92;color:#052e22}
+.roe-board [data-act="end"]:disabled{opacity:.38}
+
+/* Surrender armed */
+.roe-board [data-act="surrender"].armed{background:#7f1d1d;border-color:var(--bad);color:#fecaca}
+
+/* Custom pad */
+.roe-app .gui-pad.custom-pad{display:none;margin-top:10px;justify-content:space-between;align-items:flex-end;gap:12px;user-select:none}
+.roe-app .gui-pad.custom-pad .gui-key{min-width:46px;min-height:44px;border:1px solid #ffffff2a;border-radius:12px;background:#131d3dcc;color:var(--txt);font-size:15px;font-weight:700;display:grid;place-items:center;touch-action:none;cursor:pointer}
+.roe-app .gui-pad.custom-pad .gui-key:active,.roe-app .gui-pad.custom-pad .gui-key.on{background:#065f46dd;border-color:var(--ok)}
+.roe-app.pad-on .gui-pad.custom-pad{display:grid;grid-template-columns:repeat(3,46px) 1fr 56px 56px;grid-template-rows:repeat(3,46px);gap:4px;align-items:end}
+.roe-app.pad-on .gui-pad.custom-pad > span{display:none}
+.roe-app.pad-on .gui-pad.custom-pad [data-k="up"]{grid-column:2;grid-row:1}
+.roe-app.pad-on .gui-pad.custom-pad [data-k="left"]{grid-column:1;grid-row:2}
+.roe-app.pad-on .gui-pad.custom-pad [data-k="right"]{grid-column:3;grid-row:2}
+.roe-app.pad-on .gui-pad.custom-pad [data-k="down"]{grid-column:2;grid-row:3}
+.roe-app.pad-on .gui-pad.custom-pad [data-k="b"]{grid-column:5;grid-row:2/4;width:56px;height:56px;border-radius:50%;align-self:end}
+.roe-app.pad-on .gui-pad.custom-pad [data-k="a"]{grid-column:6;grid-row:2/4;width:56px;height:56px;border-radius:50%;align-self:end;background:#065f46dd}
+@media(pointer:coarse){.roe-app .gui-pad.custom-pad{display:grid;grid-template-columns:repeat(3,46px) 1fr 56px 56px;grid-template-rows:repeat(3,46px);gap:4px;align-items:end}.roe-app .gui-pad.custom-pad > span{display:none}.roe-app .gui-pad.custom-pad [data-k="up"]{grid-column:2;grid-row:1}.roe-app .gui-pad.custom-pad [data-k="left"]{grid-column:1;grid-row:2}.roe-app .gui-pad.custom-pad [data-k="right"]{grid-column:3;grid-row:2}.roe-app .gui-pad.custom-pad [data-k="down"]{grid-column:2;grid-row:3}.roe-app .gui-pad.custom-pad [data-k="b"]{grid-column:5;grid-row:2/4;width:56px;height:56px;border-radius:50%;align-self:end}.roe-app .gui-pad.custom-pad [data-k="a"]{grid-column:6;grid-row:2/4;width:56px;height:56px;border-radius:50%;align-self:end;background:#065f46dd}}
+
+.roe-endtitle.win{color:var(--ok)} .roe-endtitle.lose{color:var(--bad)}
+@keyframes roe-blink{50%{opacity:.3}}
+@keyframes roe-dash{to{stroke-dashoffset:-16}}
+.roe-route{animation:roe-dash 1.2s linear infinite}
+
+@media(max-width:900px){
+  .roe-main{grid-template-columns:1fr}
+  .roe-side{max-height:210px}
+  .roe-stage{min-height:clamp(280px,48vh,480px)}
+}
+@media(max-width:640px){
+  .game-panel.roe-board{padding:8px;padding-top:72px}
+  .roe-chips .roe-chip{padding:3px 7px;font-size:10px}
+  .roe-res-compact{display:inline-flex}
+  .roe-chips .roe-chip[data-hud="food"],.roe-chips .roe-chip[data-hud="wood"],.roe-chips .roe-chip[data-hud="stone"],.roe-chips .roe-chip[data-hud="gold"]{display:none}
+}
+`;
 
 export const META = {
     id: "rise-of-empires",
@@ -250,6 +349,7 @@ function genMap(seed) {
 
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
+    ensureGameStyle(META.id, GAME_CSS);
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
@@ -367,8 +467,15 @@ export function mount(root, context = {}) {
         },
       },
       onBuild(ui) {
-        const side = ui.mk("aside", { class: "roe-side", "data-side": "" }, ui.app);
-        ui.mk("div", { class: "roe-note", "data-note": "" }, ui.app);
+        const board = ui.board;
+        const view = board.querySelector("[data-view]");
+        const main = ui.mk("div", { class: "roe-main" });
+        const stage = ui.mk("div", { class: "roe-stage" });
+        if (view) stage.append(view);
+        main.append(stage);
+        ui.mk("aside", { class: "roe-side", "data-side": "" }, main);
+        board.insertBefore(main, board.firstChild);
+        ui.mk("div", { class: "roe-note", "data-note": "" }, board);
       },
     });
     /* alias aksi standar kit ke convention lama (data-act) */
@@ -1343,6 +1450,7 @@ export function mount(root, context = {}) {
             clearAllTimers();
             ui.botTimer = null;
             ui.surrTimer = null;
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

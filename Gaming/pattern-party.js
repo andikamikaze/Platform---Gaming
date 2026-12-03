@@ -15,7 +15,78 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- pattern-party (.pp-) ---- */
+.game-app.pp.game-fill > .pp-panel[data-board]{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:72px 16px 16px;overflow:hidden}
+.game-app.pp.game-fill > .pp-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.pp-stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;width:min(100%,560px);margin:0 auto}
+.pp-row{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;flex-wrap:nowrap}
+.pp-tile{width:clamp(52px,11vw,88px);max-width:100%;aspect-ratio:1/1;border:2px solid var(--gui-line);border-radius:16px;background:var(--gui-surface);display:grid;place-items:center;padding:8px;box-shadow:0 2px 0 color-mix(in srgb,var(--gui-line) 60%,transparent);flex:0 1 88px;min-width:0}
+.pp-tile svg{width:100%;height:100%;display:block}
+.pp-hole{border-style:dashed;border-color:var(--gui-accent);background:color-mix(in srgb,var(--gui-accent-soft) 55%,var(--gui-surface));color:var(--gui-accent)}
+.pp-hole.filled{border-style:solid}
+.pp-q{font:800 clamp(28px,5vw,40px)/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-accent);opacity:.8}
+.pp-prompt{font:700 13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);text-align:center;letter-spacing:.02em}
+.pp-opts{gap:12px}
+.pp-opt{cursor:pointer;padding:8px;position:relative;transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease,background .12s ease}
+.pp-opt:hover:not(:disabled){transform:translateY(-2px);border-color:var(--gui-accent);box-shadow:0 6px 14px rgba(0,0,0,.08)}
+.pp-opt:active:not(:disabled){transform:translateY(0)}
+.pp-opt:disabled{cursor:default}
+.pp-opt.sel{border-color:var(--gui-accent);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.pp-opt.hint{border-color:var(--gui-green);box-shadow:0 0 0 3px color-mix(in srgb,var(--gui-green) 20%,transparent)}
+.pp-opt.right{border-color:var(--gui-green);background:color-mix(in srgb,var(--gui-green) 14%,var(--gui-surface))}
+.pp-opt.wrong{border-color:var(--gui-red);background:color-mix(in srgb,var(--gui-red) 12%,var(--gui-surface))}
+.pp-opt.dim,.pp-opt.cut{opacity:.35}
+.pp-opt.cut{filter:grayscale(.5)}
+.pp-kbd{position:absolute;top:6px;left:6px;min-width:20px;height:20px;padding:0 4px;border-radius:6px;background:var(--gui-surface-soft);border:1px solid var(--gui-line);color:var(--gui-muted);font:700 10px/20px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center}
+.pp-fb{min-height:24px;font:700 13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;color:var(--gui-muted)}
+.pp-fb.ok{color:var(--gui-green)}
+.pp-fb.bad{color:var(--gui-red)}
+.pp-fb.wait{color:var(--gui-muted)}
+.pp-status{gap:8px}
+.pp-dots{display:inline-flex;align-items:center;gap:4px;padding:4px 8px}
+.pp-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-line);flex:none}
+.pp-dot.ok{background:var(--gui-green)}
+.pp-dot.bad{background:var(--gui-red)}
+.pp-dot.now{background:var(--gui-accent);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.pp-burst{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.pp-star{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;animation:pp-burst .85s ease-out forwards}
+.pp-star svg{width:100%;height:100%;display:block}
+@keyframes pp-burst{0%{opacity:0;transform:translate(0,0) scale(.4)}20%{opacity:1}100%{opacity:0;transform:translate(var(--pp-dx),var(--pp-dy)) scale(1)}}
+.pp-pop{animation:pp-pop .35s ease-out}
+@keyframes pp-pop{0%{transform:scale(.7);opacity:.5}60%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+.pp-toast{position:absolute;left:50%;top:10px;transform:translateX(-50%) translateY(-8px);padding:8px 14px;border-radius:999px;background:var(--gui-surface);border:1px solid var(--gui-line);color:var(--gui-ink);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;box-shadow:var(--gui-shadow);opacity:0;pointer-events:none;z-index:2;white-space:nowrap}
+.pp-toast.show{animation:pp-toast 1.8s ease forwards}
+@keyframes pp-toast{0%{opacity:0;transform:translateX(-50%) translateY(-8px)}12%{opacity:1;transform:translateX(-50%) translateY(0)}75%{opacity:1;transform:translateX(-50%) translateY(0)}100%{opacity:0;transform:translateX(-50%) translateY(-8px)}}
+.game-app.pp .gui-pad.custom-pad{display:none;justify-content:center;gap:10px;padding:8px 0 0}
+.gui.touch .game-app.pp .gui-pad.custom-pad{display:flex}
+.pp-pad-btn{min-width:64px;min-height:52px;padding:10px 16px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface);color:var(--gui-ink);font:800 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center}
+.pp-pad-btn svg{width:18px;height:18px;display:block;flex:none}
+.pp-pad-btn:active:not(:disabled),.pp-pad-btn:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+.pp-pad-btn:disabled{opacity:.45;cursor:default}
+.pp-pad-ok{min-width:96px;background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.pp-ov-actions{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.pp-ov-actions .gui-btn{width:100%}
+.pp-note{margin:10px 0 0;font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.pp-cheat-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-amber);margin-left:4px;flex:none;display:inline-block}
+@media (max-width:640px){
+  .game-app.pp.game-fill > .pp-panel[data-board]{padding:96px 12px 12px;gap:10px}
+  .game-app.pp.game-fill > .pp-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+  .pp-stage{gap:12px}
+  .pp-row{gap:8px}
+  .pp-tile{width:clamp(48px,17vw,72px);border-radius:14px;padding:6px}
+  .pp-prompt{font-size:12px}
+  .pp-kbd{display:none}
+  .pp-fb{font-size:12px;min-height:20px}
+  .pp-toast{font-size:10px;max-width:calc(100% - 16px);white-space:normal;text-align:center}
+}
+@media (prefers-reduced-motion:reduce){
+  .pp-star,.pp-pop,.pp-toast.show,.pp-opt{animation:none !important;transition:none !important}
+}
+`;
+
 
 export const META = {
     id: "pattern-party", // harus sama dengan nama file (tanpa .js)
@@ -230,6 +301,7 @@ const PRAISE = ["Great job!", "Nice one!", "You got it!", "Super!", "Perfect!", 
  * MOUNT
  * ================================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"pattern-party"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0; // 0 = host, 1 = guest (koneksi)
@@ -333,9 +405,11 @@ export function mount(root, context = {}) {
       },
       pad: {
         build(padEl, { mk }) {
-          mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "left", "aria-label": "Select previous tile", text: "â—€" }, padEl);
+          const left = mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "left", "aria-label": "Select previous tile" }, padEl);
+          left.innerHTML = iconSVG("arrowLeft", { size: 18 });
           mk("button", { type: "button", class: "pp-pad-btn pp-pad-ok", "data-pad": "ok", "aria-label": "Pick selected tile", text: "PICK" }, padEl);
-          mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "right", "aria-label": "Select next tile", text: "â–¶" }, padEl);
+          const right = mk("button", { type: "button", class: "pp-pad-btn", "data-pad": "right", "aria-label": "Select next tile" }, padEl);
+          right.innerHTML = iconSVG("arrowRight", { size: 18 });
         },
       },
     });
@@ -913,6 +987,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"pattern-party"));
             destroyed = true;
             clearRoundTimers();
             clearGameTimer(burstTimer);

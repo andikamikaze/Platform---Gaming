@@ -5,7 +5,105 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- alien-siege (.as-) ---- */
+.as-app{color:var(--gui-ink);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.as-app.game-fill>.as-board{position:relative;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:56px 0 0;border:0;border-radius:12px;overflow:hidden;background:var(--gui-surface-soft)}
+.as-app.game-fill>.as-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.as{--th:0px;--dh:96px;position:absolute;inset:56px 0 0 0;width:100%;height:auto;background:var(--gui-surface-soft);color:var(--gui-ink);border-radius:0 0 12px 12px;overflow:hidden;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+.as canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.as-app button:not(.gui-btn){color:var(--gui-ink);background:var(--gui-surface);border:1px solid var(--gui-line);border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer;touch-action:manipulation;transition:border-color .15s,background .15s}
+.as-app button:not(.gui-btn):hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.as-app button:not(.gui-btn).on{border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+.as-app button:not(.gui-btn).off{opacity:.45}
+.as-app button:not(.gui-btn).pri{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary);font-weight:600}
+.as-app button:not(.gui-btn).pri:hover{color:var(--gui-on-primary);opacity:.92}
+.as-app button:not(.gui-btn):disabled{opacity:.4;cursor:not-allowed}
+.as-app button:not(.gui-btn)[hidden]{display:none}
+.as-app .gui-body h3{margin:12px 0 4px;color:var(--gui-ink);font-size:15px;font-weight:700}
+.as-app .gui-body h3:first-child{margin-top:0}
+.as-app .gui-body p{margin:0 0 8px;line-height:1.5;color:var(--gui-ink)}
+.as-app .gui-body small,.as-app .mu{color:var(--gui-muted)}
+.as-app input{width:140px;max-width:100%;padding:8px 12px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface-soft);color:var(--gui-ink);font:inherit;-webkit-user-select:text;user-select:text}
+.as-app input:focus-visible,.as-app button:not(.gui-btn):focus-visible{outline:2px solid var(--gui-accent);outline-offset:2px}
+.as-app .as-res{display:flex;flex-wrap:wrap;gap:4px 14px}
+.as-app .as-r{display:inline-flex;align-items:center;gap:6px;color:var(--gui-muted)}
+.as-app .as-r svg{flex:none;width:13px;height:13px;color:var(--c);filter:drop-shadow(0 1px 0 rgba(0,0,0,.35))}
+.as-app .as-rl{color:var(--gui-muted);font-size:10px;font-weight:600;letter-spacing:.02em;text-transform:none}
+.as-app .as-r b{color:var(--gui-ink);font-weight:700;min-width:2ch;font-variant-numeric:tabular-nums}
+.as-app .as-r small{color:var(--gui-green);font-size:9px}
+.as-app .as-r.warn b,.as-app .as-r.warn small{color:var(--gui-red)}
+.as-app .as-status{color:var(--gui-muted);font-size:11px;white-space:nowrap}
+.as-app .as-wave{flex:1;min-width:150px;text-align:center}
+.as-app .as-wave b{color:var(--gui-ink)}
+.as-app .as-wave small{display:block;color:var(--gui-muted)}
+.as .as-mini{left:auto;right:12px;top:calc(var(--th) + 8px);width:150px;height:103px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface);cursor:pointer}
+.as-hint{position:absolute;left:12px;top:calc(var(--th) + 8px);max-width:calc(100% - 180px);color:var(--gui-muted);line-height:1.4}
+.as-toast{position:absolute;left:50%;top:calc(var(--th) + 12px);transform:translateX(-50%);max-width:70%;padding:6px 12px;border:1px solid var(--gui-accent);border-radius:8px;background:var(--gui-surface);color:var(--gui-ink);opacity:0;pointer-events:none;transition:opacity .18s;text-align:center;z-index:2}
+.as-toast.show{opacity:1}
+.as-sel{position:absolute;left:12px;bottom:calc(var(--dh) + 12px);display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;max-width:calc(100% - 24px);padding:8px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface)}
+.as-sel:empty{display:none}
+.as-app .as-sel button{padding:4px 10px}
+.as-dock{position:absolute;left:0;right:0;bottom:0;padding:8px 12px;border-top:1px solid var(--gui-line);background:var(--gui-surface)}
+.as-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.as-app .as-tabs button{padding:4px 12px}
+.as-items{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;touch-action:pan-x;scrollbar-width:thin}
+.as-it{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;min-width:104px;text-align:left}
+.as-it b{color:var(--gui-ink);font-weight:600}
+.as-it i{color:var(--gui-muted);font-size:11px;font-style:normal}
+.as-vc{position:absolute;bottom:calc(var(--dh) + 64px);display:none;gap:8px}
+.as.touch .as-vc{display:grid}
+.as-vcl{left:12px;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px)}
+.as-vcr{right:12px;grid-template-columns:repeat(2,54px)}
+.as-app .as-vc button{padding:0;opacity:.9;background:var(--gui-surface-soft)}
+.as-vcl .u{grid-area:1/2}.as-vcl .l{grid-area:2/1}.as-vcl .r{grid-area:2/3}.as-vcl .dn{grid-area:3/2}
+.as-row{margin-top:12px}
+.as-row>span{display:block;margin-bottom:4px;color:var(--gui-muted)}
+.as-seg{display:flex;flex-wrap:wrap;gap:8px}
+.as-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
+.as-app .as-setup-intro{margin:0 0 4px;color:var(--gui-muted);font-size:12px;line-height:1.5}
+.as-app .as-set-grid{gap:8px}
+.as-app .gui-choice .n,.as-app .gui-choice .s{display:block}
+.as-app .gui-choice .s{margin-top:3px;line-height:1.35;letter-spacing:.04em}
+.as-app .as-set-grid.diff{grid-template-columns:repeat(4,minmax(0,1fr))}
+.as-app .as-set-grid.mission{grid-template-columns:repeat(2,minmax(0,1fr))}
+.as-app .as-set-grid.first{grid-template-columns:repeat(3,minmax(0,1fr))}
+.as-app .as-set-wait{display:grid;place-items:center;gap:10px;padding:20px 0;text-align:center}
+.as-app .as-set-wait .as-coin{margin:0}
+.as-st{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin-top:12px}
+.as-stars{color:var(--gui-amber);font-size:22px;letter-spacing:4px}
+.as-coin{width:54px;height:54px;margin:12px auto;border:2px solid var(--gui-accent);border-radius:50%;animation:asf .6s linear infinite}
+.as-app .as-r{padding:3px 8px;border:1px solid var(--gui-line);border-radius:999px;background:linear-gradient(180deg,var(--gui-surface-soft),var(--gui-surface));box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 1px 2px rgba(0,0,0,.3)}
+.as-dock{background:linear-gradient(180deg,var(--gui-surface),var(--gui-surface-soft));box-shadow:0 -10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.07)}
+.as-app .as-it,.as-app .as-tabs button{background:linear-gradient(180deg,var(--gui-surface-soft),var(--gui-surface));box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 2px 0 rgba(0,0,0,.35);transition:border-color .15s,transform .15s}
+.as-app .as-it:hover,.as-app .as-tabs button:hover{border-color:var(--gui-accent);transform:translateY(-1px)}
+.as-sel,.as-toast{box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 6px 18px rgba(0,0,0,.4)}
+.as .as-mini{box-shadow:0 6px 18px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08)}
+.as-hint{padding:4px 9px;border:1px solid var(--gui-line);border-radius:8px;background:color-mix(in srgb,var(--gui-surface) 82%,transparent);box-shadow:0 4px 12px rgba(0,0,0,.3)}
+@keyframes asf{to{transform:rotateY(360deg)}}
+@media (pointer:coarse){.as-app .as-tabs button,.as-app .as-sel button{min-height:44px}}
+@media (max-width:640px){
+  .as-app.game-fill>.as-board{padding-top:48px}
+  .as{inset:48px 0 0 0}
+  .as-app .as-hud{gap:5px 8px;padding:6px 8px;margin-bottom:8px}
+  .as-app .as-hud .as-rl,.as-app .as-hud .as-status,.as-app .as-spacer{display:none}
+  .as-app .as-hud .as-btn{min-width:26px;min-height:28px;padding:4px 6px;font-size:10px}
+  .as-app .as-hud .as-btn-label{display:none}
+  .as-app .as-wave{order:3;flex-basis:100%;min-width:0;text-align:left}
+  .as .as-mini{width:110px;height:76px}
+  .as-hint{max-width:calc(100% - 130px)}
+  .as-app .gui-card{padding:16px}
+  .as-vcl{left:6px;grid-template-columns:repeat(3,36px);grid-template-rows:repeat(3,36px);gap:3px}
+  .as-vcr{right:6px;grid-template-columns:repeat(2,44px);gap:3px}
+  .as-app .as-vc button{min-width:36px;min-height:36px;font-size:11px}
+  .as-app .as-set-grid.diff,.as-app .as-set-grid.first{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .as-app .as-set-grid.mission{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){.as *{transition-duration:.01ms!important}.as-coin{animation:none}}
+`;
+
 
 export const META = {
     id: "alien-siege", // harus sama dengan nama file (tanpa .js)
@@ -261,6 +359,7 @@ const PW_ICON = { air: "airp", orb: "orb", stasis: "stasis", drop: "drop", rep: 
 
 /* ============================ GAME ============================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"alien-siege"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1085,35 +1184,7 @@ export function mount(root, context = {}) {
         };
     }
 
-    /* ===== Dock kanan-bawah, rail icon, kartu item ===== */
-    if (!document.getElementById("as-redesign")) {
-        const st = document.createElement("style");
-        st.id = "as-redesign";
-        st.textContent = `
-.as .as-dock{position:absolute;left:auto;top:auto;right:10px;bottom:10px;width:312px;max-height:min(560px,66%);display:flex;gap:8px;padding:8px;background:rgba(9,14,21,.93);border:1px solid rgba(148,163,184,.28);border-radius:14px;backdrop-filter:blur(8px);box-shadow:0 14px 34px rgba(0,0,0,.55);z-index:6}
-.as .as-tabs{display:flex;flex-direction:column;gap:4px;flex:0 0 42px}
-.as .as-tabs button{width:42px;height:38px;display:flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid transparent;background:rgba(148,163,184,.08);color:#94a3b8;cursor:pointer}
-.as .as-tabs button .tl{display:none}
-.as .as-tabs button.on{background:rgba(56,189,248,.18);border-color:rgba(56,189,248,.5);color:#7dd3fc}
-.as .as-tabs button[data-aic]{height:30px;font-size:9px}
-.as .as-items{flex:1;min-width:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px}
-.as .as-it{display:grid;grid-template-columns:30px 1fr;grid-template-rows:auto auto;gap:1px 8px;align-items:center;text-align:left;padding:6px 8px;border-radius:10px;background:rgba(148,163,184,.07);border:1px solid rgba(148,163,184,.14);color:#e5e9f0;cursor:pointer}
-.as .as-it:hover{background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.4)}
-.as .as-it .ic{grid-row:1/3;width:30px;height:30px;display:flex;align-items:center;justify-content:center;border-radius:8px;background:rgba(56,189,248,.12);color:#7dd3fc}
-.as .as-it b{font-size:12px;line-height:1.2}
-.as .as-it i{font-size:10px;font-style:normal;color:#94a3b8}
-.as .as-it.off{opacity:.45}
-.as .as-sel{left:10px;bottom:10px;right:auto;top:auto;max-width:360px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;background:rgba(9,14,21,.93);border:1px solid rgba(148,163,184,.28);border-radius:12px;backdrop-filter:blur(8px)}
-.as .as-sel .icbig{width:34px;height:34px;flex:0 0 34px;display:flex;align-items:center;justify-content:center;border-radius:9px;background:rgba(56,189,248,.14);color:#7dd3fc}
-.as .as-mini{top:10px;right:10px}
-.as .as-vcl{left:10px;top:50%;transform:translateY(-50%);bottom:auto}
-.as .as-vcr{right:10px;bottom:calc(var(--dh,0px) + 12px);top:auto}
-.as .as-hint{left:10px;top:10px;max-width:46%}
-.as.touch .as-dock{width:250px;max-height:52%}
-.as.touch .as-sel{max-width:44%}
-`;
-        document.head.appendChild(st);
-    }
+    /* Dock/tabs/items layout is defined in GAME_CSS (UI kit managed). */
 
     /* ---------------- shell (UI kit): HUD + board + overlays ---------------- */
     const ui = createGameShell(root, {
@@ -2077,6 +2148,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"alien-siege"));
             dead = true; cancelAnimationFrame(raf); clearHold(); timers.forEach(clearTimeout);
             root.removeEventListener("click", handleClick); root.removeEventListener("pointerdown", onHoldDown);
             window.removeEventListener("pointerup", onHoldUp); window.removeEventListener("pointercancel", onHoldUp); window.removeEventListener("resize", resize);

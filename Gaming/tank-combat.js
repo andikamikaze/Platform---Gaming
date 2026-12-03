@@ -1,6 +1,6 @@
 /* ==== GAME: tank-combat.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 /*
   Template game baru:
   - META di bawah dibaca oleh tools/build-games-manifest.mjs (id = nama file tanpa .js).
@@ -18,6 +18,71 @@ export const META = {
     bg: ["#f59e0b", "#0f172a"],
     bestKey: "tankCombatBest",
 };
+
+const GAME_CSS = `
+.tcx{--tcx-bg:#0b0f14;--tcx-panel:#10161d;--tcx-line:#1f2a37;--tcx-txt:#e5e7eb;--tcx-dim:#8b98a9;--tcx-acc:#f59e0b;--tcx-good:#4ade80;--tcx-bad:#f87171}
+.tcx [hidden]{display:none!important}
+.tcx-board-panel{position:relative;padding:0;overflow:hidden;border-radius:12px;border:1px solid var(--tcx-line);background:var(--tcx-bg)}
+.tcx .tcx-board{display:block;width:100%;height:auto;aspect-ratio:640/400;touch-action:none;cursor:crosshair;background:var(--tcx-bg)}
+.tcx.game-fill > .tcx-board-panel:not(:has(.gui-ov:not([hidden]))){flex:0 0 auto}
+.tcx.game-fill > .tcx-board-panel:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.tcx .tcx-board-panel:has(.gui-ov:not([hidden])) .tcx-board{position:absolute;top:50%;left:0;height:auto;transform:translateY(-50%)}
+
+/* info chips in board-top overlay */
+.tcx .gui-board-top .tcx-chip{display:inline-flex;align-items:center;gap:5px;background:rgba(16,22,29,.88);border:1px solid var(--tcx-line);border-radius:8px;padding:4px 8px;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.05em;color:var(--tcx-dim);text-transform:uppercase;white-space:nowrap;backdrop-filter:blur(4px)}
+.tcx .gui-board-top .tcx-chip b{color:var(--tcx-txt);font-size:11px;font-variant-numeric:tabular-nums}
+.tcx .gui-board-top .tcx-chip.flag{color:#fca5a5;border-color:#7f1d1d}
+.tcx .gui-board-top .tcx-chip.status i{width:6px;height:6px;border-radius:50%;background:var(--tcx-good);display:inline-block}
+.tcx-bar{display:inline-block;width:72px;height:6px;background:#1c2733;border-radius:4px;overflow:hidden;vertical-align:middle}
+.tcx-bar.sm{width:46px}
+.tcx-bar i{display:block;height:100%;width:100%;background:var(--tcx-good);border-radius:4px;transition:width .18s}
+.tcx-bar i.fuel{background:var(--tcx-acc)}
+
+.tcx-toast{position:absolute;top:54px;left:50%;transform:translateX(-50%);background:#0f172acc;border:1px solid var(--tcx-line);border-radius:8px;padding:6px 12px;font-size:12px;pointer-events:none;max-width:min(92%,420px);text-align:center;backdrop-filter:blur(3px);z-index:3;color:var(--tcx-txt)}
+.tcx-toast.good{border-color:#14532d;color:#bbf7d0}
+.tcx-toast.warn{border-color:#78350f;color:#fde68a}
+.tcx-toast.bad{border-color:#7f1d1d;color:#fecaca}
+
+/* pick overlay content */
+.tcx-pickgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 0}
+.tcx-tank{background:var(--gui-surface-soft,#0d1319);border:1px solid var(--gui-line,var(--tcx-line));border-radius:10px;padding:9px;cursor:pointer;text-align:left;color:var(--gui-ink,var(--tcx-txt));min-height:44px}
+.tcx-tank:hover{border-color:var(--gui-accent,var(--tcx-acc))}
+.tcx-tank.on{border-color:var(--tcx-acc);box-shadow:0 0 0 1px var(--tcx-acc)}
+.tcx-tank .nm{font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px}
+.tcx-tank .nm i{width:8px;height:8px;border-radius:2px;display:inline-block;flex:none}
+.tcx-tank .tr{font-size:10.5px;color:var(--gui-muted,var(--tcx-dim));margin:3px 0 6px;line-height:1.35;min-height:28px}
+.tcx-tank .st{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:10px;color:var(--gui-muted,var(--tcx-dim))}
+.tcx-tank .st b{color:var(--gui-ink,var(--tcx-txt));font-weight:600}
+
+/* over overlay buttons */
+.tcx-spacer{flex:1 1 auto}
+.tcx-btn{background:var(--gui-surface-soft,#10161d);border:1px solid var(--gui-line,var(--tcx-line));color:var(--gui-ink,var(--tcx-txt));border-radius:8px;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer;min-height:44px}
+.tcx-btn:hover{border-color:var(--gui-accent,#33465c)}
+.tcx-btn.acc{background:var(--tcx-acc);border-color:var(--tcx-acc);color:#111827}
+.tcx-btn:disabled{opacity:.4;cursor:default}
+
+/* touch pad */
+.tcx-controls{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 0 2px;flex-wrap:wrap;user-select:none;-webkit-user-select:none}
+.tcx-cluster{display:flex;gap:6px}
+.tcx-pad{width:50px;height:44px;display:grid;place-items:center;background:var(--gui-surface-soft,#10161d);border:1px solid var(--gui-line,var(--tcx-line));border-radius:10px;color:var(--gui-ink,var(--tcx-txt));font-size:15px;cursor:pointer;touch-action:none;min-height:44px}
+.tcx-pad:active{background:var(--gui-accent-soft,#1a2430);border-color:var(--tcx-acc)}
+.tcx-fire{min-width:118px;height:44px;background:#7f1d1d;border:1px solid #991b1b;color:#fecaca;border-radius:10px;font-size:13px;font-weight:800;letter-spacing:.12em;cursor:pointer;touch-action:none;min-height:44px}
+.tcx-fire:active{background:#ef4444;color:#fff}
+.tcx-controls.off .tcx-pad,.tcx-controls.off .tcx-fire,.tcx-controls.off .tcx-btn{opacity:.35;pointer-events:none}
+
+.tcx :focus-visible{outline:2px solid var(--gui-accent,var(--tcx-acc));outline-offset:2px}
+@media (max-width:640px){
+  .tcx .gui-board-top .tcx-chip{padding:3px 6px;font-size:9px;gap:4px}
+  .tcx .gui-board-top .tcx-chip[data-hud="timechip"],
+  .tcx .gui-board-top .tcx-chip.flag{display:none}
+  .tcx-bar{width:52px}.tcx-bar.sm{width:38px}
+  .tcx-toast{top:46px;font-size:11px;padding:5px 10px}
+  .tcx-pickgrid{grid-template-columns:repeat(2,1fr)}
+  .tcx-pad{width:48px;height:44px}
+  .tcx-fire{min-width:104px;height:44px}
+}
+@media (prefers-reduced-motion:reduce){.tcx *{animation:none!important;transition:none!important}}
+`;
 
 /* =============================================================
    PURE LOGIC (tanpa DOM) — bisa diuji terpisah lewat export PURE.
@@ -223,6 +288,7 @@ export function mount(root, context = {}) {
     const myActor = online && !room.isHost ? 1 : 0;
     let roomData = (room && room.room) || null;
     let state = null;
+    ensureGameStyle(META.id, GAME_CSS);
 
     let best = 0;
     try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
@@ -266,7 +332,7 @@ export function mount(root, context = {}) {
           title: "Pilih Tankmu",
           headExtra: '<span class="gui-tag" data-pickwait></span>',
           body: '<p class="sub">Setiap kelas punya gaya main berbeda. Angka damage & HP sudah termasuk bonus arcade pemain.</p><div class="tcx-pickgrid" data-pickgrid></div>',
-          footHTML: '<div class="gui-foot"><button class="gui-btn" type="button" data-act="pickrand">Acak</button><span class="gui-spacer"></span><button class="gui-btn gui-primary" type="button" data-act="begin" data-beginbtn>Mulai</button></div>',
+          footHTML: '<button class="gui-btn" type="button" data-act="pickrand">Acak</button><span class="gui-spacer"></span><button class="gui-btn gui-primary" type="button" data-act="begin" data-beginbtn>Mulai</button>',
         },
         help: {
           title: "How to play",
@@ -317,7 +383,7 @@ export function mount(root, context = {}) {
         over: {
           title: '<span data-overtitle>—</span>',
           body: '<p class="sub" data-overmsg></p>',
-          footHTML: '<div class="gui-foot" data-overbtns></div>',
+          footHTML: '<div data-overbtns style="display:contents"></div>',
         },
         pause: {
           title: "Paused",
@@ -1414,6 +1480,7 @@ export function mount(root, context = {}) {
             if (raf) cancelAnimationFrame(raf);
             for (const [t, ev, fn, opt] of listeners) t.removeEventListener(ev, fn, opt);
             for (const u of unsubs) if (typeof u === "function") { try { u(); } catch (e) { } }
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

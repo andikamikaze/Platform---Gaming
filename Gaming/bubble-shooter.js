@@ -4,7 +4,30 @@
  * Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- bubble shooter (.bub-) ---- */
+.bub.game-fill{display:flex;flex-direction:column;gap:10px;min-height:0}
+.bub.game-fill>.bub-board[data-board]{position:relative;flex:1 1 auto;min-width:0;min-height:320px;width:min(100%,460px);margin:0 auto;padding:56px 8px 8px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);box-sizing:border-box}
+.bub.game-fill>.bub-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+/* Board-top overlay (z-3) and modals (z-4) inside [data-board] */
+.bub [data-board] .gui-board-top{z-index:3}
+.bub [data-board] .gui-ov{z-index:4}
+.bub .bub-svg{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.bub .bub-danger{stroke:var(--gui-amber);stroke-width:1.5;stroke-dasharray:6 5;opacity:.8}
+.bub .bub-aim{stroke:var(--gui-ink);stroke-width:2;stroke-linecap:round;stroke-dasharray:4 5;opacity:.7}
+.bub .bub-trace{fill:none;stroke:var(--gui-ink);stroke-width:1.6;stroke-linecap:round;stroke-dasharray:2 7;opacity:.45}
+.bub .bub-ghost{fill:none;stroke:var(--gui-ink);stroke-width:1.5;stroke-dasharray:4 3;opacity:.75}
+.bub .bub-base{fill:var(--gui-surface);stroke:var(--gui-line);stroke-width:1.5}
+.bub .bub-pop{opacity:0;transform-box:fill-box;transform-origin:center;animation:bub-pop .34s ease-out forwards}
+@keyframes bub-pop{0%{opacity:.9;transform:scale(.6)}100%{opacity:0;transform:scale(1.7)}}
+.bub .bub-padbtn{min-width:70px;min-height:44px;padding:8px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font-size:11px;font-weight:700;text-transform:uppercase;cursor:pointer}
+.bub .bub-padbtn:hover{border-color:var(--gui-accent)}
+.bub .bub-padbtn:disabled{opacity:.45;cursor:not-allowed}
+.bub .bub-fire{border-color:var(--gui-amber);color:var(--gui-amber)}
+`;
+
 
 export const META = {
     id: "bubble-shooter", // harus sama dengan nama file (tanpa .js)
@@ -321,6 +344,7 @@ function resolveShot(st, angle) {
 /* mount                                                            */
 /* ================================================================ */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"bubble-shooter"), GAME_CSS);
     const { category = META.category, onExit = () => { } } = context;
     let state = null;
 
@@ -863,6 +887,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"bubble-shooter"));
             destroyed = true;
             cancelAnimationFrame(rafId);
             clearInterval(holdTimer);

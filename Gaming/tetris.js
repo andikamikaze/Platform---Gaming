@@ -1,5 +1,5 @@
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 /* ==== GAME: tetris.js ==== */
 /* ============================================================= */
@@ -19,6 +19,101 @@ const HEADSTART_MS = 1200;     // head-start pemain yang jalan duluan
 const CLEAR_MS = 230;          // durasi animasi line clear
 const DROP_MS = 95;            // durasi animasi hard drop
 const BEST_KEY = "tetrisBest";
+
+const GAME_CSS = `
+/* ---- tetris (.tx-) ---- */
+.tx{user-select:none;-webkit-tap-highlight-color:transparent}
+.tx *{box-sizing:border-box}
+.tx [hidden]{display:none!important}
+.tx button{font:inherit;color:inherit}
+.tx .tx-panel{position:relative;background:#10131a;border:1px solid #ffffff12;border-radius:16px;padding:14px;max-width:960px;margin:0 auto;width:100%;color:#e8ebf1;--gui-surface:#141824;--gui-surface-soft:#ffffff0d;--gui-line:#ffffff1c;--gui-ink:#e8ebf1;--gui-muted:#9aa3b5;--gui-accent:#8ab4ff;--gui-accent-soft:#8ab4ff20;--gui-green:#86efac;--gui-red:#fca5a5;--gui-amber:#fbbf24}
+.tx.game-fill>.tx-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto;display:flex;flex-direction:column;overflow:hidden}
+.tx.game-fill>.tx-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+
+/* Board-top overlay: keep in flow for tetris so it doesn't cover the arena */
+.tx .gui-board-top{position:relative;top:auto;left:auto;right:auto;z-index:3;order:-1;margin-bottom:8px;flex:none}
+.tx .gui-board-top .gui-info,.tx .gui-board-top .gui-controls{pointer-events:auto}
+
+/* HUD info chips (rendered by shell into gui-info) */
+.tx .tx-chip{font-size:11px;font-weight:600;letter-spacing:.05em;color:#9aa3b5;border:1px solid #ffffff14;border-radius:999px;padding:5px 10px;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;background:#ffffff06}
+.tx .tx-chip b{color:#e8ebf1;font-variant-numeric:tabular-nums}
+.tx .tx-chip.warn{color:#fca5a5;border-color:#fca5a544}
+.tx .tx-dot{width:6px;height:6px;border-radius:50%;background:#86efac;display:inline-block;flex:none}
+
+/* Arena */
+.tx .tx-arena{display:flex;gap:14px;align-items:center;justify-content:center;width:100%;flex:1 1 auto;min-height:0}
+.tx .tx-col{display:flex;flex-direction:column;gap:6px;min-width:0;justify-content:center;max-height:100%}
+.tx .tx-arena.solo .tx-col{width:var(--tx-colw,min(30vh,310px,calc(94vw - 160px)))}
+.tx .tx-arena.battle .tx-col{width:var(--tx-colw,min(26vh,250px,calc(47vw - 14px)))}
+.tx .tx-colhead{display:flex;justify-content:space-between;align-items:center;min-height:20px}
+.tx .tx-pname{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:#9aa3b5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tx .tx-pname.me{color:#8ab4ff}
+.tx .tx-gbadge{font-size:10.5px;font-weight:700;color:#fca5a5;border:1px solid #fca5a544;border-radius:999px;padding:1px 7px}
+.tx .tx-nextrow{display:flex;gap:5px;align-items:center;min-height:30px}
+.tx .tx-nextlabel{font-size:9.5px;font-weight:700;letter-spacing:.08em;color:#6b7385;text-transform:uppercase;margin-right:2px}
+.tx .tx-mini{width:44px;height:28px;background:#0c0f16;border:1px solid #ffffff10;border-radius:7px;display:block}
+.tx .tx-bwrap{position:relative;background:#0b0e15;border:1px solid #ffffff14;border-radius:12px;padding:4px;width:100%;aspect-ratio:1/2;max-height:100%;margin:0 auto}
+.tx svg.tx-board{width:100%;height:100%;display:block;border-radius:8px}
+.tx .tx-aim{fill:#ffffff;opacity:.045;pointer-events:none}
+.tx .tx-cell{transition:transform .2s cubic-bezier(.3,.7,.3,1)}
+.tx .tx-cell rect,.tx .tx-pieceg rect{transform-box:fill-box;transform-origin:center}
+.tx .tx-cell.is-new rect{animation:txPop .18s ease-out}
+.tx .tx-cell.is-clearing rect{animation:txClear ${CLEAR_MS}ms ease-in forwards}
+.tx .tx-pieceg{transition:transform .08s linear}
+.tx .tx-dead{position:absolute;inset:0;display:grid;place-items:center;background:#0b0e15cc;border-radius:12px;font-size:12px;font-weight:800;letter-spacing:.15em;color:#fca5a5}
+.tx .tx-colstats{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:#9aa3b5;font-weight:600}
+.tx .tx-colstats b{color:#e8ebf1;font-variant-numeric:tabular-nums}
+
+/* Touch pad */
+.tx .tx-pad{display:flex;gap:8px;justify-content:center;margin-top:2px;touch-action:none;flex:none}
+.tx .tx-padbtn{width:52px;height:44px;display:grid;place-items:center;background:#ffffff08;border:1px solid #ffffff16;border-radius:11px;cursor:pointer;touch-action:none;color:#e8ebf1}
+.tx .tx-padbtn:active{background:#8ab4ff2b;border-color:#8ab4ff66}
+.tx .tx-padbtn svg{width:20px;height:20px}
+
+/* Toast */
+.tx .tx-toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%) translateY(6px);z-index:8;background:#141824ee;border:1px solid #ffffff1e;border-radius:999px;padding:7px 14px;font-size:12px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;color:#e8ebf1}
+.tx .tx-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.tx .tx-spin{display:inline-block;width:14px;height:14px;border:2px solid #8ab4ff44;border-top-color:#8ab4ff;border-radius:99px;animation:txSpin .8s linear infinite;vertical-align:-2px;margin-right:6px}
+
+/* Overlay content (inside gui-ov/gui-card) */
+.tx .gui-ov[data-ov="levelup"] .gui-head,
+.tx .gui-ov[data-ov="over"] .gui-head,
+.tx .gui-ov[data-ov="count"] .gui-head{display:none}
+.tx .tx-card{background:transparent;border:0;padding:0;max-width:none;width:100%;text-align:center}
+.tx .tx-ovtitle{margin:0 0 6px;font-size:20px;font-weight:800;letter-spacing:-.01em;color:var(--gui-ink,#e8ebf1)}
+.tx .tx-ovtitle.win{color:var(--gui-green,#86efac)}.tx .tx-ovtitle.lose{color:var(--gui-red,#fca5a5)}
+.tx .tx-ovsub{margin:0 0 14px;font-size:12.5px;color:var(--gui-muted,#9aa3b5);line-height:1.55}
+.tx .tx-stats{font-size:13px;font-weight:700;color:var(--gui-ink,#e8ebf1);margin:0 0 14px;font-variant-numeric:tabular-nums}
+.tx .tx-cardbtns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.tx .tx-btn{background:transparent;border:1px solid var(--gui-line,#ffffff1c);border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s;color:var(--gui-ink,#e8ebf1)}
+.tx .tx-btn:hover{background:var(--gui-surface-soft,#ffffff0d);border-color:var(--gui-accent,#8ab4ff)}
+.tx .tx-btn.pri{background:var(--gui-accent,#8ab4ff);border-color:var(--gui-accent,#8ab4ff);color:#fff}
+.tx .tx-btn.pri:hover{filter:brightness(1.08)}
+.tx .tx-modecards{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px 0}
+.tx .tx-modecard{flex:1;min-width:150px;max-width:200px;background:var(--gui-surface-soft,#ffffff06);border:1px solid var(--gui-line,#ffffff16);border-radius:12px;padding:14px;cursor:pointer;text-align:center;transition:border-color .15s,background .15s;color:var(--gui-ink,#e8ebf1)}
+.tx .tx-modecard:hover{border-color:var(--gui-accent,#8ab4ff);background:var(--gui-accent-soft,#8ab4ff12)}
+.tx .tx-modecard b{display:block;font-size:14px;margin-bottom:4px}
+.tx .tx-modecard span{font-size:11px;color:var(--gui-muted,#9aa3b5);line-height:1.4;display:block}
+.tx .tx-count{font-size:64px;font-weight:800;line-height:1;color:var(--gui-accent,#8ab4ff);font-variant-numeric:tabular-nums}
+.tx .tx-countsub{font-size:12.5px;color:var(--gui-muted,#9aa3b5);margin-top:10px;line-height:1.6}
+.tx .tx-kbd{display:inline-block;border:1px solid var(--gui-line,#ffffff2a);border-bottom-width:2px;border-radius:5px;padding:0 6px;font-size:11px;font-weight:700;background:var(--gui-surface-soft,#ffffff0a);color:var(--gui-ink,#e8ebf1)}
+
+@keyframes txPop{0%{transform:scale(1.22);filter:brightness(1.6)}100%{transform:scale(1);filter:brightness(1)}}
+@keyframes txClear{0%{filter:brightness(2.4);opacity:1}55%{filter:brightness(2.4);opacity:1}100%{transform:scale(.15);opacity:0}}
+@keyframes txSpin{to{transform:rotate(360deg)}}
+
+@media (max-width:640px){
+  .tx.game-fill>.tx-panel[data-board]{padding:10px}
+  .tx .gui-board-top{margin-bottom:6px;gap:4px}
+  .tx .tx-chip{padding:4px 6px;font-size:9px}
+  .tx .tx-arena{gap:8px}
+  .tx .tx-pad{margin-top:6px;gap:5px}
+  .tx .tx-padbtn{width:46px;height:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  .tx .tx-cell,.tx .tx-pieceg,.tx .tx-toast,.tx .tx-btn,.tx .tx-modecard,.tx .tx-padbtn{transition:none!important;animation:none!important}
+}
+`;
 
 export const META = {
     id: "tetris", // harus sama dengan nama file (tanpa .js)
@@ -148,6 +243,7 @@ function botPlan(p) {
 
 /* ============================================================= */
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = online ? Boolean(room.isHost) : true;
@@ -396,7 +492,13 @@ export function mount(root, context = {}) {
     let ro = null;
     function fitBoards() {
         if (!board || !arena) return;
-        const h = board.clientHeight - 30, w = board.clientWidth - 30;
+        const top = board.querySelector(".gui-board-top");
+        const topH = top ? top.offsetHeight + 8 : 0;
+        const cs = typeof getComputedStyle === "function" ? getComputedStyle(board) : null;
+        const padY = cs ? (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) : 28;
+        const padX = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 28;
+        const h = board.clientHeight - padY - topH;
+        const w = board.clientWidth - padX;
         if (h <= 0 || w <= 0) return;
         const battle = Boolean(state && (state.mode === "bot" || state.mode === "online"));
         const vw = (typeof window !== "undefined" && window.innerWidth) || 800;
@@ -1271,6 +1373,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("change", handleChange);
             offs.forEach((off) => { try { off(); } catch (_) { } });
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

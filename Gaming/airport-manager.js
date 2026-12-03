@@ -4,7 +4,52 @@
  * 8 layout bandara · tema cuaca/siang-malam · efek visual & suara · jenis penerbangan.
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- airport-manager — gameplay ---- */
+.am-app [data-board]{position:relative;padding-top:56px;min-height:360px;box-sizing:border-box}
+.am-app [data-board] .gui-board-top{z-index:3}
+.am-app [data-board] .gui-ov{z-index:4}
+.am-app .am-svg{border-radius:16px;box-shadow:0 14px 34px rgba(2,6,23,.3),0 0 0 1px rgba(148,163,184,.25);display:block;width:100%;height:auto;aspect-ratio:880/520;max-height:100%;margin:0 auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.am-app .am-lbl{font:700 10px ui-monospace,monospace;fill:#334155;paint-order:stroke;stroke:#f8fafc;stroke-width:2.4}
+.am-app .am-callsign{font:700 9px ui-monospace,monospace;fill:#0f172a;paint-order:stroke;stroke:#f8fafc;stroke-width:2.6}
+.am-app .am-plane{cursor:pointer}
+.am-app .am-plane .am-pbody{transition:transform .12s linear}
+.am-app .am-runway,.am-app .am-gate{cursor:pointer}
+.am-app .am-hl{opacity:0;transition:opacity .15s}
+.am-app .am-free .am-hl{opacity:.55;stroke:#22c55e}
+.am-app .am-picked .am-hl{opacity:1;stroke:#6366f1}
+.am-app .am-free:hover .am-hl{opacity:.9}
+.am-app .am-nav{animation:am-blink 1.1s steps(2) infinite}
+.am-app .am-beacon{animation:am-blink 1.6s steps(2) infinite}
+.am-app .am-edgelight{animation:am-glow 2.2s ease-in-out infinite}
+.am-app .am-emergency .am-callsign{fill:#dc2626}
+.am-app .am-emergency .am-pbody{animation:am-empulse 0.9s ease-in-out infinite}
+.am-app .am-critical [data-ring]{animation:am-empulse .7s ease-in-out infinite}
+.am-app .am-divert .am-pbody{opacity:.85}
+.am-app .am-wave{stroke-dasharray:10 14;animation:am-wave 3s linear infinite}
+.am-app .am-rain line{animation:am-rain .7s linear infinite}
+.am-app .am-cloud{opacity:.85}
+.am-app .am-fx-puff{animation:am-puff .6s ease-out forwards}
+.am-app .am-fx-pop{animation:am-pop 1s ease-out forwards;font:800 12px ui-monospace,monospace;paint-order:stroke;stroke:#f8fafc;stroke-width:3}
+.am-app .am-prog{position:relative;overflow:hidden;min-width:70px}
+.am-app .am-prog i{position:absolute;left:0;top:0;bottom:0;background:rgba(34,197,94,.35);width:0%}
+.am-app .am-pips b{letter-spacing:2px}
+.am-app .am-group{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.am-app .am-selinfo{font:600 11px ui-monospace,monospace;color:#475569;min-width:120px}
+.am-app .am-win{color:#16a34a}
+.am-app .am-lose{color:#dc2626}
+@keyframes am-blink{0%,49%{opacity:1}50%,100%{opacity:.15}}
+@keyframes am-glow{0%,100%{opacity:.5}50%{opacity:1}}
+@keyframes am-empulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes am-wave{to{stroke-dashoffset:-48}}
+@keyframes am-rain{from{transform:translateY(-14px)}to{transform:translateY(14px)}}
+@keyframes am-puff{from{opacity:.7;transform:scale(.4)}to{opacity:0;transform:scale(2.4)}}
+@keyframes am-pop{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-26px)}}
+@media (max-width:560px){.am-app [data-board]{padding-top:72px;min-height:300px}}
+`;
+
 
 export const META = {
     id: "airport-manager",
@@ -405,6 +450,7 @@ function pickAutoClear(state) {
 /* ============================ MOUNT / UI ============================ */
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
     let sel = { plane: -1, runway: -1, gate: -1 };
@@ -444,51 +490,6 @@ export function mount(root, context = {}) {
         click: () => tone(700, 0.04, "square", 0.02),
     };
 
-    /* ---- CSS UI + efek ---- */
-    const STYLE_ID = "am-styles";
-    if (!document.getElementById(STYLE_ID)) {
-        const st = document.createElement("style");
-        st.id = STYLE_ID;
-        st.textContent = `
-.am-app .am-svg{border-radius:16px;box-shadow:0 14px 34px rgba(2,6,23,.3),0 0 0 1px rgba(148,163,184,.25);display:block;width:100%;height:auto}
-.am-app .am-lbl{font:700 10px ui-monospace,monospace;fill:#334155;paint-order:stroke;stroke:#f8fafc;stroke-width:2.4}
-.am-app .am-callsign{font:700 9px ui-monospace,monospace;fill:#0f172a;paint-order:stroke;stroke:#f8fafc;stroke-width:2.6}
-.am-app .am-plane{cursor:pointer}
-.am-app .am-plane .am-pbody{transition:transform .12s linear}
-.am-app .am-runway,.am-app .am-gate{cursor:pointer}
-.am-app .am-hl{opacity:0;transition:opacity .15s}
-.am-app .am-free .am-hl{opacity:.55;stroke:#22c55e}
-.am-app .am-picked .am-hl{opacity:1;stroke:#6366f1}
-.am-app .am-free:hover .am-hl{opacity:.9}
-.am-app .am-nav{animation:am-blink 1.1s steps(2) infinite}
-.am-app .am-beacon{animation:am-blink 1.6s steps(2) infinite}
-.am-app .am-edgelight{animation:am-glow 2.2s ease-in-out infinite}
-.am-app .am-emergency .am-callsign{fill:#dc2626}
-.am-app .am-emergency .am-pbody{animation:am-empulse 0.9s ease-in-out infinite}
-.am-app .am-critical [data-ring]{animation:am-empulse .7s ease-in-out infinite}
-.am-app .am-divert .am-pbody{opacity:.85}
-.am-app .am-wave{stroke-dasharray:10 14;animation:am-wave 3s linear infinite}
-.am-app .am-rain line{animation:am-rain .7s linear infinite}
-.am-app .am-cloud{opacity:.85}
-.am-app .am-fx-puff{animation:am-puff .6s ease-out forwards}
-.am-app .am-fx-pop{animation:am-pop 1s ease-out forwards;font:800 12px ui-monospace,monospace;paint-order:stroke;stroke:#f8fafc;stroke-width:3}
-.am-app .am-prog{position:relative;overflow:hidden;min-width:70px}
-.am-app .am-prog i{position:absolute;left:0;top:0;bottom:0;background:rgba(34,197,94,.35);width:0%}
-.am-app .am-pips b{letter-spacing:2px}
-.am-app .am-group{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.am-app .am-selinfo{font:600 11px ui-monospace,monospace;color:#475569;min-width:120px}
-.am-app .am-win{color:#16a34a}
-.am-app .am-lose{color:#dc2626}
-@keyframes am-blink{0%,49%{opacity:1}50%,100%{opacity:.15}}
-@keyframes am-glow{0%,100%{opacity:.5}50%{opacity:1}}
-@keyframes am-empulse{0%,100%{opacity:1}50%{opacity:.45}}
-@keyframes am-wave{to{stroke-dashoffset:-48}}
-@keyframes am-rain{from{transform:translateY(-14px)}to{transform:translateY(14px)}}
-@keyframes am-puff{from{opacity:.7;transform:scale(.4)}to{opacity:0;transform:scale(2.4)}}
-@keyframes am-pop{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-26px)}}
-`;
-        document.head.appendChild(st);
-    }
     root.classList.add("am-app");
 
     const ui = createGameShell(root, {
@@ -1117,14 +1118,13 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+            removeGameStyle(META.id);
             if (tickId) { clearInterval(tickId); tickId = null; }
             root.removeEventListener('click', handleClick);
             svgEl.removeEventListener('pointerdown', onSvg);
             document.removeEventListener('keydown', onKey);
             planeEls.clear(); serviceEls.clear();
             root.classList.remove("am-app");
-            const st = document.getElementById(STYLE_ID);
-            if (st) st.remove();
             try { actx && actx.close(); } catch (err) { }
             root.replaceChildren();
         },

@@ -1,4 +1,4 @@
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 /*
  * Rally Racer — game 2D top-down (id harus sama dengan nama file: rally-racer)
@@ -20,6 +20,63 @@ export const META = {
     art: '<svg viewBox="0 0 48 48" fill="none"><rect x="15" y="5" width="18" height="38" rx="8" fill="#fff"/><rect x="18" y="15" width="12" height="9" rx="2" fill="#ef4444"/><rect x="11" y="9" width="5" height="9" rx="2" fill="#fff" opacity=".75"/><rect x="32" y="9" width="5" height="9" rx="2" fill="#fff" opacity=".75"/><rect x="11" y="30" width="5" height="9" rx="2" fill="#fff" opacity=".75"/><rect x="32" y="30" width="5" height="9" rx="2" fill="#fff" opacity=".75"/></svg>',
     bg: ["#fca5a5", "#ef4444"],
 };
+
+const GAME_CSS = `
+/* ---- rally-racer (.rr) ---- */
+.rr{--ink:var(--gui-ink);--mut:var(--gui-muted);--line:var(--gui-line);--soft:var(--gui-surface-soft);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.rr *{box-sizing:border-box}
+.rr [hidden]{display:none!important}
+
+/* Fill layout */
+.rr.game-fill{display:flex;flex-direction:column;gap:10px;min-height:0}
+.rr.game-fill>.rr-board[data-board]{position:relative;flex:1 1 auto;min-height:0;width:100%;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:#e4ebdd}
+.rr.game-fill>.rr-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+
+/* Board-top overlay and modals z-order inside [data-board] */
+.rr .gui-board-top{z-index:3}
+.rr .gui-ov{z-index:4}
+
+/* Canvas fills board */
+.rr [data-cv]{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+
+/* Info chips (raw) */
+.rr .gui-chip,.rr .rr-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--gui-line);border-radius:999px;background:color-mix(in srgb,var(--gui-surface) 92%,transparent);color:var(--gui-muted);font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.rr .gui-chip b,.rr .rr-chip b{color:var(--gui-ink);font-weight:700;font-variant-numeric:tabular-nums}
+.rr .gui-bar,.rr .rr-bar{width:58px;height:4px;border-radius:2px;background:var(--gui-line);overflow:hidden;display:inline-block;vertical-align:middle}
+.rr .gui-bar i,.rr .rr-bar i{display:block;height:100%;width:100%;background:var(--gui-accent);transition:width .12s linear}
+
+/* Menu */
+.rr .rr-menu{display:flex;flex-direction:column;gap:14px}
+.rr .rr-opts{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font:600 11px/1.4 ui-monospace,monospace;color:var(--gui-muted)}
+.rr .rr-opts label{display:inline-flex;align-items:center;gap:6px}
+.rr .rr-opts input[type="text"],.rr .rr-opts select{border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface);color:var(--gui-ink);padding:6px 8px;font:inherit;min-height:34px}
+.rr .rr-opts input[type="text"]{width:110px}
+.rr .rr-modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+.rr .rr-mode{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;min-height:44px}
+.rr .rr-mode:hover{border-color:var(--gui-accent);background:var(--gui-accent-soft)}
+.rr .rr-mode b{font:700 12px/1.3 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink)}
+.rr .rr-mode span{font:600 11px/1.5 ui-monospace,monospace;color:var(--gui-muted)}
+
+/* Results */
+.rr .rr-stats{display:flex;flex-direction:column;gap:6px}
+.rr .rr-line{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);font:600 12px/1.4 ui-monospace,monospace;color:var(--gui-muted)}
+.rr .rr-line b,.rr .rr-line span:last-child{color:var(--gui-ink);font-weight:700}
+.rr .rr-tag{margin:8px 0 0;font:600 10px/1.4 ui-monospace,monospace;color:var(--gui-amber,#f0b357)}
+
+/* Virtual pad */
+.rr .gui-pad.custom-pad{display:none;padding:0;border:0;background:transparent}
+.rr .rr-pad{display:flex;justify-content:space-between;gap:12px;width:100%;max-width:520px;margin:0 auto}
+.rr .rr-pad .g{display:flex;gap:8px}
+.rr .rr-pad button{min-width:56px;min-height:52px;padding:10px 14px;border:1px solid var(--gui-line);border-radius:12px;background:color-mix(in srgb,var(--gui-surface) 94%,transparent);color:var(--gui-ink);font:700 14px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer;touch-action:manipulation;user-select:none}
+.rr .rr-pad button.on,.rr .rr-pad button:active{background:var(--gui-accent-soft);border-color:var(--gui-accent);color:var(--gui-accent)}
+.rr .rr-hide{display:none!important}
+@media (pointer:coarse),(max-width:640px){
+  .rr .gui-pad.custom-pad{display:block}
+  .rr.game-fill{gap:8px}
+  .rr .rr-pad button{min-width:52px;min-height:48px;padding:8px 10px;font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){.rr *{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+`;
 
 /* ---------------------------------------------------------------- util */
 const TAU = Math.PI * 2;
@@ -272,6 +329,7 @@ const CHEATS = [
 ];
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -864,6 +922,7 @@ export function mount(root, context = {}) {
             window.removeEventListener("blur", onBlur); window.removeEventListener("mouseup", onMouseUp);
             root.removeEventListener("click", handleClick); root.removeEventListener("input", handleInput); root.removeEventListener("change", handleInput);
             void roomData;
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

@@ -5,6 +5,78 @@
 import { iconSVG } from "../JS/icons.js";
 import { createGameShell } from "../JS/game-ui.js";
 
+/* Gameplay CSS recovered from pre-migration sword-master styles (sm-* -> swm-*),
+ * adapted to the shared game-ui shell. Scoped to .game-app.swm. */
+const SWM_CSS = `
+.game-app.swm{--swm-ink:#1c1917;--swm-mut:#78716c;--swm-line:#e7e5e4;--swm-paper:#fafaf9;--swm-red:#dc2626;--swm-grn:#059669;--swm-amb:#d97706;--swm-blu:#2563eb}
+.game-app.swm .swm-panel{padding:16px;background:var(--swm-paper);border:1px solid var(--swm-line);border-radius:14px;max-width:760px;width:100%;margin:0 auto;color:var(--swm-ink);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;position:relative;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.game-app.swm .swm-screen{flex:1 1 auto;min-height:0;overflow:auto;padding-top:64px}
+.game-app.swm .swm-center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:300px;text-align:center}
+.game-app.swm h3{margin:0;font-size:24px;line-height:1.25;font-weight:800;letter-spacing:.5px}
+.game-app.swm .swm-sub{font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--swm-mut);margin:0}
+.game-app.swm button{font:600 13px/1.2 ui-sans-serif,system-ui,sans-serif;cursor:pointer}
+.game-app.swm button:focus-visible{outline:2px solid var(--swm-blu);outline-offset:2px}
+.game-app.swm .swm-btn{padding:12px 20px;min-height:44px;border-radius:10px;border:1px solid var(--swm-ink);background:var(--swm-ink);color:var(--swm-paper);font-weight:700;letter-spacing:.5px}
+.game-app.swm .swm-ghost{padding:10px 16px;min-height:44px;border-radius:10px;border:1px solid #d6d3d1;background:#fff;color:#44403c}
+.game-app.swm button:disabled{opacity:.4;cursor:default}
+.game-app.swm .swm-row{display:flex;gap:8px 12px;flex-wrap:wrap;justify-content:center;align-items:center}
+.game-app.swm .swm-map{width:100%;height:auto;display:block}
+.game-app.swm .swm-node{cursor:pointer}
+.game-app.swm .swm-node circle{fill:#fff;stroke:#d6d3d1;stroke-width:2}
+.game-app.swm .swm-node.open circle{stroke:var(--swm-ink);stroke-width:3}
+.game-app.swm .swm-node.done circle{fill:var(--swm-line)}
+.game-app.swm .swm-node.dim{opacity:.35;cursor:default}
+.game-app.swm .swm-node text{font-size:13px;font-weight:800;fill:var(--swm-ink);text-anchor:middle;pointer-events:none}
+.game-app.swm .swm-edge{stroke:#d6d3d1;stroke-width:2;fill:none}
+.game-app.swm .swm-foes{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:8px 0 16px}
+.game-app.swm .swm-foe{border:1px solid var(--swm-line);border-radius:12px;padding:12px 16px;min-width:130px;text-align:center;background:#fff;cursor:pointer}
+.game-app.swm .swm-foe.target{border-color:var(--swm-red);box-shadow:0 0 0 2px #dc262622}
+.game-app.swm .swm-foe.dead{opacity:.3}
+.game-app.swm .swm-foe .nm{font-weight:800;font-size:13px}
+.game-app.swm .swm-foe .intent{font-size:12px;font-weight:800;color:var(--swm-red);margin:4px 0}
+.game-app.swm .swm-hpbar{height:6px;border-radius:3px;background:var(--swm-line);overflow:hidden;margin:4px 0}
+.game-app.swm .swm-hpbar i{display:block;height:100%;background:var(--swm-red)}
+.game-app.swm .swm-stat{font-size:10px;font-weight:700;color:var(--swm-mut);letter-spacing:.5px}
+.game-app.swm .swm-you{display:flex;gap:12px 16px;align-items:center;justify-content:center;flex-wrap:wrap;border-top:1px solid var(--swm-line);padding-top:12px;margin-top:8px}
+.game-app.swm .swm-hand{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:12px 0;padding-top:10px}
+.game-app.swm .swm-card{width:118px;min-height:120px;border:1px solid #d6d3d1;border-radius:10px;background:#fff;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px;position:relative}
+.game-app.swm .swm-card.attack{border-top:3px solid var(--swm-red)}
+.game-app.swm .swm-card.skill{border-top:3px solid var(--swm-blu)}
+.game-app.swm .swm-card.power{border-top:3px solid var(--swm-amb)}
+.game-app.swm .swm-card .cost{position:absolute;top:-8px;left:-8px;width:24px;height:24px;border-radius:50%;background:var(--swm-ink);color:var(--swm-paper);font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+.game-app.swm .swm-card .cn{font-weight:800;font-size:12px;margin-top:4px}
+.game-app.swm .swm-card .ct{font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--swm-mut)}
+.game-app.swm .swm-card .cx{font-size:10px;line-height:1.3;color:#44403c}
+.game-app.swm .swm-card.off{opacity:.45}
+.game-app.swm .swm-card.up .cn{color:var(--swm-grn)}
+.game-app.swm .swm-piles{display:flex;gap:12px 16px;flex-wrap:wrap;justify-content:center;font-size:11px;font-weight:700;color:var(--swm-mut)}
+.game-app.swm .swm-potions{display:flex;gap:8px}
+.game-app.swm .swm-pot{width:34px;height:34px;border-radius:50%;border:1px solid #d6d3d1;background:#fff;font-size:10px;font-weight:800;color:var(--swm-grn)}
+.game-app.swm .swm-pot.empty{opacity:.3}
+.game-app.swm .swm-log{text-align:center;font-size:12px;font-weight:700;color:var(--swm-mut);min-height:20px;line-height:1.45;margin-top:8px}
+.game-app.swm .swm-relics{display:flex;gap:8px;flex-wrap:wrap}
+.game-app.swm .swm-relic{font-size:10px;font-weight:700;border:1px solid var(--swm-line);border-radius:999px;padding:4px 8px;background:#fff;color:#57534e}
+.game-app.swm .swm-list{display:flex;flex-direction:column;gap:8px;max-height:240px;overflow:auto;width:100%;max-width:420px}
+.game-app.swm .swm-list button{text-align:left;padding:12px;border-radius:9px;border:1px solid var(--swm-line);background:#fff}
+.game-app.swm .swm-kbd{font:700 10px/1 ui-monospace,monospace;border:1px solid #d6d3d1;border-radius:5px;padding:2px 5px;color:var(--swm-mut);background:#f5f5f4}
+.game-app.swm .gui-board-top{z-index:3}
+.game-app.swm .gui-ov{z-index:4}
+@media (max-width:560px){
+.game-app.swm .swm-panel{padding:12px}
+.game-app.swm h3{font-size:20px}
+.game-app.swm .swm-card{width:96px;min-height:112px}
+.game-app.swm .swm-foe{min-width:112px;padding:10px}
+.game-app.swm .swm-center{gap:12px;min-height:300px}
+}
+@media (pointer:coarse){.game-app.swm .swm-kbd{display:none}.game-app.swm .swm-card{width:104px}.game-app.swm .swm-pot{width:44px;height:44px}.game-app.swm button{min-height:44px}}
+@media (prefers-reduced-motion:reduce){.game-app.swm *{animation:none!important;transition:none!important}}
+.game-app.swm.game-fill>.swm-panel[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+@media (max-width:640px){
+.game-app.swm.game-fill>.swm-panel[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.game-app.swm .swm-screen{padding-top:72px}
+}
+`;
+
 export const META = {
     id: "sword-master", name: "Sword Master", category: "rpg", catLabel: "RPG",
     desc: "A minimalist deckbuilding roguelike: build a lean deck, climb three acts, slay the bosses.",
@@ -228,6 +300,11 @@ export function mount(root, context = {}) {
     function saveBest(v) { try { localStorage.setItem(META.bestKey, JSON.stringify(v)); } catch (_) { } }
 
     /* ---------- shell (UI kit) ---------- */
+    const styleEl = document.createElement("style");
+    styleEl.dataset.swmStyle = META.id;
+    styleEl.textContent = SWM_CSS;
+    document.head.appendChild(styleEl);
+
     const ui = createGameShell(root, {
       prefix: "swm",
       boardClass: "swm-panel",
@@ -941,5 +1018,5 @@ export function mount(root, context = {}) {
     if (online && S && S.screen === 'start') { renderStart(); statusEl.textContent = 'Ready'; }
     else paint();
 
-    return { destroy() { timers.forEach(id => clearTimeout(id)); timers.clear(); document.removeEventListener('keydown', onKey); root.removeEventListener('click', handleClick); unsubs.forEach(u => { try { u(); } catch (_) { } }); root.replaceChildren(); } };
+    return { destroy() { timers.forEach(id => clearTimeout(id)); timers.clear(); document.removeEventListener('keydown', onKey); root.removeEventListener('click', handleClick); unsubs.forEach(u => { try { u(); } catch (_) { } }); styleEl.remove(); root.replaceChildren(); } };
 }

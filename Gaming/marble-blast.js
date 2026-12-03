@@ -8,7 +8,43 @@
    ============================================================= */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- marble-blast (.mb-app / .mb-) ---- */
+.mb-app.game-fill{display:flex;flex-direction:column;gap:10px;min-height:0}
+.mb-app.game-fill>.mb-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-width:0;min-height:320px;aspect-ratio:auto;padding:56px 8px 8px;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft);box-sizing:border-box}
+.mb-app.game-fill>.mb-panel[data-board]:not(:has(.gui-ov:not([hidden]))){aspect-ratio:640/430;flex:0 0 auto;max-height:100%}
+.mb-app.game-fill>.mb-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+/* Board-top overlay (z-3) and modals (z-4) inside [data-board] */
+.mb-app [data-board] .gui-board-top{z-index:3}
+.mb-app [data-board] .gui-ov{z-index:4}
+.mb-app .mb-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.mb-app .mb-panel[data-board]:has(.gui-ov:not([hidden])) .mb-svg{position:absolute;inset:0}
+.mb-app .mb-chip{font-size:10px;padding:4px 8px}
+.mb-app .mb-status{color:var(--gui-ink);font-weight:700}
+.mb-app .mb-toast{position:absolute;left:50%;top:56px;transform:translateX(-50%) translateY(-6px);padding:6px 12px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;z-index:2;white-space:nowrap}
+.mb-app .mb-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.mb-app .mb-danger .mb-drainring{stroke:var(--gui-red)}
+.mb-app .mb-over-sub{margin:0 0 12px;font:600 12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.mb-app [data-v].off{opacity:.45;pointer-events:none}
+.mb-app .mb-touch{display:flex;align-items:center;justify-content:center;gap:10px;width:100%}
+.mb-app .mb-touch button{display:grid;place-items:center;min-width:56px;min-height:56px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;touch-action:manipulation}
+.mb-app .mb-touch button:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.mb-app .mb-touch button.fire{border-color:var(--gui-amber);color:var(--gui-amber)}
+.mb-app .mb-touch button.off{opacity:.45;pointer-events:none}
+.mb-app .gui-pad.custom-pad{display:none;margin-top:2px;justify-content:center}
+.mb-app.touch .gui-pad.custom-pad{display:flex}
+.mb-pop{animation:mb-pop .6s ease-out forwards;transform-origin:center;transform-box:fill-box}
+.mb-rise{font:800 14px/1 ui-monospace,SFMono-Regular,Menlo,monospace;paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:3px;animation:mb-rise .8s ease-out forwards}
+@keyframes mb-pop{0%{opacity:1;transform:scale(.5)}100%{opacity:0;transform:scale(1.8)}}
+@keyframes mb-rise{0%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-18px)}}
+@media (max-width:640px){
+  .mb-app .mb-touch button{min-width:52px;min-height:52px}
+  .mb-app .mb-chip{font-size:9px;padding:3px 6px}
+}
+`;
+
 
 export const META = {
     id: "marble-blast",
@@ -161,6 +197,7 @@ function esc(v) {
    mount
 ============================================================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(META.id, GAME_CSS);
     const { playerName = "Player", onExit = () => { } } = context;
     const vs = false;
     const playerIndex = 0;
@@ -1082,6 +1119,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(META.id);
             destroyed = true;
             if (raf) cancelAnimationFrame(raf);
             raf = null;

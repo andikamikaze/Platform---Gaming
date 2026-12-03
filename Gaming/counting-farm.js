@@ -3,8 +3,7 @@
    10 ronde: hitung hewan, lalu pilih angka yang benar.
    Jawaban benar = 1 bintang. Kumpulkan bintang sebanyak-banyaknya.
    Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs */
-import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
     id: "counting-farm", // harus sama dengan nama file (tanpa .js)
@@ -275,15 +274,16 @@ function animalsSvg(rd) {
     ).join("");
 }
 
-/* Gaya papan hilang saat migrasi ke UI kit. Disimpan di modul ini agar game
-   tetap mandiri (cakupannya hanya .cfm) dan tidak bentrok dengan stylesheet
-   bersama yang dipakai game lain. */
-const CFM_STYLE = `
+/* Per-game gameplay CSS (shared UI kit owns shell/HUD/overlay chrome). */
+const GAME_CSS = `
 .cfm{--cfm-green:#16a34a;--cfm-red:#dc2626;--cfm-amber:#f59e0b;color:var(--gui-ink);min-width:0;user-select:none;-webkit-user-select:none}
 .cfm.game-fill{height:100%;min-height:0}
 .cfm .gui-info .gui-chip{white-space:nowrap}
 .cfm .cfm-star{color:var(--cfm-amber)}
-.cfm.game-fill>.cfm-board[data-board]{position:relative;display:flex;flex-direction:column;gap:clamp(6px,1vh,10px);flex:1 1 auto;min-width:0;min-height:0;width:100%;padding:clamp(8px,1.2vh,14px);border:1px solid var(--gui-line);border-radius:14px;background:#eef6e7;overflow:hidden}
+.cfm.game-fill>.cfm-board[data-board]{position:relative;display:flex;flex-direction:column;gap:clamp(6px,1vh,10px);flex:1 1 auto;min-width:0;min-height:0;width:100%;padding:clamp(52px,7.5vh,64px) clamp(8px,1.2vh,14px) clamp(8px,1.2vh,14px);border:1px solid var(--gui-line);border-radius:14px;background:#eef6e7;overflow:hidden}
+.cfm.game-fill>.cfm-board[data-board] .gui-board-top{z-index:3}
+.cfm.game-fill>.cfm-board[data-board] .gui-ov{z-index:4}
+.cfm.game-fill>.cfm-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
 .cfm .cfm-paddock{flex:1 1 auto;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .cfm .cfm-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;border-radius:12px}
 .cfm .cfm-question{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;min-height:clamp(32px,5vh,46px);font-size:clamp(14px,2.1vh,19px);font-weight:700;line-height:1.35;text-align:center;color:var(--gui-ink)}
@@ -333,6 +333,7 @@ const CFM_STYLE = `
 /* MOUNT                                                            */
 /* ================================================================ */
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
     let destroyed = false;
@@ -383,7 +384,7 @@ export function mount(root, context = {}) {
         hiddenChips: ["score", "best", "turn"],
       },
       info: [
-        { raw: '<span class="gui-chip"><i class="cfm-dot" data-dot></i><b data-status>Memuat…</b></span>' },
+        { raw: '<span class="gui-chip"><i class="gui-dot" data-dot></i><b data-status>Memuat…</b></span>' },
         { raw: '<span class="gui-chip"><span class="cfm-star">★</span> <b data-hud="stars">0</b>/' + ROUNDS + '</span>' },
       ],
       board: {
@@ -451,7 +452,6 @@ export function mount(root, context = {}) {
         },
       },
     });
-    shell.app.insertAdjacentHTML("afterbegin", `<style>${CFM_STYLE}</style>`);
 
     /* UI-kit alias: tombol standar & aksi cheat memakai data-act lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
@@ -883,6 +883,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("mouseover", handleHover);
             document.removeEventListener("keydown", handleKey);
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

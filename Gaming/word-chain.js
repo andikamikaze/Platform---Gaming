@@ -1,6 +1,6 @@
 /* ==== GAME: word-chain.js ==== */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 /*
   WORD CHAIN — singleplayer word linking game.
@@ -137,32 +137,11 @@ function hintFor(chain, misses) {
     return "Hint: " + w.slice(0, reveal) + "\u2022".repeat(w.length - reveal) + "  (" + w.length + " letters)";
 }
 
-/* ================= mount ================= */
-
-export function mount(root, context = {}) {
-    const { onExit = () => { } } = context;
-    let state = null;
-    let destroyed = false;
-
-    const CHEVRON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.5l5 4.5-5 4.5"/></svg>';
-    const BACK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9L3 12l6-7z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg>';
-
-    const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-    let kbOpen = coarse;
-    let helpOpen = true; // How to play muncul terlebih dahulu saat masuk game
-    let cheatsOpen = false, paused = false;
-    let frozenAt = 0;
-    let reveal = null;
-    let hintCache = { key: "", text: "" };
-    let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { /* abaikan */ }
-
-    /* ---------- scoped styles ---------- */
-    const styleEl = document.createElement("style");
-    styleEl.textContent = `
+const GAME_CSS = `
 .wc .wc-board{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:0;padding:14px;background:var(--gui-surface-soft);border:1px solid var(--gui-line);border-radius:14px;overflow:hidden}
 .wc.game-fill>.wc-board{flex:1 1 auto;min-height:0;aspect-ratio:auto}
 .wc.game-fill>.wc-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.wc .wc-board:has(.gui-board-top){padding-top:76px}
 .wc .wc-play{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;max-width:720px;max-height:100%;margin:auto;overflow:auto;padding:2px}
 .wc .wc-chain{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;min-height:44px;width:100%}
 .wc .wc-empty{font-size:13px;color:var(--gui-muted)}
@@ -211,9 +190,30 @@ export function mount(root, context = {}) {
 .wc .wc-win{color:var(--gui-green)}
 .wc .wc-lose{color:var(--gui-red)}
 @media (pointer:coarse){.wc .wc-key{min-height:44px}}
-@media (max-width:560px){.wc .wc-tile{font-size:12.5px;padding:6px 9px}.wc .wc-board{padding:10px}}
+@media (max-width:560px){.wc .wc-tile{font-size:12.5px;padding:6px 9px}.wc .wc-board{padding:10px}.wc .wc-board:has(.gui-board-top){padding-top:68px}}
 `;
-    root.appendChild(styleEl);
+
+/* ================= mount ================= */
+
+export function mount(root, context = {}) {
+    const { onExit = () => { } } = context;
+    let state = null;
+    let destroyed = false;
+
+    const CHEVRON = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.5l5 4.5-5 4.5"/></svg>';
+    const BACK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9L3 12l6-7z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg>';
+
+    const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    let kbOpen = coarse;
+    let helpOpen = true; // How to play muncul terlebih dahulu saat masuk game
+    let cheatsOpen = false, paused = false;
+    let frozenAt = 0;
+    let reveal = null;
+    let hintCache = { key: "", text: "" };
+    let best = 0;
+    try { best = parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { /* abaikan */ }
+
+    ensureGameStyle(META.id, GAME_CSS);
 
     /* ---------- shell ---------- */
     const ui = createGameShell(root, {
@@ -783,7 +783,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("click", handleClick);
             root.removeEventListener("keydown", handleKeydown);
             root.removeEventListener("input", handleInput);
-            if (styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

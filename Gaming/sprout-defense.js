@@ -288,6 +288,99 @@ function vsState(sides) {
 
 /* ====================== UI ====================== */
 
+const SD_CSS = `
+[data-sd] .gui-board-top{z-index:3}
+[data-sd] .gui-ov{z-index:4}
+[data-sd] .sd-menuwrap{position:absolute;inset:0;z-index:2;overflow:auto;padding:64px 12px 16px;display:flex;align-items:flex-start;justify-content:center;background:color-mix(in srgb,var(--gui-surface,#fff) 92%,var(--gui-accent-soft,#dcfce7))}
+[data-sd] .sd-menuwrap[hidden]{display:none!important}
+[data-sd] .sd-menu{width:min(560px,100%);margin:auto;background:var(--gui-surface,#fff);border:1px solid var(--gui-line,#e5e7eb);border-radius:16px;box-shadow:var(--gui-shadow,0 8px 24px rgba(0,0,0,.08));padding:20px;display:flex;flex-direction:column;gap:12px;color:var(--gui-ink,#111827)}
+[data-sd] .sd-menu h1,[data-sd] .sd-menu h3{margin:0;line-height:1.1}
+[data-sd] .sd-menu h1{font-size:clamp(28px,4vw,36px)}
+[data-sd] .sd-menu h3{font-size:22px}
+[data-sd] .sd-menu p{margin:0}
+[data-sd] .sd-menu .mut,[data-sd] .mut{color:var(--gui-muted,#6b7280)}
+[data-sd] .sd-logo{width:64px;height:64px;border-radius:18px;background:linear-gradient(135deg,#86efac,#16a34a);color:#14532d;display:grid;place-items:center}
+[data-sd] .sd-logo svg{width:38px;height:38px}
+[data-sd] .sd-list{display:flex;flex-direction:column;gap:8px}
+[data-sd] .sd-big,[data-sd] .sd-menu button,[data-sd] .sd-btn{appearance:none;border:1px solid var(--gui-line,#e5e7eb);background:var(--gui-surface,#fff);color:var(--gui-ink,#111827);border-radius:12px;padding:10px 14px;font:inherit;cursor:pointer;transition:background .15s,border-color .15s,transform .1s}
+[data-sd] .sd-big{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:12px 14px}
+[data-sd] .sd-big b{font-size:15px}
+[data-sd] .sd-big span{font-size:12px;color:var(--gui-muted,#6b7280)}
+[data-sd] .sd-big:hover,[data-sd] .sd-menu button:hover,[data-sd] .sd-btn:hover{background:var(--gui-surface-soft,#f9fafb)}
+[data-sd] .sd-big:active,[data-sd] .sd-menu button:active,[data-sd] .sd-btn:active{transform:translateY(1px)}
+[data-sd] .sd-menu button:disabled{opacity:.45;cursor:not-allowed}
+[data-sd] .sd-menu button.pri,[data-sd] .sd-btn.pri,[data-sd] .sd-pad button.pri{background:var(--gui-accent,#16a34a);border-color:var(--gui-accent,#16a34a);color:var(--gui-on-primary,#fff)}
+[data-sd] .sd-menu button.pri:hover,[data-sd] .sd-btn.pri:hover,[data-sd] .sd-pad button.pri:hover{filter:brightness(.96)}
+[data-sd] .sd-row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+[data-sd] .sd-lv{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+[data-sd] .sd-lv button{min-height:44px;font-weight:700}
+[data-sd] .sd-menu input{width:100%;min-height:44px;border:1px solid var(--gui-line,#e5e7eb);border-radius:12px;padding:10px 12px;font:inherit;color:var(--gui-ink,#111827);background:var(--gui-surface,#fff)}
+[data-sd] .sd-cv{display:block;max-width:100%;max-height:100%;width:auto;height:auto;margin:auto;border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.08);background:#f5f6f0;touch-action:none}
+[data-sd] .sd-cv[hidden]{display:none!important}
+[data-sd] .sd-bn{position:absolute;left:50%;top:64px;transform:translateX(-50%) translateY(-8px);z-index:3;max-width:min(560px,calc(100% - 24px));padding:10px 14px;border-radius:999px;background:rgba(17,24,39,.88);color:#fff;font-size:13px;font-weight:600;line-height:1.3;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+[data-sd] .sd-bn.on{opacity:1;transform:translateX(-50%) translateY(0)}
+[data-sd] .sd-bn[hidden]{display:none!important}
+[data-sd] .sd-chip{display:inline-flex;align-items:center;gap:6px}
+[data-sd] .sd-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+[data-sd] .sd-deck{display:flex;flex-direction:column;gap:8px;padding:8px 0 0}
+[data-sd] .sd-deck[hidden],[data-sd] .sd-pads[hidden]{display:none!important}
+[data-sd]:not(.pad) .sd-pads{display:none!important}
+[data-sd] .sd-row{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+[data-sd] .sd-card{position:relative;flex:0 0 112px;min-height:76px;border:1px solid var(--gui-line,#e5e7eb);background:var(--gui-surface,#fff);color:var(--gui-ink,#111827);border-radius:12px;padding:8px 8px 10px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;cursor:pointer;overflow:hidden}
+[data-sd] .sd-card .sw{width:18px;height:18px;border-radius:6px;flex:0 0 auto}
+[data-sd] .sd-card b{font-size:12px;line-height:1.2}
+[data-sd] .sd-card small{font-size:11px;color:var(--gui-muted,#6b7280)}
+[data-sd] .sd-card em{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(17,24,39,.18);pointer-events:none}
+[data-sd] .sd-card.sel{border-color:var(--gui-accent,#16a34a);box-shadow:0 0 0 2px var(--gui-accent-soft,rgba(22,163,74,.18))}
+[data-sd] .sd-card.off{opacity:.55}
+[data-sd] .sd-card.zb.sel{border-color:#7c3aed;box-shadow:0 0 0 2px rgba(124,58,237,.18)}
+[data-sd] .sd-pads{display:flex;gap:12px;flex-wrap:wrap;padding:8px 0 0}
+[data-sd] .sd-pad{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+[data-sd] .sd-dp{display:grid;grid-template-columns:44px 44px 44px;grid-template-rows:44px 44px 44px;gap:4px}
+[data-sd] .sd-dp button,[data-sd] .sd-ab button{min-width:44px;min-height:44px;border:1px solid var(--gui-line,#e5e7eb);background:var(--gui-surface,#fff);color:var(--gui-ink,#111827);border-radius:10px;font:inherit;cursor:pointer}
+[data-sd] .sd-dp .u{grid-column:2;grid-row:1}
+[data-sd] .sd-dp .l{grid-column:1;grid-row:2}
+[data-sd] .sd-dp .r{grid-column:3;grid-row:2}
+[data-sd] .sd-dp .d{grid-column:2;grid-row:3}
+[data-sd] .sd-ab{display:flex;gap:6px;align-items:center}
+[data-sd] .sd-ab .pri{padding:0 14px;font-weight:700}
+/* modal content inside shell gui-ov (z-4) */
+[data-sd] .sd-ovcard{width:min(600px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--gui-surface,#fff);color:var(--gui-ink,#111827);border:1px solid var(--gui-line,#e5e7eb);border-radius:16px;box-shadow:var(--gui-shadow,0 16px 40px rgba(0,0,0,.16))}
+[data-sd] .sd-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;border-bottom:1px solid var(--gui-line,#e5e7eb)}
+[data-sd] .sd-head h3{margin:0;font-size:20px;line-height:1.2}
+[data-sd] .sd-body,[data-sd] .sd-help,[data-sd] .sd-cheats{padding:16px 18px;overflow:auto;min-height:0}
+[data-sd] .sd-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-top:1px solid var(--gui-line,#e5e7eb);flex-wrap:wrap}
+[data-sd] .sd-note{font-size:12px;color:var(--gui-muted,#6b7280)}
+[data-sd] .sd-help{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+[data-sd] .sd-help ul{margin:6px 0 14px;padding-left:18px}
+[data-sd] .sd-help li{margin:4px 0;color:var(--gui-ink,#111827)}
+[data-sd] .sd-help b{display:block;margin-bottom:4px}
+[data-sd] .sd-grid{display:grid;gap:8px;margin:8px 0 14px}
+[data-sd] .sd-u{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:2px 8px;align-items:start;padding:8px 10px;border:1px solid var(--gui-line,#e5e7eb);border-radius:10px;background:var(--gui-surface-soft,#f9fafb)}
+[data-sd] .sd-u i{width:14px;height:14px;border-radius:4px;margin-top:2px;grid-row:span 2}
+[data-sd] .sd-u b{font-size:13px;line-height:1.2}
+[data-sd] .sd-u span{font-size:12px;color:var(--gui-muted,#6b7280);font-weight:700}
+[data-sd] .sd-u small{grid-column:2/span 2;font-size:12px;color:var(--gui-muted,#6b7280);line-height:1.35}
+[data-sd] .sd-cheats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+[data-sd] .sd-cheats p.mut{grid-column:1/-1;margin:0 0 2px}
+[data-sd] .sd-cheats .sd-btn{min-height:52px;font-weight:600}
+[data-sd] .sd-btn.on{background:var(--gui-accent-soft,rgba(22,163,74,.12));border-color:var(--gui-accent,#16a34a);color:var(--gui-accent,#16a34a)}
+[data-sd] .sd-picon,[data-sd] .sd-sicon{display:inline-flex;align-items:center;justify-content:center}
+@media (max-width:640px){
+  [data-sd] .sd-menuwrap{padding:56px 8px 12px}
+  [data-sd] .sd-menu{padding:16px;border-radius:14px}
+  [data-sd] .sd-row2{grid-template-columns:1fr}
+  [data-sd] .sd-help{grid-template-columns:1fr}
+  [data-sd] .sd-cheats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-sd] .sd-foot{flex-direction:column;align-items:stretch}
+  [data-sd] .sd-foot .sd-row2{width:100%}
+  [data-sd] .sd-bn{top:56px;font-size:12px}
+}
+@media (max-width:420px){
+  [data-sd] .sd-cheats{grid-template-columns:1fr}
+  [data-sd] .sd-lv{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+`;
 
 export function mount(root, context = {}) {
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
@@ -386,6 +479,10 @@ export function mount(root, context = {}) {
         },
       },
     });
+    const styleEl = document.createElement("style");
+    styleEl.setAttribute("data-sd-style", "");
+    styleEl.textContent = SD_CSS;
+    root.appendChild(styleEl);
     const q = (s) => root.querySelector(s);
     /* UI-kit alias: standar tombol memakai data-a seperti game lama. */
     const aAlias = { help: "help", cheats: "cheat", pause: "pause", restart: "restart" };

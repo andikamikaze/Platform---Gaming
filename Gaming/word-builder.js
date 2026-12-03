@@ -6,7 +6,64 @@
     - Regenerate manifest: node tools/build-games-manifest.mjs
 */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- word-builder (.wb-) ---- */
+.wb-board[data-board]{position:relative;display:flex;flex-direction:column;min-height:0;padding:14px;overflow:hidden}
+.wb-play{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;gap:12px}
+.wb-rack{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:8px 0}
+.wb-tile{position:relative;width:clamp(44px,7vw,62px);height:clamp(50px,7.5vw,68px);border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface,#fff);color:var(--gui-ink);font:700 clamp(20px,3vw,28px)/1 system-ui,sans-serif;cursor:pointer;display:grid;place-items:center;box-shadow:0 2px 0 var(--gui-line);transition:transform .08s ease,box-shadow .08s ease,border-color .12s ease}
+.wb-tile:hover:not(:disabled){transform:translateY(-1px);border-color:var(--gui-accent)}
+.wb-tile:active:not(:disabled){transform:translateY(1px);box-shadow:none}
+.wb-tile:disabled{cursor:default}
+.wb-tile.wb-used{opacity:.35;box-shadow:none}
+.wb-tile.wb-lock:not(.wb-used){opacity:.72}
+.wb-idx{position:absolute;right:6px;bottom:4px;font:600 10px/1 system-ui,sans-serif;color:var(--gui-muted);font-style:normal}
+.wb-tray{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;min-height:52px;padding:10px 12px;border:1px dashed var(--gui-line);border-radius:12px;background:var(--gui-surface-soft,var(--gui-surface))}
+.wb-chip-in{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--gui-accent);border-radius:10px;background:rgba(14,165,233,.1);color:var(--gui-ink);font:700 16px/1 system-ui,sans-serif;cursor:pointer}
+.wb-chip-in i{font-style:normal;color:var(--gui-muted);font-size:12px;line-height:1}
+.wb-chip-in:hover{background:rgba(14,165,233,.16)}
+.wb-ghost{color:var(--gui-muted);font-size:13px}
+.wb-keys{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.wb-btn{min-height:40px;padding:8px 14px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface,#fff);color:var(--gui-ink);font:600 13px/1 system-ui,sans-serif;cursor:pointer}
+.wb-btn:hover:not(:disabled){border-color:var(--gui-accent)}
+.wb-btn:disabled{opacity:.45;cursor:default}
+.wb-btn.wb-primary{background:var(--gui-accent);border-color:var(--gui-accent);color:#fff}
+.wb-btn.wb-primary:hover:not(:disabled){filter:brightness(.96)}
+.wb-msg{min-height:22px;text-align:center;font-size:13px;color:var(--gui-muted)}
+.wb-msg.wb-good{color:var(--gui-green,#10b981)}
+.wb-msg.wb-bad{color:var(--gui-red,#ef4444)}
+.wb-hint{padding:10px 12px;border:1px solid rgba(245,158,11,.35);border-radius:10px;background:rgba(245,158,11,.08);color:var(--gui-ink);font-size:13px;text-align:center}
+.wb-hint small{display:block;margin-top:4px;color:var(--gui-muted);font-size:11px}
+.wb-found{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;min-height:40px;padding:10px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft,var(--gui-surface));overflow:auto}
+.wb-chip-found{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface,#fff);color:var(--gui-ink);font:600 12px/1 system-ui,sans-serif;white-space:nowrap}
+.wb-dot{width:8px;height:8px;border-radius:50%;background:#9ca3af;display:inline-block;flex:none;margin-right:6px;vertical-align:middle}
+.wb-sub{margin:0;color:var(--gui-muted);font-size:13px;line-height:1.5}
+.wb-rules{margin:0;padding-left:18px;color:var(--gui-muted);font-size:13px;line-height:1.55;display:grid;gap:6px}
+.wb-rules b{color:var(--gui-ink)}
+.wb-info{margin:0;color:var(--gui-muted);font-size:12px}
+.wb-results{display:grid;gap:10px}
+.wb-res{padding:10px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface-soft,var(--gui-surface));display:grid;gap:4px}
+.wb-res b{color:var(--gui-ink);font-size:13px}
+.wb-res span,.wb-res em{color:var(--gui-muted);font-size:12px;font-style:normal;line-height:1.4}
+.wb-res em{word-break:break-word}
+.wb-answer{display:grid;gap:8px;margin-top:8px}
+.wb-answer p{margin:0;color:var(--gui-muted);font-size:12px}
+.wb-wordpick{display:inline-flex;align-items:center;gap:6px;margin:2px 4px 2px 0;padding:6px 10px;border:1px solid var(--gui-line);border-radius:8px;background:var(--gui-surface,#fff);color:var(--gui-ink);font:600 12px/1 system-ui,sans-serif;cursor:pointer}
+.wb-wordpick small{color:var(--gui-muted);font-size:10px}
+.wb-wordpick:hover{border-color:var(--gui-accent)}
+.wb-win{color:var(--gui-green,#10b981)}
+.wb-lose{color:var(--gui-red,#ef4444)}
+@media (max-width:640px){
+  .wb-board[data-board]{padding:10px}
+  .wb-rack{gap:8px}
+  .wb-tile{width:clamp(40px,12vw,52px);height:clamp(46px,13vw,58px);border-radius:10px}
+  .wb-keys{gap:6px}
+  .wb-btn{flex:1 1 0;min-width:0;padding:8px 10px}
+}
+`;
+
 
 export const META = {
     id: "word-builder",
@@ -165,6 +222,7 @@ export const _test = {
    MOUNT — UI, singleplayer flow, cheats, input
 ============================================================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"word-builder"), GAME_CSS);
     const { playerName = "Player", onExit = () => { } } = context;
     let state = null;
 
@@ -876,6 +934,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"word-builder"));
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", onKey);
             stopTick();

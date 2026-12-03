@@ -1,10 +1,56 @@
 /* ==== GAME: pool.js ==== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 /*
   Pool — mini 8-ball (template META + mount).
   Mode: solo, lawan bot (mode "ai"), online (mode "room", host otoritatif).
   Jalankan: node tools/build-games-manifest.mjs setelah menyimpan file ini.
 */
+
+const GAME_CSS = `
+/* ---- pool (.pl-) ---- */
+.game-app[data-pl].game-fill{gap:8px;min-height:0}
+.game-app[data-pl] > .game-panel[data-board].pl-board{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  flex:1 1 auto;min-width:0;min-height:0;width:100%;
+  padding:76px 8px 8px;
+  border:1px solid var(--gui-line);border-radius:12px;overflow:hidden;
+  background:#064e3b;
+}
+.game-app[data-pl] > .game-panel[data-board].pl-board:has(.gui-ov:not([hidden])){
+  flex:0 0 auto;min-height:min(70dvh,620px);
+}
+[data-pl] .pl-svg{
+  display:block;width:100%;height:auto;max-height:100%;
+  aspect-ratio:480/300;margin:auto;
+  touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none;
+}
+[data-pl] .pl-aim{stroke:#f8fafc;stroke-width:2;stroke-dasharray:6 6;opacity:.9}
+[data-pl] .pl-target{stroke:#fbbf24;stroke-width:2;opacity:.9}
+[data-pl] .pl-ghost{stroke:#f8fafc;stroke-width:1.5;fill:none;opacity:.8}
+[data-pl] .pl-ball{stroke:#06110c;stroke-width:1}
+[data-pl] .pl-ball text{font-family:inherit;font-size:8px;font-weight:700;fill:#0f172a;text-anchor:middle}
+[data-pl] .pl-msg{max-width:min(42vw,260px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom}
+[data-pl] .pl-msg.good{color:var(--gui-green);border-color:color-mix(in srgb,var(--gui-green) 35%,var(--gui-line))}
+[data-pl] .pl-msg.bad{color:var(--gui-red);border-color:color-mix(in srgb,var(--gui-red) 35%,var(--gui-line))}
+[data-pl] .gui-pad.custom-pad{display:none;justify-content:center;padding:0}
+[data-pl].touch .gui-pad.custom-pad{display:flex}
+[data-pl] .pl-pad{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;width:min(100%,560px);margin:0 auto}
+[data-pl] .pl-padgrp{display:flex;gap:8px;justify-content:center}
+[data-pl] .pl-padbtn{min-width:46px;min-height:46px;border-radius:12px;border:1px solid var(--gui-line);background:var(--gui-surface);font-size:17px;font-weight:700;color:var(--gui-ink);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+[data-pl] .pl-padbtn:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+[data-pl] .pl-padbtn:active{background:var(--gui-surface-soft)}
+[data-pl] .pl-shoot{min-width:96px;min-height:46px;border-radius:12px;border:1px solid var(--gui-accent);background:var(--gui-accent);color:var(--gui-on-primary);font-size:13px;font-weight:800;letter-spacing:.04em;cursor:pointer;touch-action:manipulation}
+[data-pl] .pl-shoot:hover{opacity:.92}
+[data-pl] .pl-shoot:disabled{opacity:.45;cursor:not-allowed}
+[data-pl] .pl-padlbl{font-size:10px;color:var(--gui-muted);text-align:center;margin-top:4px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+@media (max-width:640px){
+  .game-app[data-pl] > .game-panel[data-board].pl-board{padding-top:72px}
+  [data-pl] .pl-msg{max-width:34vw}
+  [data-pl] .pl-pad{gap:6px}
+  [data-pl] .pl-padbtn{min-width:42px;min-height:42px}
+  [data-pl] .pl-shoot{min-width:84px;min-height:42px}
+}
+`;
 
 export const META = {
     id: "pool", // harus sama dengan nama file tanpa .js
@@ -275,6 +321,7 @@ export function mount(root, context = {}) {
     let roomData = room?.room || null;
     let state = null;
 
+    ensureGameStyle(META.id, GAME_CSS);
     const ui = createGameShell(root, {
       prefix: "pl",
       category: context.category || META.category,
@@ -419,8 +466,8 @@ export function mount(root, context = {}) {
     const ovCheat = $('[data-ov="cheat"]');
     const ovOver = $('[data-ov="over"]');
     const ovPause = $('[data-ov="pause"]');
-    const ovTitle = $('[data-ov="title"]');
-    const ovReason = $('[data-ov="reason"]');
+    const ovTitle = $('[data-el="title"]');
+    const ovReason = $('[data-el="reason"]');
     const localStart = $('[data-el="localstart"]');
     const localStartFoot = $('[data-el="localstartfoot"]');
     const waitBox = $('[data-el="waitbox"]');
@@ -1148,6 +1195,7 @@ export function mount(root, context = {}) {
             window.removeEventListener("keyup", onKeyUp);
             window.removeEventListener("blur", onBlur);
             for (const u of unsubs) { try { if (typeof u === "function") u(); } catch (e) { } }
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };

@@ -8,7 +8,70 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- alphabet-learning (.alx-) ---- */
+.game-app[data-alx] > .game-panel[data-board]{position:relative;display:flex;flex-direction:column;overflow:hidden}
+.game-app[data-alx] > .game-panel[data-board] .gui-board-top{z-index:3}
+.game-app[data-alx] > .game-panel[data-board] .gui-ov{z-index:4}
+.game-app[data-alx] > .game-panel[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.alx-wrap{display:flex;flex:1 1 auto;flex-direction:column;justify-content:center;gap:clamp(8px,1.4vw,14px);min-height:0;width:100%;overflow:auto;padding:76px 10px 12px}
+.alx-chips{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}
+.alx-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);font:600 10px/1.3 ui-monospace,monospace;color:var(--gui-muted);white-space:nowrap}
+.alx-chip b{color:var(--gui-ink);font-weight:800;font-variant-numeric:tabular-nums}
+.alx-status i{width:7px;height:7px;border-radius:50%;background:var(--gui-muted);flex:none}
+.alx-status.live i{background:var(--gui-green);box-shadow:0 0 0 3px var(--gui-accent-soft)}
+.alx-card{flex:none;padding:clamp(12px,2vw,22px);border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft);text-align:center}
+.alx-tag{display:inline-block;margin-bottom:8px;padding:3px 9px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);font:700 10px/1.4 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--gui-accent)}
+.alx-display{font:800 clamp(46px,10vw,88px)/1.05 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--gui-ink);letter-spacing:.02em;overflow-wrap:anywhere}
+.alx-display.word{font-size:clamp(28px,6vw,52px)}
+.alx-display.name{font-size:clamp(22px,5vw,42px);text-transform:capitalize}
+.alx-prompt{margin-top:6px;font:600 12px/1.4 ui-monospace,monospace;color:var(--gui-muted)}
+.alx-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:clamp(6px,1.2vw,12px)}
+.alx-opt{display:flex;align-items:center;gap:10px;min-height:62px;padding:10px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);font:700 16px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;touch-action:manipulation;transition:border-color .15s,background .15s,transform .15s}
+.alx-opt:not(:disabled):hover{border-color:var(--gui-accent);background:var(--gui-surface-soft);transform:translateY(-1px)}
+.alx-opt .num{display:grid;place-items:center;flex:none;width:26px;height:26px;border:1px solid var(--gui-line);border-radius:7px;background:var(--gui-surface-soft);font:700 11px/1 ui-monospace,monospace;color:var(--gui-muted)}
+.alx-opt .val{font-weight:800;overflow-wrap:anywhere}
+.alx-opt .val.sm{font-size:13px}
+.alx-opt.good{border-color:var(--gui-green);background:color-mix(in srgb,var(--gui-green) 14%,var(--gui-surface))}
+.alx-opt.bad{border-color:var(--gui-red);background:color-mix(in srgb,var(--gui-red) 12%,var(--gui-surface));color:var(--gui-red)}
+.alx-opt.hint{border-style:dashed;border-color:var(--gui-amber)}
+.alx-opt.dim{opacity:.45;pointer-events:none}
+.alx-fb{flex:none;min-height:20px;text-align:center;font:700 12px/1.5 ui-monospace,monospace;color:var(--gui-muted)}
+.alx-fb.good{color:var(--gui-green)}
+.alx-fb.bad{color:var(--gui-red)}
+.alx-vpad{display:flex;justify-content:center;gap:8px}
+.alx-mini,.alx-vpad button,.alx-btn{min-height:34px;padding:6px 14px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);font:700 11px/1.2 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.05em;text-transform:uppercase;cursor:pointer;touch-action:manipulation}
+.alx-mini:hover,.alx-vpad button:hover,.alx-btn:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.alx-btn.primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary)}
+.alx-btn.primary:hover{color:var(--gui-on-primary);opacity:.92}
+.alx-vpad button:disabled,.alx-btn:disabled{opacity:.4;cursor:not-allowed}
+.alx-trace{display:flex;flex-direction:column;align-items:center;gap:10px}
+.alx-tsvg{width:min(280px,70vw);height:auto;aspect-ratio:100/145;touch-action:none;cursor:crosshair;border:1px dashed var(--gui-line);border-radius:12px;background:var(--gui-surface-soft)}
+.alx-guide{fill:none;stroke:var(--gui-line);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.alx-ink{fill:none;stroke:var(--gui-accent);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.alx-tsvg.done .alx-guide{stroke:var(--gui-green)}
+.alx-trow{display:flex;align-items:center;gap:8px;width:min(280px,70vw)}
+.alx-tbar{flex:1;height:6px;border-radius:3px;background:var(--gui-line);overflow:hidden}
+.alx-tbar i{display:block;height:100%;background:var(--gui-accent);transition:width .12s linear}
+.alx-tpct{min-width:34px;text-align:right;font:700 10px/1 ui-monospace,monospace;color:var(--gui-muted)}
+.alx-gsvg{width:min(190px,55vw);height:auto;aspect-ratio:100/145}
+.alx-gstroke{fill:none;stroke:var(--gui-accent);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.alx-gnum{opacity:0}
+.alx-gnum circle{fill:var(--gui-surface);stroke:var(--gui-accent);stroke-width:1.5}
+.alx-gnum text{fill:var(--gui-ink);font:700 8px ui-monospace,monospace;text-anchor:middle;dominant-baseline:central}
+@keyframes alxDraw{to{stroke-dashoffset:0}}
+@keyframes alxFade{to{opacity:1}}
+@media(max-width:640px){
+  .alx-wrap{padding-top:96px}
+  .alx-opts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .alx-opt{min-height:56px;padding:8px;font-size:14px}
+  .alx-card{padding:12px}
+}
+@media(prefers-reduced-motion:reduce){.alx-opt{transition:none}}
+`;
+
 
 export const META = {
     id: "alphabet-learning",
@@ -224,6 +287,7 @@ function isCorrect(q, choice) { return choice === q.options[q.answerIndex]; }
 /* ---------------- mount ---------------- */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"alphabet-learning"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = false;
     const playerIndex = 0;
@@ -271,16 +335,17 @@ export function mount(root, context = {}) {
       board: {
         type: "builder",
         build(board, { mk }) {
-          const card = mk("div", { class: "alx-card" }, board);
+          const wrap = mk("div", { class: "alx-wrap" }, board);
+          const card = mk("div", { class: "alx-card" }, wrap);
           mk("span", { class: "alx-tag", "data-tag": "", hidden: "" }, card);
           mk("div", { class: "alx-display", "data-display": "", text: "A" }, card);
           mk("div", { class: "alx-prompt", "data-prompt": "" }, card);
-          mk("div", { class: "alx-opts", "data-opts": "" }, board);
-          mk("div", { class: "alx-trace", "data-trace": "", hidden: "" }, board);
-          mk("div", { class: "alx-fb", "data-fb": "", "aria-live": "polite" }, board);
-          const vpad = mk("div", { class: "alx-vpad", "data-vpad": "" }, board);
+          mk("div", { class: "alx-opts", "data-opts": "" }, wrap);
+          mk("div", { class: "alx-trace", "data-trace": "", hidden: "" }, wrap);
+          mk("div", { class: "alx-fb", "data-fb": "", "aria-live": "polite" }, wrap);
+          const vpad = mk("div", { class: "alx-vpad", "data-vpad": "" }, wrap);
           mk("button", { type: "button", "data-act": "cheat-skip", text: "Skip" }, vpad);
-          return {};
+          return { wrap };
         },
       },
       overlays: {
@@ -306,8 +371,8 @@ export function mount(root, context = {}) {
         },
         write: {
           title: '<span data-el="wletter">Write · A</span>',
-          headExtra: '<button class="gui-btn gui-btn-small" type="button" data-act="write-prev" aria-label="Previous letter">&lt;</button>' +
-            '<button class="gui-btn gui-btn-small" type="button" data-act="write-next" aria-label="Next letter">&gt;</button>',
+          headExtra: `<button class="gui-btn gui-btn-small" type="button" data-act="write-prev" aria-label="Previous letter">${iconSVG("arrowLeft", { size: 14 })}</button>` +
+            `<button class="gui-btn gui-btn-small" type="button" data-act="write-next" aria-label="Next letter">${iconSVG("arrowRight", { size: 14 })}</button>`,
           body: '<div data-el="guide"></div><div data-el="practice"></div>',
           actions: [
             { label: "Replay strokes", attrs: ' data-act="write-replay"' },
@@ -961,6 +1026,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"alphabet-learning"));
             stopAllTimers();
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);

@@ -1,6 +1,92 @@
 /* ==== GAME: lost-island.js ==== */
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- lost-island (.li-) ---- */
+.game-app[data-li]{
+  --li-ok:var(--gui-green);--li-bad:var(--gui-red);--li-soft:var(--gui-surface-soft);
+  --li-t-water:#dde8f1;--li-t-beach:#f2e8d5;--li-t-grass:#eef2e6;--li-t-forest:#e3ecda;
+  --li-t-rock:#e2e5e9;--li-t-river:#d3e4ee;--li-t-swamp:#e8e6cf;--li-t-pass:#efe0d3;
+  --li-t-heli:#f1f5f9;--li-t-bridge:#ead9bd;--li-t-open:#ecefe4;--li-t-gate:#e9e2f0;
+  --li-t-climb:#e0e9ef;--li-t-scree:#e9ebe4;--li-t-crate:#f0e7db;--li-t-vine:#e0ecd9;
+  --li-g-forest-leaf:#bcd3a8;--li-g-forest-trunk:#a98f6f;--li-g-vine:#8fae72;
+  --li-g-scree-a:#b6bdb2;--li-g-scree-b:#c2c9be;--li-g-swamp:#b3ac74;
+  --li-g-rock-fill:#d3d8de;--li-g-rock-stroke:#b6bec8;--li-g-river:#9fc3d8;--li-g-water:#c9d8e6;
+  --li-g-pass:#c99b76;--li-g-gate:#a58fc0;--li-g-climb:#8fa9bd;
+  --li-g-heli:#94a3b8;--li-g-heli-text:#64748b;--li-g-bridge:#d2b078;--li-g-open:#b9c2ad;--li-g-crate:#b09a76;
+}
+:root[data-theme="dark"] .game-app[data-li]{
+  --li-t-water:#2a455c;--li-t-beach:#4a4230;--li-t-grass:#334030;--li-t-forest:#2f422f;
+  --li-t-rock:#3d444d;--li-t-river:#2d4f68;--li-t-swamp:#444228;--li-t-pass:#463a30;
+  --li-t-heli:#394452;--li-t-bridge:#4a402c;--li-t-open:#384238;--li-t-gate:#3e354c;
+  --li-t-climb:#334250;--li-t-scree:#3a4038;--li-t-crate:#453a30;--li-t-vine:#304230;
+  --li-g-forest-leaf:#82ad70;--li-g-forest-trunk:#9a7e60;--li-g-vine:#8ab06e;
+  --li-g-scree-a:#929c8e;--li-g-scree-b:#9ea899;--li-g-swamp:#9c9658;
+  --li-g-rock-fill:#59626d;--li-g-rock-stroke:#808c98;--li-g-river:#82b8d4;--li-g-water:#74a4c2;
+  --li-g-pass:#d09868;--li-g-gate:#b89ad4;--li-g-climb:#96b8d0;
+  --li-g-heli:#9eb4c8;--li-g-heli-text:#c0cede;--li-g-bridge:#caa460;--li-g-open:#98a888;--li-g-crate:#c4a880;
+}
+:root[data-theme="dark"] .game-app[data-li] .li-svg [data-tile] > rect:first-child{stroke:rgba(255,255,255,.07);stroke-width:1}
+.game-app[data-li] > .game-panel.li-board{position:relative;display:flex;flex-direction:column;padding:140px 0 0;overflow:hidden;box-sizing:border-box}
+.game-app[data-li] > .game-panel.li-board > .gui-board-top{z-index:3}
+.game-app[data-li] > .game-panel.li-board > .gui-ov{z-index:4}
+.game-app[data-li].game-fill > .game-panel.li-board:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.li-svg{display:block;width:100%;flex:1 1 0;min-height:0;height:auto;touch-action:manipulation}
+.li-svg [data-tile]{cursor:pointer}
+.li-toast{position:absolute;top:146px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--gui-ink) 92%,transparent);color:var(--gui-surface);font-size:12px;font-weight:600;padding:8px 14px;border-radius:999px;pointer-events:none;z-index:4;max-width:92%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;border-top:1px solid var(--gui-line);background:var(--gui-surface);flex:none}
+.li-slot{position:relative;width:40px;height:40px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.li-slot b{position:absolute;right:3px;bottom:2px;font-size:10px;color:var(--gui-ink);font-variant-numeric:tabular-nums}
+.li-slot.use{border-color:color-mix(in srgb,var(--li-ok) 45%,var(--gui-line));color:var(--li-ok)}
+.li-barsp{flex:1 1 8px}
+.li-status{display:inline-flex;align-items:center;gap:6px}
+.li-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-muted);display:inline-block;flex:none}
+.li-dot.on{background:var(--li-ok);animation:li-pulse 1.6s infinite}
+.li-dot.busy{background:var(--gui-amber)}
+@keyframes li-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.li-players{flex:1 1 100%;display:flex;gap:8px;flex-wrap:wrap;min-width:0}
+.li-pcard{flex:1 1 210px;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--gui-line);border-radius:10px;padding:7px 10px;background:var(--gui-surface);font-size:12px;color:var(--gui-ink)}
+.li-pcard.on{border-color:color-mix(in srgb,var(--gui-accent) 35%,var(--gui-line));background:var(--gui-surface-soft)}
+.li-pcard.dead{opacity:.5}
+.li-pdot{width:10px;height:10px;border-radius:50%;flex:none}
+.li-pname{font-weight:700;white-space:nowrap}
+.li-hearts{display:flex;gap:3px}
+.li-heart{width:7px;height:7px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--li-bad) 45%,var(--gui-line));display:inline-block}
+.li-heart.on{background:var(--li-bad);border-color:var(--li-bad)}
+.li-ap{display:flex;gap:3px;margin-left:2px}
+.li-pip{width:6px;height:6px;border-radius:2px;background:var(--gui-line);display:inline-block}
+.li-pip.on{background:var(--gui-ink)}
+.li-tools{display:flex;gap:6px;margin-left:auto;color:var(--gui-muted);flex-wrap:wrap}
+.li-tool{display:inline-flex;align-items:center;gap:2px;opacity:.45}
+.li-tool.have{color:var(--gui-ink);opacity:1}
+.li-tool b{font-size:10px;font-variant-numeric:tabular-nums}
+.li-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--gui-line);font-size:12.5px;color:var(--gui-ink)}
+.li-row:first-child{border-top:0}
+.li-rowico{color:var(--gui-muted);display:inline-flex;flex:none}
+.li-rowname{font-weight:600}
+.li-costs{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.li-cost{font-size:11px;color:var(--li-bad);font-weight:600}
+.li-cost.ok{color:var(--li-ok)}
+.li-count{margin-left:auto;color:var(--gui-muted);font-weight:600;font-variant-numeric:tabular-nums}
+.li-overtitle{margin:0;font-size:18px;font-weight:800;color:var(--gui-ink)}
+.li-overtitle.win{color:var(--li-ok)}
+.li-overtitle.lose{color:var(--li-bad)}
+.li-overtitle.draw{color:var(--gui-muted)}
+.li-oversub{margin:0;font-size:13px;line-height:1.5;color:var(--gui-muted)}
+@media (max-width:640px){
+.game-app[data-li] > .game-panel.li-board{padding-top:124px}
+.game-app[data-li] .li-toast{top:130px}
+.game-app[data-li] .li-players{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.game-app[data-li] .li-pcard{padding:5px 7px;font-size:10px;gap:5px}
+.game-app[data-li] .li-tools{display:none}
+.game-app[data-li] .li-costs{margin-left:0}
+}
+@media (prefers-reduced-motion:reduce){
+.game-app[data-li] .li-dot.on{animation:none}
+}
+`;
+
 
 /*
   - Template-compliant game module (export META + export mount).
@@ -587,6 +673,7 @@ function glyph(t, px, py, x, y) {
 }
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"lost-island"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -1139,6 +1226,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"lost-island"));
             destroyed = true;
             stopTimers();
             clearTimeout(toastTimer);

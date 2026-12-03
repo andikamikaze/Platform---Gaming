@@ -7,7 +7,40 @@ before the clock (90s) or the move budget (30) runs out.
 Singleplayer only. Uses shared game-ui shell.
 ============================================================= */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- pairs-memory (.mm-) ---- */
+.mm.game-fill > .mm-board[data-board]{position:relative;flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;padding:56px 12px 12px;border:1px solid var(--gui-line);border-radius:12px;background:#0b1020;overflow:hidden;container-type:size}
+.mm .gui-board-top{z-index:3}
+.mm [data-board] .gui-ov{z-index:4}
+.mm-wrap{width:min(100cqw,100cqh,560px);height:min(100cqw,100cqh,560px);max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center}
+.mm-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(6px,1.5cqmin,12px);width:100%;height:100%}
+.mm-card{position:relative;width:100%;height:100%;min-width:0;min-height:0;border:0;border-radius:12px;background:#1b2547;padding:0;cursor:pointer;transition:transform .18s}
+.mm-card:hover{transform:translateY(-2px)}
+.mm-card:disabled,.mm-card.done{cursor:default}
+.mm-face{position:absolute;inset:0;border-radius:12px;display:grid;place-items:center;backface-visibility:hidden;transition:opacity .2s}
+.mm-face svg{width:min(72%,100%);height:min(72%,100%);display:block}
+.mm-back svg{width:min(55%,100%);height:min(55%,100%)}
+.mm-back{background:linear-gradient(135deg,#312e81,#4f46e5);opacity:1}
+.mm-front{background:#0f1a33;border:2px solid #ffffff22;opacity:0}
+.mm-card:not(.hidden) .mm-back{opacity:0}
+.mm-card:not(.hidden) .mm-front{opacity:1}
+.mm-card.done .mm-front{border-color:#34d39966;background:#0f2a1e}
+.mm-shake{animation:mm-shake .35s ease}
+@keyframes mm-shake{0%,100%{transform:translateX(0)}30%{transform:translateX(-6px)}70%{transform:translateX(6px)}}
+@media (max-width:640px){
+  .mm.game-fill > .mm-board[data-board]{padding:52px 8px 8px}
+  .mm.game-fill > .mm-board[data-board]:not(:has(.gui-ov:not([hidden]))){flex:1 1 auto;min-height:0}
+  .mm.game-fill > .mm-board[data-board]:has(.gui-ov:not([hidden])){aspect-ratio:auto;flex:0 0 auto;min-height:min(70dvh,620px)}
+  .mm-wrap{width:min(100cqw,100cqh);height:min(100cqw,100cqh)}
+}
+@media (prefers-reduced-motion:reduce){
+  .mm-card,.mm-face{transition:none !important}
+  .mm-shake{animation:none !important}
+}
+`;
+
 
 export const META = {
     id: "pairs-memory",
@@ -87,6 +120,7 @@ function isLose(g) { return !isWin(g) && (g.moves >= MOVE_LIMIT || g.time >= TIM
 export const _test = { GRID, PAIRS, TIME_LIMIT, MOVE_LIMIT, SHAPES, rng, makeDeck, newGame, pick, closeMiss, isWin, isLose };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"pairs-memory"), GAME_CSS);
     const { onExit = () => {}, category = META.category } = context;
     const $ = (s, r) => (r || root).querySelector(s);
     const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -443,6 +477,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"pairs-memory"));
             active = false; running = false;
             document.removeEventListener("keydown", onKey);
             clearTimers();

@@ -4,7 +4,46 @@
    Converted from the classic MGP registrar to ESM so HUD buttons can use iconSVG. */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- mini-gta (.gta-) ---- */
+.gta-app{color:var(--gui-ink);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.gta-app.game-fill>.game-panel.gta-board[data-board]{position:relative;flex:1 1 auto;min-height:min(56dvh,520px);aspect-ratio:3/2;padding:56px 0 0;box-sizing:border-box;border:0;border-radius:12px;overflow:hidden;background:#111827}
+.gta-app.game-fill>.game-panel.gta-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+.gta-board[data-board] .gui-board-top{z-index:3}
+.gta-board[data-board] .gui-ov{z-index:4}
+.gta-board .city{width:100%;height:100%;display:block;background:#1a1f2e;touch-action:none}
+.gta-board .mini{position:absolute;right:10px;bottom:10px;width:min(160px,28%);aspect-ratio:300/210;height:auto;background:rgba(11,16,32,.86);border:1px solid rgba(255,255,255,.2);border-radius:8px;z-index:2;pointer-events:none}
+.gta-board .toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%) translateY(8px);max-width:min(92%,560px);padding:8px 14px;border-radius:10px;background:rgba(21,29,56,.94);color:#e5e7eb;border:1px solid rgba(255,255,255,.18);font:600 13px/1.35 ui-sans-serif,system-ui,sans-serif;text-align:center;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:2}
+.gta-board .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.gta-board .arrest{position:absolute;inset:0;display:grid;place-items:center;background:rgba(127,29,29,.18);color:#fecaca;font:800 clamp(20px,4vw,34px)/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.08em;text-shadow:0 2px 12px rgba(0,0,0,.6);z-index:2;pointer-events:none}
+.gta-board .arrest[hidden]{display:none}
+.gta-board .arrest::before{content:"BUSTED"}
+.gta-app .wstars{display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
+.gta-app .wstars svg{display:block;width:13px;height:13px}
+.gta-app .gui-chip.gta-obj{flex:1 1 220px;max-width:100%;white-space:normal;line-height:1.25}
+.gta-app .gta-hint{flex-basis:100%;font:600 10px/1.3 ui-sans-serif,system-ui,sans-serif;color:var(--gui-muted);text-align:center}
+.gta-app .shoplist{display:grid;gap:8px;margin-top:8px}
+.gta-app .shoplist button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:600 13px/1.3 ui-sans-serif,system-ui,sans-serif;cursor:pointer;text-align:left}
+.gta-app .shoplist button:hover:not(:disabled){border-color:var(--gui-accent);color:var(--gui-accent)}
+.gta-app .shoplist button:disabled{opacity:.45;cursor:not-allowed}
+.gta-app .keys{margin-top:12px;padding:10px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface-soft);color:var(--gui-muted);font:12px/1.55 ui-sans-serif,system-ui,sans-serif}
+.gta-app .keys b{color:var(--gui-ink)}
+.gta-app .gta-toggle{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:10px 12px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:600 13px/1.2 ui-sans-serif,system-ui,sans-serif;cursor:pointer;text-align:left}
+.gta-app .gta-toggle:hover{border-color:var(--gui-accent)}
+.gta-app .gta-toggle em{font:700 10px/1 ui-monospace,monospace;color:var(--gui-muted);letter-spacing:.04em}
+.gta-app .gta-toggle.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+.gta-app .gta-toggle.on em{color:var(--gui-accent)}
+.gta-app .gta-title.gta-win{color:#4ade80}
+.gta-app .gta-title.gta-lose{color:#f87171}
+@media (max-width:640px){
+  .gta-board .mini{width:112px;right:8px;bottom:8px}
+  .gta-board .toast{font-size:12px;bottom:10px}
+  .gta-app .gta-hint{display:none}
+}
+`;
+
 
 export const META = {
     id: "mini-gta",
@@ -17,6 +56,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"mini-gta"), GAME_CSS);
     const { onExit = () => { } } = context;
     const app = root;
     const T = 40,
@@ -2672,6 +2712,7 @@ export function mount(root, context = {}) {
             };
             return {
                 destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"mini-gta"));
                     destroyed = true;
                     active = false;
                     clearK();

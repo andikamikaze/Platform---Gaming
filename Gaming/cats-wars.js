@@ -4,7 +4,70 @@
  * AI enhanced, multiplayer, dan mobile support
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- cats-wars (.cw-) ---- */
+/* Pengaman untuk markup HUD lama (cw-chip/cw-bar/cw-btn): tetap rapi bila
+   modul JS tersimpan di cache browser sebelum migrasi ke kelas gui-*. */
+.cw .gui-info .cw-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid var(--gui-line);border-radius:999px;background:var(--gui-surface);color:var(--gui-muted);font:600 10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+.cw .gui-info .cw-chip b{color:var(--gui-ink);font-weight:700;font-variant-numeric:tabular-nums}
+.cw .gui-info .cw-chip .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.cw .gui-info .cw-chip .cw-bar{width:58px;height:4px;border-radius:2px;background:var(--gui-line);overflow:hidden;flex:none}
+.cw .gui-info .cw-chip .cw-bar i{display:block;height:100%;width:100%;background:var(--gui-accent)}
+.cw .gui-info .cw-chip.turn{border-color:var(--gui-accent);color:var(--gui-accent)}
+.cw .gui-info .cw-wb{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:6px}
+.cw .gui-info .cw-wb:empty{display:none}
+.cw .cw-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:4px 10px;border:1px solid var(--gui-line);border-radius:9px;background:var(--gui-surface);color:var(--gui-ink);font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.cw .cw-btn:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.cw .cw-btn.on{border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+.cw .cw-btn:disabled{opacity:.45;cursor:not-allowed}
+.cw [data-ov="setup"] .cw-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.cw [data-ov="setup"] .cw-row>b{min-width:96px;color:var(--gui-muted);font-size:11px}
+
+/* Board: beri ruang untuk overlay board-top dan modal. */
+.cw [data-board]{position:relative;padding-top:56px;box-sizing:border-box;overflow:hidden}
+.cw [data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.cw [data-board] > canvas{display:block;max-width:100%;height:auto}
+
+/* Hotbar senjata: bilah overlay di bagian bawah board, gaya Minecraft. */
+.cw-hotbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:2;display:flex;gap:6px;max-width:calc(100% - 20px);padding:10px 6px 6px;border:1px solid var(--gui-line);border-radius:12px;background:color-mix(in srgb,var(--gui-surface) 86%,transparent);box-shadow:0 8px 24px rgba(0,0,0,.35);backdrop-filter:blur(6px);overflow:visible}
+.cw-hotbar .cw-slot{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:64px;height:64px;flex:none;padding:4px;border:2px solid var(--gui-line);border-radius:8px;background:var(--gui-surface-soft);color:var(--gui-ink);cursor:pointer;transition:border-color .12s,transform .12s,background .12s}
+.cw-hotbar .cw-slot:hover:not(:disabled){border-color:var(--gui-accent)}
+.cw-hotbar .cw-slot.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);transform:translateY(-4px);box-shadow:0 0 0 2px color-mix(in srgb,var(--gui-accent) 35%,transparent)}
+.cw-hotbar .cw-slot:disabled{opacity:.45;cursor:not-allowed}
+.cw-hotbar .cw-slot-key{position:absolute;top:2px;left:4px;font:700 9px/1 ui-monospace,monospace;color:var(--gui-muted)}
+.cw-hotbar .cw-slot-icon{font-size:22px;line-height:1}
+.cw-hotbar .cw-slot-name{font:700 8px/1 ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;color:var(--gui-ink);max-width:56px;overflow:hidden;text-overflow:ellipsis}
+.cw-hotbar .cw-slot-ammo{position:absolute;right:4px;bottom:3px;font:700 9px/1 ui-monospace,monospace;color:var(--gui-amber)}
+
+/* Tabs kategori senjata: di atas hotbar, tetap di bawah overlay modal. */
+.cw-tabs{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);z-index:2;display:flex;gap:2px;padding:4px 8px;border:1px solid var(--gui-line);border-radius:8px;background:color-mix(in srgb,var(--gui-surface) 86%,transparent);backdrop-filter:blur(6px);flex-wrap:wrap;justify-content:center;max-width:calc(100% - 20px)}
+.cw-tab{width:28px;height:28px;border:1px solid var(--gui-line);background:var(--gui-surface-soft);color:var(--gui-ink);border-radius:4px;cursor:pointer;font:700 11px/1 ui-monospace,monospace;transition:border-color .12s,background .12s,color .12s}
+.cw-tab:hover{border-color:var(--gui-accent);color:var(--gui-accent)}
+.cw-tab.on{border-color:var(--gui-accent);background:var(--gui-accent-soft);color:var(--gui-accent)}
+
+/* Team turn highlight */
+.cw-team[data-team="0"].turn{background:color-mix(in srgb,#f97316 18%,var(--gui-surface));border-color:#f97316}
+.cw-team[data-team="1"].turn{background:color-mix(in srgb,#0d9488 18%,var(--gui-surface));border-color:#0d9488}
+
+/* Touch pad actions */
+.cw [data-pad] .cw-fire{background:color-mix(in srgb,var(--gui-red) 18%,var(--gui-surface));border-color:var(--gui-red);color:var(--gui-red);font-weight:700}
+.cw [data-pad] [data-weapons]{background:color-mix(in srgb,var(--gui-accent) 14%,var(--gui-surface));border-color:var(--gui-accent);color:var(--gui-accent)}
+
+@media (max-width:640px){
+  .cw [data-board]{padding-top:48px}
+  .cw .gui-info .cw-chip{padding:3px 6px;font-size:9px}
+  .cw .gui-info .cw-chip .cw-bar{width:34px}
+  .cw-hotbar{bottom:8px;gap:3px;padding:4px}
+  .cw-hotbar .cw-slot{width:46px;height:52px}
+  .cw-hotbar .cw-slot-icon{font-size:18px}
+  .cw-hotbar .cw-slot-name{font-size:7px;max-width:40px}
+  .cw-tabs{bottom:72px;padding:3px 6px;gap:2px}
+  .cw-tab{width:24px;height:24px;font-size:9px}
+}
+`;
+
 
 export const META = {
     id: "cats-wars",
@@ -478,138 +541,7 @@ class EffectsSystem {
 }
 
 export function mount(root, context = {}) {
-    // ============= CSS INJECT =============
-    if (!document.getElementById('cats-wars-enhanced-css')) {
-        const style = document.createElement('style');
-        style.id = 'cats-wars-enhanced-css';
-        style.textContent = `
-/* === HOTBAR & WEAPON TABS === */
-.cw-hotbar {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 8px;
-    background: linear-gradient(to top, rgba(0,0,0,0.9), rgba(0,0,0,0.7));
-    border-top: 2px solid rgba(255,255,255,0.2);
-    justify-content: center;
-    max-height: 120px;
-    overflow-y: auto;
-    z-index: 10;
-}
-.cw-tabs {
-    position: absolute;
-    bottom: 125px;
-    left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    gap: 2px;
-    padding: 4px 8px;
-    background: rgba(0,0,0,0.8);
-    border-radius: 8px;
-    z-index: 11;
-    flex-wrap: wrap;
-    justify-content: center;
-    max-width: 90%;
-}
-.cw-tab {
-    width: 28px; height: 28px;
-    border: 1px solid rgba(255,255,255,0.3);
-    background: rgba(255,255,255,0.1);
-    color: #fff; border-radius: 4px;
-    cursor: pointer; font-size: 11px;
-    font-weight: bold; transition: all 0.2s;
-}
-.cw-tab:hover { background: rgba(255,255,255,0.3); transform: scale(1.1); }
-.cw-tab.on {
-    background: linear-gradient(135deg, #f97316, #ea580c);
-    border-color: #fbbf24;
-    box-shadow: 0 0 10px rgba(249, 115, 22, 0.5);
-}
-.cw-slot {
-    display: flex; flex-direction: column;
-    align-items: center; justify-content: center;
-    width: 56px; height: 56px;
-    border: 2px solid rgba(255,255,255,0.2);
-    border-radius: 8px;
-    background: rgba(30,30,40,0.9);
-    color: #fff; cursor: pointer;
-    transition: all 0.15s;
-    position: relative; padding: 2px;
-    font-family: system-ui, sans-serif;
-}
-.cw-slot:hover:not(:disabled) {
-    transform: translateY(-4px) scale(1.05);
-    border-color: #fbbf24;
-    box-shadow: 0 4px 15px rgba(251, 191, 36, 0.3);
-}
-.cw-slot.on {
-    border-color: #22c55e;
-    background: linear-gradient(135deg, rgba(34,197,94,0.3), rgba(22,163,74,0.3));
-    box-shadow: 0 0 20px rgba(34, 197, 94, 0.4), inset 0 0 15px rgba(34, 197, 94, 0.2);
-    animation: weaponPulse 1.5s ease-in-out infinite;
-}
-.cw-slot:disabled { opacity: 0.4; cursor: not-allowed; filter: grayscale(1); }
-@keyframes weaponPulse {
-    0%, 100% { box-shadow: 0 0 20px rgba(34, 197, 94, 0.4), inset 0 0 15px rgba(34, 197, 94, 0.2); }
-    50% { box-shadow: 0 0 30px rgba(34, 197, 94, 0.6), inset 0 0 20px rgba(34, 197, 94, 0.3); }
-}
-.cw-slot-icon { font-size: 20px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.5)); }
-.cw-slot-name {
-    font-size: 7px; font-weight: 600;
-    text-transform: uppercase; letter-spacing: 0.5px;
-    margin-top: 2px; opacity: 0.9;
-    text-align: center; line-height: 1.1;
-    max-width: 52px; overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap;
-}
-.cw-slot-ammo {
-    position: absolute; top: 2px; right: 2px;
-    font-size: 8px; font-weight: bold;
-    background: rgba(0,0,0,0.7);
-    padding: 1px 3px; border-radius: 3px; color: #fbbf24;
-}
-.cw-team[data-team="0"].turn {
-    background: linear-gradient(135deg, rgba(249,115,22,0.3), rgba(249,115,22,0.1)) !important;
-    box-shadow: 0 0 15px rgba(249, 115, 22, 0.3);
-}
-.cw-team[data-team="1"].turn {
-    background: linear-gradient(135deg, rgba(13,148,136,0.3), rgba(13,148,136,0.1)) !important;
-    box-shadow: 0 0 15px rgba(13, 148, 136, 0.3);
-}
-[data-pad] .cw-fire {
-    background: linear-gradient(135deg, #ef4444, #dc2626) !important;
-    border: 2px solid #fca5a5 !important;
-    color: #fff !important; font-weight: bold;
-    text-shadow: 0 2px 4px rgba(0,0,0,0.5);
-    min-width: 80px; padding: 12px 20px !important;
-}
-[data-pad] [data-weapons] {
-    background: linear-gradient(135deg, #8b5cf6, #7c3aed) !important;
-    border: 2px solid #c4b5fd !important;
-    color: #fff !important; font-size: 18px;
-    padding: 10px 16px !important;
-}
-@media (max-width: 768px) {
-    .cw-hotbar { max-height: 80px; padding: 4px; gap: 2px; }
-    .cw-slot { width: 44px; height: 44px; }
-    .cw-slot-icon { font-size: 16px; }
-    .cw-slot-name { font-size: 6px; }
-    .cw-tabs { bottom: 85px; }
-    .cw-tab { width: 24px; height: 24px; font-size: 9px; }
-}
-.cw-hotbar::-webkit-scrollbar { height: 4px; }
-.cw-hotbar::-webkit-scrollbar-track { background: rgba(255,255,255,0.1); border-radius: 2px; }
-.cw-hotbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 2px; }
-@keyframes slideIn { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-.cw-hotbar { animation: slideIn 0.3s ease-out; }
-`;
-        document.head.appendChild(style);
-    }
-
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"cats-wars"), GAME_CSS);
         const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
         const online = mode === "room" && Boolean(room);
         const playerIndex = online && !room.isHost ? 1 : 0;
@@ -3884,6 +3816,8 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+            removeGameStyle(((typeof META!=="undefined"&&META.id)||"cats-wars"));
+            document.getElementById('cats-wars-enhanced-css')?.remove();
             cancelAnimationFrame(raf);
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", kdown);

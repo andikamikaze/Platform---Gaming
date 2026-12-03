@@ -4,7 +4,7 @@ PAPER.IO - claim territory by looping out and back. Cut
 enemy trails to eliminate them, guard your own trail, and
 hold the biggest share when the clock ends.
 ============================================================= */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 export const META = {
   id: "paper-io",
@@ -15,6 +15,36 @@ export const META = {
   art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="40" height="40" rx="5" fill="#0f172a"/><rect x="6" y="26" width="16" height="16" rx="2" fill="#38bdf8" stroke="none" opacity=".9"/><path d="M22 34h12V14H18" stroke="#7dd3fc" stroke-width="4" fill="none"/><rect x="8" y="10" width="10" height="10" rx="2" fill="#f87171" stroke="none"/><circle cx="14" cy="32" r="3.5" fill="#fff" stroke="#0369a1"/></svg>',
   bg: ["#0c4a6e", "#082f49"],
 };
+
+const GAME_CSS = `
+/* ---- paper-io (.pi-) ---- */
+.game-app.pi .gui-board-top{z-index:3;}
+.game-app.pi .gui-ov{z-index:4;}
+.game-app.pi > .game-panel.pi-board[data-board]{
+  position:relative;
+  padding:56px 8px 8px;
+  min-height:min(72dvh,640px);
+  box-sizing:border-box;
+  overflow:hidden;
+  background:#0b1220;
+}
+.game-app.pi > .game-panel.pi-board[data-board]:has(.gui-ov:not([hidden])){
+  flex:0 0 auto;
+  min-height:min(72dvh,640px);
+}
+.game-app.pi .pi-ranks{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%}
+.game-app.pi .pi-rank{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--gui-muted,#94a3b8);background:rgba(255,255,255,.04);padding:3px 8px;border-radius:99px;border:1px solid var(--gui-line,#334155)}
+.game-app.pi .pi-rank.dead{opacity:.45;text-decoration:line-through}
+.game-app.pi .pi-dot{width:9px;height:9px;border-radius:3px;display:inline-block;flex:none}
+.game-app.pi .pi-svg{display:block;width:100%;height:100%;touch-action:none;user-select:none}
+.game-app.pi .pi-win{color:#34d399}
+.game-app.pi .pi-lose{color:#f87171}
+.game-app.pi .pi-over-reason{margin:0}
+@media (max-width:640px){
+  .game-app.pi > .game-panel.pi-board[data-board]{padding-top:48px;}
+  .game-app.pi .pi-rank-name{display:none}
+}
+`;
 
     const W = 34,
         H = 34,
@@ -337,6 +367,7 @@ const TRAILS = ["#7dd3fc", "#fca5a5", "#fde68a", "#c4b5fd"];
 const NAMES = ["You", "Rex", "Ivy", "Zed"];
 
 export function mount(root, context = {}) {
+  ensureGameStyle(META.id, GAME_CSS);
   const { onExit = () => {} } = context;
   const ui = createGameShell(root, {
     prefix: "pi",
@@ -662,6 +693,7 @@ export function mount(root, context = {}) {
   });
 
   buildCells(); renderRanks(); syncUI();
+  document.addEventListener("keydown", onKey);
   active = true;
   raf = requestAnimationFrame(frame);
 
@@ -670,6 +702,7 @@ export function mount(root, context = {}) {
       active = false;
       if (raf) { cancelAnimationFrame(raf); raf = null; }
       document.removeEventListener("keydown", onKey);
+      removeGameStyle(META.id);
     },
   };
 }

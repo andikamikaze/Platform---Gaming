@@ -1,13 +1,41 @@
 /* ==== GAME: space-shooter.js ==== */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
 /*
     - File ini mengikuti template game (META + mount).
   - id META harus sama dengan nama file tanpa .js  ->  "space-shooter".
   - Setelah menyalin file ini, jalankan: node tools/build-games-manifest.mjs
 */
+
+const GAME_CSS = `
+/* ---- space-shooter (.ss-) ---- */
+.ss.game-fill{gap:10px}
+.ss.game-fill>.ss-board[data-board]{position:relative;flex:1 1 auto;min-height:0;width:min(100%,680px);margin:0 auto;padding:0;overflow:hidden;border:1px solid var(--gui-line);border-radius:12px;background:#0b1020}
+.ss.game-fill>.ss-board[data-board]:has(.gui-ov:not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px)}
+.ss .gui-board-top{z-index:3}
+.ss .gui-ov{z-index:4}
+.ss-canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+.ss-status{gap:6px}
+.ss-status .game-status-dot{width:7px;height:7px;border-radius:50%;background:var(--gui-green);flex:none;display:inline-block}
+.ss-dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--gui-accent)}
+.ss-hpbar{display:inline-block;width:52px;height:6px;border-radius:3px;background:var(--gui-line);overflow:hidden;vertical-align:middle;margin:0 2px}
+.ss-hpfill{display:block;height:100%;width:100%;background:#10b981;transition:width .15s ease,background .15s ease}
+.ss-cheatflag{color:var(--gui-amber);border-color:var(--gui-amber);font-weight:700;letter-spacing:.04em}
+.ss-banner{font:700 32px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:#e0e7ff;letter-spacing:.08em;paint-order:stroke;stroke:rgba(11,16,32,.6);stroke-width:4px}
+.ss-bannersub{font:600 13px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:#a5b4fc;paint-order:stroke;stroke:rgba(11,16,32,.5);stroke-width:3px}
+.ss-shiplabel{font:700 9px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:#e0e7ff;letter-spacing:.06em}
+.ss-pad{width:52px;height:44px;border-radius:12px;border:1px solid var(--gui-line-strong);background:color-mix(in srgb,var(--gui-surface) 85%, transparent);color:var(--gui-text);display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;padding:0}
+.ss-pad:active{background:var(--gui-accent-soft);border-color:var(--gui-accent)}
+.ss-pad.fire{border-color:color-mix(in srgb,var(--gui-danger) 45%, var(--gui-line-strong));color:var(--gui-danger)}
+.ss-pad.fire:active{background:var(--gui-danger-soft)}
+.ss-lerp [data-ent]{transition:transform .1s linear}
+@media (max-width:640px){
+  .ss.game-fill>.ss-board[data-board]{flex:0 0 auto;width:100%;aspect-ratio:560/520;min-height:0}
+  .ss.game-fill>.ss-board[data-board]:has(.gui-ov:not([hidden])){aspect-ratio:auto;min-height:min(70dvh,620px)}
+}
+`;
 
 export const META = {
     id: "space-shooter",
@@ -21,6 +49,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || Boolean(room.isHost);
@@ -705,8 +734,8 @@ export function mount(root, context = {}) {
             ship.appendChild(mk("circle", { cx: -12, cy: -4, r: 4, fill: "#0b1020" }));
             ship.appendChild(mk("circle", { cx: 12, cy: -4, r: 4, fill: "#0b1020" }));
             rootG.appendChild(ship);
-            rootG.appendChild(mk("rect", { x: W / 2 - 80, y: 26, width: 160, height: 10, rx: 5, fill: "#ffffff18" }));
-            const fill = mk("rect", { x: W / 2 - 78, y: 28, width: 156, height: 6, rx: 3, fill: "#f87171" });
+            rootG.appendChild(mk("rect", { x: W / 2 - 80, y: 44, width: 160, height: 10, rx: 5, fill: "#ffffff18" }));
+            const fill = mk("rect", { x: W / 2 - 78, y: 46, width: 156, height: 6, rx: 3, fill: "#f87171" });
             rootG.appendChild(fill);
             G.boss.appendChild(rootG);
             view.boss = rootG; view.bossShip = ship; view.bossFill = fill;
@@ -1234,6 +1263,7 @@ export function mount(root, context = {}) {
                 h[0].removeEventListener("pointercancel", h[2]);
             });
             offs.forEach((u) => { try { u(); } catch (err) { } });
+            removeGameStyle(META.id);
         },
     };
 }

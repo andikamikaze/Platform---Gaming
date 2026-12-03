@@ -1,6 +1,58 @@
 /* ==== GAME: block-paint.js ==== */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+import { iconSVG } from "../JS/icons.js";
+
+const GAME_CSS = `
+/* ---- block-paint (.bp-) ---- */
+.bp{--p0:#4f46e5;--p0s:#c7d2fe;--p1:#d97706;--p1s:#fde68a;--ink:#27272a;--line:#e4e4e7}
+.bp .bp-colon{color:#a1a1aa}
+.bp .bp-sw{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.bp .bp-sw0{background:var(--p0)} .bp .bp-sw1{background:var(--p1)}
+.bp .bp-turn{width:8px;height:8px;border-radius:50%;background:#a1a1aa;display:inline-block;flex:none}
+.bp .bp-statuschip{color:var(--gui-muted)}
+.bp .bp-stats p{margin:0;font-size:13px;color:var(--gui-muted);line-height:1.6}
+.bp .bp-grid{--gap:4px;position:relative;display:grid;gap:var(--gap);width:max-content;margin:auto;touch-action:none}
+.bp .bp-puck{position:absolute;left:0;top:0;width:var(--cs);height:var(--cs);display:grid;place-items:center;
+  transform:translate(calc(var(--px)*(var(--cs) + var(--gap))),calc(var(--py)*(var(--cs) + var(--gap))));
+  transition:transform .22s cubic-bezier(.2,.7,.2,1);pointer-events:none;z-index:2}
+.bp .bp-cell{width:var(--cs);height:var(--cs);border-radius:8px;background:#eef0f4;
+  border:1px solid #e3e6ec;transition:background-color .22s ease,border-color .22s ease}
+.bp .bp-cell.bp-wall{background:#232838;border-color:#232838}
+.bp .bp-cell.bp-p0{background:var(--p0s);border-color:#a5b4fc}
+.bp .bp-cell.bp-p1{background:var(--p1s);border-color:#fcd34d}
+.bp .bp-puck.bp-noanim{transition:none}
+.bp .bp-dot{width:62%;height:62%;border-radius:50%;box-shadow:0 0 0 2.5px #fff,0 2px 6px rgba(0,0,0,.18)}
+.bp .bp-puck0 .bp-dot{background:var(--p0)}
+.bp .bp-puck1 .bp-dot{background:var(--p1)}
+.bp .bp-route-mark{position:absolute;left:0;top:0;width:var(--cs);height:var(--cs);display:grid;place-items:center;
+  transform:translate(calc(var(--px)*(var(--cs) + var(--gap))),calc(var(--py)*(var(--cs) + var(--gap)))) rotate(var(--rot,0deg));
+  pointer-events:none;z-index:3}
+.bp .bp-route-mark:not(.bp-route-next){opacity:.62}
+.bp .bp-route-mark i{display:grid;place-items:center;width:70%;height:70%;border-radius:50%;background:rgba(15,23,42,.74)}
+.bp .bp-route-mark.bp-route-next{z-index:4}
+.bp .bp-route-mark.bp-route-next i{background:var(--p0);animation:bp-next-pulse 1.05s ease-in-out infinite}
+@keyframes bp-next-pulse{0%,100%{transform:scale(1);box-shadow:0 0 0 2px color-mix(in srgb,var(--p0) 45%,transparent),0 2px 6px rgba(15,23,42,.3)}50%{transform:scale(1.14);box-shadow:0 0 0 7px color-mix(in srgb,var(--p0) 18%,transparent),0 0 16px var(--p0)}}
+@media(prefers-reduced-motion:reduce){.bp .bp-route-mark.bp-route-next i{animation:none;box-shadow:0 0 0 3px var(--p0)}}
+.bp .bp-route-mark svg{width:62%;height:62%;stroke:#fff}
+.bp .bp-route-note{margin:0 0 10px;color:var(--gui-muted)}
+.bp .bp-route-steps{display:flex;flex-wrap:wrap;gap:5px}
+.bp .bp-route-step{display:inline-flex;align-items:center;gap:4px}
+.bp .bp-route-step b{font:700 9px/1 ui-monospace,monospace;color:var(--gui-muted)}
+.bp :where(svg,canvas,img){max-width:100%;height:auto}
+.bp.game-fill > .bp-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:56px 12px 12px}
+.bp.game-fill > .bp-panel[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.bp .gui-pad.custom-pad{display:none;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);gap:6px;justify-content:center}
+.bp.gui.touch .gui-pad.custom-pad{display:grid}
+.bp .bp-dbtn{display:grid;place-items:center;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);cursor:pointer;min-width:44px;min-height:44px}
+.bp .bp-dbtn:active{background:var(--gui-surface-soft)}
+.bp .bp-dbtn svg{width:20px;height:20px}
+.bp .bp-dbtn.bp-flash{border-color:var(--p0);box-shadow:0 0 0 2px var(--p0s)}
+@media(max-width:640px){
+  .bp.game-fill > .bp-panel[data-board]:has(.gui-board-top){padding-top:72px}
+}
+`;
+
 
 /*
  * BLOCK PAINT - puzzle singleplayer.
@@ -38,7 +90,7 @@ const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const DIR_LIST = ["up", "down", "left", "right"];
 const ARROW_CHAR = { up: "↑", down: "↓", left: "←", right: "→" };
 const ARROW_ROT = { up: "0deg", right: "90deg", down: "180deg", left: "270deg" };
-const ARROW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg>';
+const ARROW_SVG = iconSVG("arrowUp", { size: 24, strokeWidth: 3 });
 
 /* Luncuran: berhenti di dinding / tepi arena. */
 function slide(cells, pos, dir, block) {
@@ -282,6 +334,7 @@ function makeState(levelNo) {
 /* ================= mount ================= */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"block-paint"), GAME_CSS);
     const { onExit = () => { } , category = META.category } = context;
     let state = null;
     let helpOpen = true, cheatsOpen = false, paused = false, routeOpen = false, routeShown = false;
@@ -349,7 +402,13 @@ export function mount(root, context = {}) {
       pad: {
         build(padEl, { mk }) {
           padEl.setAttribute("aria-label", "Direction pad");
-          padEl.insertAdjacentHTML("beforeend", "<button class=\"bp-dbtn\" type=\"button\" data-dir=\"up\" style=\"grid-column:2;grid-row:1\" aria-label=\"Up\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 14l6-6 6 6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"left\" style=\"grid-column:1;grid-row:2\" aria-label=\"Left\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 6l-6 6 6 6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"down\" style=\"grid-column:2;grid-row:2\" aria-label=\"Down\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6 10l6 6 6-6\"></path></svg></button>\r\n    <button class=\"bp-dbtn\" type=\"button\" data-dir=\"right\" style=\"grid-column:3;grid-row:2\" aria-label=\"Right\"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M10 6l6 6-6 6\"></path></svg></button>");
+          const icon = (name) => iconSVG(name, { size: 20, strokeWidth: 2.5 });
+          padEl.insertAdjacentHTML("beforeend",
+            '<button class="bp-dbtn" type="button" data-dir="up" style="grid-column:2;grid-row:1" aria-label="Up">' + icon("arrowUp") + '</button>' +
+            '<button class="bp-dbtn" type="button" data-dir="left" style="grid-column:1;grid-row:2" aria-label="Left">' + icon("arrowLeft") + '</button>' +
+            '<button class="bp-dbtn" type="button" data-dir="down" style="grid-column:2;grid-row:2" aria-label="Down">' + icon("arrowDown") + '</button>' +
+            '<button class="bp-dbtn" type="button" data-dir="right" style="grid-column:3;grid-row:2" aria-label="Right">' + icon("arrowRight") + '</button>'
+          );
         },
       },
     });
@@ -804,6 +863,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"block-paint"));
             clearTimers();
             root.removeEventListener("click", handleClick);
             grid.removeEventListener("pointerdown", onPointerDown);

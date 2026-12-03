@@ -21,7 +21,102 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- arena-battle (.ab-) ---- */
+/* Warna chrome memakai --gui-* (satu sumber dengan kit). Warna tim,
+   fighter, VFX, dan kanvas tetap menjadi identitas gameplay. */
+.ab-app{display:flex;flex-direction:column;width:100%;font-family:system-ui,'Segoe UI',Roboto,sans-serif;color:var(--gui-ink)}
+.ab-app [hidden]{display:none!important}
+.ab-app.game-fill > .game-panel[data-board]{position:relative;flex:1 1 auto;min-height:min(56dvh,560px);aspect-ratio:auto;width:100%;padding:0;border:0;border-radius:14px;overflow:hidden;background:#05070f;user-select:none;-webkit-user-select:none}
+.ab-app .game-panel[data-board] .gui-board-top{z-index:3}
+.ab-app .game-panel[data-board] .gui-ov{z-index:4}
+.ab-app .game-panel[data-board] .gui-ov .gui-card{max-height:calc(100% - 16px)}
+.ab-cv{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
+.ab-fieldhud{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;padding:10px 12px;pointer-events:none;gap:8px;z-index:2}
+.ab-team{display:flex;flex-direction:column;gap:6px;width:200px}
+.ab-chip{background:color-mix(in srgb,var(--gui-surface) 74%,transparent);border:1px solid var(--gui-line);border-radius:9px;padding:5px 8px;font-size:11px;line-height:1.25;color:var(--gui-ink)}
+.ab-chip.red{border-color:rgba(255,77,93,.55)} .ab-chip.cyan{border-color:rgba(41,216,229,.55)}
+.ab-chip.ko{opacity:.55;filter:grayscale(.7)}
+.ab-chip-top{display:flex;justify-content:space-between;gap:6px;font-weight:700}
+.ab-tag{font-size:9px;padding:1px 5px;border-radius:6px;background:var(--gui-accent-soft);color:var(--gui-accent)}
+.ab-bar{height:5px;border-radius:3px;background:var(--gui-line);margin-top:3px;overflow:hidden}
+.ab-bar i{display:block;height:100%;border-radius:3px;transition:width .12s linear}
+.ab-hp i{background:var(--gui-green)}
+.ab-en i{background:var(--gui-accent)}
+.ab-mid{text-align:center;min-width:170px}
+.ab-score{display:flex;justify-content:center;align-items:center;gap:10px;font-size:26px;font-weight:900;text-shadow:0 0 14px var(--gui-accent-soft)}
+.ab-score .r{color:#ff4d5d}.ab-score .c{color:#29d8e5}
+.ab-pips{font-size:11px;letter-spacing:2px}
+.ab-timer{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:2px;color:var(--gui-ink)}
+.ab-timer.sd{color:var(--gui-red);animation:ab-pulse 1s infinite}
+.ab-round{font-size:10px;color:var(--gui-muted);letter-spacing:1px;text-transform:uppercase}
+.ab-banner{position:absolute;left:50%;top:24%;transform:translate(-50%,-50%) scale(.7);font-size:44px;font-weight:900;letter-spacing:2px;opacity:0;pointer-events:none;text-align:center;white-space:nowrap;text-shadow:0 0 24px currentColor,0 2px 0 rgba(0,0,0,.6);transition:opacity .15s,transform .15s}
+.ab-banner.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.ab-banner.count{font-size:88px}
+.ab-banner.small{font-size:24px}
+.ab-toast{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--gui-surface) 90%,transparent);border:1px solid var(--gui-line);color:var(--gui-ink);padding:6px 14px;border-radius:20px;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
+.ab-toast.show{opacity:1}
+.ab-hint{position:absolute;bottom:8px;left:10px;font-size:10px;color:var(--gui-muted);pointer-events:none}
+.ab-vign{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 110px rgba(255,50,60,.55);opacity:0;transition:opacity .3s}
+.ab-screen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:color-mix(in srgb,var(--gui-surface) 90%,transparent);backdrop-filter:blur(4px);padding:18px;overflow:auto;text-align:center;color:var(--gui-ink)}
+.ab-screen.menu{background:color-mix(in srgb,var(--gui-surface) 82%,transparent)}
+.ab-title{font-size:52px;font-weight:900;letter-spacing:4px;color:var(--gui-accent)}
+.ab-sub{font-size:13px;color:var(--gui-muted);max-width:600px;line-height:1.6}
+.ab-btn{pointer-events:auto;cursor:pointer;background:var(--gui-surface);color:var(--gui-ink);border:1px solid var(--gui-line);padding:10px 22px;border-radius:10px;font-size:14px;font-weight:700;letter-spacing:.5px;transition:border-color .15s,background .15s,color .15s,transform .15s;font-family:inherit}
+.ab-btn:hover{border-color:var(--gui-accent);color:var(--gui-accent);transform:translateY(-1px)}
+.ab-btn.primary{background:var(--gui-accent);border-color:var(--gui-accent);color:var(--gui-on-primary);font-size:16px;padding:12px 30px}
+.ab-btn.primary:hover{color:var(--gui-on-primary);opacity:.92}
+.ab-btn.small{padding:6px 12px;font-size:12px}
+.ab-row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-items:center}
+.ab-set{display:flex;gap:6px;align-items:center;font-size:12px;background:var(--gui-surface);border:1px solid var(--gui-line);border-radius:8px;padding:6px 10px;color:var(--gui-ink)}
+.ab-set select{background:var(--gui-surface-soft);color:var(--gui-ink);border:1px solid var(--gui-line);border-radius:6px;padding:3px 6px;font-size:12px}
+.ab-grid{display:grid;grid-template-columns:repeat(4,minmax(130px,170px));gap:10px;justify-content:center}
+.ab-card{pointer-events:auto;cursor:pointer;background:var(--gui-surface);border:1px solid var(--gui-line);border-radius:12px;padding:10px;text-align:left;transition:border-color .15s,background .15s,transform .15s;position:relative;color:var(--gui-ink)}
+.ab-card:hover{transform:translateY(-2px);border-color:var(--gui-accent)}
+.ab-card.sel{border-color:var(--gui-accent);background:var(--gui-accent-soft)}
+.ab-card h4{margin:6px 0 2px;font-size:13px}
+.ab-card .role{font-size:10px;color:var(--gui-muted)}
+.ab-card .sk{font-size:10px;color:var(--gui-accent);margin-top:4px}
+/* Siluet kartu fighter: empat bentuk berbeda, bukan lingkaran + huruf.
+   Warna dasar (background-color) tetap identitas fighter dari data game;
+   detail wajah memakai gradient CSS. */
+.ab-face{position:relative;display:block;width:52px;height:52px;flex:none}
+.ab-face.phantom{clip-path:polygon(50% 0,84% 14%,96% 100%,4% 100%,16% 14%);background-image:radial-gradient(circle 3px at 37% 47%,#ede9fe 98%,transparent),radial-gradient(circle 3px at 63% 47%,#ede9fe 98%,transparent),linear-gradient(180deg,rgba(49,46,129,.5),transparent 58%)}
+.ab-face.luchador{clip-path:polygon(24% 0,76% 0,100% 50%,76% 100%,24% 100%,0 50%);background-image:radial-gradient(ellipse 5px 3px at 36% 42%,#fde047 98%,transparent),radial-gradient(ellipse 5px 3px at 64% 42%,#fde047 98%,transparent),linear-gradient(180deg,transparent 64%,#7c2d12 64%,#7c2d12 68%,transparent 68%)}
+.ab-face.mech{clip-path:polygon(14% 0,86% 0,100% 14%,100% 86%,86% 100%,14% 100%,0 86%,0 14%);background-image:linear-gradient(180deg,transparent 33%,#0c4a6e 33%,#0c4a6e 59%,transparent 59%),linear-gradient(180deg,transparent 39%,#7dd3fc 39%,#7dd3fc 47%,transparent 47%)}
+.ab-face.yeti{clip-path:polygon(8% 0,28% 14%,72% 14%,92% 0,100% 38%,92% 86%,72% 100%,28% 100%,8% 86%,0 38%);background-image:radial-gradient(circle 3px at 36% 52%,#0f172a 98%,transparent),radial-gradient(circle 3px at 64% 52%,#0f172a 98%,transparent),radial-gradient(ellipse 9px 5px at 50% 70%,#f8fafc 98%,transparent)}
+.ab-pickbadges{position:absolute;top:6px;right:6px;display:flex;gap:3px}
+.ab-pb{font-size:9px;font-weight:800;padding:1px 5px;border-radius:6px;color:#0b1226}
+.ab-tabs{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.ab-tab{pointer-events:auto;cursor:pointer;padding:5px 14px;border-radius:8px;border:1px solid var(--gui-line);background:var(--gui-surface);font-size:12px;font-weight:700;color:var(--gui-ink);font-family:inherit}
+.ab-tab.on{border-color:var(--gui-accent);color:var(--gui-accent);background:var(--gui-accent-soft)}
+.ab-table{border-collapse:collapse;font-size:12px;pointer-events:auto}
+.ab-table th,.ab-table td{padding:6px 12px;border-bottom:1px solid var(--gui-line)}
+.ab-table th{color:var(--gui-muted);font-size:10px;text-transform:uppercase;letter-spacing:1px}
+.ab-kbd{display:inline-block;background:var(--gui-surface-soft);border:1px solid var(--gui-line);color:var(--gui-ink);border-radius:5px;padding:1px 7px;font-size:11px;font-family:monospace}
+.ab-ctrl{font-size:12px;text-align:left;line-height:2.1}
+.ab-vol{display:flex;align-items:center;gap:8px;font-size:12px}
+.ab-vol input{width:130px;accent-color:var(--gui-accent)}
+.ab-h2{font-size:26px;font-weight:900;letter-spacing:2px;margin:0;color:var(--gui-ink)}
+@keyframes ab-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@media(max-width:760px){.ab-grid{grid-template-columns:repeat(2,minmax(130px,1fr))}.ab-team{width:128px}.ab-banner{font-size:30px}.ab-title{font-size:34px}.ab-fieldhud{padding:6px}}
+@media (max-width:640px){
+  .ab-app.game-fill > .game-panel[data-board]:not(:is(.ab-screen,.gui-ov):not([hidden])){aspect-ratio:16/10;flex:0 0 auto;min-height:0}
+  .ab-app.game-fill > .game-panel[data-board]:has(:is(.ab-screen,.gui-ov):not([hidden])){flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+  .ab-app .ab-fieldhud{padding:5px 6px}
+  .ab-app .ab-fieldhud .ab-team{width:118px}
+  .ab-app .ab-screen{padding:48px 8px 8px;justify-content:flex-start}
+  .ab-app .gui-ov .gui-card{width:100%;height:100%;max-height:100%;padding:12px;border-radius:12px}
+  .ab-app .gui-help,.ab-app .gui-cheats{scrollbar-width:none}
+  .ab-app .gui-help::-webkit-scrollbar,.ab-app .gui-cheats::-webkit-scrollbar{display:none}
+  .ab-app .ab-grid{grid-template-columns:repeat(2,minmax(120px,1fr))}
+  .ab-app .ab-title{font-size:32px}
+  .ab-app .ab-banner{font-size:28px}
+}
+`;
+
 
 export const META = {
     id: "arena-battle",
@@ -34,6 +129,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"arena-battle"), GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const isHost = !online || Boolean(room.isHost);
@@ -2302,6 +2398,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"arena-battle"));
             cancelAnimationFrame(raf);
             timers = [];
             if (ro) { try { ro.disconnect(); } catch (e) { /* abaikan */ } }

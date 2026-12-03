@@ -5,7 +5,33 @@
  */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- color-sort (.cs-) ---- */
+.cs-panel{position:relative}
+.cs{--cs-accent:#6366f1;--cs-line:rgba(148,163,184,.4)}
+.cs :where(svg,canvas,img){max-width:100%;height:auto}
+.cs .cs-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.cs.game-fill>.cs-panel[data-board]{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.cs .cs-board{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
+.cs .cs-svg{display:block;width:100%;max-width:600px;height:auto;max-height:100%}
+.cs .cs-tube{fill:rgba(148,163,184,.08);stroke:rgba(148,163,184,.55);stroke-width:2;cursor:pointer;transition:stroke .15s}
+.cs .cs-tube:hover{stroke:rgba(148,163,184,.95)}
+.cs .cs-tube.last{stroke:rgba(99,102,241,.5)}
+.cs .cs-tube.done{stroke:#34d399}
+.cs .cs-tube.cur{stroke:var(--cs-accent);stroke-dasharray:4 3}
+.cs .cs-tube.sel{stroke:var(--cs-accent);stroke-width:2.5;stroke-dasharray:none}
+.cs .cs-tube.hint{stroke:#f59e0b;animation:csPulse 1s ease infinite}
+.cs .cs-tube.bad{stroke:#f87171;animation:csShake .3s}
+.cs .cs-check{fill:#34d399;font:700 13px/1 ui-monospace,monospace;text-anchor:middle}
+@keyframes csShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+@keyframes csPulse{0%,100%{stroke-opacity:1}50%{stroke-opacity:.35}}
+.cs .gui-pad{justify-content:center;gap:10px}
+.cs .cs-padbtn{display:grid;place-items:center;min-width:56px;min-height:48px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);color:var(--gui-ink);touch-action:manipulation;cursor:pointer}
+.cs .cs-padbtn:disabled{opacity:.45;cursor:not-allowed}
+`;
+
 
 export const META = {
     id: "color-sort", // harus sama dengan nama file (tanpa .js)
@@ -114,6 +140,7 @@ function generate() {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"color-sort"), GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -550,6 +577,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"color-sort"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);

@@ -11,7 +11,103 @@
 */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- block-shift (.bs-) — sliding block puzzle 4×5 ---- */
+.bs-board{position:relative;display:flex;flex-direction:column;min-height:0;padding:12px;border:1px solid var(--gui-line);border-radius:14px;background:var(--gui-surface-soft);overflow:hidden}
+.bs.game-fill > .bs-board{flex:1 1 auto;min-height:0}
+.bs-board:has(.gui-board-top){padding-top:72px}
+.bs-board:has(.gui-ov:not([hidden])){min-height:min(72dvh,640px)}
+.bs-app .bs-wrap{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:12px;width:100%;min-height:0;flex:1 1 auto;overflow:auto;overscroll-behavior:contain}
+.bs-app .bs-select{display:flex;flex-direction:column;gap:8px}
+.bs-app .bs-modes{display:flex;gap:8px}
+.bs-app .bs-mode{flex:1;border:2px solid rgba(122,90,245,.35);background:rgba(122,90,245,.12);color:#c4b5fd;border-radius:12px;padding:8px 10px;font-weight:800;letter-spacing:2px;font-size:12px;cursor:pointer}
+.bs-app .bs-mode small{display:block;font-weight:600;letter-spacing:.5px;font-size:10px;color:#a78bfa;margin-top:2px}
+.bs-app .bs-mode.is-on{background:linear-gradient(180deg,#8b6cf7,#6d43e8);border-color:#8b6cf7;color:#fff;box-shadow:0 4px 14px rgba(109,67,232,.4)}
+.bs-app .bs-mode.is-on small{color:#e9d5ff}
+.bs-app .bs-modepick{margin:0 0 10px;font-size:12px;line-height:1.5;color:#94a3b8}
+.bs-app .bs-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bs-app .bs-navbtn{width:30px;height:28px;border-radius:8px;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.45);color:#e5e7eb;font-size:14px;cursor:pointer}
+.bs-app .bs-navbtn:hover{background:rgba(122,90,245,.3)}
+.bs-app .bs-puzzle{font-size:12px;font-weight:800;color:#fde68a;letter-spacing:1px}
+.bs-app .bs-count{font-size:11px;color:#94a3b8;margin-left:auto}
+.bs-app .bs-snd{width:26px;height:26px;border-radius:50%;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.45);color:#d1d5db;font-size:11px;cursor:pointer}
+.bs-app .bs-snd.is-off{opacity:.4;text-decoration:line-through}
+.bs-app .bs-stage{display:grid;grid-template-columns:minmax(0,400px) minmax(210px,260px);gap:18px;justify-content:center;align-items:start}
+.bs-app .bs-tray{width:100%;background:linear-gradient(180deg,#241b45,#171130);border-radius:18px;padding:12px 12px 8px;box-shadow:0 12px 26px rgba(30,10,80,.45),inset 0 1px 0 rgba(255,255,255,.08)}
+.bs-app .bs-grid{position:relative;width:100%;aspect-ratio:4/5;background:#120d24;border-radius:12px;box-shadow:inset 0 0 0 2px #0b0718;user-select:none;-webkit-user-select:none}
+.bs-app .bs-grid.is-mini{width:150px}
+.bs-app .bs-pieces{position:absolute;inset:0}
+.bs-app .bs-slot{position:absolute;left:calc(var(--x)*25% + 3px);top:calc(var(--y)*20% + 3px);width:calc(25% - 6px);height:calc(20% - 6px);background:#1d1638;border-radius:8px;box-shadow:inset 0 2px 5px rgba(0,0,0,.6),inset 0 -1px 0 rgba(255,255,255,.04)}
+.bs-app .bs-goalzone{position:absolute;left:calc(25% + 5px);top:calc(60% + 5px);width:calc(50% - 10px);height:calc(40% - 10px);border:2px dashed rgba(255,107,44,.6);border-radius:10px;z-index:0}
+.bs-app .bs-goalzone::after{content:"";position:absolute;inset:22% 20%;clip-path:polygon(50% 10%,94% 90%,6% 90%);background:rgba(255,107,44,.15)}
+.bs-app .bs-goalzone.is-win{border-color:#4ade80;box-shadow:0 0 14px rgba(74,222,128,.5)}
+.bs-app .bs-ghost-red{position:absolute;left:calc(var(--x)*25% + 4px);top:calc(var(--y)*20% + 4px);width:calc(50% - 8px);height:calc(40% - 8px);background:rgba(255,107,44,.2);border:2px dashed rgba(255,107,44,.7);border-radius:10px;z-index:1}
+.bs-app .bs-ghost-red.is-bar{height:calc(20% - 8px)}
+.bs-app .bs-move{position:absolute;left:calc(var(--x)*25% + 5px);top:calc(var(--y)*20% + 5px);width:calc(var(--w)*25% - 10px);height:calc(var(--h)*20% - 10px);border:2px dashed rgba(74,222,128,.8);background:rgba(74,222,128,.16);border-radius:9px;cursor:pointer;animation:bs-pulse 1.4s infinite;z-index:1;padding:0}
+.bs-app .bs-move:hover{background:rgba(74,222,128,.32)}
+.bs-app .bs-move::after{content:attr(data-dir);position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:clamp(16px,3vh,26px);color:rgba(187,247,208,.9)}
+.bs-app .bs-move.is-hint{border-color:rgba(255,212,59,.95);background:rgba(255,212,59,.2);animation:none}
+.bs-app .bs-move.is-hint::after{color:#fde68a}
+.bs-app .bs-piece{position:absolute;left:calc(var(--x)*25%);top:calc(var(--y)*20%);width:calc(var(--w)*25%);height:calc(var(--h)*20%);box-sizing:border-box;padding:3px;border:0;background:transparent;cursor:grab;touch-action:none;z-index:2;transition:transform .12s ease;-webkit-tap-highlight-color:transparent}
+.bs-app .bs-grid.is-mini .bs-piece{padding:2px;cursor:default}
+.bs-app .bs-piece.is-drag{transition:none;cursor:grabbing;z-index:6}
+.bs-app .bs-piece.is-moved{animation:bs-slide .16s ease-out}
+.bs-app .bs-face{position:relative;display:block;width:100%;height:100%;border-radius:9px;background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(0,0,0,.22)),var(--c);box-shadow:0 3px 5px rgba(0,0,0,.5),inset 0 1px 1px rgba(255,255,255,.35),inset 0 -2px 3px rgba(0,0,0,.3)}
+.bs-app .bs-face::before,.bs-app .bs-face::after{content:"";position:absolute}
+.bs-app .bs-shape-vbar .bs-face::before{inset:8% 22%;clip-path:polygon(50% 0,100% 9%,100% 91%,50% 100%,0 91%,0 9%);background:rgba(0,0,0,.28)}
+.bs-app .bs-shape-vbar .bs-face::after{inset:12% 27%;clip-path:polygon(50% 0,100% 9%,100% 91%,50% 100%,0 91%,0 9%);background:linear-gradient(180deg,rgba(255,255,255,.32),rgba(0,0,0,.12)),var(--c)}
+.bs-app .bs-shape-hbar .bs-face::before{inset:22% 8%;clip-path:polygon(9% 0,91% 0,100% 50%,91% 100%,9% 100%,0 50%);background:rgba(0,0,0,.28)}
+.bs-app .bs-shape-hbar .bs-face::after{inset:27% 12%;clip-path:polygon(9% 0,91% 0,100% 50%,91% 100%,9% 100%,0 50%);background:linear-gradient(180deg,rgba(255,255,255,.32),rgba(0,0,0,.12)),var(--c)}
+.bs-app .bs-shape-dot .bs-face::before{inset:16%;border-radius:6px;background:rgba(0,0,0,.24)}
+.bs-app .bs-shape-dot .bs-face::after{inset:22%;border-radius:5px;background:radial-gradient(circle at 50% 50%,rgba(0,0,0,.2) 0 17%,transparent 18%),linear-gradient(180deg,rgba(255,255,255,.34),rgba(0,0,0,.1)),var(--c)}
+.bs-app .bs-shape-tri .bs-face::before{inset:14% 12%;clip-path:polygon(50% 8%,96% 92%,4% 92%);background:rgba(0,0,0,.28)}
+.bs-app .bs-shape-tri .bs-face::after{inset:21% 19%;clip-path:polygon(50% 8%,96% 92%,4% 92%);background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(0,0,0,.1)),var(--c)}
+.bs-app .bs-piece.is-sel .bs-face{outline:3px solid rgba(255,255,255,.9);outline-offset:-1px;filter:brightness(1.1)}
+.bs-app .bs-piece.is-hint .bs-face{animation:bs-hint 1s infinite}
+.bs-app .bs-piece.is-win .bs-face{outline:3px solid #4ade80;outline-offset:-1px;animation:bs-win 1s infinite}
+.bs-app .bs-exit{display:flex;justify-content:center;align-items:center;gap:14px;width:52%;height:13px;margin:5px auto 0;background:#0b0718;border-radius:0 0 10px 10px;box-shadow:inset 0 2px 4px #000}
+.bs-app .bs-exit i{font-style:normal;font-size:8px;color:#ff6b2c;animation:bs-blink 1.6s infinite}
+.bs-app .bs-exit.is-win i{color:#4ade80;animation:none}
+.bs-app .bs-side{width:260px;display:flex;flex-direction:column;gap:14px;background:rgba(15,23,42,.42);border:1px solid rgba(148,163,184,.16);border-radius:16px;padding:12px}
+.bs-app .bs-mini small{display:block;font-size:10px;letter-spacing:2px;color:#94a3b8;margin-bottom:8px}
+.bs-app .bs-minirow{display:flex;gap:12px;align-items:center}
+.bs-app .bs-minirow p{font-size:11px;color:#cbd5e1;line-height:1.5;margin:0}
+.bs-app .bs-red{color:#ff9b6a}
+.bs-app .bs-legend{display:flex;flex-direction:column;gap:6px}
+.bs-app .bs-legend span{display:flex;align-items:center;gap:7px;font-size:11px;color:#94a3b8}
+.bs-app .bs-legend i{width:12px;height:12px;border-radius:3px}
+.bs-app .bs-tip{font-size:11px;color:#64748b;line-height:1.5;margin:0}
+.bs-app .bs-chip{display:inline-flex;gap:6px;align-items:center;background:rgba(15,23,42,.5);border:1px solid rgba(148,163,184,.25);color:#cbd5e1;border-radius:999px;padding:3px 10px;font-size:11px}
+.bs-app .bs-chip b{color:#c4b5fd}
+.bs-app .bs-chip-note{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
+.bs-app .bs-btn{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#1f2937;color:#e5e7eb;border:1px solid #374151;border-radius:10px;padding:8px 12px;cursor:pointer;font-size:13px}
+.bs-app .bs-btn:hover{background:#283548}
+.bs-app .bs-btn b{color:#c4b5fd}
+.bs-app [data-cheat-grid]{display:grid;gap:8px}
+.bs-app .bs-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.bs-app .bs-stat{background:rgba(148,163,184,.1);border-radius:10px;padding:8px 10px}
+.bs-app .bs-stat u{display:block;text-decoration:none;font-size:10px;letter-spacing:1px;color:#94a3b8;text-transform:uppercase}
+.bs-app .bs-stat b{font-size:16px}
+.bs-app .bs-wait{color:#94a3b8;text-align:center;padding:20px}
+@keyframes bs-slide{from{transform:translate(var(--fx,0),var(--fy,0))}to{transform:translate(0,0)}}
+@keyframes bs-pulse{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes bs-hint{0%,100%{box-shadow:0 0 0 3px rgba(196,181,253,.9)}50%{box-shadow:0 0 0 7px rgba(196,181,253,.3)}}
+@keyframes bs-win{0%,100%{filter:brightness(1)}50%{filter:brightness(1.4)}}
+@keyframes bs-blink{0%,100%{opacity:.35}50%{opacity:1}}
+@media (max-width:760px){
+  .bs-app .bs-stage{grid-template-columns:minmax(0,1fr)}
+  .bs-app .bs-tray{margin:0 auto;max-width:400px}
+  .bs-app .bs-side{width:100%;max-width:400px;margin:0 auto;flex-direction:row;flex-wrap:wrap;align-items:flex-start;gap:12px}
+  .bs-app .bs-side .bs-mini{flex:1 1 100%}
+  .bs-app .bs-side .bs-legend,.bs-app .bs-side .bs-tip{display:none}
+}
+@media (max-width:560px){
+  .bs-board:has(.gui-board-top){padding-top:96px}
+}
+`;
+
 
 export const META = {
   id: "block-shift",
@@ -356,109 +452,18 @@ function trackPath(path, m) {
 
 /* ---------- CSS (disuntik sekali, dilepas saat destroy) ---------- */
 
-const STYLE_ID = "bs-device-style";
-const CSS = `
-.bs-app .bs-wrap{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
-.bs-app .bs-select{display:flex;flex-direction:column;gap:8px}
-.bs-app .bs-modes{display:flex;gap:8px}
-.bs-app .bs-mode{flex:1;border:2px solid rgba(122,90,245,.35);background:rgba(122,90,245,.12);color:#c4b5fd;border-radius:12px;padding:8px 10px;font-weight:800;letter-spacing:2px;font-size:12px;cursor:pointer}
-.bs-app .bs-mode small{display:block;font-weight:600;letter-spacing:.5px;font-size:10px;color:#a78bfa;margin-top:2px}
-.bs-app .bs-mode.is-on{background:linear-gradient(180deg,#8b6cf7,#6d43e8);border-color:#8b6cf7;color:#fff;box-shadow:0 4px 14px rgba(109,67,232,.4)}
-.bs-app .bs-mode.is-on small{color:#e9d5ff}
-.bs-app .bs-modepick{margin:0 0 10px;font-size:12px;line-height:1.5;color:#94a3b8}
-.bs-app .bs-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.bs-app .bs-navbtn{width:30px;height:28px;border-radius:8px;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.45);color:#e5e7eb;font-size:14px;cursor:pointer}
-.bs-app .bs-navbtn:hover{background:rgba(122,90,245,.3)}
-.bs-app .bs-puzzle{font-size:12px;font-weight:800;color:#fde68a;letter-spacing:1px}
-.bs-app .bs-count{font-size:11px;color:#94a3b8;margin-left:auto}
-.bs-app .bs-snd{width:26px;height:26px;border-radius:50%;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.45);color:#d1d5db;font-size:11px;cursor:pointer}
-.bs-app .bs-snd.is-off{opacity:.4;text-decoration:line-through}
-.bs-app .bs-stage{display:grid;grid-template-columns:minmax(0,400px) minmax(210px,260px);gap:18px;justify-content:center;align-items:start}
-.bs-app .bs-tray{width:100%;background:linear-gradient(180deg,#241b45,#171130);border-radius:18px;padding:12px 12px 8px;box-shadow:0 12px 26px rgba(30,10,80,.45),inset 0 1px 0 rgba(255,255,255,.08)}
-.bs-app .bs-grid{position:relative;width:100%;aspect-ratio:4/5;background:#120d24;border-radius:12px;box-shadow:inset 0 0 0 2px #0b0718;user-select:none;-webkit-user-select:none}
-.bs-app .bs-grid.is-mini{width:150px}
-.bs-app .bs-pieces{position:absolute;inset:0}
-.bs-app .bs-slot{position:absolute;left:calc(var(--x)*25% + 3px);top:calc(var(--y)*20% + 3px);width:calc(25% - 6px);height:calc(20% - 6px);background:#1d1638;border-radius:8px;box-shadow:inset 0 2px 5px rgba(0,0,0,.6),inset 0 -1px 0 rgba(255,255,255,.04)}
-.bs-app .bs-goalzone{position:absolute;left:calc(25% + 5px);top:calc(60% + 5px);width:calc(50% - 10px);height:calc(40% - 10px);border:2px dashed rgba(255,107,44,.6);border-radius:10px;z-index:0}
-.bs-app .bs-goalzone::after{content:"";position:absolute;inset:22% 20%;clip-path:polygon(50% 10%,94% 90%,6% 90%);background:rgba(255,107,44,.15)}
-.bs-app .bs-goalzone.is-win{border-color:#4ade80;box-shadow:0 0 14px rgba(74,222,128,.5)}
-.bs-app .bs-ghost-red{position:absolute;left:calc(var(--x)*25% + 4px);top:calc(var(--y)*20% + 4px);width:calc(50% - 8px);height:calc(40% - 8px);background:rgba(255,107,44,.2);border:2px dashed rgba(255,107,44,.7);border-radius:10px;z-index:1}
-.bs-app .bs-ghost-red.is-bar{height:calc(20% - 8px)}
-.bs-app .bs-move{position:absolute;left:calc(var(--x)*25% + 5px);top:calc(var(--y)*20% + 5px);width:calc(var(--w)*25% - 10px);height:calc(var(--h)*20% - 10px);border:2px dashed rgba(74,222,128,.8);background:rgba(74,222,128,.16);border-radius:9px;cursor:pointer;animation:bs-pulse 1.4s infinite;z-index:1;padding:0}
-.bs-app .bs-move:hover{background:rgba(74,222,128,.32)}
-.bs-app .bs-move::after{content:attr(data-dir);position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:clamp(16px,3vh,26px);color:rgba(187,247,208,.9)}
-.bs-app .bs-move.is-hint{border-color:rgba(255,212,59,.95);background:rgba(255,212,59,.2);animation:none}
-.bs-app .bs-move.is-hint::after{color:#fde68a}
-.bs-app .bs-piece{position:absolute;left:calc(var(--x)*25%);top:calc(var(--y)*20%);width:calc(var(--w)*25%);height:calc(var(--h)*20%);box-sizing:border-box;padding:3px;border:0;background:transparent;cursor:grab;touch-action:none;z-index:2;transition:transform .12s ease;-webkit-tap-highlight-color:transparent}
-.bs-app .bs-grid.is-mini .bs-piece{padding:2px;cursor:default}
-.bs-app .bs-piece.is-drag{transition:none;cursor:grabbing;z-index:6}
-.bs-app .bs-piece.is-moved{animation:bs-slide .16s ease-out}
-.bs-app .bs-face{position:relative;display:block;width:100%;height:100%;border-radius:9px;background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(0,0,0,.22)),var(--c);box-shadow:0 3px 5px rgba(0,0,0,.5),inset 0 1px 1px rgba(255,255,255,.35),inset 0 -2px 3px rgba(0,0,0,.3)}
-.bs-app .bs-face::before,.bs-app .bs-face::after{content:"";position:absolute}
-.bs-app .bs-shape-vbar .bs-face::before{inset:8% 22%;clip-path:polygon(50% 0,100% 9%,100% 91%,50% 100%,0 91%,0 9%);background:rgba(0,0,0,.28)}
-.bs-app .bs-shape-vbar .bs-face::after{inset:12% 27%;clip-path:polygon(50% 0,100% 9%,100% 91%,50% 100%,0 91%,0 9%);background:linear-gradient(180deg,rgba(255,255,255,.32),rgba(0,0,0,.12)),var(--c)}
-.bs-app .bs-shape-hbar .bs-face::before{inset:22% 8%;clip-path:polygon(9% 0,91% 0,100% 50%,91% 100%,9% 100%,0 50%);background:rgba(0,0,0,.28)}
-.bs-app .bs-shape-hbar .bs-face::after{inset:27% 12%;clip-path:polygon(9% 0,91% 0,100% 50%,91% 100%,9% 100%,0 50%);background:linear-gradient(180deg,rgba(255,255,255,.32),rgba(0,0,0,.12)),var(--c)}
-.bs-app .bs-shape-dot .bs-face::before{inset:16%;border-radius:6px;background:rgba(0,0,0,.24)}
-.bs-app .bs-shape-dot .bs-face::after{inset:22%;border-radius:5px;background:radial-gradient(circle at 50% 50%,rgba(0,0,0,.2) 0 17%,transparent 18%),linear-gradient(180deg,rgba(255,255,255,.34),rgba(0,0,0,.1)),var(--c)}
-.bs-app .bs-shape-tri .bs-face::before{inset:14% 12%;clip-path:polygon(50% 8%,96% 92%,4% 92%);background:rgba(0,0,0,.28)}
-.bs-app .bs-shape-tri .bs-face::after{inset:21% 19%;clip-path:polygon(50% 8%,96% 92%,4% 92%);background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(0,0,0,.1)),var(--c)}
-.bs-app .bs-piece.is-sel .bs-face{outline:3px solid rgba(255,255,255,.9);outline-offset:-1px;filter:brightness(1.1)}
-.bs-app .bs-piece.is-hint .bs-face{animation:bs-hint 1s infinite}
-.bs-app .bs-piece.is-win .bs-face{outline:3px solid #4ade80;outline-offset:-1px;animation:bs-win 1s infinite}
-.bs-app .bs-exit{display:flex;justify-content:center;align-items:center;gap:14px;width:52%;height:13px;margin:5px auto 0;background:#0b0718;border-radius:0 0 10px 10px;box-shadow:inset 0 2px 4px #000}
-.bs-app .bs-exit i{font-style:normal;font-size:8px;color:#ff6b2c;animation:bs-blink 1.6s infinite}
-.bs-app .bs-exit.is-win i{color:#4ade80;animation:none}
-.bs-app .bs-side{width:260px;display:flex;flex-direction:column;gap:14px;background:rgba(15,23,42,.42);border:1px solid rgba(148,163,184,.16);border-radius:16px;padding:12px}
-.bs-app .bs-mini small{display:block;font-size:10px;letter-spacing:2px;color:#94a3b8;margin-bottom:8px}
-.bs-app .bs-minirow{display:flex;gap:12px;align-items:center}
-.bs-app .bs-minirow p{font-size:11px;color:#cbd5e1;line-height:1.5;margin:0}
-.bs-app .bs-red{color:#ff9b6a}
-.bs-app .bs-legend{display:flex;flex-direction:column;gap:6px}
-.bs-app .bs-legend span{display:flex;align-items:center;gap:7px;font-size:11px;color:#94a3b8}
-.bs-app .bs-legend i{width:12px;height:12px;border-radius:3px}
-.bs-app .bs-tip{font-size:11px;color:#64748b;line-height:1.5;margin:0}
-.bs-app .bs-chip{display:inline-flex;gap:6px;align-items:center;background:rgba(15,23,42,.5);border:1px solid rgba(148,163,184,.25);color:#cbd5e1;border-radius:999px;padding:3px 10px;font-size:11px}
-.bs-app .bs-chip b{color:#c4b5fd}
-.bs-app .bs-chip-note{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
-.bs-app .bs-btn{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#1f2937;color:#e5e7eb;border:1px solid #374151;border-radius:10px;padding:8px 12px;cursor:pointer;font-size:13px}
-.bs-app .bs-btn:hover{background:#283548}
-.bs-app .bs-btn b{color:#c4b5fd}
-.bs-app [data-cheat-grid]{display:grid;gap:8px}
-.bs-app .bs-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-.bs-app .bs-stat{background:rgba(148,163,184,.1);border-radius:10px;padding:8px 10px}
-.bs-app .bs-stat u{display:block;text-decoration:none;font-size:10px;letter-spacing:1px;color:#94a3b8;text-transform:uppercase}
-.bs-app .bs-stat b{font-size:16px}
-.bs-app .bs-wait{color:#94a3b8;text-align:center;padding:20px}
-@keyframes bs-slide{from{transform:translate(var(--fx,0),var(--fy,0))}to{transform:translate(0,0)}}
-@keyframes bs-pulse{0%,100%{opacity:.55}50%{opacity:1}}
-@keyframes bs-hint{0%,100%{box-shadow:0 0 0 3px rgba(196,181,253,.9)}50%{box-shadow:0 0 0 7px rgba(196,181,253,.3)}}
-@keyframes bs-win{0%,100%{filter:brightness(1)}50%{filter:brightness(1.4)}}
-@keyframes bs-blink{0%,100%{opacity:.35}50%{opacity:1}}
-@media (max-width:760px){
-  .bs-app .bs-stage{grid-template-columns:minmax(0,1fr)}
-  .bs-app .bs-tray{margin:0 auto;max-width:400px}
-  .bs-app .bs-side{width:100%;max-width:400px;margin:0 auto;flex-direction:row;flex-wrap:wrap;align-items:flex-start;gap:12px}
-  .bs-app .bs-side .bs-mini{flex:1 1 100%}
-  .bs-app .bs-side .bs-legend,.bs-app .bs-side .bs-tip{display:none}
-}
-`;
+/* (gameplay CSS lives in GAME_CSS above, injected via ensureGameStyle) */
 
 /* ---------- Game ---------- */
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"block-shift"), GAME_CSS);
   const { onExit = () => { }, category = META.category } = context;
   let state = null;
   let destroyed = false;
   let genToken = 0;
 
   root.classList.add("bs-app");
-  if (!document.getElementById(STYLE_ID)) {
-    const s = document.createElement("style");
-    s.id = STYLE_ID;
-    s.textContent = CSS;
-    document.head.appendChild(s);
-  }
 
   const ui = { mode: "classic", tier: 0, idx: 0, sel: "R", round: 0, cheated: false, saved: 0, anim: null };
   const cheats = { hint: false, ghost: false };
@@ -1203,6 +1208,7 @@ export function mount(root, context = {}) {
 
   return {
     destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"block-shift"));
       destroyed = true;
       genToken++;
       cancelDrag();
@@ -1212,8 +1218,6 @@ export function mount(root, context = {}) {
       root.removeEventListener("contextmenu", handleContext);
       document.removeEventListener("keydown", handleKey);
       root.classList.remove("bs-app");
-      const s = document.getElementById(STYLE_ID);
-      if (s) s.remove();
       try { actx && actx.close(); } catch { /* abaikan */ }
     },
   };

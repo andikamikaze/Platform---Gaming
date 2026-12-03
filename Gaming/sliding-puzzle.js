@@ -9,7 +9,24 @@ CSS transform transition. No canvas, no emoji, no assets.
 ============================================================= */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- sliding-puzzle (.slp-) ---- */
+.slp{--ink:#e5e7eb;--mut:#94a3b8;--line:#ffffff1a;--accent:#8b5cf6}
+.slp.game-fill>.slp-board[data-board]{flex:1 1 auto;min-height:0;aspect-ratio:auto}
+.slp-board{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:10px;border:1px solid var(--line);border-radius:12px;background:#111831;overflow:hidden}
+.slp-wrap{width:100%;height:100%;min-height:0;display:flex;align-items:center;justify-content:center}
+.slp-svg{display:block;width:100%;height:100%;max-width:min(100%,520px);max-height:100%;touch-action:manipulation}
+.slp-bg{fill:#111831;stroke:#ffffff14;stroke-width:1}
+.slp-tile{cursor:pointer;transition:transform .13s ease}
+.slp-tile:hover .slp-r{fill:#7c3aed}
+.slp-hint .slp-r{fill:#b45309;stroke:#fbbf24}
+@media (max-width:640px){
+.slp.game-fill>.slp-board[data-board]{flex:0 0 auto;min-height:min(70dvh,620px);aspect-ratio:auto}
+}
+`;
+
 
 export const META = {
     id: "sliding-puzzle",
@@ -22,6 +39,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"sliding-puzzle"), GAME_CSS);
     const { onExit = () => {} , category = META.category} = context;
     const NS = "http://www.w3.org/2000/svg";
     const $ = (s, r) => (r || root).querySelector(s);
@@ -607,6 +625,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"sliding-puzzle"));
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);

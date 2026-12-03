@@ -7,6 +7,77 @@
 
 import { createGameShell } from "../JS/game-ui.js";
 
+const SNL_CSS = `
+/* ---- Snakes and Ladders (.snl) — board layout, overlay safety, game elements ---- */
+.game-app[data-snl].game-fill > .snl-board[data-board]{
+  position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:8px;flex:1 1 auto;min-height:0;width:100%;
+  padding:76px 10px 10px;border:1px solid var(--gui-line);border-radius:12px;
+  background:var(--gui-surface-soft);overflow:hidden;
+}
+.game-app[data-snl].game-fill > .snl-board[data-board]:has(.gui-ov:not([hidden])){
+  flex:0 0 auto;min-height:min(70dvh,620px);
+}
+.game-app[data-snl] .snl-boardsvg{
+  display:block;width:min(100%,72dvh,520px);height:auto;max-width:100%;flex:0 1 auto;
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;
+}
+.game-app[data-snl] .snl-die{
+  display:block;width:56px;height:56px;flex:0 0 auto;cursor:pointer;
+}
+.game-app[data-snl] .snl-die.rolling{animation:snl-die-shake .12s linear infinite}
+@keyframes snl-die-shake{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+.game-app[data-snl] .snl-msg{
+  margin:0;min-height:1.25em;color:var(--gui-ink);font:600 13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center;
+}
+.game-app[data-snl] .snl-caption{
+  min-height:1.2em;color:var(--gui-muted);font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;
+}
+.game-app[data-snl] .snl-chip{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.game-app[data-snl] .snl-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:var(--gui-muted)}
+.game-app[data-snl] .snl-dot.on{background:var(--gui-green);box-shadow:0 0 0 3px color-mix(in srgb,var(--gui-green) 22%,transparent)}
+.game-app[data-snl] .snl-chip select{
+  max-width:140px;padding:2px 4px;border:1px solid var(--gui-line);border-radius:6px;
+  background:var(--gui-surface);color:var(--gui-ink);font:inherit;
+}
+.game-app[data-snl] .snl-token{transition:transform var(--snl-hop,250ms) cubic-bezier(.2,.8,.2,1)}
+.game-app[data-snl] .snl-token.snap{transition:none !important}
+.game-app[data-snl] .snl-token.slide{transition:transform var(--snl-slide,950ms) cubic-bezier(.25,.8,.25,1)}
+.game-app[data-snl] .snl-win{color:var(--gui-green)}
+.game-app[data-snl] .snl-lose{color:var(--gui-red)}
+.game-app[data-snl] .snl-note{margin:.35em 0 0;color:var(--gui-muted);font-size:12px}
+.game-app[data-snl] .snl-cheatgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.game-app[data-snl] .snl-btn{
+  padding:8px 10px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);
+  color:var(--gui-ink);font:600 12px/1 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;
+}
+.game-app[data-snl] .snl-btn:hover{border-color:var(--gui-accent);background:var(--gui-accent-soft)}
+.game-app[data-snl] .snl-check{display:flex;align-items:center;gap:8px;margin:8px 0;color:var(--gui-ink);font-size:13px}
+.game-app[data-snl] .snl-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 12px}
+.game-app[data-snl] .snl-row input[type="number"],
+.game-app[data-snl] .snl-row input[type="text"]{
+  flex:1 1 90px;min-width:0;padding:8px 10px;border:1px solid var(--gui-line);border-radius:10px;
+  background:var(--gui-surface);color:var(--gui-ink);font:600 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+.game-app[data-snl] [data-ov="cheat"] h4{margin:12px 0 6px;color:var(--gui-muted);font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase}
+.game-app[data-snl] [data-ov="cheat"] h4:first-child{margin-top:0}
+.game-app[data-snl].is-paused .snl-board[data-board]{filter:saturate(.85)}
+@media (max-width:640px){
+  .game-app[data-snl].game-fill > .snl-board[data-board]{padding:72px 6px 8px;gap:6px}
+  .game-app[data-snl] .snl-boardsvg{width:min(100%,62dvh,100vw - 24px)}
+  .game-app[data-snl] .snl-die{width:48px;height:48px}
+  .game-app[data-snl] .snl-msg{font-size:12px}
+  .game-app[data-snl] .snl-caption{font-size:10px}
+  .game-app[data-snl] .snl-chip select{max-width:112px}
+  .game-app[data-snl] .gui-board-top [data-seed],
+  .game-app[data-snl] .gui-board-top [data-hud="first"]{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .game-app[data-snl] .snl-token,.game-app[data-snl] .snl-token.slide{transition:none}
+  .game-app[data-snl] .snl-die.rolling{animation:none}
+}
+`;
+
 export const META = {
     id: "snakes-and-ladders", // harus sama dengan nama file (tanpa .js)
     name: "Snakes and Ladders",
@@ -24,6 +95,10 @@ export function mount(root, context = {}) {
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = room?.room || null;
     let state = null;
+    const styleEl = document.createElement("style");
+    styleEl.dataset.snlStyle = META.id;
+    styleEl.textContent = SNL_CSS;
+    document.head.appendChild(styleEl);
 
     /* ---------------- konstanta ---------------- */
     const CELL = 44, M = 8;
@@ -1013,6 +1088,7 @@ export function mount(root, context = {}) {
             root.removeEventListener("pointerleave", hideHl);
             document.removeEventListener("keydown", handleKey);
             subs.forEach((u) => { try { u(); } catch { } });
+            styleEl.remove();
             root.replaceChildren();
         },
     };

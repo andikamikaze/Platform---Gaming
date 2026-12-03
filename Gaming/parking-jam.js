@@ -4,7 +4,69 @@
    Setelah mengubah META, jalankan: node tools/build-games-manifest.mjs */
 
 import { iconSVG } from "../JS/icons.js";
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- parking-jam (.pj-) ---- */
+.pj{--pj-ink:#292524;--pj-mut:#78716c;--pj-line:#e7e5e4;--pj-paper:#fafaf9;--pj-card:#fff;--pj-amber:#f59e0b;--pj-soft:#f5f5f4}
+.pj .pj-board{position:relative;display:flex;align-items:center;justify-content:center;width:100%;flex:1 1 auto;min-height:min(70dvh,560px);padding:88px 10px 12px;border:0;border-radius:12px;background:var(--pj-paper);overflow:hidden;outline:none;user-select:none;-webkit-user-select:none;box-sizing:border-box}
+.pj .pj-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.pj .pj-board:focus-visible{outline:3px solid color-mix(in srgb,var(--pj-amber) 45%,transparent);outline-offset:2px}
+.pj .pj-svg{display:block;width:min(100%,560px);height:auto;max-width:100%;max-height:100%;aspect-ratio:354/320;background:var(--pj-paper);touch-action:none;cursor:grab}
+.pj .pj-grid line{stroke:#eae7e2;stroke-width:1}
+.pj .pj-wall{fill:none;stroke:#d6d3d1;stroke-width:3;stroke-linecap:round}
+.pj .pj-exit{pointer-events:none}
+.pj .pj-car{cursor:grab}
+.pj .pj-car.sel .pj-body{stroke:var(--pj-amber);stroke-width:3;filter:drop-shadow(0 0 0 rgba(245,158,11,.0))}
+.pj .pj-move{fill:rgba(245,158,11,.18);stroke:var(--pj-amber);stroke-width:2;stroke-dasharray:5 4;cursor:pointer}
+.pj .pj-move:hover{fill:rgba(245,158,11,.28)}
+.pj .pj-hint{animation:pjPulse 1s ease-in-out infinite}
+@keyframes pjPulse{0%,100%{opacity:.35}50%{opacity:1}}
+.pj .pj-escape{animation:pjOut .55s ease forwards}
+@keyframes pjOut{to{transform:translateX(70px);opacity:0}}
+.pj .pj-toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);max-width:min(92%,420px);padding:8px 12px;border-radius:10px;background:rgba(41,37,36,.92);color:#fff;font-size:12px;font-weight:600;line-height:1.35;text-align:center;pointer-events:none;z-index:2;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.pj .pj-toast[hidden]{display:none!important}
+.pj .pj-stats{display:grid;gap:6px;margin:4px 0 2px}
+.pj .pj-stats p{margin:0;color:var(--gui-muted,#78716c);font-size:13px;line-height:1.45}
+.pj .pj-res-title{margin:0;font-size:clamp(22px,3vw,30px);line-height:1.1;font-weight:800;color:var(--gui-ink,#292524)}
+.pj .pj-res-title.win{color:#16a34a}
+.pj .pj-res-title.lose{color:#dc2626}
+.pj .pj-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.pj .pj-link{appearance:none;border:0;background:none;color:var(--gui-muted,#78716c);font:inherit;font-size:11.5px;cursor:pointer;padding:0;text-decoration:underline}
+.pj .gui-info .gui-chip{white-space:nowrap}
+.pj .pj-turn-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#a8a29e;margin-right:4px;vertical-align:middle}
+.pj .pj-turn-dot.live{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}
+.pj .gui-pad[data-el="pad"]{display:grid;gap:8px;justify-items:center;padding:10px;border:1px solid var(--gui-line,#e7e5e4);border-radius:14px;background:var(--gui-surface,#fff)}
+.pj .gui-pad[data-el="pad"][hidden]{display:none!important}
+.pj .gui-pad[data-el="pad"] button{appearance:none;border:1px solid var(--gui-line,#d6d3d1);background:var(--gui-surface-soft,#f5f5f4);color:var(--gui-ink,#292524);border-radius:10px;min-width:52px;min-height:44px;padding:8px 12px;font:inherit;font-weight:700;cursor:pointer}
+.pj .gui-pad[data-el="pad"] button:hover{background:#eceae7}
+.pj .gui-pad[data-el="pad"] button:disabled{opacity:.45;cursor:not-allowed}
+.pj .gui-pad[data-el="pad"] button svg{display:block;width:18px;height:18px;pointer-events:none}
+.pj .gui-pad[data-el="pad"] .pj-pad-mid{display:grid;grid-template-columns:repeat(3,minmax(52px,1fr));gap:8px}
+.pj .gui-pad[data-el="pad"] .wide{width:min(100%,220px)}
+@media (max-width:640px){
+.pj .pj-board{padding-top:82px;min-height:min(68dvh,520px)}
+.pj .pj-board:has(.gui-ov:not([hidden])){min-height:min(70dvh,600px)}
+}
+.pj :where(svg,canvas,img){max-width:100%;height:auto}
+:root[data-theme="dark"] .pj{--pj-ink:#f5f5f4;--pj-mut:#b8b0a8;--pj-line:#3a352f;--pj-paper:#1c1917;--pj-card:#262220;--pj-amber:#fbbf24;--pj-soft:#292524}
+:root[data-theme="dark"] .pj .pj-board{background:#1a1715}
+:root[data-theme="dark"] .pj .pj-svg{background:#1c1917}
+:root[data-theme="dark"] .pj .pj-grid line{stroke:#3a352f}
+:root[data-theme="dark"] .pj .pj-wall{stroke:#57534e}
+:root[data-theme="dark"] .pj .pj-exit{stroke:#fbbf24}
+:root[data-theme="dark"] .pj .pj-move{fill:rgba(251,191,36,.16);stroke:#fbbf24}
+:root[data-theme="dark"] .pj .pj-move:hover{fill:rgba(251,191,36,.26)}
+:root[data-theme="dark"] .pj .pj-car text{fill:rgba(255,255,255,.72)}
+:root[data-theme="dark"] .pj .pj-car rect:not(.pj-body){fill:rgba(255,255,255,.16)}
+:root[data-theme="dark"] .pj .pj-car .pj-body{stroke-opacity:.55}
+:root[data-theme="dark"] .pj .pj-car:not(.main) .pj-body{filter:saturate(.82) brightness(.88)}
+:root[data-theme="dark"] .pj .pj-car.sel .pj-body{stroke:#fbbf24;stroke-opacity:1;filter:none}
+:root[data-theme="dark"] .pj .gui-pad[data-el="pad"]{background:var(--gui-surface,#211d1a);border-color:var(--gui-line,#3a352f)}
+:root[data-theme="dark"] .pj .gui-pad[data-el="pad"] button{background:var(--gui-surface-soft,#2b2622);border-color:var(--gui-line,#4a433c);color:var(--gui-ink,#f5f5f4)}
+:root[data-theme="dark"] .pj .gui-pad[data-el="pad"] button:hover{background:#332d28}
+`;
+
 
 export const META = {
     id: "parking-jam", // harus sama dengan nama file: parking-jam.js
@@ -178,6 +240,7 @@ function botChoose(cars, reps = {}) {
 
 /* ================= mount ================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"parking-jam"), GAME_CSS);
     const { onExit = () => {}, category = META.category } = context;
     let state = null;
     let destroyed = false;
@@ -307,13 +370,13 @@ export function mount(root, context = {}) {
                 padEl.hidden = !padOn;
                 padEl.insertAdjacentHTML(
                     "beforeend",
-                    '<button type="button" data-pad="up" aria-label="Slide up">▲</button>' +
+                    `<button type="button" data-pad="up" aria-label="Slide up">${iconSVG("arrowUp", { size: 18 })}</button>` +
                     '<div class="pj-pad-mid">' +
-                    '<button type="button" data-pad="left" aria-label="Slide left">◀</button>' +
-                    '<button type="button" data-pad="cycle" aria-label="Next car">⟳</button>' +
-                    '<button type="button" data-pad="right" aria-label="Slide right">▶</button>' +
+                    `<button type="button" data-pad="left" aria-label="Slide left">${iconSVG("arrowLeft", { size: 18 })}</button>` +
+                    `<button type="button" data-pad="cycle" aria-label="Next car">${iconSVG("rotateCw", { size: 18 })}</button>` +
+                    `<button type="button" data-pad="right" aria-label="Slide right">${iconSVG("arrowRight", { size: 18 })}</button>` +
                     "</div>" +
-                    '<button type="button" data-pad="down" aria-label="Slide down">▼</button>' +
+                    `<button type="button" data-pad="down" aria-label="Slide down">${iconSVG("arrowDown", { size: 18 })}</button>` +
                     '<button type="button" class="wide" data-pad="exit">Drive for the exit</button>'
                 );
             },
@@ -899,6 +962,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+      removeGameStyle(((typeof META!=="undefined"&&META.id)||"parking-jam"));
             destroyed = true;
             clearTimeout(toastTimer);
             root.removeEventListener("click", handleClick);

@@ -1,5 +1,61 @@
 /* ==== GAME: crossword-mini.js ==== */
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* ---- crossword-mini (.cw-) ---- */
+/* Tiga warna utama â€” ubah di sini:
+   (1) --cw-active       : warna sel & clue aktif
+   (2) --cw-crossword-bg : background kotak crossword
+   (3) --cw-game-bg      : background area game / kotak hitam */
+.cw{--cw-active:#4f6bed;--cw-crossword-bg:#ffffff;--cw-game-bg:#e9edf6;font-variant-numeric:tabular-nums}
+:root[data-theme="dark"] .cw{--cw-active:#5b8cff;--cw-crossword-bg:#2c3a56;--cw-game-bg:#0d1422}
+.cw.game-fill>.cw-board[data-board]{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:58px 12px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--cw-game-bg);overflow:hidden}
+.cw.game-fill>.cw-board[data-board]:has(.gui-ov:not([hidden])){min-height:min(70dvh,620px)}
+.cw [data-board] .gui-board-top{z-index:3}
+.cw [data-board] .gui-ov{z-index:4}
+.cw-wrap{display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;width:100%}
+.cw-main{display:flex;align-items:flex-start;gap:18px;flex:1 1 auto;min-height:0;min-width:0}
+.cw-gridwrap{flex:0 1 min(52%,420px);min-width:0;display:flex;align-items:center;justify-content:center}
+.cw-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:4px;width:min(100%,420px);aspect-ratio:1;padding:6px;border:1px solid var(--gui-line);border-radius:12px;background:var(--cw-game-bg);box-shadow:0 6px 18px rgba(0,0,0,.18);touch-action:manipulation;user-select:none}
+.cw-cell{position:relative;display:grid;place-items:center;min-width:0;min-height:0;border:1px solid color-mix(in srgb,var(--cw-crossword-bg) 80%,var(--gui-ink));border-radius:7px;background:var(--cw-crossword-bg);color:var(--gui-ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:clamp(18px,4.4vw,30px);font-weight:700;line-height:1;cursor:pointer;transition:background .12s,border-color .12s}
+.cw-cell.black{background:var(--cw-game-bg);border-color:transparent;cursor:default;box-shadow:none}
+.cw-cell.word{background:color-mix(in srgb,var(--cw-crossword-bg) 78%,var(--cw-active))}
+.cw-cell.sel{z-index:2;background:var(--cw-active);border-color:var(--cw-active);color:var(--gui-on-primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--cw-active) 35%,transparent)}
+.cw-cell.bad{animation:cw-bad .6s ease-out}
+@keyframes cw-bad{0%,60%{background:var(--gui-red);border-color:var(--gui-red);color:var(--gui-on-primary)}100%{background:var(--cw-crossword-bg)}}
+.cw-cell.ghost>span:last-child{opacity:.4;font-style:italic}
+.cw-num{position:absolute;top:2px;left:4px;font:700 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
+.cw-cell.sel .cw-num{color:var(--gui-on-primary);opacity:.85}
+.cw-clues{flex:1 1 240px;min-width:0;min-height:0;max-height:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;overflow:auto;padding-right:4px}
+.cw-clues>div{min-width:0}
+.cw-clues h3{margin:0 0 8px;font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--cw-active)}
+.cw-clues ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.cw-clue{display:grid;grid-template-columns:auto 1fr auto;align-items:baseline;gap:6px;padding:6px 8px;border:1px solid color-mix(in srgb,var(--cw-crossword-bg) 80%,var(--gui-ink));border-radius:8px;background:var(--cw-crossword-bg);color:var(--gui-muted);font-family:inherit;font-size:11px;font-weight:600;line-height:1.45}
+.cw-clue b{color:var(--gui-ink);font-weight:800}
+.cw-clue em{font:600 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;font-style:normal;color:var(--gui-muted)}
+.cw-clue.active{border-color:var(--cw-active);background:color-mix(in srgb,var(--cw-crossword-bg) 65%,var(--cw-active));color:var(--gui-ink)}
+.cw-clue.done span{text-decoration:line-through;opacity:.6}
+.cw-keys{display:flex;flex-direction:column;align-items:center;gap:5px;flex:none;padding-top:6px;border-top:1px solid var(--gui-line)}
+.cw-krow{display:flex;justify-content:center;gap:4px;width:100%}
+.cw-key{flex:0 1 34px;min-width:0;height:40px;border:1px solid color-mix(in srgb,var(--cw-crossword-bg) 80%,var(--gui-ink));border-radius:6px;background:var(--cw-crossword-bg);color:var(--gui-ink);font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation}
+.cw-key.wide{flex:0 1 58px;font-size:10px;letter-spacing:.04em}
+.cw-key:hover:not(:disabled){border-color:var(--cw-active);color:var(--cw-active)}
+.cw-key:disabled{opacity:.4;cursor:default}
+.cw-toast{position:absolute;left:50%;bottom:14px;z-index:3;transform:translate(-50%,8px);max-width:calc(100% - 32px);padding:8px 14px;border:1px solid color-mix(in srgb,var(--cw-crossword-bg) 80%,var(--gui-ink));border-radius:999px;background:var(--cw-crossword-bg);color:var(--gui-ink);font:700 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s}
+.cw-toast.on{opacity:1;transform:translate(-50%,0)}
+.cw-result-sub{margin:0;color:var(--gui-muted);font:600 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.cw .gui-help>div:last-child{grid-column:1/-1}
+@media (max-width:640px){
+.cw.game-fill>.cw-board[data-board]{padding-top:68px}
+.cw-main{flex-direction:column;align-items:stretch;gap:12px}
+.cw-gridwrap{flex:none;width:100%}
+.cw-grid{width:min(100%,360px);margin:0 auto}
+.cw-clues{flex:none;max-height:none;grid-template-columns:1fr 1fr}
+.cw-krow{gap:3px}
+.cw-key{height:44px;font-size:11px}
+}
+`;
+
 /*
 - Mengikuti template game: export META + export mount(root, context).
 - id META harus sama dengan nama file tanpa .js  ->  crossword-mini.js
@@ -303,6 +359,7 @@ export const _test = { generatePuzzle, buildPuzzle, crisscross, WORDS, FALLBACKS
    dicoba lagi (tanpa giliran bot). Selesai saat semua kotak terisi.
    ============================================================= */
 export function mount(root, context = {}) {
+  ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { } } = context;
     let state = null;
 
@@ -909,6 +966,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
+            removeGameStyle(META.id);
             destroyed = true;
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);

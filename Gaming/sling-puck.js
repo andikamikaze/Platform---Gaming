@@ -6,7 +6,59 @@
  * Mode: "ai" (lokal vs bot) dan "room" (online, host-authoritative).
  */
 
-import { createGameShell } from "../JS/game-ui.js";
+import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
+
+const GAME_CSS = `
+/* Sling Puck gameplay styles (recovered + UI-kit overlay fixes) */
+.sp-game{--sp-ink:#0f172a;--sp-mut:#64748b;--sp-line:#e2e8f0;--sp-blue:#2563eb;--sp-red:#ef4444;--sp-ok:#10b981}
+.sp-game [hidden]{display:none!important}
+
+/* Board-top overlay: info + controls above board (z-3), modals above them (z-4) */
+.sp-game .gui-board-top{z-index:3}
+.sp-game .gui-ov{z-index:4}
+
+/* Info chips in board-top overlay */
+.sp-game .sp-chip{font-size:10px;color:var(--sp-mut);background:color-mix(in srgb,var(--gui-surface,#fff) 92%,transparent);border:1px solid var(--gui-border,#e2e8f0);border-radius:999px;padding:4px 8px;display:inline-flex;gap:5px;align-items:center;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.sp-game .sp-chip b{color:var(--sp-ink);font-weight:700;font-variant-numeric:tabular-nums}
+.sp-game .sp-chip.sp-you b{color:var(--sp-blue)}
+.sp-game .sp-chip.sp-foe b{color:var(--sp-red)}
+.sp-game .sp-chip.sp-status{max-width:26ch;overflow:hidden;text-overflow:ellipsis}
+.sp-game .sp-chip.sp-status span{overflow:hidden;text-overflow:ellipsis}
+
+/* Board */
+.sp-game .game-panel[data-board]{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-width:0;min-height:0;padding:6px;background:var(--gui-surface-2,#f8fafc);border:1px solid var(--gui-border,#e2e8f0);border-radius:12px;overflow:hidden}
+.sp-game .sp-board{display:block;height:100%;max-height:100%;width:auto;max-width:100%;aspect-ratio:400/560;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+
+/* Floating message: below board-top overlay, above board, below modals */
+.sp-game .sp-msg{position:absolute;top:46px;left:50%;transform:translateX(-50%);z-index:2;max-width:min(90%,420px);background:rgba(15,23,42,.88);color:#fff;border-radius:999px;padding:6px 12px;font-size:11px;font-weight:600;line-height:1.3;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.sp-game .sp-msg:empty{display:none}
+
+/* Virtual pad */
+.sp-game .sp-pad{display:none;width:100%;max-width:520px;gap:10px;align-items:flex-end;justify-content:center;flex-wrap:wrap;margin:0 auto}
+.sp-game .sp-pad.on{display:flex}
+.sp-game .sp-pad-group{display:flex;flex-direction:column;gap:4px;align-items:center}
+.sp-game .sp-pad-group>span{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--sp-mut)}
+.sp-game .sp-pad-row{display:flex;gap:4px}
+.sp-game .sp-pad button{min-width:44px;min-height:44px;border:1px solid var(--gui-border,#e2e8f0);background:var(--gui-surface,#fff);border-radius:10px;color:var(--sp-ink);font-size:17px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;padding:0 10px}
+.sp-game .sp-pad button:active{background:#eef2f7}
+.sp-game .sp-pad .sp-fire{min-width:88px;background:var(--sp-blue);border-color:var(--sp-blue);color:#fff;letter-spacing:.08em;font-size:13px}
+.sp-game .sp-pad .sp-fire:active{background:#1d4ed8}
+
+/* Result colors */
+.sp-game .sp-win{color:var(--sp-ok)}
+.sp-game .sp-lose{color:var(--sp-red)}
+
+@media (prefers-reduced-motion:reduce){.sp-game *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+@media (max-width:640px){
+  .sp-game .sp-chip{padding:3px 6px;font-size:9px}
+  .sp-game .sp-chip.sp-status{max-width:18ch}
+  .sp-game .sp-msg{top:42px;font-size:10px;padding:5px 10px;max-width:88%}
+  .sp-game .sp-pad{gap:8px}
+  .sp-game .sp-pad button{min-width:42px;min-height:42px}
+  .sp-game .sp-pad .sp-fire{min-width:76px}
+}
+`;
 
 export const META = {
     id: "sling-puck",
@@ -20,6 +72,7 @@ export const META = {
 };
 
 export function mount(root, context = {}) {
+    ensureGameStyle(META.id, GAME_CSS);
     const { mode = "ai", room = null, playerName = "Player", onExit = () => { } } = context;
     const online = mode === "room" && Boolean(room);
     const playerIndex = online && !room.isHost ? 1 : 0;
@@ -975,6 +1028,7 @@ export function mount(root, context = {}) {
             svgEl.removeEventListener("wheel", onWheel);
             holdStops.forEach((fn) => fn());
             subs.forEach((fn) => { try { fn(); } catch { } });
+            removeGameStyle(META.id);
             root.replaceChildren();
         },
     };
