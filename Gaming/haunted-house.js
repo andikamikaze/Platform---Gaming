@@ -87,6 +87,170 @@ const CATCH_R = 26;
 const STAIR_HALF = 35;                       // half horizontal run of a staircase
 const CLUE_KINDS = ["books", "clock", "roses", "calendar"];
 
+const STORAGE_KEY = "hauntedHouseCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+const CAMPAIGN_LEVELS = 100;
+const ENDLESS_BASE = CAMPAIGN_LEVELS + 1;
+
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        if (raw && raw.schemaVersion === PROGRESS_SCHEMA) {
+            return {
+                schemaVersion: PROGRESS_SCHEMA,
+                maxUnlocked: Math.max(1, Math.min(ENDLESS_BASE + 999, raw.maxUnlocked | 0)),
+                bestTimes: raw.bestTimes && typeof raw.bestTimes === "object" ? raw.bestTimes : {},
+            };
+        }
+    } catch (e) { /* ignore */ }
+    // Old random/best-time progress is intentionally not migrated into campaign.
+    return { schemaVersion: PROGRESS_SCHEMA, maxUnlocked: 1, bestTimes: {} };
+}
+function saveProgress(p) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); } catch (e) { /* ignore */ }
+}
+
+const LEVELS = [
+  {"id":1,"name":"Foyer Whispers","objective":"Gather all clues, find the key, and escape.","seed":107919,"time":259,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.279},"lamps":{"startLitChance":0.219},"ghost":{"hunt":89,"roam":55,"flee":170,"dorm":5.5,"chaseP":0.58,"repathHunt":[0.7,0.42],"repathRoam":[1.1,0.55]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":2,"name":"Dusty Hall","objective":"Find 4 clues and escape the front door.","seed":115838,"time":258,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.278},"lamps":{"startLitChance":0.218},"ghost":{"hunt":89,"roam":55,"flee":169,"dorm":5.4,"chaseP":0.58,"repathHunt":[0.69,0.41],"repathRoam":[1.09,0.55]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":3,"name":"Creaking Stairs","objective":"Escape the house with the full code.","seed":123757,"time":257,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.276},"lamps":{"startLitChance":0.217},"ghost":{"hunt":90,"roam":56,"flee":169,"dorm":5.4,"chaseP":0.59,"repathHunt":[0.69,0.41],"repathRoam":[1.09,0.55]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":4,"name":"Flicker","objective":"Find 4 clues and escape the front door.","seed":131676,"time":256,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.275},"lamps":{"startLitChance":0.216},"ghost":{"hunt":90,"roam":56,"flee":169,"dorm":5.4,"chaseP":0.59,"repathHunt":[0.69,0.41],"repathRoam":[1.08,0.54]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":5,"name":"Cold Draft","objective":"Find 4 clues and escape the front door.","seed":139595,"time":256,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.274},"lamps":{"startLitChance":0.215},"ghost":{"hunt":91,"roam":56,"flee":168,"dorm":5.3,"chaseP":0.59,"repathHunt":[0.68,0.41],"repathRoam":[1.08,0.54]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":6,"name":"Locked Memory","objective":"Find 4 clues and escape the front door.","seed":147514,"time":255,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.273},"lamps":{"startLitChance":0.214},"ghost":{"hunt":91,"roam":56,"flee":168,"dorm":5.3,"chaseP":0.59,"repathHunt":[0.68,0.41],"repathRoam":[1.08,0.54]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":7,"name":"Pale Portrait","objective":"Uncover the code and flee before the ghost closes in.","seed":155433,"time":254,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.272},"lamps":{"startLitChance":0.213},"ghost":{"hunt":92,"roam":57,"flee":168,"dorm":5.3,"chaseP":0.6,"repathHunt":[0.68,0.41],"repathRoam":[1.07,0.54]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":8,"name":"Shuttered Room","objective":"Escape the house with the full code.","seed":163352,"time":253,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.27},"lamps":{"startLitChance":0.212},"ghost":{"hunt":92,"roam":57,"flee":167,"dorm":5.2,"chaseP":0.6,"repathHunt":[0.68,0.41],"repathRoam":[1.07,0.54]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":9,"name":"Echoes","objective":"Find the clues in the dark and unlock your way out.","seed":171271,"time":252,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.269},"lamps":{"startLitChance":0.211},"ghost":{"hunt":93,"roam":57,"flee":167,"dorm":5.2,"chaseP":0.6,"repathHunt":[0.67,0.4],"repathRoam":[1.06,0.53]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":10,"name":"First Escape","objective":"Find the clues in the dark and unlock your way out.","seed":179190,"time":251,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.268},"lamps":{"startLitChance":0.21},"ghost":{"hunt":94,"roam":57,"flee":167,"dorm":5.2,"chaseP":0.6,"repathHunt":[0.67,0.4],"repathRoam":[1.06,0.53]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":11,"name":"Shadow Pantry","objective":"Gather all clues, find the key, and escape.","seed":187109,"time":250,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.267},"lamps":{"startLitChance":0.209},"ghost":{"hunt":94,"roam":57,"flee":166,"dorm":5.1,"chaseP":0.6,"repathHunt":[0.67,0.4],"repathRoam":[1.06,0.53]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":12,"name":"Broken Clock","objective":"Gather all clues, find the key, and escape.","seed":195028,"time":249,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.266},"lamps":{"startLitChance":0.208},"ghost":{"hunt":95,"roam":58,"flee":166,"dorm":5.1,"chaseP":0.61,"repathHunt":[0.66,0.4],"repathRoam":[1.05,0.53]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":13,"name":"Red Nursery","objective":"Uncover the code and flee before the ghost closes in.","seed":202947,"time":248,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.264},"lamps":{"startLitChance":0.207},"ghost":{"hunt":95,"roam":58,"flee":165,"dorm":5,"chaseP":0.61,"repathHunt":[0.66,0.4],"repathRoam":[1.05,0.53]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":14,"name":"Attic Rats","objective":"Escape the house with the full code.","seed":210866,"time":247,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.263},"lamps":{"startLitChance":0.206},"ghost":{"hunt":96,"roam":58,"flee":165,"dorm":5,"chaseP":0.61,"repathHunt":[0.66,0.4],"repathRoam":[1.04,0.52]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":15,"name":"Soot Cellar","objective":"Gather all clues, find the key, and escape.","seed":218785,"time":247,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.262},"lamps":{"startLitChance":0.205},"ghost":{"hunt":96,"roam":58,"flee":165,"dorm":5,"chaseP":0.61,"repathHunt":[0.65,0.39],"repathRoam":[1.04,0.52]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":16,"name":"Mirror Hall","objective":"Gather all clues, find the key, and escape.","seed":226704,"time":246,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.261},"lamps":{"startLitChance":0.204},"ghost":{"hunt":97,"roam":59,"flee":164,"dorm":4.9,"chaseP":0.62,"repathHunt":[0.65,0.39],"repathRoam":[1.04,0.52]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":17,"name":"Hidden Latch","objective":"Escape the house with the full code.","seed":234623,"time":245,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.26},"lamps":{"startLitChance":0.203},"ghost":{"hunt":97,"roam":59,"flee":164,"dorm":4.9,"chaseP":0.62,"repathHunt":[0.65,0.39],"repathRoam":[1.03,0.52]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":18,"name":"Whispering Pipes","objective":"Gather all clues, find the key, and escape.","seed":242542,"time":244,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.258},"lamps":{"startLitChance":0.202},"ghost":{"hunt":98,"roam":59,"flee":164,"dorm":4.9,"chaseP":0.62,"repathHunt":[0.65,0.39],"repathRoam":[1.03,0.52]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":19,"name":"Dim Study","objective":"Gather all clues, find the key, and escape.","seed":250461,"time":243,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.257},"lamps":{"startLitChance":0.201},"ghost":{"hunt":98,"roam":59,"flee":163,"dorm":4.8,"chaseP":0.62,"repathHunt":[0.64,0.38],"repathRoam":[1.02,0.51]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":20,"name":"Night Watch","objective":"Escape the house with the full code.","seed":258380,"time":242,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.256},"lamps":{"startLitChance":0.2},"ghost":{"hunt":99,"roam":59,"flee":163,"dorm":4.8,"chaseP":0.62,"repathHunt":[0.64,0.38],"repathRoam":[1.02,0.51]},"items":{"batteries":3,"matches":3,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":21,"name":"Iron Gate","objective":"Find the clues in the dark and unlock your way out.","seed":266299,"time":241,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.255},"lamps":{"startLitChance":0.199},"ghost":{"hunt":100,"roam":60,"flee":163,"dorm":4.8,"chaseP":0.63,"repathHunt":[0.64,0.38],"repathRoam":[1.02,0.51]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":22,"name":"Candle Row","objective":"Gather all clues, find the key, and escape.","seed":274218,"time":240,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.254},"lamps":{"startLitChance":0.198},"ghost":{"hunt":100,"roam":60,"flee":162,"dorm":4.7,"chaseP":0.63,"repathHunt":[0.63,0.38],"repathRoam":[1.01,0.51]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":23,"name":"Fog Parlor","objective":"Uncover the code and flee before the ghost closes in.","seed":282137,"time":239,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.252},"lamps":{"startLitChance":0.197},"ghost":{"hunt":101,"roam":60,"flee":162,"dorm":4.7,"chaseP":0.63,"repathHunt":[0.63,0.38],"repathRoam":[1.01,0.51]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":24,"name":"Silent Library","objective":"Uncover the code and flee before the ghost closes in.","seed":290056,"time":238,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.251},"lamps":{"startLitChance":0.196},"ghost":{"hunt":101,"roam":60,"flee":162,"dorm":4.7,"chaseP":0.63,"repathHunt":[0.63,0.38],"repathRoam":[1,0.5]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":25,"name":"Rust Key","objective":"Uncover the code and flee before the ghost closes in.","seed":297975,"time":238,"nerves":3,"rooms":{"attic":3,"upper":4,"ground":4,"basement":3},"doors":{"openChance":0.25},"lamps":{"startLitChance":0.195},"ghost":{"hunt":102,"roam":61,"flee":161,"dorm":4.6,"chaseP":0.64,"repathHunt":[0.63,0.38],"repathRoam":[1,0.5]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":26,"name":"Bone Corridor","objective":"Gather all clues, find the key, and escape.","seed":305894,"time":237,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.249},"lamps":{"startLitChance":0.194},"ghost":{"hunt":102,"roam":61,"flee":161,"dorm":4.6,"chaseP":0.64,"repathHunt":[0.62,0.37],"repathRoam":[1,0.5]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":27,"name":"Hollow Steps","objective":"Find 4 clues and escape the front door.","seed":313813,"time":236,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.248},"lamps":{"startLitChance":0.193},"ghost":{"hunt":103,"roam":61,"flee":161,"dorm":4.6,"chaseP":0.64,"repathHunt":[0.62,0.37],"repathRoam":[0.99,0.49]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":28,"name":"Grave Kitchen","objective":"Escape the house with the full code.","seed":321732,"time":235,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.246},"lamps":{"startLitChance":0.192},"ghost":{"hunt":103,"roam":61,"flee":160,"dorm":4.5,"chaseP":0.64,"repathHunt":[0.62,0.37],"repathRoam":[0.99,0.49]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":29,"name":"Moth Attic","objective":"Find 4 clues and escape the front door.","seed":329651,"time":234,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.245},"lamps":{"startLitChance":0.191},"ghost":{"hunt":104,"roam":61,"flee":160,"dorm":4.5,"chaseP":0.64,"repathHunt":[0.61,0.37],"repathRoam":[0.98,0.49]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":30,"name":"Chill Vault","objective":"Find 4 clues and escape the front door.","seed":337570,"time":233,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.244},"lamps":{"startLitChance":0.19},"ghost":{"hunt":105,"roam":62,"flee":160,"dorm":4.5,"chaseP":0.65,"repathHunt":[0.61,0.37],"repathRoam":[0.98,0.49]},"items":{"batteries":3,"matches":2,"salts":2},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":31,"name":"Spider Dining","objective":"Escape the house with the full code.","seed":345489,"time":232,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.243},"lamps":{"startLitChance":0.189},"ghost":{"hunt":105,"roam":62,"flee":159,"dorm":4.4,"chaseP":0.65,"repathHunt":[0.61,0.37],"repathRoam":[0.98,0.49]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":32,"name":"Ash Bedroom","objective":"Escape the house with the full code.","seed":353408,"time":231,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.242},"lamps":{"startLitChance":0.188},"ghost":{"hunt":106,"roam":62,"flee":159,"dorm":4.4,"chaseP":0.65,"repathHunt":[0.6,0.36],"repathRoam":[0.97,0.48]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":33,"name":"Dread Landing","objective":"Find 4 clues and escape the front door.","seed":361327,"time":230,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.24},"lamps":{"startLitChance":0.187},"ghost":{"hunt":106,"roam":62,"flee":158,"dorm":4.3,"chaseP":0.65,"repathHunt":[0.6,0.36],"repathRoam":[0.97,0.48]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":34,"name":"Crooked Door","objective":"Find 4 clues and escape the front door.","seed":369246,"time":229,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.239},"lamps":{"startLitChance":0.186},"ghost":{"hunt":107,"roam":62,"flee":158,"dorm":4.3,"chaseP":0.65,"repathHunt":[0.6,0.36],"repathRoam":[0.96,0.48]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":35,"name":"Sighing Walls","objective":"Gather all clues, find the key, and escape.","seed":377165,"time":229,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.238},"lamps":{"startLitChance":0.185},"ghost":{"hunt":107,"roam":63,"flee":158,"dorm":4.3,"chaseP":0.66,"repathHunt":[0.59,0.35],"repathRoam":[0.96,0.48]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":36,"name":"Gloom Gallery","objective":"Uncover the code and flee before the ghost closes in.","seed":385084,"time":228,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.237},"lamps":{"startLitChance":0.184},"ghost":{"hunt":108,"roam":63,"flee":157,"dorm":4.2,"chaseP":0.66,"repathHunt":[0.59,0.35],"repathRoam":[0.96,0.48]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":37,"name":"Dead End","objective":"Uncover the code and flee before the ghost closes in.","seed":393003,"time":227,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.236},"lamps":{"startLitChance":0.183},"ghost":{"hunt":108,"roam":63,"flee":157,"dorm":4.2,"chaseP":0.66,"repathHunt":[0.59,0.35],"repathRoam":[0.95,0.47]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":38,"name":"Wick and Wax","objective":"Find the clues in the dark and unlock your way out.","seed":400922,"time":226,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.234},"lamps":{"startLitChance":0.182},"ghost":{"hunt":109,"roam":63,"flee":157,"dorm":4.2,"chaseP":0.66,"repathHunt":[0.59,0.35],"repathRoam":[0.95,0.47]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":39,"name":"Salt Line","objective":"Uncover the code and flee before the ghost closes in.","seed":408841,"time":225,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.233},"lamps":{"startLitChance":0.181},"ghost":{"hunt":109,"roam":64,"flee":156,"dorm":4.1,"chaseP":0.67,"repathHunt":[0.58,0.35],"repathRoam":[0.94,0.47]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":40,"name":"Black Window","objective":"Gather all clues, find the key, and escape.","seed":416760,"time":224,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.232},"lamps":{"startLitChance":0.18},"ghost":{"hunt":110,"roam":64,"flee":156,"dorm":4.1,"chaseP":0.67,"repathHunt":[0.58,0.35],"repathRoam":[0.94,0.47]},"items":{"batteries":3,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":41,"name":"Rattle Chain","objective":"Uncover the code and flee before the ghost closes in.","seed":424679,"time":223,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.231},"lamps":{"startLitChance":0.179},"ghost":{"hunt":111,"roam":64,"flee":156,"dorm":4.1,"chaseP":0.67,"repathHunt":[0.58,0.35],"repathRoam":[0.94,0.47]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":42,"name":"Storm Cellar","objective":"Gather all clues, find the key, and escape.","seed":432598,"time":222,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.23},"lamps":{"startLitChance":0.178},"ghost":{"hunt":111,"roam":64,"flee":155,"dorm":4,"chaseP":0.67,"repathHunt":[0.57,0.34],"repathRoam":[0.93,0.47]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":43,"name":"Forgotten Toy","objective":"Find the clues in the dark and unlock your way out.","seed":440517,"time":221,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.228},"lamps":{"startLitChance":0.177},"ghost":{"hunt":112,"roam":64,"flee":155,"dorm":4,"chaseP":0.67,"repathHunt":[0.57,0.34],"repathRoam":[0.93,0.47]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":44,"name":"Crimson Hall","objective":"Escape the house with the full code.","seed":448436,"time":220,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.227},"lamps":{"startLitChance":0.176},"ghost":{"hunt":112,"roam":65,"flee":155,"dorm":4,"chaseP":0.68,"repathHunt":[0.57,0.34],"repathRoam":[0.92,0.46]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":45,"name":"Deep Hollow","objective":"Find the clues in the dark and unlock your way out.","seed":456355,"time":220,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.226},"lamps":{"startLitChance":0.175},"ghost":{"hunt":113,"roam":65,"flee":154,"dorm":3.9,"chaseP":0.68,"repathHunt":[0.56,0.34],"repathRoam":[0.92,0.46]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":46,"name":"Hush Hour","objective":"Gather all clues, find the key, and escape.","seed":464274,"time":219,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.225},"lamps":{"startLitChance":0.174},"ghost":{"hunt":113,"roam":65,"flee":154,"dorm":3.9,"chaseP":0.68,"repathHunt":[0.56,0.34],"repathRoam":[0.92,0.46]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":47,"name":"Bleak Stair","objective":"Find 4 clues and escape the front door.","seed":472193,"time":218,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.224},"lamps":{"startLitChance":0.173},"ghost":{"hunt":114,"roam":65,"flee":154,"dorm":3.9,"chaseP":0.68,"repathHunt":[0.56,0.34],"repathRoam":[0.91,0.46]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":48,"name":"Phantom Cook","objective":"Gather all clues, find the key, and escape.","seed":480112,"time":217,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.222},"lamps":{"startLitChance":0.172},"ghost":{"hunt":114,"roam":66,"flee":153,"dorm":3.8,"chaseP":0.69,"repathHunt":[0.56,0.34],"repathRoam":[0.91,0.46]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":49,"name":"Crypt Nook","objective":"Gather all clues, find the key, and escape.","seed":488031,"time":216,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.221},"lamps":{"startLitChance":0.171},"ghost":{"hunt":115,"roam":66,"flee":153,"dorm":3.8,"chaseP":0.69,"repathHunt":[0.55,0.33],"repathRoam":[0.9,0.45]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":50,"name":"Warden Attic","objective":"Escape the house with the full code.","seed":495950,"time":215,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.22},"lamps":{"startLitChance":0.17},"ghost":{"hunt":116,"roam":66,"flee":153,"dorm":3.8,"chaseP":0.69,"repathHunt":[0.55,0.33],"repathRoam":[0.9,0.45]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":51,"name":"Thorn Parlor","objective":"Find the clues in the dark and unlock your way out.","seed":503869,"time":214,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.219},"lamps":{"startLitChance":0.169},"ghost":{"hunt":116,"roam":66,"flee":152,"dorm":3.7,"chaseP":0.69,"repathHunt":[0.55,0.33],"repathRoam":[0.9,0.45]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":52,"name":"Iron Lung","objective":"Find the clues in the dark and unlock your way out.","seed":511788,"time":213,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.218},"lamps":{"startLitChance":0.168},"ghost":{"hunt":117,"roam":66,"flee":152,"dorm":3.7,"chaseP":0.69,"repathHunt":[0.54,0.32],"repathRoam":[0.89,0.45]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":53,"name":"Night Ledger","objective":"Find 4 clues and escape the front door.","seed":519707,"time":212,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.216},"lamps":{"startLitChance":0.167},"ghost":{"hunt":117,"roam":67,"flee":151,"dorm":3.6,"chaseP":0.7,"repathHunt":[0.54,0.32],"repathRoam":[0.89,0.45]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":54,"name":"Pale Cellar","objective":"Find 4 clues and escape the front door.","seed":527626,"time":211,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.215},"lamps":{"startLitChance":0.166},"ghost":{"hunt":118,"roam":67,"flee":151,"dorm":3.6,"chaseP":0.7,"repathHunt":[0.54,0.32],"repathRoam":[0.88,0.44]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":55,"name":"Grim Foyer","objective":"Find 4 clues and escape the front door.","seed":535545,"time":211,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.214},"lamps":{"startLitChance":0.165},"ghost":{"hunt":118,"roam":67,"flee":151,"dorm":3.6,"chaseP":0.7,"repathHunt":[0.53,0.32],"repathRoam":[0.88,0.44]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":56,"name":"Howl Passage","objective":"Find the clues in the dark and unlock your way out.","seed":543464,"time":210,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.213},"lamps":{"startLitChance":0.164},"ghost":{"hunt":119,"roam":67,"flee":150,"dorm":3.5,"chaseP":0.7,"repathHunt":[0.53,0.32],"repathRoam":[0.88,0.44]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":57,"name":"Cinder Room","objective":"Find 4 clues and escape the front door.","seed":551383,"time":209,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.212},"lamps":{"startLitChance":0.163},"ghost":{"hunt":119,"roam":68,"flee":150,"dorm":3.5,"chaseP":0.71,"repathHunt":[0.53,0.32],"repathRoam":[0.87,0.43]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":58,"name":"Dusklight","objective":"Uncover the code and flee before the ghost closes in.","seed":559302,"time":208,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.21},"lamps":{"startLitChance":0.162},"ghost":{"hunt":120,"roam":68,"flee":150,"dorm":3.5,"chaseP":0.71,"repathHunt":[0.53,0.32],"repathRoam":[0.87,0.43]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":59,"name":"Ruin Study","objective":"Gather all clues, find the key, and escape.","seed":567221,"time":207,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.209},"lamps":{"startLitChance":0.161},"ghost":{"hunt":120,"roam":68,"flee":149,"dorm":3.4,"chaseP":0.71,"repathHunt":[0.52,0.31],"repathRoam":[0.86,0.43]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":60,"name":"Sable Kitchen","objective":"Escape the house with the full code.","seed":575140,"time":206,"nerves":3,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.208},"lamps":{"startLitChance":0.16},"ghost":{"hunt":121,"roam":68,"flee":149,"dorm":3.4,"chaseP":0.71,"repathHunt":[0.52,0.31],"repathRoam":[0.86,0.43]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":61,"name":"Witch Mark","objective":"Escape the house with the full code.","seed":583059,"time":205,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.207},"lamps":{"startLitChance":0.159},"ghost":{"hunt":122,"roam":68,"flee":149,"dorm":3.4,"chaseP":0.71,"repathHunt":[0.52,0.31],"repathRoam":[0.86,0.43]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":62,"name":"Grave Draft","objective":"Find the clues in the dark and unlock your way out.","seed":590978,"time":204,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.206},"lamps":{"startLitChance":0.158},"ghost":{"hunt":122,"roam":69,"flee":148,"dorm":3.3,"chaseP":0.72,"repathHunt":[0.51,0.31],"repathRoam":[0.85,0.42]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":63,"name":"Hollow Bell","objective":"Escape the house with the full code.","seed":598897,"time":203,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.204},"lamps":{"startLitChance":0.157},"ghost":{"hunt":123,"roam":69,"flee":148,"dorm":3.3,"chaseP":0.72,"repathHunt":[0.51,0.31],"repathRoam":[0.85,0.42]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":64,"name":"Murk Vault","objective":"Uncover the code and flee before the ghost closes in.","seed":606816,"time":202,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.203},"lamps":{"startLitChance":0.156},"ghost":{"hunt":123,"roam":69,"flee":148,"dorm":3.3,"chaseP":0.72,"repathHunt":[0.51,0.31],"repathRoam":[0.84,0.42]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":65,"name":"Deadbolt","objective":"Escape the house with the full code.","seed":614735,"time":202,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.202},"lamps":{"startLitChance":0.155},"ghost":{"hunt":124,"roam":69,"flee":147,"dorm":3.2,"chaseP":0.72,"repathHunt":[0.5,0.3],"repathRoam":[0.84,0.42]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":66,"name":"Shiver Hall","objective":"Uncover the code and flee before the ghost closes in.","seed":622654,"time":201,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.201},"lamps":{"startLitChance":0.154},"ghost":{"hunt":124,"roam":70,"flee":147,"dorm":3.2,"chaseP":0.73,"repathHunt":[0.5,0.3],"repathRoam":[0.84,0.42]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":67,"name":"Gallows Nook","objective":"Escape the house with the full code.","seed":630573,"time":200,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.2},"lamps":{"startLitChance":0.153},"ghost":{"hunt":125,"roam":70,"flee":147,"dorm":3.2,"chaseP":0.73,"repathHunt":[0.5,0.3],"repathRoam":[0.83,0.41]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":68,"name":"Blackout","objective":"Escape the house with the full code.","seed":638492,"time":199,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.198},"lamps":{"startLitChance":0.152},"ghost":{"hunt":125,"roam":70,"flee":146,"dorm":3.1,"chaseP":0.73,"repathHunt":[0.5,0.3],"repathRoam":[0.83,0.41]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":69,"name":"Last Candle","objective":"Escape the house with the full code.","seed":646411,"time":198,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.197},"lamps":{"startLitChance":0.151},"ghost":{"hunt":126,"roam":70,"flee":146,"dorm":3.1,"chaseP":0.73,"repathHunt":[0.49,0.29],"repathRoam":[0.82,0.41]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":70,"name":"Raven Room","objective":"Find the clues in the dark and unlock your way out.","seed":654330,"time":197,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.196},"lamps":{"startLitChance":0.15},"ghost":{"hunt":127,"roam":70,"flee":146,"dorm":3,"chaseP":0.73,"repathHunt":[0.49,0.29],"repathRoam":[0.82,0.41]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":71,"name":"Tomb Stairs","objective":"Find 4 clues and escape the front door.","seed":662249,"time":196,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.195},"lamps":{"startLitChance":0.149},"ghost":{"hunt":127,"roam":71,"flee":145,"dorm":3,"chaseP":0.74,"repathHunt":[0.49,0.29],"repathRoam":[0.82,0.41]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":72,"name":"Ashen Gate","objective":"Find the clues in the dark and unlock your way out.","seed":670168,"time":195,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.194},"lamps":{"startLitChance":0.148},"ghost":{"hunt":128,"roam":71,"flee":145,"dorm":3,"chaseP":0.74,"repathHunt":[0.48,0.29],"repathRoam":[0.81,0.41]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":73,"name":"Bleeding Wall","objective":"Find 4 clues and escape the front door.","seed":678087,"time":194,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.192},"lamps":{"startLitChance":0.147},"ghost":{"hunt":128,"roam":71,"flee":144,"dorm":2.9,"chaseP":0.74,"repathHunt":[0.48,0.29],"repathRoam":[0.81,0.41]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":74,"name":"Frost Cellar","objective":"Find the clues in the dark and unlock your way out.","seed":686006,"time":193,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.191},"lamps":{"startLitChance":0.146},"ghost":{"hunt":129,"roam":71,"flee":144,"dorm":2.9,"chaseP":0.74,"repathHunt":[0.48,0.29],"repathRoam":[0.8,0.4]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":75,"name":"Doom Parlor","objective":"Find the clues in the dark and unlock your way out.","seed":693925,"time":193,"nerves":2,"rooms":{"attic":4,"upper":5,"ground":5,"basement":4},"doors":{"openChance":0.19},"lamps":{"startLitChance":0.145},"ghost":{"hunt":129,"roam":72,"flee":144,"dorm":2.9,"chaseP":0.74,"repathHunt":[0.47,0.28],"repathRoam":[0.8,0.4]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":76,"name":"Wail Attic","objective":"Escape the house with the full code.","seed":701844,"time":192,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.189},"lamps":{"startLitChance":0.144},"ghost":{"hunt":130,"roam":72,"flee":143,"dorm":2.8,"chaseP":0.75,"repathHunt":[0.47,0.28],"repathRoam":[0.8,0.4]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":77,"name":"No Return","objective":"Uncover the code and flee before the ghost closes in.","seed":709763,"time":191,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.188},"lamps":{"startLitChance":0.143},"ghost":{"hunt":130,"roam":72,"flee":143,"dorm":2.8,"chaseP":0.75,"repathHunt":[0.47,0.28],"repathRoam":[0.79,0.4]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":78,"name":"Iron Silence","objective":"Uncover the code and flee before the ghost closes in.","seed":717682,"time":190,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.186},"lamps":{"startLitChance":0.142},"ghost":{"hunt":131,"roam":72,"flee":143,"dorm":2.8,"chaseP":0.75,"repathHunt":[0.47,0.28],"repathRoam":[0.79,0.4]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":79,"name":"Cryptic Map","objective":"Find the clues in the dark and unlock your way out.","seed":725601,"time":189,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.185},"lamps":{"startLitChance":0.141},"ghost":{"hunt":131,"roam":72,"flee":142,"dorm":2.7,"chaseP":0.75,"repathHunt":[0.46,0.28],"repathRoam":[0.78,0.39]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":80,"name":"Haunt Core","objective":"Gather all clues, find the key, and escape.","seed":733520,"time":188,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.184},"lamps":{"startLitChance":0.14},"ghost":{"hunt":132,"roam":73,"flee":142,"dorm":2.7,"chaseP":0.76,"repathHunt":[0.46,0.28],"repathRoam":[0.78,0.39]},"items":{"batteries":2,"matches":2,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":81,"name":"Midnight Lock","objective":"Find 4 clues and escape the front door.","seed":741439,"time":187,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.183},"lamps":{"startLitChance":0.139},"ghost":{"hunt":133,"roam":73,"flee":142,"dorm":2.7,"chaseP":0.76,"repathHunt":[0.46,0.28],"repathRoam":[0.78,0.39]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":82,"name":"Soul Pantry","objective":"Find 4 clues and escape the front door.","seed":749358,"time":186,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.182},"lamps":{"startLitChance":0.138},"ghost":{"hunt":133,"roam":73,"flee":141,"dorm":2.6,"chaseP":0.76,"repathHunt":[0.45,0.27],"repathRoam":[0.77,0.39]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":83,"name":"Void Stairs","objective":"Find 4 clues and escape the front door.","seed":757277,"time":185,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.18},"lamps":{"startLitChance":0.137},"ghost":{"hunt":134,"roam":73,"flee":141,"dorm":2.6,"chaseP":0.76,"repathHunt":[0.45,0.27],"repathRoam":[0.77,0.39]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":84,"name":"Dusk Requiem","objective":"Gather all clues, find the key, and escape.","seed":765196,"time":184,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.179},"lamps":{"startLitChance":0.136},"ghost":{"hunt":134,"roam":73,"flee":141,"dorm":2.6,"chaseP":0.76,"repathHunt":[0.45,0.27],"repathRoam":[0.76,0.38]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":85,"name":"Bone Chapel","objective":"Uncover the code and flee before the ghost closes in.","seed":773115,"time":184,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.178},"lamps":{"startLitChance":0.135},"ghost":{"hunt":135,"roam":74,"flee":140,"dorm":2.5,"chaseP":0.77,"repathHunt":[0.44,0.26],"repathRoam":[0.76,0.38]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":86,"name":"Final Ledger","objective":"Find 4 clues and escape the front door.","seed":781034,"time":183,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.177},"lamps":{"startLitChance":0.134},"ghost":{"hunt":135,"roam":74,"flee":140,"dorm":2.5,"chaseP":0.77,"repathHunt":[0.44,0.26],"repathRoam":[0.76,0.38]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":87,"name":"Grim Reliquary","objective":"Find the clues in the dark and unlock your way out.","seed":788953,"time":182,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.176},"lamps":{"startLitChance":0.133},"ghost":{"hunt":136,"roam":74,"flee":140,"dorm":2.5,"chaseP":0.77,"repathHunt":[0.44,0.26],"repathRoam":[0.75,0.38]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":88,"name":"Blood Omen","objective":"Find the clues in the dark and unlock your way out.","seed":796872,"time":181,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.174},"lamps":{"startLitChance":0.132},"ghost":{"hunt":136,"roam":74,"flee":139,"dorm":2.4,"chaseP":0.77,"repathHunt":[0.44,0.26],"repathRoam":[0.75,0.38]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":89,"name":"Abyss Hall","objective":"Find the clues in the dark and unlock your way out.","seed":804791,"time":180,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.173},"lamps":{"startLitChance":0.131},"ghost":{"hunt":137,"roam":75,"flee":139,"dorm":2.4,"chaseP":0.78,"repathHunt":[0.43,0.26],"repathRoam":[0.74,0.37]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":90,"name":"Wraith Kitchen","objective":"Gather all clues, find the key, and escape.","seed":812710,"time":179,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.172},"lamps":{"startLitChance":0.13},"ghost":{"hunt":138,"roam":75,"flee":139,"dorm":2.3,"chaseP":0.78,"repathHunt":[0.43,0.26],"repathRoam":[0.74,0.37]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":91,"name":"Nightmare Vault","objective":"Find 4 clues and escape the front door.","seed":820629,"time":178,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.171},"lamps":{"startLitChance":0.129},"ghost":{"hunt":138,"roam":75,"flee":138,"dorm":2.3,"chaseP":0.78,"repathHunt":[0.43,0.26],"repathRoam":[0.74,0.37]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":92,"name":"Phantom Core","objective":"Find 4 clues and escape the front door.","seed":828548,"time":177,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.17},"lamps":{"startLitChance":0.128},"ghost":{"hunt":139,"roam":75,"flee":138,"dorm":2.3,"chaseP":0.78,"repathHunt":[0.42,0.25],"repathRoam":[0.73,0.36]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":93,"name":"Dread Apex","objective":"Escape the house with the full code.","seed":836467,"time":176,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.168},"lamps":{"startLitChance":0.127},"ghost":{"hunt":139,"roam":75,"flee":137,"dorm":2.2,"chaseP":0.78,"repathHunt":[0.42,0.25],"repathRoam":[0.73,0.36]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":94,"name":"The Last Key","objective":"Escape the house with the full code.","seed":844386,"time":175,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.167},"lamps":{"startLitChance":0.126},"ghost":{"hunt":140,"roam":76,"flee":137,"dorm":2.2,"chaseP":0.79,"repathHunt":[0.42,0.25],"repathRoam":[0.72,0.36]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":95,"name":"House Heart","objective":"Find 4 clues and escape the front door.","seed":852305,"time":175,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.166},"lamps":{"startLitChance":0.125},"ghost":{"hunt":140,"roam":76,"flee":137,"dorm":2.2,"chaseP":0.79,"repathHunt":[0.41,0.25],"repathRoam":[0.72,0.36]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":96,"name":"Black Mass","objective":"Escape the house with the full code.","seed":860224,"time":174,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.165},"lamps":{"startLitChance":0.124},"ghost":{"hunt":141,"roam":76,"flee":136,"dorm":2.1,"chaseP":0.79,"repathHunt":[0.41,0.25],"repathRoam":[0.72,0.36]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":97,"name":"Final Breath","objective":"Uncover the code and flee before the ghost closes in.","seed":868143,"time":173,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.164},"lamps":{"startLitChance":0.123},"ghost":{"hunt":141,"roam":76,"flee":136,"dorm":2.1,"chaseP":0.79,"repathHunt":[0.41,0.25],"repathRoam":[0.71,0.35]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":98,"name":"The Long Dark","objective":"Gather all clues, find the key, and escape.","seed":876062,"time":172,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.162},"lamps":{"startLitChance":0.122},"ghost":{"hunt":142,"roam":77,"flee":136,"dorm":2.1,"chaseP":0.8,"repathHunt":[0.41,0.25],"repathRoam":[0.71,0.35]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":99,"name":"Nocturne","objective":"Gather all clues, find the key, and escape.","seed":883981,"time":171,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.161},"lamps":{"startLitChance":0.121},"ghost":{"hunt":142,"roam":77,"flee":135,"dorm":2,"chaseP":0.8,"repathHunt":[0.4,0.24],"repathRoam":[0.7,0.35]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true},
+  {"id":100,"name":"The Hundredth Door","objective":"Escape the house with the full code.","seed":891900,"time":170,"nerves":2,"rooms":{"attic":4,"upper":6,"ground":6,"basement":4},"doors":{"openChance":0.16},"lamps":{"startLitChance":0.12},"ghost":{"hunt":143,"roam":77,"flee":135,"dorm":2,"chaseP":0.8,"repathHunt":[0.4,0.24],"repathRoam":[0.7,0.35]},"items":{"batteries":2,"matches":1,"salts":1},"requiredClues":4,"hasNote":true,"hasKey":true}
+];
+
+function generateCampaignLevel(levelNum) {
+    const n = Math.max(ENDLESS_BASE, levelNum | 0);
+    const t = Math.min(1, (n - 100) / 120);
+    const seed = (n * 2654435761) >>> 0;
+    const roomBoost = n >= 140 ? 2 : 1;
+    return {
+        id: n,
+        name: "Endless Haunt " + (n - 100),
+        objective: "Find 4 clues and escape the endless house.",
+        seed,
+        time: Math.max(140, Math.round(170 - t * 25)),
+        nerves: n >= 160 ? 2 : 2,
+        rooms: { attic: 4, upper: 5 + roomBoost, ground: 5 + roomBoost, basement: 4 },
+        doors: { openChance: Math.max(0.1, +(0.16 - t * 0.04).toFixed(3)) },
+        lamps: { startLitChance: Math.max(0.07, +(0.12 - t * 0.03).toFixed(3)) },
+        ghost: {
+            hunt: Math.round(143 + t * 35),
+            roam: Math.round(77 + t * 18),
+            flee: Math.round(135 - t * 15),
+            dorm: Math.max(1.2, +(2 - t * 0.6).toFixed(1)),
+            chaseP: Math.min(0.88, +(0.8 + t * 0.06).toFixed(2)),
+            repathHunt: [Math.max(0.25, +(0.4 - t * 0.1).toFixed(2)), Math.max(0.15, +(0.24 - t * 0.06).toFixed(2))],
+            repathRoam: [Math.max(0.35, +(0.7 - t * 0.2).toFixed(2)), Math.max(0.2, +(0.35 - t * 0.1).toFixed(2))],
+        },
+        items: { batteries: n >= 130 ? 1 : 2, matches: 1, salts: n >= 150 ? 0 : 1 },
+        requiredClues: 4,
+        hasNote: true,
+        hasKey: true,
+        endless: true,
+    };
+}
+
+function getLevelDef(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    if (n <= CAMPAIGN_LEVELS) return LEVELS[n - 1];
+    return generateCampaignLevel(n);
+}
+
 function mulberry32(seed) {
     let a = seed >>> 0;
     return function () {
@@ -100,8 +264,11 @@ function codeOf(d) { return "" + d.books + d.clock + d.roses + d.calendar; }
 
 /* Random house: 4 floors, rooms separated by doors, stairs between floors.
    The basement hatch is locked; the brass key never spawns in the basement,
-   so every generated house is provably finishable (validated below). */
-function genLevel(seed) {
+   so every generated house is provably finishable (validated below).
+   Level config drives room counts, door/lamp chances, and item placement. */
+function genLevel(levelDefOrSeed) {
+    const cfg = typeof levelDefOrSeed === "number" ? { seed: levelDefOrSeed >>> 0 } : (levelDefOrSeed || {});
+    const seed = (cfg.seed >>> 0) || 1;
     const rnd = mulberry32(seed);
     const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
     const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
@@ -113,12 +280,22 @@ function genLevel(seed) {
         }
         return a;
     };
+    const roomCfg = cfg.rooms || {};
     const defs = [
-        { name: "Attic", types: ["Attic", "Storage", "Crawl Space"], n: 3 },
-        { name: "Upper Floor", types: ["Bedroom", "Study", "Library", "Bathroom"], n: 4 },
-        { name: "Ground Floor", types: ["Kitchen", "Dining", "Living Room", "Hall"], n: 4 },
-        { name: "Basement", types: ["Cellar", "Boiler Room", "Wine Cellar"], n: 3 },
+        { name: "Attic", types: ["Attic", "Storage", "Crawl Space"], n: Math.max(2, roomCfg.attic || 3) },
+        { name: "Upper Floor", types: ["Bedroom", "Study", "Library", "Bathroom"], n: Math.max(3, roomCfg.upper || 4) },
+        { name: "Ground Floor", types: ["Kitchen", "Dining", "Living Room", "Hall"], n: Math.max(3, roomCfg.ground || 4) },
+        { name: "Basement", types: ["Cellar", "Boiler Room", "Wine Cellar"], n: Math.max(2, roomCfg.basement || 3) },
     ];
+    const doorOpenChance = cfg.doors && typeof cfg.doors.openChance === "number" ? cfg.doors.openChance : 0.22;
+    const lampChance = cfg.lamps && typeof cfg.lamps.startLitChance === "number" ? cfg.lamps.startLitChance : 0.15;
+    const itemCfg = cfg.items || {};
+    const batteriesCount = Math.max(0, itemCfg.batteries == null ? 3 : itemCfg.batteries | 0);
+    const matchesCount = Math.max(0, itemCfg.matches == null ? 2 : itemCfg.matches | 0);
+    const saltsCount = Math.max(0, itemCfg.salts == null ? 1 : itemCfg.salts | 0);
+    const hasNote = cfg.hasNote !== false;
+    const hasKey = cfg.hasKey !== false;
+
     const foyerRight = rnd() < 0.5;
     const rooms = [], doors = [], stairs = [], items = [], floors = [];
     let worldW = 0;
@@ -133,14 +310,14 @@ function genLevel(seed) {
             const w = ri(200, 270);
             const room = { id: f + ":" + i, f, i, x0: x, x1: x + w, type: t, sw: null, lampOn: false };
             if (t === "Foyer" || rnd() < 0.55) room.sw = { x: x + ri(45, w - 45) };
-            room.lampOn = t === "Foyer" ? true : rnd() < 0.15;
+            room.lampOn = t === "Foyer" ? true : rnd() < lampChance;
             rooms.push(room); fr.push(room); ids.push(room.id);
             x += w;
         });
         floors.push({ f, name: d.name, y: FLOOR_Y[f], x0: 40, x1: x, rooms: ids });
         worldW = Math.max(worldW, x + 40);
         for (let i = 1; i < fr.length; i++)
-            doors.push({ id: "d" + doors.length, f, x: fr[i].x0, open: rnd() < 0.22 });
+            doors.push({ id: "d" + doors.length, f, x: fr[i].x0, open: rnd() < doorOpenChance });
     });
 
     const byId = {};
@@ -199,12 +376,13 @@ function genLevel(seed) {
         items.push({ id: "i" + items.length, kind, f: room.f, x: bestX, room: room.id, taken: false });
     };
     const free = shuffle(rooms.filter((r) => r.type !== "Foyer"));
-    CLUE_KINDS.forEach((k, idx) => placeIn(free[idx], "clue-" + k));
-    placeIn(free[4], "note");
-    placeIn(pick(rooms.filter((r) => r.f !== 3)), "key");
-    for (let k = 0; k < 3; k++) placeIn(pick(rooms), "battery");
-    for (let k = 0; k < 2; k++) placeIn(pick(rooms), "matches");
-    placeIn(pick(rooms.filter((r) => r.f === 3)), "salts");
+    CLUE_KINDS.forEach((k, idx) => { if (free[idx]) placeIn(free[idx], "clue-" + k); });
+    let freeIdx = CLUE_KINDS.length;
+    if (hasNote && free[freeIdx]) { placeIn(free[freeIdx], "note"); freeIdx++; }
+    if (hasKey) placeIn(pick(rooms.filter((r) => r.f !== 3)), "key");
+    for (let k = 0; k < batteriesCount; k++) placeIn(pick(rooms), "battery");
+    for (let k = 0; k < matchesCount; k++) placeIn(pick(rooms), "matches");
+    for (let k = 0; k < saltsCount; k++) placeIn(pick(rooms.filter((r) => r.f === 3)), "salts");
 
     const digits = {};
     CLUE_KINDS.forEach((k) => { digits[k] = ri(0, 9); });
@@ -215,6 +393,7 @@ function genLevel(seed) {
         seed, worldW, foyerRight, floors, rooms, doors, stairs, items, exit, digits,
         spawn: { f: 2, x: Math.round(fc) },
         ghostSpawn: { f: 0, x: Math.round((attic.x0 + attic.x1) / 2) },
+        levelDef: cfg,
     };
 }
 
@@ -255,15 +434,17 @@ function isSolvable(level) {
     const foyer = level.rooms.find((r) => r.type === "Foyer").id;
     const key = level.items.find((i) => i.kind === "key");
     const reachLocked = bfs(buildAdj(level, false), foyer, null);
-    if (!reachLocked.has(key.room)) return false;      // key must be reachable without the basement
+    if (key && !reachLocked.has(key.room)) return false;      // key must be reachable without the basement
     const reachAll = bfs(buildAdj(level, true), foyer, null);
     return level.rooms.every((r) => reachAll.has(r.id));
 }
-function makeLevel(seed) {
-    let s = seed >>> 0, lvl = genLevel(s);
+function makeLevel(levelDefOrSeed) {
+    const def = typeof levelDefOrSeed === "number" ? { seed: levelDefOrSeed >>> 0 } : (levelDefOrSeed || {});
+    let s = (def.seed >>> 0) || 1;
+    let lvl = genLevel({ ...def, seed: s });
     for (let i = 0; i < 30 && !isSolvable(lvl); i++) {
         s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-        lvl = genLevel(s);
+        lvl = genLevel({ ...def, seed: s });
     }
     return lvl;
 }
@@ -289,7 +470,7 @@ function ghostWaypoints(level, path) {
     return wps;
 }
 
-export const _test = { mulberry32, genLevel, makeLevel, buildAdj, bfs, isSolvable, ghostWaypoints, codeOf, CLUE_KINDS };
+export const _test = { mulberry32, genLevel, makeLevel, buildAdj, bfs, isSolvable, ghostWaypoints, codeOf, CLUE_KINDS, LEVELS, CAMPAIGN_LEVELS, getLevelDef, generateCampaignLevel, STORAGE_KEY, PROGRESS_SCHEMA };
 
 /* ============================ mount ============================ */
 
@@ -305,8 +486,9 @@ export function mount(root, context = {}) {
     const cam = { x: 0, y: 0 };
     const rp = {};                       // smoothed render positions (guest interpolation)
     let toastT = 0, flashT = 0, hover = null;
-    let best = null;
-    try { best = Number(localStorage.getItem(META.bestKey)) || null; } catch (e) { best = null; }
+    let progress = loadProgress();
+    let currentLevelNum = Math.max(1, progress.maxUnlocked || 1);
+    // Legacy best-time key is no longer used for campaign progression; campaign uses STORAGE_KEY.
 
     /* UI lokal: jeda membekukan simulasi; panduan tampil setiap kali game dibuka. */
     let paused = false, pauseAnchor = 0;
@@ -318,8 +500,8 @@ export function mount(root, context = {}) {
       boardClass: "hh-panel",
       category: context.category || META.category,
       hud: {
-        hiddenChips: ["level", "score", "hp", "items"],
-        keys: { time: "time" },
+        hiddenChips: ["score", "hp", "items"],
+        keys: { time: "time", level: "level" },
       },
       info: [
         { raw: '<span class="gui-chip" data-el="nerveChip" title="Nerves">Nerve <span data-hud="nerves"></span></span>' },
@@ -343,7 +525,7 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Goal", paragraphs: [
-              "Find the <b>4 digits</b> hidden in the house and the note that tells their order, then unlock the <b>front door in the Foyer</b>. The ghost drifts through walls - light keeps it away. You have <b>3 nerves</b> and <b>4 minutes</b>.",
+              "Find the <b>4 digits</b> hidden in the house and the note that tells their order, then unlock the <b>front door in the Foyer</b>. Clear <b>100 handcrafted campaign levels</b>, then survive endless haunted houses from Level 101+.",
             ] },
             { title: "Controls", items: [
               '<span class="gui-kbd">A / D</span> or arrows - move left / right',
@@ -386,9 +568,12 @@ export function mount(root, context = {}) {
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         end: {
           title: '<span data-el="endTitle">Game over</span>',
-          body: '<p data-el="endSub"></p>',
-          primary: "Play again", primaryAction: "restart",
-          primaryAttrs: ' data-act="restart"',
+          body: '<p data-el="endSub"></p><p data-el="endLevel" style="margin-top:6px;color:var(--gui-ink-muted)"></p>',
+          cardActions: [
+            { key: "act", value: "nextlevel", label: "Next Level", attrs: ' data-act="nextlevel" data-el="nextBtn"' },
+            { key: "act", value: "restart", label: "Retry Level", attrs: ' data-act="restart"' },
+          ],
+          primary: "",
         },
       },
       pad: {
@@ -446,16 +631,20 @@ export function mount(root, context = {}) {
 
     /* --------------------------- state helpers --------------------------- */
 
-    function freshState(seed) {
-        const level = makeLevel(seed);
+    function freshState(levelNum) {
+        const def = getLevelDef(levelNum);
+        const level = makeLevel(def);
+        const nervesMax = Math.max(1, def.nerves || NERVES);
         const player = {
             f: level.spawn.f, x: level.spawn.x, stair: null,
             face: 1, battery: 100, flash: false, matches: 2, matchT: 0, inv: 0,
         };
         return {
             phase: "intro", seed: level.seed, level, player,
+            levelNum: Math.max(1, levelNum | 0),
+            levelDef: def,
             ghost: { f: level.ghostSpawn.f, x: level.ghostSpawn.x, stair: null, wps: [], wi: 0, repathT: 0, dormT: 0, fleeT: 0, mood: "roam" },
-            nerves: NERVES, timeLeft: GAME_SECONDS,
+            nerves: nervesMax, nervesMax: nervesMax, timeLeft: Math.max(30, def.time || GAME_SECONDS),
             found: { books: null, clock: null, roses: null, calendar: null },
             orderKnown: false, hasKey: false, firstMove: "",
             cheats: { god: false, freeze: false, light: false, power: false, reveal: false },
@@ -485,38 +674,55 @@ export function mount(root, context = {}) {
         return s ? FLOOR_Y[s.fBot] + (FLOOR_Y[s.fTop] - FLOOR_Y[s.fBot]) * g.stair.t : FLOOR_Y[g.f];
     };
 
-    function startRun() {
+    function startRun(levelNum) {
         const prevFx = state ? state.fx : null;
         const prevToast = state ? state.toast : null;
-        state = freshState((Math.random() * 0x7fffffff) | 0);
+        const lvlNum = Math.max(1, levelNum || currentLevelNum || 1);
+        currentLevelNum = lvlNum;
+        state = freshState(lvlNum);
         if (prevFx) { state.fx = prevFx; state.toast = prevToast; }
+        const def = state.levelDef;
         const p = state.player;
         const sp = state.level.spawn;
         p.f = sp.f; p.x = sp.x; p.stair = null; p.face = 1;
         p.battery = 100; p.flash = false; p.matches = 2; p.matchT = 0; p.inv = 0;
         const lv = state.level;
+        const dormS = def.ghost?.dorm ?? DORM_S;
         state.ghost = { f: lv.ghostSpawn.f, x: lv.ghostSpawn.x, stair: null, wps: [], wi: 0, repathT: 0, dormT: 0, fleeT: 0, mood: "roam" };
-        state.nerves = NERVES; state.timeLeft = GAME_SECONDS;
+        state.nerves = Math.max(1, def.nerves || NERVES);
+        state.nervesMax = state.nerves;
+        state.timeLeft = Math.max(30, def.time || GAME_SECONDS);
         state.found = { books: null, clock: null, roses: null, calendar: null };
         state.orderKnown = false; state.hasKey = false;
         state.cheats = { god: false, freeze: false, light: false, power: false, reveal: false };
         state.cheatsUsed = false; state.result = ""; state.timeUsed = 0;
-        state.firstMove = Math.random() < 0.5 ? "player" : "ghost";   // coin toss: who moves first
-        state.ghost.dormT = state.firstMove === "player" ? DORM_S : 0;
+        state.firstMove = Math.random() < 0.5 ? "player" : "ghost";
+        state.ghost.dormT = state.firstMove === "player" ? dormS : 0;
         state.phase = "playing";
         ui.keypad = false; ui.pad = "";
         input.l = input.r = input.u = input.d = 0;
         toast(state.firstMove === "player"
-            ? "Coin toss: you move first - the ghost is dormant for " + DORM_S + "s."
-            : "Coin toss: the ghost moves first - it is already awake!");
+            ? "Level " + lvlNum + ": you move first - ghost dormant for " + dormS + "s."
+            : "Level " + lvlNum + ": the ghost moves first - it is already awake!");
 
         refreshInput();
     }
     function endRun(win, reason) {
         state.phase = win ? "won" : "lost";
         state.result = reason;
-        state.timeUsed = Math.max(0, Math.round(GAME_SECONDS - state.timeLeft));
-
+        const total = Math.max(30, state.levelDef?.time || GAME_SECONDS);
+        state.timeUsed = Math.max(0, Math.round(total - state.timeLeft));
+        state.canAdvance = false;
+        if (win && !state.cheatsUsed) {
+            const lvl = state.levelNum || 1;
+            progress.maxUnlocked = Math.max(progress.maxUnlocked || 1, lvl + 1);
+            const prev = Number(progress.bestTimes[String(lvl)]);
+            if (!prev || state.timeUsed < prev) progress.bestTimes[String(lvl)] = state.timeUsed;
+            saveProgress(progress);
+            state.canAdvance = true;
+        } else if (win) {
+            state.canAdvance = true; // can advance but no record
+        }
     }
 
     /* --------------------------- simulation (host only) --------------------------- */
@@ -572,6 +778,10 @@ export function mount(root, context = {}) {
         const prey = state.player;
         const unlit = lv.rooms.filter((r) => !r.lampOn);
         let targetKey;
+        const gd = state.levelDef?.ghost || {};
+        const chaseP = gd.chaseP ?? CHASE_P;
+        const repathH = gd.repathHunt || [0.5, 0.3];
+        const repathR = gd.repathRoam || [0.9, 0.6];
         if (g.fleeT > 0) {
             let bd = -1; targetKey = ghostRoomKey(g);
             for (const r of unlit) {
@@ -579,7 +789,7 @@ export function mount(root, context = {}) {
                 if (d > bd) { bd = d; targetKey = r.id; }
             }
             g.mood = "flee";
-        } else if (Math.random() < CHASE_P) {
+        } else if (Math.random() < chaseP) {
             const rk = roomAt(prey.f, prey.x).id;
             const lit = lv.rooms.find((r) => r.id === rk).lampOn;
             targetKey = lit ? (unlit.length ? unlit[(Math.random() * unlit.length) | 0].id : rk) : rk;
@@ -591,7 +801,7 @@ export function mount(root, context = {}) {
         const path = bfs(buildAdj(lv, true), ghostRoomKey(g), targetKey);
         g.wps = path && path.length > 1 ? ghostWaypoints(lv, path) : [];
         g.wi = 0;
-        g.repathT = g.mood === "hunt" ? 0.5 + Math.random() * 0.3 : 0.9 + Math.random() * 0.6;
+        g.repathT = g.mood === "hunt" ? repathH[0] + Math.random() * repathH[1] : repathR[0] + Math.random() * repathR[1];
     }
     function stepGhost(dt) {
         const g = state.ghost;
@@ -609,7 +819,8 @@ export function mount(root, context = {}) {
             g.repathT -= dt;
             if (g.repathT <= 0) repathGhost();
         }
-        const speed = g.fleeT > 0 ? GHOST_FLEE : g.mood === "hunt" ? GHOST_HUNT : GHOST_ROAM;
+        const gd = state.levelDef?.ghost || {};
+        const speed = g.fleeT > 0 ? (gd.flee ?? GHOST_FLEE) : g.mood === "hunt" ? (gd.hunt ?? GHOST_HUNT) : (gd.roam ?? GHOST_ROAM);
         const wp = g.wps[g.wi];
         if (wp) {
             if (wp.t === "walk") {
@@ -684,7 +895,7 @@ export function mount(root, context = {}) {
             else if (it.kind === "key") { state.hasKey = true; toast("A brass key! It should open the basement hatch."); }
             else if (it.kind === "battery") { p.battery = Math.min(100, p.battery + 60); toast("Battery pack: torch +60%."); }
             else if (it.kind === "matches") { p.matches = Math.min(6, p.matches + 2); toast("Matchbox: +2 matches."); }
-            else if (it.kind === "salts") { state.nerves = Math.min(NERVES, state.nerves + 1); toast("Calming salts - 1 nerve restored."); }
+            else if (it.kind === "salts") { state.nerves = Math.min(state.nervesMax || NERVES, state.nerves + 1); toast("Calming salts - 1 nerve restored."); }
         } else if (t.kind === "switch") {
             const rm = lv.rooms.find((r) => r.id === t.id);
             rm.lampOn = !rm.lampOn;
@@ -1043,9 +1254,11 @@ export function mount(root, context = {}) {
 
     function syncHud() {
         if (!state) { setTxt(statusEl, "status", "Ready"); return; }
+        shell.setChip("level", String(state.levelNum || 1));
         const me = state.player;
+        const nervesMax = state.nervesMax || NERVES;
         let dots = "";
-        for (let i = 0; i < NERVES; i++)
+        for (let i = 0; i < nervesMax; i++)
             dots += '<span class="hh-dot" style="background:' + (i < state.nerves ? "#f87171" : "#2a3350") + '"></span>';
         if (hudCache.nerves !== dots) { hudCache.nerves = dots; hud.nerves.innerHTML = dots; }
         setTxt(hud.time, "time", fmt(Math.max(0, state.timeLeft)));
@@ -1189,15 +1402,28 @@ export function mount(root, context = {}) {
             seen.phase = state.phase;
             if (state.phase === "won" || state.phase === "lost") {
                 const win = state.phase === "won";
-                $('[data-el="endTitle"]').textContent = win ? "You escaped!" : "The house kept you";
+                const lvl = state.levelNum || 1;
+                const def = state.levelDef || getLevelDef(lvl);
+                $('[data-el="endTitle"]').textContent = win ? (lvl >= CAMPAIGN_LEVELS ? "Level " + lvl + " cleared!" : "Level " + lvl + " escaped!") : "The house kept you";
                 $('[data-el="endTitle"]').style.color = win ? "#4ade80" : "#f87171";
-                if (win && !state.cheatsUsed && (best === null || state.timeUsed < best)) {
-                    best = state.timeUsed;
-                    try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { }
-                }
                 const found = CLUE_KINDS.filter((k) => state.found[k] !== null && state.found[k] !== undefined).length;
+                const bestT = progress.bestTimes[String(lvl)];
                 $('[data-el="endSub"]').textContent = state.result + " Clues " + found + "/4 · Time " + fmt(state.timeUsed) +
-                    (best !== null ? " · Best " + fmt(best) : "") + (state.cheatsUsed ? " · cheats used" : "");
+                    (bestT ? " · Best " + fmt(bestT) : "") + (state.cheatsUsed ? " · cheats used (no record)" : "");
+                const endLevel = $('[data-el="endLevel"]');
+                if (endLevel) {
+                    if (win) {
+                        const next = lvl + 1;
+                        endLevel.textContent = next > CAMPAIGN_LEVELS ? "Endless Level " + next + " unlocked!" : "Level " + next + " unlocked!";
+                    } else {
+                        endLevel.textContent = "Level " + lvl + " — " + (def.name || "Haunted House");
+                    }
+                }
+                const nextBtn = $('[data-el="nextBtn"]');
+                if (nextBtn) {
+                    nextBtn.style.display = win ? "" : "none";
+                    nextBtn.textContent = (lvl + 1) > CAMPAIGN_LEVELS ? "Next Endless" : "Next Level";
+                }
                 ui.keypad = false; ui.cheats = false; ui.journal = false;
             }
             if (state.phase === "playing") { ui.pad = ""; ui.padMsg = "Enter the 4-digit code."; updatePad(); }
@@ -1374,6 +1600,7 @@ export function mount(root, context = {}) {
         switch (el.dataset.act) {
             case "start": ui.help = false; applyAction({ type: "start" }); return;
             case "restart": restartGame(); return;
+            case "nextlevel": if (state && (state.phase === "won" || state.canAdvance)) { ui.help=false; ui.cheats=false; ui.journal=false; ui.keypad=false; if (paused) togglePause(false); startRun((state.levelNum||1)+1); } return;
             case "journal": ui.journal = !ui.journal; if (ui.journal) { ui.cheats = false; if (paused) togglePause(false); } return;
             case "help": toggleHelp(); return;
             case "cheats": toggleCheats(); return;
@@ -1420,7 +1647,7 @@ export function mount(root, context = {}) {
 
     /* --------------------------- wiring --------------------------- */
 
-    state = freshState((Math.random() * 0x7fffffff) | 0);
+    state = freshState(currentLevelNum);
     raf = requestAnimationFrame(frame);
 
     return {

@@ -48,9 +48,11 @@ const GAME_CSS = `
 }
 `;
 
-const ROUNDS = 5,
-    PASS = 3,
-    TIME_LIMIT = 100;
+const CAMPAIGN_LEVELS = 100;
+const TIME_LIMIT = 100;
+const STORAGE_KEY = "target24Campaign_v1";
+const PROGRESS_SCHEMA = 1;
+const LEGACY_STORAGE_KEYS = ["target24Best", "target-24-best", "target24Progress", "target-24-progress"];
 const EPS = 1e-6;
 
 /* ---------- solver: can nums (array of numbers) reach target? ---------- */
@@ -104,16 +106,6 @@ function solveExpr(nums, target) {
     }
     return go(nums.map((n) => ({ v: n, s: fmt(n) })));
 }
-/* generate 4 numbers 1..13 (with repeats) that can reach 24 */
-function makePuzzle() {
-    for (let tries = 0; tries < 200; tries++) {
-        const nums = [];
-        for (let i = 0; i < 4; i++)
-            nums.push(1 + Math.floor(Math.random() * 13));
-        if (solvable(nums, 24)) return nums;
-    }
-    return [3, 3, 8, 8]; /* known-solvable fallback (8/(3-8/3)) */
-}
 function applyOp(a, b, op) {
     switch (op) {
         case "+":
@@ -130,10 +122,188 @@ function fmt(v) {
     if (Math.abs(v - Math.round(v)) < EPS) return String(Math.round(v));
     return String(Math.round(v * 100) / 100);
 }
+
+/* ---------- campaign: 100 handcrafted predefined levels + 101+ endless ---------- */
+/* Each level is one solvable 24-game puzzle: four numbers, combine to 24. */
+const LEVELS = Object.freeze([
+    { id: 1, nums: [2, 3, 9, 3] },
+    { id: 2, nums: [5, 2, 5, 3] },
+    { id: 3, nums: [6, 5, 1, 3] },
+    { id: 4, nums: [3, 2, 4, 1] },
+    { id: 5, nums: [2, 1, 9, 6] },
+    { id: 6, nums: [6, 4, 1, 1] },
+    { id: 7, nums: [6, 5, 2, 6] },
+    { id: 8, nums: [6, 5, 3, 4] },
+    { id: 9, nums: [6, 3, 2, 1] },
+    { id: 10, nums: [4, 2, 5, 2] },
+    { id: 11, nums: [7, 2, 3, 2] },
+    { id: 12, nums: [2, 5, 2, 2] },
+    { id: 13, nums: [2, 2, 6, 7] },
+    { id: 14, nums: [1, 4, 4, 5] },
+    { id: 15, nums: [5, 2, 3, 8] },
+    { id: 16, nums: [5, 2, 6, 3] },
+    { id: 17, nums: [5, 2, 5, 4] },
+    { id: 18, nums: [1, 7, 1, 2] },
+    { id: 19, nums: [6, 1, 5, 1] },
+    { id: 20, nums: [2, 3, 2, 6] },
+    { id: 21, nums: [6, 2, 2, 5] },
+    { id: 22, nums: [5, 3, 2, 7] },
+    { id: 23, nums: [4, 6, 6, 2] },
+    { id: 24, nums: [1, 9, 2, 7] },
+    { id: 25, nums: [1, 8, 2, 8] },
+    { id: 26, nums: [5, 3, 2, 3] },
+    { id: 27, nums: [2, 4, 5, 6] },
+    { id: 28, nums: [3, 1, 7, 3] },
+    { id: 29, nums: [2, 4, 6, 4] },
+    { id: 30, nums: [1, 5, 2, 7] },
+    { id: 31, nums: [5, 9, 1, 2] },
+    { id: 32, nums: [4, 4, 6, 4] },
+    { id: 33, nums: [1, 6, 2, 5] },
+    { id: 34, nums: [3, 7, 7, 2] },
+    { id: 35, nums: [8, 4, 1, 12] },
+    { id: 36, nums: [1, 4, 9, 8] },
+    { id: 37, nums: [8, 3, 4, 9] },
+    { id: 38, nums: [5, 12, 7, 1] },
+    { id: 39, nums: [6, 8, 5, 6] },
+    { id: 40, nums: [9, 2, 3, 5] },
+    { id: 41, nums: [2, 5, 4, 11] },
+    { id: 42, nums: [13, 2, 7, 2] },
+    { id: 43, nums: [7, 9, 3, 5] },
+    { id: 44, nums: [6, 9, 9, 4] },
+    { id: 45, nums: [5, 3, 8, 4] },
+    { id: 46, nums: [1, 3, 3, 8] },
+    { id: 47, nums: [1, 8, 5, 1] },
+    { id: 48, nums: [5, 1, 8, 8] },
+    { id: 49, nums: [5, 1, 8, 3] },
+    { id: 50, nums: [2, 1, 7, 4] },
+    { id: 51, nums: [10, 3, 1, 2] },
+    { id: 52, nums: [7, 9, 1, 5] },
+    { id: 53, nums: [5, 6, 1, 8] },
+    { id: 54, nums: [4, 1, 4, 7] },
+    { id: 55, nums: [4, 2, 7, 3] },
+    { id: 56, nums: [10, 5, 3, 6] },
+    { id: 57, nums: [6, 10, 2, 4] },
+    { id: 58, nums: [8, 1, 4, 1] },
+    { id: 59, nums: [2, 2, 10, 10] },
+    { id: 60, nums: [3, 12, 2, 1] },
+    { id: 61, nums: [5, 8, 2, 2] },
+    { id: 62, nums: [1, 6, 9, 4] },
+    { id: 63, nums: [8, 3, 9, 9] },
+    { id: 64, nums: [8, 9, 1, 7] },
+    { id: 65, nums: [12, 2, 1, 2] },
+    { id: 66, nums: [8, 8, 4, 9] },
+    { id: 67, nums: [4, 1, 5, 9] },
+    { id: 68, nums: [3, 13, 6, 1] },
+    { id: 69, nums: [10, 4, 3, 12] },
+    { id: 70, nums: [6, 12, 13, 7] },
+    { id: 71, nums: [7, 3, 11, 11] },
+    { id: 72, nums: [5, 8, 3, 12] },
+    { id: 73, nums: [11, 11, 11, 12] },
+    { id: 74, nums: [9, 12, 8, 7] },
+    { id: 75, nums: [10, 9, 1, 7] },
+    { id: 76, nums: [2, 8, 5, 12] },
+    { id: 77, nums: [11, 8, 8, 4] },
+    { id: 78, nums: [8, 6, 13, 10] },
+    { id: 79, nums: [9, 6, 8, 2] },
+    { id: 80, nums: [12, 6, 3, 10] },
+    { id: 81, nums: [5, 13, 2, 10] },
+    { id: 82, nums: [1, 7, 12, 2] },
+    { id: 83, nums: [2, 6, 9, 3] },
+    { id: 84, nums: [12, 5, 11, 6] },
+    { id: 85, nums: [2, 10, 4, 12] },
+    { id: 86, nums: [7, 12, 8, 11] },
+    { id: 87, nums: [5, 10, 11, 11] },
+    { id: 88, nums: [8, 12, 13, 9] },
+    { id: 89, nums: [12, 5, 10, 1] },
+    { id: 90, nums: [8, 12, 12, 1] },
+    { id: 91, nums: [10, 7, 3, 10] },
+    { id: 92, nums: [4, 12, 11, 3] },
+    { id: 93, nums: [4, 11, 5, 1] },
+    { id: 94, nums: [8, 7, 2, 11] },
+    { id: 95, nums: [10, 1, 13, 9] },
+    { id: 96, nums: [5, 6, 12, 2] },
+    { id: 97, nums: [1, 5, 12, 11] },
+    { id: 98, nums: [8, 9, 2, 11] },
+    { id: 99, nums: [7, 6, 12, 3] },
+    { id: 100, nums: [3, 6, 11, 10] },
+]);
+
+function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+/* Endless 101+: deterministic solvable puzzle generator. */
+function generateEndlessLevel(n) {
+    const rng = mulberry32(((n * 2654435761) ^ 0x24d24) >>> 0);
+    for (let tries = 0; tries < 500; tries++) {
+        const nums = [];
+        for (let i = 0; i < 4; i++) nums.push(1 + Math.floor(rng() * 13));
+        if (solvable(nums, 24)) return { id: n, nums, endless: true };
+    }
+    return { id: n, nums: [3, 3, 8, 8], endless: true };
+}
+
+function getLevel(n) {
+    const num = Math.max(1, Math.floor(n));
+    if (num <= CAMPAIGN_LEVELS) return LEVELS[num - 1];
+    return generateEndlessLevel(num);
+}
+
+function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestCleared: 0 };
+}
+
+function loadProgress() {
+    try {
+        for (const k of LEGACY_STORAGE_KEYS) localStorage.removeItem(k);
+    } catch (_) { /* storage blocked */ }
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+        return {
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.floor(Number(raw.unlocked) || 1)),
+            bestCleared: Math.max(0, Math.floor(Number(raw.bestCleared) || 0)),
+        };
+    } catch (_) {
+        return freshProgress();
+    }
+}
+
+function saveProgress(p) {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.floor(p.unlocked || 1)),
+            bestCleared: Math.max(0, Math.floor(p.bestCleared || 0)),
+        }));
+    } catch (_) { /* storage blocked */ }
+}
+
+/* generate 4 random solvable numbers 1..13 (used by cheats/tests) */
+function makePuzzle() {
+    for (let tries = 0; tries < 200; tries++) {
+        const nums = [];
+        for (let i = 0; i < 4; i++)
+            nums.push(1 + Math.floor(Math.random() * 13));
+        if (solvable(nums, 24)) return nums;
+    }
+    return [3, 3, 8, 8];
+}
+
 export const TEST = {
-    ROUNDS,
-    PASS,
+    CAMPAIGN_LEVELS,
     TIME_LIMIT,
+    LEVELS,
+    getLevel,
+    generateEndlessLevel,
     solvable,
     solveExpr,
     makePuzzle,
@@ -146,7 +316,7 @@ export const META = {
     name: "Target 24",
     category: "trivia",
     catLabel: "Trivia",
-    desc: "Four numbers, four operations - build an expression worth 24.",
+    desc: "Four numbers, four operations - build an expression worth 24 across 100 campaign levels.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="14" width="12" height="20" rx="4"/><rect x="30" y="14" width="12" height="20" rx="4"/><path d="M9 20h6m-3-3v6"/><path d="M33 22h6m-6 6h6"/><path d="M24 10v28"/><path d="M18 24h12"/></svg>',
     bg: ["#99f6e4", "#14b8a6"],
 };
@@ -160,8 +330,11 @@ export function mount(root, context = {}) {
       prefix: "t24",
       category: context.category || META.category,
       hud: {
-        values: { round: "1/" + ROUNDS, score: 0 },
-        hiddenChips: ["tries", "best"],
+        chips: [
+          { key: "round", label: "LEVEL" },
+          { key: "score", label: "SOLVED" },
+        ],
+        values: { round: "1/" + CAMPAIGN_LEVELS, score: 0 },
       },
       info: [
         { raw: '<span class="gui-chip t24-status"><i class="game-status-dot"></i><span data-hud="status">Ready</span></span>' },
@@ -193,25 +366,24 @@ export function mount(root, context = {}) {
         ready: {
           title: "Target 24",
           paragraphs: [
-            "Tap a number, tap an operation, tap a second number - they merge into the result. Keep merging until one value remains: exactly 24. Every puzzle is solvable, undo is free, and you get " + TIME_LIMIT + " seconds each. Solve " + PASS + " of " + ROUNDS + " to win.",
+            "Tap a number, tap an operation, tap a second number - they merge into the result. Keep merging until one value remains: exactly 24. Clear 100 handcrafted campaign levels, then continue in endless mode from level 101+.",
           ],
           stats: [
-            { label: "Puzzles", value: ROUNDS },
-            { label: "Pass mark", value: PASS },
+            { label: "Campaign", value: CAMPAIGN_LEVELS + " levels" },
+            { label: "Endless", value: "101+" },
             { label: "Per puzzle", value: TIME_LIMIT + "s" },
           ],
           note: "Enter / Space to start",
           primary: "Start game", primaryAction: "launch",
         },
         over: {
-          title: '<span data-el="overTitle">Game over</span>',
+          title: '<span data-el="overTitle">Level failed</span>',
           paragraphs: ['<span data-el="overReason"></span>'],
           stats: [
+            { label: "Level", key: "level" },
             { label: "Solved", key: "score" },
-            { label: "Pass mark", value: PASS },
-            { label: "Puzzles", value: ROUNDS },
           ],
-          primary: "Play again", primaryAction: "retry",
+          primary: "Retry level", primaryAction: "retry",
         },
         pause: {
           title: "Paused",
@@ -223,9 +395,9 @@ export function mount(root, context = {}) {
           cardActions: [
             { key: "cheat", value: "solve", label: "Solve puzzle" },
             { key: "cheat", value: "timer", label: "Reset timer" },
-            { key: "cheat", value: "solved", label: "+1 solved" },
+            { key: "cheat", value: "levelup", label: "+1 level" },
             { key: "cheat", value: "reveal", label: "Reveal solution" },
-            { key: "cheat", value: "pass", label: "Instant pass" },
+            { key: "cheat", value: "goto100", label: "Go to level 100" },
           ],
         },
         help: {
@@ -242,10 +414,10 @@ export function mount(root, context = {}) {
               "Pause freezes the timer; it resumes from the same second.",
             ] },
             { title: "Rules", items: [
-              ROUNDS + " puzzles, " + TIME_LIMIT + " seconds each. Solve " + PASS + " to win.",
+              "100 handcrafted campaign levels, then endless generated puzzles from level 101+.",
               "Combine all four numbers into one value of exactly 24.",
               "Fractions are allowed; division by zero is blocked.",
-              "Every puzzle has a solution - Undo is always free.",
+              "Every puzzle is solvable - Undo is always free.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -263,7 +435,7 @@ export function mount(root, context = {}) {
         fbEl = $('[data-el="fb"]');
     const hud = {
         status: $('[data-hud="status"]'),
-        round: $('[data-hud="round"]'),
+        level: $('[data-hud="round"]'),
         solved: $('[data-hud="score"]'),
         secs: $('[data-hud="secs"]'),
         time: $('[data-hud="time"]'),
@@ -279,6 +451,8 @@ export function mount(root, context = {}) {
         title: $('[data-el="overTitle"]'),
         reason: $('[data-el="overReason"]'),
         score: $('[data-out="score"]'),
+        level: $('[data-out="level"]'),
+        primary: $('[data-ov="over"] [data-ui-action="retry"]'),
     };
     const pauseBtn = $("[data-pause]");
     const cheatsBtn = $("[data-cheats]");
@@ -287,9 +461,10 @@ export function mount(root, context = {}) {
     let destroyed = false;
     let started = false,
         over = false,
-        paused = false;
-    let round = 1,
-        solved = 0,
+        paused = false,
+        overMode = ""; // "fail" | "cleared"
+    let levelNum = 1,
+        cleared = 0,
         tLeft = TIME_LIMIT,
         lock = false;
     let tiles = [],
@@ -298,6 +473,7 @@ export function mount(root, context = {}) {
         selOp = null;
     let helpOpen = false,
         cheatsOpen = false;
+    let progress = loadProgress();
 
     /* first-run internal help (global dialog stays closed via game-info) */
     let seenHelp = true;
@@ -352,9 +528,12 @@ export function mount(root, context = {}) {
         setFrozen(paused || helpOpen || cheatsOpen);
     }
 
+    function levelLabel(n) {
+        return n <= CAMPAIGN_LEVELS ? n + "/" + CAMPAIGN_LEVELS : n + "+";
+    }
     function updateHud() {
-        hud.round.textContent = String(round);
-        hud.solved.textContent = String(solved);
+        hud.level.textContent = levelLabel(levelNum);
+        hud.solved.textContent = String(cleared);
         hud.secs.textContent = String(Math.max(0, tLeft));
         hud.time.style.width = Math.max(0, (tLeft / TIME_LIMIT) * 100) + "%";
         hud.time.className =
@@ -390,7 +569,7 @@ export function mount(root, context = {}) {
 
     function syncUI() {
         hud.status.textContent = over
-            ? (solved >= PASS ? "Passed" : "Failed")
+            ? (overMode === "cleared" ? "Cleared" : "Failed")
             : paused ? "Paused" : !started ? "Ready" : "Playing";
         ov.ready.hidden = started || over || cheatsOpen || helpOpen;
         ov.over.hidden = !over || cheatsOpen || helpOpen;
@@ -414,14 +593,18 @@ export function mount(root, context = {}) {
         if (destroyed || !started || over || paused || helpOpen || cheatsOpen) return;
         tLeft--;
         updateHud();
-        if (tLeft <= 0) missPuzzle("Out of time");
+        if (tLeft <= 0) failLevel("Out of time");
         else schedule(1000, tick);
     }
-    function startRound() {
-        if (over || destroyed) return;
+
+    function startLevel(n) {
+        if (destroyed) return;
+        levelNum = Math.max(1, Math.floor(n));
+        over = false;
+        overMode = "";
         lock = false;
-        const nums = makePuzzle();
-        tiles = nums.map((n) => ({ v: n, expr: "" }));
+        const lvl = getLevel(levelNum);
+        tiles = lvl.nums.map((v) => ({ v, expr: "" }));
         history = [];
         clearSel();
         renderTiles();
@@ -461,13 +644,7 @@ export function mount(root, context = {}) {
     }
     function tapOp(op) {
         if (lock || over || !started || paused || helpOpen || cheatsOpen) return;
-        if (selTile === -1) {
-            /* operator chosen first - wait for left operand */
-            selOp = op;
-        } else {
-            /* left operand chosen: store operator, wait for right tile */
-            selOp = op;
-        }
+        selOp = op;
         Array.from(opsEl.children).forEach((o) =>
             o.classList.toggle("sel", o.dataset.op === op),
         );
@@ -498,11 +675,7 @@ export function mount(root, context = {}) {
         clearTimers();
         const val = tiles[0].v;
         if (Math.abs(val - 24) < EPS) {
-            solved++;
-            fbEl.textContent = "24! " + tiles[0].expr + " = 24";
-            fbEl.className = "t24-feedback good";
-            updateHud();
-            nextPuzzle(1400);
+            clearLevel();
         } else {
             fbEl.textContent =
                 "That makes " + fmt(val) + ", not 24. Undo and retry!";
@@ -516,39 +689,86 @@ export function mount(root, context = {}) {
         syncUI();
     }
 
-    function missPuzzle(reason) {
-        lock = true;
-        clearTimers();
-        fbEl.textContent = reason + " - puzzle missed.";
-        fbEl.className = "t24-feedback bad";
-        nextPuzzle(1300);
+    function persistProgress() {
+        progress.unlocked = Math.max(progress.unlocked, Math.min(levelNum + 1, 9999));
+        progress.bestCleared = Math.max(progress.bestCleared, cleared);
+        saveProgress(progress);
+    }
+
+    function clearLevel() {
+        cleared += 1;
+        fbEl.textContent = "24! " + tiles[0].expr + " = 24";
+        fbEl.className = "t24-feedback good";
+        persistProgress();
+        updateHud();
+
+        const finishedCampaign = levelNum === CAMPAIGN_LEVELS;
+        if (finishedCampaign) {
+            over = true;
+            overMode = "cleared";
+            paused = false;
+            clearTimers();
+            freezeAt = 0;
+            out.title.textContent = "Campaign complete!";
+            out.title.className = "mgp-win";
+            out.reason.textContent =
+                "You cleared all " + CAMPAIGN_LEVELS + " handcrafted levels. Level 101+ continues as endless generated puzzles.";
+            out.score.textContent = String(cleared);
+            if (out.level) out.level.textContent = String(levelNum);
+            if (out.primary) out.primary.textContent = "Start endless";
+            syncUI();
+            return;
+        }
+
+        schedule(1200, () => {
+            if (destroyed || over) return;
+            startLevel(levelNum + 1);
+        });
         syncUI();
     }
-    function nextPuzzle(delay) {
-        const last = round >= ROUNDS;
-        schedule(delay, () => {
-            if (destroyed || over) return;
-            if (last) finish();
-            else {
-                round++;
-                startRound();
-            }
-        });
+
+    function failLevel(reason) {
+        lock = true;
+        over = true;
+        overMode = "fail";
+        paused = false;
+        clearTimers();
+        freezeAt = 0;
+        fbEl.textContent = reason + " - try again.";
+        fbEl.className = "t24-feedback bad";
+        out.title.textContent = "Level failed";
+        out.title.className = "mgp-lose";
+        out.reason.textContent =
+            reason + ". Level " + levelNum + " was not cleared. Every puzzle is solvable - undo and retry!";
+        out.score.textContent = String(cleared);
+        if (out.level) out.level.textContent = String(levelNum);
+        if (out.primary) out.primary.textContent = "Retry level";
+        syncUI();
     }
 
     function undo() {
-        if (lock && fbEl.className.indexOf("bad") === -1) return;
-        if (!history.length || over || !started || paused || helpOpen || cheatsOpen) return;
+        if (lock && overMode !== "fail") return;
+        if (!history.length || !started || paused || helpOpen || cheatsOpen) return;
+        if (over && overMode !== "fail") return;
         tiles = history.pop();
         lock = false;
+        if (over && overMode === "fail") {
+            over = false;
+            overMode = "";
+            tLeft = Math.max(tLeft, 20);
+            clearTimers();
+            if (!freezeAt) schedule(1000, tick);
+        }
         clearSel();
         renderTiles();
         fbEl.textContent = "";
         fbEl.className = "t24-feedback";
+        syncUI();
     }
     function resetPuzzle() {
-        if (over || !started || paused || helpOpen || cheatsOpen) return;
-        if (!history.length) return;
+        if (!started || paused || helpOpen || cheatsOpen) return;
+        if (over) { startLevel(levelNum); return; }
+        if (!history.length) { startLevel(levelNum); return; }
         tiles = history[0].map((t) => ({ v: t.v, expr: t.expr }));
         history = [];
         lock = false;
@@ -558,38 +778,9 @@ export function mount(root, context = {}) {
         fbEl.className = "t24-feedback";
     }
     function skipPuzzle() {
-        if (over || !started || paused || helpOpen || cheatsOpen) return;
-        missPuzzle("Skipped");
-    }
-
-    function finish() {
-        over = true;
-        paused = false;
-        clearTimers();
-        freezeAt = 0;
-        out.score.textContent = String(solved);
-        if (solved >= PASS) {
-            out.title.textContent = "Number cruncher!";
-            out.title.className = "mgp-win";
-            out.reason.textContent =
-                "You built 24 in " +
-                solved +
-                " of " +
-                ROUNDS +
-                " puzzles. Arithmetic ace!";
-        } else {
-            out.title.textContent = "Target missed";
-            out.title.className = "mgp-lose";
-            out.reason.textContent =
-                "You solved " +
-                solved +
-                " of " +
-                ROUNDS +
-                " puzzles - goal was " +
-                PASS +
-                ". Remember: fractions are allowed!";
-        }
-        syncUI();
+        if (!started || paused || helpOpen || cheatsOpen) return;
+        if (over) { startLevel(levelNum); return; }
+        failLevel("Skipped");
     }
 
     function startGame() {
@@ -597,20 +788,21 @@ export function mount(root, context = {}) {
         helpOpen = false;
         cheatsOpen = false;
         paused = false;
-        freezeAt = 0;
-        clearTimers();
-        round = 1;
-        solved = 0;
-        tLeft = TIME_LIMIT;
         over = false;
+        overMode = "";
         started = true;
         lock = false;
+        clearTimers();
+        freezeAt = 0;
+        progress = loadProgress();
+        cleared = 0;
+        levelNum = Math.max(1, Math.min(progress.unlocked || 1, CAMPAIGN_LEVELS + 9999));
         tilesEl.innerHTML = "";
         exprEl.textContent = "";
         fbEl.textContent = "";
         fbEl.className = "t24-feedback";
         updateHud();
-        startRound();
+        startLevel(levelNum);
     }
 
     /* ---------------- overlays ---------------- */
@@ -632,13 +824,16 @@ export function mount(root, context = {}) {
         refreshFreeze();
         syncUI();
     }
-    function runCheat(key) {
-        if (key === "solved") {
-            solved = Math.min(ROUNDS, solved + 1);
-            updateHud();
-            syncUI();
-            return;
+
+    function handleOverAction() {
+        if (overMode === "cleared") {
+            startLevel(levelNum + 1);
+        } else {
+            startLevel(levelNum);
         }
+    }
+
+    function runCheat(key) {
         if (key === "timer") {
             tLeft = TIME_LIMIT;
             updateHud();
@@ -646,22 +841,39 @@ export function mount(root, context = {}) {
             return;
         }
         if (key === "reveal") {
-            if (!started || over) return;
+            if (!started) return;
             const expr = solveExpr(tiles.map((t) => t.v), 24);
             fbEl.textContent = expr ? "One solution: " + expr : "No solution found.";
             fbEl.className = "t24-feedback good";
             return;
         }
-        if (key === "pass") {
-            if (!started || over) return;
-            solved = Math.max(solved, PASS);
+        if (key === "levelup") {
+            if (!started) return;
             cheatsOpen = false;
             refreshFreeze();
-            finish();
+            if (!over || overMode !== "cleared") {
+                cleared += 1;
+                persistProgress();
+            }
+            over = false;
+            overMode = "";
+            lock = false;
+            startLevel(levelNum + 1);
+            return;
+        }
+        if (key === "goto100") {
+            if (!started) startGame();
+            cheatsOpen = false;
+            refreshFreeze();
+            over = false;
+            overMode = "";
+            lock = false;
+            startLevel(100);
             return;
         }
         if (key === "solve") {
-            if (!started || over || lock) return;
+            if (!started || lock) return;
+            if (over && overMode === "fail") { over = false; overMode = ""; }
             tiles = [{ v: 24, expr: "24 (cheat)" }];
             history = [];
             renderTiles(0);
@@ -692,7 +904,8 @@ export function mount(root, context = {}) {
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) { startGame(); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
-        if (t.closest("[data-launch]") || t.closest("[data-retry]")) { startGame(); return; }
+        if (t.closest("[data-launch]")) { startGame(); return; }
+        if (t.closest("[data-retry]")) { handleOverAction(); return; }
         const cheat = t.closest("[data-cheat]");
         if (cheat) { runCheat(cheat.dataset.cheat); return; }
         const act = t.closest("[data-act]");
@@ -743,7 +956,8 @@ export function mount(root, context = {}) {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
             else if (paused) togglePause(false);
-            else if (!started || over) startGame();
+            else if (!started) startGame();
+            else if (over) handleOverAction();
             return;
         }
         if (helpOpen || cheatsOpen || paused || !started || over) return;

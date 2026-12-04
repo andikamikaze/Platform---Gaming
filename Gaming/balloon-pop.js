@@ -1,8 +1,8 @@
 /* ==== GAME: balloon-pop.js ==== */
 /* Balloon Pop — minimalist balloon pop game.
-   - Solo mode: one player, clear four waves and chase your best score.
+   - Solo mode: 100 handcrafted campaign levels, then endless from level 101+.
    - Room mode: host-authoritative 2-player duel, random seat + random first turn.
-   - Levels are FIXED waves (no random generator), guaranteed solvable.
+   - Levels 1-100 are static curated data in this file; 101+ uses deterministic generator.
    - Rockets use balloon colors as decoys: clicking one explodes and costs a life. */
 
 import { iconSVG } from "../JS/icons.js";
@@ -76,59 +76,8412 @@ export function mount(root, context = {}) {
         XL: { r: 40, pts: 1, vy: 70 },
         R: { r: 26, pts: 0, vy: 110 }, /* rocket */
     };
-    const TARGET = 20;          /* points to win */
     const LIVES = 3;
-    const ROUNDS = 4;           /* turns per player */
-    const TURN_MS = 16000;
-    const SLOT_MS = 1300;       /* fixed spawn spacing inside a wave */
+    const ROOM_ROUNDS = 4;      /* turns per player in room duel */
+    const ROOM_TARGET = 20;     /* room duel cumulative target */
+    const DEFAULT_TURN_MS = 16000;
+    const SLOT_MS = 1300;       /* fixed spawn spacing inside a round */
     const NS = "http://www.w3.org/2000/svg";
     const laneX = (l) => 60 + l * 60;
     const lifeMs = (b) => 760000 / b.vy;
 
-    /* Fixed, hand-tuned waves. Each wave has >= 13 target points, so the
-       match is always completable. No level randomness anywhere. */
-    const WAVES = [
-        {
-            target: "red", items: [
-                { lane: 1, color: "red", size: "L" }, { lane: 4, color: "blue", size: "M" },
-                { lane: 6, color: "red", size: "S" }, { lane: 0, color: "green", size: "L" },
-                { lane: 3, color: "red", size: "M" }, { lane: 5, rocket: true },
-                { lane: 2, color: "red", size: "XL" }, { lane: 5, color: "yellow", size: "S" },
-                { lane: 0, color: "red", size: "M" }, { lane: 6, color: "red", size: "S" },
-                { lane: 1, rocket: true }, { lane: 3, color: "red", size: "M" },
-            ]
-        },
-        {
-            target: "blue", items: [
-                { lane: 5, color: "blue", size: "M" }, { lane: 2, color: "red", size: "S" },
-                { lane: 0, color: "blue", size: "L" }, { lane: 6, color: "yellow", size: "M" },
-                { lane: 3, color: "blue", size: "S" }, { lane: 1, rocket: true },
-                { lane: 4, color: "blue", size: "XL" }, { lane: 1, color: "purple", size: "S" },
-                { lane: 6, color: "blue", size: "M" }, { lane: 0, color: "blue", size: "S" },
-                { lane: 5, rocket: true }, { lane: 2, color: "blue", size: "L" },
-            ]
-        },
-        {
-            target: "yellow", items: [
-                { lane: 3, color: "yellow", size: "S" }, { lane: 0, color: "green", size: "M" },
-                { lane: 5, color: "yellow", size: "M" }, { lane: 2, rocket: true },
-                { lane: 1, color: "yellow", size: "L" }, { lane: 6, color: "blue", size: "S" },
-                { lane: 4, color: "yellow", size: "XL" }, { lane: 2, color: "yellow", size: "S" },
-                { lane: 0, color: "purple", size: "M" }, { lane: 6, color: "yellow", size: "M" },
-                { lane: 4, rocket: true }, { lane: 1, color: "yellow", size: "L" },
-            ]
-        },
-        {
-            target: "green", items: [
-                { lane: 2, color: "green", size: "L" }, { lane: 5, color: "purple", size: "M" },
-                { lane: 0, color: "green", size: "S" }, { lane: 4, color: "red", size: "L" },
-                { lane: 6, color: "green", size: "M" }, { lane: 3, rocket: true },
-                { lane: 1, color: "green", size: "XL" }, { lane: 3, color: "blue", size: "S" },
-                { lane: 5, color: "green", size: "S" }, { lane: 0, color: "green", size: "M" },
-                { lane: 6, rocket: true }, { lane: 2, color: "green", size: "M" },
-            ]
-        },
-    ];
+    /* ---- Campaign progress (versioned; resets old random progress) ---- */
+    const PROGRESS_KEY = "balloonPopCampaign_v1";
+    function loadProgress() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+            if (raw && raw.schemaVersion === 1) {
+                return {
+                    schemaVersion: 1,
+                    maxUnlocked: Math.max(1, Math.min(9999, Number(raw.maxUnlocked) || 1)),
+                    bestLevel: Math.max(0, Number(raw.bestLevel) || 0),
+                };
+            }
+        } catch (_) {}
+        return { schemaVersion: 1, maxUnlocked: 1, bestLevel: 0 };
+    }
+    function saveProgress(p) {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (_) {}
+    }
+    let progress = loadProgress();
+
+    /* ---- 100 handcrafted predefined levels (static, same file) ---- */
+    const LEVELS = [
+  {
+    "id": 1,
+    "target": "red",
+    "timer": 18000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "target": "blue",
+    "timer": 18000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "target": "yellow",
+    "timer": 17000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "target": "green",
+    "timer": 17000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "target": "purple",
+    "timer": 17000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "target": "red",
+    "timer": 16000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 7,
+    "target": "blue",
+    "timer": 16000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "target": "green",
+    "timer": 16000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "target": "yellow",
+    "timer": 16000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 10,
+    "target": "purple",
+    "timer": 15000,
+    "targetScore": 5,
+    "items": [
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 11,
+    "target": "red",
+    "timer": 16000,
+    "targetScore": 7,
+    "items": [
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 12,
+    "target": "blue",
+    "timer": 16000,
+    "targetScore": 9,
+    "items": [
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 13,
+    "target": "green",
+    "timer": 16000,
+    "targetScore": 9,
+    "items": [
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 14,
+    "target": "yellow",
+    "timer": 15000,
+    "targetScore": 9,
+    "items": [
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 15,
+    "target": "purple",
+    "timer": 15000,
+    "targetScore": 8,
+    "items": [
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 16,
+    "target": "red",
+    "timer": 15000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 17,
+    "target": "blue",
+    "timer": 15000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 18,
+    "target": "green",
+    "timer": 15000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 19,
+    "target": "yellow",
+    "timer": 14000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 20,
+    "target": "purple",
+    "timer": 14000,
+    "targetScore": 9,
+    "items": [
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 21,
+    "target": "red",
+    "timer": 14000,
+    "targetScore": 9,
+    "items": [
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 22,
+    "target": "blue",
+    "timer": 14000,
+    "targetScore": 9,
+    "items": [
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 23,
+    "target": "green",
+    "timer": 14000,
+    "targetScore": 9,
+    "items": [
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 24,
+    "target": "yellow",
+    "timer": 14000,
+    "targetScore": 9,
+    "items": [
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 25,
+    "target": "purple",
+    "timer": 13000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 26,
+    "target": "red",
+    "timer": 14000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "L"
+      }
+    ]
+  },
+  {
+    "id": 27,
+    "target": "blue",
+    "timer": 14000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 28,
+    "target": "green",
+    "timer": 14000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 29,
+    "target": "yellow",
+    "timer": 13000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 30,
+    "target": "purple",
+    "timer": 13000,
+    "targetScore": 10,
+    "items": [
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 31,
+    "target": "red",
+    "timer": 13000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 32,
+    "target": "blue",
+    "timer": 13000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 33,
+    "target": "green",
+    "timer": 13000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 34,
+    "target": "yellow",
+    "timer": 13000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 35,
+    "target": "purple",
+    "timer": 12000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 36,
+    "target": "red",
+    "timer": 12000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 37,
+    "target": "blue",
+    "timer": 12000,
+    "targetScore": 12,
+    "items": [
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 38,
+    "target": "green",
+    "timer": 12000,
+    "targetScore": 12,
+    "items": [
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 39,
+    "target": "yellow",
+    "timer": 12000,
+    "targetScore": 12,
+    "items": [
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 40,
+    "target": "purple",
+    "timer": 12000,
+    "targetScore": 12,
+    "items": [
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 41,
+    "target": "red",
+    "timer": 12000,
+    "targetScore": 12,
+    "items": [
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 42,
+    "target": "blue",
+    "timer": 11000,
+    "targetScore": 12,
+    "items": [
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 43,
+    "target": "green",
+    "timer": 11000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 44,
+    "target": "yellow",
+    "timer": 11000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 45,
+    "target": "purple",
+    "timer": 11000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 46,
+    "target": "red",
+    "timer": 12000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 47,
+    "target": "blue",
+    "timer": 12000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 48,
+    "target": "green",
+    "timer": 12000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 49,
+    "target": "yellow",
+    "timer": 11000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 50,
+    "target": "purple",
+    "timer": 11000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 51,
+    "target": "red",
+    "timer": 11000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 52,
+    "target": "blue",
+    "timer": 11000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 53,
+    "target": "green",
+    "timer": 11000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 54,
+    "target": "yellow",
+    "timer": 11000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 55,
+    "target": "purple",
+    "timer": 10000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 56,
+    "target": "red",
+    "timer": 10000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 57,
+    "target": "blue",
+    "timer": 10000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 58,
+    "target": "green",
+    "timer": 10000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 59,
+    "target": "yellow",
+    "timer": 10000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 60,
+    "target": "purple",
+    "timer": 10000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 61,
+    "target": "red",
+    "timer": 10000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 62,
+    "target": "blue",
+    "timer": 10000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 63,
+    "target": "green",
+    "timer": 9500,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 64,
+    "target": "yellow",
+    "timer": 9500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 65,
+    "target": "purple",
+    "timer": 9500,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 66,
+    "target": "red",
+    "timer": 9500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 67,
+    "target": "blue",
+    "timer": 9500,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 68,
+    "target": "green",
+    "timer": 9500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 69,
+    "target": "yellow",
+    "timer": 9000,
+    "targetScore": 13,
+    "items": [
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 70,
+    "target": "purple",
+    "timer": 9000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 71,
+    "target": "red",
+    "timer": 10000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 72,
+    "target": "blue",
+    "timer": 10000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 73,
+    "target": "green",
+    "timer": 10000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 74,
+    "target": "yellow",
+    "timer": 9500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      }
+    ]
+  },
+  {
+    "id": 75,
+    "target": "purple",
+    "timer": 9500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 76,
+    "target": "red",
+    "timer": 9500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 77,
+    "target": "blue",
+    "timer": 9500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 78,
+    "target": "green",
+    "timer": 9500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 79,
+    "target": "yellow",
+    "timer": 9000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 80,
+    "target": "purple",
+    "timer": 9000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 81,
+    "target": "red",
+    "timer": 9000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 82,
+    "target": "blue",
+    "timer": 9000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 83,
+    "target": "green",
+    "timer": 9000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 84,
+    "target": "yellow",
+    "timer": 8500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 85,
+    "target": "purple",
+    "timer": 8500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 86,
+    "target": "red",
+    "timer": 8500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 87,
+    "target": "blue",
+    "timer": 8500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 88,
+    "target": "green",
+    "timer": 8500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 89,
+    "target": "yellow",
+    "timer": 8500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 90,
+    "target": "purple",
+    "timer": 8000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 91,
+    "target": "red",
+    "timer": 9000,
+    "targetScore": 18,
+    "items": [
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 92,
+    "target": "blue",
+    "timer": 9000,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 93,
+    "target": "green",
+    "timer": 8500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 94,
+    "target": "yellow",
+    "timer": 8500,
+    "targetScore": 14,
+    "items": [
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "L"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 95,
+    "target": "purple",
+    "timer": 8500,
+    "targetScore": 17,
+    "items": [
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "rocket": true
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 96,
+    "target": "red",
+    "timer": 8500,
+    "targetScore": 17,
+    "items": [
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 97,
+    "target": "blue",
+    "timer": 8000,
+    "targetScore": 17,
+    "items": [
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 98,
+    "target": "green",
+    "timer": 8000,
+    "targetScore": 17,
+    "items": [
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "L"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "rocket": true
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "purple",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 99,
+    "target": "yellow",
+    "timer": 8000,
+    "targetScore": 17,
+    "items": [
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 6,
+        "rocket": true
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 1,
+        "rocket": true
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 4,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "yellow",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "green",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 3,
+        "color": "blue",
+        "size": "S"
+      }
+    ]
+  },
+  {
+    "id": 100,
+    "target": "purple",
+    "timer": 8000,
+    "targetScore": 17,
+    "items": [
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 2,
+        "rocket": true
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "L"
+      },
+      {
+        "lane": 3,
+        "rocket": true
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 0,
+        "rocket": true
+      },
+      {
+        "lane": 0,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 1,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 5,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 2,
+        "color": "purple",
+        "size": "M"
+      },
+      {
+        "lane": 3,
+        "color": "red",
+        "size": "S"
+      },
+      {
+        "lane": 4,
+        "color": "yellow",
+        "size": "S"
+      },
+      {
+        "lane": 6,
+        "color": "green",
+        "size": "M"
+      },
+      {
+        "lane": 1,
+        "color": "purple",
+        "size": "S"
+      },
+      {
+        "lane": 0,
+        "color": "blue",
+        "size": "S"
+      },
+      {
+        "lane": 5,
+        "color": "red",
+        "size": "M"
+      }
+    ]
+  }
+];
+
+    /* ---- Endless generator from level 101+ ---- */
+    function rng(seed) {
+        let s = seed >>> 0;
+        return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 0x100000000; };
+    }
+    function generateLevel(levelNum) {
+        const n = Math.max(101, levelNum | 0);
+        const r = rng(n * 2654435761);
+        const pick = (arr) => arr[Math.floor(r() * arr.length)];
+        const target = COLORS[n % COLORS.length];
+        const difficulty = Math.min(1, (n - 101) / 120);
+        const count = Math.min(24, 14 + Math.floor(difficulty * 8) + Math.floor(r() * 3));
+        const rockets = Math.min(4, 2 + Math.floor(difficulty * 2) + (r() < 0.3 ? 1 : 0));
+        const timer = Math.max(7000, 11000 - Math.floor(difficulty * 2500) - Math.floor(r() * 800));
+        const items = [];
+        const lanes = [0,1,2,3,4,5,6];
+        for (let i = 0; i < count; i++) {
+            const lane = lanes[Math.floor(r() * lanes.length)];
+            if (i < rockets) { items.push({ lane, rocket: true }); continue; }
+            const roll = r();
+            const color = roll < 0.45 ? target : pick(COLORS.filter(c => c !== target));
+            const sizeRoll = r();
+            const size = sizeRoll < 0.45 ? 'S' : sizeRoll < 0.75 ? 'M' : sizeRoll < 0.93 ? 'L' : 'XL';
+            items.push({ lane, color, size });
+        }
+        const SZPTS = {S:3,M:2,L:1,XL:1};
+        let avail = 0;
+        for (const x of items) if (!x.rocket && x.color === target) avail += SZPTS[x.size];
+        if (avail < 8) {
+            for (let i = rockets; i < items.length && avail < 12; i++) {
+                if (items[i].rocket || items[i].color === target) continue;
+                items[i] = { lane: items[i].lane, color: target, size: pick(['S','M','L']) };
+                avail += SZPTS[items[i].size];
+            }
+        }
+        const targetScore = Math.max(8, Math.min(avail - 2, 16 + Math.floor(difficulty * 8)));
+        return { id: n, target, timer, targetScore, items, endless: true };
+    }
+    function getLevelDef(levelNum) {
+        const n = Math.max(1, levelNum | 0);
+        if (n <= LEVELS.length) return LEVELS[n - 1];
+        return generateLevel(n);
+    }
 
     /* ---------------- client-only view state (never published) ---------------- */
     const view = {
@@ -191,15 +8544,17 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: {
         chips: [
-          { key: "round", label: "ROUND" },
+          { key: "round", label: solo ? "LEVEL" : "ROUND" },
           { key: "status", label: "TURN" },
           { key: "score", label: "SCORE" },
           { key: "lives", label: "LIVES" },
           { key: "time", label: "TIME", priority: "low" },
         ],
         values: {
-          round: `1/${ROUNDS}`, status: "Ready",
-          score: `0/${TARGET}`, lives: "\u2665".repeat(LIVES), time: "0s",
+          round: solo ? "1" : `1/${ROOM_ROUNDS}`,
+          status: "Ready",
+          score: solo ? `0/${getLevelDef(progress.maxUnlocked).targetScore}` : `0/${ROOM_TARGET}`,
+          lives: "\u2665".repeat(LIVES), time: "0s",
         },
       },
       info: [],
@@ -222,9 +8577,13 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Goal", items: [
-              "Pop balloons matching the target color to reach 20 points.",
+              solo
+                ? "Clear 100 handcrafted levels by reaching each level's target score."
+                : "Pop balloons matching the target color to reach 20 points.",
               "Wrong colors cost a point; colored rockets cost a life unless shielded.",
-              "You have three lives and four waves. In Versus, the higher score wins.",
+              solo
+                ? "You have three lives per level. Level 101+ is endless mode."
+                : "You have three lives and four rounds. The higher score wins.",
             ] },
             { title: "Controls", items: [
               "Click or tap a balloon to pop it.",
@@ -300,19 +8659,29 @@ export function mount(root, context = {}) {
     const flashRect = $('[data-el="flash"]');
 
     /* ---------------- state helpers ---------------- */
-    function startTurn(s, waveNo) {
-        const w = WAVES[waveNo % WAVES.length];
+    function currentLevelDef(s) {
+        if (!s) return getLevelDef(1);
+        if (solo) return getLevelDef(s.levelNum);
+        return getLevelDef(s.waveNo + 1);
+    }
+
+    function startTurn(s, waveNo, levelNum) {
+        const def = solo ? getLevelDef(levelNum) : getLevelDef(waveNo + 1);
         const now = Date.now();
         s.waveNo = waveNo;
-        s.target = w.target;
-        s.turnEndsAt = now + TURN_MS;
-        s.balloons = w.items.map((it, i) => {
-            const id = waveNo * 100 + i;
+        if (solo) s.levelNum = levelNum;
+        s.target = def.target;
+        s.targetScore = def.targetScore || (solo ? 10 : ROOM_TARGET);
+        s.turnMs = def.timer || DEFAULT_TURN_MS;
+        s.turnEndsAt = now + s.turnMs;
+        s.roundOver = false;
+        s.balloons = def.items.map((it, i) => {
+            const id = (solo ? levelNum : waveNo + 1) * 1000 + i;
             const size = it.rocket ? "R" : it.size;
             return {
                 id, lane: it.lane,
                 /* Rocket memakai warna balon sebagai kamuflase (deterministik). */
-                color: it.color || (it.rocket ? COLORS[(id * 3 + waveNo) % COLORS.length] : null),
+                color: it.color || (it.rocket ? COLORS[(id * 3 + (solo ? levelNum : waveNo)) % COLORS.length] : null),
                 rocket: !!it.rocket, size,
                 vy: SIZES[size].vy, bornAt: now + i * SLOT_MS,
                 /* deterministic wobble -> identical motion on every client */
@@ -323,12 +8692,14 @@ export function mount(root, context = {}) {
         });
     }
 
-    function freshState() {
+    function freshState(levelNum) {
+        const startLevel = solo ? Math.max(1, levelNum || progress.maxUnlocked || 1) : 1;
         const s = {
-            v: 1, phase: "play",
+            v: 2, phase: "play", mode: solo ? "solo" : "room",
             seats: { host: online ? (Math.random() < 0.5 ? 0 : 1) : 0 }, /* random P1/P2 (room only) */
             first: online && Math.random() < 0.5 ? 1 : 0,                 /* random first turn (room only) */
-            turn: 0, waveNo: 0, turnsTaken: [0, 0], target: WAVES[0].target,
+            turn: 0, waveNo: 0, levelNum: startLevel, turnsTaken: [0, 0], target: "red",
+            targetScore: 10, turnMs: DEFAULT_TURN_MS, roundOver: false,
             players: [
                 { score: 0, lives: LIVES, shield: false },
                 { score: 0, lives: LIVES, shield: false },
@@ -336,8 +8707,18 @@ export function mount(root, context = {}) {
             balloons: [], turnEndsAt: 0, winner: null, reason: "",
         };
         s.turn = s.first;
-        startTurn(s, 0);
+        startTurn(s, 0, startLevel);
         return s;
+    }
+
+    function persistSoloPass() {
+        if (!solo || !state) return;
+        const lvl = state.levelNum | 0;
+        const next = Math.max(progress.maxUnlocked, Math.min(9999, lvl + 1));
+        if (next !== progress.maxUnlocked || lvl > progress.bestLevel) {
+            progress = { ...progress, maxUnlocked: next, bestLevel: Math.max(progress.bestLevel, lvl) };
+            saveProgress(progress);
+        }
     }
 
     function checkEnd(s) {
@@ -345,11 +8726,16 @@ export function mount(root, context = {}) {
             const p = s.players[0];
             if (p.lives <= 0) {
                 s.phase = "over"; s.winner = -1;
-                s.reason = `You ran out of lives. Final score ${p.score}.`; return;
+                s.reason = `You ran out of lives on Level ${s.levelNum}. Score ${p.score}/${s.targetScore}.`; return;
             }
-            if (p.score >= TARGET) {
+            if (p.score >= s.targetScore) {
                 s.phase = "over"; s.winner = 0;
-                s.reason = `You reached ${TARGET} points.`; return;
+                persistSoloPass();
+                const next = s.levelNum + 1;
+                s.reason = next > 100
+                    ? `Level ${s.levelNum} clear! Endless Level ${next} unlocked.`
+                    : `Level ${s.levelNum} clear! Level ${next} unlocked.`;
+                return;
             }
             return;
         }
@@ -358,9 +8744,9 @@ export function mount(root, context = {}) {
                 s.phase = "over"; s.winner = 1 - i;
                 s.reason = `Player ${i + 1} ran out of lives.`; return;
             }
-            if (s.players[i].score >= TARGET) {
+            if (s.players[i].score >= ROOM_TARGET) {
                 s.phase = "over"; s.winner = i;
-                s.reason = `Player ${i + 1} reached ${TARGET} points.`; return;
+                s.reason = `Player ${i + 1} reached ${ROOM_TARGET} points.`; return;
             }
         }
     }
@@ -369,26 +8755,31 @@ export function mount(root, context = {}) {
         if (!state || state.phase !== "play") return;
         state.turnsTaken[state.turn]++;
         if (solo) {
-            if (state.waveNo + 1 >= WAVES.length) {
-                state.phase = "over";
-                state.winner = -1;
-                state.reason = `You finished with ${state.players[0].score} points after ${ROUNDS} waves.`;
+            const p = state.players[0];
+            if (p.score >= state.targetScore) {
+                state.phase = "over"; state.winner = 0;
+                persistSoloPass();
+                const next = state.levelNum + 1;
+                state.reason = next > 100
+                    ? `Level ${state.levelNum} clear! Endless Level ${next} unlocked.`
+                    : `Level ${state.levelNum} clear! Level ${next} unlocked.`;
             } else {
-                startTurn(state, state.waveNo + 1);
+                state.phase = "over"; state.winner = -1;
+                state.reason = `Time's up on Level ${state.levelNum}. Score ${p.score}/${state.targetScore}. Try again!`;
             }
             publish();
             return;
         }
-        if (state.turnsTaken[0] >= ROUNDS && state.turnsTaken[1] >= ROUNDS) {
+        if (state.turnsTaken[0] >= ROOM_ROUNDS && state.turnsTaken[1] >= ROOM_ROUNDS) {
             const a = state.players[0].score, b = state.players[1].score;
             state.phase = "over";
             state.winner = a === b ? -1 : a > b ? 0 : 1;
             state.reason = a === b
                 ? `Both players finished with ${a} points.`
-                : `Final score ${a} – ${b} after ${ROUNDS} rounds.`;
+                : `Final score ${a} – ${b} after ${ROOM_ROUNDS} rounds.`;
         } else {
             state.turn = 1 - state.turn;
-            startTurn(state, state.waveNo + 1);
+            startTurn(state, state.waveNo + 1, state.levelNum);
         }
         publish();
     }
@@ -505,9 +8896,10 @@ export function mount(root, context = {}) {
     }
 
     function syncBalloons(now) {
-        if (view.waveKey !== state.waveNo) {
+        const roundKey = solo ? state.levelNum : state.waveNo;
+        if (view.waveKey !== roundKey) {
             clearBoard();
-            view.waveKey = state.waveNo;
+            view.waveKey = roundKey;
         }
         for (const b of state.balloons) {
             let g = els.get(b.id);
@@ -589,8 +8981,13 @@ export function mount(root, context = {}) {
         }
         const me = seat();
         const p = state.players[me];
-        roundChip.textContent = `${Math.min(ROUNDS, solo ? state.waveNo + 1 : Math.floor(state.waveNo / 2) + 1)}/${ROUNDS}`;
-        scoreChip.textContent = `${p.score}/${TARGET}`;
+        if (solo) {
+            const endless = state.levelNum > 100;
+            roundChip.textContent = endless ? `E${state.levelNum - 100}` : `${state.levelNum}`;
+        } else {
+            roundChip.textContent = `${Math.min(ROOM_ROUNDS, Math.floor(state.waveNo / 2) + 1)}/${ROOM_ROUNDS}`;
+        }
+        scoreChip.textContent = solo ? `${p.score}/${state.targetScore}` : `${p.score}/${ROOM_TARGET}`;
         livesChip.textContent = "\u2665".repeat(p.lives) + "\u2661".repeat(Math.max(0, LIVES - p.lives));
         livesChip.style.color = p.lives <= 1 ? "#ef4444" : "";
 
@@ -601,10 +8998,24 @@ export function mount(root, context = {}) {
 
         overEl.hidden = state.phase !== "over" || helpOpen || paused;
         if (state.phase === "over") {
-            ovTitle.textContent = solo
-                ? (state.winner === 0 ? "You win" : "Game over")
-                : state.winner === -1 ? "Draw" : state.winner === me ? "You win" : `${nameOf(state.winner)} wins`;
+            if (solo) {
+                const passed = state.winner === 0;
+                ovTitle.textContent = passed ? (state.levelNum >= 100 ? "Level 100 Clear!" : "Level Clear!") : "Try Again";
+            } else {
+                ovTitle.textContent = state.winner === -1 ? "Draw" : state.winner === me ? "You win" : `${nameOf(state.winner)} wins`;
+            }
             ovReason.textContent = state.reason;
+            const overPrimary = overEl.querySelector('[data-act="restart"], [data-ui-action="restart"]');
+            if (overPrimary) {
+                const label = overPrimary.querySelector(".gui-btn-label") || overPrimary;
+                if (solo) {
+                    const passed = state.winner === 0;
+                    const nextNum = state.levelNum + 1;
+                    label.textContent = passed ? (nextNum > 100 ? `Play Level ${nextNum}` : `Next Level ${nextNum}`) : "Retry Level";
+                } else {
+                    label.textContent = "Rematch";
+                }
+            }
         }
 
         cheatsEl.hidden = !view.cheatsOpen || helpOpen || paused;
@@ -619,8 +9030,9 @@ export function mount(root, context = {}) {
         setToggle("reveal", view.reveal);
         setToggle("shield", state.players[me].shield);
 
-        if (view.lastWave !== state.waveNo) {
-            view.lastWave = state.waveNo;
+        const noticeKey = solo ? state.levelNum : state.waveNo;
+        if (view.lastWave !== noticeKey) {
+            view.lastWave = noticeKey;
             /* Ditunggu sampai panduan/pause ditutup agar notifikasi tidak terlewat. */
             view.pendingTarget = true;
         }
@@ -777,7 +9189,14 @@ export function mount(root, context = {}) {
         if (t.closest("[data-exit]")) { onExit(); return; }
         const act = t.closest("[data-act]");
         if (act) {
-            if (act.dataset.act === "restart") submitAction({ type: "restart" });
+            if (act.dataset.act === "restart") {
+                if (solo && state && state.phase === "over") {
+                    const passed = state.winner === 0;
+                    submitAction({ type: "restart", levelNum: passed ? state.levelNum + 1 : state.levelNum });
+                } else {
+                    submitAction({ type: "restart", levelNum: solo && state ? state.levelNum : 1 });
+                }
+            }
             else if (act.dataset.act === "cheats") { view.cheatsOpen = !view.cheatsOpen; render(); }
             else if (act.dataset.act === "cheat-close") { view.cheatsOpen = false; render(); }
             return;

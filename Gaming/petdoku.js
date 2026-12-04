@@ -23,6 +23,8 @@ const GAME_CSS = `
 .pd .pd-cell.pd-cur{outline:2px solid var(--pd-acc);outline-offset:-2px}
 .pd .pd-cell.pd-safe{background:var(--pd-acc-soft);border-color:#c7d2fe}
 .pd .pd-cell.pd-last{border-color:#a8a29e}
+.pd .pd-cell.pd-given{background:#f5f5f4;border-color:#d6d3d1;cursor:default}
+.pd .pd-cell.pd-given::after{content:"";position:absolute;left:4px;bottom:4px;width:5px;height:5px;border-radius:2px;background:#a8a29e;opacity:.7}
 .pd .pd-cell.pd-hint{animation:pd-pulse 1s ease-in-out infinite}
 .pd .pd-cell.pd-flash{animation:pd-fl .5s}
 .pd .pd-own{position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-radius:50%}
@@ -92,6 +94,113 @@ const PETS = [
 ];
 const COLORS_BUDGET = { brown: 2, grey: 1, white: 2, orange: 1 };
 const SEAT_COLORS = ["#6366f1", "#f59e0b"];
+
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "petdokuCampaign_v1";
+const LEGACY_PROGRESS_KEYS = ["petdokuBestTime"];
+
+const LEVELS = [
+  { id: 1, givens: [{r:2,c:0,a:0}, {r:5,c:1,a:1}, {r:1,c:5,a:2}, {r:0,c:3,a:4}, {r:3,c:2,a:5}] },
+  { id: 2, givens: [{r:5,c:5,a:0}, {r:3,c:4,a:1}, {r:1,c:3,a:2}, {r:4,c:2,a:4}, {r:2,c:1,a:5}] },
+  { id: 3, givens: [{r:1,c:5,a:0}, {r:3,c:4,a:1}, {r:2,c:1,a:2}, {r:0,c:2,a:4}, {r:5,c:3,a:5}] },
+  { id: 4, givens: [{r:5,c:2,a:0}, {r:1,c:3,a:1}, {r:4,c:0,a:2}, {r:2,c:1,a:4}, {r:0,c:5,a:5}] },
+  { id: 5, givens: [{r:5,c:0,a:0}, {r:4,c:2,a:1}, {r:2,c:1,a:3}, {r:0,c:3,a:4}, {r:1,c:5,a:5}] },
+  { id: 6, givens: [{r:0,c:4,a:0}, {r:4,c:5,a:1}, {r:2,c:0,a:3}, {r:5,c:1,a:4}, {r:3,c:3,a:5}] },
+  { id: 7, givens: [{r:1,c:1,a:0}, {r:2,c:3,a:1}, {r:3,c:0,a:2}, {r:0,c:5,a:4}, {r:5,c:2,a:5}] },
+  { id: 8, givens: [{r:0,c:0,a:0}, {r:4,c:4,a:1}, {r:2,c:5,a:2}, {r:1,c:3,a:3}, {r:3,c:2,a:4}] },
+  { id: 9, givens: [{r:5,c:5,a:0}, {r:4,c:0,a:1}, {r:2,c:4,a:3}, {r:0,c:3,a:4}, {r:1,c:1,a:5}] },
+  { id: 10, givens: [{r:1,c:0,a:0}, {r:2,c:2,a:1}, {r:3,c:4,a:2}, {r:5,c:3,a:3}, {r:0,c:5,a:4}] },
+  { id: 11, givens: [{r:1,c:0,a:1}, {r:0,c:3,a:2}, {r:3,c:2,a:3}, {r:5,c:1,a:4}] },
+  { id: 12, givens: [{r:2,c:5,a:1}, {r:1,c:3,a:2}, {r:0,c:0,a:4}, {r:3,c:2,a:5}] },
+  { id: 13, givens: [{r:0,c:2,a:0}, {r:4,c:0,a:2}, {r:3,c:3,a:3}, {r:5,c:5,a:5}] },
+  { id: 14, givens: [{r:2,c:2,a:0}, {r:3,c:5,a:1}, {r:5,c:4,a:3}, {r:1,c:0,a:4}] },
+  { id: 15, givens: [{r:2,c:2,a:0}, {r:3,c:0,a:3}, {r:1,c:4,a:4}, {r:5,c:3,a:5}] },
+  { id: 16, givens: [{r:5,c:0,a:0}, {r:3,c:3,a:1}, {r:2,c:1,a:2}, {r:0,c:2,a:3}] },
+  { id: 17, givens: [{r:2,c:3,a:0}, {r:5,c:4,a:1}, {r:4,c:2,a:2}, {r:3,c:0,a:5}] },
+  { id: 18, givens: [{r:3,c:0,a:0}, {r:4,c:4,a:1}, {r:0,c:1,a:3}, {r:5,c:2,a:5}] },
+  { id: 19, givens: [{r:4,c:4,a:0}, {r:0,c:3,a:3}, {r:5,c:1,a:4}, {r:2,c:0,a:5}] },
+  { id: 20, givens: [{r:0,c:3,a:0}, {r:3,c:4,a:1}, {r:2,c:1,a:2}, {r:4,c:0,a:5}] },
+  { id: 21, givens: [{r:2,c:0,a:0}, {r:5,c:4,a:1}, {r:0,c:2,a:2}, {r:1,c:5,a:3}] },
+  { id: 22, givens: [{r:0,c:5,a:0}, {r:5,c:1,a:1}, {r:4,c:3,a:2}, {r:1,c:2,a:5}] },
+  { id: 23, givens: [{r:5,c:2,a:0}, {r:1,c:5,a:1}, {r:0,c:1,a:2}, {r:3,c:0,a:4}] },
+  { id: 24, givens: [{r:4,c:5,a:0}, {r:1,c:4,a:1}, {r:2,c:0,a:2}, {r:5,c:2,a:4}] },
+  { id: 25, givens: [{r:2,c:1,a:1}, {r:3,c:3,a:2}, {r:0,c:2,a:3}, {r:1,c:5,a:4}] },
+  { id: 26, givens: [{r:4,c:2,a:1}, {r:2,c:1,a:2}, {r:1,c:3,a:5}] },
+  { id: 27, givens: [{r:2,c:5,a:0}, {r:1,c:0,a:1}, {r:4,c:4,a:4}] },
+  { id: 28, givens: [{r:5,c:5,a:2}, {r:0,c:2,a:4}, {r:1,c:0,a:5}] },
+  { id: 29, givens: [{r:0,c:4,a:0}, {r:2,c:3,a:3}, {r:5,c:0,a:4}] },
+  { id: 30, givens: [{r:5,c:0,a:0}, {r:2,c:3,a:1}, {r:1,c:5,a:3}] },
+  { id: 31, givens: [{r:4,c:5,a:0}, {r:1,c:1,a:1}, {r:3,c:0,a:4}] },
+  { id: 32, givens: [{r:5,c:1,a:1}, {r:2,c:2,a:2}, {r:4,c:3,a:3}] },
+  { id: 33, givens: [{r:4,c:1,a:1}, {r:1,c:2,a:3}, {r:5,c:4,a:5}] },
+  { id: 34, givens: [{r:2,c:1,a:1}, {r:5,c:0,a:2}, {r:0,c:2,a:3}] },
+  { id: 35, givens: [{r:4,c:1,a:1}, {r:5,c:4,a:2}, {r:0,c:0,a:5}] },
+  { id: 36, givens: [{r:0,c:2,a:1}, {r:4,c:1,a:3}, {r:3,c:4,a:4}] },
+  { id: 37, givens: [{r:1,c:1,a:0}, {r:3,c:0,a:2}, {r:2,c:3,a:4}] },
+  { id: 38, givens: [{r:4,c:0,a:0}, {r:1,c:5,a:1}, {r:0,c:3,a:3}] },
+  { id: 39, givens: [{r:5,c:0,a:0}, {r:4,c:3,a:1}, {r:2,c:4,a:2}] },
+  { id: 40, givens: [{r:2,c:5,a:0}, {r:4,c:0,a:2}, {r:0,c:1,a:5}] },
+  { id: 41, givens: [{r:0,c:2,a:0}, {r:2,c:0,a:3}, {r:4,c:3,a:5}] },
+  { id: 42, givens: [{r:3,c:2,a:2}, {r:1,c:4,a:3}, {r:0,c:1,a:4}] },
+  { id: 43, givens: [{r:0,c:4,a:0}, {r:4,c:5,a:2}, {r:3,c:0,a:4}] },
+  { id: 44, givens: [{r:5,c:0,a:1}, {r:1,c:4,a:2}, {r:2,c:2,a:3}] },
+  { id: 45, givens: [{r:5,c:2,a:1}, {r:4,c:4,a:4}, {r:2,c:5,a:5}] },
+  { id: 46, givens: [{r:2,c:2,a:0}, {r:3,c:4,a:1}] },
+  { id: 47, givens: [{r:5,c:3,a:0}, {r:4,c:0,a:2}] },
+  { id: 48, givens: [{r:0,c:1,a:2}, {r:1,c:3,a:5}] },
+  { id: 49, givens: [{r:3,c:5,a:0}, {r:2,c:1,a:3}] },
+  { id: 50, givens: [{r:0,c:3,a:2}, {r:5,c:5,a:4}] },
+  { id: 51, givens: [{r:3,c:0,a:0}, {r:4,c:5,a:1}] },
+  { id: 52, givens: [{r:0,c:1,a:0}, {r:3,c:2,a:1}] },
+  { id: 53, givens: [{r:4,c:5,a:0}, {r:2,c:4,a:5}] },
+  { id: 54, givens: [{r:1,c:1,a:2}, {r:2,c:3,a:3}] },
+  { id: 55, givens: [{r:3,c:1,a:2}, {r:4,c:5,a:5}] },
+  { id: 56, givens: [{r:0,c:3,a:0}, {r:4,c:0,a:5}] },
+  { id: 57, givens: [{r:2,c:1,a:0}, {r:1,c:4,a:3}] },
+  { id: 58, givens: [{r:3,c:1,a:1}, {r:5,c:0,a:3}] },
+  { id: 59, givens: [{r:0,c:3,a:1}, {r:3,c:2,a:4}] },
+  { id: 60, givens: [{r:2,c:4,a:0}, {r:0,c:2,a:3}] },
+  { id: 61, givens: [{r:3,c:3,a:2}, {r:5,c:2,a:4}] },
+  { id: 62, givens: [{r:4,c:4,a:0}, {r:2,c:5,a:2}] },
+  { id: 63, givens: [{r:1,c:4,a:1}, {r:5,c:3,a:4}] },
+  { id: 64, givens: [{r:5,c:4,a:0}, {r:2,c:5,a:5}] },
+  { id: 65, givens: [{r:5,c:3,a:1}, {r:0,c:0,a:2}] },
+  { id: 66, givens: [{r:4,c:2,a:1}, {r:0,c:0,a:4}] },
+  { id: 67, givens: [{r:3,c:0,a:0}, {r:1,c:1,a:1}] },
+  { id: 68, givens: [{r:2,c:5,a:3}, {r:5,c:0,a:5}] },
+  { id: 69, givens: [{r:2,c:0,a:0}, {r:5,c:1,a:1}] },
+  { id: 70, givens: [{r:5,c:3,a:1}, {r:4,c:1,a:2}] },
+  { id: 71, givens: [{r:5,c:3,a:5}] },
+  { id: 72, givens: [{r:0,c:1,a:4}] },
+  { id: 73, givens: [{r:5,c:2,a:2}] },
+  { id: 74, givens: [{r:5,c:0,a:2}] },
+  { id: 75, givens: [{r:5,c:2,a:0}] },
+  { id: 76, givens: [{r:1,c:4,a:5}] },
+  { id: 77, givens: [{r:1,c:2,a:0}] },
+  { id: 78, givens: [{r:3,c:3,a:2}] },
+  { id: 79, givens: [{r:2,c:5,a:4}] },
+  { id: 80, givens: [{r:1,c:1,a:1}] },
+  { id: 81, givens: [{r:3,c:0,a:1}] },
+  { id: 82, givens: [{r:2,c:5,a:2}] },
+  { id: 83, givens: [{r:2,c:0,a:2}] },
+  { id: 84, givens: [{r:3,c:1,a:5}] },
+  { id: 85, givens: [{r:3,c:3,a:0}] },
+  { id: 86, givens: [{r:4,c:0,a:4}] },
+  { id: 87, givens: [{r:0,c:4,a:4}] },
+  { id: 88, givens: [{r:1,c:1,a:3}] },
+  { id: 89, givens: [{r:5,c:3,a:0}] },
+  { id: 90, givens: [{r:4,c:2,a:1}] },
+  { id: 91, givens: [{r:1,c:0,a:0}] },
+  { id: 92, givens: [{r:5,c:5,a:4}] },
+  { id: 93, givens: [{r:2,c:0,a:4}] },
+  { id: 94, givens: [{r:0,c:4,a:5}] },
+  { id: 95, givens: [{r:1,c:4,a:0}] },
+  { id: 96, givens: [{r:4,c:5,a:3}] },
+  { id: 97, givens: [{r:0,c:4,a:1}] },
+  { id: 98, givens: [{r:0,c:3,a:1}] },
+  { id: 99, givens: [{r:3,c:1,a:3}] },
+  { id: 100, givens: [] },
+];
 
 function shuffle(a) {
     for (let i = a.length - 1; i > 0; i--) {
@@ -179,6 +288,42 @@ function generateSolution() {
         { r: 0, c: 0, a: 0 }, { r: 1, c: 2, a: 1 }, { r: 2, c: 4, a: 2 },
         { r: 3, c: 1, a: 3 }, { r: 4, c: 3, a: 4 }, { r: 5, c: 5, a: 5 },
     ];
+}
+
+function normalizeGivens(givens) {
+    if (!Array.isArray(givens)) return [];
+    const out = [];
+    for (const p of givens) {
+        if (!p || typeof p.r !== "number" || typeof p.c !== "number" || typeof p.a !== "number") continue;
+        const g = { r: p.r | 0, c: p.c | 0, a: p.a | 0 };
+        if (g.r < 0 || g.r > 5 || g.c < 0 || g.c > 5 || g.a < 0 || g.a > 5) continue;
+        if (out.some((x) => x.a === g.a || x.r === g.r || x.c === g.c)) continue;
+        out.push(g);
+    }
+    return validatePlacement(out).ok ? out : [];
+}
+
+function generateEndlessGivens(levelNum) {
+    const tier = Math.max(0, levelNum - CAMPAIGN_LEVELS - 1);
+    const giveCount = tier < 20 ? 2 : tier < 60 ? 1 : 0;
+    for (let t = 0; t < 60; t++) {
+        const sol = generateSolution();
+        if (!sol) continue;
+        const picks = shuffle(sol.slice()).slice(0, giveCount).map((p) => ({ r: p.r, c: p.c, a: p.a }));
+        const givens = normalizeGivens(picks);
+        if (givens.length !== giveCount) continue;
+        if (solveFrom(givens) !== null) return givens;
+    }
+    return [];
+}
+
+function getLevelSpec(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    if (n <= CAMPAIGN_LEVELS) {
+        const def = LEVELS[n - 1] || LEVELS[0];
+        return { id: n, givens: normalizeGivens(def.givens), endless: false };
+    }
+    return { id: n, givens: generateEndlessGivens(n), endless: true };
 }
 
 function legalMoves(board) {
@@ -299,7 +444,7 @@ export function mount(root, context = {}) {
         title: "How to play",
         closeLabel: "Close", closeAction: "help-close",
         sections: [
-      { title: "Rules", items: ["Place all <b>six pets</b> on the empty 6×6 grid.","Exactly <b>one pet per row</b> and <b>one per column</b>.","Pets may <b>never touch</b> — sides or diagonals.","Color budgets: Brown ≤2 · Grey ≤1 · White ≤2 · Orange ≤1.","Each pet is used once. Every level is generated solvable.","Players <b>alternate turns</b>, one pet per turn. Placed pets are locked.","Whoever places the <b>6th pet wins</b>. No legal move on your turn = you lose.","First move is a <b>coin flip</b> each round; online seats are randomized too.","<b>1–6</b> pick pet · <b>Arrows/WASD</b> move cursor · <b>Enter/Space</b> place.","<b>Click</b> place · <b>Right-click / Backspace</b> remove (solo) · <b>Esc</b> deselect.","<b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart round.","Tap a pet, tap a cell. Use the <b>Pad</b> (d-pad + Place/Erase) if you prefer buttons."], paragraphs: [] }
+      { title: "Rules", items: ["Place all <b>six pets</b> on the 6×6 grid. Some campaign levels start with fixed pets.","Exactly <b>one pet per row</b> and <b>one per column</b>.","Pets may <b>never touch</b> — sides or diagonals.","Color budgets: Brown ≤2 · Grey ≤1 · White ≤2 · Orange ≤1.","Each pet is used once. Levels are solvable.","Solo campaign: <b>100 handcrafted levels</b>, then <b>endless generated levels</b> from 101+.","Players <b>alternate turns</b>, one pet per turn. Placed pets are locked.","Whoever places the <b>6th pet wins</b>. No legal move on your turn = you lose.","First move is a <b>coin flip</b> each round; online seats are randomized too.","<b>1–6</b> pick pet · <b>Arrows/WASD</b> move cursor · <b>Enter/Space</b> place.","<b>Click</b> place · <b>Right-click / Backspace</b> remove (solo) · <b>Esc</b> deselect.","<b>H</b> help · <b>C</b> cheats · <b>P</b> pause · <b>R</b> restart round.","Tap a pet, tap a cell. Use the <b>Pad</b> (d-pad + Place/Erase) if you prefer buttons."], paragraphs: [] }
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
@@ -321,7 +466,7 @@ export function mount(root, context = {}) {
       },
     menu: {
       title: "Petdoku",
-      body: "<div ><span >6 × 6</span></div> <div class=\"pd-body\"><p>The board starts empty. Place all six pets: one per row, one per column, never touching — not even diagonally. Every level is freshly generated and guaranteed solvable.</p></div> <div ><button class=\"gui-btn\" type=\"button\" data-help=\"\">How to play</button><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"solo\">Solo puzzle</button><button class=\"gui-btn\" type=\"button\" data-act=\"bot\">VS Bot</button></div> <div data-el=\"menubest\" hidden=\"\"></div>",
+      body: "<div ><span >6 × 6</span></div> <div class=\"pd-body\"><p>Place all six pets: one per row, one per column, never touching — not even diagonally. Solo campaign: 100 handcrafted levels, then endless generated levels from 101+.</p></div> <div ><button class=\"gui-btn\" type=\"button\" data-help=\"\">How to play</button><button class=\"gui-btn gui-primary\" type=\"button\" data-act=\"solo\" data-el=\"solobtn\">Solo campaign</button><button class=\"gui-btn\" type=\"button\" data-act=\"bot\">VS Bot</button></div> <div data-el=\"menubest\" hidden=\"\"></div>",
     },
     ready: {
       title: "Multiplayer",
@@ -387,8 +532,29 @@ export function mount(root, context = {}) {
     let botTimer = null, msgTimer = null, flashTimers = [];
     let lastAnnounce = "";
     let xrayKey = "", xraySet = new Set();
-    let bestTime = 0;
-    try { bestTime = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (e) { }
+    function loadCampaignProgress() {
+        try {
+            const raw = localStorage.getItem(PROGRESS_KEY);
+            if (raw) {
+                const p = JSON.parse(raw);
+                if (p && p.schema === 1) {
+                    return {
+                        schema: 1,
+                        unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, p.unlocked | 0 || 1)),
+                        bestTime: Math.max(0, p.bestTime | 0 || 0),
+                    };
+                }
+            }
+        } catch (e) { /* ignore */ }
+        // Versioned reset: ignore legacy progress keys
+        try { for (const k of LEGACY_PROGRESS_KEYS) localStorage.removeItem(k); } catch (e) { /* ignore */ }
+        return { schema: 1, unlocked: 1, bestTime: 0 };
+    }
+    function saveCampaignProgress() {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(campaignProgress)); } catch (e) { /* ignore */ }
+    }
+    let campaignProgress = loadCampaignProgress();
+    let bestTime = campaignProgress.bestTime || 0;
     let seenHelp = true;
     try { seenHelp = localStorage.getItem("petdokuHelpSeen") === "1"; } catch (e) { }
     if (!seenHelp) {
@@ -439,14 +605,28 @@ export function mount(root, context = {}) {
         appEl.classList.add("pd-show-pad");
 
     /* ---------- state factory ---------- */
-    function makeState(play, round, wins, seats, phase) {
+    function makeState(play, round, wins, seats, phase, levelNum) {
         const first = play === "bot" || play === "online" ? (Math.random() < 0.5 ? 0 : 1) : 0;
+        const ln = Math.max(1, (levelNum == null ? round : levelNum) | 0);
+        const spec = play === "solo" ? getLevelSpec(ln) : { id: ln, givens: [], endless: ln > CAMPAIGN_LEVELS };
+        const board = new Array(36).fill(-1);
+        const owners = new Array(36).fill(-1);
+        for (const g of spec.givens) {
+            const i = g.r * 6 + g.c;
+            if (i >= 0 && i < 36 && board[i] < 0 && board.indexOf(g.a) < 0) {
+                board[i] = g.a;
+                owners[i] = -1; // pre-placed given
+            }
+        }
         return {
             phase, play, round,
+            levelNum: ln,
+            endless: !!spec.endless,
+            givens: spec.givens.map((g) => ({ ...g })),
             wins: wins.slice(), seats: seats.slice(),
             first, turn: first,
-            board: new Array(36).fill(-1),
-            owners: new Array(36).fill(-1),
+            board,
+            owners,
             moves: [],
             startedAt: phase === "playing" ? Date.now() : 0,
             finishedAt: 0, winner: -1, endReason: "",
@@ -469,6 +649,7 @@ export function mount(root, context = {}) {
         const end = state.finishedAt || (paused && pauseAt ? pauseAt : Date.now());
         return Math.max(0, Math.round((end - state.startedAt) / 1000));
     };
+    const isGivenCell = (i) => !!(state && state.givens && state.givens.some((g) => g.r * 6 + g.c === i));
 
     function shiftTimeAnchors() {
         if (!state || !pauseAt) return;
@@ -536,12 +717,18 @@ export function mount(root, context = {}) {
         state.finishedAt = Date.now();
         state.hintCell = -1;
         if (state.play !== "solo") state.wins[winnerSeat] += 1;
-        if (state.play === "solo" && !state.cheated) {
-            const t = elapsed();
-            if (bestTime === 0 || t < bestTime) {
-                bestTime = t; state.newBest = true;
-                try { localStorage.setItem(META.bestKey, String(t)); } catch (e) { }
+        if (state.play === "solo" && reason === "complete") {
+            const nextUnlock = Math.min(CAMPAIGN_LEVELS + 9999, (state.levelNum | 0) + 1);
+            if (nextUnlock > (campaignProgress.unlocked | 0)) campaignProgress.unlocked = nextUnlock;
+            if (!state.cheated) {
+                const t = elapsed();
+                if (bestTime === 0 || t < bestTime) {
+                    bestTime = t;
+                    campaignProgress.bestTime = t;
+                    state.newBest = true;
+                }
             }
+            saveCampaignProgress();
         }
     }
 
@@ -601,6 +788,7 @@ export function mount(root, context = {}) {
             if (state.play !== "solo" || state.phase !== "playing") return;
             const cell = action.cell;
             if (!Number.isInteger(cell) || cell < 0 || cell > 35 || state.board[cell] < 0) return;
+            if (state.givens && state.givens.some((g) => g.r * 6 + g.c === cell)) return;
             state.board[cell] = -1; state.owners[cell] = -1;
             state.moves = state.moves.filter((m) => m.cell !== cell);
             state.lastCell = -1; state.hintCell = -1;
@@ -670,18 +858,19 @@ export function mount(root, context = {}) {
         }
         if (t === "next") {
             if (state.phase !== "won" && state.phase !== "stuck") return;
-            state = makeState(state.play, state.round + 1, state.wins, state.seats, "playing");
+            const nextLevel = state.play === "solo" ? (state.levelNum | 0) + 1 : (state.round | 0) + 1;
+            state = makeState(state.play, state.round + 1, state.wins, state.seats, "playing", nextLevel);
             publish(); return;
         }
         if (t === "restart") {
             if (!state.play || state.phase === "ready") return;
-            state = makeState(state.play, state.round, state.wins, state.seats, "playing");
+            state = makeState(state.play, state.round, state.wins, state.seats, "playing", state.levelNum | 0);
             publish(); return;
         }
         if (t === "reset") {
             if (state.play === "solo" || !state.play) return;
             const seats = online ? shuffle([0, 1]) : [0, 1];
-            state = makeState(state.play, 1, [0, 0], seats, "playing");
+            state = makeState(state.play, 1, [0, 0], seats, "playing", 1);
             publish(); return;
         }
     }
@@ -758,8 +947,10 @@ export function mount(root, context = {}) {
         dotEl.className = "game-status-dot" + (dot ? " " + dot : "");
 
         /* chips */
-        hud.roundlabel.textContent = play === "solo" ? "Level" : "Round";
-        hud.round.textContent = String(state.round);
+        const soloLevel = play === "solo";
+        hud.roundlabel.textContent = soloLevel ? "Level" : "Round";
+        const lvText = soloLevel ? String(state.levelNum | 0) : String(state.round);
+        hud.round.textContent = soloLevel && (state.levelNum | 0) > CAMPAIGN_LEVELS ? (state.levelNum + "+") : lvText;
         hud.placed.textContent = placedCount(state.board) + "/6";
         updateClock();
         hud.turnchip.hidden = !match;
@@ -802,14 +993,16 @@ export function mount(root, context = {}) {
                     ? faceSVG(pet) + (match && owner >= 0 ? '<span class="pd-own" style="background:' + SEAT_COLORS[owner] + '"></span>' : "")
                     : "";
             }
+            const given = isGivenCell(i);
             let cls = "pd-cell";
+            if (given) cls += " pd-given";
             if (playing && (!match || mine) && cursor === i) cls += " pd-cur";
             if (xraySet.has(i)) cls += " pd-safe";
             if (state.hintCell === i) cls += " pd-hint";
             if (state.lastCell === i && pet >= 0) cls += " pd-last";
             if (el.classList.contains("pd-flash")) cls += " pd-flash";
             el.className = cls;
-            el.setAttribute("aria-label", coordName(i) + ": " + (pet >= 0 ? PETS[pet].name + (match ? " (" + seatName(owner) + ")" : "") : "empty"));
+            el.setAttribute("aria-label", coordName(i) + ": " + (pet >= 0 ? PETS[pet].name + (given ? " (fixed)" : (match ? " (" + seatName(owner) + ")" : "")) : "empty"));
         }
 
         /* tray */
@@ -831,11 +1024,15 @@ export function mount(root, context = {}) {
 
         /* round announcements (works for host, guest and local) */
         if (playing) {
-            const key = play + ":" + state.round + ":" + state.first + ":" + state.startedAt;
+            const key = play + ":" + state.round + ":" + state.levelNum + ":" + state.first + ":" + state.startedAt;
             if (key !== lastAnnounce) {
                 lastAnnounce = key;
-                if (play === "solo") showMsg("Level " + state.round + " — place all six pets.", false);
-                else if (play === "bot") showMsg(state.first === 0 ? "Coin flip: you move first." : "Coin flip: Bot moves first.", false);
+                if (play === "solo") {
+                    const rem = 6 - placedCount(state.board);
+                    const ln = state.levelNum | 0;
+                    const tag = ln > CAMPAIGN_LEVELS ? ("Endless " + ln) : ("Level " + ln + "/" + CAMPAIGN_LEVELS);
+                    showMsg(tag + " — place " + rem + " pet" + (rem === 1 ? "" : "s") + ".", false);
+                } else if (play === "bot") showMsg(state.first === 0 ? "Coin flip: you move first." : "Coin flip: Bot moves first.", false);
                 else showMsg("Round " + state.round + " — " + (state.first === mySeat() ? "you move" : "opponent moves") + " first.", false);
             }
         }
@@ -843,8 +1040,14 @@ export function mount(root, context = {}) {
         /* overlays — help, cheats and pause suppress each other */
         ov.menu.hidden = state.phase !== "menu" || frozen();
         const menuBest = $('[data-el="menubest"]');
-        menuBest.hidden = !bestTime;
-        if (bestTime) menuBest.textContent = "Best solo time: " + fmt(bestTime);
+        const unlocked = Math.max(1, campaignProgress.unlocked | 0);
+        const cleared = Math.max(0, unlocked - 1);
+        menuBest.hidden = false;
+        menuBest.textContent = "Campaign: " + Math.min(cleared, CAMPAIGN_LEVELS) + "/" + CAMPAIGN_LEVELS + " cleared"
+            + (unlocked > CAMPAIGN_LEVELS ? " · Endless " + unlocked : "")
+            + (bestTime ? " · Best: " + fmt(bestTime) : "");
+        const soloBtn = $('[data-el="solobtn"]');
+        if (soloBtn) soloBtn.textContent = cleared > 0 ? ("Continue level " + unlocked) : "Start campaign";
 
         ov.ready.hidden = !(online && state.phase === "ready") || frozen();
         if (online && state.phase === "ready" && !frozen()) {
@@ -860,8 +1063,10 @@ export function mount(root, context = {}) {
             const t = fmt(elapsed());
             let title, sub;
             if (play === "solo") {
-                title = "Level " + state.round + " complete";
+                const ln = state.levelNum | 0;
+                title = (ln > CAMPAIGN_LEVELS ? "Endless " + ln : "Level " + ln) + " complete";
                 sub = "All six pets placed in " + t + ".";
+                if (ln === CAMPAIGN_LEVELS) sub += " Campaign complete! Endless mode unlocked from level 101.";
                 if (state.newBest) sub += " New best time!";
                 if (state.cheated) sub += " (assisted — best time not recorded)";
             } else {
@@ -874,7 +1079,9 @@ export function mount(root, context = {}) {
             }
             $('[data-el="endtitle"]').textContent = title;
             $('[data-el="endsub"]').textContent = sub;
-            $('[data-el="nextbtn"]').textContent = play === "solo" ? "Next level" : "Next round";
+            $('[data-el="nextbtn"]').textContent = play === "solo"
+                ? ((state.levelNum | 0) === CAMPAIGN_LEVELS ? "Start endless" : "Next level")
+                : "Next round";
             $('[data-el="resetbtn"]').hidden = play === "solo";
         }
 
@@ -913,6 +1120,7 @@ export function mount(root, context = {}) {
         if (!state || state.phase !== "playing" || frozen()) return;
         cursor = i;
         if (state.board[i] >= 0) {
+            if (isGivenCell(i)) { showMsg("This pet is fixed for this level", false); render(); return; }
             if (state.play === "solo") submitAction({ type: "remove", cell: i });
             else showMsg("Placed pets are locked in a match", false);
             render();
@@ -960,7 +1168,8 @@ export function mount(root, context = {}) {
     }
 
     function startGame(play) {
-        state = makeState(play, 1, [0, 0], [0, 1], "playing");
+        const startLevel = play === "solo" ? Math.max(1, campaignProgress.unlocked | 0) : 1;
+        state = makeState(play, 1, [0, 0], [0, 1], "playing", startLevel);
         selectedPet = -1; cursor = 14;
         helpOpen = false; cheatOpen = false;
         setPaused(false);
@@ -1006,7 +1215,8 @@ export function mount(root, context = {}) {
         else if (act === "place") activateCell(cursor);
         else if (act === "erase") {
             if (state && state.play === "solo" && state.phase === "playing") {
-                if (state.board[cursor] >= 0) submitAction({ type: "remove", cell: cursor });
+                if (state.board[cursor] >= 0 && !isGivenCell(cursor)) submitAction({ type: "remove", cell: cursor });
+                else if (isGivenCell(cursor)) showMsg("This pet is fixed for this level", false);
                 else showMsg("Nothing to remove here", false);
             }
         }
@@ -1016,7 +1226,7 @@ export function mount(root, context = {}) {
         const t = event.target.closest("[data-cell]");
         if (!t || !state || state.play !== "solo" || state.phase !== "playing" || frozen()) return;
         const i = Number(t.dataset.cell);
-        if (state.board[i] >= 0) {
+        if (state.board[i] >= 0 && !isGivenCell(i)) {
             event.preventDefault();
             submitAction({ type: "remove", cell: i });
         }
@@ -1073,10 +1283,10 @@ export function mount(root, context = {}) {
         if (k === "Backspace" || k === "Delete") {
             event.preventDefault();
             if (state.play === "solo") {
-                if (state.board[cursor] >= 0) submitAction({ type: "remove", cell: cursor });
+                if (state.board[cursor] >= 0 && !isGivenCell(cursor)) submitAction({ type: "remove", cell: cursor });
                 else if (state.moves.length) {
                     const last = state.moves[state.moves.length - 1];
-                    submitAction({ type: "remove", cell: last.cell });
+                    if (!isGivenCell(last.cell)) submitAction({ type: "remove", cell: last.cell });
                 }
             }
         }

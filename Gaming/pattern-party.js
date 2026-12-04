@@ -96,16 +96,22 @@ export const META = {
     desc: "Spot the rule and tap the tile that comes next in this singleplayer pattern puzzle.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="17" width="12" height="14" rx="3"/><circle cx="9" cy="24" r="4.5"/><rect x="18" y="17" width="12" height="14" rx="3"/><rect x="21.5" y="21.5" width="5" height="5" rx="1"/><rect x="33" y="17" width="12" height="14" rx="3" stroke-dasharray="4 3"/><path d="M36.5 21.2c0-2.7 5-3.3 5 .3 0 2-2.4 2-2.4 4.2"/><path d="M39.1 28.9v.01"/></svg>',
     bg: ["#c4b5fd", "#a78bfa"],
-    bestKey: "patternPartyBest",
+    bestKey: "patternPartyCampaign_v1",
 };
 
 /* ================================================================
- * PURE LOGIC â€” deterministik & bisa di-unit-test (lihat _test).
- * Semua soal dibentuk dari aturan yang valid, jadi jawaban selalu
- * ada dan unik di antara 3 opsi (random tapi pasti bisa diselesaikan).
+ * CAMPAIGN CONTRACT (GAME_LEVEL_AUDIT.md, kids category)
+ * - 100 handcrafted predefined levels in this same file.
+ * - Level 101+ = endless generator ronde.
+ * - Old progress reset/versioned (patternPartyBest ignored).
+ * - Level shape: { id, seq, options, answerIdx, timer, kind, label }
+ *   seq = 4 shown tiles + 5th is the answer tile; options = 3 choices.
  * ================================================================ */
-const ROUNDS = 10;
-const NEED = 8; // target menang solo
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "patternPartyCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+const LEGACY_BEST_KEY = "patternPartyBest";
+
 const SHAPES = ["circle", "square", "triangle", "diamond", "star"];
 const COLORS = ["red", "blue", "yellow", "green", "purple"];
 
@@ -124,7 +130,7 @@ const LABELS = {
     mix32: "Mixed cycles: 3 shapes x 2 colors",
 };
 
-/* xorshift32 + avalanche mix, seed dari (seedMatch ^ round). */
+/* xorshift32 + avalanche mix, deterministic per seed. */
 function makeRng(seed) {
     let s = (Math.imul(seed >>> 0, 2654435761) + 2) >>> 0;
     s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) >>> 0;
@@ -132,11 +138,9 @@ function makeRng(seed) {
     s = (s ^ (s >>> 15)) >>> 0;
     if (s === 0) s = 0x9e3779b9;
     return function () {
-        s ^= s << 13;
-        s >>>= 0;
+        s ^= s << 13; s >>>= 0;
         s ^= s >>> 17;
-        s ^= s << 5;
-        s >>>= 0;
+        s ^= s << 5;  s >>>= 0;
         return s / 4294967296;
     };
 }
@@ -146,34 +150,172 @@ function shuffle(arr, r) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) {
         const j = Math.floor(r() * (i + 1));
-        const t = a[i];
-        a[i] = a[j];
-        a[j] = t;
+        const t = a[i]; a[i] = a[j]; a[j] = t;
     }
     return a;
 }
 
-/* Generator soal. 12 jenis pola, tier kesulitan naik per ronde:
- *   ronde 1-3 : ab / abColor / abc
- *   ronde 4-6 : aab / aabb / abb / abcColor
- *   ronde 7-8 : abSync / wave / abcd
- *   ronde 9-10: mix23 / mix32 / abSync / wave
- * Return { seq, options, answerIdx, kind, label }:
- *   seq[4] = jawaban benar; options = 3 tile unik, tepat 1 benar. */
-function makePattern(round, seed = 1) {
-    const rd = Math.max(1, Math.min(ROUNDS, Math.floor(Number(round)) || 1));
-    const r = makeRng((seed ^ Math.imul(rd, 0x9e3779b9)) >>> 0);
+const tile = (shape, color) => ({ shape, color });
+const tkey = (t) => t.shape + ":" + t.color;
+const cloneTile = (t) => ({ shape: t.shape, color: t.color });
+const clonePattern = (p) => ({
+    id: p.id,
+    seq: p.seq.map(cloneTile),
+    options: p.options.map(cloneTile),
+    answerIdx: p.answerIdx,
+    timer: p.timer,
+    kind: p.kind,
+    label: p.label || LABELS[p.kind] || p.kind,
+});
+
+/* Build a level object from explicit handcrafted data. */
+function lvl(id, seq, options, answerIdx, timer, kind) {
+    return { id, seq: seq.map(cloneTile), options: options.map(cloneTile), answerIdx, timer, kind, label: LABELS[kind] || kind };
+}
+
+/* ---------- 100 handcrafted predefined levels ----------
+ * Curve: 1-20 intro (no timer, simple AB/ABC/color), 21-40 rhythm+color cycles,
+ * 41-60 sync/wave/abcd (gentle timer), 61-80 mixed cycles (shorter timer),
+ * 81-100 mastery mix (tight but fair timer). All kid-friendly, clear visuals.
+ */
+const LEVELS = Object.freeze([
+    // 1-10: Alternating shapes (AB), single color, no timer
+    lvl(1,  [tile("circle","blue"),tile("square","blue"),tile("circle","blue"),tile("square","blue"),tile("circle","blue")], [tile("circle","blue"),tile("triangle","blue"),tile("square","blue")], 0, 0, "ab"),
+    lvl(2,  [tile("square","red"),tile("triangle","red"),tile("square","red"),tile("triangle","red"),tile("square","red")], [tile("diamond","red"),tile("square","red"),tile("triangle","red")], 1, 0, "ab"),
+    lvl(3,  [tile("star","yellow"),tile("circle","yellow"),tile("star","yellow"),tile("circle","yellow"),tile("star","yellow")], [tile("star","yellow"),tile("circle","yellow"),tile("diamond","yellow")], 0, 0, "ab"),
+    lvl(4,  [tile("diamond","green"),tile("star","green"),tile("diamond","green"),tile("star","green"),tile("diamond","green")], [tile("star","green"),tile("triangle","green"),tile("diamond","green")], 2, 0, "ab"),
+    lvl(5,  [tile("triangle","purple"),tile("diamond","purple"),tile("triangle","purple"),tile("diamond","purple"),tile("triangle","purple")], [tile("triangle","purple"),tile("circle","purple"),tile("diamond","purple")], 0, 0, "ab"),
+    // 6-10: Alternating colors (abColor), same shape, no timer
+    lvl(6,  [tile("circle","red"),tile("circle","blue"),tile("circle","red"),tile("circle","blue"),tile("circle","red")], [tile("circle","yellow"),tile("circle","red"),tile("circle","blue")], 1, 0, "abColor"),
+    lvl(7,  [tile("square","green"),tile("square","yellow"),tile("square","green"),tile("square","yellow"),tile("square","green")], [tile("square","green"),tile("square","purple"),tile("square","yellow")], 0, 0, "abColor"),
+    lvl(8,  [tile("star","purple"),tile("star","red"),tile("star","purple"),tile("star","red"),tile("star","purple")], [tile("star","red"),tile("star","purple"),tile("star","blue")], 1, 0, "abColor"),
+    lvl(9,  [tile("triangle","blue"),tile("triangle","green"),tile("triangle","blue"),tile("triangle","green"),tile("triangle","blue")], [tile("triangle","blue"),tile("triangle","green"),tile("triangle","yellow")], 0, 0, "abColor"),
+    lvl(10, [tile("diamond","yellow"),tile("diamond","purple"),tile("diamond","yellow"),tile("diamond","purple"),tile("diamond","yellow")], [tile("diamond","red"),tile("diamond","yellow"),tile("diamond","purple")], 1, 0, "abColor"),
+
+    // 11-20: Three-shape cycle (ABC), no timer
+    lvl(11, [tile("circle","red"),tile("square","red"),tile("triangle","red"),tile("circle","red"),tile("square","red")], [tile("square","red"),tile("triangle","red"),tile("star","red")], 0, 0, "abc"),
+    lvl(12, [tile("star","blue"),tile("diamond","blue"),tile("circle","blue"),tile("star","blue"),tile("diamond","blue")], [tile("circle","blue"),tile("diamond","blue"),tile("square","blue")], 1, 0, "abc"),
+    lvl(13, [tile("triangle","green"),tile("circle","green"),tile("star","green"),tile("triangle","green"),tile("circle","green")], [tile("star","green"),tile("circle","green"),tile("diamond","green")], 1, 0, "abc"),
+    lvl(14, [tile("square","yellow"),tile("diamond","yellow"),tile("triangle","yellow"),tile("square","yellow"),tile("diamond","yellow")], [tile("diamond","yellow"),tile("circle","yellow"),tile("triangle","yellow")], 0, 0, "abc"),
+    lvl(15, [tile("diamond","purple"),tile("star","purple"),tile("square","purple"),tile("diamond","purple"),tile("star","purple")], [tile("square","purple"),tile("star","purple"),tile("circle","purple")], 1, 0, "abc"),
+    lvl(16, [tile("circle","green"),tile("triangle","green"),tile("diamond","green"),tile("circle","green"),tile("triangle","green")], [tile("triangle","green"),tile("star","green"),tile("diamond","green")], 0, 0, "abc"),
+    lvl(17, [tile("star","red"),tile("square","red"),tile("circle","red"),tile("star","red"),tile("square","red")], [tile("diamond","red"),tile("square","red"),tile("circle","red")], 1, 0, "abc"),
+    lvl(18, [tile("triangle","blue"),tile("diamond","blue"),tile("star","blue"),tile("triangle","blue"),tile("diamond","blue")], [tile("star","blue"),tile("circle","blue"),tile("diamond","blue")], 2, 0, "abc"),
+    lvl(19, [tile("square","purple"),tile("circle","purple"),tile("diamond","purple"),tile("square","purple"),tile("circle","purple")], [tile("diamond","purple"),tile("circle","purple"),tile("star","purple")], 1, 0, "abc"),
+    lvl(20, [tile("diamond","yellow"),tile("triangle","yellow"),tile("circle","yellow"),tile("diamond","yellow"),tile("triangle","yellow")], [tile("triangle","yellow"),tile("square","yellow"),tile("circle","yellow")], 0, 0, "abc"),
+
+    // 21-30: Rhythm patterns (AAB/AABB/ABB), no timer
+    lvl(21, [tile("circle","red"),tile("circle","red"),tile("square","red"),tile("circle","red"),tile("circle","red")], [tile("circle","red"),tile("square","red"),tile("triangle","red")], 0, 0, "aab"),
+    lvl(22, [tile("star","blue"),tile("star","blue"),tile("triangle","blue"),tile("star","blue"),tile("star","blue")], [tile("diamond","blue"),tile("star","blue"),tile("triangle","blue")], 1, 0, "aab"),
+    lvl(23, [tile("diamond","green"),tile("diamond","green"),tile("circle","green"),tile("diamond","green"),tile("diamond","green")], [tile("diamond","green"),tile("star","green"),tile("circle","green")], 0, 0, "aab"),
+    lvl(24, [tile("square","yellow"),tile("square","yellow"),tile("star","yellow"),tile("star","yellow"),tile("square","yellow")], [tile("square","yellow"),tile("triangle","yellow"),tile("star","yellow")], 0, 0, "aabb"),
+    lvl(25, [tile("triangle","purple"),tile("triangle","purple"),tile("diamond","purple"),tile("diamond","purple"),tile("triangle","purple")], [tile("circle","purple"),tile("triangle","purple"),tile("diamond","purple")], 1, 0, "aabb"),
+    lvl(26, [tile("circle","green"),tile("circle","green"),tile("star","green"),tile("star","green"),tile("circle","green")], [tile("star","green"),tile("circle","green"),tile("square","green")], 1, 0, "aabb"),
+    lvl(27, [tile("star","red"),tile("diamond","red"),tile("diamond","red"),tile("star","red"),tile("diamond","red")], [tile("diamond","red"),tile("star","red"),tile("circle","red")], 0, 0, "abb"),
+    lvl(28, [tile("circle","blue"),tile("triangle","blue"),tile("triangle","blue"),tile("circle","blue"),tile("triangle","blue")], [tile("square","blue"),tile("triangle","blue"),tile("circle","blue")], 1, 0, "abb"),
+    lvl(29, [tile("square","yellow"),tile("circle","yellow"),tile("circle","yellow"),tile("square","yellow"),tile("circle","yellow")], [tile("circle","yellow"),tile("diamond","yellow"),tile("square","yellow")], 0, 0, "abb"),
+    lvl(30, [tile("diamond","purple"),tile("star","purple"),tile("star","purple"),tile("diamond","purple"),tile("star","purple")], [tile("triangle","purple"),tile("star","purple"),tile("diamond","purple")], 1, 0, "abb"),
+
+    // 31-40: Three-color cycle (abcColor), gentle timer introduced at 36
+    lvl(31, [tile("circle","red"),tile("circle","blue"),tile("circle","green"),tile("circle","red"),tile("circle","blue")], [tile("circle","blue"),tile("circle","yellow"),tile("circle","green")], 0, 0, "abcColor"),
+    lvl(32, [tile("square","yellow"),tile("square","purple"),tile("square","red"),tile("square","yellow"),tile("square","purple")], [tile("square","green"),tile("square","purple"),tile("square","red")], 1, 0, "abcColor"),
+    lvl(33, [tile("star","green"),tile("star","blue"),tile("star","yellow"),tile("star","green"),tile("star","blue")], [tile("star","blue"),tile("star","red"),tile("star","yellow")], 0, 0, "abcColor"),
+    lvl(34, [tile("triangle","purple"),tile("triangle","red"),tile("triangle","blue"),tile("triangle","purple"),tile("triangle","red")], [tile("triangle","green"),tile("triangle","red"),tile("triangle","blue")], 1, 0, "abcColor"),
+    lvl(35, [tile("diamond","blue"),tile("diamond","yellow"),tile("diamond","purple"),tile("diamond","blue"),tile("diamond","yellow")], [tile("diamond","yellow"),tile("diamond","purple"),tile("diamond","red")], 0, 0, "abcColor"),
+    lvl(36, [tile("circle","green"),tile("circle","red"),tile("circle","yellow"),tile("circle","green"),tile("circle","red")], [tile("circle","red"),tile("circle","blue"),tile("circle","yellow")], 0, 22, "abcColor"),
+    lvl(37, [tile("star","red"),tile("star","purple"),tile("star","green"),tile("star","red"),tile("star","purple")], [tile("star","blue"),tile("star","purple"),tile("star","green")], 1, 22, "abcColor"),
+    lvl(38, [tile("square","blue"),tile("square","green"),tile("square","red"),tile("square","blue"),tile("square","green")], [tile("square","green"),tile("square","yellow"),tile("square","red")], 0, 20, "abcColor"),
+    lvl(39, [tile("triangle","yellow"),tile("triangle","blue"),tile("triangle","purple"),tile("triangle","yellow"),tile("triangle","blue")], [tile("triangle","red"),tile("triangle","blue"),tile("triangle","purple")], 1, 20, "abcColor"),
+    lvl(40, [tile("diamond","red"),tile("diamond","green"),tile("diamond","blue"),tile("diamond","red"),tile("diamond","green")], [tile("diamond","green"),tile("diamond","yellow"),tile("diamond","blue")], 0, 20, "abcColor"),
+
+    // 41-50: Shapes+colors together (abSync), timer
+    lvl(41, [tile("circle","red"),tile("square","blue"),tile("circle","red"),tile("square","blue"),tile("circle","red")], [tile("circle","red"),tile("square","red"),tile("circle","blue")], 0, 20, "abSync"),
+    lvl(42, [tile("star","green"),tile("triangle","yellow"),tile("star","green"),tile("triangle","yellow"),tile("star","green")], [tile("triangle","green"),tile("star","green"),tile("star","yellow")], 1, 20, "abSync"),
+    lvl(43, [tile("diamond","purple"),tile("circle","red"),tile("diamond","purple"),tile("circle","red"),tile("diamond","purple")], [tile("diamond","purple"),tile("diamond","red"),tile("circle","purple")], 0, 18, "abSync"),
+    lvl(44, [tile("triangle","blue"),tile("star","yellow"),tile("triangle","blue"),tile("star","yellow"),tile("triangle","blue")], [tile("triangle","yellow"),tile("star","blue"),tile("triangle","blue")], 2, 18, "abSync"),
+    lvl(45, [tile("square","green"),tile("diamond","purple"),tile("square","green"),tile("diamond","purple"),tile("square","green")], [tile("square","green"),tile("diamond","green"),tile("square","purple")], 0, 18, "abSync"),
+    lvl(46, [tile("circle","yellow"),tile("star","blue"),tile("circle","yellow"),tile("star","blue"),tile("circle","yellow")], [tile("circle","blue"),tile("circle","yellow"),tile("star","yellow")], 1, 17, "abSync"),
+    lvl(47, [tile("diamond","red"),tile("triangle","green"),tile("diamond","red"),tile("triangle","green"),tile("diamond","red")], [tile("diamond","red"),tile("triangle","red"),tile("diamond","green")], 0, 17, "abSync"),
+    lvl(48, [tile("star","purple"),tile("square","yellow"),tile("star","purple"),tile("square","yellow"),tile("star","purple")], [tile("star","yellow"),tile("square","purple"),tile("star","purple")], 2, 16, "abSync"),
+    lvl(49, [tile("triangle","red"),tile("circle","green"),tile("triangle","red"),tile("circle","green"),tile("triangle","red")], [tile("triangle","red"),tile("circle","red"),tile("triangle","green")], 0, 16, "abSync"),
+    lvl(50, [tile("square","blue"),tile("diamond","red"),tile("square","blue"),tile("diamond","red"),tile("square","blue")], [tile("square","red"),tile("diamond","blue"),tile("square","blue")], 2, 16, "abSync"),
+
+    // 51-60: Bouncing/wave + four-shape cycle (abcd), timer
+    lvl(51, [tile("circle","red"),tile("square","red"),tile("triangle","red"),tile("square","red"),tile("circle","red")], [tile("circle","red"),tile("triangle","red"),tile("star","red")], 0, 16, "wave"),
+    lvl(52, [tile("star","blue"),tile("diamond","blue"),tile("circle","blue"),tile("diamond","blue"),tile("star","blue")], [tile("square","blue"),tile("star","blue"),tile("circle","blue")], 1, 16, "wave"),
+    lvl(53, [tile("triangle","green"),tile("star","green"),tile("diamond","green"),tile("star","green"),tile("triangle","green")], [tile("triangle","green"),tile("circle","green"),tile("diamond","green")], 0, 15, "wave"),
+    lvl(54, [tile("square","purple"),tile("circle","purple"),tile("star","purple"),tile("circle","purple"),tile("square","purple")], [tile("diamond","purple"),tile("square","purple"),tile("star","purple")], 1, 15, "wave"),
+    lvl(55, [tile("diamond","yellow"),tile("triangle","yellow"),tile("square","yellow"),tile("triangle","yellow"),tile("diamond","yellow")], [tile("diamond","yellow"),tile("square","yellow"),tile("circle","yellow")], 0, 15, "wave"),
+    lvl(56, [tile("circle","red"),tile("square","red"),tile("triangle","red"),tile("diamond","red"),tile("circle","red")], [tile("circle","red"),tile("star","red"),tile("diamond","red")], 0, 15, "abcd"),
+    lvl(57, [tile("star","blue"),tile("circle","blue"),tile("diamond","blue"),tile("square","blue"),tile("star","blue")], [tile("triangle","blue"),tile("star","blue"),tile("square","blue")], 1, 14, "abcd"),
+    lvl(58, [tile("triangle","green"),tile("diamond","green"),tile("star","green"),tile("circle","green"),tile("triangle","green")], [tile("triangle","green"),tile("square","green"),tile("circle","green")], 0, 14, "abcd"),
+    lvl(59, [tile("square","purple"),tile("star","purple"),tile("circle","purple"),tile("triangle","purple"),tile("square","purple")], [tile("diamond","purple"),tile("square","purple"),tile("triangle","purple")], 1, 14, "abcd"),
+    lvl(60, [tile("diamond","yellow"),tile("circle","yellow"),tile("square","yellow"),tile("star","yellow"),tile("diamond","yellow")], [tile("diamond","yellow"),tile("triangle","yellow"),tile("star","yellow")], 0, 14, "abcd"),
+
+    // 61-70: Mixed 2 shapes x 3 colors (mix23), timer
+    lvl(61, [tile("circle","red"),tile("square","blue"),tile("circle","green"),tile("square","red"),tile("circle","blue")], [tile("circle","blue"),tile("circle","red"),tile("square","blue")], 0, 14, "mix23"),
+    lvl(62, [tile("star","yellow"),tile("triangle","purple"),tile("star","red"),tile("triangle","yellow"),tile("star","purple")], [tile("triangle","purple"),tile("star","purple"),tile("star","yellow")], 1, 14, "mix23"),
+    lvl(63, [tile("diamond","green"),tile("circle","blue"),tile("diamond","yellow"),tile("circle","green"),tile("diamond","blue")], [tile("diamond","blue"),tile("circle","blue"),tile("diamond","green")], 0, 13, "mix23"),
+    lvl(64, [tile("square","purple"),tile("star","red"),tile("square","green"),tile("star","purple"),tile("square","red")], [tile("square","purple"),tile("square","red"),tile("star","red")], 1, 13, "mix23"),
+    lvl(65, [tile("triangle","blue"),tile("diamond","yellow"),tile("triangle","red"),tile("diamond","blue"),tile("triangle","yellow")], [tile("triangle","yellow"),tile("diamond","yellow"),tile("triangle","blue")], 0, 13, "mix23"),
+    lvl(66, [tile("circle","green"),tile("star","purple"),tile("circle","yellow"),tile("star","green"),tile("circle","purple")], [tile("star","purple"),tile("circle","purple"),tile("circle","green")], 1, 13, "mix23"),
+    lvl(67, [tile("diamond","red"),tile("square","blue"),tile("diamond","green"),tile("square","red"),tile("diamond","blue")], [tile("diamond","blue"),tile("diamond","red"),tile("square","blue")], 0, 12, "mix23"),
+    lvl(68, [tile("star","yellow"),tile("circle","red"),tile("star","purple"),tile("circle","yellow"),tile("star","red")], [tile("circle","red"),tile("star","red"),tile("star","yellow")], 1, 12, "mix23"),
+    lvl(69, [tile("triangle","green"),tile("diamond","purple"),tile("triangle","blue"),tile("diamond","green"),tile("triangle","purple")], [tile("triangle","purple"),tile("triangle","green"),tile("diamond","purple")], 0, 12, "mix23"),
+    lvl(70, [tile("square","red"),tile("triangle","yellow"),tile("square","blue"),tile("triangle","red"),tile("square","yellow")], [tile("square","red"),tile("square","yellow"),tile("triangle","yellow")], 1, 12, "mix23"),
+
+    // 71-80: Mixed 3 shapes x 2 colors (mix32), timer
+    lvl(71, [tile("circle","red"),tile("square","blue"),tile("triangle","red"),tile("circle","blue"),tile("square","red")], [tile("square","red"),tile("square","blue"),tile("circle","red")], 0, 12, "mix32"),
+    lvl(72, [tile("star","green"),tile("diamond","yellow"),tile("circle","green"),tile("star","yellow"),tile("diamond","green")], [tile("diamond","yellow"),tile("diamond","green"),tile("star","green")], 1, 12, "mix32"),
+    lvl(73, [tile("triangle","purple"),tile("circle","red"),tile("star","purple"),tile("triangle","red"),tile("circle","purple")], [tile("circle","purple"),tile("circle","red"),tile("triangle","purple")], 0, 11, "mix32"),
+    lvl(74, [tile("square","blue"),tile("diamond","green"),tile("triangle","blue"),tile("square","green"),tile("diamond","blue")], [tile("diamond","green"),tile("diamond","blue"),tile("square","blue")], 1, 11, "mix32"),
+    lvl(75, [tile("circle","yellow"),tile("star","purple"),tile("square","yellow"),tile("circle","purple"),tile("star","yellow")], [tile("star","yellow"),tile("star","purple"),tile("circle","yellow")], 0, 11, "mix32"),
+    lvl(76, [tile("diamond","red"),tile("triangle","blue"),tile("star","red"),tile("diamond","blue"),tile("triangle","red")], [tile("triangle","blue"),tile("triangle","red"),tile("diamond","red")], 1, 11, "mix32"),
+    lvl(77, [tile("square","green"),tile("circle","yellow"),tile("diamond","green"),tile("square","yellow"),tile("circle","green")], [tile("circle","green"),tile("circle","yellow"),tile("square","green")], 0, 10, "mix32"),
+    lvl(78, [tile("star","blue"),tile("triangle","red"),tile("circle","blue"),tile("star","red"),tile("triangle","blue")], [tile("triangle","red"),tile("triangle","blue"),tile("star","blue")], 1, 10, "mix32"),
+    lvl(79, [tile("diamond","purple"),tile("square","green"),tile("star","purple"),tile("diamond","green"),tile("square","purple")], [tile("square","purple"),tile("square","green"),tile("diamond","purple")], 0, 10, "mix32"),
+    lvl(80, [tile("circle","red"),tile("triangle","yellow"),tile("diamond","red"),tile("circle","yellow"),tile("triangle","red")], [tile("triangle","yellow"),tile("triangle","red"),tile("circle","red")], 1, 10, "mix32"),
+
+    // 81-90: Mastery mix - harder combos, tighter timer
+    lvl(81, [tile("star","blue"),tile("diamond","red"),tile("star","blue"),tile("diamond","red"),tile("star","blue")], [tile("star","blue"),tile("star","red"),tile("diamond","blue")], 0, 10, "abSync"),
+    lvl(82, [tile("circle","green"),tile("square","green"),tile("triangle","green"),tile("circle","green"),tile("square","green")], [tile("triangle","green"),tile("square","green"),tile("diamond","green")], 1, 10, "abc"),
+    lvl(83, [tile("triangle","yellow"),tile("circle","yellow"),tile("diamond","yellow"),tile("circle","yellow"),tile("triangle","yellow")], [tile("triangle","yellow"),tile("star","yellow"),tile("diamond","yellow")], 0, 9, "wave"),
+    lvl(84, [tile("square","purple"),tile("star","purple"),tile("diamond","purple"),tile("circle","purple"),tile("square","purple")], [tile("square","purple"),tile("triangle","purple"),tile("circle","purple")], 0, 9, "abcd"),
+    lvl(85, [tile("diamond","red"),tile("circle","blue"),tile("diamond","green"),tile("circle","red"),tile("diamond","blue")], [tile("diamond","blue"),tile("circle","blue"),tile("diamond","red")], 0, 9, "mix23"),
+    lvl(86, [tile("star","yellow"),tile("triangle","purple"),tile("square","yellow"),tile("star","purple"),tile("triangle","yellow")], [tile("triangle","yellow"),tile("triangle","purple"),tile("star","yellow")], 0, 9, "mix32"),
+    lvl(87, [tile("circle","red"),tile("circle","green"),tile("circle","blue"),tile("circle","red"),tile("circle","green")], [tile("circle","green"),tile("circle","yellow"),tile("circle","blue")], 0, 9, "abcColor"),
+    lvl(88, [tile("square","blue"),tile("triangle","blue"),tile("triangle","blue"),tile("square","blue"),tile("triangle","blue")], [tile("star","blue"),tile("triangle","blue"),tile("square","blue")], 1, 8, "abb"),
+    lvl(89, [tile("diamond","green"),tile("star","yellow"),tile("diamond","green"),tile("star","yellow"),tile("diamond","green")], [tile("diamond","green"),tile("diamond","yellow"),tile("star","green")], 0, 8, "abSync"),
+    lvl(90, [tile("circle","purple"),tile("square","red"),tile("circle","green"),tile("square","purple"),tile("circle","red")], [tile("circle","red"),tile("square","red"),tile("circle","purple")], 0, 8, "mix23"),
+
+    // 91-100: Final stretch - all types, tight but fair timers
+    lvl(91, [tile("star","red"),tile("circle","blue"),tile("diamond","red"),tile("star","blue"),tile("circle","red")], [tile("circle","red"),tile("circle","blue"),tile("star","red")], 0, 8, "mix32"),
+    lvl(92, [tile("triangle","green"),tile("square","green"),tile("star","green"),tile("triangle","green"),tile("square","green")], [tile("star","green"),tile("circle","green"),tile("square","green")], 2, 8, "abc"),
+    lvl(93, [tile("diamond","yellow"),tile("circle","yellow"),tile("star","yellow"),tile("circle","yellow"),tile("diamond","yellow")], [tile("diamond","yellow"),tile("triangle","yellow"),tile("star","yellow")], 0, 8, "wave"),
+    lvl(94, [tile("square","blue"),tile("triangle","red"),tile("square","blue"),tile("triangle","red"),tile("square","blue")], [tile("square","blue"),tile("triangle","blue"),tile("square","red")], 0, 7, "abSync"),
+    lvl(95, [tile("circle","purple"),tile("diamond","purple"),tile("star","purple"),tile("square","purple"),tile("circle","purple")], [tile("circle","purple"),tile("triangle","purple"),tile("square","purple")], 0, 7, "abcd"),
+    lvl(96, [tile("star","green"),tile("circle","yellow"),tile("star","red"),tile("circle","green"),tile("star","yellow")], [tile("circle","yellow"),tile("star","yellow"),tile("star","green")], 1, 7, "mix23"),
+    lvl(97, [tile("triangle","blue"),tile("diamond","purple"),tile("circle","blue"),tile("triangle","purple"),tile("diamond","blue")], [tile("diamond","blue"),tile("diamond","purple"),tile("triangle","blue")], 0, 7, "mix32"),
+    lvl(98, [tile("square","red"),tile("square","yellow"),tile("square","green"),tile("square","red"),tile("square","yellow")], [tile("square","yellow"),tile("square","blue"),tile("square","green")], 0, 7, "abcColor"),
+    lvl(99, [tile("diamond","purple"),tile("star","green"),tile("circle","purple"),tile("star","green"),tile("diamond","purple")], [tile("diamond","purple"),tile("circle","green"),tile("diamond","green")], 0, 7, "abSync"),
+    lvl(100,[tile("circle","red"),tile("square","blue"),tile("triangle","green"),tile("diamond","yellow"),tile("circle","red")], [tile("circle","red"),tile("star","red"),tile("diamond","red")], 0, 7, "abcd"),
+]);
+
+/* ---------- Endless generator (101+) ----------
+ * Deterministic per level number, uses existing makePattern logic style.
+ * Produces the same shape as LEVELS entries. */
+function generateEndlessLevel(n) {
+    const id = Math.max(CAMPAIGN_LEVELS + 1, Math.floor(n || CAMPAIGN_LEVELS + 1));
+    const seed = (Math.imul(id, 0x9e3779b9) ^ 0xA53C9E1D) >>> 0;
+    const r = makeRng(seed);
     const pick = (a) => a[Math.floor(r() * a.length) % a.length];
     const other = (a, not) => pick(a.filter((x) => x !== not));
     const sample = (a, k) => shuffle(a, r).slice(0, k);
-    const tile = (shape, color) => ({ shape, color });
-    const tkey = (t) => t.shape + ":" + t.color;
 
-    const pool =
-        rd <= 3 ? ["ab", "abColor", "abc"]
-            : rd <= 6 ? ["aab", "aabb", "abb", "abcColor"]
-                : rd <= 8 ? ["abSync", "wave", "abcd"]
-                    : ["mix23", "mix32", "abSync", "wave"];
+    const tier = id - CAMPAIGN_LEVELS; // 1..∞
+    const pool = tier <= 20 ? ["abSync", "wave", "abcd", "abcColor"]
+        : tier <= 50 ? ["abSync", "wave", "abcd", "mix23", "mix32"]
+            : ["mix23", "mix32", "abSync", "wave", "abcd"];
     const kind = pick(pool);
     const col = pick(COLORS);
 
@@ -225,16 +367,13 @@ function makePattern(round, seed = 1) {
         const [c0, c1, c2] = sample(COLORS, 3);
         seq = [tile(a, c0), tile(b, c1), tile(a, c2), tile(b, c0)];
         answer = tile(a, c1); focus = "both";
-    } else {
-        /* mix32 */
+    } else { // mix32
         const [a, b, c] = sample(SHAPES, 3);
         const [c0, c1] = sample(COLORS, 2);
         seq = [tile(a, c0), tile(b, c1), tile(c, c0), tile(a, c1)];
         answer = tile(b, c0); focus = "both";
     }
 
-    /* Distraktor: fokus pada atribut yang diuji; untuk pola campuran,
-     * distraktor berbagi TEPAT SATU atribut dengan jawaban (menjebak). */
     let ds;
     if (focus === "shape") {
         ds = shuffle(SHAPES.filter((s) => s !== answer.shape).map((s) => tile(s, answer.color)), r).slice(0, 2);
@@ -248,7 +387,6 @@ function makePattern(round, seed = 1) {
         }
         ds = shuffle(one, r).slice(0, 2);
     }
-    /* Pengaman: jamin 2 distraktor unik dan bukan jawaban. */
     if (ds.length < 2) {
         outer: for (const s of SHAPES) for (const c of COLORS) {
             const t = tile(s, c);
@@ -262,14 +400,64 @@ function makePattern(round, seed = 1) {
     seq = [...seq, answer];
     const options = shuffle([answer, ds[0], ds[1]], r);
     const answerIdx = options.indexOf(answer);
-    return { seq, options, answerIdx, kind, label: LABELS[kind] };
+    // Endless timer: ramps down gently, floor at 6s for kids-fair play.
+    const timer = Math.max(6, 12 - Math.floor(tier / 25));
+    return { id, seq, options, answerIdx, timer, kind, label: LABELS[kind] };
+}
+
+const endlessCache = new Map();
+function getLevel(n) {
+    const id = Math.max(1, Math.floor(Number(n) || 1));
+    if (id <= CAMPAIGN_LEVELS) return clonePattern(LEVELS[id - 1]);
+    if (!endlessCache.has(id)) endlessCache.set(id, generateEndlessLevel(id));
+    return clonePattern(endlessCache.get(id));
+}
+
+/* Keep makePattern/check as compatibility exports for tests/tools. */
+function makePattern(levelOrRound, seed = 1) {
+    // Campaign mode: level number maps directly. Seed arg kept for compatibility.
+    const n = Math.max(1, Math.floor(Number(levelOrRound) || 1));
+    if (n <= CAMPAIGN_LEVELS) return getLevel(n);
+    // For 101+ allow seed to vary endless sequence when explicitly requested.
+    if (seed !== 1) {
+        const p = generateEndlessLevel(n);
+        // Mix seed lightly by reshuffling options deterministically; answer stays same tile.
+        const r = makeRng((seed ^ Math.imul(n, 0x85ebca6b)) >>> 0);
+        const options = shuffle(p.options, r);
+        return { ...p, options, answerIdx: options.findIndex((o) => tkey(o) === tkey(p.seq[4])) };
+    }
+    return getLevel(n);
 }
 
 function check(pattern, i) {
     return i === pattern.answerIdx;
 }
 
-export const _test = { ROUNDS, NEED, SHAPES, COLORS, LABELS, makeRng, shuffle, makePattern, check };
+/* ---------- Progress (versioned, resets old progress) ---------- */
+function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+        if (!raw || raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+        const unlocked = Math.max(1, Math.min(9999, Math.floor(Number(raw.unlocked) || 1)));
+        const bestLevel = Math.max(0, Math.min(9999, Math.floor(Number(raw.bestLevel) || 0)));
+        const bestScore = Math.max(0, Math.min(999999, Math.floor(Number(raw.bestScore) || 0)));
+        return { schema: PROGRESS_SCHEMA, unlocked, bestLevel, bestScore };
+    } catch {
+        return freshProgress();
+    }
+}
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ ...p, schema: PROGRESS_SCHEMA })); } catch {}
+}
+
+export const _test = {
+    CAMPAIGN_LEVELS, PROGRESS_KEY, PROGRESS_SCHEMA, LEGACY_BEST_KEY,
+    SHAPES, COLORS, LABELS, LEVELS, makeRng, shuffle, makePattern, check, getLevel, generateEndlessLevel,
+    loadProgress, saveProgress, freshProgress,
+};
 
 /* ================================================================
  * RENDER HELPERS (pure string builders)
@@ -314,9 +502,9 @@ export function mount(root, context = {}) {
     const mySeat = () => 0;
     const seatOf = () => 0;
     const myTurn = () => Boolean(state && state.phase === "playing");
-    const patNow = () => (state && state.phase !== "lobby" ? makePattern(state.round, state.seed) : makePattern(1, 20261118));
+    const patNow = () => (state && state.phase !== "lobby" ? getLevel(state.level) : getLevel(1));
     const cutIdx = () => (myTurn() && cheats.fifty ? (patNow().answerIdx + 1) % 3 : -1);
-    const nameOf = (seat) => (seat === 0 ? (playerName || "You") : "Target");
+    const nameOf = (seat) => (seat === 0 ? (playerName || "You") : "Unlocked");
 
     const demoRow =
         [["circle", "blue"], ["square", "blue"], ["circle", "blue"], ["square", "blue"]]
@@ -330,13 +518,14 @@ export function mount(root, context = {}) {
       boardClass: "pp-panel",
       category: context.category || META.category,
       hud: {
-        values: { round: `1 / ${ROUNDS}` },
+        values: { round: "1 / 100" },
         hiddenChips: ["score", "best", "turn"],
       },
       info: [
         { raw: '<span class="gui-chip pp-status"><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>' },
         { raw: '<span class="gui-chip" data-card="0"><b data-name="0">You</b> <b data-score="0">0</b></span>' },
-        { raw: '<span class="gui-chip" data-card="1"><b data-name="1">Target</b> <b data-score="1">8</b></span>' },
+        { raw: '<span class="gui-chip" data-card="1"><b data-name="1">Unlocked</b> <b data-score="1">1</b></span>' },
+        { raw: '<span class="gui-chip">TIME <b data-timer>--</b></span>' },
         { raw: '<span class="gui-chip pp-dots" data-dots></span>' },
         { raw: '<span class="gui-chip">RULE <b data-tag></b></span>' },
       ],
@@ -356,7 +545,7 @@ export function mount(root, context = {}) {
       overlays: {
         start: {
           title: "Pattern Party",
-          body: `<p>Look at the row of tiles, find the repeating rule, and pick the tile that finishes it. ${ROUNDS} rounds, one pick each â€” choose carefully!</p>
+          body: `<p>Look at the row of tiles, find the repeating rule, and pick the tile that finishes it. 100 handcrafted levels, then endless rounds from level 101+.</p>
             <div class="pp-ov-actions" data-start-local>
               <button type="button" class="gui-btn gui-primary" data-act="start" data-opp="solo">Play</button>
             </div>
@@ -368,15 +557,15 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Find the rule", paragraphs: [
-              "Four tiles follow a secret rule â€” shapes, colors, or both. The dashed box is the missing tile.",
-              "Find the rule. Example: circle, square, circle, squareâ€¦ the next tile is a circle.",
+              "Four tiles follow a secret rule - shapes, colors, or both. The dashed box is the missing tile.",
+              "Find the rule. Example: circle, square, circle, square... the next tile is a circle.",
               demoRow,
-              `Tap the matching tile below, or press <span class="gui-kbd">1</span>â€“<span class="gui-kbd">3</span>. One pick per round â€” no second try!`,
-              `${ROUNDS} rounds. Score ${NEED}+ correct answers to win.`,
+              `Tap the matching tile below, or press <span class="gui-kbd">1</span>-<span class="gui-kbd">3</span>. One pick per level - no second try!`,
+              "Levels 1-100 are handcrafted. Level 101+ is endless. Some levels have a timer.",
             ] },
             { title: "Desktop", items: [
-              '<span class="gui-kbd">1</span> <span class="gui-kbd">2</span> <span class="gui-kbd">3</span> pick a tile Â· <span class="gui-kbd">â†</span> <span class="gui-kbd">â†’</span> move the selection Â· <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> confirm',
-              '<span class="gui-kbd">R</span> restart Â· <span class="gui-kbd">H</span> help Â· <span class="gui-kbd">C</span> cheat lab Â· <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause or close',
+              '<span class="gui-kbd">1</span> <span class="gui-kbd">2</span> <span class="gui-kbd">3</span> pick a tile · <span class="gui-kbd">←</span> <span class="gui-kbd">→</span> move the selection · <span class="gui-kbd">Enter</span>/<span class="gui-kbd">Space</span> confirm',
+              '<span class="gui-kbd">R</span> restart level · <span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheat lab · <span class="gui-kbd">P</span>/<span class="gui-kbd">Esc</span> pause or close',
             ] },
             { title: "Mobile", items: [
               "Tap tiles directly or use the PICK pad under the board.",
@@ -388,7 +577,7 @@ export function mount(root, context = {}) {
         cheat: {
           title: "Cheat lab",
           closeLabel: "Close", closeAction: "cheats-close",
-          paragraphs: ['<p class="pp-note">Hint, 50/50 and Auto only change your own screen. â€œ+1 pointâ€ changes your score.</p>'],
+          paragraphs: ['<p class="pp-note">Hint, 50/50 and Auto only change your own screen. "+1 point" adds to your session score.</p>'],
           toggles: [
             { key: "cheat", value: "hint", label: "Answer hint" },
             { key: "cheat", value: "fifty", label: "50 / 50" },
@@ -398,9 +587,9 @@ export function mount(root, context = {}) {
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
         over: {
-          title: '<span data-over-title>Party time!</span>',
+          title: '<span data-over-title>Level complete!</span>',
           body: '<p data-over-scores></p><p data-over-sub></p><p class="pp-note" data-over-best hidden></p>',
-          primary: "Rematch", primaryAction: "restart",
+          primary: "Continue", primaryAction: "restart",
         },
       },
       pad: {
@@ -430,6 +619,7 @@ export function mount(root, context = {}) {
     const names = [$('[data-name="0"]'), $('[data-name="1"]')];
     const scores = [$('[data-score="0"]'), $('[data-score="1"]')];
     const roundEl = $('[data-hud="round"]');
+    const timerEl = $("[data-timer]");
     const dotsEl = $("[data-dots]");
     const tagEl = $("[data-tag]");
     const seqEl = $("[data-seq]");
@@ -466,10 +656,11 @@ export function mount(root, context = {}) {
     let sel = 0, selVisible = false;
     const cheats = { hint: false, fifty: false, auto: false };
     let nextTimer = null, actorTimer = null, burstTimer = null, actorKey = "";
-    let lastFx = "", lastGid = 0, lastRoundKey = "";
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* private mode */ }
-    function saveBest() { try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ } }
+    let timerTickId = null;
+    let lastFx = "", lastGid = 0, lastLevelKey = "";
+
+    let progress = online ? freshProgress() : loadProgress();
+    function persistProgress() { if (!online) saveProgress(progress); }
 
     /* Semua timer game lewat wrapper ini: saat pause/help/cheat timer dibekukan,
      * lalu dipasang ulang dengan sisa durasi saat lanjut (anchor waktu digeser). */
@@ -492,6 +683,7 @@ export function mount(root, context = {}) {
         return id;
     }
     function clearGameTimer(id) {
+        if (id == null) return;
         const rec = pending.get(id);
         if (!rec) return;
         if (rec.handle !== null) clearTimeout(rec.handle);
@@ -519,32 +711,60 @@ export function mount(root, context = {}) {
     function clearRoundTimers() {
         clearGameTimer(nextTimer); nextTimer = null;
         clearGameTimer(actorTimer); actorTimer = null; actorKey = "";
+        clearGameTimer(timerTickId); timerTickId = null;
+    }
+
+    /* ---------------- level/timer helpers ---------------- */
+    function patFor(st) {
+        const lv = st && st.level ? st.level : 1;
+        return getLevel(lv);
+    }
+    function startLevelTimer() {
+        clearGameTimer(timerTickId); timerTickId = null;
+        if (!state || state.phase !== "playing") return;
+        const pat = patFor(state);
+        const sec = Math.max(0, Math.floor(Number(pat.timer) || 0));
+        state.timeLeft = sec;
+        state.timeTotal = sec;
+        if (sec <= 0) return;
+        const tick = () => {
+            timerTickId = null;
+            if (destroyed || !state || state.phase !== "playing") return;
+            state.timeLeft = Math.max(0, (Number(state.timeLeft) || 0) - 1);
+            if (state.timeLeft <= 0) {
+                submitAction({ type: "timeout", level: state.level });
+                return;
+            }
+            render();
+            timerTickId = setGameTimer(tick, 1000);
+        };
+        timerTickId = setGameTimer(tick, 1000);
     }
 
     /* ---------------- state factory ---------------- */
     function lobbyState() {
-        return { v: 1, gid: 0, phase: "lobby", mode: "solo", seed: 0, first: 0, turn: 0, seats: [0, 1], round: 1, scores: [0, 0], log: [], picked: null, ok: null };
+        const startLevel = Math.max(1, Math.floor(progress.unlocked || 1));
+        return { v: 2, gid: 0, phase: "lobby", mode: "solo", level: startLevel, turn: 0, seats: [0, 1], scores: [0, 0], picked: null, ok: null, timeLeft: 0, timeTotal: 0 };
     }
 
-    /* Match baru: seed soal diacak per game. */
-    function newGame() {
+    function newGame(startAt) {
         clearRoundTimers();
-        const seed = (Math.random() * 4294967296) >>> 0;
+        const lvlStart = Math.max(1, Math.floor(Number(startAt) || progress.unlocked || 1));
         state = {
-            v: 1,
+            v: 2,
             gid: (Math.random() * 0x7fffffff) | 0,
             phase: "playing",
             mode: "solo",
-            seed,
-            first: 0,
+            level: lvlStart,
             turn: 0,
             seats: [0, 1],
-            round: 1,
             scores: [0, 0],
-            log: [],
             picked: null,
             ok: null,
+            timeLeft: 0,
+            timeTotal: 0,
         };
+        startLevelTimer();
         publish();
     }
 
@@ -553,48 +773,56 @@ export function mount(root, context = {}) {
         if (destroyed) return;
         const st = state;
         const pat = patNow();
-        const my = st ? mySeat() : 0;
         const solo = Boolean(st && st.mode === "solo");
         const playing = Boolean(st && st.phase === "playing");
         const reveal = Boolean(st && (st.phase === "reveal" || st.phase === "over"));
         const mine = myTurn();
         const cut = mine && cheats.fifty ? (pat.answerIdx + 1) % 3 : -1;
 
-        const rk = st ? st.gid + ":" + st.round : "";
-        if (rk !== lastRoundKey) { lastRoundKey = rk; sel = 0; selVisible = false; }
+        const rk = st ? st.gid + ":" + st.level : "";
+        if (rk !== lastLevelKey) { lastLevelKey = rk; sel = 0; selVisible = false; }
 
         /* status chip */
         let status = "Ready";
         if (!st) status = "Ready";
         else if (st.phase === "lobby") status = "Ready";
-        else if (playing) status = "Your turn";
-        else if (st.phase === "reveal") status = st.ok ? "Correct!" : "Not quite";
-        else status = "Match over";
+        else if (playing) status = pat.timer > 0 ? "Your turn - watch the timer" : "Your turn";
+        else if (st.phase === "reveal") status = st.ok ? "Correct!" : "Try again!";
+        else status = "Level complete!";
         if (paused) status = "Paused";
         statusEl.textContent = status;
 
-        /* scoreboard */
+        /* scoreboard: You = session correct, Unlocked = campaign unlocked */
         names[0].textContent = nameOf(0, st);
         scores[0].textContent = st ? String(st.scores[0]) : "0";
-        if (solo) { names[1].textContent = "Target"; scores[1].textContent = String(NEED); }
-        else { names[1].textContent = nameOf(1, st); scores[1].textContent = st ? String(st.scores[1]) : "0"; }
-        cards[0].classList.toggle("is-turn", Boolean(playing && (solo || st.turn === 0)));
-        cards[1].classList.toggle("is-turn", Boolean(playing && !solo && st.turn === 1));
+        names[1].textContent = "Unlocked";
+        scores[1].textContent = String(Math.max(1, progress.unlocked || 1));
+        cards[0].classList.toggle("is-turn", Boolean(playing));
+        cards[1].classList.remove("is-turn");
 
-        /* round + progress dots */
-        roundEl.textContent = st && st.phase !== "lobby" ? st.round + " / " + ROUNDS : ROUNDS + " rounds";
-        dotsEl.innerHTML = Array.from({ length: ROUNDS }, (_, i) => {
+        /* level + timer + dots */
+        const lv = st && st.phase !== "lobby" ? st.level : Math.max(1, progress.unlocked || 1);
+        const lvLabel = lv > CAMPAIGN_LEVELS ? "Endless " + lv : lv + " / " + CAMPAIGN_LEVELS;
+        roundEl.textContent = lvLabel;
+        const tLeft = st ? Math.max(0, Math.floor(Number(st.timeLeft) || 0)) : 0;
+        const tTotal = st ? Math.max(0, Math.floor(Number(st.timeTotal) || 0)) : 0;
+        timerEl.textContent = tTotal > 0 ? tLeft + "s" : "--";
+        timerEl.style.color = (tTotal > 0 && tLeft <= 5 && playing) ? "var(--gui-red)" : "";
+
+        // dots: show 10 recent levels around current
+        const dotStart = Math.max(1, lv - 4);
+        const dotCount = 10;
+        dotsEl.innerHTML = Array.from({ length: dotCount }, (_, i) => {
+            const n = dotStart + i;
             let c = "pp-dot";
-            if (st && st.phase !== "lobby") {
-                if (i < st.log.length) c += st.log[i] ? " ok" : " bad";
-                else if (i === st.round - 1 && st.phase !== "over") c += " now";
-            }
-            return '<span class="' + c + '"></span>';
+            if (n < lv) c += " ok";
+            else if (n === lv && st && st.phase !== "lobby" && st.phase !== "over") c += " now";
+            return '<span class="' + c + '" title="Level ' + n + '"></span>';
         }).join("");
 
         tagEl.textContent = pat.label;
 
-        const fxKey = st ? st.gid + ":" + st.round : "";
+        const fxKey = st ? st.gid + ":" + st.level : "";
         const fresh = Boolean(st && st.phase === "reveal" && fxKey !== lastFx);
 
         /* baris soal + lubang */
@@ -631,7 +859,12 @@ export function mount(root, context = {}) {
         if (st) {
             if (st.phase === "reveal") {
                 fbEl.classList.add(st.ok ? "ok" : "bad");
-                fbEl.textContent = st.ok ? PRAISE[(st.round - 1) % PRAISE.length] : "Oops! The green tile was next.";
+                if (st.ok) {
+                    const isMilestone = st.level === CAMPAIGN_LEVELS;
+                    fbEl.textContent = isMilestone ? "Level 100 complete! Endless mode unlocked!" : PRAISE[(Math.max(0, st.level - 1)) % PRAISE.length];
+                } else {
+                    fbEl.textContent = st.picked === -1 ? "Time's up! Look at the green tile." : "Oops! The green tile was next.";
+                }
             } else if (playing && !mine) {
                 fbEl.classList.add("wait");
                 fbEl.textContent = "Watch the pattern...";
@@ -669,36 +902,30 @@ export function mount(root, context = {}) {
             inp.disabled = false;
         });
 
-        bestLine.hidden = best <= 0;
-        bestLine.textContent = "Best solo score: " + best + " / " + ROUNDS;
+        const bestLineTxt = progress.bestLevel > 0 ? "Best level: " + progress.bestLevel + " · Session best: " + progress.bestScore : "";
+        bestLine.hidden = !bestLineTxt;
+        bestLine.textContent = bestLineTxt;
 
-        /* hasil akhir */
+        /* hasil akhir / milestone overlay */
         if (st && st.phase === "over") {
-            const s0 = st.scores[0], s1 = st.scores[1];
-            let title, sub;
-            if (st.mode === "solo") {
-                const win = s0 >= NEED;
-                title = win ? "Party time!" : "Keep practicing!";
-                sub = win ? "You solved " + s0 + " of " + ROUNDS + " â€” the party is on!" : "You solved " + s0 + " of " + ROUNDS + ". Reach " + NEED + " to win.";
-                if (s0 > best) { best = s0; saveBest(); }
-            } else {
-                const me = st.scores[my], op = st.scores[1 - my];
-                title = me > op ? "You win!" : me < op ? "You lose!" : "It's a tie!";
-                sub = me > op ? "Pattern champion â€” nice eyes!" : me < op ? "Rematch and flip the table!" : "Evenly matched. One more match?";
-            }
-            overTitle.textContent = title;
-            overScores.textContent = st.mode === "solo"
-                ? nameOf(0, st) + " " + s0 + " Â· Target " + NEED
-                : nameOf(0, st) + " " + s0 + " â€” " + s1 + " " + nameOf(1, st);
-            overSub.textContent = sub;
-            overBest.hidden = !(st.mode === "solo" && best > 0);
-            overBest.textContent = "Best solo score: " + best + " / " + ROUNDS;
+            const cleared = st.scores[0];
+            const at = st.level;
+            const milestone = at > CAMPAIGN_LEVELS;
+            overTitle.textContent = milestone ? "Endless run!" : "Level complete!";
+            overScores.textContent = "Level " + at + (at > CAMPAIGN_LEVELS ? " (endless)" : " / " + CAMPAIGN_LEVELS) + " · Correct: " + cleared;
+            overSub.textContent = milestone
+                ? "You're in endless mode. Keep going!"
+                : "Great work! Ready for the next level?";
+            overBest.hidden = progress.bestLevel <= 0;
+            overBest.textContent = "Best level: " + progress.bestLevel + " · Session best: " + progress.bestScore;
+            const overPrimary = ovOver.querySelector('[data-act="restart"]');
+            if (overPrimary) overPrimary.textContent = "Continue";
         }
 
-        /* toast match baru: siapa jalan duluan */
+        /* toast on new level/game */
         if (st && st.phase === "playing" && st.gid && st.gid !== lastGid) {
             lastGid = st.gid;
-            announce(solo ? "Solo practice â€” good luck!" : st.turn === my ? "You go first!" : nameOf(st.turn, st) + " goes first!");
+            announce(st.level > CAMPAIGN_LEVELS ? "Endless level " + st.level + "!" : "Level " + st.level + " - good luck!");
         }
 
         /* efek hanya sekali per transisi */
@@ -746,9 +973,9 @@ export function mount(root, context = {}) {
         if (destroyed) return;
         let key = "", fn = null, delay = 0;
         if (state && state.phase === "playing" && myTurn() && cheats.auto) {
-            key = "auto:" + state.gid + ":" + state.round;
+            key = "auto:" + state.gid + ":" + state.level;
             delay = 650;
-            fn = () => submitAction({ type: "pick", i: makePattern(state.round, state.seed).answerIdx, round: state.round });
+            fn = () => submitAction({ type: "pick", i: getLevel(state.level).answerIdx, level: state.level });
         }
         if (key !== actorKey) {
             clearGameTimer(actorTimer);
@@ -768,12 +995,21 @@ export function mount(root, context = {}) {
     function advance() {
         nextTimer = null;
         if (destroyed || !state || state.phase !== "reveal") return;
-        if (state.round >= ROUNDS) { state.phase = "over"; publish(); return; }
-        state.round += 1;
-        state.turn = state.mode === "solo" ? 0 : 1 - state.turn;
+        if (state.ok) {
+            const nextLevel = state.level + 1;
+            state.level = nextLevel;
+            state.phase = "playing";
+            state.picked = null;
+            state.ok = null;
+            startLevelTimer();
+            publish();
+            return;
+        }
+        // wrong/timeout: retry same level
         state.phase = "playing";
         state.picked = null;
         state.ok = null;
+        startLevelTimer();
         publish();
     }
 
@@ -782,39 +1018,66 @@ export function mount(root, context = {}) {
         const seat = seatOf(actor);
         if (action.type === "start") {
             if (state.phase !== "lobby" && state.phase !== "over") return;
-            newGame();
+            newGame(state.level || progress.unlocked || 1);
             return;
         }
         if (action.type === "restart") {
-            if (state.phase === "lobby") return;
-            newGame();
+            if (state.phase === "lobby") { newGame(progress.unlocked || 1); return; }
+            // restart current level
+            clearRoundTimers();
+            state.phase = "playing";
+            state.picked = null;
+            state.ok = null;
+            startLevelTimer();
+            publish();
             return;
         }
         if (action.type === "lobby") {
             clearRoundTimers();
-            state = { ...state, phase: "lobby" };
+            state = lobbyState();
             publish();
             return;
         }
         if (action.type === "cheatPoint") {
             if (state.phase !== "playing" && state.phase !== "reveal") return;
-            state.scores[seat] = Math.min(99, state.scores[seat] + 1);
+            state.scores[seat] = Math.min(9999, (state.scores[seat] || 0) + 1);
+            progress.bestScore = Math.max(progress.bestScore || 0, state.scores[seat]);
+            persistProgress();
             publish();
+            return;
+        }
+        if (action.type === "timeout") {
+            if (state.phase !== "playing") return;
+            if (action.level !== state.level) return;
+            const pat = getLevel(state.level);
+            state.picked = -1;
+            state.ok = false;
+            state.phase = "reveal";
+            clearGameTimer(timerTickId); timerTickId = null;
+            publish();
+            nextTimer = setGameTimer(advance, 1700);
             return;
         }
         if (action.type === "pick") {
             if (state.phase !== "playing") return;
-            if (seat !== state.turn) return;      /* bukan giliranmu */
-            if (action.round !== state.round) return; /* aksi basi */
+            if (seat !== state.turn) return;
+            if (action.level !== state.level) return;
             const i = Number(action.i);
             if (!Number.isInteger(i) || i < 0 || i > 2) return;
-            const pat = makePattern(state.round, state.seed);
+            const pat = getLevel(state.level);
             const ok = check(pat, i);
             state.picked = i;
             state.ok = ok;
             state.phase = "reveal";
-            state.log.push(ok ? 1 : 0);
-            if (ok) state.scores[seat] += 1;
+            clearGameTimer(timerTickId); timerTickId = null;
+            if (ok) {
+                state.scores[seat] = (state.scores[seat] || 0) + 1;
+                const nextUnlock = Math.max(progress.unlocked || 1, state.level + 1);
+                progress.unlocked = nextUnlock;
+                progress.bestLevel = Math.max(progress.bestLevel || 0, state.level);
+                progress.bestScore = Math.max(progress.bestScore || 0, state.scores[seat]);
+                persistProgress();
+            }
             publish();
             nextTimer = setGameTimer(advance, ok ? 1150 : 1700);
         }
@@ -889,7 +1152,7 @@ export function mount(root, context = {}) {
         if (el.dataset.pad) {
             if (helpOpen || cheatOpen || paused) return;
             if (el.dataset.pad === "ok") {
-                if (myTurn() && sel !== cutIdx()) submitAction({ type: "pick", i: sel, round: state.round });
+                if (myTurn() && sel !== cutIdx()) submitAction({ type: "pick", i: sel, level: state.level });
             } else moveSel(el.dataset.pad === "left" ? -1 : 1);
             return;
         }
@@ -906,7 +1169,7 @@ export function mount(root, context = {}) {
         if (el.dataset.opt !== undefined) {
             if (helpOpen || cheatOpen || paused) return;
             const i = parseInt(el.dataset.opt, 10);
-            if (myTurn() && i !== cutIdx()) submitAction({ type: "pick", i, round: state.round });
+            if (myTurn() && i !== cutIdx()) submitAction({ type: "pick", i, level: state.level });
         }
     }
 
@@ -951,13 +1214,13 @@ export function mount(root, context = {}) {
         if (state.phase !== "playing" || !myTurn()) return;
         if (k === "1" || k === "2" || k === "3") {
             const i = Number(k) - 1;
-            if (i !== cutIdx()) submitAction({ type: "pick", i, round: state.round });
+            if (i !== cutIdx()) submitAction({ type: "pick", i, level: state.level });
             e.preventDefault();
             return;
         }
         if (k === "ArrowLeft" || k === "ArrowRight") { moveSel(k === "ArrowLeft" ? -1 : 1); e.preventDefault(); return; }
         if ((k === "Enter" || k === " ") && !nativeBtn) {
-            if (selVisible) { if (sel !== cutIdx()) submitAction({ type: "pick", i: sel, round: state.round }); }
+            if (selVisible) { if (sel !== cutIdx()) submitAction({ type: "pick", i: sel, level: state.level }); }
             else { selVisible = true; render(); }
             e.preventDefault();
         }

@@ -51,6 +51,118 @@ export const META = {
     bg: ["#ffedd5", "#fed7aa"],
 };
 
+/* ---------- 100 handcrafted campaign levels ---------- */
+/* Each level: { id, name, w, h, g } where g is array of h row strings ('1'=filled,'0'=empty). */
+const CAMPAIGN_LEVELS = 100;
+const LEVELS = [
+    // 1-10: 5x5 intro
+    { id: 1,  name: "Plus",        w: 5, h: 5, g: ["00100","00100","11111","00100","00100"] },
+    { id: 2,  name: "Square",      w: 5, h: 5, g: ["11111","10001","10001","10001","11111"] },
+    { id: 3,  name: "Stairs",      w: 5, h: 5, g: ["10000","11000","11100","11110","11111"] },
+    { id: 4,  name: "Heart",       w: 5, h: 5, g: ["01010","11111","11111","01110","00100"] },
+    { id: 5,  name: "Arrow",       w: 5, h: 5, g: ["00100","01110","11111","00100","00100"] },
+    { id: 6,  name: "Smile",       w: 5, h: 5, g: ["01010","01010","00000","10001","01110"] },
+    { id: 7,  name: "House",       w: 5, h: 5, g: ["00100","01110","11111","10101","11111"] },
+    { id: 8,  name: "Cup",         w: 5, h: 5, g: ["11111","10001","10001","01110","00100"] },
+    { id: 9,  name: "Letter T",    w: 5, h: 5, g: ["11111","00100","00100","00100","00100"] },
+    { id: 10, name: "Diamond",     w: 5, h: 5, g: ["00100","01110","11111","01110","00100"] },
+    // 11-25: 7x7 easy-medium
+    { id: 11, name: "Cross",       w: 7, h: 7, g: ["0001000","0001000","0001000","1111111","0001000","0001000","0001000"] },
+    { id: 12, name: "Boat",        w: 7, h: 7, g: ["0001000","0001000","0001100","1111111","0111110","0011100","0000000"] },
+    { id: 13, name: "Tree",        w: 7, h: 7, g: ["0001000","0011100","0111110","1111111","0011100","0001000","0001000"] },
+    { id: 14, name: "Duck",        w: 7, h: 7, g: ["0011000","0011100","0011000","1111110","1111111","0111110","0010100"] },
+    { id: 15, name: "Key",         w: 7, h: 7, g: ["0111000","1000100","1000100","0111111","0001001","0000000","0000000"] },
+    { id: 16, name: "Mug",         w: 7, h: 7, g: ["0000000","0111100","0100110","0100110","0100100","0111100","0000000"] },
+    { id: 17, name: "Cat",         w: 7, h: 7, g: ["0100010","0111110","1011101","1111111","1101011","0111110","0100010"] },
+    { id: 18, name: "Arrow Up",    w: 7, h: 7, g: ["0001000","0011100","0111110","1111111","0001000","0001000","0001000"] },
+    { id: 19, name: "Fish",        w: 7, h: 7, g: ["0000010","1100110","1111111","1111111","1111111","1100110","0000010"] },
+    { id: 20, name: "House 2",     w: 7, h: 7, g: ["0001000","0011100","0111110","1111111","1111111","1101011","1111111"] },
+    { id: 21, name: "Note",        w: 7, h: 7, g: ["0001111","0001001","0001001","0001000","0011000","0111000","0110000"] },
+    { id: 22, name: "Umbrella",    w: 7, h: 7, g: ["0011100","0111110","1111111","0001000","0001000","1001000","0110000"] },
+    { id: 23, name: "Anchor",      w: 7, h: 7, g: ["0001000","0011100","0001000","0101010","0111110","0011100","0001000"] },
+    { id: 24, name: "Lightning",   w: 7, h: 7, g: ["0001110","0011100","0111000","1111111","0001110","0011100","0110000"] },
+    { id: 25, name: "Crown",       w: 7, h: 7, g: ["1000001","1010101","1111111","1111111","1111111","0111110","0000000"] },
+    // 26-45: 9x9 medium
+    { id: 26, name: "Rocket",      w: 9, h: 9, g: ["000010000","000111000","001111100","001111100","011111110","011111110","001010100","010000010","100000001"] },
+    { id: 27, name: "Skull",       w: 9, h: 9, g: ["001111100","011111110","111111111","110110111","111111111","011111110","001111100","001010100","001101100"] },
+    { id: 28, name: "Camera",      w: 9, h: 9, g: ["001111000","111111111","100111001","101000101","101000101","101000101","100111001","111111111","000000000"] },
+    { id: 29, name: "Snail",       w: 9, h: 9, g: ["000000000","001111000","010000100","010111010","010101010","010111010","011000110","001111100","000000000"] },
+    { id: 30, name: "Ghost",       w: 9, h: 9, g: ["001111100","011111110","110110111","111111111","111111111","111111111","111111111","110110110","000000000"] },
+    { id: 31, name: "Bell",        w: 9, h: 9, g: ["000010000","000111000","001111100","001111100","011111110","011111110","111111111","000111000","000010000"] },
+    { id: 32, name: "Plane",       w: 9, h: 9, g: ["000010000","000010000","000111000","001111100","111111111","001111100","000111000","001010100","010000010"] },
+    { id: 33, name: "Turtle",      w: 9, h: 9, g: ["000111000","001111100","011111110","111111111","111111111","011111110","010101010","010000010","000000000"] },
+    { id: 34, name: "Lock",        w: 9, h: 9, g: ["001111100","010000010","010000010","010000010","111111111","111111111","111101111","111111111","111111111"] },
+    { id: 35, name: "Lamp",        w: 9, h: 9, g: ["001111100","010000010","010000010","001111100","000111000","000111000","000111000","001111100","001111100"] },
+    { id: 36, name: "Mushroom",    w: 9, h: 9, g: ["001111100","011111110","111011111","111111111","111111111","001111100","001111100","001111100","011111110"] },
+    { id: 37, name: "Scissors",    w: 9, h: 9, g: ["110000011","011000110","001101100","000111000","001101100","011000110","110000011","000000000","000000000"] },
+    { id: 38, name: "Phone",       w: 9, h: 9, g: ["001111100","001000100","001000100","001000100","001000100","001000100","001000100","001111100","000111000"] },
+    { id: 39, name: "Flag",        w: 9, h: 9, g: ["011111110","010000010","010000010","011111110","010000000","010000000","010000000","010000000","111000000"] },
+    { id: 40, name: "Glasses",     w: 9, h: 9, g: ["000000000","011101110","100010001","100010001","100010001","011111110","000000000","000000000","000000000"] },
+    { id: 41, name: "Paw",         w: 9, h: 9, g: ["001010100","011111110","001010100","000111000","001111100","011111110","011111110","001111100","000000000"] },
+    { id: 42, name: "Cactus",      w: 9, h: 9, g: ["000111000","000111000","110111011","110111011","110111011","011111110","000111000","000111000","000111000"] },
+    { id: 43, name: "Whale",       w: 9, h: 9, g: ["000000000","001111000","011111100","111111110","111101111","111111110","011111100","001001000","010000100"] },
+    { id: 44, name: "Castle",      w: 9, h: 9, g: ["101010101","111111111","100000001","101111101","101000101","101000101","101000101","111111111","111111111"] },
+    { id: 45, name: "Cherry",      w: 9, h: 9, g: ["000011000","000101000","001001000","010010000","010010000","111011100","111011100","111011100","010001000"] },
+    // 46-65: 10x10 detailed
+    { id: 46, name: "Robot",       w: 10, h: 10, g: ["0011111100","0010000100","0010110100","0010000100","0011111100","0111111110","0101111010","0111111110","0010000100","0110000110"] },
+    { id: 47, name: "Guitar",      w: 10, h: 10, g: ["0000011000","0000010100","0000011000","0000010000","0000111000","0001111100","0011111110","0011010110","0011111110","0001111100"] },
+    { id: 48, name: "Penguin",     w: 10, h: 10, g: ["0001111000","0011111100","0110110110","0111111110","0111111110","0011111100","0011111100","0111111110","0110110110","0011001100"] },
+    { id: 49, name: "Teapot",      w: 10, h: 10, g: ["0000110000","0001111000","0111111110","1111111111","1111111111","1111111110","0111111100","0001111000","0000000000","0000000000"] },
+    { id: 50, name: "Crab",        w: 10, h: 10, g: ["0100000010","0110000110","0011111100","0111111110","1110110111","1111111111","0111111110","0101001010","0100000010","0000000000"] },
+    { id: 51, name: "Spider",      w: 10, h: 10, g: ["0100110010","0010110100","0001111000","0111111110","1111111111","0111111110","0001111000","0010110100","0100110010","1000000001"] },
+    { id: 52, name: "Car",         w: 10, h: 10, g: ["0000000000","0011111100","0111111110","1111111111","1111111111","1111111111","0110011000","0000000000","0000000000","0000000000"] },
+    { id: 53, name: "Flamingo",    w: 10, h: 10, g: ["0000110000","0001111000","0000110000","0000110000","0000111000","0001111100","0011111000","0110110000","0100110000","1100011000"] },
+    { id: 54, name: "Treble Clef", w: 10, h: 10, g: ["0001110000","0010001000","0010001000","0001110000","0000100000","0001110000","0010101000","0010001000","0001110000","0000100000"] },
+    { id: 55, name: "Owl",         w: 10, h: 10, g: ["0110000110","1111001111","1111111111","1101111011","1111111111","1111111111","0111111110","0011111100","0001111000","0010000100"] },
+    { id: 56, name: "Candle",      w: 10, h: 10, g: ["0000100000","0001110000","0000100000","0001110000","0001110000","0001110000","0001110000","0011111000","0011111000","0111111110"] },
+    { id: 57, name: "Bat",         w: 10, h: 10, g: ["1000000001","1100000011","1110000111","1111001111","1111111111","0111111110","0011111100","0001111000","0000110000","0000000000"] },
+    { id: 58, name: "Flower",      w: 10, h: 10, g: ["0010110100","0111111110","0111111110","0011111100","0001111000","0000100000","0001110000","0010101000","0100000100","0000000000"] },
+    { id: 59, name: "Helmet",      w: 10, h: 10, g: ["0011111100","0111111110","1111111111","1110000111","1110000111","1111111111","0111111110","0011111100","0000000000","0000000000"] },
+    { id: 60, name: "Shark",       w: 10, h: 10, g: ["0000000001","0000000011","0000000111","1111111111","1111111110","1111111100","0111111000","0011110000","0001100000","0000000000"] },
+    { id: 61, name: "Gamepad",     w: 10, h: 10, g: ["0000000000","0111111110","1111111111","1101101011","1101101011","1111111111","1111111111","0111111110","0000000000","0000000000"] },
+    { id: 62, name: "Moon Star",   w: 10, h: 10, g: ["0011111000","0111110000","1111100000","1111000000","1111000010","1111000111","1111100010","0111110000","0011111000","0000000000"] },
+    { id: 63, name: "Snail 2",     w: 10, h: 10, g: ["0000111000","0001000100","0010111010","0010101010","0010111010","0011000110","0001111100","0000000000","0000000000","0000000000"] },
+    { id: 64, name: "Swan",        w: 10, h: 10, g: ["0001100000","0011110000","0011100000","0001100000","0001110000","0011111000","0111111100","1111111110","0111111100","0011111000"] },
+    { id: 65, name: "Hourglass",   w: 10, h: 10, g: ["1111111111","0111111110","0011111100","0001111000","0000110000","0001111000","0011111100","0111111110","1111111111","0000000000"] },
+    // 66-85: 11x11 complex
+    { id: 66, name: "Dragon",      w: 11, h: 11, g: ["11000000011","01100000110","00110001100","00011111000","00111111100","01111111110","11110111111","01111111110","00111011100","01100000110","11000000011"] },
+    { id: 67, name: "Butterfly",   w: 11, h: 11, g: ["01100000110","11110001111","11111011111","01111111110","00111111100","00001110000","00111111100","01111111110","11111011111","11110001111","01100000110"] },
+    { id: 68, name: "Elephant",    w: 11, h: 11, g: ["00111111000","01111111100","11111111110","11101110111","11111111111","11111111111","01111111110","01111111110","01100000110","01100000110","00000000000"] },
+    { id: 69, name: "Lighthouse",  w: 11, h: 11, g: ["00001110000","00011111000","00001110000","00011111000","00001110000","00011111000","00011111000","00111111100","01111111110","11111111111","11111111111"] },
+    { id: 70, name: "T-Rex",       w: 11, h: 11, g: ["00000111110","00001111111","00001110111","00001111110","00001111000","00011111100","00111111100","01111111000","11111110000","01011000000","01001000000"] },
+    { id: 71, name: "Anchor 2",    w: 11, h: 11, g: ["00001110000","00011111000","00001110000","00001110000","01001110010","01101110110","00111111100","00011111000","00001110000","00001110000","00000000000"] },
+    { id: 72, name: "Space Inv",   w: 11, h: 11, g: ["00100000100","00010001000","00111111100","01101110110","11111111111","10111111101","10100000101","00011011000","00110001100","00000000000","00000000000"] },
+    { id: 73, name: "Castle 2",    w: 11, h: 11, g: ["10100100101","11111111111","10000000001","10111111101","10100000001","10100100101","10101110101","10101110101","11111111111","11111111111","00000000000"] },
+    { id: 74, name: "Helicopter",  w: 11, h: 11, g: ["00000100000","11111111111","00000100000","00001110000","00111111100","01111111110","11111111111","00111111100","00001110000","00000000000","00000000000"] },
+    { id: 75, name: "Octopus",     w: 11, h: 11, g: ["00111111100","01111111110","11101110111","11111111111","11111111111","01111111110","00111111100","01011111010","01001001010","01001001010","00000000000"] },
+    { id: 76, name: "Deer",        w: 11, h: 11, g: ["10100000101","11100000111","01100000110","00111111100","00111111100","01111111110","01111111110","01101110110","01100000110","01100000110","00000000000"] },
+    { id: 77, name: "Ship",        w: 11, h: 11, g: ["00000100000","00001110000","00001110000","00011111000","00111111100","01111111110","11111111111","01111111110","00111111100","00011111000","00000000000"] },
+    { id: 78, name: "Palm Tree",   w: 11, h: 11, g: ["00100100100","01010101010","10011111001","00011111000","00001110000","00001110000","00001110000","00001110000","00011111000","00111111100","00000000000"] },
+    { id: 79, name: "Scorpion",    w: 11, h: 11, g: ["00000011100","00000111110","00001111100","00011111000","00111110000","01111111100","11111111110","11011011011","10000000001","00000000000","00000000000"] },
+    { id: 80, name: "Kettle",      w: 11, h: 11, g: ["00011111000","00010001000","00111111100","01111111110","11111111111","11111111111","11111111110","01111111100","00111111000","00000000000","00000000000"] },
+    { id: 81, name: "Medal",       w: 11, h: 11, g: ["00110001100","00110001100","00011011000","00001110000","00011111000","00111111100","00110101100","00111111100","00011111000","00001110000","00000000000"] },
+    { id: 82, name: "Fox",         w: 11, h: 11, g: ["11000000011","11100000111","11110001111","01111111110","01101110110","01111111110","00111111100","00011111000","00001110000","00000100000","00000000000"] },
+    { id: 83, name: "Windmill",    w: 11, h: 11, g: ["00001110000","11101110111","01111111110","00111111100","11111111111","00111111100","01111111110","11101110111","00001110000","00001110000","00001110000"] },
+    { id: 84, name: "Tractor",     w: 11, h: 11, g: ["00000000000","00111110000","00111110000","11111111110","11111111111","11111111111","11111111111","01100110011","00100100110","00000000000","00000000000"] },
+    { id: 85, name: "Pagoda",      w: 11, h: 11, g: ["00000100000","00001110000","00011111000","00111111100","00011111000","00111111100","01111111110","00111111100","01111111110","11111111111","00111111100"] },
+    // 86-100: 12x12 milestone
+    { id: 86, name: "Lion",        w: 12, h: 12, g: ["001100001100","011110011110","111111111111","111011110111","111111111111","011111111110","001111111100","001111111100","001100001100","001100001100","000000000000","000000000000"] },
+    { id: 87, name: "Phoenix",     w: 12, h: 12, g: ["000001100000","000011110000","100111111001","110111111011","011111111110","001111111100","000111111000","001111111100","011011110110","110001100011","100000000001","000000000000"] },
+    { id: 88, name: "Crown 2",     w: 12, h: 12, g: ["100010010001","110110110011","111111111111","111111111111","111111111111","011111111110","001111111100","000000000000","000000000000","000000000000","000000000000","000000000000"] },
+    { id: 89, name: "Submarine",   w: 12, h: 12, g: ["000000110000","000001111000","000000110000","001111111111","011111111111","111111111111","011111111111","001111111111","000000000000","000000000000","000000000000","000000000000"] },
+    { id: 90, name: "Knight",      w: 12, h: 12, g: ["000011110000","000111111000","000111011000","000011111000","000001110000","000011111000","000111111000","001111111100","001111111100","011111111110","011111111110","001111111100"] },
+    { id: 91, name: "Compass",     w: 12, h: 12, g: ["000001100000","000011110000","001111111100","011110011110","011100001110","111000000111","111000000111","011100001110","011110011110","001111111100","000011110000","000001100000"] },
+    { id: 92, name: "Dolphin",     w: 12, h: 12, g: ["000000011000","000000111100","000001111110","000011111100","001111111000","011111111000","111111111100","111111111110","011111111100","001111111000","000111010000","001110001000"] },
+    { id: 93, name: "Treasure",    w: 12, h: 12, g: ["001111111100","011000000110","111111111111","011111111110","001111111100","001111111100","001111111100","011111111110","111111111111","111111111111","000000000000","000000000000"] },
+    { id: 94, name: "Sphinx",      w: 12, h: 12, g: ["000111111000","001111111100","011111111110","011011110110","011111111110","001111111100","001111111100","011111111110","111111111111","111100001111","111000000111","000000000000"] },
+    { id: 95, name: "Wizard",      w: 12, h: 12, g: ["000001100000","000011110000","000111111000","001111111100","000111111000","000111111000","000111111000","001111111100","011111111110","000111111000","001111111100","011111111110"] },
+    { id: 96, name: "Dragonfly",   w: 12, h: 12, g: ["000100001000","001110011100","011111111110","001110011100","000100001000","000011110000","000001100000","000011110000","000001100000","000001100000","000010010000","000100001000"] },
+    { id: 97, name: "Trophy",      w: 12, h: 12, g: ["111111111111","100000000001","100111111001","100111111001","100011110001","010001100010","001000000100","000100001000","000011110000","000011110000","000111111000","001111111100"] },
+    { id: 98, name: "Unicorn",     w: 12, h: 12, g: ["000000000110","000000001100","000000011000","000001111100","000011111110","000111111111","001111111110","011111111100","111111111000","101101100000","101001000000","000000000000"] },
+    { id: 99, name: "Skull King",  w: 12, h: 12, g: ["000111111000","001111111100","011111111110","110110110111","111111111111","111111111111","011111111110","001111111100","001011110100","001100001100","001111111100","000111111000"] },
+    { id: 100, name: "Grand Master", w: 12, h: 12, g: ["000001100000","000011110000","000111111000","001111111100","011111111110","111111111111","111111111111","011111111110","001111111100","000111111000","000011110000","000001100000"] },
+];
+
 export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"nonogram"), GAME_CSS);
     const { onExit = () => { } , category = META.category} = context;
@@ -66,7 +178,38 @@ export function mount(root, context = {}) {
     const MAX_MISTAKES = 5;
     const HELP_KEY = "nonogramHelpSeen";
 
-    const icon = (name) => iconSVG(name, { size: 14 });  const kitUI = createGameShell(root, {
+    const icon = (name) => iconSVG(name, { size: 14 });
+
+    /* ---------- campaign progress ---------- */
+    const PROGRESS_SCHEMA = 1;
+    const PROGRESS_KEY = "nonogramCampaign_v1";
+    const LEGACY_KEYS = ["nonogramBest", "nonogramProgress", "mgp_nonogram"];
+
+    function freshProgress() {
+        return { schema: PROGRESS_SCHEMA, unlocked: 1, bestLevel: 1, bestTimeMs: 0 };
+    }
+    function loadProgress() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+            if (raw && raw.schema === PROGRESS_SCHEMA) {
+                return {
+                    schema: PROGRESS_SCHEMA,
+                    unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 999, Math.floor(Number(raw.unlocked) || 1))),
+                    bestLevel: Math.max(1, Math.min(CAMPAIGN_LEVELS + 999, Math.floor(Number(raw.bestLevel) || 1))),
+                    bestTimeMs: Math.max(0, Math.floor(Number(raw.bestTimeMs) || 0)),
+                };
+            }
+        } catch (e) { /* ignore */ }
+        for (const k of LEGACY_KEYS) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+        return freshProgress();
+    }
+    function saveProgress(p) {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ ...p, schema: PROGRESS_SCHEMA })); } catch (e) { /* ignore */ }
+    }
+    let progress = loadProgress();
+    const LEVEL_BY_ID = new Map(LEVELS.map((l) => [l.id, l]));
+
+    const kitUI = createGameShell(root, {
     prefix: "nono",
     boardClass: "nono-board",
     category: context.category || META.category,
@@ -93,7 +236,7 @@ export function mount(root, context = {}) {
         sections: [
       { title: "Desktop", items: ["Click a cell to fill it; right-click to mark it empty (X).","Arrow keys move the cursor; <span class=\"gui-kbd\">Space</span> / <span class=\"gui-kbd\">Enter</span> acts on it.","<span class=\"gui-kbd\">X</span> toggles X mode, <span class=\"gui-kbd\">R</span> restarts.","<span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">Esc</span> close."], paragraphs: [] },
       { title: "Mobile", items: ["Tap a cell to fill it; turn on X mode to tap empty marks.","The X-mode, Cheats and Pause buttons sit in the top bar."], paragraphs: [] },
-      { title: "Rules", items: ["Each clue is the length of an unbroken run of filled cells in that row or column, in order.","A clue dims when that line already matches it exactly.","Five wrong fills end the run; the hidden picture is revealed faintly.","Finish the picture to unlock the next, larger board."], paragraphs: [] }
+      { title: "Rules", items: ["Each clue is the length of an unbroken run of filled cells in that row or column, in order.","A clue dims when that line already matches it exactly.","Five wrong fills end the run; the hidden picture is revealed faintly.","Campaign: 100 handcrafted puzzles. Complete level 100 to unlock endless mode from 101+."], paragraphs: [] }
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
@@ -343,14 +486,69 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- level setup ---------- */
-    function sizeFor(lv) {
-        if (lv <= 2) return [5, 5];
-        if (lv <= 4) return [7, 7];
-        return [9, 7];
+    function mulberry32(seed) {
+        let t = seed >>> 0;
+        return function () {
+            t += 0x6D2B79F5;
+            let r = Math.imul(t ^ (t >>> 15), 1 | t);
+            r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+            return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    function endlessSize(lv) {
+        const tier = Math.max(0, lv - 101);
+        if (tier < 20) return [9, 9];
+        if (tier < 50) return [10, 10];
+        if (tier < 100) return [11, 11];
+        return [12, 12];
+    }
+
+    function genSolutionSeeded(sw, sh, rng) {
+        const rand = rng || Math.random;
+        for (;;) {
+            const half = Math.ceil(sw / 2);
+            const out = [];
+            let filled = 0;
+            for (let y = 0; y < sh; y++) {
+                const row = new Array(sw).fill(0);
+                for (let x = 0; x < half; x++) {
+                    const v = rand() < 0.55 ? 1 : 0;
+                    row[x] = v;
+                    row[sw - 1 - x] = v;
+                }
+                for (let x = 0; x < sw; x++) filled += row[x];
+                out.push(row);
+            }
+            if (filled >= sw * sh * 0.2 && filled <= sw * sh * 0.9) return out;
+        }
+    }
+
+    const endlessCache = new Map();
+    function getLevelData(lv) {
+        const n = Math.max(1, Math.floor(Number(lv) || 1));
+        if (n <= CAMPAIGN_LEVELS) {
+            const L = LEVEL_BY_ID.get(n) || LEVELS[0];
+            return {
+                id: n,
+                name: L.name || ("Level " + n),
+                w: L.w,
+                h: L.h,
+                solution: L.g.map((row) => row.split("").map((ch) => (ch === "1" ? 1 : 0))),
+                predefined: true,
+            };
+        }
+        if (endlessCache.has(n)) return endlessCache.get(n);
+        const sz = endlessSize(n);
+        const rng = mulberry32(((n * 2654435761) ^ 0x4E4F4E4F) >>> 0);
+        const solution = genSolutionSeeded(sz[0], sz[1], rng);
+        const data = { id: n, name: "Endless " + n, w: sz[0], h: sz[1], solution, predefined: false };
+        endlessCache.set(n, data);
+        return data;
     }
 
     function layout() {
-        clueFont = w <= 5 ? 14 : w <= 7 ? 13 : 12; // shrink font on big levels
+        clueFont = w <= 5 ? 14 : w <= 7 ? 13 : w <= 10 ? 12 : 11;
         stepX = clueFont + 3;
         stepY = clueFont + 4;
         let maxRow = 1,
@@ -367,17 +565,20 @@ export function mount(root, context = {}) {
         );
     }
 
+    let currentLevelName = "";
+
     function newLevel(lv) {
         clearTimers();
         stopTimer();
-        level = lv;
+        level = Math.max(1, Math.floor(Number(lv) || 1));
         over = false;
         overShown = false;
         won = false;
-        const sz = sizeFor(lv);
-        w = sz[0];
-        h = sz[1];
-        sol = genSolution(w, h);
+        const data = getLevelData(level);
+        w = data.w;
+        h = data.h;
+        sol = data.solution.map((row) => row.slice());
+        currentLevelName = data.name || "";
         const cl = cluesOf(sol);
         rowsClues = cl.rows;
         colsClues = cl.cols;
@@ -563,9 +764,13 @@ export function mount(root, context = {}) {
         return n;
     }
 
+    function levelLabel(lv) {
+        return lv > CAMPAIGN_LEVELS ? "Endless " + lv : lv + "/" + CAMPAIGN_LEVELS;
+    }
+
     function updateHud() {
-        hud.level.textContent = String(level);
-        hud.size.textContent = "SIZE " + w + "×" + h;
+        hud.level.textContent = levelLabel(level);
+        hud.size.textContent = "SIZE " + w + "×" + h + (currentLevelName ? " · " + currentLevelName : "");
         hud.filled.textContent = "FILLED " + filledCount() + "/" + w * h;
         hud.mis.textContent = mistakes + "/" + MAX_MISTAKES;
         hud.time.textContent = fmt(timeSec);
@@ -592,6 +797,10 @@ export function mount(root, context = {}) {
             over = true;
             won = true;
             stopTimer();
+            const nextUnlock = Math.min(CAMPAIGN_LEVELS + 999, level + 1);
+            if (nextUnlock > (progress.unlocked || 1)) progress.unlocked = nextUnlock;
+            if (level > (progress.bestLevel || 1)) progress.bestLevel = level;
+            saveProgress(progress);
             render();
             updateHud();
             later(showOver, 650);
@@ -636,29 +845,28 @@ export function mount(root, context = {}) {
     function showOver() {
         if (!over) return;
         ovTitle.classList.remove("mgp-win", "mgp-lose");
+        const againBtn = $('[data-act="again"]');
+        const nextBtn = $("[data-next]");
         if (won) {
-            ovTitle.textContent = "Picture complete";
+            const isMilestone100 = level === CAMPAIGN_LEVELS;
+            ovTitle.textContent = isMilestone100 ? "Campaign complete!" : "Picture complete";
             ovTitle.classList.add("mgp-win");
-            ovReason.textContent =
-                "Level " +
-                level +
-                " solved in " +
-                fmt(timeSec) +
-                " with " +
-                mistakes +
-                " mistake" +
-                (mistakes === 1 ? "" : "s") +
-                ".";
+            const base = (level <= CAMPAIGN_LEVELS ? "Level " + level + "/" + CAMPAIGN_LEVELS : "Endless " + level) +
+                " \"" + currentLevelName + "\" solved in " + fmt(timeSec) +
+                " with " + mistakes + " mistake" + (mistakes === 1 ? "" : "s") + ".";
+            ovReason.textContent = isMilestone100
+                ? base + " Endless mode unlocked from level 101+."
+                : base;
+            if (nextBtn) { nextBtn.hidden = false; nextBtn.textContent = isMilestone100 ? "Start Endless 101" : "Next level"; }
+            if (againBtn) againBtn.textContent = "Play again";
         } else {
             ovTitle.textContent = "Too many mistakes";
             ovTitle.classList.add("mgp-lose");
             ovReason.textContent =
                 "Five cells were filled that do not belong to the picture. The hidden picture is shown faintly behind the board.";
+            if (nextBtn) nextBtn.hidden = true;
+            if (againBtn) againBtn.textContent = "Try again";
         }
-        const againBtn = $('[data-act="again"]');
-        const nextBtn = $("[data-next]");
-        if (againBtn) againBtn.textContent = won ? "Play again" : "Try again";
-        if (nextBtn) nextBtn.hidden = !won;
         overShown = true;
         render();
         updateHud();
@@ -859,7 +1067,7 @@ export function mount(root, context = {}) {
     helpOpen = true;
 
     /* ---------- boot ---------- */
-    newLevel(1);
+    newLevel(Math.max(1, Math.min(CAMPAIGN_LEVELS + 999, progress.unlocked || 1)));
 
     return {
         destroy() {
@@ -876,6 +1084,12 @@ export function mount(root, context = {}) {
             matchesClue, // (line, clues) -> bool (exact run-length match)
             genSolution, // (w, h) -> 2D 0/1 solution, ~55% density, mirrored
             cluesOf, // (solution) -> { rows: [...], cols: [...] }
+            LEVELS,
+            CAMPAIGN_LEVELS,
+            getLevelData,
+            levelLabel,
+            genSolutionSeeded,
+            PROGRESS_KEY,
         },
     };
 }

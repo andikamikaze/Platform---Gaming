@@ -89,6 +89,197 @@ const HP0 = 72, ENERGY = 3, HAND = 5, ACTS = 3, POT_SLOTS = 3;
 const RARITY_W = { common: 60, uncommon: 30, rare: 10 };
 const PRICE = { common: 45, uncommon: 68, rare: 135 };
 
+/* ---- Campaign level system (RPG: curated encounter/act/floor, boss/loot table) ---- */
+const LEVEL_SCHEMA_VERSION = 1;
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = 'swordMasterCampaign_v' + LEVEL_SCHEMA_VERSION;
+const LEGACY_PROGRESS_KEYS = ['swordMasterBest'];
+
+const LEVELS = [
+  {"id":1,"act":1,"type":"fight","enemies":[{"name":"Rat","hp":28,"dmg":7,"pat":[["atk",1],["atk",1],["block",6]]}],"gold":12},
+  {"id":2,"act":1,"type":"fight","enemies":[{"name":"Bat Swarm","hp":24,"dmg":6,"pat":[["atk",1],["atk",1],["block",4]]}],"gold":12},
+  {"id":3,"act":1,"type":"fight","enemies":[{"name":"Rat","hp":28,"dmg":7,"pat":[["atk",1],["atk",1],["block",6]]},{"name":"Bat Swarm","hp":19,"dmg":5,"pat":[["atk",1],["atk",1],["block",4]]}],"gold":14},
+  {"id":4,"act":1,"type":"rest","healPct":0.3},
+  {"id":5,"act":1,"type":"fight","enemies":[{"name":"Cultist","hp":32,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":15},
+  {"id":6,"act":1,"type":"shop","shopTier":1},
+  {"id":7,"act":1,"type":"fight","enemies":[{"name":"Slime","hp":36,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]}],"gold":15},
+  {"id":8,"act":1,"type":"event","eventIdx":0},
+  {"id":9,"act":1,"type":"fight","enemies":[{"name":"Thief","hp":30,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]},{"name":"Rat","hp":25,"dmg":6,"pat":[["atk",1],["atk",1],["block",6]]}],"gold":16},
+  {"id":10,"act":1,"type":"fight","enemies":[{"name":"Skeleton","hp":40,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]}],"gold":16},
+  {"id":11,"act":1,"type":"rest","healPct":0.3},
+  {"id":12,"act":1,"type":"fight","enemies":[{"name":"Cultist","hp":32,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]},{"name":"Bat Swarm","hp":24,"dmg":6,"pat":[["atk",1],["atk",1],["block",4]]}],"gold":17},
+  {"id":13,"act":1,"type":"elite","enemies":[{"name":"Brute","hp":68,"dmg":11,"pat":[["atk",1],["buff",2],["atk",2]]}],"gold":30,"relic":true},
+  {"id":14,"act":1,"type":"shop","shopTier":1},
+  {"id":15,"act":1,"type":"fight","enemies":[{"name":"Hex Mage","hp":34,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]}],"gold":17},
+  {"id":16,"act":1,"type":"event","eventIdx":1},
+  {"id":17,"act":1,"type":"fight","enemies":[{"name":"Slime","hp":36,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]},{"name":"Thief","hp":30,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]}],"gold":18},
+  {"id":18,"act":1,"type":"fight","enemies":[{"name":"Skeleton","hp":40,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]},{"name":"Rat","hp":28,"dmg":7,"pat":[["atk",1],["atk",1],["block",6]]}],"gold":18},
+  {"id":19,"act":1,"type":"rest","healPct":0.3},
+  {"id":20,"act":1,"type":"fight","enemies":[{"name":"Cultist","hp":35,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]},{"name":"Cultist","hp":32,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":19},
+  {"id":21,"act":1,"type":"shop","shopTier":1},
+  {"id":22,"act":1,"type":"fight","enemies":[{"name":"Hex Mage","hp":34,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]},{"name":"Bat Swarm","hp":24,"dmg":6,"pat":[["atk",1],["atk",1],["block",4]]}],"gold":19},
+  {"id":23,"act":1,"type":"elite","enemies":[{"name":"Sentinel","hp":76,"dmg":11,"pat":[["block",12],["atk",2],["atk",1]]}],"gold":32,"relic":true},
+  {"id":24,"act":1,"type":"event","eventIdx":2},
+  {"id":25,"act":1,"type":"fight","enemies":[{"name":"Thief","hp":33,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]},{"name":"Slime","hp":36,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]}],"gold":20},
+  {"id":26,"act":1,"type":"fight","enemies":[{"name":"Skeleton","hp":44,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]},{"name":"Cultist","hp":32,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":20},
+  {"id":27,"act":1,"type":"rest","healPct":0.3},
+  {"id":28,"act":1,"type":"shop","shopTier":1},
+  {"id":29,"act":1,"type":"fight","enemies":[{"name":"Hex Mage","hp":37,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]},{"name":"Thief","hp":30,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]}],"gold":21},
+  {"id":30,"act":1,"type":"fight","enemies":[{"name":"Slime","hp":43,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]},{"name":"Skeleton","hp":40,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]}],"gold":22},
+  {"id":31,"act":1,"type":"event","eventIdx":3},
+  {"id":32,"act":1,"type":"fight","enemies":[{"name":"Brute","hp":58,"dmg":10,"pat":[["atk",1],["buff",2],["atk",2]]},{"name":"Rat","hp":31,"dmg":7,"pat":[["atk",1],["atk",1],["block",6]]}],"gold":24},
+  {"id":33,"act":1,"type":"boss","enemies":[{"name":"The Warden","hp":120,"dmg":12,"pat":[["atk",1],["block",10],["atk",2],["atk",1]]}],"gold":60,"relic":true},
+  {"id":34,"act":2,"type":"fight","enemies":[{"name":"Skeleton","hp":48,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]},{"name":"Bat Swarm","hp":29,"dmg":6,"pat":[["atk",1],["atk",1],["block",4]]}],"gold":20},
+  {"id":35,"act":2,"type":"fight","enemies":[{"name":"Hex Mage","hp":41,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]},{"name":"Cultist","hp":38,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":20},
+  {"id":36,"act":2,"type":"shop","shopTier":2},
+  {"id":37,"act":2,"type":"fight","enemies":[{"name":"Thief","hp":39,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]},{"name":"Slime","hp":43,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]}],"gold":21},
+  {"id":38,"act":2,"type":"rest","healPct":0.28},
+  {"id":39,"act":2,"type":"fight","enemies":[{"name":"Cultist","hp":42,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]},{"name":"Skeleton","hp":48,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]}],"gold":21},
+  {"id":40,"act":2,"type":"event","eventIdx":4},
+  {"id":41,"act":2,"type":"fight","enemies":[{"name":"Hex Mage","hp":44,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]},{"name":"Thief","hp":36,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]}],"gold":22},
+  {"id":42,"act":2,"type":"elite","enemies":[{"name":"Dark Knight","hp":79,"dmg":12,"pat":[["atk",1],["block",10],["atk",2]]}],"gold":35,"relic":true},
+  {"id":43,"act":2,"type":"fight","enemies":[{"name":"Slime","hp":47,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]},{"name":"Slime","hp":43,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]}],"gold":22},
+  {"id":44,"act":2,"type":"shop","shopTier":2},
+  {"id":45,"act":2,"type":"fight","enemies":[{"name":"Skeleton","hp":52,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]},{"name":"Hex Mage","hp":41,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]}],"gold":23},
+  {"id":46,"act":2,"type":"rest","healPct":0.28},
+  {"id":47,"act":2,"type":"fight","enemies":[{"name":"Assassin","hp":60,"dmg":13,"pat":[["atk",1],["atk",2],["buff",1]]}],"gold":23},
+  {"id":48,"act":2,"type":"event","eventIdx":0},
+  {"id":49,"act":2,"type":"fight","enemies":[{"name":"Cultist","hp":45,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]},{"name":"Thief","hp":39,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]},{"name":"Bat Swarm","hp":29,"dmg":6,"pat":[["atk",1],["atk",1],["block",4]]}],"gold":24},
+  {"id":50,"act":2,"type":"elite","enemies":[{"name":"Brute","hp":82,"dmg":11,"pat":[["atk",1],["buff",2],["atk",2]]},{"name":"Cultist","hp":38,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":38,"relic":true},
+  {"id":51,"act":2,"type":"shop","shopTier":2},
+  {"id":52,"act":2,"type":"fight","enemies":[{"name":"Dark Knight","hp":65,"dmg":11,"pat":[["atk",1],["block",10],["atk",2]]}],"gold":24},
+  {"id":53,"act":2,"type":"fight","enemies":[{"name":"Hex Mage","hp":48,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]},{"name":"Skeleton","hp":52,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]}],"gold":24},
+  {"id":54,"act":2,"type":"rest","healPct":0.28},
+  {"id":55,"act":2,"type":"event","eventIdx":1},
+  {"id":56,"act":2,"type":"fight","enemies":[{"name":"Assassin","hp":66,"dmg":13,"pat":[["atk",1],["atk",2],["buff",1]]},{"name":"Thief","hp":39,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]}],"gold":25},
+  {"id":57,"act":2,"type":"fight","enemies":[{"name":"Slime","hp":54,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]},{"name":"Hex Mage","hp":44,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]}],"gold":25},
+  {"id":58,"act":2,"type":"elite","enemies":[{"name":"Sentinel","hp":91,"dmg":11,"pat":[["block",12],["atk",2],["atk",1]]}],"gold":40,"relic":true},
+  {"id":59,"act":2,"type":"shop","shopTier":2},
+  {"id":60,"act":2,"type":"fight","enemies":[{"name":"Skeleton","hp":60,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]},{"name":"Cultist","hp":45,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":26},
+  {"id":61,"act":2,"type":"rest","healPct":0.28},
+  {"id":62,"act":2,"type":"fight","enemies":[{"name":"Dark Knight","hp":72,"dmg":12,"pat":[["atk",1],["block",10],["atk",2]]},{"name":"Bat Swarm","hp":34,"dmg":6,"pat":[["atk",1],["atk",1],["block",4]]}],"gold":26},
+  {"id":63,"act":2,"type":"event","eventIdx":2},
+  {"id":64,"act":2,"type":"fight","enemies":[{"name":"Assassin","hp":72,"dmg":13,"pat":[["atk",1],["atk",2],["buff",1]]},{"name":"Hex Mage","hp":44,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]}],"gold":27},
+  {"id":65,"act":2,"type":"fight","enemies":[{"name":"Brute","hp":75,"dmg":11,"pat":[["atk",1],["buff",2],["atk",2]]},{"name":"Thief","hp":39,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]}],"gold":28},
+  {"id":66,"act":2,"type":"boss","enemies":[{"name":"The Collector","hp":125,"dmg":12,"pat":[["atk",1],["buff",2],["atk",2],["block",10]]}],"gold":70,"relic":true},
+  {"id":67,"act":3,"type":"fight","enemies":[{"name":"Dark Knight","hp":79,"dmg":12,"pat":[["atk",1],["block",10],["atk",2]]},{"name":"Cultist","hp":48,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":24},
+  {"id":68,"act":3,"type":"shop","shopTier":3},
+  {"id":69,"act":3,"type":"fight","enemies":[{"name":"Assassin","hp":72,"dmg":13,"pat":[["atk",1],["atk",2],["buff",1]]},{"name":"Skeleton","hp":60,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]}],"gold":24},
+  {"id":70,"act":3,"type":"rest","healPct":0.25},
+  {"id":71,"act":3,"type":"fight","enemies":[{"name":"Hex Mage","hp":54,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]},{"name":"Slime","hp":54,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]}],"gold":25},
+  {"id":72,"act":3,"type":"event","eventIdx":3},
+  {"id":73,"act":3,"type":"elite","enemies":[{"name":"Brute","hp":88,"dmg":11,"pat":[["atk",1],["buff",2],["atk",2]]},{"name":"Hex Mage","hp":44,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]}],"gold":42,"relic":true},
+  {"id":74,"act":3,"type":"fight","enemies":[{"name":"Dark Knight","hp":86,"dmg":12,"pat":[["atk",1],["block",10],["atk",2]]},{"name":"Thief","hp":45,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]}],"gold":25},
+  {"id":75,"act":3,"type":"shop","shopTier":3},
+  {"id":76,"act":3,"type":"fight","enemies":[{"name":"Assassin","hp":78,"dmg":13,"pat":[["atk",1],["atk",2],["buff",1]]},{"name":"Cultist","hp":48,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":26},
+  {"id":77,"act":3,"type":"rest","healPct":0.25},
+  {"id":78,"act":3,"type":"fight","enemies":[{"name":"Sentinel","hp":84,"dmg":11,"pat":[["block",12],["atk",2],["atk",1]]},{"name":"Bat Swarm","hp":36,"dmg":6,"pat":[["atk",1],["atk",1],["block",4]]}],"gold":26},
+  {"id":79,"act":3,"type":"event","eventIdx":4},
+  {"id":80,"act":3,"type":"elite","enemies":[{"name":"Dark Knight","hp":94,"dmg":12,"pat":[["atk",1],["block",10],["atk",2]]},{"name":"Skeleton","hp":60,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]}],"gold":45,"relic":true},
+  {"id":81,"act":3,"type":"fight","enemies":[{"name":"Hex Mage","hp":58,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]},{"name":"Assassin","hp":72,"dmg":13,"pat":[["atk",1],["atk",2],["buff",1]]}],"gold":27},
+  {"id":82,"act":3,"type":"shop","shopTier":3},
+  {"id":83,"act":3,"type":"fight","enemies":[{"name":"Brute","hp":82,"dmg":11,"pat":[["atk",1],["buff",2],["atk",2]]},{"name":"Slime","hp":58,"dmg":9,"pat":[["atk",1],["block",8],["atk",2]]}],"gold":27},
+  {"id":84,"act":3,"type":"rest","healPct":0.25},
+  {"id":85,"act":3,"type":"fight","enemies":[{"name":"Assassin","hp":84,"dmg":13,"pat":[["atk",1],["atk",2],["buff",1]]},{"name":"Thief","hp":48,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]}],"gold":28},
+  {"id":86,"act":3,"type":"event","eventIdx":0},
+  {"id":87,"act":3,"type":"elite","enemies":[{"name":"Sentinel","hp":99,"dmg":11,"pat":[["block",12],["atk",2],["atk",1]]},{"name":"Cultist","hp":48,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":48,"relic":true},
+  {"id":88,"act":3,"type":"fight","enemies":[{"name":"Dark Knight","hp":101,"dmg":12,"pat":[["atk",1],["block",10],["atk",2]]},{"name":"Hex Mage","hp":51,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]}],"gold":28},
+  {"id":89,"act":3,"type":"shop","shopTier":3},
+  {"id":90,"act":3,"type":"fight","enemies":[{"name":"Brute","hp":95,"dmg":11,"pat":[["atk",1],["buff",2],["atk",2]]},{"name":"Assassin","hp":78,"dmg":13,"pat":[["atk",1],["atk",2],["buff",1]]}],"gold":29},
+  {"id":91,"act":3,"type":"rest","healPct":0.25},
+  {"id":92,"act":3,"type":"fight","enemies":[{"name":"Sentinel","hp":99,"dmg":11,"pat":[["block",12],["atk",2],["atk",1]]},{"name":"Thief","hp":48,"dmg":8,"pat":[["atk",1],["atk",1],["atk",1]]}],"gold":29},
+  {"id":93,"act":3,"type":"event","eventIdx":1},
+  {"id":94,"act":3,"type":"elite","enemies":[{"name":"The Warden","hp":108,"dmg":11,"pat":[["atk",1],["block",10],["atk",2],["atk",1]]},{"name":"Cultist","hp":51,"dmg":8,"pat":[["buff",2],["atk",1],["atk",1]]}],"gold":50,"relic":true},
+  {"id":95,"act":3,"type":"fight","enemies":[{"name":"Dark Knight","hp":108,"dmg":12,"pat":[["atk",1],["block",10],["atk",2]]},{"name":"Hex Mage","hp":54,"dmg":9,"pat":[["buff",1],["atk",1],["atk",2]]}],"gold":30},
+  {"id":96,"act":3,"type":"shop","shopTier":3},
+  {"id":97,"act":3,"type":"fight","enemies":[{"name":"Assassin","hp":90,"dmg":13,"pat":[["atk",1],["atk",2],["buff",1]]},{"name":"Skeleton","hp":68,"dmg":10,"pat":[["atk",1],["block",7],["atk",1]]}],"gold":30},
+  {"id":98,"act":3,"type":"rest","healPct":0.25},
+  {"id":99,"act":3,"type":"fight","enemies":[{"name":"The Collector","hp":106,"dmg":11,"pat":[["atk",1],["buff",2],["atk",2],["block",10]]},{"name":"Brute","hp":82,"dmg":11,"pat":[["atk",1],["buff",2],["atk",2]]}],"gold":35},
+  {"id":100,"act":3,"type":"boss","enemies":[{"name":"The Corrupt Heart","hp":140,"dmg":13,"pat":[["atk",2],["atk",1],["block",12],["buff",3]]}],"gold":80,"relic":true},
+];
+
+function getLevel(n) {
+  if (n <= CAMPAIGN_LEVELS) return LEVELS[n - 1];
+  return generateEndlessLevel(n);
+}
+
+function generateEndlessLevel(n) {
+  const seed = n * 2654435761 >>> 0;
+  const rnd = mulberry32(seed);
+  const tier = Math.floor((n - CAMPAIGN_LEVELS - 1) / 10);
+  const act = 3 + Math.floor(tier / 3);
+  const scale = 1 + (n - 100) * 0.03;
+  const roll = rnd();
+  let type = 'fight';
+  if (n % 25 === 0) type = 'boss';
+  else if (n % 10 === 0) type = 'elite';
+  else if (roll < 0.10) type = 'rest';
+  else if (roll < 0.18) type = 'shop';
+  else if (roll < 0.26) type = 'event';
+  else if (roll < 0.36) type = 'elite';
+  else type = 'fight';
+
+  if (type === 'rest') return { id: n, act, type, healPct: Math.max(0.2, 0.25 - tier * 0.01) };
+  if (type === 'shop') return { id: n, act, type, shopTier: Math.min(4, 3 + Math.floor(tier / 4)) };
+  if (type === 'event') return { id: n, act, type, eventIdx: Math.floor(rnd() * EVENTS.length) };
+
+  const pool = [
+    { name: 'Void Rat', hp: 32, dmg: 8, pat: [['atk',1],['atk',1],['block',6]] },
+    { name: 'Ash Cultist', hp: 36, dmg: 9, pat: [['buff',2],['atk',1],['atk',1]] },
+    { name: 'Mire Slime', hp: 40, dmg: 9, pat: [['atk',1],['block',8],['atk',2]] },
+    { name: 'Shade Thief', hp: 34, dmg: 9, pat: [['atk',1],['atk',2],['atk',1]] },
+    { name: 'Bone Mage', hp: 38, dmg: 10, pat: [['buff',1],['atk',1],['atk',2]] },
+    { name: 'Crypt Knight', hp: 74, dmg: 12, pat: [['atk',1],['block',10],['atk',2]] },
+    { name: 'Dread Brute', hp: 72, dmg: 12, pat: [['atk',1],['buff',2],['atk',2]] },
+    { name: 'Iron Sentinel', hp: 80, dmg: 11, pat: [['block',12],['atk',2],['atk',1]] },
+  ];
+  const bossPool = [
+    { name: 'Endless Warden', hp: 130, dmg: 12, pat: [['atk',1],['block',10],['atk',2],['atk',1]] },
+    { name: 'Endless Collector', hp: 135, dmg: 12, pat: [['atk',1],['buff',2],['atk',2],['block',10]] },
+    { name: 'Endless Heart', hp: 150, dmg: 13, pat: [['atk',2],['atk',1],['block',12],['buff',3]] },
+  ];
+  function scaleE(e, s) { return { name: e.name, hp: Math.round(e.hp * s), dmg: Math.round(e.dmg + (s - 1) * 4), pat: e.pat.map(p => p.slice()) }; }
+  let enemies;
+  if (type === 'boss') {
+    enemies = [scaleE(bossPool[Math.floor(rnd() * bossPool.length)], scale * 1.1)];
+  } else if (type === 'elite') {
+    const e = pool[5 + Math.floor(rnd() * 3)];
+    enemies = [scaleE(e, scale)];
+    if (rnd() < 0.3) enemies.push(scaleE(pool[Math.floor(rnd() * 5)], scale * 0.7));
+  } else {
+    const count = 1 + (rnd() < Math.min(0.6, 0.25 + tier * 0.03) ? 1 : 0);
+    enemies = [];
+    for (let i = 0; i < count; i++) enemies.push(scaleE(pool[Math.floor(rnd() * 5)], scale * (i ? 0.85 : 1)));
+  }
+  const gold = Math.round((type === 'boss' ? 70 : type === 'elite' ? 35 : 18) + rnd() * 10 + tier * 2);
+  return { id: n, act, type, enemies, gold, relic: type === 'boss' || type === 'elite' };
+}
+
+function loadCampaignProgress() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || 'null');
+    if (raw && raw.schemaVersion === LEVEL_SCHEMA_VERSION) {
+      return {
+        schemaVersion: LEVEL_SCHEMA_VERSION,
+        unlocked: Math.max(1, Math.min(9999, raw.unlocked | 0)),
+        bestLevel: Math.max(0, raw.bestLevel | 0),
+      };
+    }
+  } catch (_) {}
+  try { LEGACY_PROGRESS_KEYS.forEach(k => localStorage.removeItem(k)); } catch (_) {}
+  return { schemaVersion: LEVEL_SCHEMA_VERSION, unlocked: 1, bestLevel: 0 };
+}
+function saveCampaignProgress(p) {
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+      schemaVersion: LEVEL_SCHEMA_VERSION,
+      unlocked: Math.max(1, p.unlocked | 0),
+      bestLevel: Math.max(0, p.bestLevel | 0),
+    }));
+  } catch (_) {}
+}
+
+
 /* e = efek; up = override saat upgrade. Cost X = -1. */
 const CARDS = {
     strike: { name: "Strike", type: "attack", cost: 1, rarity: "common", e: { dmg: 6 }, up: { dmg: 9 } },
@@ -296,8 +487,9 @@ export function mount(root, context = {}) {
         helpOpen = true;
         try { localStorage.setItem("swordMasterHelpSeen", "1"); } catch (_) { /* storage blocked */ }
     }
-    function loadBest() { try { return JSON.parse(localStorage.getItem(META.bestKey) || "null"); } catch (_) { return null; } }
-    function saveBest(v) { try { localStorage.setItem(META.bestKey, JSON.stringify(v)); } catch (_) { } }
+    let campaignProgress = loadCampaignProgress();
+    function persistProgress() { saveCampaignProgress(campaignProgress); }
+    function loadBest() { return campaignProgress.bestLevel ? { level: campaignProgress.bestLevel } : null; }
 
     /* ---------- shell (UI kit) ---------- */
     const styleEl = document.createElement("style");
@@ -395,59 +587,89 @@ export function mount(root, context = {}) {
     function showPvpChips(on) { pvpChips.forEach(el => { if (el) el.hidden = !on; }); }
 
     /* ================= AI RUN ================= */
-    function newRun(asc) {
+    function newRun(asc, startLevel) {
         UID = 1; cheated = false;
+        const lv = Math.max(1, startLevel || 1);
         const r = {
-            asc: asc || 0, hp: HP0, maxHp: HP0, gold: 99, act: 1, deck: STARTER.map(mkInst), relics: [], potions: [null, null, null],
-            map: null, pos: null, screen: 'map', combat: null, reward: null, shop: null, rest: null, event: null, seed: (Math.random() * 1e9) | 0,
-            removeMode: false, node: null
+            asc: asc || 0, hp: HP0, maxHp: HP0, gold: 99, level: lv, act: getLevel(lv).act, deck: STARTER.map(mkInst), relics: [], potions: [null, null, null],
+            screen: 'map', combat: null, reward: null, shop: null, rest: null, event: null, seed: (Math.random() * 1e9) | 0,
+            removeMode: false, levelDef: null
         };
         if (asc >= 5) { r.maxHp = Math.floor(HP0 * 0.9); r.hp = r.maxHp; }
-        r.map = genMap(r.seed); return r;
+        return r;
     }
-    function startRun(asc) { S = { mode: 'ai', run: newRun(asc) }; paint(); }
+    function startRun(asc, startLevel) { S = { mode: 'ai', run: newRun(asc, startLevel) }; paint(); }
 
-    function reachable() { // nodes clickable from current pos
-        const r = S.run, m = r.map;
-        if (!r.pos) return m.nodes[0].map(l => ({ row: 0, lane: l }));
-        if (r.pos.row >= m.rows - 1) return []; // at top -> boss handled separately
-        return (m.edges[r.pos.row + ',' + r.pos.lane] || []).map(x => ({ row: r.pos.row + 1, lane: x }));
+    function currentLevelDef() { return getLevel(S.run.level); }
+    function enterLevel() {
+        const r = S.run;
+        const def = currentLevelDef();
+        r.levelDef = def;
+        r.act = def.act;
+        if (def.type === 'fight' || def.type === 'elite' || def.type === 'boss') startCombat(def);
+        else if (def.type === 'rest') { r.rest = { smith: false, healPct: def.healPct || 0.3 }; r.screen = 'rest'; paint(); }
+        else if (def.type === 'shop') { openShop(def); }
+        else if (def.type === 'event') { r.event = { idx: def.eventIdx != null ? def.eventIdx % EVENTS.length : Math.floor(Math.random() * EVENTS.length), done: false, msg: '' }; r.screen = 'event'; paint(); }
     }
-    function enterNode(row, lane) {
-        const r = S.run; r.pos = { row, lane }; const t = r.map.types[row + ',' + lane]; r.node = t;
-        if (t === 'fight') startCombat('small');
-        else if (t === 'elite') startCombat('elite');
-        else if (t === 'rest') { r.rest = { smith: false }; r.screen = 'rest'; paint(); }
-        else if (t === 'shop') { openShop(); }
-        else if (t === 'event') { r.event = { idx: Math.floor(Math.random() * EVENTS.length), done: false, msg: '' }; r.screen = 'event'; paint(); }
+    function advanceLevel() {
+        const r = S.run;
+        const cleared = r.level;
+        if (cleared > campaignProgress.bestLevel) { campaignProgress.bestLevel = cleared; }
+        if (cleared >= campaignProgress.unlocked) { campaignProgress.unlocked = Math.min(9999, cleared + 1); }
+        persistProgress();
+        const prevAct = r.act;
+        r.level = cleared + 1;
+        const next = getLevel(r.level);
+        r.act = next.act;
+        r.levelDef = null;
+        // Inter-act heal on boss/act transition
+        if (next.act !== prevAct) {
+            r.hp = Math.min(r.maxHp, r.hp + Math.floor(r.maxHp * 0.25) + 15);
+        }
+        r.screen = 'map';
+        paint();
     }
-    function enterBoss() { startCombat('boss'); }
-    function atTop() { const r = S.run; return r.pos && r.pos.row >= r.map.rows - 1; }
 
     /* ---- combat ---- */
-    function makeEnemies(kind) {
-        const r = S.run, act = r.act, asc = r.asc;
-        const list = ENEMIES[kind]; const base = list[Math.floor(Math.random() * list.length)];
-        const hp = Math.round(base.hp * ACT_HP[act] * (1 + 0.08 * asc));
-        const dmg = base.dmg + ACT_DMG[act] + asc;
+    function makeEnemies(defOrKind) {
+        const r = S.run, asc = r.asc;
+        // Level-driven encounter (campaign)
+        if (defOrKind && typeof defOrKind === 'object' && defOrKind.enemies) {
+            const scaleHp = 1 + 0.08 * asc;
+            const scaleDmg = asc;
+            return defOrKind.enemies.map(e => {
+                const hp = Math.max(1, Math.round(e.hp * scaleHp));
+                const dmg = Math.max(1, e.dmg + scaleDmg);
+                const en = { name: e.name, hp, maxHp: hp, block: 0, str: 0, vuln: 0, weak: 0, poison: 0, dmg, pat: e.pat.map(p => p.slice()), mi: 0, intent: null };
+                en.intent = nextIntent(en);
+                return en;
+            });
+        }
+        // Legacy fallback
+        const kind = typeof defOrKind === 'string' ? defOrKind : 'small';
+        const list = ENEMIES[kind] || ENEMIES.small; const base = list[Math.floor(Math.random() * list.length)];
+        const act = r.act || 1;
+        const hp = Math.round(base.hp * (ACT_HP[act] || 1) * (1 + 0.08 * asc));
+        const dmg = base.dmg + (ACT_DMG[act] || 0) + asc;
         const mk = () => ({ name: base.name, hp, maxHp: hp, block: 0, str: 0, vuln: 0, weak: 0, poison: 0, dmg, pat: base.pat, mi: 0, intent: null });
         const arr = [mk()];
-        if (kind === 'small' && Math.random() < 0.35) { const b2 = ENEMIES.small[Math.floor(Math.random() * 3)]; arr.push({ name: b2.name, hp: Math.round(b2.hp * ACT_HP[act] * (1 + 0.08 * asc)), maxHp: hp, block: 0, str: 0, vuln: 0, weak: 0, poison: 0, dmg: b2.dmg + ACT_DMG[act] + asc, pat: b2.pat, mi: 0, intent: null }); arr[1].maxHp = arr[1].hp; }
         arr.forEach(e => e.intent = nextIntent(e));
         return arr;
     }
     function nextIntent(e) { return e.pat[e.mi % e.pat.length]; }
     function intentText(e, p) { const m = e.intent; if (m[0] === 'atk') { const v = computeAttack(e.dmg * m[1], e.weak > 0, p.vuln > 0) + e.str; return 'ATK ' + v + (m[1] > 1 ? ' ×' + m[1] : ''); } if (m[0] === 'block') return 'BLK ' + m[1]; return 'BUFF'; }
 
-    function startCombat(kind) {
+    function startCombat(defOrKind) {
         const r = S.run;
+        const def = (defOrKind && typeof defOrKind === 'object') ? defOrKind : null;
+        const kind = def ? def.type : (defOrKind || 'fight');
         const byId = {}; r.deck.forEach(c => { c.ramp = 0; byId[c.uid] = c; });
-        const rnd = mulberry32((r.seed ^ r.deck.length ^ now()) >>> 0);
+        const rnd = mulberry32((r.seed ^ r.deck.length ^ r.level ^ now()) >>> 0);
         const draw = shuffle(r.deck.map(c => c.uid), rnd);
         const c = {
-            kind, byId, rnd, draw, hand: [], discard: [], exhaust: [], energy: ENERGY, maxEnergy: ENERGY, turn: 0, target: 0,
+            kind, levelDef: def, byId, rnd, draw, hand: [], discard: [], exhaust: [], energy: ENERGY, maxEnergy: ENERGY, turn: 0, target: 0,
             p: { hp: r.hp, maxHp: r.maxHp, block: 0, str: 0, vuln: 0, weak: 0, poison: 0, metal: 0, demon: 0 },
-            enemies: makeEnemies(kind), phase: 'player', log: ''
+            enemies: makeEnemies(def || kind), phase: 'player', log: ''
         };
         // relics: combat start
         if (r.relics.includes('vajra')) c.p.str += 1;
@@ -571,18 +793,23 @@ export function mount(root, context = {}) {
         const r = S.run, c = r.combat; c.phase = 'won'; r.hp = Math.max(1, c.p.hp);
         if (r.relics.includes('burning')) r.hp = Math.min(r.maxHp, r.hp + 6);
         if (r.relics.includes('meat') && r.hp < r.maxHp * 0.5) r.hp = Math.min(r.maxHp, r.hp + 12);
-        const goldBase = c.kind === 'boss' ? 60 : c.kind === 'elite' ? 30 : 15;
-        const gold = Math.round((goldBase + Math.floor(Math.random() * 10)) * (r.asc >= 2 ? 0.8 : 1));
+        const def = c.levelDef || getLevel(r.level);
+        const goldBase = def.gold != null ? def.gold : (c.kind === 'boss' ? 60 : c.kind === 'elite' ? 30 : 15);
+        const gold = Math.round(goldBase * (r.asc >= 2 ? 0.8 : 1));
         r.gold += gold;
         const cards = [randomCard(), randomCard(), randomCard()];
-        const relic = (c.kind === 'elite' || c.kind === 'boss') ? gainRelic(r) : null;
-        r.reward = { gold, cards, relic, kind: c.kind, picked: false };
+        const relic = (def.relic || c.kind === 'elite' || c.kind === 'boss') ? gainRelic(r) : null;
+        r.reward = { gold, cards, relic, kind: c.kind, picked: false, level: r.level };
         r.screen = 'reward'; r.combat = null; paint();
     }
     function loseRun() {
         const r = S.run; r.hp = 0;
-        const cleared = r.act - 1; const best = loadBest(); const score = cleared * 100 + r.asc;
-        if (!cheated && (!best || score > best.score)) saveBest({ score, act: cleared, asc: r.asc });
+        const cleared = Math.max(0, r.level - 1);
+        if (!cheated) {
+            if (cleared > campaignProgress.bestLevel) campaignProgress.bestLevel = cleared;
+            campaignProgress.unlocked = Math.max(campaignProgress.unlocked, Math.min(CAMPAIGN_LEVELS, cleared + 1));
+            persistProgress();
+        }
         r.screen = 'over'; r.combat = null; paint();
     }
     function chooseReward(i) {
@@ -592,20 +819,30 @@ export function mount(root, context = {}) {
     }
     function afterReward() {
         const r = S.run;
-        if (r.reward.kind === 'boss') {
-            if (r.act >= ACTS) { return victory(); }
-            r.act++; r.hp = Math.min(r.maxHp, r.hp + Math.floor(r.maxHp * 0.25) + 15);
-            r.seed = (Math.random() * 1e9) | 0; r.map = genMap(r.seed); r.pos = null; r.reward = null; r.screen = 'map'; paint();
-        } else { r.reward = null; r.screen = 'map'; paint(); }
+        const clearedLevel = r.reward ? r.reward.level : r.level;
+        r.reward = null;
+        // Milestone: cleared level 100 - show victory, but can continue to 101+
+        if (clearedLevel === CAMPAIGN_LEVELS) {
+            // Record completion
+            if (clearedLevel > campaignProgress.bestLevel) campaignProgress.bestLevel = clearedLevel;
+            campaignProgress.unlocked = Math.max(campaignProgress.unlocked, CAMPAIGN_LEVELS + 1);
+            persistProgress();
+            r.screen = 'win';
+            paint();
+            return;
+        }
+        advanceLevel();
     }
     function victory() {
-        const r = S.run; const best = loadBest(); const score = ACTS * 100 + r.asc;
-        if (!cheated && (!best || score > best.score)) saveBest({ score, act: ACTS, asc: r.asc });
+        const r = S.run;
+        if (r.level > campaignProgress.bestLevel) campaignProgress.bestLevel = r.level;
+        campaignProgress.unlocked = Math.max(campaignProgress.unlocked, r.level + 1);
+        persistProgress();
         r.screen = 'win'; paint();
     }
 
     /* ---- shop / rest / event ---- */
-    function openShop() {
+    function openShop(_def) {
         const r = S.run;
         const cards = [0, 1, 2].map(() => { const id = randomCard(); return { id, price: PRICE[CARDS[id].rarity] + Math.floor(Math.random() * 10) }; });
         const relicId = (() => { const own = new Set(r.relics); const left = RELIC_IDS.filter(x => !own.has(x)); return left.length ? left[Math.floor(Math.random() * left.length)] : null; })();
@@ -622,8 +859,8 @@ export function mount(root, context = {}) {
         else if (kind === 'remove') { if (!s.removed && pay(s.removePrice)) { r.removeMode = true; s.removed = true; } }
         paint();
     }
-    function restHeal() { const r = S.run; const pct = r.asc >= 3 ? 0.25 : 0.3; r.hp = Math.min(r.maxHp, r.hp + Math.floor(r.maxHp * pct)); r.rest = null; r.screen = 'map'; paint(); }
-    function smith(uid) { const r = S.run; const c = r.deck.find(x => x.uid === uid); if (c && !c.up) { c.up = true; } r.rest = null; r.screen = 'map'; paint(); }
+    function restHeal() { const r = S.run; const basePct = r.rest?.healPct || 0.3; const pct = r.asc >= 3 ? Math.min(basePct, 0.25) : basePct; r.hp = Math.min(r.maxHp, r.hp + Math.floor(r.maxHp * pct)); r.rest = null; advanceLevel(); }
+    function smith(uid) { const r = S.run; const c = r.deck.find(x => x.uid === uid); if (c && !c.up) { c.up = true; } r.rest = null; advanceLevel(); }
     function eventChoice(i) {
         const r = S.run, ev = r.event; if (ev.done) return;
         const msg = EVENTS[ev.idx].choices[i].run(r);
@@ -705,9 +942,10 @@ export function mount(root, context = {}) {
         if (!S) { renderStart(); return; }
         if (S.mode === 'pvp') { if (!S.sides) { renderStart(); return; } renderPvp(); return; }
         const r = S.run;
-        statusEl.textContent = r.screen === 'combat' ? 'In combat' : r.screen === 'map' ? `Act ${r.act}` : r.screen === 'win' ? 'Victory' : r.screen === 'over' ? 'Defeated' : 'Ready';
+        const lvlLabel = r.level > CAMPAIGN_LEVELS ? `L${r.level}` : `L${r.level}/${CAMPAIGN_LEVELS}`;
+        statusEl.textContent = r.screen === 'combat' ? `L${r.level} Combat` : r.screen === 'map' ? `Level ${r.level}` : r.screen === 'win' ? 'Victory' : r.screen === 'over' ? 'Defeated' : 'Ready';
         showPvpChips(false);
-        setInfo("act", r.act + "/" + ACTS);
+        setInfo("act", lvlLabel);
         setInfo("hp", Math.max(0, r.hp) + "/" + r.maxHp);
         setInfo("gold", cheats.gold ? "∞" : r.gold);
         setInfo("asc", r.asc);
@@ -722,37 +960,54 @@ export function mount(root, context = {}) {
     }
     function renderStart() {
         statusEl.textContent = 'Ready'; clearInfo(); showPvpChips(false);
-        const best = loadBest(); const bestTxt = best ? `Best: Act ${best.act} · A${best.asc}` : 'No record yet';
+        const best = campaignProgress.bestLevel;
+        const unlocked = campaignProgress.unlocked;
+        const bestTxt = best ? `Best: Level ${best}${best > CAMPAIGN_LEVELS ? ' (Endless)' : ''}` : 'No record yet';
         if (online) {
             screenEl.innerHTML = `<div class="swm-center"><h3>Sword Master</h3><p class="swm-sub">Card duel · open hand</p>
         <button class="swm-btn" data-act="start">Start duel</button></div>`;
         } else {
+            const contBtn = unlocked > 1 ? `<button class="swm-ghost" data-act="continue">Continue L${unlocked}</button>` : '';
             screenEl.innerHTML = `<div class="swm-center"><h3>Sword Master</h3><p class="swm-sub">${esc(bestTxt)}</p>
+        <p class="swm-sub">Campaign: 100 handcrafted levels, then endless 101+</p>
         <div class="swm-row"><span class="swm-sub">Ascension</span>
         <select data-asc class="swm-ghost">${[0, 1, 2, 3, 4, 5].map(a => `<option value="${a}">${a}</option>`).join('')}</select></div>
-        <button class="swm-btn" data-act="start">Begin run</button></div>`;
+        <div class="swm-row"><button class="swm-btn" data-act="start">New run (L1)</button>${contBtn}</div></div>`;
         }
     }
     function renderMap() {
-        const r = S.run, m = r.map, W = 360, rowH = 52, top = 30;
-        const X = l => 60 + l * 120, Y = row => top + (m.rows - 1 - row) * rowH;
-        const open = reachable(); const openSet = new Set(open.map(n => n.row + ',' + n.lane));
-        let edges = '';
-        for (let row = 0; row < m.rows - 1; row++)for (const l of m.nodes[row]) for (const x of (m.edges[row + ',' + l] || []))
-            edges += `<path class="swm-edge" d="M${X(l)},${Y(row)} L${X(x)},${Y(row + 1)}"/>`;
+        const r = S.run;
+        const cur = r.level;
+        const def = getLevel(cur);
         const ICON = { fight: '⚔', elite: '★', rest: '⌂', shop: '$', event: '?', boss: '☠' };
-        let nodes = '';
-        for (let row = 0; row < m.rows; row++)for (const l of m.nodes[row]) {
-            const key = row + ',' + l, t = m.types[key];
-            const done = r.pos && (row < r.pos.row || (row === r.pos.row && l === r.pos.lane));
-            const cls = openSet.has(key) ? 'open' : done ? 'done' : 'dim';
-            nodes += `<g class="swm-node ${cls}" data-node="${key}"><circle cx="${X(l)}" cy="${Y(row)}" r="16"/><text x="${X(l)}" y="${Y(row) + 4}">${ICON[t]}</text></g>`;
+        const W = 360, rowH = 56, top = 28;
+        const start = Math.max(1, cur - 2);
+        const end = Math.min(cur + 5, Math.max(cur + 5, CAMPAIGN_LEVELS + 5));
+        const count = end - start + 1;
+        const X = 180, Y = i => top + (i) * rowH;
+        let edges = '', nodes = '';
+        for (let i = 0; i < count; i++) {
+            const lvl = start + i;
+            const d = getLevel(lvl);
+            const y = Y(i);
+            if (i < count - 1) edges += `<path class="swm-edge" d="M${X},${y + 18} L${X},${Y(i + 1) - 18}"/>`;
+            const done = lvl < cur;
+            const open = lvl === cur;
+            const cls = open ? 'open' : done ? 'done' : 'dim';
+            const icon = ICON[d.type] || '⚔';
+            const label = d.type.charAt(0).toUpperCase() + d.type.slice(1);
+            nodes += `<g class="swm-node ${cls}" data-level="${lvl}"><circle cx="${X}" cy="${y}" r="18"/><text x="${X}" y="${y + 5}">${icon}</text></g>`;
+            nodes += `<text x="${X + 34}" y="${y - 2}" font-size="11" font-weight="800" fill="${open ? '#1c1917' : '#78716c'}" text-anchor="start">L${lvl}</text>`;
+            nodes += `<text x="${X + 34}" y="${y + 12}" font-size="9" font-weight="700" fill="#78716c" text-anchor="start">${esc(label)}${lvl > CAMPAIGN_LEVELS ? ' · Endless' : ''}</text>`;
         }
-        const bossY = Y(m.rows) - rowH + 10; const bossOpen = atTop();
-        nodes += `<g class="swm-node ${bossOpen ? 'open' : 'dim'}" data-boss="1"><circle cx="${X(1)}" cy="${bossY}" r="20"/><text x="${X(1)}" y="${bossY + 5}">☠</text></g>`;
-        edges += `<path class="swm-edge" d="M${X(1)},${Y(m.rows - 1)} L${X(1)},${bossY}"/>`;
-        screenEl.innerHTML = `<svg class="swm-map" viewBox="0 0 ${W} ${top + m.rows * rowH + 20}">${edges}${nodes}</svg>
-      <p class="swm-sub" style="text-align:center;margin-top:8px">${bossOpen ? 'Face the boss' : 'Choose a path upward'}</p>`;
+        const totalH = top + count * rowH + 10;
+        const typeLabel = def.type.charAt(0).toUpperCase() + def.type.slice(1);
+        screenEl.innerHTML = `<div class="swm-center" style="gap:8px;min-height:0">
+      <p class="swm-sub">Level ${cur}${cur > CAMPAIGN_LEVELS ? ' · Endless' : ` / ${CAMPAIGN_LEVELS}`} · Act ${def.act} · ${esc(typeLabel)}</p>
+      <svg class="swm-map" viewBox="0 0 ${W} ${totalH}" style="max-height:52vh">${edges}${nodes}</svg>
+      <button class="swm-btn" data-act="enter-level">Enter Level ${cur} <span class="swm-kbd">Enter</span></button>
+      <p class="swm-sub">Cleared: ${Math.max(0, cur - 1)} · Unlocked: ${campaignProgress.unlocked}</p>
+    </div>`;
     }
     function renderCombat() {
         const c = S.run.combat;
@@ -802,8 +1057,10 @@ export function mount(root, context = {}) {
             const list = r.deck.filter(c => !c.up).map(c => `<button data-smith="${c.uid}">${esc(CARDS[c.id].name)} → ${esc(CARDS[c.id].name)}+</button>`).join('');
             screenEl.innerHTML = `<div class="swm-center"><h3>Smith</h3><p class="swm-sub">Upgrade a card</p><div class="swm-list">${list || '<span class="swm-sub">All upgraded</span>'}</div><button class="swm-ghost" data-act="restback">Back</button></div>`;
         } else {
+            const basePct = r.rest?.healPct || 0.3;
+            const pct = Math.round((r.asc >= 3 ? Math.min(basePct, 0.25) : basePct) * 100);
             screenEl.innerHTML = `<div class="swm-center"><h3>Rest Site</h3>
-        <div class="swm-row"><button class="swm-btn" data-act="restheal">Rest (heal ${r.asc >= 3 ? 25 : 30}%)</button>
+        <div class="swm-row"><button class="swm-btn" data-act="restheal">Rest (heal ${pct}%)</button>
         <button class="swm-ghost" data-act="smith">Smith (upgrade)</button></div></div>`;
         }
     }
@@ -818,11 +1075,15 @@ export function mount(root, context = {}) {
         screenEl.innerHTML = `<div class="swm-center"><h3>Remove a card</h3><div class="swm-list">${list}</div><button class="swm-ghost" data-act="cancelremove">Cancel</button></div>`;
     }
     function renderEnd(won) {
-        const best = loadBest();
-        screenEl.innerHTML = `<div class="swm-center"><h3>${won ? 'Victory!' : 'Defeated'}</h3>
-      <p class="swm-sub">${won ? `All ${ACTS} acts cleared · Ascension ${S.run.asc}` : `Fell in Act ${S.run.act}`}${cheated ? ' · cheated' : ''}</p>
-      <p class="swm-sub">${best ? `Best: Act ${best.act} · A${best.asc}` : ''}</p>
-      <button class="swm-btn" data-act="restart">New run</button></div>`;
+        const r = S.run;
+        const best = campaignProgress.bestLevel;
+        const cleared = won ? r.level : Math.max(0, r.level - 1);
+        const isMilestone100 = won && r.level >= CAMPAIGN_LEVELS;
+        const contEndless = isMilestone100 ? `<button class="swm-ghost" data-act="continue-endless">Continue to L${CAMPAIGN_LEVELS + 1}+</button>` : '';
+        screenEl.innerHTML = `<div class="swm-center"><h3>${won ? (isMilestone100 ? 'Campaign Complete!' : 'Victory!') : 'Defeated'}</h3>
+      <p class="swm-sub">${won ? `Cleared level ${r.level}${r.level > CAMPAIGN_LEVELS ? ' (Endless)' : ''}` : `Fell at level ${r.level} (Act ${r.act})`}${cheated ? ' · cheated' : ''}</p>
+      <p class="swm-sub">${best ? `Best: Level ${best}` : ''}</p>
+      <div class="swm-row"><button class="swm-btn" data-act="restart">New run</button>${contEndless}</div></div>`;
     }
     function renderPvp() {
         if (S.screen === 'over') {
@@ -922,17 +1183,20 @@ export function mount(root, context = {}) {
             if (a === 'cheat-gold') { cheated = true; if (S?.run) S.run.gold += 999; paint(); return; }
             if (a === 'cheat-relic') { cheated = true; if (S?.run) gainRelic(S.run); paint(); return; }
             if (a === 'cheat-win') { cheated = true; if (S?.run?.combat) winCombat(); return; }
-            if (a === 'start') { if (online) submit({ type: 'start' }); else startRun(Number(root.querySelector('[data-asc]')?.value || 0)); return; }
+            if (a === 'start') { if (online) submit({ type: 'start' }); else startRun(Number(root.querySelector('[data-asc]')?.value || 0), 1); return; }
+            if (a === 'continue') { startRun(Number(root.querySelector('[data-asc]')?.value || (S?.run?.asc || 0)), campaignProgress.unlocked); return; }
+            if (a === 'continue-endless') { const r = S.run; r.level = CAMPAIGN_LEVELS + 1; r.act = getLevel(r.level).act; r.screen = 'map'; r.reward = null; paint(); return; }
             if (a === 'restart') { restart(); return; }
             if (a === 'end') { endTurn(); return; }
             if (a === 'skip') { chooseReward(-1); return; }
-            if (a === 'leaveshop') { S.run.shop = null; S.run.screen = 'map'; paint(); return; }
+            if (a === 'enter-level') { if (S?.run?.screen === 'map') enterLevel(); return; }
+            if (a === 'leaveshop') { S.run.shop = null; advanceLevel(); return; }
             if (a === 'buyrelic') { buy('relic'); return; }
             if (a === 'buyremove') { buy('remove'); return; }
             if (a === 'restheal') { restHeal(); return; }
             if (a === 'smith') { S.run.rest.smith = true; paint(); return; }
             if (a === 'restback') { S.run.rest.smith = false; paint(); return; }
-            if (a === 'leaveevent') { S.run.event = null; S.run.screen = 'map'; paint(); return; }
+            if (a === 'leaveevent') { S.run.event = null; advanceLevel(); return; }
             if (a === 'cancelremove') { S.run.removeMode = false; paint(); return; }
             if (a === 'pend') { submit({ type: 'end' }); return; }
             return;
@@ -940,8 +1204,7 @@ export function mount(root, context = {}) {
         if (!S) return;
         if (S.mode === 'pvp') { const pc = t.closest('[data-pcard]'); if (pc) { submit({ type: 'play', uid: Number(pc.dataset.pcard) }); } return; }
         const r = S.run;
-        const node = t.closest('[data-node]'); if (node && r.screen === 'map') { const [row, lane] = node.dataset.node.split(',').map(Number); if (reachable().some(n => n.row === row && n.lane === lane)) enterNode(row, lane); return; }
-        if (t.closest('[data-boss]') && r.screen === 'map' && atTop()) { enterBoss(); return; }
+        const lvlNode = t.closest('[data-level]'); if (lvlNode && r.screen === 'map') { const lvl = Number(lvlNode.dataset.level); if (lvl === r.level) enterLevel(); return; }
         const card = t.closest('[data-card]'); if (card) { playCard(Number(card.dataset.card)); return; }
         const enemy = t.closest('[data-enemy]'); if (enemy) { const alive = aliveEnemies(); const e = r.combat.enemies[Number(enemy.dataset.enemy)]; const ai = alive.indexOf(e); if (ai >= 0) r.combat.target = ai; paint(); return; }
         const pot = t.closest('[data-pot]'); if (pot) { usePotion(Number(pot.dataset.pot)); return; }
@@ -989,13 +1252,18 @@ export function mount(root, context = {}) {
             if (k === 'z' || k === 'Z') { usePotion(0); return; } if (k === 'x' || k === 'X') { usePotion(1); return; } if (k === 'v' || k === 'V') { usePotion(2); return; }
             const n = parseInt(k); if (n >= 1 && n <= 9) { const uid = r.combat.hand[n - 1]; if (uid) playCard(uid); }
         } else if (r.screen === 'map') {
-            if (k === 'Enter' && atTop()) enterBoss();
+            if (k === 'Enter') enterLevel();
         } else if (r.screen === 'rest') {
             if (k === '1') restHeal(); else if (k === '2') { r.rest.smith = true; paint(); }
         } else if (r.screen === 'reward') {
             const n = parseInt(k); if (n >= 1 && n <= 3) chooseReward(n - 1); else if (k === 'Enter') chooseReward(-1);
-        } else if (r.screen === 'over' || r.screen === 'win') {
-            if (k === 'Enter') startRun(r.asc);
+        } else if (r.screen === 'over') {
+            if (k === 'Enter') startRun(r.asc, 1);
+        } else if (r.screen === 'win') {
+            if (k === 'Enter') {
+                if (r.level >= CAMPAIGN_LEVELS) { r.level = CAMPAIGN_LEVELS + 1; r.act = getLevel(r.level).act; r.screen = 'map'; r.reward = null; paint(); }
+                else startRun(r.asc, 1);
+            }
         }
     }
     root.addEventListener('click', handleClick);

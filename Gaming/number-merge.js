@@ -89,10 +89,10 @@ export const META = {
     name: "Number Merge",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Drop blocks, merge equal numbers from every side, and build the 2048 tile.",
+    desc: "Drop blocks, merge equal numbers from every side. 100 handcrafted campaign levels, then endless from 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="15" y="37" width="18" height="8" rx="2"/><rect x="15" y="26" width="18" height="8" rx="2"/><path d="M24 22v-5"/><path d="M20.6 19.6 24 16.2l3.4 3.4"/><rect x="15" y="5" width="18" height="9" rx="2"/><text x="24" y="41" dy=".35em" font-size="6.5" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">2</text><text x="24" y="30" dy=".35em" font-size="6.5" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">2</text><text x="24" y="9.5" dy=".35em" font-size="7" font-weight="700" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">4</text></svg>',
     bg: ["#e0e7ff", "#c7d2fe"],
-    bestKey: "numberMergeBest",
+    bestKey: "numberMergeCampaign_v1",
 };
 
 /* ================= logika murni (tanpa DOM, bisa di-unit-test) ================= */
@@ -100,6 +100,115 @@ const COLS = 5, ROWS = 8;
 const CELL = 56, GAP = 6, PX = 14, TOP = 78;
 const VW = 332, VH = 582;
 const LEVEL_TARGETS = [128, 256, 512, 1024, 2048];
+const CAMPAIGN_LEVELS = 100;
+const NUMBER_MERGE_PROGRESS_KEY = "numberMergeCampaign_v1";
+
+/* 100 handcrafted predefined campaign levels (static, in-file).
+   Shape: { id, target, board[5 cols][8 rows bottom->top, 0=empty], queue:[next,next2], seed }
+   Levels 1-100 load from here; 101+ uses endless generator. */
+const LEVELS = [
+  { id:1, target:128, board:[[64,2,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,4], seed:101 },
+  { id:2, target:128, board:[[32,32,0,0,0,0,0,0],[16,16,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[4,2], seed:102 },
+  { id:3, target:128, board:[[64,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,2], seed:103 },
+  { id:4, target:128, board:[[16,16,8,0,0,0,0,0],[32,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,4], seed:104 },
+  { id:5, target:128, board:[[8,8,16,0,0,0,0,0],[16,32,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[4,4,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,2], seed:105 },
+  { id:6, target:256, board:[[128,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,4], seed:106 },
+  { id:7, target:256, board:[[64,32,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[16,16,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[4,2], seed:107 },
+  { id:8, target:256, board:[[32,16,8,0,0,0,0,0],[32,16,8,0,0,0,0,0],[64,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,2], seed:108 },
+  { id:9, target:256, board:[[16,8,4,0,0,0,0,0],[32,16,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[32,16,8,4,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[4,2], seed:109 },
+  { id:10, target:256, board:[[8,4,2,0,0,0,0,0],[16,8,4,0,0,0,0,0],[64,32,16,0,0,0,0,0],[64,32,0,0,0,0,0,0],[2,0,0,0,0,0,0,0]], queue:[2,4], seed:110 },
+  { id:11, target:128, board:[[8,0,0,0,0,0,0,0],[32,8,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[2,0,0,0,0,0,0,0]], queue:[2,2], seed:2654425819 },
+  { id:12, target:128, board:[[32,8,0,0,0,0,0,0],[8,4,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[8,2,0,0,0,0,0,0],[16,0,0,0,0,0,0,0]], queue:[2,2], seed:2654426858 },
+  { id:13, target:128, board:[[4,16,2,0,0,0,0,0],[32,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[8,2], seed:2654423805 },
+  { id:14, target:128, board:[[16,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[2,4], seed:2654424716 },
+  { id:15, target:128, board:[[16,4,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[8,2], seed:2654421663 },
+  { id:16, target:256, board:[[16,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[128,4,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[2,0,0,0,0,0,0,0]], queue:[4,2], seed:2654422702 },
+  { id:17, target:256, board:[[8,4,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[4,2], seed:2654419633 },
+  { id:18, target:256, board:[[16,4,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,4], seed:2654420800 },
+  { id:19, target:256, board:[[64,4,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,2], seed:2654417747 },
+  { id:20, target:256, board:[[16,8,0,0,0,0,0,0],[32,2,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[2,2], seed:2654418786 },
+  { id:21, target:256, board:[[8,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0]], queue:[2,4], seed:2654415733 },
+  { id:22, target:256, board:[[0,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,2], seed:2654416644 },
+  { id:23, target:256, board:[[16,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[2,4], seed:2654413591 },
+  { id:24, target:256, board:[[8,4,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[8,2], seed:2654414630 },
+  { id:25, target:256, board:[[32,16,0,0,0,0,0,0],[64,4,2,0,0,0,0,0],[128,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[4,4], seed:2654411561 },
+  { id:26, target:256, board:[[16,8,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[32,8,0,0,0,0,0,0],[2,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[8,4], seed:2654412600 },
+  { id:27, target:256, board:[[16,8,0,0,0,0,0,0],[64,4,0,0,0,0,0,0],[16,8,0,0,0,0,0,0],[64,4,0,0,0,0,0,0],[8,0,0,0,0,0,0,0]], queue:[4,2], seed:2654409675 },
+  { id:28, target:256, board:[[32,0,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[4,8], seed:2654410714 },
+  { id:29, target:256, board:[[16,2,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0]], queue:[2,8], seed:2654407661 },
+  { id:30, target:256, board:[[8,0,0,0,0,0,0,0],[128,16,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[2,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[2,2], seed:2654408700 },
+  { id:31, target:512, board:[[8,4,0,0,0,0,0,0],[256,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[32,2,0,0,0,0,0,0]], queue:[2,2], seed:2654405519 },
+  { id:32, target:512, board:[[32,8,0,0,0,0,0,0],[8,2,0,0,0,0,0,0],[256,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[32,4,0,0,0,0,0,0]], queue:[2,2], seed:2654406558 },
+  { id:33, target:512, board:[[64,2,4,0,0,0,0,0],[128,16,0,0,0,0,0,0],[16,8,0,0,0,0,0,0],[128,32,0,0,0,0,0,0],[32,8,0,0,0,0,0,0]], queue:[2,2], seed:2654469025 },
+  { id:34, target:512, board:[[16,4,16,0,0,0,0,0],[64,2,4,0,0,0,0,0],[32,16,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0]], queue:[4,4], seed:2654470064 },
+  { id:35, target:512, board:[[64,4,0,0,0,0,0,0],[128,16,0,0,0,0,0,0],[16,8,0,0,0,0,0,0],[64,16,0,0,0,0,0,0],[32,4,0,0,0,0,0,0]], queue:[4,2], seed:2654466115 },
+  { id:36, target:512, board:[[8,0,0,0,0,0,0,0],[128,8,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,4], seed:2654467154 },
+  { id:37, target:512, board:[[8,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[2,2], seed:2654464101 },
+  { id:38, target:512, board:[[64,2,0,0,0,0,0,0],[2,32,0,0,0,0,0,0],[32,4,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[2,8], seed:2654465140 },
+  { id:39, target:512, board:[[64,4,0,0,0,0,0,0],[4,8,0,0,0,0,0,0],[128,4,0,0,0,0,0,0],[4,8,0,0,0,0,0,0],[64,0,0,0,0,0,0,0]], queue:[2,2], seed:2654461959 },
+  { id:40, target:512, board:[[16,4,0,0,0,0,0,0],[128,16,0,0,0,0,0,0],[32,8,0,0,0,0,0,0],[16,4,0,0,0,0,0,0],[32,16,0,0,0,0,0,0]], queue:[2,2], seed:2654462998 },
+  { id:41, target:512, board:[[16,8,0,0,0,0,0,0],[64,16,0,0,0,0,0,0],[32,2,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[4,4], seed:2654459929 },
+  { id:42, target:512, board:[[32,16,2,0,0,0,0,0],[4,0,0,0,0,0,0,0],[128,16,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[4,8], seed:2654460968 },
+  { id:43, target:512, board:[[16,8,0,0,0,0,0,0],[128,2,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[2,4], seed:2654457915 },
+  { id:44, target:512, board:[[64,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[16,8,0,0,0,0,0,0],[8,4,0,0,0,0,0,0]], queue:[4,2], seed:2654459082 },
+  { id:45, target:512, board:[[16,4,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0]], queue:[4,2], seed:2654456029 },
+  { id:46, target:512, board:[[16,0,0,0,0,0,0,0],[8,16,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[32,8,0,0,0,0,0,0]], queue:[8,4], seed:2654457068 },
+  { id:47, target:512, board:[[0,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[32,8,2,0,0,0,0,0]], queue:[8,2], seed:2654454015 },
+  { id:48, target:512, board:[[0,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[4,8], seed:2654454926 },
+  { id:49, target:512, board:[[16,8,0,0,0,0,0,0],[128,16,0,0,0,0,0,0],[2,0,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[2,2], seed:2654451857 },
+  { id:50, target:512, board:[[8,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[16,2,0,0,0,0,0,0],[32,8,0,0,0,0,0,0]], queue:[2,4], seed:2654452896 },
+  { id:51, target:1024, board:[[128,0,0,0,0,0,0,0],[512,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[128,2,0,0,0,0,0,0],[64,16,0,0,0,0,0,0]], queue:[2,2], seed:2654449843 },
+  { id:52, target:1024, board:[[32,2,0,0,0,0,0,0],[256,32,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[16,4,0,0,0,0,0,0]], queue:[2,4], seed:2654451010 },
+  { id:53, target:1024, board:[[128,32,2,0,0,0,0,0],[256,64,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[256,64,0,0,0,0,0,0],[64,16,0,0,0,0,0,0]], queue:[8,8], seed:2654447957 },
+  { id:54, target:1024, board:[[64,8,0,0,0,0,0,0],[32,2,0,0,0,0,0,0],[512,8,0,0,0,0,0,0],[64,16,0,0,0,0,0,0],[32,8,0,0,0,0,0,0]], queue:[4,4], seed:2654448996 },
+  { id:55, target:1024, board:[[64,16,2,0,0,0,0,0],[128,32,0,0,0,0,0,0],[64,8,0,0,0,0,0,0],[128,32,0,0,0,0,0,0],[32,16,0,0,0,0,0,0]], queue:[2,2], seed:2654445943 },
+  { id:56, target:1024, board:[[64,0,0,0,0,0,0,0],[32,16,0,0,0,0,0,0],[64,8,4,0,0,0,0,0],[32,4,0,0,0,0,0,0],[16,8,0,0,0,0,0,0]], queue:[2,2], seed:2654446854 },
+  { id:57, target:1024, board:[[64,0,0,0,0,0,0,0],[512,16,0,0,0,0,0,0],[32,64,0,0,0,0,0,0],[256,4,0,0,0,0,0,0],[16,8,0,0,0,0,0,0]], queue:[8,2], seed:2654443785 },
+  { id:58, target:1024, board:[[32,64,0,0,0,0,0,0],[64,8,0,0,0,0,0,0],[256,32,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[64,2,0,0,0,0,0,0]], queue:[2,8], seed:2654444824 },
+  { id:59, target:1024, board:[[128,32,0,0,0,0,0,0],[512,4,0,0,0,0,0,0],[32,16,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0]], queue:[2,4], seed:2654441771 },
+  { id:60, target:1024, board:[[64,32,0,0,0,0,0,0],[16,64,0,0,0,0,0,0],[256,4,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0]], queue:[2,16], seed:2654442810 },
+  { id:61, target:1024, board:[[64,4,0,0,0,0,0,0],[256,8,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[128,8,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[8,2], seed:2654439885 },
+  { id:62, target:1024, board:[[32,16,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[2,16], seed:2654440924 },
+  { id:63, target:1024, board:[[32,4,0,0,0,0,0,0],[128,32,0,0,0,0,0,0],[64,8,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[4,4], seed:2654437871 },
+  { id:64, target:1024, board:[[64,32,0,0,0,0,0,0],[32,16,0,0,0,0,0,0],[512,2,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[2,2], seed:2654438910 },
+  { id:65, target:1024, board:[[64,4,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0]], queue:[2,2], seed:2654370177 },
+  { id:66, target:1024, board:[[2,64,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[32,0,0,0,0,0,0,0],[128,8,0,0,0,0,0,0],[32,4,0,0,0,0,0,0]], queue:[2,2], seed:2654371216 },
+  { id:67, target:1024, board:[[8,2,32,0,0,0,0,0],[32,128,16,0,0,0,0,0],[128,16,4,0,0,0,0,0],[256,32,0,0,0,0,0,0],[64,16,0,0,0,0,0,0]], queue:[4,8], seed:2654368163 },
+  { id:68, target:1024, board:[[128,2,0,0,0,0,0,0],[32,8,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[8,4], seed:2654369202 },
+  { id:69, target:1024, board:[[64,16,0,0,0,0,0,0],[16,8,0,0,0,0,0,0],[64,16,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[64,16,0,0,0,0,0,0]], queue:[16,8], seed:2654369349 },
+  { id:70, target:1024, board:[[32,0,0,0,0,0,0,0],[256,32,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[16,32,0,0,0,0,0,0],[64,0,0,0,0,0,0,0]], queue:[2,2], seed:2654366292 },
+  { id:71, target:1024, board:[[64,4,8,0,0,0,0,0],[4,16,0,0,0,0,0,0],[128,8,0,0,0,0,0,0],[16,4,0,0,0,0,0,0],[64,2,0,0,0,0,0,0]], queue:[2,2], seed:2654367335 },
+  { id:72, target:1024, board:[[64,4,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[4,2], seed:2654364278 },
+  { id:73, target:1024, board:[[32,8,0,0,0,0,0,0],[8,4,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0]], queue:[2,2], seed:2654365305 },
+  { id:74, target:1024, board:[[128,32,8,4,0,0,0,0],[64,2,16,0,0,0,0,0],[32,16,2,0,0,0,0,0],[128,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0]], queue:[2,2], seed:2654362120 },
+  { id:75, target:1024, board:[[32,0,0,0,0,0,0,0],[512,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0]], queue:[2,2], seed:2654363163 },
+  { id:76, target:2048, board:[[128,32,16,0,0,0,0,0],[256,64,0,0,0,0,0,0],[32,16,0,0,0,0,0,0],[256,64,0,0,0,0,0,0],[128,8,0,0,0,0,0,0]], queue:[4,2], seed:2654341764 },
+  { id:77, target:2048, board:[[2,8,4,0,0,0,0,0],[512,128,8,0,0,0,0,0],[128,32,2,0,0,0,0,0],[32,4,0,0,0,0,0,0],[16,0,0,0,0,0,0,0]], queue:[2,4], seed:2654342807 },
+  { id:78, target:2048, board:[[128,16,0,0,0,0,0,0],[512,256,0,0,0,0,0,0],[256,8,0,0,0,0,0,0],[128,64,0,0,0,0,0,0],[64,32,0,0,0,0,0,0]], queue:[8,2], seed:2654358220 },
+  { id:79, target:2048, board:[[128,0,0,0,0,0,0,0],[256,0,0,0,0,0,0,0],[512,16,2,0,0,0,0,0],[64,32,8,0,0,0,0,0],[32,64,4,0,0,0,0,0]], queue:[2,2], seed:2654359263 },
+  { id:80, target:2048, board:[[256,8,0,0,0,0,0,0],[16,256,32,0,0,0,0,0],[256,64,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[16,2,32,0,0,0,0,0]], queue:[4,2], seed:2654356206 },
+  { id:81, target:2048, board:[[64,32,16,0,0,0,0,0],[32,0,0,0,0,0,0,0],[256,2,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[32,4,0,0,0,0,0,0]], queue:[4,2], seed:2654290850 },
+  { id:82, target:2048, board:[[128,32,16,2,0,0,0,0],[32,256,8,0,0,0,0,0],[256,32,16,0,0,0,0,0],[128,16,8,0,0,0,0,0],[64,32,16,0,0,0,0,0]], queue:[4,4], seed:2654401370 },
+  { id:83, target:2048, board:[[64,32,0,0,0,0,0,0],[256,4,0,0,0,0,0,0],[128,64,0,0,0,0,0,0],[256,32,0,0,0,0,0,0],[128,16,0,0,0,0,0,0]], queue:[2,2], seed:2654344006 },
+  { id:84, target:2048, board:[[128,64,4,0,0,0,0,0],[256,8,2,0,0,0,0,0],[128,4,0,0,0,0,0,0],[512,64,0,0,0,0,0,0],[128,8,0,0,0,0,0,0]], queue:[2,4], seed:2654352034 },
+  { id:85, target:2048, board:[[32,8,0,0,0,0,0,0],[512,32,0,0,0,0,0,0],[16,4,0,0,0,0,0,0],[256,2,0,0,0,0,0,0],[4,0,0,0,0,0,0,0]], queue:[4,2], seed:2654341976 },
+  { id:86, target:2048, board:[[64,16,64,8,0,0,0,0],[256,64,32,0,0,0,0,0],[32,8,0,0,0,0,0,0],[512,128,0,0,0,0,0,0],[32,2,0,0,0,0,0,0]], queue:[16,2], seed:2654350148 },
+  { id:87, target:2048, board:[[64,8,4,0,0,0,0,0],[128,32,0,0,0,0,0,0],[256,8,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[32,16,0,0,0,0,0,0]], queue:[2,2], seed:2654339962 },
+  { id:88, target:2048, board:[[128,8,16,0,0,0,0,0],[2,64,4,0,0,0,0,0],[256,4,0,0,0,0,0,0],[32,16,0,0,0,0,0,0],[128,2,0,0,0,0,0,0]], queue:[2,4], seed:2654348134 },
+  { id:89, target:2048, board:[[256,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[256,8,2,0,0,0,0,0],[64,16,8,0,0,0,0,0],[16,8,4,0,0,0,0,0]], queue:[2,2], seed:2654403356 },
+  { id:90, target:2048, board:[[128,4,0,0,0,0,0,0],[256,32,0,0,0,0,0,0],[64,8,0,0,0,0,0,0],[256,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0]], queue:[2,2], seed:2654404399 },
+  { id:91, target:2048, board:[[16,8,0,0,0,0,0,0],[512,4,0,0,0,0,0,0],[8,0,0,0,0,0,0,0],[256,0,0,0,0,0,0,0],[32,0,0,0,0,0,0,0]], queue:[4,4], seed:2654394341 },
+  { id:92, target:2048, board:[[64,16,8,0,0,0,0,0],[16,4,0,0,0,0,0,0],[256,2,0,0,0,0,0,0],[4,0,0,0,0,0,0,0],[16,8,0,0,0,0,0,0]], queue:[2,8], seed:2654402497 },
+  { id:93, target:2048, board:[[64,32,4,8,0,0,0,0],[32,64,2,0,0,0,0,0],[128,32,0,0,0,0,0,0],[0,0,0,0,0,0,0,0],[128,0,0,0,0,0,0,0]], queue:[4,16], seed:2654399440 },
+  { id:94, target:2048, board:[[16,4,0,0,0,0,0,0],[256,16,0,0,0,0,0,0],[8,4,0,0,0,0,0,0],[512,16,0,0,0,0,0,0],[32,2,0,0,0,0,0,0]], queue:[4,2], seed:2654341948 },
+  { id:95, target:2048, board:[[64,0,0,0,0,0,0,0],[256,2,0,0,0,0,0,0],[64,8,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[64,0,0,0,0,0,0,0]], queue:[4,2], seed:2654343119 },
+  { id:96, target:2048, board:[[64,0,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[16,0,0,0,0,0,0,0],[64,32,0,0,0,0,0,0],[32,4,8,0,0,0,0,0]], queue:[8,8], seed:2654340062 },
+  { id:97, target:2048, board:[[64,0,0,0,0,0,0,0],[256,0,0,0,0,0,0,0],[16,4,0,0,0,0,0,0],[128,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]], queue:[4,2], seed:2654388155 },
+  { id:98, target:2048, board:[[64,16,0,0,0,0,0,0],[32,4,0,0,0,0,0,0],[256,16,0,0,0,0,0,0],[64,0,0,0,0,0,0,0],[8,0,0,0,0,0,0,0]], queue:[16,2], seed:2654403568 },
+  { id:99, target:2048, board:[[32,8,4,0,0,0,0,0],[64,32,8,0,0,0,0,0],[16,4,2,0,0,0,0,0],[32,16,0,0,0,0,0,0],[128,32,0,0,0,0,0,0]], queue:[2,2], seed:2654282881 },
+  { id:100, target:2048, board:[[128,2,0,0,0,0,0,0],[64,4,0,0,0,0,0,0],[256,16,4,0,0,0,0,0],[16,8,0,0,0,0,0,0],[128,4,0,0,0,0,0,0]], queue:[4,2], seed:2654382188 },
+];
+const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
 
 const colX = (c) => PX + c * (CELL + GAP);
 const rowY = (r) => TOP + (ROWS - 1 - r) * (CELL + GAP);
@@ -285,8 +394,26 @@ export function mount(root, context = {}) {
     let cheatsOpen = false, helpOpen = true, paused = false;
     let aim = 2, eraseMode = false, hoverCell = null, hintCol = -1;
     let seenMove = -1, prevStatus = "", mounted = true;
-    let storedBest = 0;
-    try { storedBest = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { }
+    const PROGRESS_SCHEMA = 1;
+    function freshProgress() { return { schema: PROGRESS_SCHEMA, bestScore: 0, bestLevel: 1 }; }
+    function loadProgress() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(NUMBER_MERGE_PROGRESS_KEY) || "{}");
+            if (raw && raw.schema === PROGRESS_SCHEMA) {
+                return {
+                    schema: PROGRESS_SCHEMA,
+                    bestScore: Math.max(0, Number(raw.bestScore) || 0),
+                    bestLevel: Math.max(1, Math.min(CAMPAIGN_LEVELS + 999, Math.floor(Number(raw.bestLevel) || 1))),
+                };
+            }
+        } catch (e) { }
+        return freshProgress();
+    }
+    function saveProgress(p) {
+        try { localStorage.setItem(NUMBER_MERGE_PROGRESS_KEY, JSON.stringify({ ...p, schema: PROGRESS_SCHEMA })); } catch (e) { }
+    }
+    let progress = loadProgress();
+    let storedBest = progress.bestScore;
     try { localStorage.setItem("number-merge-help-seen", "1"); } catch (e) { /* storage blocked */ }
     const timers = [], offs = [], pending = [];
     let botTimer = 0, toastTimer = 0, holdTimer = 0, holdIval = 0;
@@ -454,8 +581,9 @@ export function mount(root, context = {}) {
     }
     function freshSession(m) {
         const seed = (Math.random() * 0x7fffffff) | 0;
+        const startLevel = m === "level" ? Math.max(1, Math.min(progress.bestLevel || 1, CAMPAIGN_LEVELS + 1)) : 1;
         const st = {
-            v: 1, mode: m, level: 1, seed, target: 2048, board: emptyBoard(),
+            v: 1, mode: m, level: startLevel, seed, target: 2048, board: emptyBoard(),
             queue: [2, 2], rng: seed, spawnPtr: 0, witness: [],
             turn: 0, scores: [0, 0], status: "playing",
             outcome: "", winner: null, best: 2, moves: 0, cheated: false,
@@ -464,16 +592,43 @@ export function mount(root, context = {}) {
         resetMatch(st);
         return st;
     }
+    function loadCampaignLevel(levelNum) {
+        const def = LEVEL_BY_ID[levelNum] || LEVELS[levelNum - 1];
+        if (!def) return null;
+        return {
+            board: def.board.map((col) => col.slice()),
+            target: def.target,
+            queue: def.queue.slice(),
+            seed: (def.seed >>> 0),
+            witness: [],
+            spawnPtr: 0,
+        };
+    }
     function applyLevelGen(st) {
-        const target = LEVEL_TARGETS[Math.min(st.level - 1, LEVEL_TARGETS.length - 1)];
-        st.board = emptyBoard();
-        st.witness = [];
-        st.spawnPtr = 0;
-        st.target = target;
+        if (st.level <= CAMPAIGN_LEVELS) {
+            const data = loadCampaignLevel(st.level);
+            if (data) {
+                st.board = data.board;
+                st.witness = data.witness;
+                st.spawnPtr = data.spawnPtr;
+                st.target = data.target;
+                st.rng = data.seed;
+                st.queue = data.queue.length >= 2 ? data.queue.slice(0, 2) : [drawSpawn(st), drawSpawn(st)];
+                st.status = "playing";
+                st.best = Math.max(maxTile(st.board), st.queue[0], st.queue[1]);
+                return;
+            }
+        }
+        // 101+ endless: fair/playable generated level with witness proof
+        const gen = genLevel((st.seed ^ Math.imul(st.level, 2654435761)) >>> 0, st.level);
+        st.board = gen.board;
+        st.witness = gen.witness;
+        st.queue = gen.queue.slice();
+        st.spawnPtr = gen.spawnPtr;
+        st.target = gen.target || 2048;
         st.rng = (st.seed ^ Math.imul(st.level, 2654435761)) >>> 0;
-        st.queue = [drawSpawn(st), drawSpawn(st)];
         st.status = "playing";
-        st.best = Math.max(st.queue[0], st.queue[1]);
+        st.best = Math.max(maxTile(st.board), st.queue[0], st.queue[1]);
     }
     function ensureLevelLoaded() {
         if (state && state.status === "generating") {
@@ -494,11 +649,23 @@ export function mount(root, context = {}) {
         });
         if (state.history.length > 12) state.history.shift();
     }
-    function persistBest() {
-        if (state && state.mode === "solo" && !state.cheated && state.scores[0] > storedBest) {
-            storedBest = state.scores[0];
-            try { localStorage.setItem(META.bestKey, String(storedBest)); } catch (e) { }
+    function persistProgress() {
+        if (!state) return;
+        if (state.cheated) return;
+        let changed = false;
+        if (state.scores[0] > progress.bestScore) {
+            progress.bestScore = state.scores[0];
+            storedBest = progress.bestScore;
+            changed = true;
         }
+        if (state.status === "over" && state.outcome === "target" && state.mode === "level") {
+            const cleared = state.level;
+            if (cleared >= progress.bestLevel) {
+                progress.bestLevel = Math.min(CAMPAIGN_LEVELS + 999, cleared + 1);
+                changed = true;
+            }
+        }
+        if (changed) saveProgress(progress);
     }
     function publish() {
         renderAll();
@@ -517,8 +684,12 @@ export function mount(root, context = {}) {
     function renderHud() {
         let html = "";
         if (!state) {
-            html = chip("Score", 0) + chip("Best", storedBest);
+            html = chip("Score", 0) + chip("Best", storedBest) + chip("Campaign", progress.bestLevel > CAMPAIGN_LEVELS ? "101+" : Math.min(progress.bestLevel, CAMPAIGN_LEVELS) + "/" + CAMPAIGN_LEVELS);
         } else {
+            if (state.mode === "level") {
+                const lvLabel = state.level > CAMPAIGN_LEVELS ? "Endless " + state.level : state.level + "/" + CAMPAIGN_LEVELS;
+                html += chip("Level", lvLabel);
+            }
             html += chip("Score", state.scores[0]);
             html += state.mode === "level" ? chip("Goal", state.target) : chip("Best", Math.max(storedBest, state.scores[0]));
         }
@@ -555,7 +726,10 @@ export function mount(root, context = {}) {
         if (!state) t = "Pick a mode";
         else if (state.status === "generating") t = "Generating level";
         else if (state.status === "over") t = overTitle();
-        else if (state.mode === "level") t = "Level " + state.level + " - build " + state.target;
+        else if (state.mode === "level") {
+            if (state.level > CAMPAIGN_LEVELS) t = "Endless " + state.level + " - build " + state.target;
+            else t = "Level " + state.level + "/" + CAMPAIGN_LEVELS + " - build " + state.target;
+        }
         else t = "Build the " + state.target + " tile";
         if (eraseMode) t = "Erase: tap a block (Esc to cancel)";
         return t;
@@ -634,14 +808,18 @@ export function mount(root, context = {}) {
         if (type === "start") {
             return '<div class="gui-head"><h3>Number Merge</h3></div>'
                 + '<div class="gui-body"><p class="sub">Merge equal numbers from every side. Pick a mode to play.</p><div class="nm-rows">'
-                + '<button class="gui-btn nm-btn block nm-mode" type="button" data-act="start-level">Solo · Levels<small>Random generated puzzles, always solvable. Reach each goal.</small></button>'
+                + '<button class="gui-btn nm-btn block nm-mode" type="button" data-act="start-level">Solo · Campaign<small>100 handcrafted levels, then endless fair random from level 101+.</small></button>'
                 + '<button class="gui-btn nm-btn block nm-mode" type="button" data-act="start-solo">Solo · Endless<small>Classic random drops. Chase 2048 and a high score.</small></button>'
                 + '</div></div>'
                 + '<div class="gui-foot"><button class="gui-btn nm-btn" type="button" data-help>How to play</button></div>';
         }
         if (type === "wait") {
-            return '<div class="gui-head"><h3>Generating level</h3></div>'
-                + '<div class="gui-body"><p class="sub">Building a random puzzle from a real solution, so it is guaranteed to be solvable.</p></div>';
+            const n = state ? state.level : 1;
+            const endless = n > CAMPAIGN_LEVELS;
+            return '<div class="gui-head"><h3>' + (endless ? "Generating endless level" : "Loading level " + n) + '</h3></div>'
+                + '<div class="gui-body"><p class="sub">' + (endless
+                    ? "Building a fair random puzzle from a real solution, so it is guaranteed to be solvable."
+                    : "Loading handcrafted campaign level " + n + " of " + CAMPAIGN_LEVELS + ".") + '</p></div>';
         }
         if (type === "howto") {
             return '<div class="gui-head"><h3>How to play</h3><button class="gui-btn nm-btn" type="button" data-help-close>' + iconSVG("x", { size: 13 }) + '</button></div>'
@@ -672,9 +850,10 @@ export function mount(root, context = {}) {
             const scoreline = "Score " + state.scores[0] + " &middot; Best tile " + state.best;
             let rows = "";
             if (state.mode === "level") {
-                if (state.outcome === "target") rows += ob("next-level", "Next level", true);
+                const endless = state.level > CAMPAIGN_LEVELS;
+                if (state.outcome === "target") rows += ob("next-level", endless ? "Next endless level" : "Next level", true);
                 rows += ob("retry", state.outcome === "target" ? "Replay level" : "Retry level", state.outcome !== "target");
-                if (state.outcome !== "target") rows += ob("new-level", "New random level");
+                if (endless) rows += ob("new-level", "New random level");
                 rows += ob("to-menu", "Game modes");
             } else {
                 rows += ob("rematch", "Play again", true) + ob("to-menu", "Game modes");
@@ -706,7 +885,7 @@ export function mount(root, context = {}) {
         if (state) {
             if (state.status === "over" && prevStatus !== "over") {
                 overlay = "over"; eraseMode = false; gameEl.classList.remove("nm-erase");
-                persistBest();
+                persistProgress();
             }
             if (state.status === "playing" && prevStatus === "over" && overlay === "over") overlay = null;
             if (state.status === "playing" && overlay === "wait") overlay = null;
@@ -884,7 +1063,12 @@ export function mount(root, context = {}) {
         else if (act === "cheat-next") { applyAction({ type: "cheat-next", v: Number(el.getAttribute("data-v")) }, 0); renderOverlay(); }
         else if (act === "retry" || act === "rematch") submitAction({ type: "restart" });
         else if (act === "next-level") { if (state) { state.level++; submitAction({ type: "restart" }); } }
-        else if (act === "new-level") { if (state) { state.seed = (Math.random() * 0x7fffffff) | 0; submitAction({ type: "restart" }); } }
+        else if (act === "new-level") {
+            if (state) {
+                if (state.level <= CAMPAIGN_LEVELS) { submitAction({ type: "restart" }); }
+                else { state.seed = (Math.random() * 0x7fffffff) | 0; submitAction({ type: "restart" }); }
+            }
+        }
     }
     function onKey(e) {
         if (!mounted) return;
@@ -1015,4 +1199,4 @@ export function mount(root, context = {}) {
 }
 
 /* diekspos utk unit test, mengikuti gaya _test modul lama */
-export const _test = { resolveDrop, groupAt, genLevel, bestMove, hashBoard, spawnFrom, emptyBoard, maxTile, allFull, stepRng };
+export const _test = { resolveDrop, groupAt, genLevel, bestMove, hashBoard, spawnFrom, emptyBoard, maxTile, allFull, stepRng, LEVELS, CAMPAIGN_LEVELS, LEVEL_BY_ID };

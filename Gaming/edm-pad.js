@@ -85,6 +85,3083 @@ export function mount(root, context = {}) {
     /* ---------------- constants & pure rules ---------------- */
     const PADS = 8, STEPS = 16, BASE_STEP = 150, LIVES = 3, TOL = 1;
     const CYCLES = { lead: 2, preview: 2, input: 2, bot: 1 };
+    const CAMPAIGN_LEVELS = 100;
+    const PROGRESS_KEY = "edmPadCampaignV1"; // versioned; resets old random battle progress
+    const LEGACY_BEST_KEY = "edmPadBest";
+
+const LEVELS = [
+    {
+        "id": 1,
+        "bpm": 80,
+        "tol": 2,
+        "targetScore": 2,
+        "events": [
+            {
+                "step": 1,
+                "pad": 0
+            },
+            {
+                "step": 7,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 2,
+        "bpm": 82,
+        "tol": 2,
+        "targetScore": 2,
+        "events": [
+            {
+                "step": 2,
+                "pad": 0
+            },
+            {
+                "step": 13,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 3,
+        "bpm": 84,
+        "tol": 2,
+        "targetScore": 2,
+        "events": [
+            {
+                "step": 2,
+                "pad": 1
+            },
+            {
+                "step": 15,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 4,
+        "bpm": 86,
+        "tol": 2,
+        "targetScore": 2,
+        "events": [
+            {
+                "step": 7,
+                "pad": 2
+            },
+            {
+                "step": 11,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 5,
+        "bpm": 88,
+        "tol": 2,
+        "targetScore": 3,
+        "events": [
+            {
+                "step": 0,
+                "pad": 3
+            },
+            {
+                "step": 5,
+                "pad": 1
+            },
+            {
+                "step": 8,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 6,
+        "bpm": 90,
+        "tol": 2,
+        "targetScore": 3,
+        "events": [
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 7,
+                "pad": 2
+            },
+            {
+                "step": 14,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 7,
+        "bpm": 92,
+        "tol": 2,
+        "targetScore": 3,
+        "events": [
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 6,
+                "pad": 1
+            },
+            {
+                "step": 14,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 8,
+        "bpm": 94,
+        "tol": 2,
+        "targetScore": 3,
+        "events": [
+            {
+                "step": 2,
+                "pad": 1
+            },
+            {
+                "step": 7,
+                "pad": 2
+            },
+            {
+                "step": 12,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 9,
+        "bpm": 96,
+        "tol": 2,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 7,
+                "pad": 3
+            },
+            {
+                "step": 10,
+                "pad": 1
+            },
+            {
+                "step": 14,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 10,
+        "bpm": 98,
+        "tol": 2,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 0,
+                "pad": 2
+            },
+            {
+                "step": 4,
+                "pad": 0
+            },
+            {
+                "step": 7,
+                "pad": 0
+            },
+            {
+                "step": 13,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 11,
+        "bpm": 95,
+        "tol": 1,
+        "targetScore": 3,
+        "events": [
+            {
+                "step": 4,
+                "pad": 3
+            },
+            {
+                "step": 9,
+                "pad": 1
+            },
+            {
+                "step": 13,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 12,
+        "bpm": 96,
+        "tol": 1,
+        "targetScore": 3,
+        "events": [
+            {
+                "step": 0,
+                "pad": 4
+            },
+            {
+                "step": 2,
+                "pad": 5
+            },
+            {
+                "step": 9,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 13,
+        "bpm": 97,
+        "tol": 1,
+        "targetScore": 3,
+        "events": [
+            {
+                "step": 3,
+                "pad": 0
+            },
+            {
+                "step": 7,
+                "pad": 2
+            },
+            {
+                "step": 9,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 14,
+        "bpm": 98,
+        "tol": 1,
+        "targetScore": 3,
+        "events": [
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 9,
+                "pad": 2
+            },
+            {
+                "step": 14,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 15,
+        "bpm": 99,
+        "tol": 1,
+        "targetScore": 3,
+        "events": [
+            {
+                "step": 3,
+                "pad": 2
+            },
+            {
+                "step": 5,
+                "pad": 1
+            },
+            {
+                "step": 8,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 16,
+        "bpm": 100,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 1,
+                "pad": 3
+            },
+            {
+                "step": 5,
+                "pad": 5
+            },
+            {
+                "step": 8,
+                "pad": 0
+            },
+            {
+                "step": 15,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 17,
+        "bpm": 101,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 3,
+                "pad": 5
+            },
+            {
+                "step": 7,
+                "pad": 1
+            },
+            {
+                "step": 11,
+                "pad": 2
+            },
+            {
+                "step": 15,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 18,
+        "bpm": 102,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 0,
+                "pad": 1
+            },
+            {
+                "step": 2,
+                "pad": 0
+            },
+            {
+                "step": 5,
+                "pad": 3
+            },
+            {
+                "step": 8,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 19,
+        "bpm": 103,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 0,
+                "pad": 4
+            },
+            {
+                "step": 3,
+                "pad": 4
+            },
+            {
+                "step": 7,
+                "pad": 4
+            },
+            {
+                "step": 10,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 20,
+        "bpm": 104,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 4,
+                "pad": 4
+            },
+            {
+                "step": 6,
+                "pad": 5
+            },
+            {
+                "step": 10,
+                "pad": 2
+            },
+            {
+                "step": 14,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 21,
+        "bpm": 105,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 4,
+                "pad": 1
+            },
+            {
+                "step": 6,
+                "pad": 3
+            },
+            {
+                "step": 9,
+                "pad": 4
+            },
+            {
+                "step": 12,
+                "pad": 5
+            },
+            {
+                "step": 15,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 22,
+        "bpm": 106,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 0,
+                "pad": 2
+            },
+            {
+                "step": 2,
+                "pad": 3
+            },
+            {
+                "step": 5,
+                "pad": 3
+            },
+            {
+                "step": 7,
+                "pad": 3
+            },
+            {
+                "step": 13,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 23,
+        "bpm": 107,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 1,
+                "pad": 2
+            },
+            {
+                "step": 4,
+                "pad": 4
+            },
+            {
+                "step": 8,
+                "pad": 1
+            },
+            {
+                "step": 12,
+                "pad": 0
+            },
+            {
+                "step": 14,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 24,
+        "bpm": 108,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 1,
+                "pad": 0
+            },
+            {
+                "step": 3,
+                "pad": 1
+            },
+            {
+                "step": 5,
+                "pad": 3
+            },
+            {
+                "step": 7,
+                "pad": 0
+            },
+            {
+                "step": 15,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 25,
+        "bpm": 109,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 3,
+                "pad": 1
+            },
+            {
+                "step": 6,
+                "pad": 1
+            },
+            {
+                "step": 8,
+                "pad": 0
+            },
+            {
+                "step": 12,
+                "pad": 3
+            },
+            {
+                "step": 14,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 26,
+        "bpm": 110,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 4,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 1
+            },
+            {
+                "step": 9,
+                "pad": 6
+            },
+            {
+                "step": 12,
+                "pad": 7
+            }
+        ]
+    },
+    {
+        "id": 27,
+        "bpm": 111,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 6,
+                "pad": 0
+            },
+            {
+                "step": 9,
+                "pad": 2
+            },
+            {
+                "step": 13,
+                "pad": 0
+            },
+            {
+                "step": 15,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 28,
+        "bpm": 112,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 3,
+                "pad": 0
+            },
+            {
+                "step": 5,
+                "pad": 7
+            },
+            {
+                "step": 7,
+                "pad": 3
+            },
+            {
+                "step": 14,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 29,
+        "bpm": 113,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 0,
+                "pad": 0
+            },
+            {
+                "step": 2,
+                "pad": 1
+            },
+            {
+                "step": 8,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 30,
+        "bpm": 114,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 1,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 6
+            },
+            {
+                "step": 9,
+                "pad": 7
+            },
+            {
+                "step": 13,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 31,
+        "bpm": 115,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 0,
+                "pad": 7
+            },
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 11,
+                "pad": 3
+            },
+            {
+                "step": 14,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 32,
+        "bpm": 116,
+        "tol": 1,
+        "targetScore": 4,
+        "events": [
+            {
+                "step": 0,
+                "pad": 4
+            },
+            {
+                "step": 3,
+                "pad": 2
+            },
+            {
+                "step": 6,
+                "pad": 4
+            },
+            {
+                "step": 8,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 33,
+        "bpm": 117,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 3,
+                "pad": 4
+            },
+            {
+                "step": 5,
+                "pad": 3
+            },
+            {
+                "step": 8,
+                "pad": 0
+            },
+            {
+                "step": 11,
+                "pad": 2
+            },
+            {
+                "step": 14,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 34,
+        "bpm": 118,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 1,
+                "pad": 2
+            },
+            {
+                "step": 6,
+                "pad": 5
+            },
+            {
+                "step": 8,
+                "pad": 2
+            },
+            {
+                "step": 10,
+                "pad": 0
+            },
+            {
+                "step": 13,
+                "pad": 7
+            }
+        ]
+    },
+    {
+        "id": 35,
+        "bpm": 119,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 1,
+                "pad": 3
+            },
+            {
+                "step": 4,
+                "pad": 7
+            },
+            {
+                "step": 7,
+                "pad": 2
+            },
+            {
+                "step": 10,
+                "pad": 7
+            },
+            {
+                "step": 13,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 36,
+        "bpm": 120,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 5,
+                "pad": 1
+            },
+            {
+                "step": 8,
+                "pad": 5
+            },
+            {
+                "step": 10,
+                "pad": 4
+            },
+            {
+                "step": 13,
+                "pad": 7
+            }
+        ]
+    },
+    {
+        "id": 37,
+        "bpm": 121,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 1,
+                "pad": 4
+            },
+            {
+                "step": 3,
+                "pad": 0
+            },
+            {
+                "step": 8,
+                "pad": 6
+            },
+            {
+                "step": 12,
+                "pad": 3
+            },
+            {
+                "step": 15,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 38,
+        "bpm": 122,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 0,
+                "pad": 1
+            },
+            {
+                "step": 2,
+                "pad": 3
+            },
+            {
+                "step": 4,
+                "pad": 5
+            },
+            {
+                "step": 8,
+                "pad": 0
+            },
+            {
+                "step": 14,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 39,
+        "bpm": 123,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 1,
+                "pad": 4
+            },
+            {
+                "step": 5,
+                "pad": 4
+            },
+            {
+                "step": 8,
+                "pad": 4
+            },
+            {
+                "step": 11,
+                "pad": 7
+            },
+            {
+                "step": 15,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 40,
+        "bpm": 124,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 4
+            },
+            {
+                "step": 4,
+                "pad": 4
+            },
+            {
+                "step": 6,
+                "pad": 1
+            },
+            {
+                "step": 9,
+                "pad": 5
+            },
+            {
+                "step": 11,
+                "pad": 5
+            },
+            {
+                "step": 13,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 41,
+        "bpm": 125,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 1,
+                "pad": 0
+            },
+            {
+                "step": 3,
+                "pad": 1
+            },
+            {
+                "step": 5,
+                "pad": 5
+            },
+            {
+                "step": 10,
+                "pad": 5
+            },
+            {
+                "step": 12,
+                "pad": 5
+            },
+            {
+                "step": 15,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 42,
+        "bpm": 126,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 6
+            },
+            {
+                "step": 2,
+                "pad": 7
+            },
+            {
+                "step": 5,
+                "pad": 6
+            },
+            {
+                "step": 8,
+                "pad": 6
+            },
+            {
+                "step": 12,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 7
+            }
+        ]
+    },
+    {
+        "id": 43,
+        "bpm": 127,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 5
+            },
+            {
+                "step": 3,
+                "pad": 2
+            },
+            {
+                "step": 5,
+                "pad": 3
+            },
+            {
+                "step": 7,
+                "pad": 4
+            },
+            {
+                "step": 10,
+                "pad": 4
+            },
+            {
+                "step": 13,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 44,
+        "bpm": 128,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 0
+            },
+            {
+                "step": 2,
+                "pad": 7
+            },
+            {
+                "step": 4,
+                "pad": 4
+            },
+            {
+                "step": 7,
+                "pad": 6
+            },
+            {
+                "step": 10,
+                "pad": 5
+            },
+            {
+                "step": 12,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 45,
+        "bpm": 129,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 1,
+                "pad": 7
+            },
+            {
+                "step": 3,
+                "pad": 5
+            },
+            {
+                "step": 7,
+                "pad": 7
+            },
+            {
+                "step": 9,
+                "pad": 3
+            },
+            {
+                "step": 12,
+                "pad": 1
+            },
+            {
+                "step": 15,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 46,
+        "bpm": 125,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 1,
+                "pad": 4
+            },
+            {
+                "step": 4,
+                "pad": 0
+            },
+            {
+                "step": 6,
+                "pad": 5
+            },
+            {
+                "step": 10,
+                "pad": 2
+            },
+            {
+                "step": 13,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 47,
+        "bpm": 125,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 2,
+                "pad": 1
+            },
+            {
+                "step": 7,
+                "pad": 0
+            },
+            {
+                "step": 10,
+                "pad": 7
+            },
+            {
+                "step": 13,
+                "pad": 2
+            },
+            {
+                "step": 15,
+                "pad": 7
+            }
+        ]
+    },
+    {
+        "id": 48,
+        "bpm": 126,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 1,
+                "pad": 7
+            },
+            {
+                "step": 4,
+                "pad": 6
+            },
+            {
+                "step": 7,
+                "pad": 4
+            },
+            {
+                "step": 12,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 49,
+        "bpm": 127,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 0,
+                "pad": 1
+            },
+            {
+                "step": 4,
+                "pad": 1
+            },
+            {
+                "step": 7,
+                "pad": 4
+            },
+            {
+                "step": 9,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 7
+            }
+        ]
+    },
+    {
+        "id": 50,
+        "bpm": 128,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 1,
+                "pad": 1
+            },
+            {
+                "step": 5,
+                "pad": 4
+            },
+            {
+                "step": 7,
+                "pad": 0
+            },
+            {
+                "step": 10,
+                "pad": 7
+            },
+            {
+                "step": 13,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 51,
+        "bpm": 129,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 3,
+                "pad": 4
+            },
+            {
+                "step": 5,
+                "pad": 0
+            },
+            {
+                "step": 7,
+                "pad": 5
+            },
+            {
+                "step": 10,
+                "pad": 4
+            },
+            {
+                "step": 12,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 52,
+        "bpm": 129,
+        "tol": 1,
+        "targetScore": 5,
+        "events": [
+            {
+                "step": 0,
+                "pad": 7
+            },
+            {
+                "step": 4,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 4
+            },
+            {
+                "step": 8,
+                "pad": 5
+            },
+            {
+                "step": 11,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 53,
+        "bpm": 130,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 0
+            },
+            {
+                "step": 6,
+                "pad": 3
+            },
+            {
+                "step": 8,
+                "pad": 2
+            },
+            {
+                "step": 11,
+                "pad": 3
+            },
+            {
+                "step": 13,
+                "pad": 4
+            },
+            {
+                "step": 15,
+                "pad": 7
+            }
+        ]
+    },
+    {
+        "id": 54,
+        "bpm": 131,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 4
+            },
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 5,
+                "pad": 4
+            },
+            {
+                "step": 7,
+                "pad": 7
+            },
+            {
+                "step": 9,
+                "pad": 0
+            },
+            {
+                "step": 14,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 55,
+        "bpm": 132,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 4
+            },
+            {
+                "step": 2,
+                "pad": 6
+            },
+            {
+                "step": 4,
+                "pad": 2
+            },
+            {
+                "step": 8,
+                "pad": 3
+            },
+            {
+                "step": 10,
+                "pad": 7
+            },
+            {
+                "step": 14,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 56,
+        "bpm": 133,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 2
+            },
+            {
+                "step": 3,
+                "pad": 5
+            },
+            {
+                "step": 6,
+                "pad": 5
+            },
+            {
+                "step": 8,
+                "pad": 5
+            },
+            {
+                "step": 11,
+                "pad": 2
+            },
+            {
+                "step": 14,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 57,
+        "bpm": 133,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 5
+            },
+            {
+                "step": 6,
+                "pad": 1
+            },
+            {
+                "step": 8,
+                "pad": 3
+            },
+            {
+                "step": 10,
+                "pad": 4
+            },
+            {
+                "step": 13,
+                "pad": 2
+            },
+            {
+                "step": 15,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 58,
+        "bpm": 134,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 2
+            },
+            {
+                "step": 2,
+                "pad": 0
+            },
+            {
+                "step": 4,
+                "pad": 5
+            },
+            {
+                "step": 8,
+                "pad": 2
+            },
+            {
+                "step": 10,
+                "pad": 1
+            },
+            {
+                "step": 12,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 59,
+        "bpm": 135,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 6
+            },
+            {
+                "step": 4,
+                "pad": 5
+            },
+            {
+                "step": 8,
+                "pad": 3
+            },
+            {
+                "step": 10,
+                "pad": 0
+            },
+            {
+                "step": 13,
+                "pad": 1
+            },
+            {
+                "step": 15,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 60,
+        "bpm": 136,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 2
+            },
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 4,
+                "pad": 3
+            },
+            {
+                "step": 8,
+                "pad": 4
+            },
+            {
+                "step": 10,
+                "pad": 5
+            },
+            {
+                "step": 12,
+                "pad": 6
+            },
+            {
+                "step": 14,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 61,
+        "bpm": 137,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 3
+            },
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 4,
+                "pad": 1
+            },
+            {
+                "step": 7,
+                "pad": 7
+            },
+            {
+                "step": 9,
+                "pad": 5
+            },
+            {
+                "step": 11,
+                "pad": 6
+            },
+            {
+                "step": 14,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 62,
+        "bpm": 137,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 7
+            },
+            {
+                "step": 3,
+                "pad": 2
+            },
+            {
+                "step": 5,
+                "pad": 2
+            },
+            {
+                "step": 7,
+                "pad": 3
+            },
+            {
+                "step": 9,
+                "pad": 3
+            },
+            {
+                "step": 11,
+                "pad": 3
+            },
+            {
+                "step": 13,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 63,
+        "bpm": 138,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 3
+            },
+            {
+                "step": 2,
+                "pad": 5
+            },
+            {
+                "step": 4,
+                "pad": 0
+            },
+            {
+                "step": 7,
+                "pad": 1
+            },
+            {
+                "step": 10,
+                "pad": 3
+            },
+            {
+                "step": 13,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 64,
+        "bpm": 139,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 0
+            },
+            {
+                "step": 2,
+                "pad": 7
+            },
+            {
+                "step": 4,
+                "pad": 7
+            },
+            {
+                "step": 7,
+                "pad": 0
+            },
+            {
+                "step": 9,
+                "pad": 2
+            },
+            {
+                "step": 12,
+                "pad": 7
+            },
+            {
+                "step": 14,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 65,
+        "bpm": 140,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 1,
+                "pad": 1
+            },
+            {
+                "step": 5,
+                "pad": 0
+            },
+            {
+                "step": 7,
+                "pad": 5
+            },
+            {
+                "step": 9,
+                "pad": 4
+            },
+            {
+                "step": 11,
+                "pad": 5
+            },
+            {
+                "step": 13,
+                "pad": 2
+            },
+            {
+                "step": 15,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 66,
+        "bpm": 140,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 1
+            },
+            {
+                "step": 4,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 4
+            },
+            {
+                "step": 7,
+                "pad": 4
+            },
+            {
+                "step": 11,
+                "pad": 6
+            },
+            {
+                "step": 15,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 67,
+        "bpm": 140,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 0
+            },
+            {
+                "step": 6,
+                "pad": 5
+            },
+            {
+                "step": 8,
+                "pad": 2
+            },
+            {
+                "step": 9,
+                "pad": 7
+            },
+            {
+                "step": 12,
+                "pad": 3
+            },
+            {
+                "step": 13,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 68,
+        "bpm": 141,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 3
+            },
+            {
+                "step": 5,
+                "pad": 7
+            },
+            {
+                "step": 8,
+                "pad": 1
+            },
+            {
+                "step": 10,
+                "pad": 4
+            },
+            {
+                "step": 12,
+                "pad": 1
+            },
+            {
+                "step": 13,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 69,
+        "bpm": 141,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 5
+            },
+            {
+                "step": 3,
+                "pad": 1
+            },
+            {
+                "step": 10,
+                "pad": 7
+            },
+            {
+                "step": 11,
+                "pad": 2
+            },
+            {
+                "step": 12,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 70,
+        "bpm": 142,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 1,
+                "pad": 4
+            },
+            {
+                "step": 2,
+                "pad": 6
+            },
+            {
+                "step": 5,
+                "pad": 2
+            },
+            {
+                "step": 9,
+                "pad": 6
+            },
+            {
+                "step": 10,
+                "pad": 7
+            },
+            {
+                "step": 15,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 71,
+        "bpm": 143,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 6
+            },
+            {
+                "step": 3,
+                "pad": 3
+            },
+            {
+                "step": 4,
+                "pad": 5
+            },
+            {
+                "step": 12,
+                "pad": 2
+            },
+            {
+                "step": 13,
+                "pad": 3
+            },
+            {
+                "step": 15,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 72,
+        "bpm": 143,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 0
+            },
+            {
+                "step": 2,
+                "pad": 0
+            },
+            {
+                "step": 3,
+                "pad": 5
+            },
+            {
+                "step": 10,
+                "pad": 6
+            },
+            {
+                "step": 11,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 73,
+        "bpm": 144,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 4,
+                "pad": 1
+            },
+            {
+                "step": 5,
+                "pad": 6
+            },
+            {
+                "step": 12,
+                "pad": 7
+            },
+            {
+                "step": 13,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 3
+            },
+            {
+                "step": 15,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 74,
+        "bpm": 144,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 3
+            },
+            {
+                "step": 4,
+                "pad": 0
+            },
+            {
+                "step": 6,
+                "pad": 5
+            },
+            {
+                "step": 12,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 2
+            },
+            {
+                "step": 15,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 75,
+        "bpm": 145,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 7
+            },
+            {
+                "step": 1,
+                "pad": 6
+            },
+            {
+                "step": 2,
+                "pad": 7
+            },
+            {
+                "step": 3,
+                "pad": 0
+            },
+            {
+                "step": 8,
+                "pad": 7
+            },
+            {
+                "step": 11,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 76,
+        "bpm": 146,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 3,
+                "pad": 7
+            },
+            {
+                "step": 7,
+                "pad": 4
+            },
+            {
+                "step": 8,
+                "pad": 5
+            },
+            {
+                "step": 9,
+                "pad": 3
+            },
+            {
+                "step": 10,
+                "pad": 4
+            },
+            {
+                "step": 11,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 77,
+        "bpm": 146,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 1,
+                "pad": 5
+            },
+            {
+                "step": 2,
+                "pad": 3
+            },
+            {
+                "step": 6,
+                "pad": 7
+            },
+            {
+                "step": 8,
+                "pad": 7
+            },
+            {
+                "step": 12,
+                "pad": 7
+            },
+            {
+                "step": 13,
+                "pad": 7
+            },
+            {
+                "step": 15,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 78,
+        "bpm": 147,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 4
+            },
+            {
+                "step": 3,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 6
+            },
+            {
+                "step": 8,
+                "pad": 1
+            },
+            {
+                "step": 10,
+                "pad": 6
+            },
+            {
+                "step": 11,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 79,
+        "bpm": 147,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 5
+            },
+            {
+                "step": 2,
+                "pad": 6
+            },
+            {
+                "step": 5,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 3
+            },
+            {
+                "step": 9,
+                "pad": 7
+            },
+            {
+                "step": 12,
+                "pad": 0
+            },
+            {
+                "step": 15,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 80,
+        "bpm": 148,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 1,
+                "pad": 4
+            },
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 4,
+                "pad": 0
+            },
+            {
+                "step": 5,
+                "pad": 6
+            },
+            {
+                "step": 12,
+                "pad": 6
+            },
+            {
+                "step": 13,
+                "pad": 6
+            },
+            {
+                "step": 15,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 81,
+        "bpm": 149,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 1,
+                "pad": 6
+            },
+            {
+                "step": 4,
+                "pad": 4
+            },
+            {
+                "step": 5,
+                "pad": 2
+            },
+            {
+                "step": 6,
+                "pad": 3
+            },
+            {
+                "step": 7,
+                "pad": 7
+            },
+            {
+                "step": 10,
+                "pad": 6
+            },
+            {
+                "step": 15,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 82,
+        "bpm": 149,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 5
+            },
+            {
+                "step": 3,
+                "pad": 7
+            },
+            {
+                "step": 4,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 6
+            },
+            {
+                "step": 8,
+                "pad": 2
+            },
+            {
+                "step": 14,
+                "pad": 2
+            },
+            {
+                "step": 15,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 83,
+        "bpm": 150,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 4
+            },
+            {
+                "step": 5,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 5
+            },
+            {
+                "step": 7,
+                "pad": 2
+            },
+            {
+                "step": 10,
+                "pad": 6
+            },
+            {
+                "step": 13,
+                "pad": 4
+            },
+            {
+                "step": 14,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 84,
+        "bpm": 150,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 5
+            },
+            {
+                "step": 1,
+                "pad": 3
+            },
+            {
+                "step": 2,
+                "pad": 7
+            },
+            {
+                "step": 7,
+                "pad": 7
+            },
+            {
+                "step": 8,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 7
+            },
+            {
+                "step": 15,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 85,
+        "bpm": 151,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 5
+            },
+            {
+                "step": 2,
+                "pad": 4
+            },
+            {
+                "step": 4,
+                "pad": 0
+            },
+            {
+                "step": 9,
+                "pad": 3
+            },
+            {
+                "step": 12,
+                "pad": 6
+            },
+            {
+                "step": 13,
+                "pad": 1
+            },
+            {
+                "step": 14,
+                "pad": 1
+            }
+        ]
+    },
+    {
+        "id": 86,
+        "bpm": 150,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 4
+            },
+            {
+                "step": 3,
+                "pad": 6
+            },
+            {
+                "step": 8,
+                "pad": 3
+            },
+            {
+                "step": 9,
+                "pad": 2
+            },
+            {
+                "step": 11,
+                "pad": 0
+            },
+            {
+                "step": 12,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 2
+            }
+        ]
+    },
+    {
+        "id": 87,
+        "bpm": 151,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 6
+            },
+            {
+                "step": 3,
+                "pad": 6
+            },
+            {
+                "step": 4,
+                "pad": 2
+            },
+            {
+                "step": 5,
+                "pad": 6
+            },
+            {
+                "step": 9,
+                "pad": 5
+            },
+            {
+                "step": 10,
+                "pad": 7
+            },
+            {
+                "step": 11,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 88,
+        "bpm": 152,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 7
+            },
+            {
+                "step": 3,
+                "pad": 6
+            },
+            {
+                "step": 4,
+                "pad": 4
+            },
+            {
+                "step": 5,
+                "pad": 7
+            },
+            {
+                "step": 8,
+                "pad": 0
+            },
+            {
+                "step": 14,
+                "pad": 4
+            },
+            {
+                "step": 15,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 89,
+        "bpm": 153,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 5
+            },
+            {
+                "step": 1,
+                "pad": 6
+            },
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 10,
+                "pad": 5
+            },
+            {
+                "step": 11,
+                "pad": 1
+            },
+            {
+                "step": 14,
+                "pad": 0
+            },
+            {
+                "step": 15,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 90,
+        "bpm": 154,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 3
+            },
+            {
+                "step": 4,
+                "pad": 6
+            },
+            {
+                "step": 6,
+                "pad": 2
+            },
+            {
+                "step": 7,
+                "pad": 1
+            },
+            {
+                "step": 8,
+                "pad": 3
+            },
+            {
+                "step": 13,
+                "pad": 1
+            },
+            {
+                "step": 15,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 91,
+        "bpm": 156,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 2,
+                "pad": 1
+            },
+            {
+                "step": 4,
+                "pad": 7
+            },
+            {
+                "step": 7,
+                "pad": 7
+            },
+            {
+                "step": 8,
+                "pad": 5
+            },
+            {
+                "step": 9,
+                "pad": 3
+            },
+            {
+                "step": 13,
+                "pad": 3
+            },
+            {
+                "step": 15,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 92,
+        "bpm": 157,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 2
+            },
+            {
+                "step": 1,
+                "pad": 2
+            },
+            {
+                "step": 3,
+                "pad": 7
+            },
+            {
+                "step": 5,
+                "pad": 5
+            },
+            {
+                "step": 6,
+                "pad": 1
+            },
+            {
+                "step": 9,
+                "pad": 5
+            },
+            {
+                "step": 12,
+                "pad": 6
+            }
+        ]
+    },
+    {
+        "id": 93,
+        "bpm": 158,
+        "tol": 1,
+        "targetScore": 6,
+        "events": [
+            {
+                "step": 0,
+                "pad": 0
+            },
+            {
+                "step": 4,
+                "pad": 4
+            },
+            {
+                "step": 5,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 0
+            },
+            {
+                "step": 7,
+                "pad": 5
+            },
+            {
+                "step": 8,
+                "pad": 2
+            },
+            {
+                "step": 14,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 94,
+        "bpm": 159,
+        "tol": 1,
+        "targetScore": 7,
+        "events": [
+            {
+                "step": 1,
+                "pad": 0
+            },
+            {
+                "step": 3,
+                "pad": 3
+            },
+            {
+                "step": 5,
+                "pad": 7
+            },
+            {
+                "step": 9,
+                "pad": 0
+            },
+            {
+                "step": 10,
+                "pad": 5
+            },
+            {
+                "step": 11,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 5
+            },
+            {
+                "step": 15,
+                "pad": 3
+            }
+        ]
+    },
+    {
+        "id": 95,
+        "bpm": 160,
+        "tol": 1,
+        "targetScore": 7,
+        "events": [
+            {
+                "step": 0,
+                "pad": 1
+            },
+            {
+                "step": 1,
+                "pad": 0
+            },
+            {
+                "step": 3,
+                "pad": 5
+            },
+            {
+                "step": 4,
+                "pad": 4
+            },
+            {
+                "step": 5,
+                "pad": 7
+            },
+            {
+                "step": 9,
+                "pad": 3
+            },
+            {
+                "step": 10,
+                "pad": 7
+            },
+            {
+                "step": 15,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 96,
+        "bpm": 162,
+        "tol": 1,
+        "targetScore": 7,
+        "events": [
+            {
+                "step": 4,
+                "pad": 3
+            },
+            {
+                "step": 5,
+                "pad": 7
+            },
+            {
+                "step": 6,
+                "pad": 7
+            },
+            {
+                "step": 7,
+                "pad": 2
+            },
+            {
+                "step": 9,
+                "pad": 4
+            },
+            {
+                "step": 10,
+                "pad": 1
+            },
+            {
+                "step": 11,
+                "pad": 1
+            },
+            {
+                "step": 14,
+                "pad": 7
+            }
+        ]
+    },
+    {
+        "id": 97,
+        "bpm": 163,
+        "tol": 1,
+        "targetScore": 7,
+        "events": [
+            {
+                "step": 0,
+                "pad": 6
+            },
+            {
+                "step": 1,
+                "pad": 3
+            },
+            {
+                "step": 4,
+                "pad": 1
+            },
+            {
+                "step": 7,
+                "pad": 4
+            },
+            {
+                "step": 9,
+                "pad": 2
+            },
+            {
+                "step": 11,
+                "pad": 5
+            },
+            {
+                "step": 14,
+                "pad": 4
+            },
+            {
+                "step": 15,
+                "pad": 5
+            }
+        ]
+    },
+    {
+        "id": 98,
+        "bpm": 164,
+        "tol": 1,
+        "targetScore": 7,
+        "events": [
+            {
+                "step": 1,
+                "pad": 0
+            },
+            {
+                "step": 2,
+                "pad": 1
+            },
+            {
+                "step": 4,
+                "pad": 3
+            },
+            {
+                "step": 5,
+                "pad": 4
+            },
+            {
+                "step": 6,
+                "pad": 6
+            },
+            {
+                "step": 12,
+                "pad": 0
+            },
+            {
+                "step": 13,
+                "pad": 6
+            },
+            {
+                "step": 15,
+                "pad": 4
+            }
+        ]
+    },
+    {
+        "id": 99,
+        "bpm": 165,
+        "tol": 1,
+        "targetScore": 7,
+        "events": [
+            {
+                "step": 2,
+                "pad": 7
+            },
+            {
+                "step": 5,
+                "pad": 2
+            },
+            {
+                "step": 6,
+                "pad": 3
+            },
+            {
+                "step": 7,
+                "pad": 5
+            },
+            {
+                "step": 10,
+                "pad": 1
+            },
+            {
+                "step": 12,
+                "pad": 7
+            },
+            {
+                "step": 13,
+                "pad": 1
+            },
+            {
+                "step": 15,
+                "pad": 0
+            }
+        ]
+    },
+    {
+        "id": 100,
+        "bpm": 166,
+        "tol": 1,
+        "targetScore": 7,
+        "events": [
+            {
+                "step": 0,
+                "pad": 2
+            },
+            {
+                "step": 1,
+                "pad": 6
+            },
+            {
+                "step": 2,
+                "pad": 2
+            },
+            {
+                "step": 3,
+                "pad": 2
+            },
+            {
+                "step": 5,
+                "pad": 3
+            },
+            {
+                "step": 12,
+                "pad": 3
+            },
+            {
+                "step": 14,
+                "pad": 2
+            },
+            {
+                "step": 15,
+                "pad": 0
+            }
+        ]
+    }
+];
+
+    function levelStepMs(lvl) {
+        const bpm = Math.max(60, Math.min(220, Number(lvl && lvl.bpm) || 100));
+        return Math.round(60000 / bpm / 4);
+    }
+    function levelTol(lvl) {
+        const t = Number(lvl && lvl.tol);
+        return Number.isFinite(t) ? Math.max(0, Math.min(3, t)) : TOL;
+    }
+    function levelTarget(lvl) {
+        const ev = (lvl && lvl.events) ? lvl.events : [];
+        const t = Number(lvl && lvl.targetScore);
+        return Math.max(1, Math.min(ev.length || 1, Number.isFinite(t) ? t : (ev.length || 1)));
+    }
+    function normalizeLevel(raw, id) {
+        const events = Array.isArray(raw && raw.events) ? raw.events.map((e) => ({
+            step: ((Number(e.step) || 0) % STEPS + STEPS) % STEPS,
+            pad: Math.max(0, Math.min(PADS - 1, Number(e.pad) | 0)),
+        })) : [];
+        return {
+            id: Number(raw && raw.id) || id,
+            bpm: Math.max(60, Math.min(220, Number(raw && raw.bpm) || 100)),
+            tol: levelTol(raw),
+            targetScore: Math.max(1, Math.min(events.length || 1, Number(raw && raw.targetScore) || (events.length || 1))),
+            events,
+        };
+    }
+    function getCampaignLevel(n) {
+        const idx = Math.max(0, Math.min(CAMPAIGN_LEVELS - 1, (n | 0) - 1));
+        return normalizeLevel(LEVELS[idx], idx + 1);
+    }
+    function makeEndlessEvents(levelNum) {
+        const seed = (levelNum * 1103515245 + 12345) >>> 0;
+        let s = seed;
+        const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 0x100000000; };
+        const n = Math.min(8, 4 + Math.floor((levelNum - 101) / 15));
+        const poolMax = levelNum < 130 ? 6 : 8;
+        const pool = Array.from({ length: poolMax }, (_, i) => i);
+        const minGap = levelNum < 140 ? 2 : 1;
+        const steps = [];
+        let guard = 0;
+        while (steps.length < n && guard++ < 800) {
+            const st = (rnd() * STEPS) | 0;
+            if (steps.every((x) => circDiff(x, st) >= minGap)) steps.push(st);
+        }
+        for (let i = 0; steps.length < n; i++) {
+            const st = (i * Math.max(1, minGap)) % STEPS;
+            if (steps.every((x) => circDiff(x, st) >= minGap)) steps.push(st);
+        }
+        steps.sort((a, b) => a - b);
+        return steps.map((st) => ({ step: st, pad: pool[(rnd() * pool.length) | 0] }));
+    }
+    function generateEndlessLevel(levelNum) {
+        const n = Math.max(101, levelNum | 0);
+        const events = makeEndlessEvents(n);
+        const bpm = Math.min(190, 150 + Math.floor((n - 101) * 0.7));
+        const tol = n >= 180 ? 0 : 1;
+        const targetScore = Math.max(1, Math.ceil(events.length * (n >= 160 ? 0.8 : 0.85)));
+        return { id: n, bpm, tol, targetScore, events, endless: true };
+    }
+    function getLevelDef(levelNum) {
+        const n = Math.max(1, levelNum | 0);
+        if (n <= CAMPAIGN_LEVELS) return getCampaignLevel(n);
+        return generateEndlessLevel(n);
+    }
+    function loadCampaign() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY));
+            if (raw && raw.schemaVersion === 1) {
+                return {
+                    schemaVersion: 1,
+                    maxUnlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 999, raw.maxUnlocked | 0 || 1)),
+                    bestLevel: Math.max(0, raw.bestLevel | 0),
+                    bestScore: Math.max(0, raw.bestScore | 0),
+                };
+            }
+        } catch (e) { }
+        try { localStorage.removeItem(LEGACY_BEST_KEY); } catch (e) { }
+        return { schemaVersion: 1, maxUnlocked: 1, bestLevel: 0, bestScore: 0 };
+    }
+    function saveCampaign(p) {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) { }
+    }
     const PAD_DEFS = [
         { label: "Kick", type: "kick", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>' },
         { label: "Snare", type: "snare", icon: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8" stroke-width="1.5"/></svg>' },
@@ -117,6 +3194,17 @@ export function mount(root, context = {}) {
         }
         steps.sort((a, b) => a - b);
         return steps.map((s) => ({ step: s, pad: pool[(Math.random() * pool.length) | 0] }));
+    }
+    function campaignEventsFor(levelNum) {
+        const def = getLevelDef(levelNum);
+        return def.events.map((e) => ({ step: e.step, pad: e.pad }));
+    }
+    function currentLevelDef() {
+        return getLevelDef(state.levelNum || state.round || 1);
+    }
+    function currentTargetScore() {
+        if (!online && uiMode === "battle") return levelTarget(currentLevelDef());
+        return state.events.length;
     }
     function matchEvents(player, target, tol) {
         const used = new Array(target.length).fill(false);
@@ -201,7 +3289,8 @@ export function mount(root, context = {}) {
     let uiMode = online ? "battle" : "free"; // free | loop | battle
     const loop = { playing: false, pos: 0, last: 0, record: true, hits: [] };
     let saved = loadJSON("edmPadLoops", []);
-    let best = loadJSON(META.bestKey, 0);
+    let campaign = loadCampaign();
+    let best = campaign.bestLevel;
     const cheats = { reveal: false, auto: false }; // purely local assists
     let cheatsUsed = false;
     // "How to play" tampil lebih dulu setiap kali game dibuka (sama seperti beat-maker).
@@ -214,14 +3303,18 @@ export function mount(root, context = {}) {
     function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
 
     /* ---------------- battle state (serializable, host-authoritative) ---------------- */
-    function freshState() {
+    function freshState(levelNum) {
+        const lvl = Math.max(1, levelNum | 0 || (campaign.maxUnlocked || 1));
+        const def = getLevelDef(lvl);
         return {
-            phase: "lobby", round: 1, leader: 0, hostSeat: 0,
+            phase: "lobby", round: lvl, levelNum: lvl, leader: 0, hostSeat: 0,
             lives: [LIVES, LIVES], scores: [0, 0],
             events: [], hits: [], botHits: [], result: null, winner: null,
-            t0: 0, until: 0, stepMs: BASE_STEP,
+            t0: 0, until: 0, stepMs: online ? BASE_STEP : levelStepMs(def),
             shields: [false, false], tols: [TOL, TOL],
             names: ["Player 1", "Player 2"],
+            targetScore: online ? 0 : levelTarget(def),
+            levelBpm: def.bpm, levelTol: levelTol(def),
         };
     }
     let state = freshState();
@@ -297,8 +3390,8 @@ export function mount(root, context = {}) {
       },
       overlays: {
         lobby: {
-          title: "Pattern battle",
-          paragraphs: ["Coin flip decides who leads each round. Lead: play a pattern. Follow: echo it. 3 lives each."],
+          title: "EDM Campaign",
+          paragraphs: ["100 handcrafted echo-pattern levels, then endless from level 101+. Listen to the pattern, then echo it back. Match the target score to clear the level. 3 lives."],
           primary: "Start", primaryAction: "start",
         },
         over: {
@@ -340,7 +3433,7 @@ export function mount(root, context = {}) {
             { title: "Rules", items: [
               "<b>Free</b> — tap pads to jam.",
               "<b>Loop</b> — keep Rec on and tap pads: hits snap to the 16-step grid and replay. Save stores the loop.",
-              "<b>Battle</b> — a coin flip picks the leader. The leader plays a pattern (min 2 hits), the follower echoes it. Miss = lose a life. 3 lives each.",
+              "<b>Battle/Campaign</b> — 100 handcrafted levels (BPM/complexity naik), then endless 101+ generated patterns. Listen, then echo the pattern. Match target score to clear; miss loses a life. 3 lives. Online keeps VS battle.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -595,19 +3688,37 @@ export function mount(root, context = {}) {
         lastAbs = -1;
         publish();
     }
-    function startBattle() {
-        state.hostSeat = Math.random() < 0.5 ? 0 : 1;   // random player position (multiplayer)
-        state.leader = Math.random() < 0.5 ? 0 : 1;     // random first mover
-        state.round = 1;
+    function applyLevelConfig(levelNum) {
+        const lvl = Math.max(1, levelNum | 0);
+        const def = getLevelDef(lvl);
+        state.levelNum = lvl;
+        state.round = lvl;
+        state.targetScore = online ? 0 : levelTarget(def);
+        state.levelBpm = def.bpm;
+        state.levelTol = levelTol(def);
+        state.stepMs = online ? state.stepMs : levelStepMs(def);
+        if (!online) state.tols = [state.tols[0] > levelTol(def) ? state.tols[0] : levelTol(def), state.tols[1]];
+        return def;
+    }
+    function startBattle(levelNum) {
+        const startLevel = !online ? Math.max(1, levelNum | 0 || campaign.maxUnlocked || 1) : 1;
+        state.hostSeat = online ? (Math.random() < 0.5 ? 0 : 1) : 0;
+        state.leader = online ? (Math.random() < 0.5 ? 0 : 1) : 1;
+        state.round = startLevel;
+        state.levelNum = startLevel;
         state.lives = [LIVES, LIVES];
         state.scores = [0, 0];
-        state.result = null; state.winner = null; state.events = [];
+        state.result = null; state.winner = null; state.events = []; state.hits = [];
         const hostName = (roomData?.players?.[0]?.name) || (isHost ? playerName : "Player 1");
         const guestName = (roomData?.players?.[1]?.name) || "Player 2";
         state.names = ["", ""];
         state.names[state.hostSeat] = online ? hostName : playerName;
         state.names[1 - state.hostSeat] = online ? guestName : "Bot";
-        if (isBot(state.leader)) { state.events = makeEvents(1); setPhase("preview"); }
+        const def = applyLevelConfig(startLevel);
+        if (!online) {
+            state.events = def.events.map((e) => ({ step: e.step, pad: e.pad }));
+            setPhase("preview");
+        } else if (isBot(state.leader)) { state.events = makeEvents(1); setPhase("preview"); }
         else setPhase("lead");
     }
     function judge() {
@@ -620,16 +3731,55 @@ export function mount(root, context = {}) {
             const r = matchEvents(pool.filter((h) => h.cycle === cy), state.events, tol);
             if (r.matched > bestRes.matched || (r.matched === bestRes.matched && r.extras < bestRes.extras)) bestRes = r;
         }
-        const ok = bestRes.matched === bestRes.total && bestRes.extras === 0;
-        if (ok) state.scores[fol]++;
+        const target = (!online && uiMode === "battle") ? (state.targetScore || state.events.length) : state.events.length;
+        const ok = (!online && uiMode === "battle") ? (bestRes.matched >= target) : (bestRes.matched === bestRes.total && bestRes.extras === 0);
+        if (ok) state.scores[fol] += (!online && uiMode === "battle") ? Math.max(1, bestRes.matched) : 1;
         else if (!state.shields[fol]) state.lives[fol]--;
-        state.result = { seat: fol, ok, ...bestRes };
+        state.result = { seat: fol, ok, ...bestRes, target };
         state.phase = "end";
         state.until = Date.now() + 1500;
         publish();
     }
     function afterEnd() {
         const dead = state.lives.findIndex((l) => l <= 0);
+        if (!online && uiMode === "battle") {
+            const passed = state.result && state.result.ok;
+            if (passed) {
+                const cleared = state.levelNum | 0;
+                campaign.bestLevel = Math.max(campaign.bestLevel || 0, cleared);
+                campaign.maxUnlocked = Math.max(campaign.maxUnlocked || 1, Math.min(CAMPAIGN_LEVELS + 999, cleared + 1));
+                campaign.bestScore = Math.max(campaign.bestScore || 0, state.scores[mySeat()] | 0);
+                if (!cheatsUsed && !anyCheatActive()) saveCampaign(campaign);
+                best = campaign.bestLevel;
+                if (state.lives[mySeat()] <= 0) {
+                    state.winner = 1 - mySeat();
+                    state.phase = "over";
+                    publish();
+                    return;
+                }
+                state.levelNum = cleared + 1;
+                state.round = state.levelNum;
+                state.leader = 1; // bot leads curated pattern
+                state.result = null; state.hits = [];
+                const def = applyLevelConfig(state.levelNum);
+                state.events = def.events.map((e) => ({ step: e.step, pad: e.pad }));
+                setPhase("preview");
+                return;
+            }
+            if (dead >= 0) {
+                state.winner = 1 - dead;
+                state.phase = "over";
+                publish();
+                return;
+            }
+            // failed but still alive: retry same level
+            state.leader = 1;
+            state.result = null; state.hits = [];
+            const def = applyLevelConfig(state.levelNum);
+            state.events = def.events.map((e) => ({ step: e.step, pad: e.pad }));
+            setPhase("preview");
+            return;
+        }
         if (dead >= 0) {
             state.winner = 1 - dead;
             state.phase = "over";
@@ -648,7 +3798,12 @@ export function mount(root, context = {}) {
         if (!CYCLES[p] || now < state.t0 + phaseDur(p)) return;
         if (p === "lead") {
             const evs = state.hits.map(({ step, pad }) => ({ step, pad }));
-            state.events = evs.length >= 2 ? evs : makeEvents(state.round); // auto pattern keeps round solvable
+            if (!online && uiMode === "battle") {
+                const def = getLevelDef(state.levelNum || state.round || 1);
+                state.events = evs.length >= 2 ? evs : def.events.map((e) => ({ step: e.step, pad: e.pad }));
+            } else {
+                state.events = evs.length >= 2 ? evs : makeEvents(state.round);
+            }
             setPhase("preview");
         } else if (p === "preview") {
             setPhase(isBot(follower()) ? "bot" : "input");
@@ -765,7 +3920,7 @@ export function mount(root, context = {}) {
         if (uiMode === "loop") {
             loop.pos = 0; lastLoopAbs = -1; loop.playing = true; loop.last = Date.now();
         } else if (uiMode === "battle") {
-            submitAction({ type: "restart" });
+            submitAction({ type: "restart", levelNum: !online ? (state.levelNum || campaign.maxUnlocked || 1) : (state.round || 1) });
         }
         render();
     }
@@ -813,7 +3968,7 @@ export function mount(root, context = {}) {
             return;
         }
         if (t.closest("[data-restart]")) { restartGame(); return; }
-        if (t.closest("[data-start]")) { submitAction({ type: "start" }); return; }
+        if (t.closest("[data-start]")) { submitAction({ type: "start", levelNum: !online ? (campaign.maxUnlocked || 1) : 1 }); return; }
         if (t.closest("[data-cheats]")) { toggleCheatsPanel(); return; }
         const cheatBtn = t.closest("[data-cheat]");
         if (cheatBtn) { toggleCheat(cheatBtn.dataset.cheat); return; }
@@ -827,7 +3982,7 @@ export function mount(root, context = {}) {
             case "tab-battle": setUiMode("battle"); break;
             case "loops": toggleLoops(); break;
             case "mute": muted = !muted; render(); break;
-            case "start": submitAction({ type: "start" }); break;
+            case "start": submitAction({ type: "start", levelNum: !online ? (campaign.maxUnlocked || 1) : 1 }); break;
             case "play":
                 loop.playing = !loop.playing; loop.last = Date.now(); render(); break;
             case "stop":
@@ -871,7 +4026,7 @@ export function mount(root, context = {}) {
         if (k === " " || code === "Space") {
             event.preventDefault();
             if (uiMode === "loop") { loop.playing = !loop.playing; loop.last = Date.now(); render(); }
-            else if (uiMode === "battle" && (state.phase === "lobby" || state.phase === "over")) submitAction({ type: "start" });
+            else if (uiMode === "battle" && (state.phase === "lobby" || state.phase === "over")) submitAction({ type: "start", levelNum: !online ? (campaign.maxUnlocked || 1) : 1 });
             return;
         }
         if (k === "s" || k === "S") { if (uiMode === "loop") { loop.playing = false; loop.pos = 0; lastLoopAbs = -1; render(); } }

@@ -32,7 +32,7 @@ export const META = {
     name: "Boat Slalom",
     category: "racing",
     catLabel: "Racing",
-    desc: "Adu cepat melewati 12 gerbang slalom di sungai berkelok. Penalti terkecil menang.",
+    desc: "Taklukkan 100 level slalom berkelok, lalu lanjut endless 101+. Penalti terkecil menang.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="25" r="4.5"/><circle cx="40" cy="25" r="4.5"/><path d="M24 6l8 24H16z"/><path d="M19 36h10"/><path d="M4 42h8M36 42h8"/></svg>',
     bg: ["#0c4a6e", "#075985"],
 };
@@ -45,7 +45,10 @@ export function mount(root, context = {}) {
     let state = null;
 
     /* ================= konstanta & aturan murni ================= */
-    const GATES = 12, BUOY_R = 14, BOAT_HALF = 18, SPEED = 120;
+    const CAMPAIGN_LEVELS = 100;
+    const PROGRESS_KEY = "boatSlalomCampaign_v1";
+    const OLD_PROGRESS_KEYS = ["boatSlalomBest", "boat-slalom-best", "boat_slalom_campaign"];
+    const DEFAULT_GATES = 12, BUOY_R = 14, BOAT_HALF = 18, BASE_SPEED = 120;
     const MISS_PEN = 3, BUOY_PEN = 1, PATROL_PEN = 2;
     const DT = 1 / 60;                       // fixed timestep → hasil adil antar perangkat
     const VB_W = 460, VB_H = 640, BOAT_Y = 520;
@@ -54,6 +57,65 @@ export function mount(root, context = {}) {
     const SVGNS = "http://www.w3.org/2000/svg";
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1);
+
+    const LEVELS = [{"id":1,"name":"Calm Cove","seed":2654435761,"gateCount":10,"gapMin":128,"gapMax":146,"patrolCount":1,"patrolAmp":55,"patrolOm":0.48,"curveAmp":30,"speedMult":1.005,"wind":0,"current":0,"driftCount":0,"targetTotal":27.6,"rival":{"name":"Rookie Rival","skill":0.555},"weather":"Calm"},{"id":2,"name":"Harbor Gate","seed":1013904226,"gateCount":10,"gapMin":128,"gapMax":146,"patrolCount":1,"patrolAmp":55,"patrolOm":0.52,"curveAmp":31,"speedMult":1.012,"wind":0,"current":0,"driftCount":0,"targetTotal":27.8,"rival":{"name":"Rookie Rival","skill":0.564},"weather":"Calm"},{"id":3,"name":"Buoy Basics","seed":3668339987,"gateCount":10,"gapMin":127,"gapMax":145,"patrolCount":1,"patrolAmp":56,"patrolOm":0.55,"curveAmp":31,"speedMult":1.019,"wind":0,"current":0,"driftCount":0,"targetTotal":27.8,"rival":{"name":"Rookie Rival","skill":0.573},"weather":"Calm"},{"id":4,"name":"Gentle Bend","seed":2027808452,"gateCount":10,"gapMin":127,"gapMax":145,"patrolCount":1,"patrolAmp":56,"patrolOm":0.59,"curveAmp":32,"speedMult":1.027,"wind":0,"current":0,"driftCount":0,"targetTotal":26.8,"rival":{"name":"Rookie Rival","skill":0.582},"weather":"Calm"},{"id":5,"name":"First Wake","seed":387276917,"gateCount":10,"gapMin":126,"gapMax":144,"patrolCount":1,"patrolAmp":56,"patrolOm":0.47,"curveAmp":32,"speedMult":1.034,"wind":0,"current":0,"driftCount":0,"targetTotal":27,"rival":{"name":"Rookie Rival","skill":0.59},"weather":"Calm"},{"id":6,"name":"Dock Run","seed":3041712678,"gateCount":10,"gapMin":126,"gapMax":144,"patrolCount":1,"patrolAmp":57,"patrolOm":0.51,"curveAmp":33,"speedMult":1.041,"wind":0,"current":0,"driftCount":0,"targetTotal":27.2,"rival":{"name":"Rookie Rival","skill":0.569},"weather":"Calm"},{"id":7,"name":"River Intro","seed":1401181143,"gateCount":10,"gapMin":126,"gapMax":144,"patrolCount":1,"patrolAmp":57,"patrolOm":0.54,"curveAmp":33,"speedMult":1.013,"wind":0,"current":0,"driftCount":0,"targetTotal":27.9,"rival":{"name":"Rookie Rival","skill":0.578},"weather":"Calm"},{"id":8,"name":"Easy Slalom","seed":4055616904,"gateCount":10,"gapMin":125,"gapMax":143,"patrolCount":2,"patrolAmp":57,"patrolOm":0.58,"curveAmp":34,"speedMult":1.021,"wind":0,"current":0,"driftCount":0,"targetTotal":26.9,"rival":{"name":"Rookie Rival","skill":0.587},"weather":"Calm"},{"id":9,"name":"Morning Tide","seed":2415085369,"gateCount":10,"gapMin":125,"gapMax":143,"patrolCount":2,"patrolAmp":57,"patrolOm":0.61,"curveAmp":34,"speedMult":1.028,"wind":0,"current":0,"driftCount":0,"targetTotal":27.1,"rival":{"name":"Rookie Rival","skill":0.596},"weather":"Calm"},{"id":10,"name":"Wide Gate","seed":774553834,"gateCount":10,"gapMin":125,"gapMax":143,"patrolCount":2,"patrolAmp":58,"patrolOm":0.5,"curveAmp":35,"speedMult":1.035,"wind":0,"current":0,"driftCount":0,"targetTotal":27.3,"rival":{"name":"Rookie Rival","skill":0.605},"weather":"Calm"},{"id":11,"name":"Creek Turn","seed":3428989595,"gateCount":10,"gapMin":124,"gapMax":142,"patrolCount":2,"patrolAmp":58,"patrolOm":0.54,"curveAmp":36,"speedMult":1.042,"wind":0,"current":0,"driftCount":0,"targetTotal":27.3,"rival":{"name":"Rookie Rival","skill":0.613},"weather":"Calm"},{"id":12,"name":"Canal Pass","seed":1788458060,"gateCount":10,"gapMin":124,"gapMax":142,"patrolCount":2,"patrolAmp":58,"patrolOm":0.57,"curveAmp":36,"speedMult":1.049,"wind":0,"current":0,"driftCount":0,"targetTotal":26.3,"rival":{"name":"Rookie Rival","skill":0.592},"weather":"Calm"},{"id":13,"name":"Shore Drift","seed":147926525,"gateCount":10,"gapMin":123,"gapMax":141,"patrolCount":2,"patrolAmp":59,"patrolOm":0.61,"curveAmp":37,"speedMult":1.057,"wind":0,"current":0,"driftCount":0,"targetTotal":26.5,"rival":{"name":"Rookie Rival","skill":0.601},"weather":"Calm"},{"id":14,"name":"Blue Bend","seed":2802362286,"gateCount":10,"gapMin":123,"gapMax":141,"patrolCount":2,"patrolAmp":59,"patrolOm":0.64,"curveAmp":37,"speedMult":1.029,"wind":0,"current":0,"driftCount":0,"targetTotal":27.3,"rival":{"name":"Rookie Rival","skill":0.61},"weather":"Calm"},{"id":15,"name":"Simple Wake","seed":1161830751,"gateCount":10,"gapMin":123,"gapMax":141,"patrolCount":2,"patrolAmp":59,"patrolOm":0.53,"curveAmp":38,"speedMult":1.036,"wind":0,"current":0,"driftCount":0,"targetTotal":27.4,"rival":{"name":"Rookie Rival","skill":0.619},"weather":"Calm"},{"id":16,"name":"Gate Line","seed":3816266512,"gateCount":10,"gapMin":122,"gapMax":140,"patrolCount":2,"patrolAmp":60,"patrolOm":0.56,"curveAmp":38,"speedMult":1.043,"wind":0,"current":0,"driftCount":0,"targetTotal":26.4,"rival":{"name":"Rookie Rival","skill":0.628},"weather":"Calm"},{"id":17,"name":"Quiet River","seed":2175734977,"gateCount":10,"gapMin":122,"gapMax":140,"patrolCount":3,"patrolAmp":60,"patrolOm":0.6,"curveAmp":39,"speedMult":1.051,"wind":0,"current":0,"driftCount":0,"targetTotal":26.6,"rival":{"name":"Rookie Rival","skill":0.636},"weather":"Calm"},{"id":18,"name":"Bay Entry","seed":535203442,"gateCount":10,"gapMin":121,"gapMax":139,"patrolCount":3,"patrolAmp":60,"patrolOm":0.63,"curveAmp":39,"speedMult":1.058,"wind":0,"current":0,"driftCount":0,"targetTotal":26.8,"rival":{"name":"Rookie Rival","skill":0.615},"weather":"Calm"},{"id":19,"name":"Soft Current","seed":3189639203,"gateCount":10,"gapMin":121,"gapMax":139,"patrolCount":3,"patrolAmp":60,"patrolOm":0.67,"curveAmp":40,"speedMult":1.065,"wind":0,"current":0,"driftCount":0,"targetTotal":26.9,"rival":{"name":"Rookie Rival","skill":0.624},"weather":"Calm"},{"id":20,"name":"Training Run","seed":1549107668,"gateCount":10,"gapMin":121,"gapMax":139,"patrolCount":3,"patrolAmp":61,"patrolOm":0.56,"curveAmp":41,"speedMult":1.072,"wind":0,"current":0,"driftCount":0,"targetTotal":25.9,"rival":{"name":"Rookie Rival","skill":0.633},"weather":"Calm"},{"id":21,"name":"River Push","seed":4203543429,"gateCount":11,"gapMin":120,"gapMax":138,"patrolCount":3,"patrolAmp":61,"patrolOm":0.59,"curveAmp":41,"speedMult":1.044,"wind":0,"current":0,"driftCount":0,"targetTotal":28.5,"rival":{"name":"Rookie Rival","skill":0.642},"weather":"Calm"},{"id":22,"name":"Twin Buoys","seed":2563011894,"gateCount":11,"gapMin":120,"gapMax":138,"patrolCount":3,"patrolAmp":61,"patrolOm":0.63,"curveAmp":42,"speedMult":1.052,"wind":0,"current":0,"driftCount":0,"targetTotal":28.7,"rival":{"name":"Rookie Rival","skill":0.651},"weather":"Calm"},{"id":23,"name":"Choppy Start","seed":922480359,"gateCount":11,"gapMin":120,"gapMax":138,"patrolCount":3,"patrolAmp":62,"patrolOm":0.66,"curveAmp":42,"speedMult":1.059,"wind":0,"current":0,"driftCount":0,"targetTotal":28.7,"rival":{"name":"Rookie Rival","skill":0.659},"weather":"Calm"},{"id":24,"name":"Narrowing","seed":3576916120,"gateCount":11,"gapMin":119,"gapMax":137,"patrolCount":4,"patrolAmp":62,"patrolOm":0.7,"curveAmp":43,"speedMult":1.066,"wind":0,"current":0,"driftCount":0,"targetTotal":27.7,"rival":{"name":"Rookie Rival","skill":0.638},"weather":"Calm"},{"id":25,"name":"Cross Wake","seed":1936384585,"gateCount":11,"gapMin":119,"gapMax":137,"patrolCount":4,"patrolAmp":62,"patrolOm":0.58,"curveAmp":43,"speedMult":1.073,"wind":0,"current":0,"driftCount":0,"targetTotal":27.9,"rival":{"name":"Rookie Rival","skill":0.647},"weather":"Calm"},{"id":26,"name":"Swift Bend","seed":295853050,"gateCount":11,"gapMin":118,"gapMax":136,"patrolCount":4,"patrolAmp":63,"patrolOm":0.62,"curveAmp":44,"speedMult":1.081,"wind":0.7,"current":0,"driftCount":0,"targetTotal":28.1,"rival":{"name":"Rookie Rival","skill":0.656},"weather":"Breezy"},{"id":27,"name":"Patrol Watch","seed":2950288811,"gateCount":11,"gapMin":118,"gapMax":136,"patrolCount":4,"patrolAmp":63,"patrolOm":0.65,"curveAmp":44,"speedMult":1.088,"wind":-0.8,"current":0,"driftCount":0,"targetTotal":28.2,"rival":{"name":"Rookie Rival","skill":0.665},"weather":"Breezy"},{"id":28,"name":"Gate Sprint","seed":1309757276,"gateCount":11,"gapMin":118,"gapMax":136,"patrolCount":4,"patrolAmp":63,"patrolOm":0.69,"curveAmp":45,"speedMult":1.06,"wind":-0.6,"current":0,"driftCount":0,"targetTotal":27.8,"rival":{"name":"Rookie Rival","skill":0.674},"weather":"Breezy"},{"id":29,"name":"Wind Nudge","seed":3964193037,"gateCount":11,"gapMin":117,"gapMax":135,"patrolCount":4,"patrolAmp":63,"patrolOm":0.73,"curveAmp":46,"speedMult":1.067,"wind":-0.4,"current":0,"driftCount":0,"targetTotal":28,"rival":{"name":"Rookie Rival","skill":0.682},"weather":"Breezy"},{"id":30,"name":"Current Rise","seed":2323661502,"gateCount":11,"gapMin":117,"gapMax":135,"patrolCount":4,"patrolAmp":64,"patrolOm":0.61,"curveAmp":46,"speedMult":1.074,"wind":-0.2,"current":0,"driftCount":0,"targetTotal":28.2,"rival":{"name":"Rookie Rival","skill":0.661},"weather":"Breezy"},{"id":31,"name":"Rocky Pass","seed":683129967,"gateCount":11,"gapMin":116,"gapMax":130,"patrolCount":4,"patrolAmp":64,"patrolOm":0.65,"curveAmp":47,"speedMult":1.082,"wind":0,"current":0,"driftCount":0,"targetTotal":28.2,"rival":{"name":"Rookie Rival","skill":0.67},"weather":"Calm"},{"id":32,"name":"Wave Break","seed":3337565728,"gateCount":11,"gapMin":116,"gapMax":130,"patrolCount":4,"patrolAmp":64,"patrolOm":0.68,"curveAmp":47,"speedMult":1.089,"wind":0.2,"current":0,"driftCount":0,"targetTotal":27.2,"rival":{"name":"Rookie Rival","skill":0.679},"weather":"Breezy"},{"id":33,"name":"Tight Line","seed":1697034193,"gateCount":11,"gapMin":116,"gapMax":130,"patrolCount":4,"patrolAmp":65,"patrolOm":0.72,"curveAmp":48,"speedMult":1.096,"wind":0.5,"current":0,"driftCount":0,"targetTotal":27.4,"rival":{"name":"Rookie Rival","skill":0.688},"weather":"Breezy"},{"id":34,"name":"Harbor Rush","seed":56502658,"gateCount":11,"gapMin":115,"gapMax":129,"patrolCount":4,"patrolAmp":65,"patrolOm":0.75,"curveAmp":48,"speedMult":1.103,"wind":0.7,"current":0,"driftCount":0,"targetTotal":27.6,"rival":{"name":"Pro Rival","skill":0.697},"weather":"Breezy"},{"id":35,"name":"Ferry Lane","seed":2710938419,"gateCount":11,"gapMin":115,"gapMax":129,"patrolCount":4,"patrolAmp":65,"patrolOm":0.64,"curveAmp":49,"speedMult":1.076,"wind":1,"current":0,"driftCount":0,"targetTotal":28.3,"rival":{"name":"Pro Rival","skill":0.706},"weather":"Breezy"},{"id":36,"name":"Reed Run","seed":1070406884,"gateCount":11,"gapMin":115,"gapMax":129,"patrolCount":4,"patrolAmp":66,"patrolOm":0.67,"curveAmp":49,"speedMult":1.083,"wind":-1,"current":-0.1,"driftCount":0,"targetTotal":27.3,"rival":{"name":"Pro Rival","skill":0.684},"weather":"Breezy"},{"id":37,"name":"Bridge Gap","seed":3724842645,"gateCount":11,"gapMin":114,"gapMax":128,"patrolCount":4,"patrolAmp":66,"patrolOm":0.71,"curveAmp":50,"speedMult":1.09,"wind":-0.8,"current":0,"driftCount":0,"targetTotal":27.5,"rival":{"name":"Pro Rival","skill":0.693},"weather":"Breezy"},{"id":38,"name":"Foam Trail","seed":2084311110,"gateCount":11,"gapMin":114,"gapMax":128,"patrolCount":4,"patrolAmp":66,"patrolOm":0.75,"curveAmp":51,"speedMult":1.097,"wind":-0.5,"current":0,"driftCount":0,"targetTotal":27.7,"rival":{"name":"Pro Rival","skill":0.702},"weather":"Breezy"},{"id":39,"name":"Side Current","seed":443779575,"gateCount":11,"gapMin":113,"gapMax":127,"patrolCount":4,"patrolAmp":67,"patrolOm":0.78,"curveAmp":51,"speedMult":1.104,"wind":-0.3,"current":0,"driftCount":0,"targetTotal":27.8,"rival":{"name":"Pro Rival","skill":0.711},"weather":"Breezy"},{"id":40,"name":"Marker Dash","seed":3098215336,"gateCount":11,"gapMin":113,"gapMax":127,"patrolCount":5,"patrolAmp":67,"patrolOm":0.67,"curveAmp":52,"speedMult":1.112,"wind":0,"current":0.1,"driftCount":0,"targetTotal":26.8,"rival":{"name":"Pro Rival","skill":0.72},"weather":"Current"},{"id":41,"name":"Rapid Intro","seed":1457683801,"gateCount":11,"gapMin":113,"gapMax":127,"patrolCount":5,"patrolAmp":67,"patrolOm":0.7,"curveAmp":52,"speedMult":1.119,"wind":0.3,"current":0.1,"driftCount":0,"targetTotal":26.9,"rival":{"name":"Pro Rival","skill":0.729},"weather":"Breezy"},{"id":42,"name":"White Wake","seed":4112119562,"gateCount":11,"gapMin":112,"gapMax":126,"patrolCount":5,"patrolAmp":67,"patrolOm":0.74,"curveAmp":53,"speedMult":1.091,"wind":0.6,"current":0.2,"driftCount":0,"targetTotal":27.7,"rival":{"name":"Pro Rival","skill":0.707},"weather":"Breezy"},{"id":43,"name":"Tight Slalom","seed":2471588027,"gateCount":11,"gapMin":112,"gapMax":126,"patrolCount":5,"patrolAmp":68,"patrolOm":0.77,"curveAmp":53,"speedMult":1.098,"wind":0.9,"current":0.3,"driftCount":0,"targetTotal":27.8,"rival":{"name":"Pro Rival","skill":0.716},"weather":"Breezy"},{"id":44,"name":"Windy Reach","seed":831056492,"gateCount":11,"gapMin":111,"gapMax":125,"patrolCount":5,"patrolAmp":68,"patrolOm":0.81,"curveAmp":54,"speedMult":1.106,"wind":1.3,"current":-0.3,"driftCount":0,"targetTotal":26.8,"rival":{"name":"Pro Rival","skill":0.725},"weather":"Breezy"},{"id":45,"name":"Patrol Alley","seed":3485492253,"gateCount":11,"gapMin":111,"gapMax":125,"patrolCount":5,"patrolAmp":68,"patrolOm":0.69,"curveAmp":54,"speedMult":1.113,"wind":-1.3,"current":-0.2,"driftCount":0,"targetTotal":27,"rival":{"name":"Pro Rival","skill":0.734},"weather":"Breezy"},{"id":46,"name":"Current Cut","seed":1844960718,"gateCount":12,"gapMin":111,"gapMax":125,"patrolCount":5,"patrolAmp":69,"patrolOm":0.73,"curveAmp":55,"speedMult":1.12,"wind":-1,"current":-0.2,"driftCount":0,"targetTotal":28.9,"rival":{"name":"Pro Rival","skill":0.743},"weather":"Breezy"},{"id":47,"name":"Buoy Maze","seed":204429183,"gateCount":12,"gapMin":110,"gapMax":124,"patrolCount":5,"patrolAmp":69,"patrolOm":0.77,"curveAmp":56,"speedMult":1.127,"wind":-0.7,"current":-0.1,"driftCount":0,"targetTotal":29,"rival":{"name":"Pro Rival","skill":0.752},"weather":"Breezy"},{"id":48,"name":"Storm Prep","seed":2858864944,"gateCount":12,"gapMin":110,"gapMax":124,"patrolCount":5,"patrolAmp":69,"patrolOm":0.8,"curveAmp":56,"speedMult":1.134,"wind":-0.3,"current":-0.1,"driftCount":0,"targetTotal":28,"rival":{"name":"Pro Rival","skill":0.73},"weather":"Breezy"},{"id":49,"name":"River Sprint","seed":1218333409,"gateCount":12,"gapMin":110,"gapMax":124,"patrolCount":5,"patrolAmp":70,"patrolOm":0.84,"curveAmp":57,"speedMult":1.107,"wind":0,"current":0,"driftCount":0,"targetTotal":28.8,"rival":{"name":"Pro Rival","skill":0.739},"weather":"Calm"},{"id":50,"name":"Midway Trial","seed":3872769170,"gateCount":12,"gapMin":109,"gapMax":123,"patrolCount":6,"patrolAmp":70,"patrolOm":0.72,"curveAmp":57,"speedMult":1.114,"wind":0.4,"current":0.1,"driftCount":0,"targetTotal":29,"rival":{"name":"Pro Rival","skill":0.748},"weather":"Breezy"},{"id":51,"name":"Rough Water","seed":2232237635,"gateCount":12,"gapMin":109,"gapMax":123,"patrolCount":6,"patrolAmp":70,"patrolOm":0.76,"curveAmp":58,"speedMult":1.121,"wind":0.7,"current":0.1,"driftCount":1,"targetTotal":29.1,"rival":{"name":"Pro Rival","skill":0.757},"weather":"Breezy"},{"id":52,"name":"Crosswind","seed":591706100,"gateCount":12,"gapMin":108,"gapMax":122,"patrolCount":6,"patrolAmp":70,"patrolOm":0.79,"curveAmp":58,"speedMult":1.128,"wind":1.1,"current":0.2,"driftCount":2,"targetTotal":28.1,"rival":{"name":"Pro Rival","skill":0.766},"weather":"Breezy"},{"id":53,"name":"Patrol Gauntlet","seed":3246141861,"gateCount":12,"gapMin":108,"gapMax":122,"patrolCount":6,"patrolAmp":71,"patrolOm":0.83,"curveAmp":59,"speedMult":1.136,"wind":1.5,"current":0.3,"driftCount":3,"targetTotal":28.2,"rival":{"name":"Pro Rival","skill":0.775},"weather":"Breezy"},{"id":54,"name":"Narrow Wake","seed":1605610326,"gateCount":12,"gapMin":108,"gapMax":122,"patrolCount":6,"patrolAmp":71,"patrolOm":0.86,"curveAmp":59,"speedMult":1.143,"wind":-1.5,"current":0.3,"driftCount":1,"targetTotal":28.4,"rival":{"name":"Pro Rival","skill":0.753},"weather":"Breezy"},{"id":55,"name":"Surge Channel","seed":4260046087,"gateCount":12,"gapMin":107,"gapMax":121,"patrolCount":6,"patrolAmp":71,"patrolOm":0.75,"curveAmp":60,"speedMult":1.15,"wind":-1.2,"current":-0.3,"driftCount":2,"targetTotal":28.5,"rival":{"name":"Pro Rival","skill":0.762},"weather":"Breezy"},{"id":56,"name":"Rock Garden","seed":2619514552,"gateCount":12,"gapMin":107,"gapMax":121,"patrolCount":6,"patrolAmp":72,"patrolOm":0.79,"curveAmp":61,"speedMult":1.122,"wind":-0.8,"current":-0.3,"driftCount":3,"targetTotal":28.1,"rival":{"name":"Pro Rival","skill":0.771},"weather":"Breezy"},{"id":57,"name":"Fast Current","seed":978983017,"gateCount":12,"gapMin":107,"gapMax":121,"patrolCount":6,"patrolAmp":72,"patrolOm":0.82,"curveAmp":61,"speedMult":1.129,"wind":-0.4,"current":-0.2,"driftCount":1,"targetTotal":28.3,"rival":{"name":"Pro Rival","skill":0.78},"weather":"Breezy"},{"id":58,"name":"Buoy Trap","seed":3633418778,"gateCount":12,"gapMin":106,"gapMax":120,"patrolCount":6,"patrolAmp":72,"patrolOm":0.86,"curveAmp":62,"speedMult":1.137,"wind":0,"current":-0.1,"driftCount":2,"targetTotal":28.5,"rival":{"name":"Pro Rival","skill":0.789},"weather":"Current"},{"id":59,"name":"Storm Bend","seed":1992887243,"gateCount":12,"gapMin":106,"gapMax":120,"patrolCount":6,"patrolAmp":73,"patrolOm":0.89,"curveAmp":62,"speedMult":1.144,"wind":0.4,"current":-0.1,"driftCount":3,"targetTotal":28.6,"rival":{"name":"Pro Rival","skill":0.798},"weather":"Breezy"},{"id":60,"name":"Breakwater","seed":352355708,"gateCount":12,"gapMin":105,"gapMax":119,"patrolCount":7,"patrolAmp":73,"patrolOm":0.78,"curveAmp":63,"speedMult":1.151,"wind":0.9,"current":0,"driftCount":1,"targetTotal":27.6,"rival":{"name":"Pro Rival","skill":0.776},"weather":"Breezy"},{"id":61,"name":"Whirl Edge","seed":3006791469,"gateCount":12,"gapMin":105,"gapMax":115,"patrolCount":7,"patrolAmp":73,"patrolOm":0.81,"curveAmp":63,"speedMult":1.158,"wind":1.3,"current":0.1,"driftCount":2,"targetTotal":27.8,"rival":{"name":"Pro Rival","skill":0.785},"weather":"Breezy"},{"id":62,"name":"Hard Pass","seed":1366259934,"gateCount":12,"gapMin":105,"gapMax":115,"patrolCount":7,"patrolAmp":73,"patrolOm":0.85,"curveAmp":64,"speedMult":1.166,"wind":1.8,"current":0.1,"driftCount":3,"targetTotal":27.9,"rival":{"name":"Pro Rival","skill":0.794},"weather":"Breezy"},{"id":63,"name":"Gale Gate","seed":4020695695,"gateCount":12,"gapMin":104,"gapMax":114,"patrolCount":7,"patrolAmp":74,"patrolOm":0.88,"curveAmp":64,"speedMult":1.138,"wind":-1.8,"current":0.2,"driftCount":1,"targetTotal":28.7,"rival":{"name":"Pro Rival","skill":0.803},"weather":"Breezy"},{"id":64,"name":"Rapid Fire","seed":2380164160,"gateCount":12,"gapMin":104,"gapMax":114,"patrolCount":7,"patrolAmp":74,"patrolOm":0.92,"curveAmp":65,"speedMult":1.145,"wind":-1.4,"current":0.3,"driftCount":2,"targetTotal":27.6,"rival":{"name":"Pro Rival","skill":0.812},"weather":"Breezy"},{"id":65,"name":"Tide Race","seed":739632625,"gateCount":12,"gapMin":103,"gapMax":113,"patrolCount":7,"patrolAmp":74,"patrolOm":0.81,"curveAmp":66,"speedMult":1.152,"wind":-0.9,"current":0.4,"driftCount":3,"targetTotal":27.8,"rival":{"name":"Pro Rival","skill":0.821},"weather":"Breezy"},{"id":66,"name":"Ferry Cross","seed":3394068386,"gateCount":12,"gapMin":103,"gapMax":113,"patrolCount":7,"patrolAmp":75,"patrolOm":0.84,"curveAmp":66,"speedMult":1.159,"wind":-0.5,"current":-0.4,"driftCount":1,"targetTotal":28,"rival":{"name":"Pro Rival","skill":0.799},"weather":"Breezy"},{"id":67,"name":"Chicane","seed":1753536851,"gateCount":12,"gapMin":103,"gapMax":113,"patrolCount":7,"patrolAmp":75,"patrolOm":0.88,"curveAmp":67,"speedMult":1.167,"wind":0,"current":-0.3,"driftCount":2,"targetTotal":28.1,"rival":{"name":"Ace Rival","skill":0.808},"weather":"Current"},{"id":68,"name":"Whitewater","seed":113005316,"gateCount":12,"gapMin":102,"gapMax":112,"patrolCount":7,"patrolAmp":75,"patrolOm":0.91,"curveAmp":67,"speedMult":1.174,"wind":0.5,"current":-0.2,"driftCount":3,"targetTotal":27.1,"rival":{"name":"Ace Rival","skill":0.817},"weather":"Breezy"},{"id":69,"name":"Tempest Run","seed":2767441077,"gateCount":12,"gapMin":102,"gapMax":112,"patrolCount":7,"patrolAmp":76,"patrolOm":0.95,"curveAmp":68,"speedMult":1.181,"wind":1,"current":-0.2,"driftCount":1,"targetTotal":27.3,"rival":{"name":"Ace Rival","skill":0.826},"weather":"Breezy"},{"id":70,"name":"Iron Slalom","seed":1126909542,"gateCount":12,"gapMin":102,"gapMax":112,"patrolCount":7,"patrolAmp":76,"patrolOm":0.83,"curveAmp":68,"speedMult":1.153,"wind":1.5,"current":-0.1,"driftCount":2,"targetTotal":28.1,"rival":{"name":"Ace Rival","skill":0.835},"weather":"Breezy"},{"id":71,"name":"Expert Bend","seed":3781345303,"gateCount":12,"gapMin":101,"gapMax":111,"patrolCount":7,"patrolAmp":76,"patrolOm":0.87,"curveAmp":69,"speedMult":1.161,"wind":2,"current":0,"driftCount":3,"targetTotal":28.2,"rival":{"name":"Ace Rival","skill":0.844},"weather":"Breezy"},{"id":72,"name":"Gale Force","seed":2140813768,"gateCount":12,"gapMin":101,"gapMax":111,"patrolCount":7,"patrolAmp":77,"patrolOm":0.9,"curveAmp":69,"speedMult":1.168,"wind":-2.1,"current":0.1,"driftCount":1,"targetTotal":27.2,"rival":{"name":"Ace Rival","skill":0.823},"weather":"Breezy"},{"id":73,"name":"Patrol Storm","seed":500282233,"gateCount":12,"gapMin":100,"gapMax":110,"patrolCount":7,"patrolAmp":77,"patrolOm":0.94,"curveAmp":70,"speedMult":1.175,"wind":-1.6,"current":0.2,"driftCount":2,"targetTotal":27.4,"rival":{"name":"Ace Rival","skill":0.831},"weather":"Breezy"},{"id":74,"name":"Narrow Surge","seed":3154717994,"gateCount":12,"gapMin":100,"gapMax":110,"patrolCount":7,"patrolAmp":77,"patrolOm":0.98,"curveAmp":71,"speedMult":1.182,"wind":-1.1,"current":0.3,"driftCount":3,"targetTotal":27.6,"rival":{"name":"Ace Rival","skill":0.84},"weather":"Breezy"},{"id":75,"name":"Rapid Gauntlet","seed":1514186459,"gateCount":12,"gapMin":100,"gapMax":110,"patrolCount":8,"patrolAmp":77,"patrolOm":0.86,"curveAmp":71,"speedMult":1.189,"wind":-0.5,"current":0.4,"driftCount":1,"targetTotal":27.7,"rival":{"name":"Ace Rival","skill":0.849},"weather":"Breezy"},{"id":76,"name":"Cyclone Gate","seed":4168622220,"gateCount":13,"gapMin":99,"gapMax":109,"patrolCount":8,"patrolAmp":78,"patrolOm":0.9,"curveAmp":72,"speedMult":1.197,"wind":0,"current":0.5,"driftCount":2,"targetTotal":28.3,"rival":{"name":"Ace Rival","skill":0.858},"weather":"Current"},{"id":77,"name":"Wild Current","seed":2528090685,"gateCount":13,"gapMin":99,"gapMax":109,"patrolCount":8,"patrolAmp":78,"patrolOm":0.93,"curveAmp":72,"speedMult":1.169,"wind":0.6,"current":-0.5,"driftCount":3,"targetTotal":29.1,"rival":{"name":"Ace Rival","skill":0.867},"weather":"Breezy"},{"id":78,"name":"Buoy Hell","seed":887559150,"gateCount":13,"gapMin":98,"gapMax":108,"patrolCount":8,"patrolAmp":78,"patrolOm":0.97,"curveAmp":73,"speedMult":1.176,"wind":1.1,"current":-0.4,"driftCount":1,"targetTotal":29.3,"rival":{"name":"Ace Rival","skill":0.846},"weather":"Breezy"},{"id":79,"name":"Storm Sprint","seed":3541994911,"gateCount":13,"gapMin":98,"gapMax":108,"patrolCount":8,"patrolAmp":79,"patrolOm":1,"curveAmp":73,"speedMult":1.183,"wind":1.7,"current":-0.3,"driftCount":2,"targetTotal":29.3,"rival":{"name":"Ace Rival","skill":0.854},"weather":"Breezy"},{"id":80,"name":"Breaker Run","seed":1901463376,"gateCount":13,"gapMin":98,"gapMax":108,"patrolCount":8,"patrolAmp":79,"patrolOm":0.89,"curveAmp":74,"speedMult":1.191,"wind":2.3,"current":-0.2,"driftCount":3,"targetTotal":28.3,"rival":{"name":"Ace Rival","skill":0.863},"weather":"Breezy"},{"id":81,"name":"Vortex Pass","seed":260931841,"gateCount":13,"gapMin":97,"gapMax":107,"patrolCount":8,"patrolAmp":79,"patrolOm":0.92,"curveAmp":74,"speedMult":1.198,"wind":-2.3,"current":-0.1,"driftCount":3,"targetTotal":28.5,"rival":{"name":"Ace Rival","skill":0.872},"weather":"Breezy"},{"id":82,"name":"Raging Tide","seed":2915367602,"gateCount":13,"gapMin":97,"gapMax":107,"patrolCount":8,"patrolAmp":80,"patrolOm":0.96,"curveAmp":75,"speedMult":1.205,"wind":-1.8,"current":0,"driftCount":4,"targetTotal":28.7,"rival":{"name":"Ace Rival","skill":0.881},"weather":"Breezy"},{"id":83,"name":"Cliff Wake","seed":1274836067,"gateCount":13,"gapMin":97,"gapMax":107,"patrolCount":8,"patrolAmp":80,"patrolOm":1,"curveAmp":76,"speedMult":1.212,"wind":-1.2,"current":0.1,"driftCount":5,"targetTotal":28.8,"rival":{"name":"Ace Rival","skill":0.89},"weather":"Breezy"},{"id":84,"name":"Thunder Slalom","seed":3929271828,"gateCount":13,"gapMin":96,"gapMax":106,"patrolCount":8,"patrolAmp":80,"patrolOm":1.03,"curveAmp":76,"speedMult":1.184,"wind":-0.6,"current":0.2,"driftCount":2,"targetTotal":28.4,"rival":{"name":"Ace Rival","skill":0.869},"weather":"Breezy"},{"id":85,"name":"Elite Gate","seed":2288740293,"gateCount":13,"gapMin":96,"gapMax":106,"patrolCount":8,"patrolAmp":80,"patrolOm":0.92,"curveAmp":77,"speedMult":1.192,"wind":0,"current":0.3,"driftCount":3,"targetTotal":28.6,"rival":{"name":"Ace Rival","skill":0.877},"weather":"Current"},{"id":86,"name":"Hurricane Bend","seed":648208758,"gateCount":13,"gapMin":95,"gapMax":105,"patrolCount":8,"patrolAmp":81,"patrolOm":0.95,"curveAmp":77,"speedMult":1.199,"wind":0.6,"current":0.4,"driftCount":4,"targetTotal":28.8,"rival":{"name":"Ace Rival","skill":0.886},"weather":"Breezy"},{"id":87,"name":"Maelstrom","seed":3302644519,"gateCount":13,"gapMin":95,"gapMax":105,"patrolCount":8,"patrolAmp":81,"patrolOm":0.99,"curveAmp":78,"speedMult":1.206,"wind":1.3,"current":0.5,"driftCount":5,"targetTotal":28.9,"rival":{"name":"Ace Rival","skill":0.895},"weather":"Breezy"},{"id":88,"name":"Final Current","seed":1662112984,"gateCount":13,"gapMin":95,"gapMax":105,"patrolCount":8,"patrolAmp":81,"patrolOm":1.02,"curveAmp":78,"speedMult":1.213,"wind":1.9,"current":-0.5,"driftCount":2,"targetTotal":27.9,"rival":{"name":"Ace Rival","skill":0.904},"weather":"Breezy"},{"id":89,"name":"Apex Run","seed":21581449,"gateCount":13,"gapMin":94,"gapMax":104,"patrolCount":8,"patrolAmp":82,"patrolOm":1.06,"curveAmp":79,"speedMult":1.221,"wind":2.6,"current":-0.4,"driftCount":3,"targetTotal":28,"rival":{"name":"Ace Rival","skill":0.913},"weather":"Breezy"},{"id":90,"name":"Master Slalom","seed":2676017210,"gateCount":13,"gapMin":94,"gapMax":104,"patrolCount":9,"patrolAmp":82,"patrolOm":0.94,"curveAmp":79,"speedMult":1.228,"wind":-2.6,"current":-0.3,"driftCount":4,"targetTotal":28.2,"rival":{"name":"Ace Rival","skill":0.892},"weather":"Breezy"},{"id":91,"name":"Legend Cove","seed":1035485675,"gateCount":13,"gapMin":93,"gapMax":103,"patrolCount":9,"patrolAmp":82,"patrolOm":0.98,"curveAmp":80,"speedMult":1.2,"wind":-2,"current":-0.2,"driftCount":5,"targetTotal":28.9,"rival":{"name":"Legend Rival","skill":0.9},"weather":"Breezy"},{"id":92,"name":"Legend Bend","seed":3689921436,"gateCount":13,"gapMin":93,"gapMax":103,"patrolCount":9,"patrolAmp":83,"patrolOm":1.02,"curveAmp":81,"speedMult":1.207,"wind":-1.3,"current":-0.1,"driftCount":2,"targetTotal":27.9,"rival":{"name":"Legend Rival","skill":0.909},"weather":"Breezy"},{"id":93,"name":"Legend Wake","seed":2049389901,"gateCount":13,"gapMin":93,"gapMax":103,"patrolCount":9,"patrolAmp":83,"patrolOm":1.05,"curveAmp":81,"speedMult":1.214,"wind":-0.7,"current":0,"driftCount":3,"targetTotal":28.1,"rival":{"name":"Legend Rival","skill":0.918},"weather":"Breezy"},{"id":94,"name":"Legend Patrol","seed":408858366,"gateCount":13,"gapMin":92,"gapMax":102,"patrolCount":9,"patrolAmp":83,"patrolOm":1.09,"curveAmp":82,"speedMult":1.222,"wind":0,"current":0.1,"driftCount":4,"targetTotal":28.3,"rival":{"name":"Legend Rival","skill":0.927},"weather":"Current"},{"id":95,"name":"Legend Wind","seed":3063294127,"gateCount":13,"gapMin":92,"gapMax":102,"patrolCount":9,"patrolAmp":83,"patrolOm":0.97,"curveAmp":82,"speedMult":1.229,"wind":0.7,"current":0.2,"driftCount":5,"targetTotal":28.4,"rival":{"name":"Legend Rival","skill":0.936},"weather":"Breezy"},{"id":96,"name":"Legend Current","seed":1422762592,"gateCount":13,"gapMin":92,"gapMax":102,"patrolCount":9,"patrolAmp":84,"patrolOm":1.01,"curveAmp":83,"speedMult":1.236,"wind":1.4,"current":0.3,"driftCount":2,"targetTotal":27.4,"rival":{"name":"Legend Rival","skill":0.915},"weather":"Breezy"},{"id":97,"name":"Legend Gate","seed":4077198353,"gateCount":13,"gapMin":91,"gapMax":101,"patrolCount":9,"patrolAmp":84,"patrolOm":1.04,"curveAmp":83,"speedMult":1.243,"wind":2.1,"current":0.5,"driftCount":3,"targetTotal":27.6,"rival":{"name":"Legend Rival","skill":0.923},"weather":"Breezy"},{"id":98,"name":"Legend Storm","seed":2436666818,"gateCount":13,"gapMin":91,"gapMax":101,"patrolCount":9,"patrolAmp":84,"patrolOm":1.08,"curveAmp":84,"speedMult":1.216,"wind":2.8,"current":0.6,"driftCount":4,"targetTotal":28.4,"rival":{"name":"Legend Rival","skill":0.932},"weather":"Breezy"},{"id":99,"name":"Legend Surge","seed":796135283,"gateCount":13,"gapMin":90,"gapMax":100,"patrolCount":9,"patrolAmp":85,"patrolOm":1.11,"curveAmp":84,"speedMult":1.223,"wind":-2.9,"current":-0.6,"driftCount":5,"targetTotal":28.5,"rival":{"name":"Legend Rival","skill":0.941},"weather":"Breezy"},{"id":100,"name":"Legend Master","seed":3450571044,"gateCount":13,"gapMin":90,"gapMax":100,"patrolCount":9,"patrolAmp":85,"patrolOm":1,"curveAmp":85,"speedMult":1.23,"wind":-2.2,"current":-0.5,"driftCount":2,"targetTotal":27.5,"rival":{"name":"Legend Rival","skill":0.95},"weather":"Breezy"}];
+
+    function clearOldProgress() {
+        try { for (const k of OLD_PROGRESS_KEYS) localStorage.removeItem(k); } catch (_) {}
+    }
+    function loadProgress() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+            if (raw && raw.schemaVersion === 1) {
+                return {
+                    schemaVersion: 1,
+                    unlocked: clamp((raw.unlocked | 0) || 1, 1, CAMPAIGN_LEVELS + 9999),
+                    bestLevel: clamp(raw.bestLevel | 0, 0, 99999),
+                    bestTotals: (raw.bestTotals && typeof raw.bestTotals === "object") ? raw.bestTotals : {},
+                };
+            }
+        } catch (_) {}
+        return { schemaVersion: 1, unlocked: 1, bestLevel: 0, bestTotals: {} };
+    }
+    function saveProgress(p) {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+            schemaVersion: 1,
+            unlocked: clamp((p.unlocked | 0) || 1, 1, CAMPAIGN_LEVELS + 9999),
+            bestLevel: clamp(p.bestLevel | 0, 0, 99999),
+            bestTotals: p.bestTotals && typeof p.bestTotals === "object" ? p.bestTotals : {},
+        })); } catch (_) {}
+    }
+    function levelDef(n) {
+        const num = Math.max(1, n | 0);
+        if (num <= CAMPAIGN_LEVELS) return LEVELS[num - 1];
+        return generateEndlessLevel(num);
+    }
+    function generateEndlessLevel(n) {
+        const num = Math.max(CAMPAIGN_LEVELS + 1, n | 0);
+        const t = Math.min(1, (num - 100) / 80);
+        const seed = ((num * 2654435761) ^ 0x9e3779b9) >>> 0;
+        const gateCount = 13 + (num % 3 === 0 ? 1 : 0);
+        const gapMin = Math.max(78, Math.round(90 - t * 10 - (num % 5)));
+        const gapMax = gapMin + 9;
+        const patrolCount = Math.min(14, 9 + Math.floor((num - 100) / 12));
+        const patrolAmp = Math.min(100, Math.round(85 + t * 12));
+        const patrolOm = +(1.0 + t * 0.35 + (num % 7) * 0.02).toFixed(2);
+        const curveAmp = Math.min(110, Math.round(85 + t * 20));
+        const speedMult = +(1.23 + t * 0.25 + (num % 6) * 0.008).toFixed(3);
+        const wind = +((((num % 13) - 6) * 0.55)).toFixed(1);
+        const current = +((((num % 11) - 5) * 0.12)).toFixed(1);
+        const driftCount = 2 + (num % 5);
+        const rivalSkill = Math.min(0.985, +(0.95 + t * 0.03 + (num % 4) * 0.003).toFixed(3));
+        const baseTime = +((gateCount * 230 / (BASE_SPEED * speedMult)) + 3.8 + t * 2.0).toFixed(1);
+        const targetTotal = +(baseTime + 4.5 - t * 1.2 + (num % 4) * 0.4).toFixed(1);
+        const weatherLabel = Math.abs(wind) > 2.2 ? "Gusty" : Math.abs(current) > 0.45 ? "Strong Current" : "Breezy";
+        return {
+            id: num, name: "Endless " + num, seed, gateCount, gapMin, gapMax,
+            patrolCount, patrolAmp, patrolOm, curveAmp, speedMult, wind, current,
+            driftCount, targetTotal, rival: { name: "Endless Rival", skill: rivalSkill },
+            weather: weatherLabel, endless: true,
+        };
+    }
 
     function mulberry32(seed) {
         let a = seed >>> 0;
@@ -66,33 +128,56 @@ export function mount(root, context = {}) {
     }
 
     /* Centerline sungai: random-walk dengan bias berbalik arah → tikungan & zig-zag. */
-    function buildCourse(seed, calm = false) {
+    function buildCourse(lv, calm = false) {
+        const seed = (lv && lv.seed) >>> 0;
         const rnd = mulberry32(seed);
-        const lastZ = 300 + (GATES - 1) * 230;
+        const gateCount = clamp((lv && lv.gateCount) || DEFAULT_GATES, 8, 16);
+        const gapMin = clamp((lv && lv.gapMin) || 120, 76, 150);
+        const gapMax = clamp((lv && lv.gapMax) || (gapMin + 20), gapMin, 170);
+        const curveAmp = clamp((lv && lv.curveAmp) || 45, 20, 120);
+        const patrolCount = clamp((lv && lv.patrolCount) || 0, 0, 20);
+        const patrolAmpBase = clamp((lv && lv.patrolAmp) || 60, 30, 110);
+        const patrolOmBase = clamp((lv && lv.patrolOm) || 0.6, 0.2, 2.0);
+        const speedMult = clamp((lv && lv.speedMult) || 1, 0.7, 2.0);
+        const wind = clamp((lv && lv.wind) || 0, -40, 40);
+        const current = clamp((lv && lv.current) || 0, -20, 20);
+        const driftCount = clamp((lv && lv.driftCount) || 0, 0, 12);
+
+        const lastZ = 300 + (gateCount - 1) * 230;
         const n = Math.ceil((lastZ + 800 - Z0) / SEG) + 1;
         const pts = [];
         let v = 230 + (rnd() * 60 - 30), d = rnd() < 0.5 ? 1 : -1;
         for (let i = 0; i < n; i++) {
             pts.push(v);
             if (calm) { v = 230; continue; }
-            if (rnd() < 0.6) d = -d;
-            v += d * (40 + rnd() * 55);
-            if (v < 150) { v = 150; d = 1; }
-            if (v > 310) { v = 310; d = -1; }
+            if (rnd() < 0.55) d = -d;
+            v += d * (curveAmp * 0.55 + rnd() * curveAmp * 0.75);
+            if (v < 145) { v = 145; d = 1; }
+            if (v > 315) { v = 315; d = -1; }
         }
-        const c = { seed, pts, gates: [], patrols: [] };
+        const c = {
+            seed, pts, gates: [], patrols: [], drifts: [],
+            gateCount, speedMult, wind, current,
+            targetTotal: +((lv && lv.targetTotal) || 0),
+            rival: (lv && lv.rival) ? { ...lv.rival } : { name: "Rival", skill: 0.7 },
+            weather: (lv && lv.weather) || "Calm",
+            name: (lv && lv.name) || ("Level " + ((lv && lv.id) || 1)),
+            levelId: (lv && lv.id) || 1,
+            endless: !!(lv && lv.endless),
+        };
         let prev = null;
-        for (let i = 0; i < GATES; i++) {
+        for (let i = 0; i < gateCount; i++) {
             const z = 300 + i * 230;
-            const gap = 120 + Math.floor(rnd() * 21);
+            const gap = gapMin + Math.floor(rnd() * Math.max(1, gapMax - gapMin + 1));
             const cz = centerAt(c, z);
             const margin = HALFW - gap / 2 - BUOY_R - 6;
-            const jit = (rnd() * 2 - 1) * (calm ? 20 : 42);
+            const jit = (rnd() * 2 - 1) * (calm ? 18 : Math.min(46, 28 + curveAmp * 0.2));
             let cx = clamp(cz + jit, cz - margin, cz + margin);
             if (prev !== null && !calm) {
-                cx = clamp(cx, prev - 130, prev + 130);      // batas geser terjangkau
-                if (Math.abs(cx - prev) < 30) {              // paksa swerve nyata
-                    cx = prev + (jit >= 0 ? 30 : -30);
+                const maxShift = 120 + Math.round(curveAmp * 0.2);
+                cx = clamp(cx, prev - maxShift, prev + maxShift);
+                if (Math.abs(cx - prev) < 28) {
+                    cx = prev + (jit >= 0 ? 28 : -28);
                     cx = clamp(cx, cz - margin, cz + margin);
                 }
             }
@@ -100,18 +185,39 @@ export function mount(root, context = {}) {
             prev = cx;
         }
         if (!calm) {
-            for (let i = 0; i < GATES - 1; i++) {
-                // Dua patrol pertama dijamin ada agar perahu musuh selalu
-                // terlihat di arena sejak awal; sisanya acak seperti biasa.
-                if (i < 2 || rnd() < 0.5) {
-                    c.patrols.push({
-                        z: 300 + i * 230 + 115,
-                        amp: HALFW - 46 - rnd() * 20,
-                        om: 0.5 + rnd() * 0.7,
-                        ph: rnd() * 6.283,
-                    });
-                }
+            const patrolSlots = [];
+            for (let i = 0; i < gateCount - 1; i++) patrolSlots.push(i);
+            // deterministic pick by seeded shuffle
+            for (let i = patrolSlots.length - 1; i > 0; i--) {
+                const j = Math.floor(rnd() * (i + 1));
+                const tmp = patrolSlots[i]; patrolSlots[i] = patrolSlots[j]; patrolSlots[j] = tmp;
             }
+            const pickCount = Math.min(patrolCount, patrolSlots.length);
+            const chosen = new Set(patrolSlots.slice(0, pickCount));
+            // guarantee early patrols for visibility
+            if (pickCount > 0) chosen.add(0);
+            if (pickCount > 1 && gateCount > 2) chosen.add(1);
+            for (let i = 0; i < gateCount - 1; i++) {
+                if (!chosen.has(i)) continue;
+                c.patrols.push({
+                    z: 300 + i * 230 + 115,
+                    amp: Math.min(HALFW - 44, patrolAmpBase + rnd() * 18),
+                    om: patrolOmBase * (0.85 + rnd() * 0.3),
+                    ph: rnd() * 6.283,
+                });
+            }
+            c.patrols.sort((a, b) => a.z - b.z);
+            // drift obstacles (static logs) - placed between gates, away from gate center
+            for (let i = 0; i < driftCount; i++) {
+                const gi = Math.floor(rnd() * Math.max(1, gateCount - 1));
+                const gz = 300 + gi * 230 + 70 + rnd() * 90;
+                const cz = centerAt(c, gz);
+                const side = rnd() < 0.5 ? -1 : 1;
+                const off = 35 + rnd() * (HALFW - 70);
+                const dx = clamp(cz + side * off, cz - HALFW + 30, cz + HALFW - 30);
+                c.drifts.push({ z: gz, x: dx, r: 16 + rnd() * 8 });
+            }
+            c.drifts.sort((a, b) => a.z - b.z);
         }
         return c;
     }
@@ -149,19 +255,27 @@ export function mount(root, context = {}) {
     }
 
     /* Simulasi autopilot: dipakai bot, auto-solver, dan cheat auto-steer. */
-    function simulateRun(c, bot) {
+    function simulateRun(c, botOrSkill) {
+        const bot = !!botOrSkill;
+        const skill = typeof botOrSkill === "number" ? clamp(botOrSkill, 0, 1) : (bot ? 0.72 : 1);
         const ph0 = (c.seed % 628) / 100;
+        const gateCount = c.gateCount || c.gates.length || DEFAULT_GATES;
+        const speed = BASE_SPEED * (c.speedMult || 1);
+        const wind = c.wind || 0;
         let x = START_X, z = 0, vx = 0, t = 0, next = 0;
-        let clean = 0, hits = 0, missed = 0, phits = 0, sAcc = 0;
+        let clean = 0, hits = 0, missed = 0, phits = 0, dhits = 0, sAcc = 0;
         const cool = c.patrols.map(() => -9);
+        const dcool = (c.drifts || []).map(() => -9);
         const path = [];
-        while (next < GATES && t < 60) {
-            z += SPEED * DT;
+        while (next < gateCount && t < 90) {
+            z += speed * DT;
+            vx += wind * 12 * DT;
             const g = c.gates[next];
-            let target = g.cx, kp = 3, db = 12, vmax = 235;
+            let target = g.cx, kp = 3.1, db = 11, vmax = 240;
             if (bot) {
-                target += 9 * Math.sin(1.7 * t + ph0) + 5 * Math.sin(0.9 * t + ph0 * 2);
-                kp = 2.7; db = 14; vmax = 225;
+                const errAmp = (1 - skill) * 22;
+                target += errAmp * Math.sin(1.7 * t + ph0) + errAmp * 0.5 * Math.sin(0.9 * t + ph0 * 2);
+                kp = 2.4 + skill * 0.7; db = 10 + (1 - skill) * 8; vmax = 210 + skill * 30;
             }
             const des = clamp((target - x) * kp, -vmax, vmax);
             const dir = des > vx + db ? 1 : des < vx - db ? -1 : 0;
@@ -172,6 +286,11 @@ export function mount(root, context = {}) {
                 const px = patrolX(c, p, t);
                 if (Math.abs(z - p.z) < 26 && Math.abs(x - px) < 31 && t - cool[j] > 1) {
                     cool[j] = t; phits++; vx = (x >= px ? 1 : -1) * 90;
+                }
+            });
+            (c.drifts || []).forEach((d, j) => {
+                if (Math.abs(z - d.z) < 24 && Math.abs(x - d.x) < (d.r + BOAT_HALF - 2) && t - dcool[j] > 1) {
+                    dcool[j] = t; dhits++; vx = (x >= d.x ? 1 : -1) * 80;
                 }
             });
             if (z >= g.z) {
@@ -185,30 +304,41 @@ export function mount(root, context = {}) {
             sAcc += DT;
             if (sAcc >= 0.12) { sAcc = 0; path.push([+t.toFixed(2), +z.toFixed(1), +x.toFixed(1)]); }
         }
-        const pens = hits * BUOY_PEN + missed * MISS_PEN + phits * PATROL_PEN;
+        const pens = hits * BUOY_PEN + missed * MISS_PEN + phits * PATROL_PEN + dhits * BUOY_PEN;
         return {
-            time: +t.toFixed(2), pens, clean, hits, missed, patrolHits: phits,
-            total: +(t + pens).toFixed(2), path, done: next >= GATES, assisted: false,
+            time: +t.toFixed(2), pens, clean, hits, missed, patrolHits: phits, driftHits: dhits,
+            total: +(t + pens).toFixed(2), path, done: next >= gateCount, assisted: false,
         };
     }
 
     /* Generator acak yang DIJAMIN bisa diselesaikan: setiap kandidat diuji
        autopilot; regenerasi bila ada miss / terlalu banyak penalti. */
-    function makeCourse(seed) {
+    function makeCourse(lvOrSeed) {
+        const lv = (lvOrSeed && typeof lvOrSeed === "object") ? lvOrSeed : { id: 0, seed: lvOrSeed >>> 0, gateCount: DEFAULT_GATES, gapMin: 120, gapMax: 140, patrolCount: 4, patrolAmp: 60, patrolOm: 0.6, curveAmp: 45, speedMult: 1, wind: 0, current: 0, driftCount: 0, targetTotal: 0, rival: { name: "Rival", skill: 0.7 }, weather: "Calm" };
         for (let k = 0; k < 48; k++) {
-            const c = buildCourse((seed + k * 7919) >>> 0);
+            const tryLv = { ...lv, seed: ((lv.seed + k * 7919) >>> 0) };
+            const c = buildCourse(tryLv);
             const r = simulateRun(c, false);
             if (r.done && r.missed === 0 && r.hits + r.patrolHits <= 2) return c;
         }
-        return buildCourse(seed, true); // fallback tenang, pasti selesai
+        return buildCourse(lv, true); // fallback tenang, pasti selesai
     }
 
     /* ================= state pertandingan ================= */
-    function newMatch(round) {
+    function newMatch(round, levelNum, campaign) {
         const h = Math.random() < 0.5 ? 0 : 1; // posisi player diacak tiap match
+        const isCamp = !!campaign && !online;
+        const lvNum = isCamp ? clamp((levelNum | 0) || 1, 1, 99999) : 0;
+        const lv = isCamp ? levelDef(lvNum) : null;
+        const seed = lv ? (lv.seed >>> 0) : ((Math.random() * 1e9) | 0);
         return {
             round,
-            seed: (Math.random() * 1e9) | 0,
+            levelNum: lvNum,
+            campaign: isCamp,
+            levelName: lv ? lv.name : "",
+            targetTotal: lv ? +lv.targetTotal : 0,
+            weather: lv ? lv.weather : "Calm",
+            seed,
             order: Math.random() < 0.5 ? [0, 1] : [1, 0], // siapa jalan duluan diacak
             seats: online ? { host: h, guest: 1 - h } : { host: 0, guest: 1 },
             turn: 0,
@@ -229,10 +359,12 @@ export function mount(root, context = {}) {
             ? p.path.filter(s => Array.isArray(s) && s.length === 3 && s.every(Number.isFinite))
                 .slice(0, 900).map(s => [+s[0].toFixed(2), +s[1].toFixed(1), +s[2].toFixed(1)])
             : [];
+        const gc = (course && course.gateCount) || DEFAULT_GATES;
         return {
             time, pens, total: +(time + pens).toFixed(2), path,
-            clean: int(p?.clean, 0, GATES), hits: int(p?.hits, 0, GATES),
-            missed: int(p?.missed, 0, GATES), patrolHits: int(p?.patrolHits, 0, 40),
+            clean: int(p?.clean, 0, gc), hits: int(p?.hits, 0, gc),
+            missed: int(p?.missed, 0, gc), patrolHits: int(p?.patrolHits, 0, 60),
+            driftHits: int(p?.driftHits, 0, 60),
             assisted: !!p?.assisted,
         };
     }
@@ -254,8 +386,10 @@ export function mount(root, context = {}) {
       },
       info: [
         { raw: '<span class="gui-chip"><i class="bs-dot" data-dot></i><span data-hud="status">Ready</span></span>' },
+        { key: "level", label: "LV", value: "1" },
         { key: "round", label: "ROUND", value: "1" },
         { key: "gate", label: "GATE", value: "0" },
+        { raw: '<span class="gui-chip low" data-hud="target">TARGET —</span>' },
         { raw: '<span class="gui-chip low" data-hud="first">FIRST —</span>' },
       ],
       board: {
@@ -296,7 +430,7 @@ export function mount(root, context = {}) {
               "Use the two steering buttons below the river; the HUD turns icon-only.",
             ] },
             { title: "Rules", items: [
-              `Pass cleanly between the buoys of all ${GATES} gates.`,
+              `Pass cleanly between all gates in the course.`,
               "Buoy hit +1s, gate missed +3s, patrol boat +2s added to your time.",
               "Runs alternate; the lowest total time (time + penalties) wins.",
               "A ghost of the rival's best run is shown on your second run.",
@@ -326,6 +460,7 @@ export function mount(root, context = {}) {
     const svgEl = $('[data-svg]'), board = $('[data-board]');
     const hudGate = $('[data-hud="gate"]'), hudTime = $('[data-hud="time"]'), hudPen = $('[data-hud="pen"]');
     const hudStatus = $('[data-hud="status"]'), hudRound = $('[data-hud="round"]'), hudFirst = $('[data-hud="first"]');
+    const hudLevel = $('[data-hud="level"]'), hudTarget = $('[data-hud="target"]');
     const ov = {
         status: $('[data-ov="status"]'),
         cheat: $('[data-ov="cheat"]'),
@@ -341,9 +476,13 @@ export function mount(root, context = {}) {
 
     /* ================= runtime ================= */
     let alive = true;
-    let course = null, courseSeed = -1;
-    let gateEls = [], patrolEls = [];
-    let bankL, bankR, shoreL, shoreR, flowEl, gatesLayer, patrolsLayer, ghostEl, boatLayer, fxLayer, wake1, wake2, hull;
+    let course = null, courseSeed = "";
+    let gateEls = [], patrolEls = [], driftEls = [];
+    clearOldProgress();
+    let campaignProgress = loadProgress();
+    saveProgress(campaignProgress);
+    let campaignLevelNum = Math.max(1, campaignProgress.unlocked | 0);
+    let bankL, bankR, shoreL, shoreR, flowEl, gatesLayer, patrolsLayer, driftsLayer, ghostEl, boatLayer, fxLayer, wake1, wake2, hull;
     let localRun = null, acc = 0, fx = [];
     let botTimer = 0;
     let rafId = 0, lastT = performance.now();
@@ -362,16 +501,16 @@ export function mount(root, context = {}) {
             `<path data-el="bankL" fill="#101b14"/><path data-el="bankR" fill="#101b14"/>` +
             `<path data-el="shoreL" fill="none" stroke="#24402c" stroke-width="3"/>` +
             `<path data-el="shoreR" fill="none" stroke="#24402c" stroke-width="3"/>` +
-            `<g data-el="gates"></g><g data-el="patrols"></g><g data-el="ghost"></g><g data-el="boat"></g><g data-el="fx"></g>`;
+            `<g data-el="gates"></g><g data-el="patrols"></g><g data-el="drifts"></g><g data-el="ghost"></g><g data-el="boat"></g><g data-el="fx"></g>`;
         bankL = $('[data-el="bankL"]'); bankR = $('[data-el="bankR"]');
         shoreL = $('[data-el="shoreL"]'); shoreR = $('[data-el="shoreR"]');
         flowEl = $('[data-el="flow"]');
-        gatesLayer = $('[data-el="gates"]'); patrolsLayer = $('[data-el="patrols"]');
+        gatesLayer = $('[data-el="gates"]'); patrolsLayer = $('[data-el="patrols"]'); driftsLayer = $('[data-el="drifts"]');
         ghostEl = $('[data-el="ghost"]'); boatLayer = $('[data-el="boat"]'); fxLayer = $('[data-el="fx"]');
 
         gateEls = course.gates.map((g, i) => {
             const el = document.createElementNS(SVGNS, "g");
-            const last = i === GATES - 1;
+            const last = i === (course.gateCount || course.gates.length) - 1;
             el.innerHTML =
                 `<line y1="0" y2="0" stroke="#dbeafe" stroke-width="2" stroke-dasharray="7 9" opacity=".2"/>` +
                 `<circle cy="0" r="${BUOY_R}" fill="#ef4444" stroke="#fee2e2" stroke-width="2.5"/>` +
@@ -393,6 +532,15 @@ export function mount(root, context = {}) {
             return { p, el };
         });
 
+        driftEls = (course.drifts || []).map((d) => {
+            const el = document.createElementNS(SVGNS, "g");
+            el.innerHTML =
+                `<ellipse rx="${d.r}" ry="${Math.max(8, d.r * 0.55)}" fill="#92400e" stroke="#78350f" stroke-width="2"/>` +
+                `<path d="M${-d.r * 0.5} 0 L${d.r * 0.5} 0" stroke="#fcd34d" stroke-width="1.5" stroke-linecap="round" opacity=".45"/>`;
+            driftsLayer.appendChild(el);
+            return { d, el };
+        });
+
         const hullSvg = (fill, stroke, accent) =>
             `<polygon points="0,-26 13,-4 11,17 -11,17 -13,-4" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linejoin="round"/>` +
             `<path d="M0,-19V11" stroke="${accent}" stroke-width="3.5" stroke-linecap="round" fill="none"/>` +
@@ -408,9 +556,12 @@ export function mount(root, context = {}) {
     }
 
     function ensureCourse() {
-        if (state && state.seed !== courseSeed) {
-            courseSeed = state.seed;
-            course = makeCourse(state.seed);
+        if (!state) return;
+        const key = state.campaign ? ("L" + state.levelNum + ":" + state.seed) : ("S" + state.seed);
+        if (key !== courseSeed) {
+            courseSeed = key;
+            const lv = state.campaign ? levelDef(state.levelNum) : { id: 0, seed: state.seed, gateCount: DEFAULT_GATES, gapMin: 120, gapMax: 140, patrolCount: 4, patrolAmp: 60, patrolOm: 0.6, curveAmp: 45, speedMult: 1, wind: 0, current: 0, driftCount: 0, targetTotal: 0, rival: { name: "Rival", skill: 0.72 }, weather: "Calm", name: "Random Run" };
+            course = makeCourse(lv);
             buildScene();
         }
     }
@@ -439,8 +590,9 @@ export function mount(root, context = {}) {
         if (!alive || helpOpen || cheatsOpen || paused || !state || state.phase !== "ready" || curSeat() !== mySeat() || localRun) return;
         localRun = {
             t: 0, elapsed: 0, z: 0, x: START_X, vx: 0, pens: 0,
-            clean: 0, hits: 0, missed: 0, patrolHits: 0, next: 0,
+            clean: 0, hits: 0, missed: 0, patrolHits: 0, driftHits: 0, next: 0,
             trail: [], path: [], sAcc: 0, cool: course.patrols.map(() => -9),
+            dcool: (course.drifts || []).map(() => -9),
             pre: 0.9, glide: 0, assisted: false,
             token: state.seed + ":" + state.turn,
         };
@@ -451,11 +603,14 @@ export function mount(root, context = {}) {
 
     function stepPhysics() {
         const r = localRun, ch = cheats;
+        const gateCount = course.gateCount || course.gates.length || DEFAULT_GATES;
+        const speed = BASE_SPEED * (course.speedMult || 1);
         if (ch.slow || ch.wide || ch.free || ch.ghost || ch.auto || ch.turbo) r.assisted = true;
-        r.z += SPEED * (ch.turbo ? 1.22 : 1) * DT;
+        r.z += speed * (ch.turbo ? 1.22 : 1) * DT;
+        r.vx += (course.wind || 0) * 12 * DT;
         let dir;
         if (ch.auto) {
-            const g = course.gates[Math.min(r.next, GATES - 1)];
+            const g = course.gates[Math.min(r.next, gateCount - 1)];
             const des = clamp((g.cx - r.x) * 3, -235, 235);
             dir = des > r.vx + 12 ? 1 : des < r.vx - 12 ? -1 : 0;
         } else {
@@ -475,18 +630,26 @@ export function mount(root, context = {}) {
                     addFx(p.z, px, ch.free ? "GHOST" : "+2s", "#fbbf24");
                 }
             });
+            (course.drifts || []).forEach((d, j) => {
+                if (Math.abs(r.z - d.z) < 24 && Math.abs(r.x - d.x) < (d.r + BOAT_HALF - 2) && r.t - (r.dcool[j] || -9) > 1) {
+                    r.dcool[j] = r.t; r.driftHits = (r.driftHits || 0) + 1;
+                    if (!ch.free) r.pens += BUOY_PEN;
+                    r.vx = (r.x >= d.x ? 1 : -1) * 80;
+                    addFx(d.z, d.x, ch.free ? "LOG" : "+1s", "#fb923c");
+                }
+            });
         }
 
         if (!r.trail.length || r.z - r.trail[r.trail.length - 1].z >= 8) r.trail.push({ z: r.z, x: r.x });
         while (r.trail.length && r.z - r.trail[0].z > TRAIL_LEN) r.trail.shift();
 
         r.t += DT;
-        if (r.next < GATES) {
+        if (r.next < gateCount) {
             r.elapsed += DT;
             r.sAcc += DT;
             if (r.sAcc >= 0.12) { r.sAcc = 0; r.path.push([+r.t.toFixed(2), +r.z.toFixed(1), +r.x.toFixed(1)]); }
             const extra = ch.wide ? 44 : 0;
-            while (r.next < GATES && r.z >= course.gates[r.next].z) {
+            while (r.next < gateCount && r.z >= course.gates[r.next].z) {
                 const g = course.gates[r.next];
                 const res = judgeGate(g, r.x, BOAT_HALF, extra);
                 if (res === "pass") { r.clean++; addFx(g.z, g.cx, "CLEAN", "#4ade80"); }
@@ -499,7 +662,7 @@ export function mount(root, context = {}) {
                     addFx(g.z, g.cx, ch.free ? "MISS" : "+3s", "#f87171");
                 }
                 r.next++;
-                if (r.next >= GATES) r.glide = 0.6;
+                if (r.next >= gateCount) r.glide = 0.6;
             }
         }
     }
@@ -511,7 +674,7 @@ export function mount(root, context = {}) {
             type: "result",
             payload: {
                 time: +r.elapsed.toFixed(2), pens: r.pens, clean: r.clean, hits: r.hits,
-                missed: r.missed, patrolHits: r.patrolHits, path: r.path, assisted: r.assisted,
+                missed: r.missed, patrolHits: r.patrolHits, driftHits: r.driftHits || 0, path: r.path, assisted: r.assisted,
             },
         });
         syncUI();
@@ -524,7 +687,8 @@ export function mount(root, context = {}) {
             botTimer = 0;
             if (paused || helpOpen || cheatsOpen || !alive || !state || state.phase !== "ready" || curSeat() !== 1) return;
             applyAction({ type: "begin" }, 1);
-            applyAction({ type: "result", payload: simulateRun(course, true) }, 1);
+            const rivalSkill = (course && course.rival && typeof course.rival.skill === "number") ? course.rival.skill : 0.72;
+            applyAction({ type: "result", payload: simulateRun(course, rivalSkill) }, 1);
         }, 900);
     }
 
@@ -532,6 +696,28 @@ export function mount(root, context = {}) {
     function publish() {
         syncUI();
         if (online && room.isHost) room.publishState(state).catch(console.warn);
+    }
+
+    function maybeSaveCampaignClear() {
+        if (!state || !state.campaign || state.phase !== "done") return;
+        const r0 = state.results[0], r1 = state.results[1];
+        if (!r0 || !r1) return;
+        const t0 = r0.total, t1 = r1.total;
+        const playerWon = t0 <= t1; // player is seat 0 in AI campaign
+        if (!playerWon) return;
+        if (r0.assisted) return; // assisted run does not advance campaign
+        const ln = state.levelNum | 0;
+        const nextUnlock = Math.max(campaignProgress.unlocked | 0, ln + 1);
+        const bestTotal = campaignProgress.bestTotals[String(ln)];
+        const mine = r0.total;
+        let changed = false;
+        if (nextUnlock !== (campaignProgress.unlocked | 0)) { campaignProgress.unlocked = nextUnlock; changed = true; }
+        if (ln > (campaignProgress.bestLevel | 0)) { campaignProgress.bestLevel = ln; changed = true; }
+        if (bestTotal == null || mine < +bestTotal) {
+            campaignProgress.bestTotals[String(ln)] = mine;
+            changed = true;
+        }
+        if (changed) saveProgress(campaignProgress);
     }
 
     function applyAction(action, actor) {
@@ -543,9 +729,21 @@ export function mount(root, context = {}) {
             if (actor !== curSeat() || (state.phase !== "running" && state.phase !== "ready")) return;
             state.results[actor] = sanitizeResult(action.payload);
             if (state.turn === 0) { state.turn = 1; state.phase = "ready"; }
-            else state.phase = "done";
+            else {
+                state.phase = "done";
+                maybeSaveCampaignClear();
+            }
         } else if (action.type === "rematch") {
-            state = newMatch((state.round || 1) + 1);
+            if (state.campaign) state = newMatch((state.round || 1) + 1, state.levelNum, true);
+            else state = newMatch((state.round || 1) + 1);
+        } else if (action.type === "nextlevel") {
+            if (state.campaign) {
+                const next = Math.max(1, (state.levelNum | 0) + 1);
+                campaignLevelNum = next;
+                state = newMatch(1, next, true);
+            } else {
+                state = newMatch((state.round || 1) + 1);
+            }
         } else return;
         afterState();
         publish();
@@ -614,9 +812,11 @@ export function mount(root, context = {}) {
         } else if (state.phase === "ready") {
             const cur = curSeat(), myTurn = cur === me, first = state.turn === 0;
             const rival = state.results[1 - me];
-            const subs = [sub(online ? `You are P${me + 1} · Round ${state.round}` : `Round ${state.round}`)];
+            const lvLabel = state.campaign ? `Level ${state.levelNum}${state.levelNum > CAMPAIGN_LEVELS ? " (Endless)" : " / " + CAMPAIGN_LEVELS} — ${state.levelName}` : `Round ${state.round}`;
+            const subs = [sub(online ? `You are P${me + 1} · ${lvLabel}` : lvLabel)];
+            if (state.campaign) subs.push(sub(`Target ${fmt(state.targetTotal)}s · Weather: ${state.weather}${course?.rival?.name ? " · Rival: " + course.rival.name : ""}`));
             let line = myTurn ? (first ? "You start first" : "Second run") : (first ? "Rival starts first" : "Rival runs second");
-            if (rival) line += ` · Rival ${fmt(rival.total)}s`;
+            if (rival) line += ` · Rival ${fmt(rival.total)}s`; 
             subs.push(sub(line));
             html = card(
                 myTurn ? "YOUR RUN" : "RIVAL STARTS", "", subs,
@@ -636,15 +836,29 @@ export function mount(root, context = {}) {
             else if (t0 === t1) { title = "DRAW"; cls = ""; }
             else { const w = t0 < t1 ? 0 : 1; title = w === me ? "YOU WIN" : "RIVAL WINS"; cls = w === me ? "win" : "lose"; }
             const row = (seat, r) => {
-                const label = online ? `P${seat + 1}${seat === me ? " · You" : ""}` : (seat === 0 ? "You" : "Rival");
-                const win = r && r.total === Math.min(t0, t1);
+                const label = online ? `P${seat + 1}${seat === me ? " · You" : ""}` : (seat === 0 ? "You" : (course?.rival?.name || "Rival"));
                 return `<div class="gui-stat-box"><u>${label}${r?.assisted ? " *" : ""}</u><b>${r ? fmt(r.total) + "s" : "—"}</b></div>`;
             };
             const mine = state.results[me];
+            const wonRaw = !online ? t0 <= t1 : (t0 === t1 ? false : (t0 < t1 ? me === 0 : me === 1));
+            const won = wonRaw && !(mine && mine.assisted);
             const subs = [`<div class="gui-stats">${row(0, r0)}${row(1, r1)}</div>`];
-            if (mine) subs.push(sub(`Clean ${mine.clean} · Buoy ${mine.hits} · Miss ${mine.missed} · Patrol ${mine.patrolHits}`));
+            if (mine) subs.push(sub(`Clean ${mine.clean} · Buoy ${mine.hits} · Miss ${mine.missed} · Patrol ${mine.patrolHits}${mine.driftHits ? " · Drift " + mine.driftHits : ""}`));
+            if (state.campaign) {
+                const tgt = state.targetTotal || 0;
+                const met = mine && tgt > 0 ? mine.total <= tgt : false;
+                subs.push(sub(`Target ${fmt(tgt)}s ${met ? "✓ tercapai" : "— belum tercapai"}`));
+                if (won) subs.push(sub(state.levelNum >= CAMPAIGN_LEVELS ? (state.levelNum === CAMPAIGN_LEVELS ? "Level 100 selesai! Endless 101+ terbuka." : `Endless ${state.levelNum} clear!`) : `Level ${state.levelNum} clear! Lanjut ke ${state.levelNum + 1}.`));
+                else if (wonRaw && mine?.assisted) subs.push(sub("Menang (assisted) — campaign tidak maju."));
+                else subs.push(sub("Menang untuk membuka level berikutnya."));
+            }
             if (r0?.assisted || r1?.assisted) subs.push(sub("* assisted run"));
-            html = card(title, cls, subs, `<button class="gui-btn gui-primary" type="button" data-act="rematch"><span class="gui-btn-label">Rematch</span></button>`);
+            let btn = `<button class="gui-btn gui-primary" type="button" data-act="rematch"><span class="gui-btn-label">${state.campaign ? "Retry" : "Rematch"}</span></button>`;
+            if (state.campaign && won) {
+                btn = `<button class="gui-btn gui-primary" type="button" data-act="nextlevel"><span class="gui-btn-label">${state.levelNum >= CAMPAIGN_LEVELS ? "Next Endless" : "Next Level"}</span></button>` +
+                      `<button class="gui-btn" type="button" data-act="rematch"><span class="gui-btn-label">Retry</span></button>`;
+            }
+            html = card(title, cls, subs, btn);
             status = "Finished";
         }
         ov.status.hidden = !html || cheatsOpen || helpOpen || paused;
@@ -652,7 +866,9 @@ export function mount(root, context = {}) {
 
         hudStatus.textContent = status;
         dotEl.className = "bs-dot " + dot;
+        if (hudLevel) hudLevel.textContent = state ? (state.campaign ? (state.levelNum > CAMPAIGN_LEVELS ? `E${state.levelNum}` : `${state.levelNum}`) : "-") : "-";
         hudRound.textContent = state ? state.round : 1;
+        if (hudTarget) hudTarget.textContent = state && state.campaign ? `TARGET ${fmt(state.targetTotal)}s` : "TARGET —";
         hudFirst.textContent = "FIRST " + (state ? (state.order[0] === me ? "YOU" : "RIVAL") : "—");
 
         ov.cheat.hidden = !cheatsOpen || helpOpen;
@@ -732,6 +948,14 @@ export function mount(root, context = {}) {
             pe.el.setAttribute("transform", `translate(${px.toFixed(1)},${y.toFixed(1)}) scale(${sx},1)`);
         });
 
+        driftEls.forEach((de) => {
+            const y = BOAT_Y - (de.d.z - z);
+            const vis = y > -40 && y < VB_H + 40;
+            de.el.style.display = vis ? "" : "none";
+            if (!vis) return;
+            de.el.setAttribute("transform", `translate(${de.d.x.toFixed(1)},${y.toFixed(1)})`);
+        });
+
         /* ghost lawan: replay berbasis waktu dari run pertama */
         const ghull = ghostEl.querySelector('[data-el="ghull"]');
         const rival = state ? state.results[1 - mySeat()] : null;
@@ -761,7 +985,8 @@ export function mount(root, context = {}) {
 
         if (!paused) renderFx(now, z);
 
-        hudGate.textContent = String(r ? Math.min(r.next, GATES) : (state?.results[mySeat()] ? GATES : 0));
+        const gateCount = course.gateCount || course.gates.length || DEFAULT_GATES;
+        hudGate.textContent = String(r ? Math.min(r.next, gateCount) : (state?.results[mySeat()] ? gateCount : 0));
         hudTime.textContent = fmt(r ? r.elapsed : (state?.results[mySeat()]?.time ?? 0));
         hudPen.textContent = String(r ? r.pens : (state?.results[mySeat()]?.pens ?? 0));
 
@@ -826,7 +1051,13 @@ export function mount(root, context = {}) {
         else if (code === "Space" || code === "Enter") {
             e.preventDefault();
             if (state?.phase === "ready" && curSeat() === mySeat()) startLocalRun();
-            else if (state?.phase === "done") submitAction({ type: "rematch" });
+            else if (state?.phase === "done") {
+                if (state.campaign) {
+                    const r0 = state.results[0], r1 = state.results[1];
+                    const won = r0 && r1 ? r0.total <= r1.total : false;
+                    submitAction({ type: won ? "nextlevel" : "rematch" });
+                } else submitAction({ type: "rematch" });
+            }
         } else if (code === "KeyR") {
             if (state) submitAction({ type: "rematch" });
         }
@@ -898,6 +1129,7 @@ export function mount(root, context = {}) {
         const act = btn.dataset.act;
         if (act === "start") startLocalRun();
         else if (act === "rematch") { if (state) submitAction({ type: "rematch" }); }
+        else if (act === "nextlevel") { if (state) submitAction({ type: "nextlevel" }); }
     }
     root.addEventListener("click", handleClick);
 
@@ -922,7 +1154,7 @@ export function mount(root, context = {}) {
             syncUI();
         }
     } else {
-        state = newMatch(1);
+        state = newMatch(1, campaignLevelNum, true);
         afterState();
         syncUI();
     }

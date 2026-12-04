@@ -49,20 +49,22 @@ export const META = {
     name: "Food Match Swipe",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Solo match-3 puzzle: swap adjacent treats, chain cascades and reach the goal before your moves run out.",
+    desc: "Solo match-3 puzzle: swap adjacent treats, chain cascades and clear 100 handcrafted campaign levels, then endless 101+ generated levels.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="16" height="16" rx="5"/><rect x="27" y="27" width="16" height="16" rx="5"/><circle cx="13" cy="13" r="3.5" fill="currentColor" stroke="none"/><circle cx="35" cy="35" r="3.5" fill="currentColor" stroke="none"/><path d="M27 14H11"/><path d="M16 9.5L11 14l5 4.5"/><path d="M21 34h16"/><path d="M32 29.5l5 4.5-5 4.5"/></svg>',
     bg: ["#ffedd5", "#fed7aa"],
-    bestKey: "foodMatchSwipeBest",
+    bestKey: "foodMatchSwipeCampaign_v1",
 };
 
 /* ---------- constants ---------- */
 const SIZE = 7;
 const TYPES = 5;
-const MOVES = 20;   /* moves per player */
-const TARGET = 15;  /* goal treats to win */
 const CELL = 64;    /* bigger cells = bigger play area */
 const BOARD = SIZE * CELL;
 const NS = "http://www.w3.org/2000/svg";
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_SCHEMA = 1;
+const STORAGE_KEY = "foodMatchSwipeCampaign_v1";
+const LEGACY_KEYS = ["foodMatchSwipeBest"];
 
 const FOODS = [
     { name: "Cherry", color: "#f87171", shape: "circle" },
@@ -70,6 +72,110 @@ const FOODS = [
     { name: "Grape", color: "#a78bfa", shape: "triangle" },
     { name: "Leaf", color: "#34d399", shape: "square" },
     { name: "Orange", color: "#fb923c", shape: "pentagon" },
+];
+
+/* 100 handcrafted campaign levels (static, in-file). 101+ uses endless generator. */
+const LEVELS = [
+  { id:   1, target: 0, goal:  8, moves: 24, seed: 10007 },
+  { id:   2, target: 1, goal:  8, moves: 24, seed: 374745503 },
+  { id:   3, target: 2, goal:  9, moves: 24, seed: 749517351 },
+  { id:   4, target: 3, goal:  9, moves: 23, seed: 1124313935 },
+  { id:   5, target: 4, goal: 10, moves: 23, seed: 1499028919 },
+  { id:   6, target: 0, goal: 10, moves: 23, seed: 60042 },
+  { id:   7, target: 1, goal: 11, moves: 22, seed: 374830608 },
+  { id:   8, target: 2, goal: 11, moves: 22, seed: 749598682 },
+  { id:   9, target: 3, goal: 12, moves: 22, seed: 1124231388 },
+  { id:  10, target: 4, goal: 12, moves: 21, seed: 1498945570 },
+  { id:  11, target: 0, goal: 12, moves: 20, seed: 110077 },
+  { id:  12, target: 1, goal: 12, moves: 20, seed: 374846117 },
+  { id:  13, target: 2, goal: 13, moves: 20, seed: 749548361 },
+  { id:  14, target: 3, goal: 13, moves: 20, seed: 1124144209 },
+  { id:  15, target: 4, goal: 14, moves: 20, seed: 1499190429 },
+  { id:  16, target: 0, goal: 14, moves: 19, seed: 160112 },
+  { id:  17, target: 1, goal: 15, moves: 19, seed: 374669110 },
+  { id:  18, target: 2, goal: 15, moves: 19, seed: 749629692 },
+  { id:  19, target: 3, goal: 16, moves: 19, seed: 1124192678 },
+  { id:  20, target: 4, goal: 16, moves: 19, seed: 1499108104 },
+  { id:  21, target: 0, goal: 17, moves: 18, seed: 210147 },
+  { id:  22, target: 1, goal: 17, moves: 18, seed: 374684747 },
+  { id:  23, target: 2, goal: 18, moves: 18, seed: 749685875 },
+  { id:  24, target: 3, goal: 18, moves: 18, seed: 1124113723 },
+  { id:  25, target: 4, goal: 19, moves: 18, seed: 1499090939 },
+  { id:  26, target: 0, goal: 16, moves: 18, seed: 2654241255 },
+  { id:  27, target: 1, goal: 16, moves: 18, seed: 374503644 },
+  { id:  28, target: 2, goal: 16, moves: 18, seed: 749242854 },
+  { id:  29, target: 3, goal: 17, moves: 18, seed: 1124555400 },
+  { id:  30, target: 4, goal: 17, moves: 18, seed: 1499269750 },
+  { id:  31, target: 0, goal: 17, moves: 18, seed: 310217 },
+  { id:  32, target: 1, goal: 18, moves: 18, seed: 374506833 },
+  { id:  33, target: 2, goal: 18, moves: 18, seed: 749323925 },
+  { id:  34, target: 3, goal: 18, moves: 17, seed: 1124468253 },
+  { id:  35, target: 4, goal: 19, moves: 17, seed: 1499252449 },
+  { id:  36, target: 0, goal: 19, moves: 17, seed: 360252 },
+  { id:  37, target: 1, goal: 19, moves: 17, seed: 374587874 },
+  { id:  38, target: 2, goal: 20, moves: 17, seed: 2996730809 },
+  { id:  39, target: 3, goal: 20, moves: 17, seed: 3711023651 },
+  { id:  40, target: 4, goal: 20, moves: 17, seed: 1499432284 },
+  { id:  41, target: 0, goal: 21, moves: 17, seed: 1013494221 },
+  { id:  42, target: 1, goal: 21, moves: 16, seed: 374345335 },
+  { id:  43, target: 2, goal: 21, moves: 16, seed: 749363135 },
+  { id:  44, target: 3, goal: 22, moves: 16, seed: 1124434151 },
+  { id:  45, target: 4, goal: 22, moves: 16, seed: 1499414991 },
+  { id:  46, target: 0, goal: 22, moves: 16, seed: 460322 },
+  { id:  47, target: 1, goal: 23, moves: 16, seed: 2288399161 },
+  { id:  48, target: 2, goal: 23, moves: 16, seed: 749443890 },
+  { id:  49, target: 3, goal: 23, moves: 16, seed: 2137702166 },
+  { id:  50, target: 4, goal: 24, moves: 15, seed: 1697697752 },
+  { id:  51, target: 0, goal: 20, moves: 16, seed: 510357 },
+  { id:  52, target: 1, goal: 20, moves: 16, seed: 374445853 },
+  { id:  53, target: 2, goal: 20, moves: 16, seed: 2996019472 },
+  { id:  54, target: 3, goal: 20, moves: 16, seed: 1124796873 },
+  { id:  55, target: 4, goal: 21, moves: 16, seed: 1498544949 },
+  { id:  56, target: 0, goal: 21, moves: 16, seed: 560392 },
+  { id:  57, target: 1, goal: 21, moves: 16, seed: 707797196 },
+  { id:  58, target: 2, goal: 21, moves: 16, seed: 748950612 },
+  { id:  59, target: 3, goal: 22, moves: 16, seed: 3711782127 },
+  { id:  60, target: 4, goal: 22, moves: 16, seed: 3345468945 },
+  { id:  61, target: 0, goal: 22, moves: 15, seed: 610427 },
+  { id:  62, target: 1, goal: 22, moves: 15, seed: 375328803 },
+  { id:  63, target: 2, goal: 23, moves: 15, seed: 2995923066 },
+  { id:  64, target: 3, goal: 23, moves: 15, seed: 2578227136 },
+  { id:  65, target: 4, goal: 23, moves: 15, seed: 1498444307 },
+  { id:  66, target: 0, goal: 23, moves: 15, seed: 660462 },
+  { id:  67, target: 1, goal: 24, moves: 15, seed: 707964886 },
+  { id:  68, target: 2, goal: 24, moves: 15, seed: 4127244397 },
+  { id:  69, target: 3, goal: 24, moves: 15, seed: 1124711968 },
+  { id:  70, target: 4, goal: 24, moves: 15, seed: 1698553324 },
+  { id:  71, target: 0, goal: 25, moves: 14, seed: 3668753010 },
+  { id:  72, target: 1, goal: 25, moves: 14, seed: 375167433 },
+  { id:  73, target: 2, goal: 25, moves: 14, seed: 2995819356 },
+  { id:  74, target: 3, goal: 25, moves: 14, seed: 2998122045 },
+  { id:  75, target: 4, goal: 26, moves: 14, seed: 3345323208 },
+  { id:  76, target: 0, goal: 24, moves: 14, seed: 2027322384 },
+  { id:  77, target: 1, goal: 24, moves: 14, seed: 2288705515 },
+  { id:  78, target: 2, goal: 24, moves: 14, seed: 2995806161 },
+  { id:  79, target: 3, goal: 24, moves: 14, seed: 3711459003 },
+  { id:  80, target: 4, goal: 24, moves: 14, seed: 1498786292 },
+  { id:  81, target: 0, goal: 25, moves: 14, seed: 810567 },
+  { id:  82, target: 1, goal: 25, moves: 14, seed: 3439103996 },
+  { id:  83, target: 2, goal: 25, moves: 14, seed: 748708631 },
+  { id:  84, target: 3, goal: 25, moves: 14, seed: 3711474990 },
+  { id:  85, target: 4, goal: 25, moves: 14, seed: 1498768487 },
+  { id:  86, target: 0, goal: 26, moves: 14, seed: 860602 },
+  { id:  87, target: 1, goal: 26, moves: 14, seed: 1854327204 },
+  { id:  88, target: 2, goal: 26, moves: 13, seed: 4127706521 },
+  { id:  89, target: 3, goal: 26, moves: 13, seed: 3711555677 },
+  { id:  90, target: 4, goal: 26, moves: 13, seed: 3601295339 },
+  { id:  91, target: 0, goal: 27, moves: 13, seed: 910637 },
+  { id:  92, target: 1, goal: 27, moves: 13, seed: 21826432 },
+  { id:  93, target: 2, goal: 27, moves: 13, seed: 2996143496 },
+  { id:  94, target: 3, goal: 27, moves: 13, seed: 1124953441 },
+  { id:  95, target: 4, goal: 27, moves: 13, seed: 869182209 },
+  { id:  96, target: 0, goal: 28, moves: 13, seed: 2654589201 },
+  { id:  97, target: 1, goal: 28, moves: 13, seed: 2736026144 },
+  { id:  98, target: 2, goal: 28, moves: 13, seed: 2133224059 },
+  { id:  99, target: 3, goal: 28, moves: 13, seed: 2578073573 },
+  { id: 100, target: 4, goal: 30, moves: 12, seed: 1126519759 },
 ];
 
 /* ---------- pure logic ---------- */
@@ -240,42 +346,75 @@ function bestMove(b, target, rnd = Math.random) {
     return picks.length ? picks[Math.floor(rnd() * picks.length)] : null;
 }
 
-/* greedy play-through: can this board reach TARGET within MOVES? */
-function simulateGoal(grid, target, rnd) {
+/* greedy play-through: can this board reach goal within moves? */
+function simulateGoal(grid, target, goal, moves, rnd) {
     let b = grid.map((row) => row.slice());
     let got = 0;
-    for (let i = 0; i < MOVES; i++) {
+    for (let i = 0; i < moves; i++) {
         const mv = bestMove(b, target, rnd);
         if (!mv) break;
         const res = resolveBoard(swapped(b, mv.r1, mv.c1, mv.r2, mv.c2), rnd);
         got += res.byType[target];
         b = res.board;
-        if (got >= TARGET) return got;
+        if (got >= goal) return got;
         if (!hasAnyMove(b)) break;
     }
     return got;
 }
 
 /* random level generator that verifies solvability before dealing */
-function generateSolvableLevel(seed, target) {
+function generateSolvableLevel(seed, target, goal, moves) {
     let best = null, bestGot = -1;
     for (let a = 0; a < 8; a++) {
         const rnd = rng((seed + a * 7919) >>> 0);
         const g = makeBoard(rnd);
-        const got = simulateGoal(g, target, rng((seed ^ (0x9e3779b9 + a * 2654435761)) >>> 0));
+        const got = simulateGoal(g, target, goal, moves, rng((seed ^ (0x9e3779b9 + a * 2654435761)) >>> 0));
         if (got > bestGot) {
             bestGot = got;
             best = g;
         }
-        if (got >= TARGET) break;
+        if (got >= goal) break;
     }
     return best;
 }
 
+function generateEndlessLevel(n) {
+    const tier = Math.max(1, n - CAMPAIGN_LEVELS);
+    const target = (n - 1) % TYPES;
+    const moves = Math.max(10, 14 - Math.floor(tier / 20));
+    const goal = Math.min(40, 26 + Math.floor(tier / 4));
+    const seed = ((n * 10007) ^ (tier * 2654435761) ^ (target * 374761393)) >>> 0;
+    return { id: n, target, goal, moves, seed };
+}
+
+function getLevel(n) {
+    if (n <= CAMPAIGN_LEVELS) return LEVELS[n - 1] || LEVELS[0];
+    return generateEndlessLevel(n);
+}
+
+function loadCampaignProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (raw.schema !== PROGRESS_SCHEMA) {
+            // Reset legacy progress
+            LEGACY_KEYS.forEach(k => { try { localStorage.removeItem(k); } catch {} });
+            return { schema: PROGRESS_SCHEMA, unlocked: 1, bestScore: 0 };
+        }
+        const unlocked = Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Math.floor(Number(raw.unlocked) || 1)));
+        const bestScore = Math.max(0, Number(raw.bestScore) || 0);
+        return { schema: PROGRESS_SCHEMA, unlocked, bestScore };
+    } catch {
+        return { schema: PROGRESS_SCHEMA, unlocked: 1, bestScore: 0 };
+    }
+}
+function saveCampaignProgress(p) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ schema: PROGRESS_SCHEMA, unlocked: p.unlocked, bestScore: p.bestScore })); } catch {}
+}
+
 export const _test = {
-    SIZE, TYPES, MOVES, TARGET, FOODS,
+    SIZE, TYPES, FOODS, CAMPAIGN_LEVELS,
     rng, makeBoard, findMatches, swapped, hasAnyMove,
-    clearCells, fallFill, resolveBoard, bestMove, simulateGoal, generateSolvableLevel,
+    clearCells, fallFill, resolveBoard, bestMove, simulateGoal, generateSolvableLevel, getLevel,
 };
 
 /* =============================================================
@@ -296,7 +435,7 @@ export function mount(root, context = {}) {
         hiddenChips: ["time"], /* puzzle tanpa timer */
       },
       info: [
-        { raw: `<span class="gui-chip fms-goal-chip">GOAL <span data-pgoal></span><b data-pcol>0</b>/${TARGET}</span>` },
+        { raw: `<span class="gui-chip fms-goal-chip">GOAL <span data-pgoal></span><b data-pcol>0</b>/<b data-pgoaln>0</b></span>` },
         { raw: '<span class="gui-chip" data-hud="status">Ready</span>' },
         { raw: '<span class="gui-chip" data-hud="msg" hidden></span>' },
       ],
@@ -318,8 +457,8 @@ export function mount(root, context = {}) {
         over: {
           title: '<span data-ovtitle>Game over</span>',
           body: '<p data-ovreason></p><p class="fms-best" data-ovbest></p>',
-          primary: "Play again", primaryAction: "restart", primaryAttrs: ' data-again',
-          actions: [{ label: "Exit game", attrs: ' data-exit' }],
+          primary: "Next level", primaryAction: "restart", primaryAttrs: ' data-again',
+          actions: [{ label: "Retry level", attrs: ' data-retry' }, { label: "Exit game", attrs: ' data-exit' }],
         },
         cheat: {
           title: "Cheats",
@@ -345,7 +484,7 @@ export function mount(root, context = {}) {
             { title: "Rules", items: [
               "Swap two adjacent treats to line up 3 or more of a kind.",
               "Cleared goal treats fill your counter; cascades multiply your score.",
-              `Collect ${TARGET} goal treats before your ${MOVES} moves run out.`,
+              "Reach the level goal before your moves run out. 100 handcrafted campaign levels, then endless 101+ generated levels.",
               "Mouse: drag a treat, or click two neighbors. Keyboard: arrows move the cursor, Space selects, an arrow swaps, Esc cancels. Touch: swipe, tap-tap, or use the D-pad.",
               "Shortcuts: H help · C cheats · P pause · R restart.",
             ] },
@@ -378,6 +517,7 @@ export function mount(root, context = {}) {
     const statusEl = $('[data-hud="status"]');
     const goalEl = $('[data-pgoal]');
     const colEl = $('[data-pcol]');
+    const goalNEl = $('[data-pgoaln]');
     const ov = {
         over: $('[data-ov="over"]'),
         cheat: $('[data-ov="cheat"]'),
@@ -398,9 +538,11 @@ export function mount(root, context = {}) {
     const tileEls = new Map();      /* tileKey -> {el, r, c, t} */
     let lastReject = 0;
     let lastTarget = -1;
+    let lastGoal = -1;
     let timers = [];                /* pausable setTimeout records */
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* ignore */ }
+    let progress = loadCampaignProgress();
+    let levelNum = Math.max(1, progress.unlocked || 1);
+    let best = progress.bestScore || 0;
 
     /* Overlays: help > cheats > pause. While any is open the clock is frozen.
        How to play is shown on every entry, before the first move. */
@@ -576,10 +718,14 @@ export function mount(root, context = {}) {
             lastTarget = state.target;
             goalEl.innerHTML = miniGoalSvg(state.target);
         }
+        if (state.goal !== lastGoal) {
+            lastGoal = state.goal;
+            if (goalNEl) goalNEl.textContent = String(state.goal);
+        }
         colEl.textContent = state.player.collected;
         let status = "Ready";
         if (state.phase === "over") {
-            status = state.winner === "win" ? "You win" : "Out of moves";
+            status = state.winner === "win" ? "Level clear" : "Out of moves";
         } else if (state.phase === "resolving") {
             status = "Resolving...";
         } else if (paused) {
@@ -588,6 +734,7 @@ export function mount(root, context = {}) {
             status = "Your turn";
         }
         statusEl.textContent = status;
+        ui.setChip("level", levelNum > CAMPAIGN_LEVELS ? `${levelNum} ∞` : String(levelNum));
         ui.setChip("score", state.player.score);
         ui.setChip("best", best);
         ui.setChip("moves", state.unlimited ? "\u221e" : state.player.moves);
@@ -616,11 +763,15 @@ export function mount(root, context = {}) {
     function renderOver() {
         if (state.phase !== "over") return;
         const won = state.winner === "win";
-        ovTitle.textContent = won ? "You win!" : "Out of moves";
+        const isLast = levelNum === CAMPAIGN_LEVELS;
+        ovTitle.textContent = won ? (isLast ? "Campaign complete!" : "Level clear!") : "Out of moves";
         ovTitle.style.color = won ? "#34d399" : "#f87171";
         const p = state.player;
-        ovReason.textContent = p.collected + "/" + TARGET + " goal treats \u00b7 " + p.score + " pts";
-        ovBest.textContent = "Best score: " + best + (state.cheated ? " \u00b7 cheats used" : "");
+        ovReason.textContent = `Level ${levelNum}${levelNum > CAMPAIGN_LEVELS ? " (Endless)" : ""} · ${p.collected}/${state.goal} goal treats · ${p.score} pts`;
+        const bestNote = state.cheated ? " · cheats used" : "";
+        ovBest.textContent = `Best score: ${best}${bestNote}${won && isLast ? " · Endless 101+ unlocked!" : ""}`;
+        const againBtn = ov.over.querySelector("[data-again]");
+        if (againBtn) againBtn.textContent = won ? (isLast ? "Start endless" : "Next level") : "Try again";
     }
 
     function render() {
@@ -638,32 +789,47 @@ export function mount(root, context = {}) {
     const publish = () => render();
 
     /* ---------- game setup (singleplayer) ---------- */
-    function newGame() {
+    function loadLevel(n) {
         clearTimers();
         sel = null;
         hint = null;
         drag = null;
         lastReject = 0;
-        const seed = (Math.random() * 0x7fffffff) | 0;
-        const target = Math.floor(Math.random() * TYPES);
-        const grid = generateSolvableLevel(seed, target);
+        lastTarget = -1;
+        lastGoal = -1;
+        tileEls.clear();
+        tilesG.replaceChildren();
+        levelNum = Math.max(1, Math.floor(n));
+        const cfg0 = getLevel(levelNum);
+        let cfg = { ...cfg0 };
+        let grid = null;
+        for (let attempt = 0; attempt < 12; attempt++) {
+            const seed = (cfg.seed + attempt * 7919) >>> 0;
+            const g = generateSolvableLevel(seed, cfg.target, cfg.goal, cfg.moves);
+            const got = simulateGoal(g, cfg.target, cfg.goal, cfg.moves, rng((seed ^ 0x9e3779b9) >>> 0));
+            if (got >= cfg.goal) { grid = g; cfg.seed = seed; break; }
+            if (!grid) grid = g;
+        }
+        if (!grid) grid = makeBoard(rng(cfg.seed >>> 0));
         let nid = 1;
         const board = grid.map((row) => row.map((t) => ({ t, id: nid++ })));
         state = {
-            v: 1,
+            v: 2,
             gid: Math.random().toString(36).slice(2, 9),
-            seed,
+            levelNum,
+            seed: cfg.seed,
             board,
             nextId: nid,
-            target,
-            player: { collected: 0, score: 0, moves: MOVES },
+            target: cfg.target,
+            goal: cfg.goal,
+            player: { collected: 0, score: 0, moves: cfg.moves },
             phase: "playing",
             winner: null,
             cascade: 0,
             unlimited: false,
             cheated: false,
             reject: null,
-            msg: { text: "Collect " + TARGET + " goal treats in " + MOVES + " moves", mood: "" },
+            msg: { text: `Level ${levelNum}: collect ${cfg.goal} ${FOODS[cfg.target].name.toLower()} treats in ${cfg.moves} moves`, mood: "" },
         };
         publish();
     }
@@ -701,7 +867,7 @@ export function mount(root, context = {}) {
 
     function finishResolve() {
         const p = state.player;
-        if (p.collected >= TARGET) {
+        if (p.collected >= state.goal) {
             over(true);
             return;
         }
@@ -721,16 +887,20 @@ export function mount(root, context = {}) {
         state.phase = "over";
         state.winner = won ? "win" : "lose";
         state.msg = {
-            text: won ? "You win!" : "Out of moves",
+            text: won ? (levelNum === CAMPAIGN_LEVELS ? "Campaign complete!" : "Level clear!") : "Out of moves",
             mood: won ? "good" : "bad",
         };
         if (!state.cheated) {
             const sc = state.player.score;
             if (sc > best) {
                 best = sc;
-                try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ }
+                progress.bestScore = best;
             }
         }
+        if (won) {
+            progress.unlocked = Math.max(progress.unlocked || 1, Math.min(CAMPAIGN_LEVELS + 9999, levelNum + 1));
+        }
+        saveCampaignProgress(progress);
         publish();
     }
 
@@ -754,7 +924,7 @@ export function mount(root, context = {}) {
                 return;
             }
         }
-        const grid = generateSolvableLevel((Math.random() * 0x7fffffff) | 0, state.target);
+        const grid = generateSolvableLevel(((Math.random() * 0x7fffffff) | 0) >>> 0, state.target, state.goal, state.player.moves);
         state.board = grid.map((row) => row.map((t) => ({ t, id: state.nextId++ })));
         state.msg = { text: "No moves \u00b7 fresh board dealt", mood: "good" };
     }
@@ -772,7 +942,7 @@ export function mount(root, context = {}) {
             case "goal":
                 if (state.phase !== "playing") return;
                 me.collected += 5;
-                if (me.collected >= TARGET) { over(true); return; }
+                if (me.collected >= state.goal) { over(true); return; }
                 state.msg = { text: "Cheat: +5 goal treats", mood: "good" };
                 break;
             case "hint": {
@@ -792,7 +962,7 @@ export function mount(root, context = {}) {
                 break;
             case "win":
                 if (state.phase !== "playing") return;
-                me.collected = Math.max(me.collected, TARGET);
+                me.collected = Math.max(me.collected, state.goal);
                 over(true);
                 return;
             default:
@@ -827,7 +997,10 @@ export function mount(root, context = {}) {
         } else if (action.type === "cheat") {
             applyCheat(action.kind);
         } else if (action.type === "restart") {
-            newGame();
+            loadLevel(levelNum);
+        } else if (action.type === "next") {
+            const won = state.phase === "over" && state.winner === "win";
+            loadLevel(won ? levelNum + 1 : levelNum);
         }
     }
 
@@ -1028,7 +1201,18 @@ export function mount(root, context = {}) {
         const ch = t.closest("[data-cheat]");
         if (ch) { applyCheat(ch.dataset.cheat); return; }
         if (t.closest('[data-act="pad"]')) { ui.app.classList.toggle("touch"); return; }
-        if (t.closest("[data-restart]") || t.closest("[data-again]") || t.closest('[data-act="restart"]')) {
+        if (t.closest("[data-retry]")) {
+            helpOpen = false; cheatsOpen = false; paused = false; render();
+            loadLevel(levelNum);
+            return;
+        }
+        if (t.closest("[data-again]")) {
+            helpOpen = false; cheatsOpen = false; paused = false; render();
+            const won = state && state.phase === "over" && state.winner === "win";
+            loadLevel(won ? levelNum + 1 : levelNum);
+            return;
+        }
+        if (t.closest("[data-restart]") || t.closest('[data-act="restart"]')) {
             restartGame();
         }
     }
@@ -1060,8 +1244,8 @@ export function mount(root, context = {}) {
     hitG.addEventListener("pointercancel", onPointerCancel);
     focusRoot();
 
-    /* ---------- solo: deal the first board on mount ---------- */
-    newGame();
+    /* ---------- solo: load campaign level on mount ---------- */
+    loadLevel(levelNum);
 
     return {
         destroy() {

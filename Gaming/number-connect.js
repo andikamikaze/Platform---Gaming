@@ -56,6 +56,109 @@ export const META = {
     bestKey: "numberConnectBest",
 };
 
+const LEVELS = [
+  { id:1, target:64, grid:[[2,2,2,4,2,4],[4,4,2,2,4,2],[4,2,2,2,4,2],[2,4,2,2,2,2],[2,2,2,2,2,2],[2,2,2,2,2,2]] },
+  { id:2, target:64, grid:[[2,2,2,4,2,4],[2,4,2,2,2,8],[2,2,2,4,2,2],[2,2,2,2,2,2],[2,2,2,2,4,2],[2,4,2,4,4,8]] },
+  { id:3, target:64, grid:[[2,2,4,2,2,2],[2,2,4,2,4,4],[8,4,2,2,2,8],[2,4,2,2,2,4],[4,2,4,2,2,4],[2,2,2,2,4,2]] },
+  { id:4, target:64, grid:[[2,2,2,8,4,4],[8,2,4,2,2,4],[4,4,2,2,2,4],[4,4,2,2,4,2],[4,8,4,2,2,4],[2,2,2,2,4,2]] },
+  { id:5, target:64, grid:[[4,4,2,2,2,4],[4,8,4,2,2,4],[2,2,2,2,4,2],[2,4,2,2,2,2],[2,2,2,4,2,2],[2,2,2,2,2,2]] },
+  { id:6, target:64, grid:[[2,4,2,2,4,2],[4,4,2,2,2,2],[4,2,2,2,2,8],[2,2,2,2,8,2],[2,4,2,2,8,2],[2,2,4,2,4,2]] },
+  { id:7, target:64, grid:[[4,2,4,2,2,4],[2,4,2,4,2,8],[2,4,2,2,2,2],[2,4,2,2,4,2],[2,2,4,2,2,2],[2,2,2,2,4,2]] },
+  { id:8, target:64, grid:[[2,2,2,2,2,4],[4,2,2,2,2,4],[2,4,2,2,2,2],[2,4,2,2,2,2],[2,2,4,2,2,2],[4,4,2,2,2,2]] },
+  { id:9, target:64, grid:[[4,2,4,2,2,4],[2,2,4,2,2,2],[2,4,2,2,2,4],[8,2,2,2,2,8],[2,4,4,2,2,4],[2,2,2,2,2,2]] },
+  { id:10, target:64, grid:[[2,2,2,4,4,4],[2,2,2,4,2,4],[4,2,4,2,8,2],[2,4,2,2,2,2],[2,2,2,4,2,2],[4,4,2,4,4,2]] },
+  { id:11, target:64, grid:[[2,4,2,4,4,2],[2,2,2,2,2,4],[4,2,2,2,4,8],[2,2,4,2,2,2],[8,8,2,4,8,4],[2,4,4,2,4,8]] },
+  { id:12, target:64, grid:[[4,2,8,4,8,2],[2,2,2,2,8,4],[4,2,2,4,2,2],[4,4,2,2,2,4],[2,2,8,2,4,2],[4,8,4,2,8,2]] },
+  { id:13, target:64, grid:[[4,2,4,2,4,2],[2,2,2,8,2,2],[8,2,2,4,4,2],[2,2,8,4,4,4],[2,4,4,2,4,2],[4,2,2,8,2,2]] },
+  { id:14, target:64, grid:[[4,2,4,2,2,2],[2,4,8,8,8,2],[2,2,2,2,2,4],[4,2,2,8,2,2],[2,2,4,2,8,2],[2,2,2,2,2,8]] },
+  { id:15, target:64, grid:[[4,4,4,2,2,2],[2,4,8,2,2,2],[2,2,2,2,2,4],[2,4,4,4,2,2],[2,8,2,2,8,2],[2,2,2,2,2,4]] },
+  { id:16, target:64, grid:[[4,2,2,8,4,2],[2,2,2,8,2,2],[2,4,4,2,2,2],[2,2,8,2,2,4],[2,8,4,2,2,2],[2,2,2,2,8,4]] },
+  { id:17, target:64, grid:[[2,2,2,4,8,8],[2,8,4,8,2,2],[2,2,2,4,2,4],[2,4,2,2,4,4],[4,8,2,8,2,8],[4,2,2,2,2,2]] },
+  { id:18, target:64, grid:[[2,4,2,8,4,2],[4,2,8,2,2,2],[4,8,8,4,2,2],[4,4,4,8,2,2],[4,2,2,2,2,4],[2,2,8,4,2,2]] },
+  { id:19, target:64, grid:[[2,2,2,4,2,8],[2,8,2,4,8,2],[2,2,4,4,4,8],[4,2,2,8,8,2],[4,2,2,4,2,2],[2,2,2,8,2,4]] },
+  { id:20, target:64, grid:[[4,4,2,4,4,4],[4,8,2,2,2,4],[8,2,2,8,2,4],[4,4,2,2,2,8],[2,2,2,2,8,4],[4,2,2,2,2,2]] },
+  { id:21, target:128, grid:[[8,8,4,2,8,4],[2,2,2,2,8,4],[2,4,2,2,8,4],[8,2,2,2,2,8],[4,2,4,8,4,2],[2,4,2,2,4,4]] },
+  { id:22, target:128, grid:[[4,2,2,2,2,2],[4,4,2,2,8,2],[2,2,2,2,8,4],[4,2,4,8,8,2],[2,2,2,8,8,8],[2,2,2,4,4,2]] },
+  { id:23, target:128, grid:[[4,8,4,2,2,4],[4,2,4,4,4,4],[2,2,4,2,2,8],[2,4,2,4,4,2],[8,2,8,4,2,2],[2,2,4,4,8,2]] },
+  { id:24, target:128, grid:[[2,8,8,2,4,4],[4,2,2,2,2,2],[2,2,2,2,2,2],[4,2,2,2,2,2],[4,2,4,4,8,2],[2,4,4,4,2,2]] },
+  { id:25, target:128, grid:[[2,2,2,4,4,4],[2,2,2,4,4,4],[2,2,2,2,8,2],[8,8,2,8,4,8],[4,2,8,2,2,2],[4,2,4,2,4,4]] },
+  { id:26, target:128, grid:[[2,4,8,2,2,8],[2,8,2,2,2,8],[2,2,8,2,2,2],[2,2,2,4,2,2],[2,4,2,4,2,4],[2,2,4,2,8,2]] },
+  { id:27, target:128, grid:[[2,2,2,2,4,4],[8,2,8,2,2,4],[4,2,2,2,8,2],[2,2,2,4,2,2],[8,2,8,2,4,8],[4,2,4,8,4,4]] },
+  { id:28, target:128, grid:[[4,2,2,2,4,4],[2,4,2,8,2,4],[2,2,2,2,2,2],[4,2,8,2,8,2],[4,4,2,2,4,2],[8,2,4,4,2,2]] },
+  { id:29, target:128, grid:[[2,2,4,2,2,8],[4,4,2,4,2,2],[8,4,2,2,2,2],[4,8,4,2,4,2],[2,2,2,4,8,2],[8,2,2,4,4,2]] },
+  { id:30, target:128, grid:[[2,8,4,8,2,4],[2,2,8,2,2,2],[4,8,2,8,2,4],[2,2,2,4,8,2],[2,4,2,8,8,2],[8,2,4,4,2,2]] },
+  { id:31, target:128, grid:[[8,16,2,2,2,2],[2,4,2,4,8,8],[4,4,8,8,2,2],[4,16,16,4,4,2],[4,2,16,2,8,4],[4,8,4,8,2,4]] },
+  { id:32, target:128, grid:[[2,2,2,2,2,2],[2,2,8,2,4,2],[2,4,2,16,4,2],[2,8,2,4,4,4],[16,2,2,4,4,4],[4,4,8,4,8,4]] },
+  { id:33, target:128, grid:[[2,2,2,2,2,2],[8,4,4,2,4,2],[2,2,2,2,2,2],[2,4,2,2,8,2],[2,4,2,2,8,4],[2,4,4,4,2,4]] },
+  { id:34, target:128, grid:[[2,16,4,2,8,4],[8,2,2,8,8,8],[2,2,4,4,4,4],[16,2,2,2,2,2],[2,4,4,4,2,4],[8,2,8,8,4,2]] },
+  { id:35, target:128, grid:[[2,4,4,2,8,4],[2,8,4,8,8,4],[2,2,4,2,4,4],[2,2,4,2,2,2],[2,8,2,2,4,2],[2,2,2,8,4,2]] },
+  { id:36, target:128, grid:[[4,2,4,8,4,2],[2,4,4,2,2,2],[8,8,4,8,4,16],[2,4,2,2,4,4],[2,2,8,4,2,8],[2,8,8,4,2,2]] },
+  { id:37, target:128, grid:[[2,2,2,8,4,2],[8,8,4,4,4,2],[8,2,2,2,2,2],[2,2,4,2,2,4],[2,16,4,4,8,2],[2,4,4,2,8,8]] },
+  { id:38, target:128, grid:[[16,2,2,2,8,4],[4,2,4,2,8,8],[2,2,2,2,16,2],[2,8,4,8,4,4],[16,2,4,8,2,4],[8,2,4,8,8,4]] },
+  { id:39, target:128, grid:[[2,16,4,4,2,4],[2,8,4,8,4,8],[2,4,4,2,2,4],[2,8,2,2,4,8],[2,4,2,2,4,4],[8,4,8,8,4,2]] },
+  { id:40, target:128, grid:[[8,4,4,4,4,4],[2,2,4,2,2,8],[2,4,4,2,2,2],[16,2,16,2,4,2],[4,4,2,2,4,4],[4,4,4,16,2,2]] },
+  { id:41, target:256, grid:[[4,4,2,2,4,4],[2,4,2,4,4,4],[2,2,2,2,4,2],[4,4,2,2,2,16],[8,8,4,4,2,2],[16,8,4,2,2,2]] },
+  { id:42, target:256, grid:[[16,2,4,2,4,4],[2,8,2,4,2,2],[2,2,2,4,4,8],[2,4,4,4,4,2],[4,2,16,8,4,4],[2,2,2,8,2,2]] },
+  { id:43, target:256, grid:[[8,2,4,4,8,4],[4,8,4,2,2,2],[4,4,8,4,4,2],[16,2,8,4,4,2],[2,4,8,2,4,8],[4,2,4,4,2,4]] },
+  { id:44, target:256, grid:[[4,2,2,4,2,4],[4,2,2,2,2,2],[4,4,4,4,16,2],[4,4,2,2,4,8],[2,2,2,2,8,2],[4,2,2,8,8,8]] },
+  { id:45, target:256, grid:[[2,4,8,4,4,8],[16,4,4,8,16,4],[2,2,2,8,2,8],[2,2,16,4,4,4],[16,2,2,2,8,2],[2,2,8,2,8,2]] },
+  { id:46, target:256, grid:[[2,2,4,2,2,8],[4,2,4,4,2,2],[4,4,2,4,2,16],[2,8,2,2,2,2],[16,4,4,8,4,4],[4,2,2,4,2,2]] },
+  { id:47, target:256, grid:[[4,8,8,2,4,2],[8,4,16,4,2,2],[4,2,4,2,4,2],[2,4,2,4,2,2],[4,2,4,4,16,8],[2,4,4,2,2,2]] },
+  { id:48, target:256, grid:[[4,4,2,2,2,2],[8,4,4,2,2,4],[8,4,2,2,2,4],[4,8,8,2,8,4],[4,8,2,2,4,2],[8,8,2,4,2,4]] },
+  { id:49, target:256, grid:[[4,2,16,2,2,2],[4,4,4,2,8,8],[2,4,2,2,2,2],[2,4,4,8,8,16],[4,2,4,4,2,16],[4,8,8,2,4,16]] },
+  { id:50, target:256, grid:[[16,4,2,16,4,2],[8,2,2,8,2,2],[2,4,2,2,4,2],[2,2,4,2,2,4],[8,2,2,2,2,8],[8,2,4,2,8,4]] },
+  { id:51, target:256, grid:[[4,2,16,8,4,2],[2,4,2,4,4,8],[2,4,4,4,4,8],[2,8,2,8,2,2],[2,2,2,8,2,2],[4,2,4,2,4,2]] },
+  { id:52, target:256, grid:[[4,2,2,2,4,4],[4,4,2,2,4,2],[4,2,8,4,4,2],[2,2,2,8,2,2],[4,8,2,4,2,2],[2,2,4,2,4,4]] },
+  { id:53, target:256, grid:[[2,2,8,4,2,2],[2,2,8,2,2,8],[2,4,4,2,4,4],[2,8,2,4,4,8],[2,2,8,4,2,2],[4,16,4,8,16,4]] },
+  { id:54, target:256, grid:[[2,4,2,2,4,2],[2,8,8,2,2,2],[2,2,2,2,2,8],[4,2,2,4,2,2],[2,16,2,4,2,2],[4,4,4,4,2,4]] },
+  { id:55, target:256, grid:[[4,16,4,4,4,8],[4,2,4,4,4,4],[2,4,2,2,4,2],[2,8,2,8,4,4],[2,4,2,4,4,4],[4,2,8,4,2,8]] },
+  { id:56, target:256, grid:[[2,8,2,4,2,4],[8,2,4,2,2,4],[2,8,4,2,2,2],[2,2,8,8,4,2],[2,4,2,2,2,4],[8,2,8,2,4,2]] },
+  { id:57, target:256, grid:[[8,8,2,2,4,8],[2,4,8,2,8,2],[8,16,2,2,4,4],[2,4,4,8,2,4],[2,2,4,2,8,4],[2,2,8,4,4,2]] },
+  { id:58, target:256, grid:[[2,2,2,4,4,4],[16,2,2,2,4,4],[2,2,4,4,2,4],[2,4,2,2,4,8],[2,4,2,16,2,4],[4,4,2,4,2,4]] },
+  { id:59, target:256, grid:[[8,4,4,4,2,2],[4,2,2,2,8,16],[4,16,2,2,4,4],[2,2,2,4,2,4],[4,2,4,2,4,2],[8,8,8,2,8,8]] },
+  { id:60, target:256, grid:[[2,4,8,4,8,2],[16,2,8,2,2,16],[2,2,2,4,2,8],[2,8,2,2,2,2],[4,8,4,2,2,16],[2,2,16,8,2,4]] },
+  { id:61, target:512, grid:[[8,2,8,2,4,4],[4,8,2,2,2,2],[4,16,8,8,2,2],[4,2,4,4,2,8],[16,2,2,2,4,4],[2,8,4,4,16,2]] },
+  { id:62, target:512, grid:[[2,4,8,16,2,2],[2,4,2,2,2,2],[2,2,16,4,2,2],[4,2,4,2,4,4],[8,8,8,4,4,2],[4,2,2,2,2,16]] },
+  { id:63, target:512, grid:[[4,16,2,2,4,2],[4,8,8,2,4,2],[16,16,8,2,4,2],[2,4,2,4,16,4],[2,2,2,16,4,4],[8,2,4,2,4,2]] },
+  { id:64, target:512, grid:[[8,4,4,8,4,16],[2,2,4,8,8,8],[2,2,4,4,8,8],[4,2,2,4,4,16],[4,8,4,8,4,8],[4,4,4,8,16,8]] },
+  { id:65, target:512, grid:[[8,4,4,8,16,2],[2,4,8,8,8,4],[2,4,8,16,4,2],[4,4,4,2,8,2],[2,4,2,4,2,4],[4,8,8,4,2,2]] },
+  { id:66, target:512, grid:[[8,2,2,4,2,16],[2,4,2,16,4,4],[4,2,2,16,8,2],[16,8,4,2,2,8],[8,16,8,2,8,16],[2,2,2,8,2,4]] },
+  { id:67, target:512, grid:[[8,2,2,2,2,4],[16,16,4,2,4,4],[8,2,4,4,2,8],[4,2,4,2,2,4],[2,4,4,8,4,8],[16,16,4,2,2,8]] },
+  { id:68, target:512, grid:[[4,4,4,2,8,4],[2,4,8,2,2,4],[2,2,8,4,4,2],[16,16,2,8,4,4],[4,4,2,2,2,2],[4,2,4,4,8,16]] },
+  { id:69, target:512, grid:[[8,2,2,2,2,2],[4,2,4,4,8,2],[2,4,16,2,2,16],[8,4,4,2,2,2],[8,4,8,4,8,8],[4,4,8,2,2,2]] },
+  { id:70, target:512, grid:[[8,2,2,4,2,2],[16,4,4,2,2,8],[4,4,4,4,2,4],[4,4,2,16,16,8],[4,4,4,8,2,4],[2,2,2,2,2,2]] },
+  { id:71, target:512, grid:[[8,2,8,4,4,2],[8,2,4,8,2,8],[8,4,8,16,4,16],[2,2,4,4,4,16],[8,8,2,2,4,8],[2,4,2,4,4,2]] },
+  { id:72, target:512, grid:[[4,8,2,2,8,2],[4,8,2,8,4,2],[4,8,4,2,8,4],[8,2,2,4,2,4],[4,16,4,4,8,2],[2,4,8,4,2,2]] },
+  { id:73, target:512, grid:[[2,2,4,2,2,4],[8,2,4,4,8,2],[2,8,8,2,2,4],[2,16,16,4,2,4],[2,8,16,8,4,16],[2,4,2,4,4,4]] },
+  { id:74, target:512, grid:[[4,2,8,8,8,2],[4,16,4,16,2,4],[4,2,2,4,8,4],[2,2,4,2,4,4],[16,4,4,2,16,8],[4,2,2,4,8,16]] },
+  { id:75, target:512, grid:[[2,16,4,8,4,8],[2,8,8,4,16,2],[2,4,2,2,2,8],[16,4,4,4,2,4],[4,4,2,4,2,4],[2,16,4,2,2,2]] },
+  { id:76, target:512, grid:[[8,2,2,4,4,16],[2,2,4,4,4,16],[4,4,8,4,4,16],[2,4,4,16,8,2],[2,2,8,2,4,2],[8,2,4,8,16,4]] },
+  { id:77, target:512, grid:[[2,4,4,8,2,2],[16,8,2,4,2,2],[4,8,8,4,4,16],[4,4,2,4,8,16],[16,8,16,16,2,8],[4,8,8,8,2,4]] },
+  { id:78, target:512, grid:[[2,2,4,2,16,4],[4,8,2,16,4,4],[2,2,16,4,4,2],[2,2,4,2,2,4],[2,4,8,2,8,4],[4,16,2,16,8,16]] },
+  { id:79, target:512, grid:[[4,4,2,4,8,2],[8,16,8,4,8,4],[8,8,8,4,4,2],[2,4,2,4,2,4],[2,2,4,16,2,4],[4,8,4,4,2,4]] },
+  { id:80, target:512, grid:[[4,16,8,16,8,2],[2,2,8,4,4,8],[8,4,2,2,4,8],[2,4,8,4,2,2],[8,2,8,4,2,4],[8,2,4,2,8,2]] },
+  { id:81, target:512, grid:[[4,2,4,2,2,4],[16,2,4,2,16,2],[2,4,4,2,2,8],[4,4,8,8,16,4],[2,2,8,4,4,4],[2,4,4,8,2,4]] },
+  { id:82, target:512, grid:[[2,4,2,2,4,8],[2,2,16,2,8,16],[2,2,8,4,2,2],[2,2,8,2,4,16],[8,4,16,2,8,16],[4,8,4,2,2,2]] },
+  { id:83, target:512, grid:[[8,8,4,16,8,2],[2,8,2,2,2,2],[2,4,2,2,2,2],[8,4,8,8,8,2],[2,2,2,4,8,8],[4,2,16,2,4,4]] },
+  { id:84, target:512, grid:[[2,4,2,8,2,4],[4,4,2,2,2,16],[4,2,2,16,8,2],[8,16,4,2,2,8],[16,4,4,4,2,2],[2,2,2,16,2,8]] },
+  { id:85, target:512, grid:[[2,4,4,4,8,8],[2,4,4,2,2,16],[16,2,2,4,2,8],[4,4,4,8,4,4],[4,16,2,2,16,2],[4,4,2,8,8,2]] },
+  { id:86, target:1024, grid:[[2,16,2,8,4,16],[2,16,4,2,2,2],[4,4,8,2,2,16],[4,2,2,8,4,8],[8,4,8,4,4,4],[4,4,2,8,16,2]] },
+  { id:87, target:1024, grid:[[4,4,4,4,4,8],[2,2,8,4,4,4],[8,8,16,4,8,4],[2,4,2,4,8,4],[2,2,4,2,2,4],[4,2,4,2,8,2]] },
+  { id:88, target:1024, grid:[[4,4,4,4,4,2],[4,4,16,8,2,4],[4,2,8,16,4,2],[4,2,2,16,4,8],[4,2,4,2,4,2],[4,2,8,4,2,2]] },
+  { id:89, target:1024, grid:[[16,4,16,2,8,2],[2,4,8,16,2,4],[2,8,4,2,16,4],[2,4,16,2,2,8],[4,4,8,16,4,8],[2,8,2,2,2,4]] },
+  { id:90, target:1024, grid:[[2,4,2,16,4,16],[4,2,8,16,4,2],[16,8,2,2,2,8],[4,2,8,2,2,8],[16,4,4,4,4,2],[4,4,4,16,8,2]] },
+  { id:91, target:1024, grid:[[4,8,2,8,2,4],[8,8,8,2,2,16],[8,4,4,2,2,2],[2,2,4,8,2,2],[4,2,2,4,8,2],[16,8,8,8,2,4]] },
+  { id:92, target:1024, grid:[[16,2,2,8,8,2],[8,8,8,8,2,4],[4,8,2,8,8,8],[2,8,2,4,4,4],[2,2,4,8,8,16],[4,2,16,2,8,2]] },
+  { id:93, target:1024, grid:[[4,16,4,2,2,8],[2,4,4,4,2,8],[4,4,8,4,2,2],[4,4,2,2,8,4],[4,4,2,8,8,4],[4,8,2,8,16,4]] },
+  { id:94, target:1024, grid:[[4,8,2,4,2,4],[16,4,8,2,4,8],[4,16,2,4,16,4],[4,4,4,4,2,4],[4,2,2,4,2,2],[2,16,8,8,16,4]] },
+  { id:95, target:1024, grid:[[4,4,2,4,2,4],[2,4,2,2,2,2],[8,2,4,8,4,4],[4,4,4,2,4,8],[2,16,8,16,8,2],[2,4,2,2,4,2]] },
+  { id:96, target:1024, grid:[[4,16,16,8,4,4],[16,4,16,8,4,2],[4,2,16,8,2,2],[8,2,2,2,2,2],[16,16,16,8,8,2],[2,8,4,4,8,4]] },
+  { id:97, target:1024, grid:[[2,4,16,2,4,8],[8,4,8,2,16,8],[4,2,16,8,2,4],[2,4,8,4,2,2],[4,16,2,2,4,2],[8,4,4,4,4,2]] },
+  { id:98, target:1024, grid:[[4,16,8,16,4,2],[2,4,4,2,16,4],[2,16,4,4,4,8],[8,2,4,4,4,4],[16,4,4,4,4,2],[4,2,8,2,4,2]] },
+  { id:99, target:1024, grid:[[4,8,4,8,16,2],[4,16,8,2,8,2],[4,4,4,16,2,8],[4,4,8,2,4,16],[4,4,2,4,8,2],[2,4,2,16,2,8]] },
+  { id:100, target:1024, grid:[[16,2,4,2,2,2],[4,2,2,4,2,2],[2,16,8,8,8,2],[8,2,4,2,2,2],[2,8,2,4,8,2],[2,2,2,2,4,8]] },
+];
+
 export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"number-connect"), GAME_CSS);
     const { onExit = () => { }, category = META.category } = context;
@@ -74,8 +177,8 @@ export function mount(root, context = {}) {
     let prevStatus = "", prevRound = 0;
     let padOn = false, padConsumed = false;
     const padHold = { delay: null, repeat: null };
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* private mode */ }
+    let campaign = loadCampaign();
+    let best = campaign.bestScore || 0;
 
     /* Timer sadar-pause. */
     const timers = new Map();
@@ -261,13 +364,37 @@ export function mount(root, context = {}) {
 
     /* ================= constants ================= */
     const N = 6, PAD = 6, CELL = 60, STEP = 66, VW = 402;
-    const TARGETS = [64, 128, 256, 512];
+    const TARGETS = [64, 128, 256, 512, 1024, 2048];
+    const CAMPAIGN_KEY = "numberConnectCampaign_v1";
+    const CAMPAIGN_SCHEMA = 1;
     const COLORS = {
         2: "#ffffff", 4: "#f8fafc", 8: "#f1f5f9", 16: "#e2e8f0",
         32: "#ccfbf1", 64: "#99f6e4", 128: "#5eead4", 256: "#2dd4bf",
         512: "#14b8a6", 1024: "#0d9488", 2048: "#0f766e", 4096: "#115e59", 8192: "#134e4a",
     };
-    const targetFor = (lv) => TARGETS[Math.min(lv - 1, TARGETS.length - 1)];
+    const targetForLevel = (lv) => {
+        if (lv <= LEVELS.length) return LEVELS[lv - 1].target;
+        if (lv <= 150) return 512;
+        if (lv <= 220) return 1024;
+        return 2048;
+    };
+    const targetFor = targetForLevel;
+    const loadCampaign = () => {
+        try {
+            const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "{}");
+            if (raw && raw.schema === CAMPAIGN_SCHEMA) {
+                return {
+                    schema: CAMPAIGN_SCHEMA,
+                    unlocked: Math.max(1, Math.min(LEVELS.length + 1, Math.floor(Number(raw.unlocked) || 1))),
+                    bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
+                };
+            }
+        } catch (e) { /* ignore */ }
+        return { schema: CAMPAIGN_SCHEMA, unlocked: 1, bestScore: 0 };
+    };
+    const saveCampaign = (p) => {
+        try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ ...p, schema: CAMPAIGN_SCHEMA })); } catch (e) { /* ignore */ }
+    };
     const xOf = (c) => PAD + c * STEP, yOf = (r) => PAD + r * STEP;
     const cxOf = (c) => xOf(c) + CELL / 2, cyOf = (r) => yOf(r) + CELL / 2;
     const fsOf = (v) => (v < 100 ? 22 : v < 1000 ? 19 : 16);
@@ -364,14 +491,20 @@ export function mount(root, context = {}) {
        tercapai; jalur kemenangan disimpan sebagai sertifikat. Distribusi
        angka diperkaya per level. Fallback: papan "subur" semua 2 yang
        juga diverifikasi (praktis selalu lolos). */
-    function spawnVal(level) {
+    function spawnVal(level, target) {
         const r = Math.random();
-        let p2, p4;
-        if (level <= 1) { p2 = 0.60; p4 = 0.30; }
-        else if (level === 2) { p2 = 0.50; p4 = 0.35; }
-        else if (level === 3) { p2 = 0.42; p4 = 0.36; }
-        else { p2 = 0.34; p4 = 0.38; }
-        return r < p2 ? 2 : r < p2 + p4 ? 4 : 8;
+        const t = target || targetForLevel(level);
+        let p2, p4, p8, p16;
+        if (t <= 64) { p2 = 0.62; p4 = 0.30; p8 = 0.08; p16 = 0; }
+        else if (t <= 128) { p2 = 0.52; p4 = 0.34; p8 = 0.14; p16 = 0; }
+        else if (t <= 256) { p2 = 0.44; p4 = 0.36; p8 = 0.18; p16 = 0.02; }
+        else if (t <= 512) { p2 = 0.36; p4 = 0.38; p8 = 0.22; p16 = 0.04; }
+        else { p2 = 0.30; p4 = 0.36; p8 = 0.26; p16 = 0.08; }
+        const roll = r;
+        if (roll < p2) return 2;
+        if (roll < p2 + p4) return 4;
+        if (roll < p2 + p4 + p8) return 8;
+        return 16;
     }
 
     function findSolution(grid, target, rollouts = 40, cap = 320, budgetMs = 260) {
@@ -399,18 +532,45 @@ export function mount(root, context = {}) {
 
     function generateBoard(level, target) {
         const t0 = nowMs();
-        for (let att = 0; att < 10 && nowMs() - t0 < 400; att++) {
+        const tgt = target || targetForLevel(level);
+        const attempts = tgt >= 1024 ? 16 : 10;
+        const budgetMs = tgt >= 1024 ? 700 : 400;
+        const rollouts = tgt >= 1024 ? 60 : 40;
+        const cap = tgt >= 1024 ? 500 : 320;
+        for (let att = 0; att < attempts && nowMs() - t0 < budgetMs; att++) {
             const g = [];
             for (let r = 0; r < N; r++) {
                 const row = [];
-                for (let c = 0; c < N; c++) row.push(spawnVal(level));
+                for (let c = 0; c < N; c++) row.push(spawnVal(level, tgt));
                 g.push(row);
             }
-            const sol = findSolution(g, target, 40, 320, 120);
+            const sol = findSolution(g, tgt, rollouts, cap, tgt >= 1024 ? 180 : 120);
             if (sol) return { grid: g, solution: sol };
         }
         const g = Array.from({ length: N }, () => new Array(N).fill(2));
-        return { grid: g, solution: findSolution(g, target, 160, 400, 900) };
+        return { grid: g, solution: findSolution(g, tgt, 220, 700, 1200) };
+    }
+
+    function getLevelConfig(lv) {
+        const n = Math.max(1, lv | 0);
+        if (n <= LEVELS.length) {
+            const preset = LEVELS[n - 1];
+            return {
+                level: n,
+                target: preset.target,
+                grid: cloneGrid(preset.grid),
+                predefined: true,
+            };
+        }
+        const target = targetForLevel(n);
+        const gen = generateBoard(n, target);
+        return {
+            level: n,
+            target,
+            grid: gen.grid,
+            solution: gen.solution,
+            predefined: false,
+        };
     }
 
     function bestMoveFor(g, target) {
@@ -431,11 +591,19 @@ export function mount(root, context = {}) {
     const canAct = () =>
         Boolean(state) && state.status === "playing" && !paused && !helpOpen && !cheatsOpen;
 
+    function persistCampaign() {
+        campaign.unlocked = Math.max(campaign.unlocked || 1, Math.min(LEVELS.length + 1, (state && state.level) ? state.level + (state.status === "round" && state.reason === "target" ? 1 : 0) : 1));
+        campaign.bestScore = Math.max(campaign.bestScore || 0, best || 0, (state && state.score) || 0);
+        saveCampaign(campaign);
+    }
+
     function startRound(lv) {
-        const gen = generateBoard(lv, targetFor(lv));
-        solution = gen.solution;
-        state.level = lv;
-        state.grid = gen.grid;
+        const cfg = getLevelConfig(lv);
+        solution = cfg.solution || findSolution(cfg.grid, cfg.target, 60, 500, tgtBudget(cfg.target));
+        state.level = cfg.level;
+        state.target = cfg.target;
+        state.predefined = !!cfg.predefined;
+        state.grid = cfg.grid;
         state.boardId++;
         state.round++;
         state.moves = 0;
@@ -445,14 +613,20 @@ export function mount(root, context = {}) {
         sel = []; hint = null;
     }
 
-    function initMatch() {
+    function tgtBudget(t) { return t >= 1024 ? 260 : 180; }
+
+    function initMatch(startLevel) {
+        campaign = loadCampaign();
+        best = campaign.bestScore || 0;
+        const lv = Math.max(1, Math.min(LEVELS.length + 1, Math.floor(Number(startLevel || campaign.unlocked || 1))));
         state = {
-            v: 1,
-            boardId: 0, round: 0, level: 1, grid: null,
+            v: 2,
+            boardId: 0, round: 0, level: lv, target: targetForLevel(lv), predefined: lv <= LEVELS.length,
+            grid: null,
             status: "playing", reason: "",
             score: 0, moves: 0, last: null,
         };
-        startRound(1);
+        startRound(lv);
         sel = []; hint = null; cursor = { r: 0, c: 0 };
     }
 
@@ -460,6 +634,11 @@ export function mount(root, context = {}) {
         state.status = "round";
         state.reason = reason;
         sel = []; hint = null;
+        if (reason === "target") {
+            campaign.unlocked = Math.max(campaign.unlocked || 1, Math.min(LEVELS.length + 1, state.level + 1));
+        }
+        campaign.bestScore = Math.max(campaign.bestScore || 0, best || 0, state.score || 0);
+        saveCampaign(campaign);
     }
 
     function mergeIntoState(path) {
@@ -470,7 +649,7 @@ export function mount(root, context = {}) {
         state.moves++;
         state.last = { r: res.at.r, c: res.at.c, seq: state.round * 1000 + state.moves };
         sel = []; hint = null;
-        if (res.gained >= targetFor(state.level)) { endRound("target"); return true; }
+        if (res.gained >= state.target) { endRound("target"); return true; }
         if (!hasAnyMove(state.grid)) { endRound("freeze"); return true; }
         return true;
     }
@@ -481,7 +660,7 @@ export function mount(root, context = {}) {
         if (key === builtKey) return;
         builtKey = key;
         gTiles.innerHTML = "";
-        const tgt = targetFor(state.level);
+        const tgt = state.target;
         for (let r = 0; r < N; r++)
             for (let c = 0; c < N; c++) {
                 const v = state.grid[r][c];
@@ -549,22 +728,27 @@ export function mount(root, context = {}) {
         ovz.pause.hidden = !paused || cheatsOpen || helpOpen;
         ovz.round.hidden = overlay !== "round" || cheatsOpen || helpOpen || paused;
         if (overlay === "round" && state) {
-            const tgt = targetFor(state.level);
+            const tgt = state.target;
             const won = state.reason === "target";
-            $('[data-round="title"]').textContent = won ? "Target reached" : "Board frozen";
+            const nextLv = state.level + 1;
+            const nextTgt = targetForLevel(nextLv);
+            const milestone = won && state.level === 100;
+            $('[data-round="title"]').textContent = won ? (milestone ? "Level 100 complete!" : "Target reached") : "Board frozen";
             $('[data-round="sub"]').textContent = won
-                ? "You built the " + tgt + " tile."
+                ? (milestone
+                    ? "You cleared the final handcrafted level. Endless mode starts at level 101."
+                    : "You built the " + tgt + " tile." + (state.level > 100 ? " Endless level cleared." : ""))
                 : "No adjacent equal tiles left. Try the next round or restart.";
             $('[data-round="score"]').textContent = "Score " + state.score + " · Moves " + state.moves;
             const nb = ovz.round.querySelector('[data-ui-action="next"], [data-next]');
-            if (nb) nb.textContent = "Next round — target " + targetFor(state.level + 1);
+            if (nb) nb.textContent = (nextLv > 100 ? "Next endless — target " : "Next round — target ") + nextTgt;
         }
     }
 
     function render() {
         if (disposed) return;
         if (!state || !state.grid) {
-            statusEl.textContent = "Loading…";
+            statusEl.textContent = "Loading...";
             gTiles.innerHTML = ""; gPath.innerHTML = "";
             updateControls(); renderOverlays();
             return;
@@ -580,11 +764,12 @@ export function mount(root, context = {}) {
         $('[data-hud="level"]').textContent = state.level;
         $('[data-hud="score"]').textContent = state.score;
         $('[data-hud="moves"]').textContent = state.moves;
-        $('[data-hud="target"]').textContent = targetFor(state.level);
+        $('[data-hud="target"]').textContent = state.target;
         $('[data-hud="round"]').textContent = state.round;
         if (state.score > best) {
             best = state.score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* ignore */ }
+            campaign.bestScore = best;
+            saveCampaign(campaign);
         }
         $('[data-hud="best"]').textContent = best;
 
@@ -624,7 +809,7 @@ export function mount(root, context = {}) {
                 return;
             }
             case "restart": {
-                initMatch();
+                initMatch(1);
                 overlay = null;
                 render();
                 return;
@@ -637,7 +822,7 @@ export function mount(root, context = {}) {
                     ? { r: action.cell.r, c: action.cell.c } : { r: cursor.r, c: cursor.c };
                 if (kind === "best") {
                     if (!playing) return;
-                    const mv = bestMoveFor(state.grid, targetFor(state.level));
+                    const mv = bestMoveFor(state.grid, state.target);
                     if (mv) mergeIntoState(mv);
                     render();
                     return;
@@ -650,7 +835,7 @@ export function mount(root, context = {}) {
                     state.moves++;
                     state.last = { r: cell.r, c: cell.c, seq: state.round * 1000 + state.moves };
                     hint = null;
-                    if (nv >= targetFor(state.level)) endRound("target");
+                    if (nv >= state.target) endRound("target");
                     else if (!hasAnyMove(state.grid)) endRound("freeze");
                     render();
                     return;
@@ -663,7 +848,7 @@ export function mount(root, context = {}) {
                 }
                 if (kind === "target") {
                     if (!playing) return;
-                    const tgt = targetFor(state.level);
+                    const tgt = state.target;
                     state.grid[cell.r][cell.c] = tgt;
                     state.score += tgt;
                     state.moves++;
@@ -674,7 +859,7 @@ export function mount(root, context = {}) {
                 }
                 if (kind === "reshuffle") {
                     if (!playing) return;
-                    const gen = generateBoard(state.level, targetFor(state.level));
+                    const gen = generateBoard(state.level, state.target);
                     solution = gen.solution;
                     state.grid = gen.grid;
                     state.boardId++;
@@ -743,7 +928,7 @@ export function mount(root, context = {}) {
         render();
         if (kind === "hint") {
             if (state.status !== "playing") { note("Start a round first"); return; }
-            const mv = bestMoveFor(state.grid, targetFor(state.level));
+            const mv = bestMoveFor(state.grid, state.target);
             if (!mv) { note("No merge available — try Reshuffle"); return; }
             hint = { a: mv[0], b: mv[1] };
             renderPath();

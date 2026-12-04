@@ -82,18 +82,123 @@ export const META = {
     bestKey: "oddOneOutBest",
 };
 
-/* ---------------- constants ---------------- */
+/* ---------------- constants & campaign ---------------- */
 
-const TURNS = 10;          /* rounds per match */
-const TURN_MS = 15000;     /* ms per round */
-const CELLS = 6;           /* grid: 2 rows x 3 columns */
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "oddOneOutCampaign_v1";
+const PROGRESS_SCHEMA = 1;
 const BASES = ["fish", "flower", "bug", "star", "rocket"];
 const COLORS = ["#f97316", "#22c55e", "#38bdf8", "#ec4899", "#a78bfa", "#facc15"];
 const ATTRS = ["color", "size", "flip", "shape", "tilt", "detail"];
 const ATTR_FIELD = { color: "color", size: "size", flip: "flip", shape: "shape", tilt: "rot", detail: "detail" };
 const FIELDS = ["shape", "color", "size", "flip", "rot", "detail"];
+const DEFAULT_CELLS = 6;
+const DEFAULT_TURN_MS = 15000;
 
-/* ---------------- seeded RNG + pure, always-solvable round logic ---------------- */
+const LEVELS = [
+  {"id":1,"timer":20000,"attr":"color","items":[{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":2,"timer":20000,"attr":"color","items":[{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":3,"timer":20000,"attr":"color","items":[{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":4,"timer":20000,"attr":"size","items":[{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":0.62,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":5,"timer":20000,"attr":"size","items":[{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":0.6,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":6,"timer":19000,"attr":"color","items":[{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":7,"timer":19000,"attr":"size","items":[{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":0.64,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":8,"timer":19000,"attr":"color","items":[{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":9,"timer":19000,"attr":"size","items":[{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#38bdf8","size":0.62,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":10,"timer":19000,"attr":"color","items":[{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":11,"timer":18000,"attr":"flip","items":[{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":true,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":12,"timer":18000,"attr":"shape","items":[{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":13,"timer":18000,"attr":"detail","items":[{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":1},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":14,"timer":18000,"attr":"flip","items":[{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#ec4899","size":1,"flip":true,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":15,"timer":18000,"attr":"shape","items":[{"shape":"star","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":16,"timer":17000,"attr":"detail","items":[{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":1},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":17,"timer":17000,"attr":"flip","items":[{"shape":"bug","color":"#22c55e","size":1,"flip":true,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":18,"timer":17000,"attr":"shape","items":[{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":19,"timer":17000,"attr":"detail","items":[{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":1},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":20,"timer":17000,"attr":"flip","items":[{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":true,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":21,"timer":16000,"attr":"tilt","items":[{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":28,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":22,"timer":16000,"attr":"tilt","items":[{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":-30,"detail":0}],"oddIdx":3},
+  {"id":23,"timer":16000,"attr":"color","items":[{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":24,"timer":16000,"attr":"shape","items":[{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":25,"timer":16000,"attr":"tilt","items":[{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":32,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":26,"timer":15000,"attr":"detail","items":[{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":1},{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":27,"timer":15000,"attr":"size","items":[{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":0.6,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":28,"timer":15000,"attr":"tilt","items":[{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":-26,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":29,"timer":15000,"attr":"shape","items":[{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":30,"timer":15000,"attr":"color","items":[{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":31,"timer":15000,"attr":"color","items":[{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":32,"timer":15000,"attr":"size","items":[{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":0.62,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":33,"timer":15000,"attr":"flip","items":[{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":true,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":34,"timer":15000,"attr":"shape","items":[{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":35,"timer":15000,"attr":"detail","items":[{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":1},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":36,"timer":14000,"attr":"tilt","items":[{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":30,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":37,"timer":14000,"attr":"color","items":[{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":38,"timer":14000,"attr":"size","items":[{"shape":"rocket","color":"#38bdf8","size":0.64,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":39,"timer":14000,"attr":"flip","items":[{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":true,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":40,"timer":14000,"attr":"shape","items":[{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":41,"timer":14000,"attr":"detail","items":[{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":1},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":42,"timer":14000,"attr":"tilt","items":[{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":-28,"detail":0}],"oddIdx":5},
+  {"id":43,"timer":14000,"attr":"color","items":[{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":44,"timer":14000,"attr":"size","items":[{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":0.66,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":45,"timer":13000,"attr":"flip","items":[{"shape":"fish","color":"#ec4899","size":1,"flip":true,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":46,"timer":13000,"attr":"shape","items":[{"shape":"flower","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":47,"timer":13000,"attr":"detail","items":[{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":1},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":48,"timer":13000,"attr":"tilt","items":[{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":26,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":49,"timer":13000,"attr":"color","items":[{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":50,"timer":13000,"attr":"size","items":[{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":0.65,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":51,"timer":13000,"attr":"flip","items":[{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":true,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":52,"timer":13000,"attr":"shape","items":[{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":53,"timer":12000,"attr":"detail","items":[{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":1}],"oddIdx":5},
+  {"id":54,"timer":12000,"attr":"tilt","items":[{"shape":"flower","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#ec4899","size":1,"flip":false,"rot":-24,"detail":0},{"shape":"flower","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":55,"timer":12000,"attr":"color","items":[{"shape":"star","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":56,"timer":12000,"attr":"size","items":[{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":0.68,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":57,"timer":12000,"attr":"flip","items":[{"shape":"rocket","color":"#22c55e","size":1,"flip":true,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":58,"timer":12000,"attr":"shape","items":[{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":59,"timer":12000,"attr":"detail","items":[{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":1},{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":60,"timer":12000,"attr":"tilt","items":[{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":24,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":61,"timer":12000,"attr":"color","items":[{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":62,"timer":12000,"attr":"size","items":[{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":0.7,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":63,"timer":11000,"attr":"flip","items":[{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":true,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":64,"timer":11000,"attr":"shape","items":[{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":65,"timer":11000,"attr":"detail","items":[{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":1},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":66,"timer":11000,"attr":"tilt","items":[{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":-22,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":67,"timer":11000,"attr":"color","items":[{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":68,"timer":11000,"attr":"size","items":[{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":0.7,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":69,"timer":11000,"attr":"flip","items":[{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":true,"rot":0,"detail":0},{"shape":"rocket","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":70,"timer":11000,"attr":"shape","items":[{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":71,"timer":11000,"attr":"detail","items":[{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":1},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":72,"timer":11000,"attr":"tilt","items":[{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":22,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":73,"timer":10000,"attr":"color","items":[{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":74,"timer":10000,"attr":"size","items":[{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":0.72,"flip":false,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":75,"timer":10000,"attr":"flip","items":[{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":true,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":76,"timer":10000,"attr":"shape","items":[{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":77,"timer":10000,"attr":"detail","items":[{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":1},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":78,"timer":10000,"attr":"tilt","items":[{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":-22,"detail":0}],"oddIdx":5},
+  {"id":79,"timer":10000,"attr":"color","items":[{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":80,"timer":10000,"attr":"size","items":[{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":0.72,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":81,"timer":10000,"attr":"flip","items":[{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":true,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":82,"timer":10000,"attr":"shape","items":[{"shape":"bug","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":83,"timer":10000,"attr":"detail","items":[{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":1},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":84,"timer":10000,"attr":"tilt","items":[{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":20,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":85,"timer":9000,"attr":"color","items":[{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":86,"timer":9000,"attr":"size","items":[{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#facc15","size":0.74,"flip":false,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":87,"timer":9000,"attr":"flip","items":[{"shape":"star","color":"#38bdf8","size":1,"flip":true,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":88,"timer":9000,"attr":"shape","items":[{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":89,"timer":9000,"attr":"detail","items":[{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":1},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":90,"timer":9000,"attr":"tilt","items":[{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":-20,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":91,"timer":9000,"attr":"color","items":[{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":92,"timer":9000,"attr":"size","items":[{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":0.74,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":93,"timer":9000,"attr":"flip","items":[{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":true,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":3},
+  {"id":94,"timer":9000,"attr":"shape","items":[{"shape":"flower","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":0},
+  {"id":95,"timer":8000,"attr":"detail","items":[{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":1},{"shape":"flower","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":96,"timer":8000,"attr":"tilt","items":[{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":20,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#f97316","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2},
+  {"id":97,"timer":8000,"attr":"color","items":[{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#ec4899","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0},{"shape":"star","color":"#38bdf8","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":1},
+  {"id":98,"timer":8000,"attr":"size","items":[{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":0.75,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#22c55e","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":4},
+  {"id":99,"timer":8000,"attr":"flip","items":[{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":false,"rot":0,"detail":0},{"shape":"bug","color":"#a78bfa","size":1,"flip":true,"rot":0,"detail":0}],"oddIdx":5},
+  {"id":100,"timer":8000,"attr":"shape","items":[{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"fish","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0},{"shape":"rocket","color":"#facc15","size":1,"flip":false,"rot":0,"detail":0}],"oddIdx":2}
+];
+
+/* ---------------- seeded RNG + validation + endless generator ---------------- */
 
 /* mulberry32 - tiny deterministic seeded PRNG */
 function mulberry32(seed) {
@@ -116,21 +221,15 @@ function shuffleArr(arr, rnd) {
     return a;
 }
 
-/* Attribute schedule per match: all 6 kinds guaranteed + 4 random extras. */
-function scheduleFor(gameSeed) {
-    const rnd = mulberry32(gameSeed ^ 0x51ed);
-    const extra = shuffleArr(ATTRS, rnd).slice(0, TURNS - ATTRS.length);
-    return shuffleArr(ATTRS.concat(extra), rnd);
-}
-
-function buildRound(seed, attr) {
+function buildRound(seed, attr, cells) {
     const rnd = mulberry32(seed);
+    const n = Math.max(4, cells || DEFAULT_CELLS);
     const baseIdx = Math.floor(rnd() * BASES.length) % BASES.length;
     const base = BASES[baseIdx];
-    const oddIdx = Math.floor(rnd() * CELLS) % CELLS;
+    const oddIdx = Math.floor(rnd() * n) % n;
     const colorIdx = Math.floor(rnd() * COLORS.length) % COLORS.length;
     const items = [];
-    for (let i = 0; i < CELLS; i++) {
+    for (let i = 0; i < n; i++) {
         items.push({ shape: base, color: COLORS[colorIdx], size: 1, flip: false, rot: 0, detail: 0 });
     }
     const odd = items[oddIdx];
@@ -138,27 +237,26 @@ function buildRound(seed, attr) {
         const shift = 1 + (Math.floor(rnd() * (COLORS.length - 1)) % (COLORS.length - 1));
         odd.color = COLORS[(colorIdx + shift) % COLORS.length];
     } else if (attr === "size") {
-        odd.size = Math.round((0.6 + rnd() * 0.15) * 100) / 100;   /* 25-40% smaller */
+        odd.size = Math.round((0.58 + rnd() * 0.18) * 100) / 100;
     } else if (attr === "flip") {
         odd.flip = true;
     } else if (attr === "shape") {
         const s = 1 + (Math.floor(rnd() * (BASES.length - 1)) % (BASES.length - 1));
         odd.shape = BASES[(baseIdx + s) % BASES.length];
     } else if (attr === "tilt") {
-        const deg = Math.round(22 + rnd() * 18);
+        const deg = Math.round(20 + rnd() * 18);
         odd.rot = rnd() < 0.5 ? -deg : deg;
     } else {
-        odd.detail = 1;                                          /* missing detail */
+        odd.detail = 1;
     }
     return { base, attr, items, oddIdx };
 }
 
-/* Solvable = the five non-odd items are identical AND the odd item differs
-   from them in exactly the round's attribute (and is visibly different). */
+/* Solvable = all non-odd items identical AND odd differs in exactly round attr. */
 function isSolvable(r) {
-    if (!r || !Array.isArray(r.items) || r.items.length !== CELLS) return false;
+    if (!r || !Array.isArray(r.items) || r.items.length < 4) return false;
     const idx = r.oddIdx;
-    if (!Number.isInteger(idx) || idx < 0 || idx >= CELLS) return false;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= r.items.length) return false;
     const f = ATTR_FIELD[r.attr];
     if (!f) return false;
     const others = r.items.filter(function (_, i) { return i !== idx; });
@@ -173,24 +271,68 @@ function isSolvable(r) {
 }
 
 /* Deterministic generator with validation + retry. */
-function makeRound(seed, attr) {
-    for (let k = 0; k < 8; k++) {
-        const r = buildRound((seed + k * 0x9e3779b9) >>> 0, attr);
+function makeRound(seed, attr, cells) {
+    const n = Math.max(4, cells || DEFAULT_CELLS);
+    for (let k = 0; k < 10; k++) {
+        const r = buildRound((seed + k * 0x9e3779b9) >>> 0, attr, n);
         if (isSolvable(r)) return r;
     }
-    /* guaranteed-solvable fallback (practically unreachable) */
     const items = [];
-    for (let i = 0; i < CELLS; i++) {
+    for (let i = 0; i < n; i++) {
         items.push({ shape: "fish", color: COLORS[0], size: 1, flip: false, rot: 0, detail: 0 });
     }
-    const odd = items[2];
+    const odd = items[Math.min(2, n - 1)];
     if (attr === "color") odd.color = COLORS[2];
     else if (attr === "size") odd.size = 0.65;
     else if (attr === "flip") odd.flip = true;
     else if (attr === "shape") odd.shape = "star";
     else if (attr === "tilt") odd.rot = 30;
     else odd.detail = 1;
-    return { base: "fish", attr, items, oddIdx: 2 };
+    return { base: "fish", attr, items, oddIdx: Math.min(2, n - 1) };
+}
+
+function getLevel(levelNo) {
+    const n = Math.max(1, levelNo | 0);
+    if (n <= CAMPAIGN_LEVELS) {
+        const raw = LEVELS[n - 1] || LEVELS[0];
+        return {
+            id: n, timer: raw.timer || DEFAULT_TURN_MS, attr: raw.attr,
+            items: raw.items.map(function (it) { return Object.assign({}, it); }),
+            oddIdx: raw.oddIdx, source: "campaign",
+        };
+    }
+    const seed = ((n * 2654435761) ^ 0xA53C9E1B) >>> 0;
+    const rnd = mulberry32(seed);
+    const attr = ATTRS[Math.floor(rnd() * ATTRS.length) % ATTRS.length];
+    const timer = Math.max(7000, 11000 - Math.floor((n - 101) / 25) * 500);
+    const round = makeRound(seed ^ 0x51ed, attr, 6);
+    return { id: n, timer, attr: round.attr, items: round.items, oddIdx: round.oddIdx, source: "endless" };
+}
+
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+        if (raw && raw.schema === PROGRESS_SCHEMA) {
+            return {
+                schema: PROGRESS_SCHEMA,
+                highestCleared: Math.max(0, Math.min(CAMPAIGN_LEVELS, raw.highestCleared | 0)),
+                endlessBest: Math.max(CAMPAIGN_LEVELS, raw.endlessBest | 0),
+            };
+        }
+    } catch {}
+    return { schema: PROGRESS_SCHEMA, highestCleared: 0, endlessBest: CAMPAIGN_LEVELS };
+}
+
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+        schema: PROGRESS_SCHEMA,
+        highestCleared: Math.max(0, Math.min(CAMPAIGN_LEVELS, p.highestCleared | 0)),
+        endlessBest: Math.max(CAMPAIGN_LEVELS, p.endlessBest | 0),
+    })); } catch {}
+}
+
+function progressBestLevel(p) {
+    return p.highestCleared >= CAMPAIGN_LEVELS ? Math.max(CAMPAIGN_LEVELS, p.endlessBest | 0) : p.highestCleared;
 }
 
 function randSeed() { return (Math.random() * 0xffffffff) >>> 0; }
@@ -206,7 +348,6 @@ function blob(c, w, op) {
 }
 
 const SHAPES = {
-    /* fish: tail left, eye right; detail variant loses the eye */
     fish: function (c, d) {
         return (
             "<path " + blob(c, 5, 0.18) + ' d="M34 40 L10 32 L17 50 L10 68 L34 60 Z"/>' +
@@ -214,7 +355,6 @@ const SHAPES = {
             (d ? "" : '<circle cx="70" cy="45" r="4.2" fill="' + c + '"/>')
         );
     },
-    /* flower: one leaf on the right; detail variant loses the leaf */
     flower: function (c, d) {
         return (
             "<path " + pen(c, 5) + ' d="M50 47 C47 62 53 76 50 93"/>' +
@@ -227,7 +367,6 @@ const SHAPES = {
             "<circle " + blob(c, 4.5, 0.55) + ' cx="50" cy="35" r="8"/>'
         );
     },
-    /* bug: asymmetric spots; detail variant loses the two right spots */
     bug: function (c, d) {
         return (
             "<path " + pen(c, 4) + ' d="M43 18 C40 10 34 7 29 9"/>' +
@@ -243,7 +382,6 @@ const SHAPES = {
             "<path " + pen(c, 4) + ' d="M27 48 L17 44 M27 60 L16 60 M28 71 L19 76 M73 48 L83 44 M73 60 L84 60 M72 71 L81 76"/>'
         );
     },
-    /* star: tilted + sparkles upper right; detail variant loses sparkles */
     star: function (c, d) {
         return (
             (d ? "" : "<path " + pen(c, 4.5) + ' d="M86 22 L93 15 M78 10 L83 4"/>') +
@@ -251,7 +389,6 @@ const SHAPES = {
             ' transform="rotate(16 52 48)" points="52,18 59.4,37.9 80.5,38.7 63.9,51.9 69.6,72.3 52,60.5 34.4,72.3 40.1,51.9 23.5,38.7 44.7,37.9"/>'
         );
     },
-    /* rocket: tilted, asymmetric flames; detail variant loses the window */
     rocket: function (c, d) {
         return (
             '<g transform="rotate(20 50 52)">' +
@@ -298,12 +435,12 @@ export function mount(root, context = {}) {
         boardClass: "ooo-panel",
         category: context.category || META.category,
         hud: {
-            values: { round: `1/${TURNS}`, score: 0, best: 0 },
+            values: { level: "1/100", score: 0, best: 0 },
             hiddenChips: ["turn"],
         },
         info: [
             { raw: '<span class="gui-chip game-status" data-statuswrap><i class="game-status-dot"></i><span data-status aria-live="polite">Ready</span></span>' },
-            { raw: `<span class="gui-chip ooo-timer-row" data-timer-row><span class="ooo-timer" role="progressbar" aria-label="Time left" aria-valuemin="0" aria-valuemax="${TURN_MS / 1000}" data-timerbar><i class="ooo-timer-fill" data-timer></i></span><span class="ooo-timer-num" data-tnum>${TURN_MS / 1000}</span></span>` },
+            { raw: `<span class="gui-chip ooo-timer-row" data-timer-row><span class="ooo-timer" role="progressbar" aria-label="Time left" aria-valuemin="0" aria-valuemax="20" data-timerbar><i class="ooo-timer-fill" data-timer></i></span><span class="ooo-timer-num" data-tnum>20</span></span>` },
             { raw: '<span class="gui-chip ooo-meta" data-meta></span>' },
         ],
         controls: [
@@ -314,7 +451,7 @@ export function mount(root, context = {}) {
             build(board, { mk }) {
                 const play = mk("div", { class: "ooo-play" }, board);
                 mk("div", { class: "ooo-prompt", "data-prompt": "" }, play);
-                mk("div", { class: "ooo-grid", "data-grid": "", role: "group", "aria-label": "Six pictures — find the odd one" }, play);
+                mk("div", { class: "ooo-grid", "data-grid": "", role: "group", "aria-label": "Pictures — find the odd one" }, play);
                 mk("div", { class: "ooo-msg", "data-msg": "", "aria-live": "polite" }, play);
                 return {};
             },
@@ -322,8 +459,8 @@ export function mount(root, context = {}) {
         overlays: {
             intro: {
                 title: "Odd One Out",
-                body: `<p class="ooo-ov-sub">Each round shows six pictures and exactly one is different — another color, smaller, mirrored, another shape, tilted, or missing a detail. Tap it before the ${TURN_MS / 1000}-second bar empties!</p>
-            <p class="ooo-ov-note">Find as many as you can in ${TURNS} rounds.</p>`,
+                body: `<p class="ooo-ov-sub">Find the one picture that is different in each level. Look for a different color, size, mirror, shape, tilt, or missing detail. Tap the odd one before time runs out!</p>
+            <p class="ooo-ov-note">100 handcrafted levels, then endless rounds from level 101+.</p>`,
                 primary: "Start game", primaryAction: "restart", primaryAttrs: " data-startbtn",
                 actions: [{ label: "How to play", variant: "ghost", attrs: " data-help" }],
             },
@@ -332,11 +469,11 @@ export function mount(root, context = {}) {
                 closeLabel: "Close", closeAction: "help-close",
                 sections: [
                     { title: "Goal", items: [
-                        "Six pictures appear; exactly one is different. Pick it before the timer empties to score 1 point.",
+                        "Each level shows pictures and exactly one is different. Pick it before the timer empties to clear the level.",
                     ] },
-                    { title: "Rounds", items: [
-                        `There are ${TURNS} rounds. Try to get the highest score out of ${TURNS}.`,
-                        "If the timer runs out, the round is missed and the game moves on.",
+                    { title: "Levels", items: [
+                        "Levels 1-100 are handcrafted with a gentle difficulty curve and varying choices/timers.",
+                        "Level 101+ continues as endless generated rounds. If you miss, retry the same level.",
                     ] },
                     { title: "What can differ", items: [
                         "Color · size · mirror · shape · tilt · missing detail. The prompt above the grid always tells you what to look for.",
@@ -400,7 +537,7 @@ export function mount(root, context = {}) {
     });
     root.querySelectorAll("[data-help-close]").forEach((b) => { b.dataset.act = "close-help"; });
     root.querySelectorAll("[data-cheat-close]").forEach((b) => { b.dataset.act = "close-cheats"; });
-    const roundEl = root.querySelector('[data-hud="round"]');
+    const levelEl = root.querySelector('[data-hud="level"]');
     const scoreEl = root.querySelector('[data-hud="score"]');
     const bestEl = root.querySelector('[data-hud="best"]');
     const padWrap = root.querySelector("[data-gui-pad]");
@@ -436,25 +573,19 @@ export function mount(root, context = {}) {
     };
 
     /* ---------------- local UI state ---------------- */
-    function readBest() {
-        try { return Math.max(0, Number(localStorage.getItem(META.bestKey)) || 0); } catch (e) { return 0; }
-    }
-    function saveBest(v) {
-        try { localStorage.setItem(META.bestKey, String(v)); } catch (e) { /* private mode */ }
-    }
+    const progress = loadProgress();
     const coarse = typeof matchMedia === "function" &&
         (matchMedia("(pointer:coarse)").matches || matchMedia("(max-width:720px)").matches);
     const ui = {
         cursor: 0, xray: false, pad: coarse,
-        roundKey: "", gridKey: "", round: null, sched: null, schedKey: "",
-        localAssisted: false, best: readBest(), bestSaved: false,
+        levelKey: "", gridKey: "", round: null,
+        localAssisted: false, progress, bestSaved: false,
     };
 
     /* Modal How to play muncul terlebih dahulu saat masuk game. */
     let helpOpen = true, cheatsOpen = false, paused = false;
     let timeHoldAt = Date.now();
 
-    /* Shift every absolute time anchor by the time spent paused / in help. */
     function shiftTime(delta) {
         if (!delta || !state) return;
         if (!state.frozen && state.phase === "playing") state.deadline += delta;
@@ -488,18 +619,13 @@ export function mount(root, context = {}) {
         render();
     }
 
-    /* ---------------- deterministic round cache ---------------- */
+    /* ---------------- level cache ---------------- */
     function currentRound() {
         if (!state) return null;
-        const t = Math.min(state.turn, TURNS - 1);
-        const key = state.gameSeed + ":" + t + ":" + state.seed;
-        if (ui.roundKey !== key) {
-            if (ui.schedKey !== state.gameSeed) {
-                ui.sched = scheduleFor(state.gameSeed);
-                ui.schedKey = state.gameSeed;
-            }
-            ui.round = makeRound(state.seed, ui.sched[t] || "color");
-            ui.roundKey = key;
+        const key = String(state.levelNo);
+        if (ui.levelKey !== key) {
+            ui.round = getLevel(state.levelNo);
+            ui.levelKey = key;
         }
         return ui.round;
     }
@@ -507,52 +633,73 @@ export function mount(root, context = {}) {
     /* ---------------- game state ---------------- */
     function initialState() {
         return {
-            v: 1, phase: "intro", turn: 0, gameSeed: randSeed(), seed: randSeed(),
-            score: 0, deadline: 0, frozen: false, frozenLeft: TURN_MS,
+            v: 2, phase: "intro", levelNo: 1,
+            score: 0, deadline: 0, frozen: false, frozenLeft: DEFAULT_TURN_MS,
             reveal: null, cheated: false,
         };
     }
-    function newMatch() {
+    function startLevel(levelNo) {
+        const n = Math.max(1, levelNo | 0);
+        const rd = getLevel(n);
         state = {
-            v: 1, phase: "playing", turn: 0, gameSeed: randSeed(), seed: randSeed(),
-            score: 0, deadline: Date.now() + TURN_MS, frozen: false, frozenLeft: TURN_MS,
-            reveal: null, cheated: false,
+            v: 2, phase: "playing", levelNo: n,
+            score: state ? state.score : 0,
+            deadline: Date.now() + rd.timer, frozen: false, frozenLeft: rd.timer,
+            reveal: null, cheated: state ? state.cheated : false,
         };
         paused = false; cheatsOpen = false;
         updateTimeHold();
         render();
     }
+    function newMatch() {
+        state = {
+            v: 2, phase: "playing", levelNo: 1,
+            score: 0, deadline: 0, frozen: false, frozenLeft: DEFAULT_TURN_MS,
+            reveal: null, cheated: false,
+        };
+        ui.localAssisted = ui.xray;
+        ui.bestSaved = false;
+        paused = false; cheatsOpen = false;
+        startLevel(1);
+    }
+    function persistProgressOnClear(levelNo) {
+        const n = levelNo | 0;
+        if (n <= CAMPAIGN_LEVELS) {
+            if (n > ui.progress.highestCleared) ui.progress.highestCleared = n;
+        } else {
+            if (ui.progress.highestCleared < CAMPAIGN_LEVELS) ui.progress.highestCleared = CAMPAIGN_LEVELS;
+            if (n > ui.progress.endlessBest) ui.progress.endlessBest = n;
+        }
+        saveProgress(ui.progress);
+    }
     function resolve(picked) {
         const rd = currentRound();
         const correct = picked === rd.oddIdx;
-        if (correct) state.score += 1;
+        if (correct) {
+            state.score += 1;
+            persistProgressOnClear(state.levelNo);
+        }
         state.phase = "reveal";
         state.reveal = {
             picked, correct, oddIdx: rd.oddIdx,
-            until: Date.now() + (correct ? 900 : 1600),
+            until: Date.now() + (correct ? 900 : 1500),
+            nextLevel: correct ? state.levelNo + 1 : state.levelNo,
         };
         render();
     }
-    function advanceTurn() {
-        state.turn += 1;
+    function advanceAfterReveal() {
+        if (!state || !state.reveal) return;
+        const next = state.reveal.nextLevel;
         state.reveal = null;
-        if (state.turn >= TURNS) {
-            state.phase = "over";
-            render();
-            return;
-        }
-        state.seed = randSeed();
-        state.phase = "playing";
-        if (state.frozen) state.frozenLeft = TURN_MS;
-        else state.deadline = Date.now() + TURN_MS;
-        render();
+        startLevel(next);
     }
 
     /* ---------------- actions ---------------- */
     function submitPick(idx) {
         if (!state || state.phase !== "playing") return;
         if (paused || helpOpen || cheatsOpen) return;
-        if (!Number.isInteger(idx) || idx < 0 || idx >= CELLS) return;
+        const rd = currentRound();
+        if (!rd || !Number.isInteger(idx) || idx < 0 || idx >= rd.items.length) return;
         if (!state.frozen && Date.now() > state.deadline + 300) return;
         ui.cursor = idx;
         resolve(idx);
@@ -568,13 +715,13 @@ export function mount(root, context = {}) {
             if (state.phase !== "playing") return;
             const now = Date.now();
             if (state.frozen) { state.deadline = now + state.frozenLeft; state.frozen = false; }
-            else { state.frozenLeft = Math.min(60000, Math.max(0, state.deadline - now)); state.frozen = true; }
+            else { state.frozenLeft = Math.min(120000, Math.max(0, state.deadline - now)); state.frozen = true; }
             state.cheated = true;
         } else if (op === "time") {
             if (state.phase !== "playing") return;
             const now = Date.now();
-            if (state.frozen) state.frozenLeft = Math.min(60000, state.frozenLeft + 10000);
-            else state.deadline = Math.min(now + 60000, state.deadline + 10000);
+            if (state.frozen) state.frozenLeft = Math.min(120000, state.frozenLeft + 10000);
+            else state.deadline = Math.min(now + 120000, state.deadline + 10000);
             state.cheated = true;
         } else if (op === "auto") {
             if (state.phase !== "playing") return;
@@ -585,11 +732,15 @@ export function mount(root, context = {}) {
         render();
     }
     function moveCursor(dir) {
+        const rd = currentRound();
+        const n = rd ? rd.items.length : DEFAULT_CELLS;
+        const cols = n <= 4 ? 2 : 3;
         let c = ui.cursor;
-        if (dir === "left") c = (c + CELLS - 1) % CELLS;
-        else if (dir === "right") c = (c + 1) % CELLS;
-        else c = (c + 3) % CELLS;   /* up/down: jump rows (2 rows) */
-        ui.cursor = c;
+        if (dir === "left") c = c % cols === 0 ? c + (cols - 1) : c - 1;
+        else if (dir === "right") c = c % cols === cols - 1 ? c - (cols - 1) : c + 1;
+        else if (dir === "up") c = (c - cols + n) % n;
+        else c = (c + cols) % n;
+        ui.cursor = Math.max(0, Math.min(n - 1, c));
         paintCells();
     }
 
@@ -597,17 +748,25 @@ export function mount(root, context = {}) {
     function renderGrid() {
         const rd = currentRound();
         if (!rd) return;
+        const n = rd.items.length;
+        const cols = n <= 4 ? 2 : 3;
+        gridEl.style.gridTemplateColumns = "repeat(" + cols + ",minmax(0,1fr))";
+        gridEl.style.maxWidth = n <= 4 ? "min(100%,360px)" : "min(100%,560px)";
         gridEl.innerHTML = rd.items.map(function (it, i) {
             return '<button type="button" class="ooo-cell" data-idx="' + i +
-                '" aria-label="Picture ' + (i + 1) + ' of 6"><span class="ooo-num">' + (i + 1) + "</span>" +
+                '" aria-label="Picture ' + (i + 1) + ' of ' + n + '"><span class="ooo-num">' + (i + 1) + "</span>" +
                 cellSvg(it) + "</button>";
         }).join("");
+        const numBtns = root.querySelectorAll("[data-num]");
+        for (let i = 0; i < numBtns.length; i++) {
+            const idx = Number(numBtns[i].dataset.num);
+            numBtns[i].hidden = idx >= n;
+        }
     }
     function paintCells() {
         if (!state) return;
         const playing = state.phase === "playing";
-        const mine = playing;
-        gridEl.classList.toggle("ooo-mine", mine);
+        gridEl.classList.toggle("ooo-mine", playing);
         const rd = ui.round;
         const cells = gridEl.children;
         for (let i = 0; i < cells.length; i++) {
@@ -622,32 +781,34 @@ export function mount(root, context = {}) {
             el.classList.toggle("ooo-good", good);
             el.classList.toggle("ooo-bad", bad);
             el.classList.toggle("ooo-reveal", rev);
-            el.setAttribute("aria-disabled", mine ? "false" : "true");
+            el.setAttribute("aria-disabled", playing ? "false" : "true");
         }
     }
     function renderTimer(now) {
         if (!state) return;
+        const rd = currentRound();
+        const turnMs = rd ? rd.timer : DEFAULT_TURN_MS;
         if (state.phase !== "playing") {
             if (state.phase === "intro") {
                 timerFill.style.width = "100%";
-                tnumEl.textContent = String(TURN_MS / 1000);
+                tnumEl.textContent = String(Math.ceil(turnMs / 1000));
                 timerRow.classList.remove("ooo-low", "ooo-frozen");
+                timerBar.setAttribute("aria-valuemax", String(Math.ceil(turnMs / 1000)));
             }
             return;
         }
         const left = state.frozen ? state.frozenLeft : Math.max(0, state.deadline - now);
-        const frac = Math.max(0, Math.min(1, left / TURN_MS));
+        const frac = Math.max(0, Math.min(1, left / turnMs));
         const secs = Math.ceil(left / 1000);
         timerFill.style.width = (frac * 100).toFixed(1) + "%";
         timerRow.classList.toggle("ooo-low", !state.frozen && left <= 5000);
         timerRow.classList.toggle("ooo-frozen", state.frozen);
         tnumEl.textContent = state.frozen ? "FZ" : String(secs);
         timerBar.setAttribute("aria-valuenow", String(secs));
-        timerBar.setAttribute("aria-valuemax", String(Math.max(TURN_MS / 1000, secs)));
+        timerBar.setAttribute("aria-valuemax", String(Math.max(Math.ceil(turnMs / 1000), secs)));
     }
     function render() {
         if (destroyed) return;
-
         let tone = "wait", status = "Ready";
         if (!state) status = "Ready";
         else if (state.phase === "intro") status = "Ready";
@@ -655,56 +816,55 @@ export function mount(root, context = {}) {
         else if (state.phase === "reveal") {
             const ok = state.reveal && state.reveal.correct;
             tone = ok ? "you" : "bad";
-            status = ok ? "Point!" : "Missed";
-        } else if (state.phase === "over") { tone = "wait"; status = "Match over"; }
+            status = ok ? "Correct!" : "Try again";
+        } else if (state.phase === "over") { tone = "wait"; status = "Campaign complete"; }
         statusEl.textContent = status;
         statusWrap.dataset.tone = tone;
 
+        const bestLvl = progressBestLevel(ui.progress);
         if (state) {
-            if (roundEl) roundEl.textContent = Math.min(state.turn + 1, TURNS) + "/" + TURNS;
+            const lvlLabel = state.levelNo > CAMPAIGN_LEVELS ? state.levelNo + "+" : state.levelNo + "/" + CAMPAIGN_LEVELS;
+            if (levelEl) levelEl.textContent = lvlLabel;
             if (scoreEl) scoreEl.textContent = String(state.score);
-            if (bestEl) bestEl.textContent = String(ui.best);
-            const bits = ["Best " + ui.best + "/" + TURNS];
+            if (bestEl) bestEl.textContent = String(bestLvl);
+            const bits = ["Best Lv " + bestLvl];
+            if (state.levelNo > CAMPAIGN_LEVELS) bits.push("endless");
             if (state.cheated || ui.localAssisted) bits.push("assisted");
             metaEl.textContent = bits.join(" · ");
         } else {
             metaEl.textContent = "";
-            if (roundEl) roundEl.textContent = "1/" + TURNS;
+            if (levelEl) levelEl.textContent = "1/" + CAMPAIGN_LEVELS;
             if (scoreEl) scoreEl.textContent = "0";
-            if (bestEl) bestEl.textContent = String(ui.best);
+            if (bestEl) bestEl.textContent = String(bestLvl);
         }
 
         const rd = currentRound();
-        if (rd && ui.gridKey !== ui.roundKey) {
-            const freshMatch = state.turn === 0 && state.phase === "playing";
-            ui.gridKey = ui.roundKey;
+        const levelKey = state ? String(state.levelNo) : "";
+        if (rd && ui.gridKey !== levelKey) {
+            ui.gridKey = levelKey;
             ui.cursor = 0;
-            if (freshMatch) ui.localAssisted = ui.xray;
             renderGrid();
-            if (state.phase === "playing") msgEl.textContent = "Find the odd one!";
+            if (state && state.phase === "playing") msgEl.textContent = "Find the odd one!";
         }
 
         if (!state) promptEl.textContent = "";
-        else if (state.phase === "intro") promptEl.textContent = "Six pictures, one odd one out.";
+        else if (state.phase === "intro") promptEl.textContent = "Find the odd picture in every level.";
         else if (state.phase === "playing") promptEl.textContent = promptFor(rd.attr);
         else if (state.phase === "reveal" && state.reveal) {
             promptEl.textContent = promptFor(rd.attr);
             const rv = state.reveal;
-            msgEl.textContent = rv.correct
-                ? "Yes! Great spot — +1 point! 🎉"
-                : (rv.picked < 0 ? "Time is up! It was the glowing one." : "Not that one — it was the glowing one.");
-        } else if (state.phase === "over") { promptEl.textContent = "Match finished."; msgEl.textContent = ""; }
+            if (rv.correct) {
+                msgEl.textContent = state.levelNo === CAMPAIGN_LEVELS
+                    ? "Level 100 cleared! Endless mode starts next. 🎉"
+                    : (state.levelNo > CAMPAIGN_LEVELS ? "Endless level cleared! 🎉" : "Yes! Great spot — next level!");
+            } else {
+                msgEl.textContent = rv.picked < 0 ? "Time is up! Try this level again." : "Not that one — try this level again.";
+            }
+        } else if (state.phase === "over") { promptEl.textContent = "Campaign finished."; msgEl.textContent = ""; }
 
         paintCells();
         renderTimer(Date.now());
         if (paused || helpOpen) timerRow.classList.add("ooo-frozen");
-
-        if (state && state.phase === "over") {
-            if (!ui.bestSaved) {
-                if (state.score > ui.best) { ui.best = state.score; saveBest(ui.best); }
-                ui.bestSaved = true;
-            }
-        } else ui.bestSaved = false;
 
         ovIntro.toggleAttribute("hidden", !(!state || state.phase === "intro") || helpOpen || cheatsOpen || paused);
         ovOver.toggleAttribute("hidden", !(state && state.phase === "over") || helpOpen || cheatsOpen || paused);
@@ -713,8 +873,9 @@ export function mount(root, context = {}) {
         ovPause.toggleAttribute("hidden", !paused || helpOpen || cheatsOpen);
 
         if (state && state.phase === "over") {
-            ovTitle.textContent = state.score === TURNS ? "Perfect!" : (state.score >= Math.ceil(TURNS * 0.7) ? "Great job!" : "Game over");
-            ovReason.textContent = "You scored " + state.score + " / " + TURNS + ". Best: " + ui.best + "/" + TURNS + ".";
+            const best = progressBestLevel(ui.progress);
+            ovTitle.textContent = best > CAMPAIGN_LEVELS ? "Endless champion!" : (best >= CAMPAIGN_LEVELS ? "Campaign complete!" : "Good run!");
+            ovReason.textContent = "You reached level " + state.levelNo + ". Best level: " + best + ". Score: " + state.score + ".";
             ovBadge.toggleAttribute("hidden", !(state.cheated || ui.localAssisted));
         }
 
@@ -744,9 +905,6 @@ export function mount(root, context = {}) {
         cheatBtns.auto.disabled = !(state && state.phase === "playing");
     }
 
-    /* ---------------- single rAF loop: timer, reveal ---------------- */
-    let rafId = 0;
-    let lastNow = Date.now();
     function loop() {
         if (destroyed) return;
         rafId = requestAnimationFrame(loop);
@@ -757,7 +915,7 @@ export function mount(root, context = {}) {
             renderTimer(now);
             if (!state.frozen && now >= state.deadline) { submitTimeout(); return; }
         } else if (state.phase === "reveal") {
-            if (state.reveal && now >= state.reveal.until) { advanceTurn(); return; }
+            if (state.reveal && now >= state.reveal.until) { advanceAfterReveal(); return; }
         }
     }
 

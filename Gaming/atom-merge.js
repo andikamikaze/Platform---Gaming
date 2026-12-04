@@ -34,7 +34,8 @@ const GAME_CSS = `
 .am-q b{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:18px;padding:0 5px;border-radius:6px;background:rgba(128,128,128,.14);font-size:11px}
 .am-tiers{gap:4px}
 .am-tier{display:inline-flex;align-items:center;gap:3px;opacity:.45;transition:opacity .2s}
-.am-tier.is-reached,.am-tier.is-current{opacity:1}
+.am-tier.is-reached,.am-tier.is-current,.am-tier.is-goal{opacity:1}
+.am-tier.is-goal b{ text-decoration:underline; text-decoration-thickness:2px; text-underline-offset:2px; }
 .am-tier b{font-weight:800}
 .am-tier i{font-style:normal;font-size:9px;color:var(--gui-muted)}
 .am-sep{color:var(--gui-muted);opacity:.7;margin:0 2px}
@@ -68,9 +69,10 @@ export const META = {
     name: "Atom Merge",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Drop and merge atoms from Hydrogen up to Carbon without overflowing.",
+    desc: "Drop and merge atoms through 100 handcrafted campaign levels, then endless 101+ generator.",
     art: `<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="15" r="7"/><circle cx="16" cy="28" r="7"/><path d="M23 24h7"/><path d="M27.5 20.5 31.5 24l-4 3.5"/><circle cx="38.5" cy="24" r="9"/><text x="9" y="15" dy=".35em" font-size="7" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">H</text><text x="16" y="28" dy=".35em" font-size="7" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">H</text><text x="38.5" y="24" dy=".35em" font-size="8" font-weight="700" font-family="inherit" text-anchor="middle" fill="currentColor" stroke="none">He</text></svg>`,
     bg: ["#cffafe", "#a5f3fc"],
+    bestKey: "atomMergeCampaign_v1",
 };
 
 export function mount(root, context = {}) {
@@ -91,6 +93,185 @@ export function mount(root, context = {}) {
     const W = 520, L = 10, R = 510, FLOOR = 410, DANGER_Y = 88, DROP_Y = 42;
     const GRAV = 1500, REST_W = 0.45, REST_P = 0.4, ITER = 6, SUBSTEPS = 2;
     const AGE_GATE = 0.25, SETTLE_V = 45, DANGER_T = 2.5;
+
+    /* ---------- campaign: 100 handcrafted predefined + 101+ endless ---------- */
+    const CAMPAIGN_LEVELS = 100;
+    const PROGRESS_KEY = "atomMergeCampaign_v1";
+    const OLD_KEYS = ["atomMergeBest", "atom-merge-best", "atomMergeProgress"];
+
+    function mulberry32(seed) {
+        let t = seed >>> 0;
+        return function () {
+            t += 0x6d2b79f5;
+            let r = Math.imul(t ^ (t >>> 15), 1 | t);
+            r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+            return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    // start atoms: {el, x, y} placed with zero velocity, age>=1 (settled).
+    // queue: element indices; cycles when exhausted. Must contain enough pairs to reach goalEl.
+    const LEVELS = [
+        // 1-10: basics - create He/Li
+        { id: 1, goalEl: 1, queue: [0,0,0,0,1,1], start: [] },
+        { id: 2, goalEl: 1, queue: [0,0,0,0,0,0], start: [] },
+        { id: 3, goalEl: 1, queue: [0,0,1,0,0,1], start: [{ el: 0, x: 120, y: 396 }] },
+        { id: 4, goalEl: 2, queue: [0,0,1,1,0,0,1,1], start: [] },
+        { id: 5, goalEl: 2, queue: [0,0,1,1,2,2], start: [] },
+        { id: 6, goalEl: 2, queue: [0,0,0,0,1,1,1,1], start: [{ el: 0, x: 260, y: 396 }] },
+        { id: 7, goalEl: 2, queue: [0,1,0,1,0,1,0,1], start: [{ el: 1, x: 100, y: 392 }] },
+        { id: 8, goalEl: 2, queue: [0,0,1,1,0,0,1,1,2,2], start: [{ el: 0, x: 420, y: 396 }] },
+        { id: 9, goalEl: 3, queue: [0,0,1,1,2,2,0,0,1,1,2,2], start: [] },
+        { id: 10, goalEl: 3, queue: [0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 0, x: 80, y: 396 }, { el: 0, x: 440, y: 396 }] },
+        // 11-20: Be target, light preloads
+        { id: 11, goalEl: 3, queue: [0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 260, y: 392 }] },
+        { id: 12, goalEl: 3, queue: [0,0,0,0,1,1,2,2,1,1,2,2], start: [{ el: 0, x: 150, y: 396 }, { el: 1, x: 370, y: 392 }] },
+        { id: 13, goalEl: 3, queue: [0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 260, y: 388 }] },
+        { id: 14, goalEl: 3, queue: [0,0,1,1,0,0,1,1,2,2,2,2], start: [{ el: 0, x: 110, y: 396 }, { el: 0, x: 410, y: 396 }] },
+        { id: 15, goalEl: 3, queue: [0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 130, y: 392 }, { el: 1, x: 390, y: 392 }] },
+        { id: 16, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [] },
+        { id: 17, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 0, x: 260, y: 396 }] },
+        { id: 18, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 100, y: 392 }, { el: 1, x: 420, y: 392 }] },
+        { id: 19, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 260, y: 388 }] },
+        { id: 20, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 0, x: 80, y: 396 }, { el: 0, x: 260, y: 396 }, { el: 0, x: 440, y: 396 }] },
+        // 21-30: B target, more preloads
+        { id: 21, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 160, y: 392 }, { el: 2, x: 360, y: 388 }] },
+        { id: 22, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 130, y: 388 }, { el: 2, x: 390, y: 388 }] },
+        { id: 23, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 90, y: 392 }, { el: 1, x: 260, y: 392 }, { el: 1, x: 430, y: 392 }] },
+        { id: 24, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 260, y: 384 }] },
+        { id: 25, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 0, x: 70, y: 396 }, { el: 1, x: 200, y: 392 }, { el: 1, x: 320, y: 392 }, { el: 0, x: 450, y: 396 }] },
+        { id: 26, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 100, y: 388 }, { el: 0, x: 260, y: 396 }, { el: 2, x: 420, y: 388 }] },
+        { id: 27, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 120, y: 392 }, { el: 2, x: 260, y: 388 }, { el: 1, x: 400, y: 392 }] },
+        { id: 28, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 0, x: 60, y: 396 }, { el: 0, x: 150, y: 396 }, { el: 0, x: 370, y: 396 }, { el: 0, x: 460, y: 396 }] },
+        { id: 29, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 150, y: 384 }, { el: 1, x: 370, y: 392 }] },
+        { id: 30, goalEl: 4, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 90, y: 388 }, { el: 2, x: 260, y: 388 }, { el: 2, x: 430, y: 388 }] },
+        // 31-40: Carbon target introduced
+        { id: 31, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [] },
+        { id: 32, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 0, x: 120, y: 396 }, { el: 0, x: 400, y: 396 }] },
+        { id: 33, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 260, y: 392 }] },
+        { id: 34, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 140, y: 392 }, { el: 1, x: 380, y: 392 }] },
+        { id: 35, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 260, y: 388 }] },
+        { id: 36, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 0, x: 80, y: 396 }, { el: 1, x: 260, y: 392 }, { el: 0, x: 440, y: 396 }] },
+        { id: 37, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 120, y: 388 }, { el: 2, x: 400, y: 388 }] },
+        { id: 38, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 100, y: 392 }, { el: 2, x: 260, y: 388 }, { el: 1, x: 420, y: 392 }] },
+        { id: 39, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 260, y: 384 }] },
+        { id: 40, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 0, x: 70, y: 396 }, { el: 0, x: 170, y: 396 }, { el: 0, x: 350, y: 396 }, { el: 0, x: 450, y: 396 }] },
+        // 41-50: Carbon with denser starts
+        { id: 41, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 90, y: 388 }, { el: 1, x: 260, y: 392 }, { el: 2, x: 430, y: 388 }] },
+        { id: 42, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 140, y: 384 }, { el: 3, x: 380, y: 384 }] },
+        { id: 43, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 80, y: 392 }, { el: 1, x: 200, y: 392 }, { el: 1, x: 320, y: 392 }, { el: 1, x: 440, y: 392 }] },
+        { id: 44, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 110, y: 388 }, { el: 2, x: 260, y: 388 }, { el: 2, x: 410, y: 388 }] },
+        { id: 45, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 260, y: 384 }, { el: 1, x: 120, y: 392 }, { el: 1, x: 400, y: 392 }] },
+        { id: 46, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 0, x: 60, y: 396 }, { el: 2, x: 180, y: 388 }, { el: 2, x: 340, y: 388 }, { el: 0, x: 460, y: 396 }] },
+        { id: 47, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 260, y: 380 }] },
+        { id: 48, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 100, y: 384 }, { el: 2, x: 260, y: 388 }, { el: 3, x: 420, y: 384 }] },
+        { id: 49, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 70, y: 392 }, { el: 2, x: 170, y: 388 }, { el: 2, x: 350, y: 388 }, { el: 1, x: 450, y: 392 }] },
+        { id: 50, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 80, y: 388 }, { el: 3, x: 260, y: 384 }, { el: 2, x: 440, y: 388 }] },
+        // 51-60: tighter queues / crowded
+        { id: 51, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 60, y: 392 }, { el: 1, x: 160, y: 392 }, { el: 1, x: 360, y: 392 }, { el: 1, x: 460, y: 392 }] },
+        { id: 52, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 120, y: 384 }, { el: 3, x: 260, y: 384 }, { el: 3, x: 400, y: 384 }] },
+        { id: 53, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 70, y: 388 }, { el: 2, x: 190, y: 388 }, { el: 2, x: 330, y: 388 }, { el: 2, x: 450, y: 388 }] },
+        { id: 54, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 160, y: 380 }, { el: 2, x: 360, y: 388 }] },
+        { id: 55, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 260, y: 380 }, { el: 1, x: 100, y: 392 }, { el: 1, x: 420, y: 392 }] },
+        { id: 56, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 90, y: 384 }, { el: 3, x: 260, y: 384 }, { el: 3, x: 430, y: 384 }] },
+        { id: 57, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 60, y: 388 }, { el: 3, x: 200, y: 384 }, { el: 3, x: 320, y: 384 }, { el: 2, x: 460, y: 388 }] },
+        { id: 58, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 140, y: 380 }, { el: 4, x: 380, y: 380 }] },
+        { id: 59, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 60, y: 392 }, { el: 2, x: 150, y: 388 }, { el: 3, x: 260, y: 384 }, { el: 2, x: 370, y: 388 }, { el: 1, x: 460, y: 392 }] },
+        { id: 60, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 80, y: 384 }, { el: 4, x: 260, y: 380 }, { el: 3, x: 440, y: 384 }] },
+        // 61-70: advanced C
+        { id: 61, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 60, y: 388 }, { el: 2, x: 150, y: 388 }, { el: 2, x: 370, y: 388 }, { el: 2, x: 460, y: 388 }] },
+        { id: 62, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 120, y: 380 }, { el: 3, x: 260, y: 384 }, { el: 4, x: 400, y: 380 }] },
+        { id: 63, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 70, y: 384 }, { el: 3, x: 180, y: 384 }, { el: 3, x: 340, y: 384 }, { el: 3, x: 450, y: 384 }] },
+        { id: 64, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 100, y: 380 }, { el: 4, x: 260, y: 380 }, { el: 4, x: 420, y: 380 }] },
+        { id: 65, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 60, y: 388 }, { el: 3, x: 160, y: 384 }, { el: 4, x: 260, y: 380 }, { el: 3, x: 360, y: 384 }, { el: 2, x: 460, y: 388 }] },
+        { id: 66, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 1, x: 50, y: 392 }, { el: 2, x: 130, y: 388 }, { el: 3, x: 260, y: 384 }, { el: 2, x: 390, y: 388 }, { el: 1, x: 470, y: 392 }] },
+        { id: 67, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 80, y: 380 }, { el: 3, x: 200, y: 384 }, { el: 3, x: 320, y: 384 }, { el: 4, x: 440, y: 380 }] },
+        { id: 68, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 60, y: 384 }, { el: 4, x: 170, y: 380 }, { el: 4, x: 350, y: 380 }, { el: 3, x: 460, y: 384 }] },
+        { id: 69, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 50, y: 388 }, { el: 2, x: 140, y: 388 }, { el: 3, x: 260, y: 384 }, { el: 2, x: 380, y: 388 }, { el: 2, x: 470, y: 388 }] },
+        { id: 70, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 110, y: 380 }, { el: 4, x: 260, y: 380 }, { el: 4, x: 410, y: 380 }] },
+        // 71-80: hard C
+        { id: 71, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 60, y: 384 }, { el: 3, x: 150, y: 384 }, { el: 3, x: 370, y: 384 }, { el: 3, x: 460, y: 384 }] },
+        { id: 72, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 90, y: 380 }, { el: 4, x: 200, y: 380 }, { el: 4, x: 320, y: 380 }, { el: 4, x: 430, y: 380 }] },
+        { id: 73, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 50, y: 388 }, { el: 3, x: 140, y: 384 }, { el: 4, x: 260, y: 380 }, { el: 3, x: 380, y: 384 }, { el: 2, x: 470, y: 388 }] },
+        { id: 74, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 70, y: 384 }, { el: 4, x: 170, y: 380 }, { el: 3, x: 260, y: 384 }, { el: 4, x: 350, y: 380 }, { el: 3, x: 450, y: 384 }] },
+        { id: 75, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 70, y: 380 }, { el: 4, x: 170, y: 380 }, { el: 4, x: 350, y: 380 }, { el: 4, x: 450, y: 380 }] },
+        { id: 76, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 60, y: 388 }, { el: 2, x: 140, y: 388 }, { el: 3, x: 260, y: 384 }, { el: 2, x: 380, y: 388 }, { el: 2, x: 460, y: 388 }] },
+        { id: 77, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 50, y: 384 }, { el: 3, x: 140, y: 384 }, { el: 4, x: 260, y: 380 }, { el: 3, x: 380, y: 384 }, { el: 3, x: 470, y: 384 }] },
+        { id: 78, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 60, y: 380 }, { el: 3, x: 160, y: 384 }, { el: 3, x: 360, y: 384 }, { el: 4, x: 460, y: 380 }] },
+        { id: 79, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 80, y: 380 }, { el: 4, x: 180, y: 380 }, { el: 3, x: 320, y: 384 }, { el: 4, x: 440, y: 380 }] },
+        { id: 80, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 60, y: 384 }, { el: 4, x: 150, y: 380 }, { el: 4, x: 370, y: 380 }, { el: 3, x: 460, y: 384 }] },
+        // 81-90: very hard C
+        { id: 81, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 60, y: 380 }, { el: 4, x: 150, y: 380 }, { el: 4, x: 370, y: 380 }, { el: 4, x: 460, y: 380 }] },
+        { id: 82, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 50, y: 384 }, { el: 4, x: 140, y: 380 }, { el: 4, x: 380, y: 380 }, { el: 3, x: 470, y: 384 }] },
+        { id: 83, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 70, y: 380 }, { el: 3, x: 170, y: 384 }, { el: 4, x: 260, y: 380 }, { el: 3, x: 350, y: 384 }, { el: 4, x: 450, y: 380 }] },
+        { id: 84, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 50, y: 388 }, { el: 3, x: 130, y: 384 }, { el: 3, x: 260, y: 384 }, { el: 3, x: 390, y: 384 }, { el: 2, x: 470, y: 388 }] },
+        { id: 85, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 60, y: 380 }, { el: 4, x: 160, y: 380 }, { el: 3, x: 260, y: 384 }, { el: 4, x: 360, y: 380 }, { el: 4, x: 460, y: 380 }] },
+        { id: 86, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 50, y: 384 }, { el: 3, x: 130, y: 384 }, { el: 4, x: 260, y: 380 }, { el: 3, x: 390, y: 384 }, { el: 3, x: 470, y: 384 }] },
+        { id: 87, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 70, y: 380 }, { el: 4, x: 160, y: 380 }, { el: 4, x: 360, y: 380 }, { el: 4, x: 450, y: 380 }] },
+        { id: 88, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 60, y: 384 }, { el: 4, x: 140, y: 380 }, { el: 4, x: 260, y: 380 }, { el: 4, x: 380, y: 380 }, { el: 3, x: 460, y: 384 }] },
+        { id: 89, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 60, y: 380 }, { el: 4, x: 140, y: 380 }, { el: 4, x: 380, y: 380 }, { el: 4, x: 460, y: 380 }] },
+        { id: 90, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 50, y: 384 }, { el: 4, x: 130, y: 380 }, { el: 3, x: 260, y: 384 }, { el: 4, x: 390, y: 380 }, { el: 3, x: 470, y: 384 }] },
+        // 91-100: milestone C
+        { id: 91, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 50, y: 380 }, { el: 4, x: 130, y: 380 }, { el: 4, x: 390, y: 380 }, { el: 4, x: 470, y: 380 }] },
+        { id: 92, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 50, y: 384 }, { el: 4, x: 130, y: 380 }, { el: 4, x: 260, y: 380 }, { el: 4, x: 390, y: 380 }, { el: 3, x: 470, y: 384 }] },
+        { id: 93, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 60, y: 380 }, { el: 4, x: 140, y: 380 }, { el: 4, x: 260, y: 380 }, { el: 4, x: 380, y: 380 }, { el: 4, x: 460, y: 380 }] },
+        { id: 94, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 2, x: 50, y: 388 }, { el: 3, x: 120, y: 384 }, { el: 4, x: 200, y: 380 }, { el: 4, x: 320, y: 380 }, { el: 3, x: 400, y: 384 }, { el: 2, x: 470, y: 388 }] },
+        { id: 95, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 50, y: 380 }, { el: 4, x: 130, y: 380 }, { el: 3, x: 260, y: 384 }, { el: 4, x: 390, y: 380 }, { el: 4, x: 470, y: 380 }] },
+        { id: 96, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 60, y: 380 }, { el: 3, x: 140, y: 384 }, { el: 4, x: 220, y: 380 }, { el: 4, x: 300, y: 380 }, { el: 3, x: 380, y: 384 }, { el: 4, x: 460, y: 380 }] },
+        { id: 97, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 50, y: 384 }, { el: 4, x: 120, y: 380 }, { el: 4, x: 200, y: 380 }, { el: 4, x: 320, y: 380 }, { el: 4, x: 400, y: 380 }, { el: 3, x: 470, y: 384 }] },
+        { id: 98, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 50, y: 380 }, { el: 4, x: 120, y: 380 }, { el: 4, x: 200, y: 380 }, { el: 4, x: 320, y: 380 }, { el: 4, x: 400, y: 380 }, { el: 4, x: 470, y: 380 }] },
+        { id: 99, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 3, x: 40, y: 384 }, { el: 4, x: 110, y: 380 }, { el: 4, x: 190, y: 380 }, { el: 4, x: 330, y: 380 }, { el: 4, x: 410, y: 380 }, { el: 3, x: 480, y: 384 }] },
+        { id: 100, goalEl: 5, queue: [0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1,2,2], start: [{ el: 4, x: 50, y: 380 }, { el: 4, x: 120, y: 380 }, { el: 4, x: 190, y: 380 }, { el: 3, x: 260, y: 384 }, { el: 4, x: 330, y: 380 }, { el: 4, x: 400, y: 380 }, { el: 4, x: 470, y: 380 }] },
+    ];
+
+    function getLevelConfig(n) {
+        if (n <= CAMPAIGN_LEVELS) return LEVELS[n - 1];
+        return generateLevel(n);
+    }
+
+    function generateLevel(n) {
+        const seed = (n * 2654435761) >>> 0;
+        const rng = mulberry32(seed);
+        const tier = Math.min(5, 3 + Math.floor((n - 101) / 30)); // 3..5
+        const goalEl = tier === 3 ? (rng() < 0.5 ? 4 : 5) : 5;
+        // queue: default pair cycle, occasionally add an extra pair for variety
+        const queue = SEQ.slice();
+        if (rng() < 0.3) queue.push(0, 0);
+        if (rng() < 0.2) queue.push(1, 1);
+        // preplaced start atoms: 0-5 atoms, placed on floor with spacing
+        const count = Math.min(5, Math.floor(rng() * 4) + (n > 130 ? 1 : 0));
+        const start = [];
+        const usedX = [];
+        for (let i = 0; i < count; i++) {
+            const el = Math.min(4, 1 + Math.floor(rng() * 4));
+            const r = ELEMENTS[el].radius;
+            let x = 60 + Math.floor(rng() * (W - 120));
+            let tries = 0;
+            while (tries < 30 && usedX.some((ux) => Math.abs(ux.x - x) < ux.r + r + 6)) {
+                x = 60 + Math.floor(rng() * (W - 120));
+                tries++;
+            }
+            usedX.push({ x, r });
+            start.push({ el, x, y: FLOOR - r });
+        }
+        return { id: n, goalEl, queue, start, endless: true };
+    }
+
+    function loadProgress() {
+        try {
+            const raw = localStorage.getItem(PROGRESS_KEY);
+            if (!raw) return { unlocked: 1 };
+            const parsed = JSON.parse(raw);
+            const unlocked = Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, parseInt(parsed.unlocked, 10) || 1));
+            return { unlocked };
+        } catch (_) { return { unlocked: 1 }; }
+    }
+    function saveProgress(p) {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ unlocked: Math.max(1, p.unlocked | 0) })); } catch (_) {}
+    }
+    function resetOldProgress() {
+        try { for (const k of OLD_KEYS) localStorage.removeItem(k); } catch (_) {}
+    }
 
     const clampAim = (x, r) => Math.max(L + r + 2, Math.min(R - r - 2, x));
 
@@ -155,6 +336,8 @@ export function mount(root, context = {}) {
     hud: { },
     info: [
     { raw: "<span class=\"game-status gui-chip\"><i class=\"game-status-dot\"></i><span data-status=\"\" aria-live=\"polite\">Ready</span></span>" },
+    { raw: "<span class=\"gui-chip\"><em>Level</em><b data-level=\"\">1</b></span>" },
+    { raw: "<span class=\"gui-chip\"><em>Goal</em><b data-goal=\"\">He</b></span>" },
     { raw: "<div class=\"am-meta gui-chip\">\r\n      <div class=\"am-player\" data-player=\"0\">\r\n        <span class=\"am-pdot\"></span><span class=\"am-pseat\">You</span>\r\n        <span class=\"am-pname\" data-pname=\"\">-</span>\r\n        <span class=\"am-pscore\" data-pscore=\"\">0</span>\r\n        <span class=\"am-pbest\" data-pbest=\"\">-</span>\r\n      </div>\r\n      <div class=\"am-queue\">\r\n        <span class=\"am-q\"><em>Drop</em><b data-q-cur=\"\">H</b></span>\r\n        <span class=\"am-q\"><em>Next</em><b data-q-next=\"\">H</b></span>\r\n      </div>\r\n    </div>" },
     { raw: "<div class=\"am-tiers gui-chip\" data-tiers=\"\" aria-label=\"Periodic tiers\"></div>" }
     ],
@@ -170,7 +353,7 @@ export function mount(root, context = {}) {
         title: "How to play",
         closeLabel: "Close", closeAction: "help-close",
         sections: [
-      { title: "Goal", items: ["Merge matching atoms: H → He → Li → Be → B → C.","Create Carbon to win; letting atoms rest above the red line loses.","The drop order is fixed: H, H, He, He, Li, Li — every game is solvable."], paragraphs: [] },
+      { title: "Goal", items: ["Merge matching atoms: H → He → Li → Be → B → C.","Reach the level goal element to clear the level; letting atoms rest above the red line loses.","100 handcrafted campaign levels, then endless 101+ generated levels."], paragraphs: [] },
       { title: "Controls", items: ["Move the pointer or drag to aim, release/click to drop.","← / → aim · Space or Enter drop.","C cheats · P pause · R restart · H help."], paragraphs: [] }
         ],
         note: "Press H to reopen this guide",
@@ -195,7 +378,7 @@ export function mount(root, context = {}) {
       },
     result: {
       title: "<span data-result-title></span>",
-      body: "<p data-result-sub=\"\"></p> <button class=\"game-action-button\" type=\"button\" data-restart=\"\">Play again</button>",
+      body: "<p data-result-sub=\"\"></p><p data-result-level=\"\" style=\"margin:0 0 12px;font-weight:700\"></p><div style=\"display:flex;gap:8px;justify-content:center;flex-wrap:wrap\"><button class=\"game-action-button\" type=\"button\" data-next=\"\">Next level</button><button class=\"game-action-button\" type=\"button\" data-restart=\"\">Restart level</button></div>",
     }
     },
   });
@@ -242,6 +425,9 @@ export function mount(root, context = {}) {
     const resultEl = $("[data-result]");
     const resultTitle = $("[data-result-title]");
     const resultSub = $("[data-result-sub]");
+    const resultLevelEl = $("[data-result-level]");
+    const levelEl = $("[data-level]");
+    const goalElDom = $("[data-goal]");
     const cheatOverlay = $('[data-ov="cheat"]');
     const ovHelp = $('[data-ov="help"]'), ovPause = $('[data-ov="pause"]');
     const pauseBtn = $("[data-pause-btn]");
@@ -283,6 +469,10 @@ export function mount(root, context = {}) {
     let lastT = 0;
     const atomEls = new Map(); // atom id -> svg group
 
+    resetOldProgress();
+    let campaignProgress = loadProgress();
+    saveProgress(campaignProgress);
+
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatOpen = false;
@@ -294,7 +484,8 @@ export function mount(root, context = {}) {
         render();
     }
 
-    const currentEl = () => (state.override !== null ? state.override : SEQ[state.seq % SEQ.length]);
+    const currentQueue = () => (state && state.queue ? state.queue : SEQ);
+    const currentEl = () => (state.override !== null ? state.override : currentQueue()[state.seq % currentQueue().length]);
     const canDrop = () => !!state && state.phase === "playing" && !state.resolving;
 
     /* ---------- rendering ---------- */
@@ -388,9 +579,16 @@ export function mount(root, context = {}) {
         pBest.style.color = b >= 0 ? "#20263b" : "";
         pBox.classList.toggle("is-active", !!st && st.phase === "playing");
 
-        /* queue */
+        /* level / goal / queue */
         const cur = st ? currentEl() : 0;
-        const nxt = st ? SEQ[(st.seq + 1) % SEQ.length] : 0;
+        const q = st ? st.queue : SEQ;
+        const nxt = q[(st ? st.seq + 1 : 1) % q.length];
+        if (levelEl) levelEl.textContent = st ? (st.endless ? `${st.level}+` : `${st.level}/${CAMPAIGN_LEVELS}`) : "1";
+        if (goalElDom) {
+            const ge = st ? st.goalEl : 1;
+            goalElDom.textContent = ELEMENTS[ge].symbol;
+            goalElDom.style.color = ELEMENTS[ge].ink;
+        }
         qCur.textContent = ELEMENTS[cur].symbol;
         qCur.style.color = ELEMENTS[cur].ink;
         qNext.textContent = ELEMENTS[nxt].symbol;
@@ -402,7 +600,8 @@ export function mount(root, context = {}) {
             const reached = i <= maxBest;
             tierEls[i].classList.toggle("is-reached", reached);
             tierEls[i].classList.toggle("is-current", !!st && st.phase === "playing" && i === cur);
-            tierEls[i].querySelector("b").style.color = reached ? ELEMENTS[i].ink : "";
+            tierEls[i].classList.toggle("is-goal", !!st && i === st.goalEl);
+            tierEls[i].querySelector("b").style.color = reached || (!!st && i === st.goalEl) ? ELEMENTS[i].ink : "";
         }
 
         renderDropper();
@@ -416,10 +615,22 @@ export function mount(root, context = {}) {
         const over = !!st && st.phase === "over";
         resultEl.hidden = !over || helpOpen || paused;
         if (over) {
-            resultTitle.textContent = st.won ? "You win!" : "Game over";
-            resultSub.textContent =
-                (st.reason === "carbon" ? "Carbon created" : "Arena overflowed") +
-                " - Score " + st.score;
+            const goalSym = ELEMENTS[st.goalEl].symbol;
+            resultTitle.textContent = st.won ? "Level cleared!" : "Game over";
+            resultSub.textContent = st.won
+                ? `Reached ${goalSym} - Score ${st.score}`
+                : `Arena overflowed before ${goalSym} - Score ${st.score}`;
+            if (resultLevelEl) {
+                const nextN = st.level + 1;
+                resultLevelEl.textContent = st.won
+                    ? (nextN > CAMPAIGN_LEVELS ? `Level ${st.level} cleared! Endless mode from ${nextN}.` : `Level ${st.level} cleared! Next: ${nextN}.`)
+                    : `Level ${st.level}${st.endless ? " (Endless)" : `/${CAMPAIGN_LEVELS}`}`;
+            }
+            const nextBtn = root.querySelector("[data-next]");
+            if (nextBtn) {
+                nextBtn.hidden = !st.won;
+                nextBtn.textContent = st.level >= CAMPAIGN_LEVELS ? "Next endless" : "Next level";
+            }
         }
 
         /* cheat overlay */
@@ -441,11 +652,30 @@ export function mount(root, context = {}) {
         render();
     }
 
-    function newGame() {
+    function loadLevel(n) {
+        const levelNum = Math.max(1, n | 0);
+        const cfg = getLevelConfig(levelNum);
+        const atoms = [];
+        let uid = 0;
+        for (let i = 0; i < (cfg.start || []).length; i++) {
+            const s = cfg.start[i];
+            const el = Math.max(0, Math.min(ELEMENTS.length - 1, s.el | 0));
+            const r = ELEMENTS[el].radius;
+            atoms.push({
+                id: ++uid, el,
+                x: clampAim(Number(s.x) || W / 2, r),
+                y: Math.max(r + 2, Math.min(FLOOR - r, Number(s.y) || (FLOOR - r))),
+                vx: 0, vy: 0, age: 1, aboveT: 0, pop: false,
+            });
+        }
         state = {
             phase: "playing",
-            atoms: [],
-            seq: 0, uid: 0,
+            level: levelNum,
+            goalEl: Math.max(1, Math.min(ELEMENTS.length - 1, cfg.goalEl | 0)),
+            queue: (cfg.queue && cfg.queue.length ? cfg.queue : SEQ).slice(),
+            endless: !!cfg.endless,
+            atoms,
+            seq: 0, uid,
             name: playerName || "Player",
             score: 0, best: -1,
             resolving: false,
@@ -457,8 +687,11 @@ export function mount(root, context = {}) {
         aimX = W / 2;
         shownEl = -1;
         cheatOpen = false;
+        // if start atoms already satisfy goal (shouldn't happen), keep playing
         publish();
     }
+
+    function newGame() { loadLevel(state ? state.level : campaignProgress.unlocked); }
 
     function doDrop(x) {
         const cur = currentEl();
@@ -503,7 +736,7 @@ export function mount(root, context = {}) {
                     const ni = a.el + 1;
                     state.score += ELEMENTS[ni].score;
                     if (ni > state.best) state.best = ni;
-                    if (ni === ELEMENTS.length - 1) {
+                    if (!state.pendingWin && ni >= state.goalEl) {
                         state.pendingWin = true;
                         state.pendingAt = state.resolveT;
                     }
@@ -538,7 +771,12 @@ export function mount(root, context = {}) {
         if (state.pendingWin) {
             state.phase = "over";
             state.won = true;
-            state.reason = "carbon";
+            state.reason = "goal";
+            const nextUnlock = Math.max(campaignProgress.unlocked, state.level + 1);
+            if (nextUnlock !== campaignProgress.unlocked) {
+                campaignProgress = { unlocked: nextUnlock };
+                saveProgress(campaignProgress);
+            }
         } else if (state.pendingLose) {
             state.phase = "over";
             state.won = false;
@@ -583,7 +821,12 @@ export function mount(root, context = {}) {
                     state.phase = "over";
                     state.resolving = false;
                     state.won = true;
-                    state.reason = "carbon";
+                    state.reason = "goal";
+                    const nextUnlock = Math.max(campaignProgress.unlocked, state.level + 1);
+                    if (nextUnlock !== campaignProgress.unlocked) {
+                        campaignProgress = { unlocked: nextUnlock };
+                        saveProgress(campaignProgress);
+                    }
                 }
                 break;
             default:
@@ -603,6 +846,11 @@ export function mount(root, context = {}) {
                 doDrop(x);
                 break;
             }
+            case "next":
+                loadLevel((state ? state.level : 1) + 1);
+                helpOpen = false; paused = false;
+                render();
+                break;
             case "restart":
                 newGame();
                 helpOpen = false; paused = false;
@@ -688,6 +936,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-pause-btn]")) { togglePause(); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
+        if (t.closest("[data-next]")) { applyAction({ type: "next" }); return; }
         if (t.closest("[data-restart]")) { applyAction({ type: "restart" }); return; }
         if (t.closest("[data-cheat-open]")) { cheatOpen = true; render(); return; }
         if (t.closest("[data-cheat-close]")) { cheatOpen = false; render(); return; }

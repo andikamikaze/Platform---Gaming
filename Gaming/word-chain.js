@@ -22,15 +22,120 @@ export const META = {
 
 /* ================= pure logic ================= */
 
-const CHAIN_TARGET = 8;
-const TURN_MS = 20000;
-const SKIPS = 2;
+const DEFAULT_CHAIN_TARGET = 8;
+const DEFAULT_TURN_MS = 20000;
+const DEFAULT_SKIPS = 2;
 const MIN_LEN = 3;
 const MAX_LEN = 12;
-
-const STARTS = ["APPLE", "TIGER", "MUSIC", "BREAD", "LEMON", "OCEAN", "SUGAR", "NIGHT"];
+const CAMPAIGN_LEVELS = 100;
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_KEY = "wordChainCampaign_v1";
+const LEGACY_BEST_KEY = "wordChainBest";
 
 const DICT = ["ABLE", "ACORN", "ACTOR", "ADAPT", "AFTER", "AGENT", "ANGEL", "ANKLE", "APPLE", "APRON", "ARENA", "ARGUE", "ARISE", "ARMOR", "AROMA", "ARRAY", "ARROW", "ATLAS", "AUDIO", "AVOID", "AWAKE", "AWARD", "BADGE", "BAKER", "BANANA", "BANJO", "BARGE", "BEACH", "BENCH", "BERRY", "BLAZE", "BLISS", "BOARD", "BONUS", "BRAVE", "BREAD", "BRICK", "BROOM", "BUDGE", "BUNCH", "CABIN", "CABLE", "CACTUS", "CANDLE", "CANOE", "CARGO", "CAROL", "CHAIR", "CHALK", "CHARM", "CHESS", "CHIME", "CLOUD", "CLOVER", "COMET", "CORAL", "CRANE", "CRISP", "CRUST", "CUPID", "DAIRY", "DAISY", "DANCE", "DAWN", "DECAY", "DECOR", "DELTA", "DENSE", "DIARY", "DIGIT", "DINNER", "DODGE", "DONOR", "DOUGH", "EAGER", "EAGLE", "EARTH", "ECHO", "EDGE", "ELBOW", "ELDER", "EMPTY", "ENEMY", "ENJOY", "EQUAL", "ERUPT", "ESSAY", "EVENT", "EXTRA", "FABLE", "FAIRY", "FEAST", "FENCE", "FERRY", "FETCH", "FIBER", "FLAME", "FLEET", "FLINT", "FLOAT", "FLOUR", "FLUTE", "FOCUS", "FORGE", "FROST", "FUDGE", "FUNGI", "GARLIC", "GENTLE", "GIANT", "GLASS", "GLOBE", "GRAIN", "GRAPE", "GRAVE", "GRAVY", "GREED", "GRILL", "GROVE", "GROWL", "GUEST", "HALO", "HATCH", "HAVEN", "HAZEL", "HELM", "HINGE", "HONOR", "HORDE", "HOUSE", "HUMID", "HURRY", "ICED", "IDEA", "IDLE", "IGLOO", "IMAGE", "INDEX", "INPUT", "IRIS", "IRON", "IVORY", "JELLY", "JEWEL", "JOLLY", "JUDGE", "JUICE", "JUMBO", "KAYAK", "KETTLE", "KIOSK", "KNEEL", "KNIFE", "KOALA", "LABEL", "LADDER", "LAGOON", "LATTE", "LAUGH", "LAYER", "LEDGE", "LEMON", "LIGHT", "LILAC", "LINEN", "LODGE", "LOGIC", "LOYAL", "LUNCH", "LYRIC", "MANGO", "MAPLE", "MARSH", "MEDAL", "MELON", "MERCY", "MERGE", "MINOR", "MODEL", "MOIST", "MOTEL", "MOUNT", "MOUSE", "MUSIC", "MUSTY", "NAPKIN", "NICHE", "NIGHT", "NOBLE", "NOISE", "NORTH", "NUDGE", "NUMBER", "OASIS", "OBEY", "OCEAN", "OFFER", "OLIVE", "ONION", "ORBIT", "ORGAN", "OTTER", "OUNCE", "OVAL", "OVEN", "OWNER", "PANDA", "PANIC", "PAPER", "PARKA", "PARTY", "PASTA", "PATCH", "PEARL", "PEDAL", "PIANO", "PITCH", "PIVOT", "PIXEL", "PLAZA", "PLUCK", "POUCH", "POUND", "PRIZE", "PULSE", "PUPIL", "PUNCH", "QUAIL", "QUEST", "QUICK", "QUIET", "QUOTA", "QUOTE", "RABBIT", "RADAR", "RALLY", "RANCH", "RAPID", "RATIO", "RAVEN", "REACT", "REBEL", "REIGN", "RELAX", "RELAY", "REPLY", "RHYME", "RIDER", "RIFLE", "RINSE", "ROBIN", "ROBOT", "RODEO", "ROUND", "RUGBY", "RULER", "RUMOR", "SADDLE", "SALSA", "SAUCE", "SCARF", "SCENE", "SCOUT", "SEDAN", "SHACK", "SHELF", "SHINE", "SHRUB", "SIEGE", "SIREN", "SKATE", "SKIRT", "SLICE", "SLOPE", "SMASH", "SNACK", "SNAIL", "SOLAR", "SPARK", "SPICE", "SPIKE", "SPOON", "SQUAD", "STAGE", "STEAM", "STOVE", "SUGAR", "SUITE", "SWAMP", "SWORD", "SYRUP", "TABLE", "TANGO", "TEACH", "TEMPO", "TENOR", "THEFT", "THORN", "TIARA", "TIGER", "TIMBER", "TOAST", "TOKEN", "TOMATO", "TORCH", "TOTAL", "TOWEL", "TOXIC", "TRACK", "TRAIL", "TRIBE", "TRUCE", "TRUCK", "TRUST", "TRUTH", "TULIP", "TUNIC", "TURBO", "TUTOR", "TWIST", "UDDER", "ULCER", "UNCLE", "UNDER", "UNITE", "URBAN", "USUAL", "UTTER", "VAGUE", "VALVE", "VAPOR", "VENOM", "VERSE", "VIGOR", "VIRUS", "VISIT", "VODKA", "VOTER", "VOWEL", "WAFER", "WAGON", "WALTZ", "WATCH", "WATER", "WHISK", "WIDOW", "WINDOW", "WISDOM", "WOMAN", "WORTH", "YACHT", "YIELD", "YOUNG", "YOUTH", "XENON", "XYLEM", "ZEBRA", "ZONE", "ZOOM"];
+
+const LEVELS = [
+    { id: 1, start: "APPLE", theme: "Fruit Start", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 2, start: "TIGER", theme: "Wild Cat", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 3, start: "MUSIC", theme: "Sound Wave", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 4, start: "BREAD", theme: "Bakery", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 5, start: "LEMON", theme: "Citrus", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 6, start: "OCEAN", theme: "Deep Blue", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 7, start: "SUGAR", theme: "Sweet", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 8, start: "NIGHT", theme: "After Dark", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 9, start: "ABLE", theme: "Ready", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 10, start: "HOUSE", theme: "Home", chainTarget: 8, turnMs: 20000, skips: 2 },
+    { id: 11, start: "CLOUD", theme: "Sky High", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 12, start: "PIANO", theme: "Keys", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 13, start: "ACORN", theme: "Oak Nut", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 14, start: "LIGHT", theme: "Bright", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 15, start: "ACTOR", theme: "Stage Star", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 16, start: "ADAPT", theme: "Change", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 17, start: "AFTER", theme: "Later", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 18, start: "AGENT", theme: "Spy", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 19, start: "FLAME", theme: "Fire", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 20, start: "BRAVE", theme: "Courage", chainTarget: 8, turnMs: 19000, skips: 2 },
+    { id: 21, start: "ANGEL", theme: "Heaven", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 22, start: "FROST", theme: "Cold", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 23, start: "CORAL", theme: "Reef", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 24, start: "ANKLE", theme: "Joint", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 25, start: "TRAIL", theme: "Path", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 26, start: "SPARK", theme: "Ignite", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 27, start: "APRON", theme: "Kitchen", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 28, start: "PEARL", theme: "Treasure", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 29, start: "ARENA", theme: "Stadium", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 30, start: "CRANE", theme: "Lift", chainTarget: 8, turnMs: 18000, skips: 2 },
+    { id: 31, start: "SWORD", theme: "Blade", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 32, start: "MAPLE", theme: "Forest", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 33, start: "ROBIN", theme: "Bird", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 34, start: "ARGUE", theme: "Debate", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 35, start: "ARISE", theme: "Wake Up", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 36, start: "ARMOR", theme: "Shield", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 37, start: "AROMA", theme: "Scent", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 38, start: "QUEST", theme: "Adventure", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 39, start: "FAIRY", theme: "Magic", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 40, start: "SHINE", theme: "Glow", chainTarget: 8, turnMs: 17000, skips: 2 },
+    { id: 41, start: "ARRAY", theme: "Order", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 42, start: "OLIVE", theme: "Grove", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 43, start: "NOBLE", theme: "Honor", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 44, start: "SPICE", theme: "Flavor", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 45, start: "ROBOT", theme: "Machine", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 46, start: "GRAPE", theme: "Vine", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 47, start: "ARROW", theme: "Aim", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 48, start: "ATLAS", theme: "World Map", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 49, start: "RANCH", theme: "Country", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 50, start: "CHESS", theme: "Strategy", chainTarget: 8, turnMs: 16000, skips: 2 },
+    { id: 51, start: "AUDIO", theme: "Sound", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 52, start: "BEACH", theme: "Coast", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 53, start: "AVOID", theme: "Dodge", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 54, start: "DANCE", theme: "Rhythm", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 55, start: "EAGLE", theme: "Soar", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 56, start: "FERRY", theme: "Crossing", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 57, start: "GIANT", theme: "Huge", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 58, start: "AWAKE", theme: "Alert", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 59, start: "IVORY", theme: "Rare", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 60, start: "JEWEL", theme: "Gem", chainTarget: 9, turnMs: 16000, skips: 1 },
+    { id: 61, start: "KNIFE", theme: "Sharp", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 62, start: "LODGE", theme: "Cabin", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 63, start: "MANGO", theme: "Tropical", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 64, start: "NORTH", theme: "Compass", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 65, start: "ORBIT", theme: "Space", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 66, start: "PANDA", theme: "Bamboo", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 67, start: "QUAIL", theme: "Bird", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 68, start: "RADAR", theme: "Signal", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 69, start: "SALSA", theme: "Dance", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 70, start: "TABLE", theme: "Dining", chainTarget: 9, turnMs: 15000, skips: 1 },
+    { id: 71, start: "UNCLE", theme: "Family", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 72, start: "VAPOR", theme: "Mist", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 73, start: "WAGON", theme: "Wheels", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 74, start: "YACHT", theme: "Sail", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 75, start: "ZEBRA", theme: "Stripes", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 76, start: "AWARD", theme: "Trophy", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 77, start: "BLISS", theme: "Joy", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 78, start: "BADGE", theme: "Emblem", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 79, start: "DELTA", theme: "River Mouth", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 80, start: "BAKER", theme: "Oven", chainTarget: 9, turnMs: 14000, skips: 1 },
+    { id: 81, start: "FLUTE", theme: "Melody", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 82, start: "GRAIN", theme: "Field", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 83, start: "HAVEN", theme: "Safe", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 84, start: "INDEX", theme: "List", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 85, start: "JUMBO", theme: "Big", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 86, start: "KOALA", theme: "Australia", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 87, start: "LILAC", theme: "Purple", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 88, start: "MERCY", theme: "Kind", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 89, start: "BANANA", theme: "Tropical", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 90, start: "BANJO", theme: "Strings", chainTarget: 10, turnMs: 14000, skips: 1 },
+    { id: 91, start: "PRIZE", theme: "Winner", chainTarget: 10, turnMs: 12000, skips: 1 },
+    { id: 92, start: "QUOTA", theme: "Limit", chainTarget: 10, turnMs: 12000, skips: 1 },
+    { id: 93, start: "BARGE", theme: "Canal", chainTarget: 10, turnMs: 12000, skips: 1 },
+    { id: 94, start: "SOLAR", theme: "Sun", chainTarget: 10, turnMs: 12000, skips: 1 },
+    { id: 95, start: "TULIP", theme: "Spring", chainTarget: 10, turnMs: 12000, skips: 1 },
+    { id: 96, start: "URBAN", theme: "City", chainTarget: 10, turnMs: 12000, skips: 1 },
+    { id: 97, start: "BENCH", theme: "Park Seat", chainTarget: 10, turnMs: 12000, skips: 1 },
+    { id: 98, start: "WALTZ", theme: "Dance", chainTarget: 10, turnMs: 12000, skips: 1 },
+    { id: 99, start: "XENON", theme: "Element", chainTarget: 10, turnMs: 12000, skips: 1 },
+    { id: 100, start: "YOUTH", theme: "Energy", chainTarget: 10, turnMs: 12000, skips: 1 },
+];
 
 const DICT_SET = new Set(DICT);
 const BY_FIRST = {};
@@ -96,7 +201,7 @@ function findPath(start, target) {
 }
 
 function canFinish(chain, target) {
-    target = target || CHAIN_TARGET;
+    target = target || DEFAULT_CHAIN_TARGET;
     if (chain.length >= target) return true;
     const path = chain.slice();
     const used = new Set(path);
@@ -116,18 +221,31 @@ function canFinish(chain, target) {
     return dfs();
 }
 
-function bestNext(chain) {
+function bestNext(chain, target) {
     const cands = candidates(chain);
     if (!cands.length) return null;
-    for (const w of cands) if (canFinish(chain.concat(w))) return w;
+    for (const w of cands) if (canFinish(chain.concat(w), target)) return w;
     return cands[0];
 }
 
-function generateLevel() {
-    const id = 1000 + Math.floor(Math.random() * 9000);
-    for (const s of shuffle(STARTS)) if (findPath(s, CHAIN_TARGET)) return { id, start: s };
-    for (const s of shuffle(DICT)) if (findPath(s, CHAIN_TARGET)) return { id, start: s };
-    return { id, start: "APPLE" };
+function generateEndlessLevel(levelNum) {
+    const n = Math.max(CAMPAIGN_LEVELS + 1, levelNum | 0);
+    const tier = n - CAMPAIGN_LEVELS;
+    const chainTarget = tier >= 40 ? 11 : tier >= 15 ? 10 : 9;
+    const turnMs = Math.max(11000, 14000 - Math.floor(tier / 10) * 300);
+    const skips = tier >= 30 ? 0 : 1;
+    // Deterministic start pick by level number; all DICT words are solvable for these targets.
+    const start = DICT[Math.abs((n * 1103515245 + 12345) >>> 0) % DICT.length];
+    return { id: n, start, theme: "Endless " + tier, chainTarget, turnMs, skips, endless: true };
+}
+
+function getLevel(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    if (n <= CAMPAIGN_LEVELS) {
+        const L = LEVELS[n - 1];
+        return { ...L, endless: false };
+    }
+    return generateEndlessLevel(n);
 }
 
 function hintFor(chain, misses) {
@@ -210,8 +328,26 @@ export function mount(root, context = {}) {
     let frozenAt = 0;
     let reveal = null;
     let hintCache = { key: "", text: "" };
-    let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey), 10) || 0; } catch (e) { /* abaikan */ }
+    function loadCampaign() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+            if (raw && raw.schemaVersion === CAMPAIGN_SCHEMA) {
+                return {
+                    schemaVersion: CAMPAIGN_SCHEMA,
+                    unlocked: Math.max(1, Math.min(9999, Number(raw.unlocked) || 1)),
+                    bestScore: Math.max(0, Number(raw.bestScore) || 0),
+                    bestLevel: Math.max(0, Number(raw.bestLevel) || 0),
+                };
+            }
+        } catch (e) { /* abaikan */ }
+        // Versioned reset: ignore legacy wordChainBest progress for campaign
+        return { schemaVersion: CAMPAIGN_SCHEMA, unlocked: 1, bestScore: 0, bestLevel: 0 };
+    }
+    function saveCampaign(p) {
+        try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(p)); } catch (e) { /* abaikan */ }
+    }
+    let campaign = loadCampaign();
+    let best = campaign.bestScore;
 
     ensureGameStyle(META.id, GAME_CSS);
 
@@ -222,6 +358,7 @@ export function mount(root, context = {}) {
         hud: { hiddenChips: ["time", "score"] },
         info: [
             { raw: '<span class="gui-chip"><i class="wc-dot" data-dot></i><b data-hud="status">Ready</b></span>' },
+            { raw: '<span class="gui-chip" data-chip="level"><span class="gui-chip-label">LEVEL</span> <b data-hud="level">1</b></span>' },
             { raw: '<span class="gui-chip" data-chip="progress"><span class="gui-chip-label">CHAIN</span> <b data-hud="progress">0/8</b></span>' },
             { raw: '<span class="gui-chip" data-chip="score"><span class="gui-chip-label">SCORE</span> <b data-hud="score">0</b></span>' },
             { raw: '<span class="gui-chip" data-chip="skips"><span class="gui-chip-label">SKIPS</span> <b data-hud="skips">2</b></span>' },
@@ -259,19 +396,19 @@ export function mount(root, context = {}) {
             start: {
                 title: "Word Chain",
                 headExtra: '<span class="gui-note">LV <span data-startlevel>—</span></span>',
-                body: '<p class="wc-ovsub">Link words head-to-tail. Every word must start with the last letter of the previous one — APPLE leads to ECHO, then OLIVE, and so on.</p>' +
-                    '<ul class="wc-rules"><li>Grow the chain to 8 words before time or valid links run out.</li>' +
-                    '<li>10 points per letter. A skip auto-plays a word for +5 (2 skips per round).</li>' +
-                    '<li>20 seconds per turn. Run out of time or valid links and the round ends.</li>' +
-                    '<li>Stuck? Two wrong tries reveal a letter hint.</li></ul>',
+                body: '<p class="wc-ovsub">Campaign mode: clear 100 handcrafted word-chain levels, then continue into endless generated levels from 101+.</p>' +
+                    '<ul class="wc-rules"><li>Link words head-to-tail. Each word must start with the last letter of the previous word.</li>' +
+                    '<li>Reach the target chain length before time or valid links run out. Later levels get harder.</li>' +
+                    '<li>10 points per letter. A skip auto-plays a word for +5 and uses a skip.</li>' +
+                    '<li>Two wrong tries reveal a letter hint. Cheats flag the round and do not save best score.</li></ul>',
                 primary: "Start game", primaryAction: "start",
                 actions: [{ label: "Full guide", attrs: ' data-act="help"' }],
             },
             over: {
                 title: '<span data-result-title>Round over</span>',
                 body: '<p class="wc-ovsub" data-result-sub></p><div class="wc-recap" data-recap></div><p class="wc-note" data-overbest></p>',
-                primary: "Play again", primaryAction: "start",
-                actions: [{ label: "How to play", attrs: ' data-act="help"' }],
+                primary: "Next level", primaryAction: "next",
+                actions: [{ label: "Replay level", attrs: ' data-act="replay"' }, { label: "How to play", attrs: ' data-act="help"' }],
             },
             pause: {
                 title: "Paused",
@@ -282,11 +419,10 @@ export function mount(root, context = {}) {
                 closeLabel: "Close", closeAction: "helpclose",
                 sections: [
                     { title: "Goal", items: [
-                        "Build the chain to 8 words to win the round.",
-                        "Your word starts with the last letter of the previous word: APPLE → ECHO → OLIVE.",
-                        "Built-in list of 359 words, at least 3 letters, no repeats.",
-                        "You have 20 seconds per word. 10 points per letter.",
-                        "Skip auto-plays a valid word for +5 and spends one of your 2 skips.",
+                        "Clear 100 handcrafted campaign levels, then continue in endless generated levels from 101+.",
+                        "Build the chain to the target length to win the level. Your word must start with the last letter of the previous word.",
+                        "Built-in list of 359 words, at least 3 letters, no repeats. Later levels have tighter time/skip limits.",
+                        "10 points per letter. Skip auto-plays a valid word for +5 and uses a skip.",
                         "Run out of time, or face a link with no valid word, and the round ends.",
                         "Miss twice on a turn and letters of a safe word start to reveal.",
                     ] },
@@ -317,7 +453,7 @@ export function mount(root, context = {}) {
     /* UI-kit alias: tombol overlay & pause memakai data-act lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => {
         const a = b.dataset.uiAction;
-        if (["start", "resume", "helpclose", "cheatclose"].includes(a)) b.dataset.act = a;
+        if (["start", "resume", "helpclose", "cheatclose", "next", "replay"].includes(a)) b.dataset.act = a;
     });
 
     /* ---------- refs ---------- */
@@ -346,40 +482,46 @@ export function mount(root, context = {}) {
     /* ---------- state ---------- */
     function freshState() {
         return {
-            phase: "intro", round: 0, level: null,
-            chain: [], deadline: 0, frozen: false, frozenLeft: TURN_MS,
-            score: 0, skips: SKIPS, misses: 0,
+            phase: "intro", round: 0, level: null, levelNum: campaign.unlocked || 1,
+            chain: [], chainTarget: DEFAULT_CHAIN_TARGET, turnMs: DEFAULT_TURN_MS,
+            deadline: 0, frozen: false, frozenLeft: DEFAULT_TURN_MS,
+            score: 0, skips: DEFAULT_SKIPS, misses: 0,
             cheated: false, won: false, endReason: "",
-            event: { kind: "info", text: "Press Start game to begin." },
+            event: { kind: "info", text: "Campaign ready. Press Start game to begin level " + (campaign.unlocked || 1) + "." },
         };
     }
 
-    function startRound() {
-        const level = generateLevel();
+    function startRound(levelNum) {
+        const n = Math.max(1, levelNum || state.levelNum || campaign.unlocked || 1);
+        const level = getLevel(n);
         state.round += 1;
+        state.levelNum = n;
         state.level = level;
         state.chain = [level.start];
+        state.chainTarget = level.chainTarget || DEFAULT_CHAIN_TARGET;
+        state.turnMs = level.turnMs || DEFAULT_TURN_MS;
         state.score = 0;
-        state.skips = SKIPS;
+        state.skips = Math.max(0, Number(level.skips) || 0);
         state.misses = 0;
         state.frozen = false;
-        state.frozenLeft = TURN_MS;
-        state.deadline = Date.now() + TURN_MS;
+        state.frozenLeft = state.turnMs;
+        state.deadline = Date.now() + state.turnMs;
         state.phase = "playing";
         state.won = false;
         state.endReason = "";
         state.cheated = false;
-        state.event = { kind: "info", text: "Level LV-" + level.id + " — build the chain to " + CHAIN_TARGET + " words." };
+        const tag = n <= CAMPAIGN_LEVELS ? "Level " + n : "Endless " + n;
+        state.event = { kind: "info", text: tag + (level.theme ? " — " + level.theme : "") + ". Build the chain to " + state.chainTarget + " words." };
         reveal = null;
         hintCache = { key: "", text: "" };
         inEl.value = "";
     }
 
     function afterMove() {
-        if (state.chain.length >= CHAIN_TARGET) { finish("complete"); return; }
+        if (state.chain.length >= state.chainTarget) { finish("complete"); return; }
         state.misses = 0;
-        if (state.frozen) state.frozenLeft = TURN_MS;
-        else state.deadline = Date.now() + TURN_MS;
+        if (state.frozen) state.frozenLeft = state.turnMs;
+        else state.deadline = Date.now() + state.turnMs;
         if (!candidates(state.chain).length) finish("stuck");
     }
 
@@ -388,18 +530,23 @@ export function mount(root, context = {}) {
         state.endReason = reason;
         state.frozen = false;
         state.won = reason === "complete";
+        const n = state.levelNum || 1;
         let text;
         if (reason === "complete") {
-            text = "Chain complete! You scored " + state.score + " points.";
+            const nextN = n + 1;
+            text = "Level " + n + " complete! You scored " + state.score + " points." + (nextN <= CAMPAIGN_LEVELS ? " Level " + nextN + " unlocked." : " Endless level " + nextN + " is ready.");
         } else if (reason === "timeout") {
-            text = "Time's up — the round ended at " + state.score + " points.";
+            text = "Time's up on level " + n + " — the round ended at " + state.score + " points.";
         } else {
-            text = "No valid link left — the round ended at " + state.score + " points.";
+            text = "No valid link left on level " + n + " — the round ended at " + state.score + " points.";
         }
         state.event = { kind: state.won ? "good" : "bad", text };
-        if (state.won && !state.cheated && state.score > best) {
-            best = state.score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* abaikan */ }
+        if (state.won && !state.cheated) {
+            if (state.score > campaign.bestScore) campaign.bestScore = state.score;
+            if (n > campaign.bestLevel) campaign.bestLevel = n;
+            if (n + 1 > campaign.unlocked) campaign.unlocked = n + 1;
+            best = campaign.bestScore;
+            saveCampaign(campaign);
         }
     }
 
@@ -407,11 +554,11 @@ export function mount(root, context = {}) {
         if (state.phase !== "playing") return;
         state.cheated = true;
         if (kind === "reveal") {
-            const w = bestNext(state.chain);
+            const w = bestNext(state.chain, state.chainTarget);
             reveal = w ? { round: state.round, len: state.chain.length, word: w } : null;
             state.event = { kind: "cheat", text: w ? "Cheat used: a word was revealed." : "No valid word to reveal." };
         } else if (kind === "autoplay") {
-            const w = bestNext(state.chain);
+            const w = bestNext(state.chain, state.chainTarget);
             if (!w) { state.event = { kind: "bad", text: "No valid word to auto-play." }; return; }
             state.chain.push(w);
             state.event = { kind: "cheat", text: "Cheat used: auto-played " + w + " (+0)." };
@@ -656,7 +803,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
         if (t.closest("[data-pause]")) { setPaused(); return; }
-        if (t.closest("[data-restart]")) { closeAllPanels(); startRound(); render(); return; }
+        if (t.closest("[data-restart]")) { closeAllPanels(); startRound(state.levelNum); render(); return; }
         const cheatBtn = t.closest("[data-cheat]");
         if (cheatBtn) { useCheat(cheatBtn.dataset.cheat); return; }
         const keyBtn = t.closest("[data-key]");
@@ -664,7 +811,9 @@ export function mount(root, context = {}) {
         const actBtn = t.closest("[data-act]");
         if (actBtn) {
             const act = actBtn.dataset.act;
-            if (act === "start") { closeAllPanels(); startRound(); render(); }
+            if (act === "start") { closeAllPanels(); startRound(campaign.unlocked || 1); render(); }
+            else if (act === "next") { closeAllPanels(); startRound(state.won ? (state.levelNum + 1) : state.levelNum); render(); }
+            else if (act === "replay") { closeAllPanels(); startRound(state.levelNum || campaign.unlocked || 1); render(); }
             else if (act === "add") submitWord();
             else if (act === "skip") doSkip();
             else if (act === "help") toggleHelp();
@@ -712,7 +861,7 @@ export function mount(root, context = {}) {
         }
         if (e.code === "KeyR" && shortcut()) {
             closeAllPanels();
-            startRound();
+            startRound(state.phase === "intro" ? (campaign.unlocked || 1) : (state.levelNum || campaign.unlocked || 1));
             render();
             e.preventDefault(); return;
         }
@@ -730,7 +879,12 @@ export function mount(root, context = {}) {
             if (!onButton) {
                 e.preventDefault();
                 if (state.phase === "playing") submitWord();
-                else { closeAllPanels(); startRound(); render(); }
+                else {
+                    closeAllPanels();
+                    if (state.phase === "over") startRound(state.won ? state.levelNum + 1 : state.levelNum);
+                    else startRound(campaign.unlocked || 1);
+                    render();
+                }
             }
             return;
         }

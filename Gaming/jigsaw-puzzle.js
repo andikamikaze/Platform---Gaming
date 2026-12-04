@@ -289,6 +289,117 @@ const ARTS = [
 
 /* Icons use iconSVG from ../JS/icons.js via game-ui kit. */
 
+/* ---------- campaign: 100 handcrafted predefined + 101+ endless ---------- */
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_SCHEMA = 1;
+const PROGRESS_KEY = "jigsawPuzzleCampaign_v1";
+const LEGACY_BEST_KEY = "jigsawPuzzleBestLevel";
+
+// 100 handcrafted campaign levels. Shape: { id, cols, rows, rotation, artIdx, edgeSeed }.
+// 1-100 predefined; 101+ endless generator.
+const LEVELS = [
+    { id: 1, cols: 3, rows: 2, rotation: false, artIdx: 0, edgeSeed: 527590 },
+    { id: 2, cols: 3, rows: 2, rotation: false, artIdx: 1, edgeSeed: 42835 },
+    { id: 3, cols: 3, rows: 2, rotation: false, artIdx: 2, edgeSeed: 558080 },
+    { id: 4, cols: 3, rows: 3, rotation: false, artIdx: 3, edgeSeed: 106029 },
+    { id: 5, cols: 3, rows: 3, rotation: false, artIdx: 4, edgeSeed: 621274 },
+    { id: 6, cols: 3, rows: 3, rotation: false, artIdx: 0, edgeSeed: 136519 },
+    { id: 7, cols: 3, rows: 3, rotation: true, artIdx: 1, edgeSeed: 651764 },
+    { id: 8, cols: 3, rows: 3, rotation: true, artIdx: 2, edgeSeed: 199713 },
+    { id: 9, cols: 3, rows: 3, rotation: true, artIdx: 3, edgeSeed: 714958 },
+    { id: 10, cols: 3, rows: 3, rotation: true, artIdx: 4, edgeSeed: 230203 },
+    { id: 11, cols: 4, rows: 3, rotation: false, artIdx: 0, edgeSeed: 745448 },
+    { id: 12, cols: 4, rows: 3, rotation: false, artIdx: 1, edgeSeed: 293397 },
+    { id: 13, cols: 4, rows: 3, rotation: true, artIdx: 2, edgeSeed: 808642 },
+    { id: 14, cols: 4, rows: 3, rotation: true, artIdx: 3, edgeSeed: 323887 },
+    { id: 15, cols: 4, rows: 3, rotation: true, artIdx: 4, edgeSeed: 839132 },
+    { id: 16, cols: 4, rows: 3, rotation: true, artIdx: 0, edgeSeed: 387081 },
+    { id: 17, cols: 4, rows: 3, rotation: true, artIdx: 1, edgeSeed: 902326 },
+    { id: 18, cols: 4, rows: 3, rotation: true, artIdx: 2, edgeSeed: 417571 },
+    { id: 19, cols: 4, rows: 3, rotation: true, artIdx: 3, edgeSeed: 932816 },
+    { id: 20, cols: 4, rows: 3, rotation: true, artIdx: 4, edgeSeed: 480765 },
+    { id: 21, cols: 4, rows: 4, rotation: false, artIdx: 0, edgeSeed: 996010 },
+    { id: 22, cols: 4, rows: 4, rotation: false, artIdx: 1, edgeSeed: 511255 },
+    { id: 23, cols: 4, rows: 4, rotation: true, artIdx: 2, edgeSeed: 26500 },
+    { id: 24, cols: 4, rows: 4, rotation: true, artIdx: 3, edgeSeed: 574449 },
+    { id: 25, cols: 4, rows: 4, rotation: true, artIdx: 4, edgeSeed: 89694 },
+    { id: 26, cols: 4, rows: 4, rotation: true, artIdx: 0, edgeSeed: 604939 },
+    { id: 27, cols: 4, rows: 4, rotation: true, artIdx: 1, edgeSeed: 120184 },
+    { id: 28, cols: 4, rows: 4, rotation: true, artIdx: 2, edgeSeed: 668133 },
+    { id: 29, cols: 4, rows: 4, rotation: true, artIdx: 3, edgeSeed: 183378 },
+    { id: 30, cols: 4, rows: 4, rotation: true, artIdx: 4, edgeSeed: 698623 },
+    { id: 31, cols: 5, rows: 4, rotation: true, artIdx: 0, edgeSeed: 213868 },
+    { id: 32, cols: 5, rows: 4, rotation: true, artIdx: 1, edgeSeed: 761817 },
+    { id: 33, cols: 5, rows: 4, rotation: true, artIdx: 2, edgeSeed: 277062 },
+    { id: 34, cols: 5, rows: 4, rotation: true, artIdx: 3, edgeSeed: 792307 },
+    { id: 35, cols: 5, rows: 4, rotation: true, artIdx: 4, edgeSeed: 307552 },
+    { id: 36, cols: 5, rows: 4, rotation: true, artIdx: 0, edgeSeed: 855501 },
+    { id: 37, cols: 5, rows: 4, rotation: true, artIdx: 1, edgeSeed: 370746 },
+    { id: 38, cols: 5, rows: 4, rotation: true, artIdx: 2, edgeSeed: 885991 },
+    { id: 39, cols: 5, rows: 4, rotation: true, artIdx: 3, edgeSeed: 433940 },
+    { id: 40, cols: 5, rows: 4, rotation: true, artIdx: 4, edgeSeed: 949185 },
+    { id: 41, cols: 5, rows: 4, rotation: true, artIdx: 0, edgeSeed: 464430 },
+    { id: 42, cols: 5, rows: 4, rotation: true, artIdx: 1, edgeSeed: 979675 },
+    { id: 43, cols: 5, rows: 4, rotation: true, artIdx: 2, edgeSeed: 527624 },
+    { id: 44, cols: 5, rows: 4, rotation: true, artIdx: 3, edgeSeed: 42869 },
+    { id: 45, cols: 5, rows: 4, rotation: true, artIdx: 4, edgeSeed: 558114 },
+    { id: 46, cols: 6, rows: 4, rotation: true, artIdx: 0, edgeSeed: 73359 },
+    { id: 47, cols: 6, rows: 4, rotation: true, artIdx: 1, edgeSeed: 621308 },
+    { id: 48, cols: 6, rows: 4, rotation: true, artIdx: 2, edgeSeed: 136553 },
+    { id: 49, cols: 6, rows: 4, rotation: true, artIdx: 3, edgeSeed: 651798 },
+    { id: 50, cols: 6, rows: 4, rotation: true, artIdx: 4, edgeSeed: 167043 },
+    { id: 51, cols: 6, rows: 4, rotation: true, artIdx: 0, edgeSeed: 714992 },
+    { id: 52, cols: 6, rows: 4, rotation: true, artIdx: 1, edgeSeed: 230237 },
+    { id: 53, cols: 6, rows: 4, rotation: true, artIdx: 2, edgeSeed: 745482 },
+    { id: 54, cols: 6, rows: 4, rotation: true, artIdx: 3, edgeSeed: 260727 },
+    { id: 55, cols: 6, rows: 4, rotation: true, artIdx: 4, edgeSeed: 808676 },
+    { id: 56, cols: 6, rows: 5, rotation: true, artIdx: 0, edgeSeed: 323921 },
+    { id: 57, cols: 6, rows: 5, rotation: true, artIdx: 1, edgeSeed: 839166 },
+    { id: 58, cols: 6, rows: 5, rotation: true, artIdx: 2, edgeSeed: 354411 },
+    { id: 59, cols: 6, rows: 5, rotation: true, artIdx: 3, edgeSeed: 902360 },
+    { id: 60, cols: 6, rows: 5, rotation: true, artIdx: 4, edgeSeed: 417605 },
+    { id: 61, cols: 6, rows: 5, rotation: true, artIdx: 0, edgeSeed: 932850 },
+    { id: 62, cols: 6, rows: 5, rotation: true, artIdx: 1, edgeSeed: 448095 },
+    { id: 63, cols: 6, rows: 5, rotation: true, artIdx: 2, edgeSeed: 996044 },
+    { id: 64, cols: 6, rows: 5, rotation: true, artIdx: 3, edgeSeed: 511289 },
+    { id: 65, cols: 6, rows: 5, rotation: true, artIdx: 4, edgeSeed: 26534 },
+    { id: 66, cols: 7, rows: 5, rotation: true, artIdx: 0, edgeSeed: 541779 },
+    { id: 67, cols: 7, rows: 5, rotation: true, artIdx: 1, edgeSeed: 89728 },
+    { id: 68, cols: 7, rows: 5, rotation: true, artIdx: 2, edgeSeed: 604973 },
+    { id: 69, cols: 7, rows: 5, rotation: true, artIdx: 3, edgeSeed: 120218 },
+    { id: 70, cols: 7, rows: 5, rotation: true, artIdx: 4, edgeSeed: 635463 },
+    { id: 71, cols: 7, rows: 5, rotation: true, artIdx: 0, edgeSeed: 183412 },
+    { id: 72, cols: 7, rows: 5, rotation: true, artIdx: 1, edgeSeed: 698657 },
+    { id: 73, cols: 7, rows: 5, rotation: true, artIdx: 2, edgeSeed: 213902 },
+    { id: 74, cols: 7, rows: 5, rotation: true, artIdx: 3, edgeSeed: 761851 },
+    { id: 75, cols: 7, rows: 5, rotation: true, artIdx: 4, edgeSeed: 277096 },
+    { id: 76, cols: 7, rows: 6, rotation: true, artIdx: 0, edgeSeed: 792341 },
+    { id: 77, cols: 7, rows: 6, rotation: true, artIdx: 1, edgeSeed: 307586 },
+    { id: 78, cols: 7, rows: 6, rotation: true, artIdx: 2, edgeSeed: 855535 },
+    { id: 79, cols: 7, rows: 6, rotation: true, artIdx: 3, edgeSeed: 370780 },
+    { id: 80, cols: 7, rows: 6, rotation: true, artIdx: 4, edgeSeed: 886025 },
+    { id: 81, cols: 8, rows: 6, rotation: true, artIdx: 0, edgeSeed: 401270 },
+    { id: 82, cols: 8, rows: 6, rotation: true, artIdx: 1, edgeSeed: 949219 },
+    { id: 83, cols: 8, rows: 6, rotation: true, artIdx: 2, edgeSeed: 464464 },
+    { id: 84, cols: 8, rows: 6, rotation: true, artIdx: 3, edgeSeed: 979709 },
+    { id: 85, cols: 8, rows: 6, rotation: true, artIdx: 4, edgeSeed: 494954 },
+    { id: 86, cols: 8, rows: 6, rotation: true, artIdx: 0, edgeSeed: 42903 },
+    { id: 87, cols: 8, rows: 6, rotation: true, artIdx: 1, edgeSeed: 558148 },
+    { id: 88, cols: 8, rows: 6, rotation: true, artIdx: 2, edgeSeed: 73393 },
+    { id: 89, cols: 8, rows: 6, rotation: true, artIdx: 3, edgeSeed: 588638 },
+    { id: 90, cols: 8, rows: 6, rotation: true, artIdx: 4, edgeSeed: 136587 },
+    { id: 91, cols: 9, rows: 6, rotation: true, artIdx: 0, edgeSeed: 651832 },
+    { id: 92, cols: 9, rows: 6, rotation: true, artIdx: 1, edgeSeed: 167077 },
+    { id: 93, cols: 9, rows: 6, rotation: true, artIdx: 2, edgeSeed: 682322 },
+    { id: 94, cols: 9, rows: 6, rotation: true, artIdx: 3, edgeSeed: 230271 },
+    { id: 95, cols: 9, rows: 6, rotation: true, artIdx: 4, edgeSeed: 745516 },
+    { id: 96, cols: 9, rows: 6, rotation: true, artIdx: 0, edgeSeed: 260761 },
+    { id: 97, cols: 9, rows: 6, rotation: true, artIdx: 1, edgeSeed: 776006 },
+    { id: 98, cols: 9, rows: 6, rotation: true, artIdx: 2, edgeSeed: 323955 },
+    { id: 99, cols: 9, rows: 6, rotation: true, artIdx: 3, edgeSeed: 839200 },
+    { id: 100, cols: 9, rows: 6, rotation: true, artIdx: 4, edgeSeed: 354445 }
+];
+
 /* ---------- helper murni ---------- */
 const randInt = (n) => Math.floor(Math.random() * n);
 const normRot = (r) => ((Number(r) % 360) + 360) % 360;
@@ -304,24 +415,58 @@ const shuffle = (arr) => {
 const isAccepted = (p, c, r) =>
     !!p && c === p.homeCol && r === p.homeRow && normRot(p.rot) === 0;
 
-function levelConfig(level) {
-    if (level === 1) return { cols: 3, rows: 3, rotation: false };
-    if (level === 2) return { cols: 4, rows: 4, rotation: true };
-    if (level === 3) return { cols: 5, rows: 4, rotation: true };
+function mulberry32(seed) {
+    let t = seed >>> 0;
+    return function () {
+        t += 0x6d2b79f5;
+        let r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+}
+function shuffleWith(arr, rng) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+}
+
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+        if (raw && raw.schema === PROGRESS_SCHEMA) {
+            return {
+                schema: PROGRESS_SCHEMA,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Math.floor(Number(raw.unlocked) || 1))),
+                bestLevel: Math.max(0, Math.floor(Number(raw.bestLevel) || 0)),
+            };
+        }
+    } catch (err) { /* ignore */ }
+    try { localStorage.removeItem(LEGACY_BEST_KEY); } catch (err) { /* ignore */ }
+    try { localStorage.removeItem(META.bestKey); } catch (err) { /* ignore */ }
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestLevel: 0 };
+}
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ ...p, schema: PROGRESS_SCHEMA })); } catch (err) { /* ignore */ }
+}
+
+function endlessConfig(level) {
+    /* 101+ endless: scale difficulty gradually while keeping it fair/playable. */
+    const tier = Math.max(0, level - CAMPAIGN_LEVELS - 1);
     const pool = [
-        { cols: 4, rows: 4 }, { cols: 5, rows: 4 },
-        { cols: 6, rows: 4 }, { cols: 6, rows: 5 },
+        { cols: 6, rows: 5 }, { cols: 7, rows: 5 },
+        { cols: 7, rows: 6 }, { cols: 8, rows: 6 },
+        { cols: 9, rows: 6 },
     ];
-    const p = pool[randInt(pool.length)];
+    const p = pool[Math.min(pool.length - 1, Math.floor(tier / 8))];
     return { cols: p.cols, rows: p.rows, rotation: true };
 }
 
-/* Generator level acak yang DIJAMIN bisa diselesaikan:
-   - setiap keping punya sel rumah unik (pemotongan grid), jadi tidak ada
-     konfigurasi yang buntu;
-   - rotasi selalu kelipatan 90 dan tombol Rotate selalu tersedia pada level
-     rotasi, sehingga sudut apa pun bisa dinormalkan kembali ke 0;
-   - level rotasi dipaksa punya minimal satu keping berotasi agar menantang. */
+/* Generator level: 1-100 dari LEVELS statis (deterministik), 101+ endless random.
+   Solvable by construction: setiap keping punya sel rumah unik, rotasi kelipatan 90,
+   dan tombol Rotate selalu tersedia pada level rotasi. */
 function edgeSign(c, r, seed, vertical) {
     /* Deterministic +1/-1 per internal edge so adjacent pieces interlock. */
     let h = ((c + 1) * 374761393) ^ ((r + 1) * 668265263) ^ ((seed + 1) * 1442695041) ^ (vertical ? 2246822519 : 3266489917);
@@ -339,30 +484,47 @@ function pieceEdges(c, r, cols, rows, seed) {
     };
 }
 
+function buildLevel(level, spec, gen, rng) {
+    const cols = spec.cols;
+    const rows = spec.rows;
+    const rotation = !!spec.rotation;
+    const artIdx = Math.max(0, Math.min(ARTS.length - 1, Number(spec.artIdx) || 0));
+    const edgeSeed = (Number(spec.edgeSeed) >>> 0) % 1000000;
+    const pieces = [];
+    for (let r = 0; r < rows; r++)
+        for (let c = 0; c < cols; c++)
+            pieces.push({
+                id: "p" + (r * cols + c),
+                homeCol: c, homeRow: r,
+                rot: rotation ? 90 * Math.floor(rng() * 4) : 0,
+                placed: false, by: null,
+            });
+    if (rotation && pieces.every((p) => p.rot === 0))
+        pieces[Math.floor(rng() * pieces.length)].rot = 90 * (1 + Math.floor(rng() * 3));
+    return {
+        level, cols, rows, rotation,
+        artIdx, edgeSeed, pieces, order: shuffleWith(pieces.map((p) => p.id), rng),
+        scores: [0], misses: [0],
+        phase: "reference", startedAt: 0, doneIn: 0,
+        winner: null, lastEvent: null, gen,
+        campaign: level <= CAMPAIGN_LEVELS,
+    };
+}
+
 function generateLevel(level, prevArt, gen) {
-    const cfg = levelConfig(level);
+    if (level <= CAMPAIGN_LEVELS) {
+        const spec = LEVELS[level - 1] || LEVELS[0];
+        const rng = mulberry32(((spec.edgeSeed ^ (level * 0x9e3779b1)) >>> 0));
+        return buildLevel(level, spec, gen, rng);
+    }
+    // 101+ endless generator: random but fair/solvable by construction.
+    const cfg = endlessConfig(level);
     let artIdx = randInt(ARTS.length);
     if (ARTS.length > 1 && artIdx === prevArt)
         artIdx = (artIdx + 1 + randInt(ARTS.length - 1)) % ARTS.length;
     const edgeSeed = randInt(1_000_000);
-    const pieces = [];
-    for (let r = 0; r < cfg.rows; r++)
-        for (let c = 0; c < cfg.cols; c++)
-            pieces.push({
-                id: "p" + (r * cfg.cols + c),
-                homeCol: c, homeRow: r,
-                rot: cfg.rotation ? 90 * randInt(4) : 0,
-                placed: false, by: null,
-            });
-    if (cfg.rotation && pieces.every((p) => p.rot === 0))
-        pieces[randInt(pieces.length)].rot = 90 * (1 + randInt(3));
-    return {
-        level, cols: cfg.cols, rows: cfg.rows, rotation: cfg.rotation,
-        artIdx, edgeSeed, pieces, order: shuffle(pieces.map((p) => p.id)),
-        scores: [0], misses: [0],
-        phase: "reference", startedAt: 0, doneIn: 0,
-        winner: null, lastEvent: null, gen,
-    };
+    const rng = () => Math.random();
+    return buildLevel(level, { ...cfg, artIdx, edgeSeed }, gen, rng);
 }
 
 const CHEAT_LABEL = {
@@ -397,8 +559,8 @@ export function mount(root, context = {}) {
     let cheatOpen = false, helpOpen = true, paused = false, pauseAt = 0;
     let tickTimer = null;
     const offs = [];
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (err) { }
+    let progress = loadProgress();
+    let best = progress.bestLevel || 0;
 
     /* ---------- shell ---------- */
     const kitUI = createGameShell(root, {
@@ -645,7 +807,7 @@ export function mount(root, context = {}) {
             state.phase === "reference" ? "Ready" :
                 state.phase === "complete" ? "Finished" :
                     paused ? "Paused" : "In progress");
-        set(hud.level, state.level);
+        set(hud.level, state.level <= CAMPAIGN_LEVELS ? (state.level + "/" + CAMPAIGN_LEVELS) : (state.level + "+"));
         set(hud.grid, state.cols + " x " + state.rows);
         set(hud.placed, done + "/" + total);
         set(hud.time, playing ? fmt(elapsed()) : state.phase === "complete" ? fmt(state.doneIn) : "0:00");
@@ -750,10 +912,15 @@ export function mount(root, context = {}) {
             if (p.placed && !ui.prevPlaced.has(p.id)) { popIds.add(p.id); ui.prevPlaced.add(p.id); }
         });
 
-        /* skor terbaik = level tertinggi yang selesai */
-        if (state.phase === "complete" && state.level > best) {
-            best = state.level;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (err) { }
+        /* progres campaign: simpan best/unlocked saat level selesai */
+        if (state.phase === "complete") {
+            const nextUnlock = Math.min(CAMPAIGN_LEVELS + 9999, state.level + 1);
+            if (state.level > best) best = state.level;
+            if (nextUnlock > progress.unlocked || best > progress.bestLevel) {
+                progress.unlocked = Math.max(progress.unlocked, nextUnlock);
+                progress.bestLevel = Math.max(progress.bestLevel, best);
+                saveProgress(progress);
+            }
         }
 
         syncHud();
@@ -801,7 +968,7 @@ export function mount(root, context = {}) {
         ov.ref.hidden = state.phase !== "reference" || cheatOpen || helpOpen || paused;
         if (!ov.ref.hidden) {
             const refTitle = ov.ref.querySelector(".gui-head h3");
-            if (refTitle) refTitle.textContent = "Level " + state.level;
+            if (refTitle) refTitle.textContent = state.level <= CAMPAIGN_LEVELS ? ("Level " + state.level + "/" + CAMPAIGN_LEVELS) : ("Endless Level " + state.level);
             refBody.innerHTML =
                 '<div class="jp-art">' + fullArt(state.artIdx) + "</div>" +
                 '<div class="jp-meta"><span>' + state.cols + " x " + state.rows + "</span><span>" +
@@ -814,11 +981,12 @@ export function mount(root, context = {}) {
         ov.done.hidden = state.phase !== "complete" || cheatOpen || helpOpen || paused;
         if (!ov.done.hidden) {
             const doneTitle = ov.done.querySelector(".gui-head h3");
-            if (doneTitle) doneTitle.textContent = "Picture complete";
+            if (doneTitle) doneTitle.textContent = state.level === CAMPAIGN_LEVELS ? "Campaign complete!" : "Picture complete";
             doneBody.innerHTML =
-                '<div class="jp-meta"><span>Level ' + state.level + '</span><span>Time ' + fmt(state.doneIn) + "</span><span>" + state.misses[0] + " misses</span></div>" +
+                '<div class="jp-meta"><span>Level ' + (state.level <= CAMPAIGN_LEVELS ? (state.level + "/" + CAMPAIGN_LEVELS) : (state.level + "+")) + '</span><span>Time ' + fmt(state.doneIn) + "</span><span>" + state.misses[0] + " misses</span></div>" +
+                (state.level === CAMPAIGN_LEVELS ? '<p style="margin:0 0 12px;font:600 12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--jp-mut);text-align:center">You cleared all 100 handcrafted levels. Endless mode starts at level 101.</p>' : '') +
                 '<div class="jp-art">' + fullArt(state.artIdx) + "</div>" +
-                '<div class="jp-row"><button type="button" class="gui-btn gui-primary" data-act="next">Next level</button>' +
+                '<div class="jp-row"><button type="button" class="gui-btn gui-primary" data-act="next">' + (state.level === CAMPAIGN_LEVELS ? "Start endless" : "Next level") + '</button>' +
                 '<button type="button" class="gui-btn" data-act="replay">Replay</button></div>';
         }
 
@@ -847,7 +1015,8 @@ export function mount(root, context = {}) {
 
     /* ---------- mesin state (serializable; host = sumber kebenaran) ---------- */
     function createMatch() {
-        return { evSeq: 0, ...generateLevel(1, -1, 1) };
+        const startLevel = Math.max(1, Math.min(progress.unlocked || 1, CAMPAIGN_LEVELS + 9999));
+        return { evSeq: 0, ...generateLevel(startLevel, -1, 1) };
     }
     function regen(level) {
         Object.assign(state, generateLevel(level, state.artIdx, state.gen + 1));

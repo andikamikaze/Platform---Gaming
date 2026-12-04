@@ -17,6 +17,12 @@ const GAME_CSS = `
 .tm-tile{position:absolute;left:0;top:0;width:12.5%;height:12.5%;transform:translate(var(--tx,0%),var(--ty,0%));transition:transform .34s cubic-bezier(.22,.9,.32,1.12);will-change:transform}
 .tm-tile.hl .tm-face{filter:brightness(1.07) saturate(1.05);transform:scale(1.05);box-shadow:inset 0 0 0 3px rgba(255,255,255,.85),inset 0 -3px 0 rgba(0,0,0,.14)}
 .tm-tile.pop{z-index:3}
+.tm-face{position:absolute;inset:8%;border-radius:22%;box-shadow:inset 0 -3px 0 rgba(0,0,0,.12),inset 0 2px 0 rgba(255,255,255,.35);transition:transform .18s ease,opacity .2s ease,filter .15s ease}
+.tm-face.k0{background:#ef4444}
+.tm-face.k1{background:#3b82f6}
+.tm-face.k2{background:#22c55e}
+.tm-face.k3{background:#f59e0b}
+.tm-face.k4{background:#a855f7}
 .tm-tile.pop .tm-face{transform:scale(1.35);opacity:0}
 .tm-cursor{position:absolute;left:0;top:0;width:12.5%;height:12.5%;transform:translate(var(--tx,0%),var(--ty,0%));transition:transform .12s ease;pointer-events:none;z-index:4}
 .tm-cursor::after{content:"";position:absolute;inset:4%;border:2px dashed var(--tm-ink);border-radius:26%;opacity:.7}
@@ -35,7 +41,7 @@ const GAME_CSS = `
   - Mode "ai"   : lawan bot lokal, undian siapa jalan duluan.
   - Mode "room" : multiplayer Firebase, host = pemilik state kanonik,
                   posisi P1/P2 diacak saat mulai.
-  - Level acak diverifikasi bisa diselesaikan (simulasi greedy >= TARGET).
+  - Level acak diverifikasi bisa diselesaikan (simulasi greedy >= target).
   - Animasi jatuh & pecah berbasis diff id tile (CSS transform transition).
   Jalankan: node tools/build-games-manifest.mjs setelah mengubah META.
 */
@@ -53,11 +59,118 @@ export const META = {
 
 /* ================= logika murni (tanpa DOM) ================= */
 
-const SIZE = 8;            // papan lebih luas: 8x8
-const COLORS = 4;
-const MOVES_EACH = 10;     // langkah per pemain
-const TARGET = 850;        // target skor (race)
+const SIZE = 8;            // papan 8x8
+const DEFAULT_COLORS = 4;
+const DEFAULT_MOVES_EACH = 10;
+const DEFAULT_TARGET = 850;
 const GROUP_MIN = 2;
+
+const CAMPAIGN_LEVELS = 100;
+const CAMPAIGN_SCHEMA = 1;
+const PROGRESS_KEY = "tapMatchCampaign_v1";
+const LEVELS = [
+  {"id":1,"colors":3,"moves":12,"target":480,"board":[2,2,0,2,1,0,0,2,1,0,2,2,2,1,1,0,1,0,1,2,1,1,0,2,2,2,1,2,0,1,2,2,0,1,2,2,2,2,2,0,1,2,0,1,2,1,0,0,1,0,2,1,1,0,1,1,2,2,0,0,2,2,0,2]},
+  {"id":2,"colors":3,"moves":12,"target":510,"board":[0,0,1,0,2,1,0,0,2,2,2,1,0,1,2,0,2,0,0,0,1,0,2,2,0,0,1,2,0,2,1,2,1,1,1,1,2,2,1,2,1,0,2,1,0,1,2,1,0,2,1,1,1,2,2,2,2,0,0,2,0,0,0,2]},
+  {"id":3,"colors":3,"moves":12,"target":540,"board":[1,2,1,0,2,1,1,1,0,1,0,1,2,1,1,0,0,0,0,0,0,0,2,1,1,1,1,2,2,1,1,1,0,1,0,2,2,1,1,1,1,0,2,1,0,1,1,1,1,2,1,0,1,2,1,2,0,0,2,1,1,0,0,0]},
+  {"id":4,"colors":3,"moves":12,"target":570,"board":[1,0,1,2,1,0,2,0,2,0,2,1,0,2,2,1,2,2,2,2,1,0,1,2,2,2,2,2,1,1,2,0,2,1,1,2,0,0,2,1,1,0,2,0,0,1,2,1,0,1,2,1,2,0,2,2,1,2,1,2,0,0,0,1]},
+  {"id":5,"colors":3,"moves":12,"target":600,"board":[0,2,1,1,2,2,0,0,2,2,1,0,0,1,0,0,0,1,0,2,0,1,1,1,2,0,0,1,2,1,1,1,0,2,0,1,2,0,0,1,2,2,0,2,0,2,0,1,0,2,2,0,2,2,2,1,0,1,1,0,2,1,1,0]},
+  {"id":6,"colors":3,"moves":11,"target":590,"board":[0,1,0,1,0,2,2,2,2,0,0,1,2,2,1,1,1,1,0,0,2,2,1,2,1,0,0,1,1,0,0,0,0,2,2,1,2,1,0,1,2,2,2,2,1,2,0,1,2,2,0,1,1,0,2,1,0,0,2,1,0,2,2,2]},
+  {"id":7,"colors":3,"moves":11,"target":630,"board":[1,1,1,2,2,1,0,1,2,2,0,0,0,0,2,1,0,2,0,2,0,0,0,1,1,2,2,1,0,1,0,2,0,1,1,2,1,0,0,0,0,0,0,2,1,1,0,2,0,1,1,1,2,2,2,1,2,0,2,1,1,0,0,1]},
+  {"id":8,"colors":3,"moves":11,"target":670,"board":[0,2,1,2,2,0,2,0,1,1,2,2,0,2,1,0,1,0,1,0,1,2,1,2,0,0,1,2,1,1,0,0,2,2,0,0,2,1,0,0,2,2,0,0,1,0,1,0,2,1,1,0,2,2,0,1,0,1,0,1,0,2,1,2]},
+  {"id":9,"colors":3,"moves":11,"target":710,"board":[2,2,1,2,0,1,2,2,1,1,2,1,0,1,2,1,0,2,1,0,2,0,0,1,0,2,1,0,1,0,1,0,0,0,2,1,0,2,1,0,0,0,1,0,1,1,0,1,0,1,1,1,2,1,1,1,1,2,1,2,1,1,0,2]},
+  {"id":10,"colors":3,"moves":11,"target":750,"board":[2,1,1,1,2,2,1,0,1,0,0,0,1,0,1,0,1,1,1,1,2,1,1,0,2,0,2,1,0,2,2,1,1,1,2,0,0,2,0,2,1,1,2,2,0,2,0,1,1,1,0,1,2,0,2,0,2,1,2,0,2,0,2,1]},
+  {"id":11,"colors":4,"moves":12,"target":525,"board":[3,1,0,3,2,1,3,0,1,2,2,1,2,3,0,1,2,3,0,3,1,2,2,2,1,1,0,0,2,1,0,1,0,1,2,3,1,1,2,1,2,0,2,3,3,0,2,2,3,2,2,1,0,2,1,3,2,3,3,2,2,1,1,3]},
+  {"id":12,"colors":4,"moves":12,"target":550,"board":[2,1,1,0,0,3,2,0,0,3,3,0,3,0,2,1,1,2,0,1,3,2,1,1,0,3,2,1,1,1,0,2,0,0,3,2,2,0,3,0,3,2,3,1,0,3,1,0,3,0,2,1,2,0,1,1,0,2,1,2,3,0,2,0]},
+  {"id":13,"colors":4,"moves":12,"target":575,"board":[2,2,0,2,2,1,3,0,0,3,3,2,0,3,1,2,1,1,2,1,3,2,1,2,1,0,3,1,3,0,2,3,3,3,1,0,0,1,1,0,2,3,0,3,1,1,0,1,1,3,1,0,2,2,3,3,0,1,0,3,3,1,1,1]},
+  {"id":14,"colors":4,"moves":12,"target":600,"board":[3,1,3,2,1,1,1,0,0,1,1,1,3,1,0,0,2,3,2,3,0,2,3,3,3,1,3,0,1,1,0,1,2,3,1,2,2,3,1,3,3,2,2,3,1,0,2,2,3,3,2,2,0,1,3,2,3,0,3,1,3,3,1,0]},
+  {"id":15,"colors":4,"moves":12,"target":625,"board":[0,3,2,1,2,3,3,1,1,0,0,2,0,0,2,0,2,3,0,0,2,1,2,0,1,0,3,2,1,1,0,0,0,3,2,3,0,2,2,3,0,2,0,0,3,1,3,0,0,3,2,1,2,0,2,0,2,3,2,0,2,1,1,1]},
+  {"id":16,"colors":4,"moves":12,"target":650,"board":[0,3,3,0,3,2,1,0,1,0,0,0,3,2,3,2,0,3,1,2,0,2,1,3,2,3,1,1,2,0,1,3,2,2,3,0,1,0,2,1,1,0,0,0,3,2,0,0,2,0,2,2,0,2,0,3,1,0,3,3,0,1,2,1]},
+  {"id":17,"colors":4,"moves":12,"target":675,"board":[0,3,1,0,0,3,0,1,2,1,2,1,3,2,0,2,0,0,1,0,1,0,3,3,2,2,1,2,0,1,2,2,1,1,3,3,0,1,0,1,3,0,2,1,2,0,2,0,0,3,1,3,3,2,2,3,3,1,2,3,3,2,3,3]},
+  {"id":18,"colors":4,"moves":12,"target":700,"board":[1,1,3,1,0,0,3,2,1,0,3,2,0,3,2,0,0,1,0,2,3,1,1,3,3,0,0,2,0,3,0,2,1,2,3,2,2,1,0,1,1,3,0,2,3,0,0,3,0,1,2,2,0,2,0,1,1,1,1,3,3,1,0,1]},
+  {"id":19,"colors":4,"moves":12,"target":725,"board":[1,2,1,1,3,3,2,2,2,2,3,1,2,3,0,3,1,1,1,0,0,1,1,0,2,0,2,1,0,3,3,0,2,2,3,1,3,0,1,1,2,0,1,0,1,0,3,0,3,1,3,1,1,0,3,2,1,3,0,3,2,3,2,0]},
+  {"id":20,"colors":4,"moves":12,"target":750,"board":[1,3,2,2,2,2,2,3,1,1,1,0,1,1,0,3,3,0,3,1,1,0,1,1,0,0,1,3,2,2,1,1,0,3,1,3,1,3,1,0,1,0,3,2,2,1,1,2,2,3,0,2,1,1,2,1,3,2,2,0,0,0,3,0]},
+  {"id":21,"colors":4,"moves":11,"target":665,"board":[1,1,1,3,2,1,0,3,2,2,2,2,0,3,2,1,2,1,2,1,2,0,2,2,2,3,2,3,2,0,1,3,3,2,3,3,1,3,0,1,1,1,1,0,1,0,3,3,3,2,2,3,0,1,1,1,2,3,2,0,3,3,1,0]},
+  {"id":22,"colors":4,"moves":11,"target":680,"board":[2,3,2,3,3,0,1,2,2,3,1,1,2,3,0,0,0,0,3,2,0,0,3,3,3,0,2,3,2,0,0,3,3,1,3,0,3,2,1,1,3,0,2,3,2,3,1,2,0,2,0,3,1,2,1,3,0,1,2,0,3,3,2,3]},
+  {"id":23,"colors":4,"moves":11,"target":695,"board":[3,0,1,0,3,0,3,1,2,3,3,0,2,3,3,0,0,3,0,1,3,0,0,1,3,2,1,3,1,1,0,2,1,1,1,3,3,1,1,2,1,1,2,1,1,2,2,0,2,0,2,3,0,3,0,3,0,1,3,1,1,3,2,3]},
+  {"id":24,"colors":4,"moves":11,"target":710,"board":[2,3,2,2,2,3,2,3,0,2,0,3,0,2,1,2,1,3,3,2,3,2,3,1,2,0,2,2,3,0,0,1,0,3,0,3,1,3,2,1,1,1,0,1,2,1,0,2,2,2,0,3,3,0,2,2,3,2,2,1,3,1,0,3]},
+  {"id":25,"colors":4,"moves":11,"target":725,"board":[2,0,2,0,2,1,3,2,3,3,0,3,0,2,0,1,3,0,0,1,2,0,2,1,0,1,3,2,3,0,1,2,0,1,1,0,1,0,3,3,2,0,3,0,0,0,2,3,3,1,1,0,0,0,2,1,0,3,1,3,1,3,0,2]},
+  {"id":26,"colors":4,"moves":11,"target":740,"board":[3,1,3,0,3,0,1,0,0,0,3,0,1,0,1,1,3,1,3,0,3,0,2,1,3,1,1,0,0,3,0,1,3,2,3,2,3,1,3,2,3,2,3,3,1,1,1,2,2,3,2,0,2,0,2,3,3,2,0,2,1,1,1,3]},
+  {"id":27,"colors":4,"moves":11,"target":755,"board":[3,3,3,0,3,0,3,3,1,0,3,1,0,1,1,1,1,0,2,0,3,3,2,0,3,0,2,3,0,2,0,3,0,0,1,0,2,3,2,0,2,3,3,2,0,2,3,1,3,2,0,1,3,3,2,2,0,3,1,0,3,0,1,3]},
+  {"id":28,"colors":4,"moves":11,"target":770,"board":[2,1,2,3,0,1,3,0,3,1,2,3,3,3,2,3,2,3,3,3,3,0,0,2,0,1,2,2,0,2,1,1,2,2,3,3,1,0,2,2,0,2,1,0,1,0,1,1,1,2,0,1,0,1,1,0,0,3,3,3,1,0,0,0]},
+  {"id":29,"colors":4,"moves":11,"target":785,"board":[1,3,2,0,0,0,0,1,2,2,1,1,3,2,1,2,2,0,1,0,0,0,2,0,3,3,0,3,0,1,1,2,3,1,3,2,3,3,2,1,1,2,1,0,1,0,0,0,2,1,0,0,0,0,2,1,2,0,2,3,0,2,1,3]},
+  {"id":30,"colors":4,"moves":11,"target":800,"board":[1,1,3,1,1,0,1,1,3,3,2,3,3,0,2,1,1,1,3,0,0,0,1,0,1,3,0,1,3,3,0,0,2,1,2,1,1,2,2,1,2,0,0,2,0,2,1,2,3,1,0,3,0,1,1,0,0,2,2,3,3,3,2,1]},
+  {"id":31,"colors":4,"moves":11,"target":815,"board":[2,0,3,1,0,3,2,2,1,1,1,2,1,2,1,0,0,2,3,1,3,2,1,3,3,0,0,0,3,3,0,2,1,2,0,2,1,1,3,2,3,1,0,1,3,2,2,3,0,2,1,3,1,0,1,1,1,1,2,2,0,2,3,0]},
+  {"id":32,"colors":4,"moves":11,"target":830,"board":[3,1,0,0,3,2,2,0,2,2,3,3,2,1,1,0,0,0,2,1,0,1,1,1,0,0,2,1,3,2,3,2,2,1,0,1,0,0,2,3,1,2,1,1,0,2,2,1,3,3,3,2,2,0,1,0,2,3,3,1,3,3,3,1]},
+  {"id":33,"colors":4,"moves":11,"target":845,"board":[2,1,3,1,1,2,1,1,2,0,2,0,3,2,0,3,0,3,1,3,0,1,1,3,1,3,0,2,1,1,0,2,3,2,3,3,3,3,0,0,2,2,3,3,2,2,2,3,1,2,3,1,2,3,0,1,0,1,1,3,2,1,0,1]},
+  {"id":34,"colors":4,"moves":11,"target":860,"board":[1,2,0,3,2,0,0,3,2,1,1,3,3,2,0,2,1,3,3,0,1,3,0,3,3,3,0,3,0,3,1,0,2,3,3,1,2,3,3,0,3,0,1,2,1,2,3,1,1,3,1,1,2,1,1,3,3,1,3,0,2,0,2,3]},
+  {"id":35,"colors":4,"moves":11,"target":875,"board":[0,1,1,3,3,1,0,3,2,2,0,1,2,2,0,2,2,1,0,0,1,2,0,0,3,3,2,2,2,2,0,0,3,3,3,0,3,1,3,2,2,3,1,2,3,1,0,1,0,0,0,1,1,0,1,2,2,0,0,3,3,2,2,1]},
+  {"id":36,"colors":4,"moves":10,"target":760,"board":[1,3,3,0,0,0,0,3,0,2,0,3,3,0,3,3,3,0,2,0,3,2,0,1,3,1,2,3,2,3,1,0,3,2,3,3,3,1,3,1,2,3,0,0,1,3,2,1,2,3,3,1,0,3,0,3,3,0,2,2,1,0,0,1]},
+  {"id":37,"colors":4,"moves":10,"target":770,"board":[2,0,0,2,2,3,2,0,3,1,0,2,0,1,2,1,1,2,2,2,2,0,2,1,3,1,3,0,3,0,0,2,3,0,1,0,0,2,2,1,3,0,3,0,1,1,2,3,3,0,2,1,0,1,0,3,0,1,2,1,2,0,2,2]},
+  {"id":38,"colors":4,"moves":10,"target":780,"board":[1,1,2,0,0,1,1,3,2,3,0,2,3,2,0,0,3,2,3,0,1,0,0,1,2,1,2,0,2,3,0,3,1,1,3,2,2,2,3,1,1,2,3,1,1,0,0,0,0,3,0,2,1,0,3,3,3,1,2,2,3,0,3,2]},
+  {"id":39,"colors":4,"moves":10,"target":790,"board":[1,0,2,2,2,0,0,0,2,0,0,1,3,2,3,1,1,2,1,2,3,2,2,0,2,1,0,0,2,1,3,0,2,1,3,0,1,0,1,1,2,3,0,2,3,2,1,2,3,0,2,0,1,1,1,1,2,2,1,0,1,0,1,1]},
+  {"id":40,"colors":4,"moves":10,"target":800,"board":[0,1,0,2,2,3,2,2,0,0,1,2,1,0,2,2,0,1,2,2,3,0,1,1,2,1,3,0,2,2,1,2,1,0,2,3,0,3,2,2,1,3,1,2,3,3,2,1,3,3,1,0,3,1,0,1,2,2,3,3,3,2,0,0]},
+  {"id":41,"colors":4,"moves":10,"target":810,"board":[3,0,0,1,3,1,0,3,3,2,3,2,0,3,1,2,0,1,1,3,2,3,3,3,3,1,1,1,2,1,2,2,1,2,3,2,2,1,3,3,0,1,2,0,1,0,3,3,3,3,2,2,2,2,0,0,3,1,2,0,0,3,1,3]},
+  {"id":42,"colors":4,"moves":10,"target":820,"board":[1,1,3,2,2,3,1,1,0,3,2,3,0,2,1,1,0,3,3,0,2,1,0,0,2,1,0,3,1,1,3,1,2,1,0,3,1,0,1,0,2,3,3,0,3,3,0,2,1,2,0,2,3,3,1,2,2,2,2,1,0,2,2,0]},
+  {"id":43,"colors":4,"moves":10,"target":830,"board":[1,3,3,2,1,1,0,0,3,1,0,0,0,2,0,3,2,1,1,2,2,1,2,1,2,2,1,1,0,2,3,2,3,1,1,2,2,1,1,3,1,3,2,0,3,0,3,3,0,0,0,0,2,2,2,1,1,1,2,1,1,1,0,1]},
+  {"id":44,"colors":4,"moves":10,"target":840,"board":[2,0,1,0,0,2,1,0,2,2,1,1,1,2,1,3,3,1,0,3,3,1,3,3,2,0,1,2,3,0,1,0,3,1,0,1,2,0,3,2,0,2,3,0,3,2,2,1,2,2,3,0,2,3,0,1,3,2,3,0,2,0,3,3]},
+  {"id":45,"colors":4,"moves":10,"target":850,"board":[0,2,0,3,0,3,3,3,3,3,0,1,2,1,2,3,2,3,0,2,0,0,2,2,3,3,2,0,1,3,2,0,3,3,2,3,1,0,2,3,1,2,1,3,1,2,3,3,0,1,3,0,2,3,0,0,2,2,3,2,0,0,0,2]},
+  {"id":46,"colors":4,"moves":10,"target":860,"board":[0,3,2,3,1,3,0,1,1,0,0,1,0,2,3,2,3,3,1,2,3,1,3,0,0,2,0,3,1,2,2,0,2,0,1,1,0,0,2,0,0,3,3,1,3,1,2,3,0,2,0,2,1,1,0,3,0,1,1,1,0,3,0,3]},
+  {"id":47,"colors":4,"moves":10,"target":870,"board":[2,0,0,0,3,3,1,1,0,3,1,2,2,0,2,0,1,2,3,1,1,1,3,3,0,1,3,2,2,0,2,2,0,0,0,0,2,0,0,3,2,0,3,2,0,1,0,2,0,1,3,3,1,2,1,3,1,3,1,3,1,0,2,0]},
+  {"id":48,"colors":4,"moves":10,"target":880,"board":[1,0,1,3,1,0,1,2,3,3,2,1,1,0,0,3,3,1,1,1,2,2,0,2,2,0,2,0,3,2,3,1,2,2,3,1,2,3,3,3,0,3,2,3,3,2,3,0,2,0,2,2,3,3,1,0,2,2,0,1,0,1,3,2]},
+  {"id":49,"colors":4,"moves":10,"target":890,"board":[2,0,1,2,2,3,2,1,3,3,1,1,1,1,2,3,3,3,1,0,2,0,1,0,0,2,3,1,0,0,1,3,0,2,2,2,2,3,0,1,2,1,0,2,1,3,3,1,0,1,1,0,2,3,3,3,2,3,2,3,2,2,2,1]},
+  {"id":50,"colors":4,"moves":10,"target":900,"board":[2,1,0,1,2,1,3,2,0,0,1,0,2,0,2,2,3,2,0,3,0,1,1,0,3,3,1,1,0,1,1,3,0,3,3,1,1,3,0,1,2,1,1,0,3,1,3,2,1,1,1,2,0,2,1,2,2,2,3,1,3,2,1,0]},
+  {"id":51,"colors":4,"moves":10,"target":908,"board":[2,0,1,2,2,0,3,0,3,2,3,1,1,3,2,3,0,1,0,1,2,2,3,2,2,0,0,0,1,2,2,3,1,0,0,3,0,0,1,1,1,1,1,3,3,1,2,0,3,3,1,0,2,2,3,1,2,2,1,3,2,2,2,0]},
+  {"id":52,"colors":4,"moves":10,"target":916,"board":[3,3,0,3,0,2,3,3,2,2,0,2,1,2,1,3,3,2,0,3,2,2,2,3,2,0,3,0,1,2,1,3,1,1,0,2,3,1,3,2,1,1,1,2,1,1,3,3,3,1,1,2,2,0,3,2,0,1,1,2,1,3,0,1]},
+  {"id":53,"colors":4,"moves":10,"target":924,"board":[3,0,2,2,1,3,3,2,2,0,2,3,1,0,3,3,1,2,1,1,1,1,2,0,2,2,0,0,1,3,0,0,1,3,1,2,2,3,0,3,2,0,2,3,0,3,1,2,3,1,2,0,2,1,0,1,0,2,1,0,1,1,3,3]},
+  {"id":54,"colors":4,"moves":10,"target":932,"board":[1,1,0,3,2,0,3,3,2,1,0,0,1,1,2,2,1,3,3,1,3,3,3,3,0,2,1,1,0,3,0,0,3,0,2,3,1,2,0,1,3,0,2,0,1,1,1,0,3,0,1,1,1,0,1,0,3,2,0,0,1,3,1,0]},
+  {"id":55,"colors":4,"moves":10,"target":940,"board":[2,0,2,0,1,1,1,0,0,0,1,3,2,2,2,0,2,0,2,0,2,2,2,2,3,2,0,1,2,1,0,1,3,2,3,3,0,0,2,2,3,0,0,0,2,2,0,3,2,3,3,2,3,3,3,2,2,0,3,1,0,2,2,0]},
+  {"id":56,"colors":4,"moves":10,"target":948,"board":[2,0,0,1,3,0,3,2,2,0,2,3,3,1,0,0,2,3,0,0,0,3,2,3,0,1,0,2,1,3,0,0,1,2,2,0,0,2,1,3,0,3,0,3,3,0,3,1,0,3,2,3,1,0,1,1,2,0,1,2,3,0,3,0]},
+  {"id":57,"colors":4,"moves":10,"target":956,"board":[1,2,1,2,0,3,3,3,0,3,0,2,1,0,3,3,0,3,1,2,2,3,3,0,1,1,0,3,1,0,3,2,1,2,2,3,0,1,2,0,0,0,1,2,2,1,3,3,0,1,1,3,2,1,3,0,2,2,1,3,0,1,1,3]},
+  {"id":58,"colors":4,"moves":10,"target":964,"board":[1,1,2,3,0,0,3,2,0,3,3,1,0,0,0,1,1,3,2,2,2,1,1,3,3,2,0,2,1,2,2,0,3,3,3,2,0,0,3,3,2,0,3,3,2,3,2,3,0,1,2,0,0,0,1,1,3,0,3,0,1,2,3,0]},
+  {"id":59,"colors":4,"moves":10,"target":972,"board":[1,0,2,0,0,3,1,1,2,3,3,3,0,0,1,1,3,2,3,1,3,1,0,2,1,3,1,2,0,3,3,3,2,3,2,0,2,1,3,2,2,3,1,1,3,1,3,1,0,2,3,2,1,2,0,3,2,2,3,3,0,3,2,1]},
+  {"id":60,"colors":4,"moves":10,"target":980,"board":[3,0,1,2,3,0,2,0,0,3,3,1,1,1,3,2,1,1,1,1,3,2,1,3,0,2,2,0,0,2,0,0,2,1,3,0,2,3,3,3,0,0,1,0,0,0,0,3,1,0,3,1,2,1,0,0,1,3,0,1,1,1,2,0]},
+  {"id":61,"colors":4,"moves":10,"target":988,"board":[1,2,1,0,1,3,2,2,1,0,3,1,2,2,0,2,3,0,2,1,1,3,2,0,2,3,0,3,1,1,3,1,3,1,0,3,0,0,0,2,1,0,3,0,2,0,0,2,1,0,3,0,2,2,1,2,0,0,1,1,0,3,3,0]},
+  {"id":62,"colors":4,"moves":10,"target":996,"board":[0,0,0,1,3,0,0,0,2,0,3,2,3,2,0,3,0,3,3,3,1,2,2,3,3,1,3,0,3,3,1,1,3,2,0,3,0,1,3,1,1,0,1,1,1,1,2,1,3,1,3,3,2,0,2,2,3,3,0,3,1,1,1,0]},
+  {"id":63,"colors":4,"moves":10,"target":1004,"board":[3,3,3,0,1,3,0,0,2,1,2,3,2,0,2,3,1,0,1,3,0,3,2,1,1,0,3,2,2,2,3,1,0,1,2,3,3,2,2,0,0,1,0,1,3,2,0,0,0,2,2,2,2,1,2,3,3,2,3,2,2,3,3,1]},
+  {"id":64,"colors":4,"moves":10,"target":1012,"board":[3,0,1,0,2,3,2,0,0,2,3,0,2,1,0,1,0,0,2,2,1,1,2,3,1,0,1,0,1,1,0,1,2,0,2,1,3,1,0,2,0,0,0,1,1,2,0,2,2,2,2,0,0,3,2,3,2,1,3,1,2,0,0,1]},
+  {"id":65,"colors":4,"moves":10,"target":1020,"board":[0,1,1,3,2,2,1,3,1,3,0,1,1,1,3,3,1,2,3,2,0,1,2,0,3,0,1,1,0,3,0,0,2,2,1,0,2,1,3,3,3,2,0,0,2,1,2,3,3,2,3,3,0,1,1,1,0,1,3,1,2,3,2,2]},
+  {"id":66,"colors":5,"moves":11,"target":860,"board":[2,3,4,2,2,0,1,1,4,4,0,2,2,0,2,4,4,0,2,3,4,4,4,0,4,0,3,2,0,2,0,1,4,4,4,1,1,2,3,4,4,3,2,1,4,1,3,3,4,3,3,1,4,3,4,0,4,4,0,0,3,3,0,3]},
+  {"id":67,"colors":5,"moves":11,"target":870,"board":[1,2,2,0,0,2,4,3,3,4,4,2,3,4,0,3,1,1,4,1,3,4,0,4,4,4,2,3,2,2,0,1,4,4,1,2,1,2,4,3,1,1,3,3,2,0,1,2,0,1,4,4,0,3,1,0,3,0,1,0,3,0,4,4]},
+  {"id":68,"colors":5,"moves":11,"target":880,"board":[0,4,1,2,0,0,3,3,4,0,4,1,1,1,3,3,3,1,3,3,3,3,4,2,4,2,4,4,1,1,0,4,2,2,2,0,2,0,1,0,0,0,3,4,1,0,3,4,3,4,2,1,2,3,3,4,4,0,4,0,2,2,3,0]},
+  {"id":69,"colors":5,"moves":11,"target":890,"board":[3,2,1,0,2,2,4,1,2,2,4,2,2,2,4,4,1,1,1,0,3,0,0,0,0,0,2,2,3,0,3,2,1,1,3,1,3,4,3,1,1,3,4,1,3,0,2,1,3,4,2,2,3,4,0,0,2,3,4,0,1,0,0,4]},
+  {"id":70,"colors":5,"moves":11,"target":900,"board":[3,2,2,0,1,0,3,0,1,0,3,0,4,0,2,0,0,3,2,0,3,1,2,4,4,3,1,4,4,0,4,2,2,4,0,4,4,4,2,0,4,1,2,4,1,0,1,1,2,2,3,1,4,3,4,1,0,0,1,1,0,0,3,0]},
+  {"id":71,"colors":5,"moves":11,"target":910,"board":[1,1,1,2,3,1,4,0,3,4,3,4,0,4,2,2,4,3,3,4,2,1,3,1,1,0,2,2,1,0,4,0,0,1,4,2,2,0,0,0,2,2,0,2,2,2,0,2,4,3,4,2,1,1,1,4,1,1,0,0,3,2,4,3]},
+  {"id":72,"colors":5,"moves":11,"target":920,"board":[3,3,2,0,0,1,4,1,4,0,2,3,0,2,4,3,4,4,2,3,2,1,3,2,3,2,1,2,2,4,1,0,3,2,1,2,2,2,2,2,3,0,3,2,4,0,0,2,2,0,2,4,1,1,4,1,1,0,3,2,2,1,4,3]},
+  {"id":73,"colors":5,"moves":11,"target":930,"board":[4,4,2,0,0,1,3,1,4,4,2,3,2,0,2,4,3,3,2,2,0,3,1,0,4,2,0,4,2,2,1,3,4,1,4,0,3,2,3,0,1,1,1,4,4,4,3,3,2,4,0,0,4,4,0,0,4,4,3,0,2,0,4,1]},
+  {"id":74,"colors":5,"moves":11,"target":940,"board":[4,0,2,3,3,4,4,2,4,2,1,3,3,3,3,0,3,1,4,1,3,3,0,2,3,1,3,3,0,4,4,0,0,3,0,1,3,1,4,1,3,3,0,0,2,3,2,3,1,1,2,4,3,2,4,3,0,1,4,1,1,4,3,1]},
+  {"id":75,"colors":5,"moves":11,"target":950,"board":[3,3,3,3,0,1,1,4,0,3,0,4,0,4,2,3,4,2,0,0,3,4,1,1,4,0,0,0,3,4,1,2,0,4,1,3,0,0,3,3,1,0,2,4,1,1,0,3,3,2,3,0,3,0,3,3,1,0,0,4,2,4,0,4]},
+  {"id":76,"colors":5,"moves":11,"target":960,"board":[4,2,1,2,3,4,0,2,1,0,1,3,2,0,1,1,3,4,2,3,1,1,4,3,2,2,2,2,1,3,1,1,4,0,2,2,3,4,2,4,0,0,1,0,1,0,4,2,3,0,2,0,2,3,3,1,4,0,3,4,2,4,3,0]},
+  {"id":77,"colors":5,"moves":11,"target":970,"board":[0,3,3,2,1,4,0,0,0,3,2,2,1,0,0,1,1,1,4,4,3,3,3,4,3,1,4,3,0,2,0,0,1,3,2,3,1,2,2,0,2,0,4,3,3,3,3,0,3,2,0,2,3,4,4,4,3,0,0,1,2,0,3,4]},
+  {"id":78,"colors":5,"moves":11,"target":980,"board":[4,0,3,0,4,0,1,2,3,1,0,1,1,1,4,4,1,0,0,1,3,0,4,1,0,2,3,4,2,1,1,4,2,0,4,0,2,0,3,4,0,3,1,3,1,3,2,2,3,4,2,1,3,4,0,3,4,3,3,4,2,2,2,0]},
+  {"id":79,"colors":5,"moves":11,"target":990,"board":[1,0,0,0,0,0,1,4,0,0,0,1,3,1,1,1,3,4,4,0,1,4,2,3,3,1,2,3,1,0,1,1,3,3,3,0,1,4,2,0,2,3,0,1,1,3,1,1,1,2,0,3,3,0,3,2,0,1,1,4,2,0,0,3]},
+  {"id":80,"colors":5,"moves":11,"target":1000,"board":[0,0,2,3,0,0,2,0,3,0,4,4,2,0,2,0,0,3,1,2,0,3,0,2,1,3,3,0,3,4,0,1,4,3,2,4,2,4,0,2,0,1,2,2,0,3,0,3,1,1,0,1,1,1,1,3,3,0,4,1,2,1,2,1]},
+  {"id":81,"colors":5,"moves":10,"target":960,"board":[4,2,2,0,2,0,1,0,0,1,0,1,2,4,2,1,1,3,4,1,3,2,2,1,3,0,3,1,3,2,4,0,3,4,0,0,1,0,3,2,3,3,2,2,4,2,2,3,0,1,2,0,4,2,3,2,2,4,2,3,0,1,2,1]},
+  {"id":82,"colors":5,"moves":10,"target":970,"board":[4,3,1,3,0,4,1,0,4,3,1,3,0,4,3,1,1,1,3,4,0,0,3,1,1,1,0,0,0,1,4,2,1,0,4,4,3,1,4,4,1,4,1,1,1,4,0,4,1,2,4,1,0,4,3,4,3,1,4,4,0,0,3,0]},
+  {"id":83,"colors":5,"moves":10,"target":980,"board":[0,2,4,1,2,2,0,0,1,3,4,0,0,4,0,3,0,1,1,0,0,0,0,0,0,3,3,4,2,0,3,0,0,1,0,3,3,0,3,3,1,4,4,0,2,3,1,3,2,3,3,3,1,4,2,3,4,0,1,0,3,1,4,4]},
+  {"id":84,"colors":5,"moves":10,"target":990,"board":[3,3,0,4,1,1,2,4,0,2,3,0,3,4,4,2,2,3,1,3,3,3,1,2,4,1,1,4,2,3,0,1,0,0,4,4,4,3,1,4,2,0,0,0,4,4,4,4,4,3,3,2,0,2,4,4,1,4,0,3,2,1,3,1]},
+  {"id":85,"colors":5,"moves":10,"target":1000,"board":[0,2,1,3,1,1,2,2,4,2,4,3,0,1,0,1,1,1,1,4,3,3,3,2,4,1,3,4,3,3,0,4,1,4,3,0,3,3,2,1,0,2,2,4,1,3,3,4,4,4,1,3,1,3,0,2,2,4,4,4,2,0,1,3]},
+  {"id":86,"colors":5,"moves":10,"target":1010,"board":[0,2,3,3,2,3,3,2,4,0,0,3,0,0,2,4,3,0,4,4,4,3,3,4,3,2,4,4,1,3,0,0,1,1,3,1,4,3,4,0,0,4,3,0,1,2,0,0,3,0,4,3,2,0,0,3,1,1,3,4,4,3,0,2]},
+  {"id":87,"colors":5,"moves":10,"target":1020,"board":[1,3,4,0,2,2,2,3,0,4,0,4,0,0,4,1,4,1,2,3,3,3,0,3,4,4,4,1,4,0,3,2,2,4,4,0,0,2,0,2,4,4,3,3,3,4,3,0,3,4,2,1,4,1,3,0,0,0,0,1,3,1,0,0]},
+  {"id":88,"colors":5,"moves":10,"target":1030,"board":[2,3,1,0,1,0,4,3,4,1,1,2,2,4,2,3,2,3,1,4,3,2,4,0,4,0,1,0,4,2,1,4,2,4,3,1,3,0,2,0,1,3,2,0,2,2,0,3,0,1,0,0,0,0,2,1,3,2,2,3,2,1,0,3]},
+  {"id":89,"colors":5,"moves":10,"target":1040,"board":[4,0,0,3,0,0,3,2,3,4,0,0,0,3,2,4,2,2,4,2,2,2,2,0,0,3,3,0,2,1,3,3,2,0,1,3,0,1,2,2,1,1,2,3,1,3,0,1,4,1,4,3,0,3,4,3,3,0,0,0,3,3,0,2]},
+  {"id":90,"colors":5,"moves":10,"target":1050,"board":[1,4,0,3,3,1,2,3,0,2,0,2,4,2,4,3,3,1,0,1,3,1,2,2,1,1,0,3,4,4,3,4,0,3,3,3,1,0,2,4,0,0,0,3,3,3,3,1,2,1,2,2,2,1,0,2,1,3,1,3,3,1,0,4]},
+  {"id":91,"colors":5,"moves":10,"target":1065,"board":[2,1,3,4,3,1,0,3,1,1,2,1,0,1,2,2,3,1,0,4,4,1,1,3,3,1,4,0,4,1,4,4,3,1,1,4,3,2,4,4,0,1,4,0,4,2,1,4,1,2,3,3,0,4,3,1,2,1,3,4,0,3,0,2]},
+  {"id":92,"colors":5,"moves":10,"target":1080,"board":[2,0,0,2,4,1,4,4,0,2,0,3,1,0,3,1,2,2,2,3,3,2,1,4,2,0,0,4,3,0,0,3,2,4,2,0,0,4,3,0,2,2,1,0,3,4,4,3,3,2,2,1,2,3,2,3,4,4,0,3,1,1,1,1]},
+  {"id":93,"colors":5,"moves":10,"target":1095,"board":[3,4,1,1,1,3,4,2,3,3,4,3,0,4,2,2,3,3,1,1,3,0,3,1,1,1,1,2,4,2,0,1,1,4,4,0,0,3,3,1,1,4,4,1,2,4,1,2,0,0,4,2,3,0,3,4,4,3,2,1,3,2,4,4]},
+  {"id":94,"colors":5,"moves":10,"target":1110,"board":[0,4,3,1,1,1,0,1,0,2,1,2,3,1,4,3,2,2,0,3,3,3,1,3,3,0,4,0,1,0,1,4,4,2,0,4,1,2,3,2,4,0,1,4,2,3,1,2,3,0,4,1,3,3,2,2,1,2,2,2,2,0,3,2]},
+  {"id":95,"colors":5,"moves":10,"target":1125,"board":[3,0,1,4,1,1,3,0,4,1,4,3,0,3,0,4,1,1,3,0,1,0,0,3,0,2,2,2,0,1,1,1,1,2,2,2,1,1,4,2,0,0,2,0,0,1,0,2,2,0,2,0,3,4,2,0,1,1,3,1,4,2,1,2]},
+  {"id":96,"colors":5,"moves":10,"target":1140,"board":[1,1,0,0,4,1,1,1,0,0,0,0,3,3,4,4,2,1,1,3,0,1,0,3,0,1,1,0,2,0,4,1,4,2,3,2,4,3,4,1,4,0,3,3,3,4,1,4,4,3,0,1,3,1,0,0,0,1,3,0,2,2,2,0]},
+  {"id":97,"colors":5,"moves":10,"target":1155,"board":[3,3,1,3,3,0,3,1,4,3,1,3,4,0,1,4,1,1,4,3,1,2,3,2,4,0,4,4,0,3,1,2,1,1,4,2,3,1,2,0,1,1,3,4,2,4,3,3,0,1,1,4,4,4,4,4,0,2,2,3,4,3,2,2]},
+  {"id":98,"colors":5,"moves":10,"target":1170,"board":[2,2,4,0,1,1,4,4,4,4,0,3,1,3,0,3,1,1,0,4,0,3,1,0,3,2,0,0,0,1,1,3,2,1,2,0,2,3,1,1,1,3,3,0,0,3,1,0,3,2,0,4,4,1,3,2,0,1,3,2,2,4,4,0]},
+  {"id":99,"colors":5,"moves":10,"target":1185,"board":[4,3,1,2,0,3,3,1,0,1,0,1,0,1,1,1,1,0,0,3,4,4,1,2,4,3,4,0,0,1,2,3,0,1,4,4,4,4,2,3,1,0,3,2,4,2,0,4,0,0,1,4,0,0,2,4,0,0,3,3,3,0,0,1]},
+  {"id":100,"colors":5,"moves":10,"target":1200,"board":[3,1,2,1,2,1,2,0,2,3,1,1,1,1,4,0,1,2,3,1,2,0,0,2,1,4,0,1,4,3,3,2,4,0,3,2,1,2,3,3,3,4,3,4,1,2,3,0,4,0,4,3,2,2,3,4,1,2,3,4,1,2,4,0]}
+];
+
 
 /* mulberry32 dengan state numerik -> bisa disimpan di state room */
 function rngNext(a) {
@@ -133,7 +246,8 @@ function hasMove(board) {
 
 /* hapus grup -> gravitasi (tile lama dipertahankan, id stabil untuk animasi)
    -> isi ulang dari atas dengan tile baru. Mengembalikan poin. */
-function collapse(board, group, env) {
+function collapse(board, group, env, colorCount) {
+    const cc2 = colorCount || DEFAULT_COLORS;
     const gone = new Set(group.map(([r, c]) => r * SIZE + c));
     for (let c = 0; c < SIZE; c++) {
         let w = SIZE - 1;
@@ -143,12 +257,13 @@ function collapse(board, group, env) {
                 w--;
             }
         }
-        for (; w >= 0; w--) board[w][c] = { id: env.nextId++, k: randInt(env, COLORS) };
+        for (; w >= 0; w--) board[w][c] = { id: env.nextId++, k: randInt(env, cc2) };
     }
     return groupPoints(group.length);
 }
 
-function reshuffleBoard(board, env) {
+function reshuffleBoard(board, env, colorCount) {
+    const cc2 = colorCount || DEFAULT_COLORS;
     const tiles = [];
     for (let r = 0; r < SIZE; r++)
         for (let c = 0; c < SIZE; c++)
@@ -164,7 +279,7 @@ function reshuffleBoard(board, env) {
         if (hasMove(board)) return;
     }
     for (let r = 0; r < SIZE; r++)
-        for (let c = 0; c < SIZE; c++) board[r][c].k = randInt(env, COLORS);
+        for (let c = 0; c < SIZE; c++) board[r][c].k = randInt(env, cc2);
     if (!hasMove(board)) board[0][1].k = board[0][0].k;
 }
 
@@ -172,24 +287,28 @@ function cloneBoard(board) {
     return board.map((row) => row.map((t) => (t ? { id: t.id, k: t.k } : null)));
 }
 
-/* simulasi pemain greedy: bukti level bisa mencapai TARGET */
-function simulateGreedy(board, env, moves) {
+/* simulasi pemain greedy: bukti level bisa mencapai target */
+function simulateGreedy(board, env, moves, colorCount) {
+    const cc2 = colorCount || DEFAULT_COLORS;
     const b = cloneBoard(board);
     const e = { rng: env.rng, nextId: env.nextId };
     let total = 0;
     for (let i = 0; i < moves; i++) {
         let gs = allGroups(b);
-        if (!gs.length) { reshuffleBoard(b, e); gs = allGroups(b); }
+        if (!gs.length) { reshuffleBoard(b, e, cc2); gs = allGroups(b); }
         if (!gs.length) break;
-        total += collapse(b, gs[0], e);
+        total += collapse(b, gs[0], e, cc2);
     }
     return total;
 }
 
-/* generator level acak yang terverifikasi bisa diselesaikan */
-function generateLevel(seed) {
+/* generator level acak terverifikasi - dipakai untuk 101+ endless dan mode online */
+function generateLevel(seed, opts = {}) {
+    const colorCount = opts.colors || DEFAULT_COLORS;
+    const movesEach = opts.moves || DEFAULT_MOVES_EACH;
+    const targetScore = opts.target || DEFAULT_TARGET;
     let best = null, fallback = null;
-    for (let attempt = 0; attempt < 40; attempt++) {
+    for (let attempt = 0; attempt < 60; attempt++) {
         const s = (seed === undefined
             ? Math.floor(Math.random() * 4294967296)
             : (seed + attempt * 0x9e3779b1)) >>> 0;
@@ -197,41 +316,88 @@ function generateLevel(seed) {
         const board = [];
         for (let r = 0; r < SIZE; r++) {
             const row = [];
-            for (let c = 0; c < SIZE; c++) row.push({ id: env.nextId++, k: randInt(env, COLORS) });
+            for (let c = 0; c < SIZE; c++) row.push({ id: env.nextId++, k: randInt(env, colorCount) });
             board.push(row);
         }
-        const cand = { board, rng: env.rng, nextId: env.nextId, seed: s, potential: 0 };
+        const cand = { board, rng: env.rng, nextId: env.nextId, seed: s, potential: 0, colors: colorCount, moves: movesEach, target: targetScore };
         fallback = cand;
         if (!hasMove(board)) continue;
-        cand.potential = simulateGreedy(board, env, MOVES_EACH);
-        if (cand.potential >= TARGET) return cand;
+        cand.potential = simulateGreedy(board, env, movesEach, colorCount);
+        if (cand.potential >= targetScore) return cand;
         if (!best || cand.potential > best.potential) best = cand;
     }
     if (!best) { fallback.board[0][1].k = fallback.board[0][0].k; best = fallback; }
+    if (best.potential < targetScore) best.target = Math.max(100, Math.floor(best.potential * 0.9 / 10) * 10);
     return best;
 }
 
-function newGameState(online) {
-    const level = generateLevel();
+function boardFromFlat(flat) {
+    const board = [];
+    for (let r = 0; r < SIZE; r++) {
+        const row = [];
+        for (let c = 0; c < SIZE; c++) row.push({ id: r * SIZE + c + 1, k: flat[r * SIZE + c] | 0 });
+        board.push(row);
+    }
+    return board;
+}
+
+function endlessConfig(n) {
+    const tier = Math.max(1, n - CAMPAIGN_LEVELS);
+    const colors = tier < 30 ? 4 : 5;
+    const moves = Math.max(8, 10 - Math.floor(tier / 50));
+    const target = (colors === 4 ? 900 : 1050) + Math.min(tier, 120) * 8;
+    return { colors, moves, target };
+}
+
+function getLevelConfig(n) {
+    const levelNum = Math.max(1, n | 0);
+    if (levelNum <= CAMPAIGN_LEVELS) {
+        const L = LEVELS[levelNum - 1];
+        return { id: levelNum, colors: L.colors, moves: L.moves, target: L.target, board: boardFromFlat(L.board), predefined: true, seed: 0, potential: L.target };
+    }
+    const cfg = endlessConfig(levelNum);
+    const seed = ((levelNum * 2654435761) ^ 0xA5A5A5A5) >>> 0;
+    const gen = generateLevel(seed, cfg);
+    return { id: levelNum, colors: cfg.colors, moves: gen.moves || cfg.moves, target: gen.target || cfg.target, board: gen.board, predefined: false, seed: gen.seed, potential: gen.potential, rng: gen.rng, nextId: gen.nextId };
+}
+
+function newGameState(online, levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    const cfg = online ? generateLevel(undefined, { colors: DEFAULT_COLORS, moves: DEFAULT_MOVES_EACH, target: DEFAULT_TARGET }) : getLevelConfig(n);
+    const board = cfg.board;
+    const rng = cfg.rng !== undefined ? cfg.rng : ((cfg.seed || ((Math.random() * 4294967296) >>> 0)) >>> 0);
+    const nextId = cfg.nextId !== undefined ? cfg.nextId : (SIZE * SIZE + 1);
+    // For predefined levels, rng is derived from seed for deterministic refill
+    let stateRng = rng;
+    let stateNextId = nextId;
+    if (cfg.predefined) {
+        // initialize rng from a seed derived from level id so refills are deterministic
+        let env = { rng: ((n * 2654435761) ^ 0xC0FFEE) >>> 0, nextId: SIZE * SIZE + 1 };
+        stateRng = env.rng; stateNextId = env.nextId;
+    } else if (cfg.rng !== undefined) {
+        stateRng = cfg.rng; stateNextId = cfg.nextId;
+    }
     const seats = [0, 1];
-    // multiplayer: acak siapa duduk sebagai P1 / P2
     if (online && Math.random() < 0.5) { seats[0] = 1; seats[1] = 0; }
-    // undian siapa jalan duluan (vs bot maupun multiplayer)
     const starter = Math.random() < 0.5 ? 0 : 1;
     return {
-        v: 1,
-        seed: level.seed,
-        rng: level.rng,
-        nextId: level.nextId,
-        board: level.board,
-        seats,             // seats[indexKoneksi] = nomor kursi (0/1)
+        v: 2,
+        level: n,
+        colors: cfg.colors,
+        movesEach: cfg.moves,
+        target: cfg.target,
+        predefined: !!cfg.predefined,
+        seed: cfg.seed || 0,
+        rng: stateRng,
+        nextId: stateNextId,
+        board: board,
+        seats,
         turn: starter,
         starter,
         scores: [0, 0],
-        moves: [MOVES_EACH, MOVES_EACH],
-        target: TARGET,
-        phase: "playing",  // "ready" | "playing" | "over"
-        winner: null,      // 0 | 1 | -1 (seri)
+        moves: [cfg.moves, cfg.moves],
+        phase: "playing",
+        winner: null,
         cheated: false,
         seq: 0,
         lastEvent: null,
@@ -263,6 +429,8 @@ export function mount(root, context = {}) {
     let prevScores = [0, 0];
     let best = 0;
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* abaikan */ }
+    let progress = online ? { schema: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 1 } : loadProgress();
+    let campaignLevel = online ? 1 : Math.max(1, progress.unlocked || 1);
     let seenHelp = true;
     try { seenHelp = localStorage.getItem("tapMatchHelpSeen") === "1"; } catch (e) { seenHelp = true; }
     if (!seenHelp) {
@@ -311,9 +479,10 @@ export function mount(root, context = {}) {
     hud: { keys: { best: "best" }, },
     info: [
     { raw: "<span class=\"tm-chip game-status gui-chip\" data-chip=\"status\"><i class=\"game-status-dot\"></i><span data-hud=\"status\">Siap</span></span>" },
-    { raw: "<span class=\"tm-chip tm-seat gui-chip\" data-seat=\"0\"><span class=\"tm-seat-tag\">P1</span><span class=\"tm-name\" data-hud=\"name0\">Kamu</span><b data-hud=\"score0\">0</b><span class=\"tm-mini\" data-hud=\"moves0\">${MOVES_EACH} mv</span><span class=\"tm-bar\"><i data-hud=\"bar0\"></i></span></span>" },
-    { raw: "<span class=\"tm-chip gui-chip\">TARGET <b>${TARGET}</b></span>" },
-    { raw: "<span class=\"tm-chip gui-chip\" data-hud=\"best\">BEST <b data-best=\"\">0</b></span>" },
+    { raw: "<span class=\"tm-chip tm-seat gui-chip\" data-seat=\"0\"><span class=\"tm-seat-tag\">P1</span><span class=\"tm-name\" data-hud=\"name0\">Kamu</span><b data-hud=\"score0\">0</b><span class=\"tm-mini\" data-hud=\"moves0\">${DEFAULT_MOVES_EACH} mv</span><span class=\"tm-bar\"><i data-hud=\"bar0\"></i></span></span>" },
+    { raw: "<span class=\"tm-chip gui-chip\">LV <b data-hud=\"level\">1</b></span>" },
+    { raw: "<span class=\"tm-chip gui-chip\">TARGET <b data-hud=\"target\">${DEFAULT_TARGET}</b></span>" },
+    { raw: "<span class=\"tm-chip gui-chip\" data-hud=\"best\">BEST LV <b data-best=\"\">0</b></span>" },
     { raw: "<span class=\"tm-chip gui-chip\" data-hud=\"msg\" hidden=\"\"></span>" },
     { raw: "<span class=\"tm-chip gui-chip\" data-hud=\"preview\" hidden=\"\"></span>" }
     ],
@@ -332,7 +501,7 @@ export function mount(root, context = {}) {
         title: "How to play",
         closeLabel: "Close", closeAction: "help-close",
         sections: [
-      { title: "How to play", items: ["<span class=\"tm-stepno\">1</span><span>Ketuk grup berisi <b>${GROUP_MIN}+ balok sewarna</b> yang terhubung (atas/bawah/kiri/kanan) untuk membersihkannya.</span>","<span class=\"tm-stepno\">2</span><span>Balok di atasnya <b>jatuh</b>, lalu balok baru turun dari atas. Grup besar memberi poin jauh lebih besar.</span>","<span class=\"tm-stepno\">3</span><span>Pemain bergiliran, masing-masing <b>${MOVES_EACH} langkah</b>. Pertama mencapai <b>${TARGET} poin</b> menang; jika langkah habis, skor tertinggi menang.</span>","<span class=\"tm-stepno\">4</span><span>Level dibangkitkan acak dan <b>dijamin bisa diselesaikan</b>. Undian menentukan giliran pertama (dan posisi P1/P2 saat multiplayer).</span>"], paragraphs: [] }
+      { title: "How to play", items: ["<span class=\"tm-stepno\">1</span><span>Ketuk grup berisi <b>${GROUP_MIN}+ balok sewarna</b> yang terhubung (atas/bawah/kiri/kanan) untuk membersihkannya.</span>","<span class=\"tm-stepno\">2</span><span>Balok di atasnya <b>jatuh</b>, lalu balok baru turun dari atas. Grup besar memberi poin jauh lebih besar.</span>","<span class=\"tm-stepno\">3</span><span>Pemain bergiliran, masing-masing <b data-hud=\"help-moves\">${DEFAULT_MOVES_EACH}</b> langkah. Pertama mencapai <b data-hud=\"help-target\">${DEFAULT_TARGET}</b> poin menang; jika langkah habis, skor tertinggi menang.</span>","<span class=\"tm-stepno\">4</span><span>Level dibangkitkan acak dan <b>dijamin bisa diselesaikan</b>. Undian menentukan giliran pertama (dan posisi P1/P2 saat multiplayer).</span>"], paragraphs: [] }
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
@@ -572,7 +741,7 @@ export function mount(root, context = {}) {
             const active = !!state && state.phase === "playing" && state.turn === s;
             el.classList.toggle("active", active);
             const sc = state ? state.scores[s] : 0;
-            const mv = state ? state.moves[s] : MOVES_EACH;
+            const mv = state ? state.moves[s] : DEFAULT_MOVES_EACH;
             const pct = state ? Math.min(100, Math.round((sc / state.target) * 100)) : 0;
             const you = !!state && s === mySeat();
             hud.name[s].textContent = seatName(s) + (you ? " · kamu" : "");
@@ -661,10 +830,21 @@ export function mount(root, context = {}) {
         const reason = w !== -1 && state.scores[w] >= state.target
             ? "Target " + state.target + " poin tercapai."
             : "Semua langkah habis.";
-        overBody.innerHTML = esc(reason) + "<br>P1: <b>" + state.scores[0] + "</b> &middot; P2: <b>" + state.scores[1] + "</b>" +
-            (state.cheated ? "<br>Cheat digunakan - skor terbaik tidak disimpan." : "");
+        const lvlLabel = "Level " + state.level + (state.predefined ? "" : "+");
+        let extra = "";
+        if (!online && w === 0) {
+            if (!state.cheated) {
+                const nextUnlock = Math.max(progress.unlocked || 1, state.level + 1);
+                if (nextUnlock !== progress.unlocked) { progress.unlocked = nextUnlock; progress.bestLevel = Math.max(progress.bestLevel||1, state.level); saveProgress(progress); }
+                else { progress.bestLevel = Math.max(progress.bestLevel||1, state.level); saveProgress(progress); }
+            }
+            extra = state.level >= CAMPAIGN_LEVELS ? "<br>Campaign 100 selesai! Mode endless 101+ terbuka." : "<br>Level berikutnya siap.";
+        }
+        overBody.innerHTML = "<b>" + esc(lvlLabel) + "</b><br>" + esc(reason) + "<br>P1: <b>" + state.scores[0] + "</b> &middot; P2: <b>" + state.scores[1] + "</b>" +
+            extra + (state.cheated ? "<br>Cheat digunakan - progres campaign tidak disimpan." : "");
         overAgain.hidden = online && !room.isHost;
         overWait.hidden = !(online && !room.isHost);
+        if (overAgain) overAgain.textContent = (!online && w === 0) ? (state.level >= CAMPAIGN_LEVELS ? "Level 101+" : "Level berikutnya") : "Coba lagi";
         if (!online && !state.cheated && state.scores[0] > best) {
             best = state.scores[0];
             try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* abaikan */ }
@@ -680,6 +860,14 @@ export function mount(root, context = {}) {
         renderFx();
         renderOver();
         renderStatus();
+        const levelEl = root.querySelector('[data-hud="level"]');
+        if (levelEl && state) levelEl.textContent = String(state.level) + (state.predefined ? "" : "+");
+        const targetEl = root.querySelector('[data-hud="target"]');
+        if (targetEl && state) targetEl.textContent = String(state.target);
+        const hm = root.querySelector('[data-hud=\"help-moves\"]');
+        if (hm && state) hm.textContent = String(state.movesEach);
+        const ht = root.querySelector('[data-hud=\"help-target\"]');
+        if (ht && state) ht.textContent = String(state.target);
         /* overlay priority: help > cheats/pause > result/wait */
         ov.help.hidden = !showHelp;
         ov.cheats.hidden = !showCheats || showHelp;
@@ -690,8 +878,8 @@ export function mount(root, context = {}) {
         cheatBtn.hidden = online;
         restartBtn.hidden = online && !room.isHost;
         hud.best.hidden = online;
-        bestEl.textContent = best;
-        if (bestEl2) bestEl2.textContent = best;
+        bestEl.textContent = String(progress.unlocked || 1);
+        if (bestEl2) bestEl2.textContent = String(progress.unlocked || 1);
         padEl.classList.toggle("on", padForced);
         padToggleBtn.setAttribute("aria-pressed", padForced ? "true" : "false");
         if (pauseBtn) {
@@ -723,7 +911,17 @@ export function mount(root, context = {}) {
         }
         if (action.type === "restart") {
             if (online && actor !== 0) return; // hanya host
-            state = newGameState(online);
+            const lvl = (online ? 1 : (state && state.level) || campaignLevel || 1);
+            state = newGameState(online, lvl);
+            showHelp = false; showCheats = false; hintCells = null; localMsg = null;
+            resumeTimers();
+            publish();
+            return;
+        }
+        if (action.type === "nextLevel") {
+            if (online) return;
+            campaignLevel = Math.max(1, ((state && state.level) || campaignLevel) + 1);
+            state = newGameState(false, campaignLevel);
             showHelp = false; showCheats = false; hintCells = null; localMsg = null;
             resumeTimers();
             publish();
@@ -746,12 +944,12 @@ export function mount(root, context = {}) {
         let sr = 0, sc = 0;
         group.forEach(([gr, gc]) => { sr += gr; sc += gc; });
         const env = { rng: state.rng, nextId: state.nextId };
-        const pts = collapse(state.board, group, env);
+        const pts = collapse(state.board, group, env, state.colors);
         state.scores[seat] += pts;
         state.moves[seat] -= 1;
         state.seq += 1;
         let shuffled = false;
-        if (!hasMove(state.board)) { reshuffleBoard(state.board, env); shuffled = true; }
+        if (!hasMove(state.board)) { reshuffleBoard(state.board, env, state.colors); shuffled = true; }
         state.rng = env.rng;
         state.nextId = env.nextId;
         state.lastEvent = { t: "clear", seat, n: group.length, pts, cx: sc / group.length, cy: sr / group.length, shuffled };
@@ -800,12 +998,12 @@ export function mount(root, context = {}) {
         let label = "";
         if (kind === "points") { state.scores[me] += 150; label = "+150 poin"; }
         else if (kind === "moves") { state.moves[me] += 3; label = "+3 langkah"; }
-        else if (kind === "shuffle") { reshuffleBoard(state.board, env); label = "papan diacak"; }
+        else if (kind === "shuffle") { reshuffleBoard(state.board, env, state.colors); label = "papan diacak"; }
         else if (kind === "paint") {
             for (let r = 0; r < SIZE; r++)
                 for (let c = 0; c < SIZE; c++)
                     if (state.board[r][c]) state.board[r][c].k = state.board[r][c].k % 2;
-            if (!hasMove(state.board)) reshuffleBoard(state.board, env);
+            if (!hasMove(state.board)) reshuffleBoard(state.board, env, state.colors);
             label = "warna dipangkas jadi 2";
         }
         else if (kind === "skip") {
@@ -899,7 +1097,10 @@ export function mount(root, context = {}) {
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
         if (t.closest("[data-restart]")) {
-            if (!online || room.isHost) submitAction({ type: "restart" });
+            if (!online || room.isHost) {
+                if (!online && state && state.phase === "over" && state.winner === mySeat()) submitAction({ type: "nextLevel" });
+                else submitAction({ type: "restart" });
+            }
             return;
         }
         if (t.closest("[data-hint]")) { doHint(); return; }
@@ -1016,10 +1217,29 @@ export function mount(root, context = {}) {
             render();
         }
     } else {
-        state = newGameState(false);
+        state = newGameState(false, campaignLevel);
         state.phase = "ready"; // tutorial dulu, bot menunggu
         showHelp = true;
         render();
+    }
+
+    /* ---------- campaign progress ---------- */
+    function freshProgress() {
+        return { schema: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 1 };
+    }
+    function loadProgress() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+            if (raw.schema !== CAMPAIGN_SCHEMA) return freshProgress();
+            return {
+                schema: CAMPAIGN_SCHEMA,
+                unlocked: Math.max(1, Math.floor(Number(raw.unlocked) || 1)),
+                bestLevel: Math.max(1, Math.floor(Number(raw.bestLevel) || 1)),
+            };
+        } catch { return freshProgress(); }
+    }
+    function saveProgress(p) {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ ...p, schema: CAMPAIGN_SCHEMA })); } catch {}
     }
 
     return {

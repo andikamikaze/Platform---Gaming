@@ -56,14 +56,16 @@ export function mount(root, context = {}) {
     category: context.category || META.category,
     hud: { keys: { time: "time" }, },
     info: [
-    { raw: "<span class=\"msw-chip gui-chip\">DIFF <b data-hud=\"diff\">Easy 9x9</b></span>" },
+    { raw: "<span class=\"msw-chip gui-chip\">LEVEL <b data-hud=\"level\">1/100</b></span>" },
+    { raw: "<span class=\"msw-chip gui-chip\">BOARD <b data-hud=\"diff\">9x9</b></span>" },
     { raw: "<span class=\"msw-chip gui-chip\">MINES <b data-hud=\"mines\">10</b></span>" },
     { raw: "<span class=\"msw-chip gui-chip\">CLEARED <b data-hud=\"score\">0</b></span>" },
     { raw: "<span class=\"msw-chip gui-chip\" data-hud=\"status\" data-state=\"ready\">READY</span>" }
     ],
     controls: [
     { label: "Flag: off", attrs: "type=\"button\" data-act=\"flag\"" },
-    { label: "Difficulty", attrs: "type=\"button\" data-act=\"diff\"" }
+    { label: "Prev level", attrs: "type=\"button\" data-act=\"prev-level\"" },
+    { label: "Next level", attrs: "type=\"button\" data-act=\"next-level\"" }
     ],
     board: {
       type: "builder",
@@ -99,17 +101,17 @@ export function mount(root, context = {}) {
       },
     start: {
       title: "Minesweeper",
-      body: "<p>Reveal every cell that is not a mine. A number shows how many mines touch that cell; an empty cell opens its neighbors. Flag the mines you find. Your first click is always safe. Clear every safe cell to win.</p>",
+      body: "<p>Clear 100 handcrafted campaign levels, then continue into endless generated boards from level 101+. Reveal every safe cell, flag mines, and keep your first click safe.</p>",
       note: "Press H for the full guide",
-      primary: "Start game",
+      primary: "Start campaign",
       primaryAction: "start",
     },
     over: {
       title: "<span data-ov=\"title\">Game over</span>",
       body: "<p data-ov=\"reason\">...</p>",
       note: "R to restart",
-      primary: "Play again",
-      primaryAction: "restart",
+      primary: "Next level",
+      primaryAction: "next-level",
     }
     },
   });
@@ -148,6 +150,7 @@ export function mount(root, context = {}) {
     const gCells = $(".msw-cells");
     const curEl = $(".msw-cur");
     const hud = {
+        level: $('[data-hud="level"]'),
         diff: $('[data-hud="diff"]'),
         mines: $('[data-hud="mines"]'),
         time: $('[data-hud="time"]'),
@@ -164,17 +167,16 @@ export function mount(root, context = {}) {
     const ovTitle = $('[data-ov="title"]', ov.over);
     const ovReason = $('[data-ov="reason"]', ov.over);
     const flagBtn = $('[data-act="flag"]');
-    const diffBtn = $('[data-act="diff"]');
+    const prevLevelBtn = $('[data-act="prev-level"]');
+    const nextLevelBtn = $('[data-act="next-level"]');
     const pauseBtn = $("[data-pause]");
     const pauseLabel = pauseBtn.querySelector(".msw-btn-label");
     const cheatBtns = Array.from(root.querySelectorAll("[data-cheat]"));
 
     const CS = 30; // svg units per cell
-    const DIFFS = [
-        { label: "Easy", cols: 9, rows: 9, mines: 10 },
-        { label: "Medium", cols: 12, rows: 12, mines: 24 },
-        { label: "Hard", cols: 16, rows: 14, mines: 45 },
-    ];
+    const STORAGE_KEY = "minesweeperCampaign_v1";
+    const PROGRESS_SCHEMA = 1;
+    const CAMPAIGN_LEVELS = 100;
     const NUM_COLORS = [
         "",
         "#93c5fd",
@@ -196,6 +198,155 @@ export function mount(root, context = {}) {
         [-0.71, -0.71],
         [-0.71, 0.71],
     ];
+
+    function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function rand() {
+            a |= 0;
+            a = (a + 0x6d2b79f5) | 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    const LEVELS = [
+      {"id":1,"name":"Intro 1","cols":9,"rows":9,"mines":10,"seed":2654435761},
+      {"id":2,"name":"Intro 2","cols":9,"rows":9,"mines":10,"seed":1013904226},
+      {"id":3,"name":"Intro 3","cols":9,"rows":9,"mines":10,"seed":3668339987},
+      {"id":4,"name":"Intro 4","cols":9,"rows":9,"mines":11,"seed":2027808452},
+      {"id":5,"name":"Intro 5","cols":9,"rows":9,"mines":11,"seed":387276917},
+      {"id":6,"name":"Intro 6","cols":9,"rows":9,"mines":11,"seed":3041712678},
+      {"id":7,"name":"Intro 7","cols":9,"rows":9,"mines":12,"seed":1401181143},
+      {"id":8,"name":"Intro 8","cols":9,"rows":9,"mines":12,"seed":4055616904},
+      {"id":9,"name":"Intro 9","cols":9,"rows":9,"mines":12,"seed":2415085369},
+      {"id":10,"name":"Intro 10","cols":9,"rows":9,"mines":13,"seed":774553834},
+      {"id":11,"name":"Easy 1","cols":9,"rows":9,"mines":12,"seed":3428989595},
+      {"id":12,"name":"Easy 2","cols":9,"rows":9,"mines":12,"seed":1788458060},
+      {"id":13,"name":"Easy 3","cols":9,"rows":9,"mines":13,"seed":147926525},
+      {"id":14,"name":"Easy 4","cols":9,"rows":9,"mines":13,"seed":2802362286},
+      {"id":15,"name":"Easy 5","cols":9,"rows":9,"mines":14,"seed":1161830751},
+      {"id":16,"name":"Easy 6","cols":9,"rows":9,"mines":14,"seed":3816266512},
+      {"id":17,"name":"Easy 7","cols":9,"rows":9,"mines":15,"seed":2175734977},
+      {"id":18,"name":"Easy 8","cols":9,"rows":9,"mines":15,"seed":535203442},
+      {"id":19,"name":"Easy 9","cols":9,"rows":9,"mines":16,"seed":3189639203},
+      {"id":20,"name":"Easy 10","cols":9,"rows":9,"mines":16,"seed":1549107668},
+      {"id":21,"name":"Easy 11","cols":9,"rows":9,"mines":17,"seed":4203543429},
+      {"id":22,"name":"Easy 12","cols":9,"rows":9,"mines":17,"seed":2563011894},
+      {"id":23,"name":"Easy 13","cols":9,"rows":9,"mines":18,"seed":922480359},
+      {"id":24,"name":"Easy 14","cols":9,"rows":9,"mines":18,"seed":3576916120},
+      {"id":25,"name":"Easy 15","cols":9,"rows":9,"mines":19,"seed":1936384585},
+      {"id":26,"name":"Medium 1","cols":12,"rows":12,"mines":20,"seed":295853050},
+      {"id":27,"name":"Medium 2","cols":12,"rows":12,"mines":21,"seed":2950288811},
+      {"id":28,"name":"Medium 3","cols":12,"rows":12,"mines":22,"seed":1309757276},
+      {"id":29,"name":"Medium 4","cols":12,"rows":12,"mines":23,"seed":3964193037},
+      {"id":30,"name":"Medium 5","cols":12,"rows":12,"mines":24,"seed":2323661502},
+      {"id":31,"name":"Medium 6","cols":12,"rows":12,"mines":26,"seed":683129967},
+      {"id":32,"name":"Medium 7","cols":12,"rows":12,"mines":27,"seed":3337565728},
+      {"id":33,"name":"Medium 8","cols":12,"rows":12,"mines":28,"seed":1697034193},
+      {"id":34,"name":"Medium 9","cols":12,"rows":12,"mines":29,"seed":56502658},
+      {"id":35,"name":"Medium 10","cols":12,"rows":12,"mines":30,"seed":2710938419},
+      {"id":36,"name":"Medium 11","cols":12,"rows":12,"mines":32,"seed":1070406884},
+      {"id":37,"name":"Medium 12","cols":12,"rows":12,"mines":33,"seed":3724842645},
+      {"id":38,"name":"Medium 13","cols":12,"rows":12,"mines":34,"seed":2084311110},
+      {"id":39,"name":"Medium 14","cols":12,"rows":12,"mines":35,"seed":443779575},
+      {"id":40,"name":"Medium 15","cols":12,"rows":12,"mines":36,"seed":3098215336},
+      {"id":41,"name":"Tricky 1","cols":12,"rows":12,"mines":30,"seed":1457683801},
+      {"id":42,"name":"Tricky 2","cols":12,"rows":12,"mines":30,"seed":4112119562},
+      {"id":43,"name":"Tricky 3","cols":12,"rows":12,"mines":31,"seed":2471588027},
+      {"id":44,"name":"Tricky 4","cols":12,"rows":12,"mines":32,"seed":831056492},
+      {"id":45,"name":"Tricky 5","cols":12,"rows":12,"mines":33,"seed":3485492253},
+      {"id":46,"name":"Tricky 6","cols":12,"rows":12,"mines":34,"seed":1844960718},
+      {"id":47,"name":"Tricky 7","cols":12,"rows":12,"mines":34,"seed":204429183},
+      {"id":48,"name":"Tricky 8","cols":12,"rows":12,"mines":35,"seed":2858864944},
+      {"id":49,"name":"Tricky 9","cols":12,"rows":12,"mines":36,"seed":1218333409},
+      {"id":50,"name":"Tricky 10","cols":12,"rows":12,"mines":37,"seed":3872769170},
+      {"id":51,"name":"Tricky 11","cols":12,"rows":12,"mines":38,"seed":2232237635},
+      {"id":52,"name":"Tricky 12","cols":12,"rows":12,"mines":38,"seed":591706100},
+      {"id":53,"name":"Tricky 13","cols":12,"rows":12,"mines":39,"seed":3246141861},
+      {"id":54,"name":"Tricky 14","cols":12,"rows":12,"mines":40,"seed":1605610326},
+      {"id":55,"name":"Tricky 15","cols":12,"rows":12,"mines":41,"seed":4260046087},
+      {"id":56,"name":"Hard 1","cols":16,"rows":14,"mines":40,"seed":2619514552},
+      {"id":57,"name":"Hard 2","cols":16,"rows":14,"mines":40,"seed":978983017},
+      {"id":58,"name":"Hard 3","cols":16,"rows":14,"mines":41,"seed":3633418778},
+      {"id":59,"name":"Hard 4","cols":16,"rows":14,"mines":42,"seed":1992887243},
+      {"id":60,"name":"Hard 5","cols":16,"rows":14,"mines":43,"seed":352355708},
+      {"id":61,"name":"Hard 6","cols":16,"rows":14,"mines":44,"seed":3006791469},
+      {"id":62,"name":"Hard 7","cols":16,"rows":14,"mines":45,"seed":1366259934},
+      {"id":63,"name":"Hard 8","cols":16,"rows":14,"mines":46,"seed":4020695695},
+      {"id":64,"name":"Hard 9","cols":16,"rows":14,"mines":47,"seed":2380164160},
+      {"id":65,"name":"Hard 10","cols":16,"rows":14,"mines":48,"seed":739632625},
+      {"id":66,"name":"Hard 11","cols":16,"rows":14,"mines":49,"seed":3394068386},
+      {"id":67,"name":"Hard 12","cols":16,"rows":14,"mines":49,"seed":1753536851},
+      {"id":68,"name":"Hard 13","cols":16,"rows":14,"mines":50,"seed":113005316},
+      {"id":69,"name":"Hard 14","cols":16,"rows":14,"mines":51,"seed":2767441077},
+      {"id":70,"name":"Hard 15","cols":16,"rows":14,"mines":52,"seed":1126909542},
+      {"id":71,"name":"Expert 1","cols":16,"rows":14,"mines":52,"seed":3781345303},
+      {"id":72,"name":"Expert 2","cols":16,"rows":14,"mines":52,"seed":2140813768},
+      {"id":73,"name":"Expert 3","cols":16,"rows":14,"mines":53,"seed":500282233},
+      {"id":74,"name":"Expert 4","cols":16,"rows":14,"mines":53,"seed":3154717994},
+      {"id":75,"name":"Expert 5","cols":16,"rows":14,"mines":54,"seed":1514186459},
+      {"id":76,"name":"Expert 6","cols":16,"rows":14,"mines":55,"seed":4168622220},
+      {"id":77,"name":"Expert 7","cols":16,"rows":14,"mines":55,"seed":2528090685},
+      {"id":78,"name":"Expert 8","cols":16,"rows":14,"mines":56,"seed":887559150},
+      {"id":79,"name":"Expert 9","cols":16,"rows":14,"mines":56,"seed":3541994911},
+      {"id":80,"name":"Expert 10","cols":16,"rows":14,"mines":57,"seed":1901463376},
+      {"id":81,"name":"Expert 11","cols":16,"rows":14,"mines":58,"seed":260931841},
+      {"id":82,"name":"Expert 12","cols":16,"rows":14,"mines":58,"seed":2915367602},
+      {"id":83,"name":"Expert 13","cols":16,"rows":14,"mines":59,"seed":1274836067},
+      {"id":84,"name":"Expert 14","cols":16,"rows":14,"mines":59,"seed":3929271828},
+      {"id":85,"name":"Expert 15","cols":16,"rows":14,"mines":60,"seed":2288740293},
+      {"id":86,"name":"Master 1","cols":16,"rows":16,"mines":60,"seed":648208758},
+      {"id":87,"name":"Master 2","cols":16,"rows":16,"mines":60,"seed":3302644519},
+      {"id":88,"name":"Master 3","cols":16,"rows":16,"mines":61,"seed":1662112984},
+      {"id":89,"name":"Master 4","cols":16,"rows":16,"mines":62,"seed":21581449},
+      {"id":90,"name":"Master 5","cols":16,"rows":16,"mines":62,"seed":2676017210},
+      {"id":91,"name":"Master 6","cols":16,"rows":16,"mines":63,"seed":1035485675},
+      {"id":92,"name":"Master 7","cols":16,"rows":16,"mines":64,"seed":3689921436},
+      {"id":93,"name":"Master 8","cols":16,"rows":16,"mines":64,"seed":2049389901},
+      {"id":94,"name":"Master 9","cols":16,"rows":16,"mines":65,"seed":408858366},
+      {"id":95,"name":"Master 10","cols":16,"rows":16,"mines":66,"seed":3063294127},
+      {"id":96,"name":"Master 11","cols":16,"rows":16,"mines":67,"seed":1422762592},
+      {"id":97,"name":"Master 12","cols":16,"rows":16,"mines":67,"seed":4077198353},
+      {"id":98,"name":"Master 13","cols":16,"rows":16,"mines":68,"seed":2436666818},
+      {"id":99,"name":"Master 14","cols":16,"rows":16,"mines":69,"seed":796135283},
+      {"id":100,"name":"Master 15","cols":16,"rows":16,"mines":69,"seed":3450571044},
+    ];
+
+    function generateEndlessLevel(n) {
+        const tier = Math.max(1, n - CAMPAIGN_LEVELS);
+        const cols = Math.min(20, 16 + Math.floor(tier / 30));
+        const rows = Math.min(16, 16 + Math.floor(tier / 60));
+        const baseMines = 69 + Math.floor(tier * 0.8);
+        const maxMines = Math.max(10, Math.floor(cols * rows * 0.3));
+        const minesCount = Math.max(10, Math.min(baseMines, maxMines));
+        const seed = ((n * 2654435761) ^ (tier * 1013904223)) >>> 0;
+        return { id: n, name: `Endless ${tier}`, cols, rows, mines: minesCount, seed, endless: true };
+    }
+
+    function getLevel(n) {
+        if (n <= CAMPAIGN_LEVELS) return LEVELS[n - 1] || LEVELS[0];
+        return generateEndlessLevel(n);
+    }
+
+    function freshProgress() {
+        return { schema: PROGRESS_SCHEMA, unlocked: 1, bestTime: null, completed: {} };
+    }
+    function loadProgress() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+            if (raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+            const unlocked = Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Math.floor(Number(raw.unlocked) || 1)));
+            const bestTime = typeof raw.bestTime === "number" && raw.bestTime >= 0 ? raw.bestTime : null;
+            const completed = raw.completed && typeof raw.completed === "object" ? raw.completed : {};
+            return { schema: PROGRESS_SCHEMA, unlocked, bestTime, completed };
+        } catch {
+            return freshProgress();
+        }
+    }
+    function saveProgress(p) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, schema: PROGRESS_SCHEMA })); } catch {}
+    }
 
     /* ---------- pure rules (exposed via _test) ---------- */
     /* grid: 2D array rows[y][x], 1 = mine, 0 = safe */
@@ -221,8 +372,10 @@ export function mount(root, context = {}) {
 
     /* mine grid guaranteeing a mine-free 3x3 zone around (safeX, safeY);
        if the board is too small for that, at least the safe cell itself
-       is kept mine-free. */
-    function placeMines(cols, rows, count, safeX, safeY) {
+       is kept mine-free. Optional rng (defaults to Math.random) enables
+       deterministic predefined/seeded campaign boards. */
+    function placeMines(cols, rows, count, safeX, safeY, rng) {
+        const rand = typeof rng === "function" ? rng : Math.random;
         const grid = [];
         for (let y = 0; y < rows; y++) grid.push(new Array(cols).fill(0));
         const inSafe = (x, y) =>
@@ -241,7 +394,7 @@ export function mount(root, context = {}) {
             }
         }
         for (let i = pool.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
+            const j = Math.floor(rand() * (i + 1));
             const t = pool[i];
             pool[i] = pool[j];
             pool[j] = t;
@@ -322,8 +475,10 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- state ---------- */
-    let diffIdx = 0;
-    let cfg = DIFFS[0];
+    let progress = loadProgress();
+    let levelNum = Math.max(1, Math.floor(progress.unlocked || 1));
+    let currentLevel = getLevel(levelNum);
+    let cfg = { label: currentLevel.name, cols: currentLevel.cols, rows: currentLevel.rows, mines: currentLevel.mines };
     let mines = [],
         revealed = [],
         flags = [];
@@ -568,7 +723,9 @@ export function mount(root, context = {}) {
 
     /* ---------- HUD + overlays ---------- */
     function syncUI() {
-        hud.diff.textContent = cfg.label + " " + cfg.cols + "x" + cfg.rows;
+        const levelLabel = currentLevel.id > CAMPAIGN_LEVELS ? `${currentLevel.id}/∞` : `${currentLevel.id}/${CAMPAIGN_LEVELS}`;
+        if (hud.level) hud.level.textContent = levelLabel;
+        hud.diff.textContent = cfg.cols + "x" + cfg.rows;
         hud.mines.textContent = String(Math.max(0, cfg.mines - flagCount()));
         hud.time.textContent = fmt(timeSec);
         hud.score.textContent = String(revealedCount());
@@ -588,9 +745,12 @@ export function mount(root, context = {}) {
         flagBtn.setAttribute("aria-pressed", String(flagMode));
         flagBtn.setAttribute("aria-label", flagMode ? "Flag mode on" : "Flag mode off");
 
-        const diffLabel = diffBtn.querySelector(".msw-btn-label");
-        if (diffLabel) diffLabel.textContent = cfg.label + " " + cfg.cols + "x" + cfg.rows;
-        diffBtn.setAttribute("aria-label", "Difficulty: " + cfg.label + ". Click to change");
+        const prevLabel = prevLevelBtn && prevLevelBtn.querySelector(".msw-btn-label");
+        if (prevLabel) prevLabel.textContent = "Prev level";
+        if (prevLevelBtn) prevLevelBtn.disabled = levelNum <= 1;
+        const nextLabel = nextLevelBtn && nextLevelBtn.querySelector(".msw-btn-label");
+        if (nextLabel) nextLabel.textContent = levelNum < progress.unlocked ? "Next level" : "Locked";
+        if (nextLevelBtn) nextLevelBtn.disabled = levelNum >= progress.unlocked;
 
         const plabel = pauseLabel;
         if (plabel) plabel.textContent = paused ? "Resume" : "Pause";
@@ -685,7 +845,8 @@ export function mount(root, context = {}) {
         overTimer = null;
         overRemaining = 0;
         overShown = false;
-        cfg = DIFFS[diffIdx];
+        currentLevel = getLevel(levelNum);
+        cfg = { label: currentLevel.name, cols: currentLevel.cols, rows: currentLevel.rows, mines: currentLevel.mines };
         mines = blankGrid();
         revealed = blankGrid();
         flags = blankGrid();
@@ -703,6 +864,17 @@ export function mount(root, context = {}) {
             "0 0 " + cfg.cols * CS + " " + cfg.rows * CS,
         );
         render();
+    }
+
+    function loadLevel(n) {
+        levelNum = Math.max(1, Math.min(Math.floor(n), progress.unlocked));
+        currentLevel = getLevel(levelNum);
+        flagMode = false;
+        paused = false;
+        cheatOpen = false;
+        helpOpen = false;
+        started = true;
+        newGame();
     }
 
     function startGame() {
@@ -731,7 +903,8 @@ export function mount(root, context = {}) {
         if (revealed[y][x] || flags[y][x]) return;
         if (!placed) {
             // mines go in AFTER the first reveal, first click + neighbors safe
-            mines = placeMines(cfg.cols, cfg.rows, cfg.mines, x, y);
+            const levelSeed = (currentLevel.seed >>> 0) ^ ((y * 131 + x) * 0x9e3779b1 >>> 0);
+            mines = placeMines(cfg.cols, cfg.rows, cfg.mines, x, y, mulberry32(levelSeed >>> 0));
             placed = true;
             timerOn = true;
             timeSec = 0;
@@ -759,6 +932,12 @@ export function mount(root, context = {}) {
             for (let x = 0; x < cfg.cols; x++)
                 if (mines[y][x]) flags[y][x] = 1;
         }
+        const next = levelNum + 1;
+        if (next > progress.unlocked) progress.unlocked = next;
+        progress.completed = progress.completed || {};
+        const prevBest = progress.completed[levelNum];
+        if (typeof prevBest !== "number" || timeSec < prevBest) progress.completed[levelNum] = timeSec;
+        saveProgress(progress);
         showOver();
         render();
         scheduleOver(650);
@@ -778,30 +957,31 @@ export function mount(root, context = {}) {
 
     function showOver() {
         ovTitle.classList.remove("mgp-win", "mgp-lose");
+        const overPrimary = ov.over.querySelector('[data-act="next-level"], [data-act="restart"]');
         if (outcome === "win") {
-            ovTitle.textContent = "You win";
+            const clearedAllCampaign = levelNum === CAMPAIGN_LEVELS;
+            ovTitle.textContent = clearedAllCampaign ? "Campaign complete!" : "Level clear!";
             ovTitle.classList.add("mgp-win");
+            const nextNum = levelNum + 1;
+            const nextLabel = nextNum > CAMPAIGN_LEVELS ? `Endless ${nextNum - CAMPAIGN_LEVELS}` : `Level ${nextNum}`;
             ovReason.textContent =
-                "All " +
-                (cfg.cols * cfg.rows - cfg.mines) +
-                " safe cells cleared in " +
-                fmt(timeSec) +
-                " on " +
-                cfg.label +
-                " (" +
-                cfg.cols +
-                "x" +
-                cfg.rows +
-                ", " +
-                cfg.mines +
-                " mines).";
+                `Level ${currentLevel.id} (${cfg.label}, ${cfg.cols}x${cfg.rows}, ${cfg.mines} mines) cleared in ${fmt(timeSec)}. ` +
+                (clearedAllCampaign
+                    ? "You cleared all 100 handcrafted levels! Level 101+ continues with endless generated boards."
+                    : `Next: ${nextLabel}.`);
+            if (overPrimary) {
+                overPrimary.dataset.act = "next-level";
+                overPrimary.textContent = clearedAllCampaign ? "Start endless" : "Next level";
+            }
         } else {
             ovTitle.textContent = "Boom";
             ovTitle.classList.add("mgp-lose");
             ovReason.textContent =
-                "You hit a mine after " +
-                fmt(timeSec) +
-                ". Every mine is now shown; wrong flags are crossed out in red.";
+                `You hit a mine on level ${currentLevel.id} (${cfg.label}) after ${fmt(timeSec)}. Every mine is now shown; wrong flags are crossed out in red.`;
+            if (overPrimary) {
+                overPrimary.dataset.act = "restart";
+                overPrimary.textContent = "Retry level";
+            }
         }
     }
 
@@ -844,7 +1024,8 @@ export function mount(root, context = {}) {
         } else if (key === "reveal") {
             if (started && !over) {
                 if (!placed) {
-                    mines = placeMines(cfg.cols, cfg.rows, cfg.mines, curX, curY);
+                    const levelSeed = (currentLevel.seed >>> 0) ^ ((curY * 131 + curX) * 0x9e3779b1 >>> 0);
+                    mines = placeMines(cfg.cols, cfg.rows, cfg.mines, curX, curY, mulberry32(levelSeed >>> 0));
                     placed = true;
                     timerOn = true;
                 }
@@ -895,12 +1076,14 @@ export function mount(root, context = {}) {
             if (a === "start") startGame();
             else if (a === "restart") restartGame();
             else if (a === "resume") setPaused(false);
-            else if (a === "flag") {
+            else if (a === "next-level") {
+                if (levelNum < progress.unlocked) loadLevel(levelNum + 1);
+                else if (outcome === "win") loadLevel(levelNum + 1);
+            } else if (a === "prev-level") {
+                if (levelNum > 1) loadLevel(levelNum - 1);
+            } else if (a === "flag") {
                 flagMode = !flagMode;
                 render();
-            } else if (a === "diff") {
-                diffIdx = (diffIdx + 1) % DIFFS.length;
-                newGame();
             }
             return;
         }

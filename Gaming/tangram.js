@@ -13,7 +13,7 @@ export const META = {
   name: "Tangram",
   category: "puzzle",
   catLabel: "Puzzle",
-  desc: "Arrange geometric pieces to fill the silhouette. 60 levels across 4 difficulty packs.",
+  desc: "Arrange geometric pieces to fill the silhouette. 100 handcrafted levels + endless from 101.",
   bg: ["#fde68a", "#f59e0b"],
   bestKey: "tangramBest",
 };
@@ -60,6 +60,9 @@ const DEG45 = Math.PI / 4;
 const SNAP_DIST = 30;
 const RASTER = 360;
 const HINT_MAX = 3;
+const CAMPAIGN_MAX = 100;
+const ENDLESS_START = 101;
+const PROG_VERSION = 2;
 
 function rotatePt([x, y], rad) { const c = Math.cos(rad), s = Math.sin(rad); return [x * c - y * s, x * s + y * c]; }
 function normRot(r) { return ((r % 8) + 8) % 8; }
@@ -112,6 +115,7 @@ const PACKS = [
   { id: "medium", name: "Medium", desc: "More pieces, 45° rotation.", rotStep: 1, unlockAfter: "easy" },
   { id: "hard", name: "Hard", desc: "Tricky fits, similar pieces.", rotStep: 1, unlockAfter: "medium" },
   { id: "veryhard", name: "Very Hard", desc: "Many pieces, flip required.", rotStep: 1, unlockAfter: "hard" },
+  { id: "endless", name: "Endless", desc: "Procedural silhouettes from level 101+.", rotStep: 1, unlockAfter: "veryhard" },
 ];
 const PACK_BY_ID = Object.fromEntries(PACKS.map((p) => [p.id, p]));
 
@@ -143,6 +147,110 @@ function makeLevel(pack, index, name, piecesDef) {
   for (const p of pieces) { p.solution.x = +(p.solution.x - cx).toFixed(4); p.solution.y = +(p.solution.y - cy).toFixed(4); }
   const centeredSol = pieces.map((p) => transformPoly(p.shape, p.solution));
   return { id: `${pack}-${index + 1}`, pack, index, name, pieces, solPolys: centeredSol, silhouetteBB: bbox(centeredSol.flat()) };
+}
+
+function makeLevelFromPolys(id, pack, index, name, polys, flippables = []) {
+  const piecesDef = polys.map((poly, i) => ({ poly, color: COLORS[i % COLORS.length], flippable: flippables.includes(i) }));
+  const lvl = makeLevel(pack, index, name, piecesDef);
+  lvl.id = id;
+  return lvl;
+}
+
+/* ---- endless generator (101+) ---- */
+function lcg(seed) {
+  let s = seed >>> 0 || 1;
+  return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+}
+function pick(rnd, arr) { return arr[Math.floor(rnd() * arr.length)]; }
+
+function generateEndlessLevel(levelNum) {
+  const n = Math.max(ENDLESS_START, levelNum | 0);
+  const seed = (n * 1103515245 + 12345) >>> 0;
+  const rnd = lcg(seed);
+  const difficulty = Math.min(1, (n - ENDLESS_START) / 120); // 0..1
+  const W = 4 + Math.floor(difficulty * 2); // 4..6
+  const H = 4 + Math.floor(difficulty * 2); // 4..6
+  const targetPieces = Math.min(12, 6 + Math.floor(difficulty * 6) + (n % 3));
+  const U = 44;
+
+  // Guillotine split: list of rects {x,y,w,h}
+  let rects = [{ x: 0, y: 0, w: W, h: H }];
+  function canSplit(r, axis) { return axis === "h" ? r.h >= 2 : r.w >= 2; }
+  let guard = 0;
+  while (rects.length < targetPieces && guard++ < 500) {
+    // pick largest splittable rect
+    let bestIdx = -1, bestArea = -1;
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      const area = r.w * r.h;
+      if (area > bestArea && (canSplit(r, "h") || canSplit(r, "v"))) { bestArea = area; bestIdx = i; }
+    }
+    if (bestIdx < 0) break;
+    const r = rects.splice(bestIdx, 1)[0];
+    const canH = canSplit(r, "h"), canV = canSplit(r, "v");
+    let axis = canH && canV ? (r.h > r.w ? "h" : r.w > r.h ? "v" : (rnd() < 0.5 ? "h" : "v")) : (canH ? "h" : "v");
+    if (axis === "h") {
+      const cut = 1 + Math.floor(rnd() * (r.h - 1));
+      rects.push({ x: r.x, y: r.y, w: r.w, h: cut });
+      rects.push({ x: r.x, y: r.y + cut, w: r.w, h: r.h - cut });
+    } else {
+      const cut = 1 + Math.floor(rnd() * (r.w - 1));
+      rects.push({ x: r.x, y: r.y, w: cut, h: r.h });
+      rects.push({ x: r.x + cut, y: r.y, w: r.w - cut, h: r.h });
+    }
+  }
+
+  // Optionally convert some rects to triangles by diagonal split (keeps coverage)
+  const polys = [];
+  for (const r of rects) {
+    const x = r.x * U, y = r.y * U, w = r.w * U, h = r.h * U;
+    const diagChance = 0.25 + difficulty * 0.2;
+    const canDiag = r.w >= 1 && r.h >= 1 && (w >= 40 && h >= 40);
+    if (canDiag && rnd() < diagChance) {
+      if (rnd() < 0.5) { polys.push([[x,y],[x+w,y],[x+w,y+h]]); polys.push([[x,y],[x+w,y+h],[x,y+h]]); }
+      else { polys.push([[x,y],[x+w,y],[x,y+h]]); polys.push([[x+w,y],[x+w,y+h],[x,y+h]]); }
+    } else {
+      polys.push([[x,y],[x+w,y],[x+w,y+h],[x,y+h]]);
+    }
+  }
+
+  // If diagonal splits made too many pieces or too few, regenerate as rect-only tiling (guaranteed valid).
+  if (polys.length > 14 || polys.length < 4) {
+    const rnd2 = lcg(seed ^ 0x9e3779b9);
+    const rects2 = [{ x: 0, y: 0, w: W, h: H }];
+    const target2 = Math.max(5, Math.min(10, targetPieces));
+    let g2 = 0;
+    while (rects2.length < target2 && g2++ < 500) {
+      let bi = -1, ba = -1;
+      for (let i = 0; i < rects2.length; i++) { const r = rects2[i]; const a = r.w * r.h; if (a > ba && (r.w >= 2 || r.h >= 2)) { ba = a; bi = i; } }
+      if (bi < 0) break;
+      const r = rects2.splice(bi, 1)[0];
+      const canH2 = r.h >= 2, canV2 = r.w >= 2;
+      const axis2 = canH2 && canV2 ? (r.h > r.w ? "h" : r.w > r.h ? "v" : (rnd2() < 0.5 ? "h" : "v")) : (canH2 ? "h" : "v");
+      if (axis2 === "h") { const cut = 1 + Math.floor(rnd2() * (r.h - 1)); rects2.push({ x: r.x, y: r.y, w: r.w, h: cut }); rects2.push({ x: r.x, y: r.y + cut, w: r.w, h: r.h - cut }); }
+      else { const cut = 1 + Math.floor(rnd2() * (r.w - 1)); rects2.push({ x: r.x, y: r.y, w: cut, h: r.h }); rects2.push({ x: r.x + cut, y: r.y, w: r.w - cut, h: r.h }); }
+    }
+    polys.length = 0;
+    for (const r of rects2) { const x = r.x * U, y = r.y * U, w = r.w * U, h = r.h * U; polys.push([[x,y],[x+w,y],[x+w,y+h],[x,y+h]]); }
+  }
+
+  // Mark some pieces flippable for variety (triangles benefit from flip)
+  const flippables = [];
+  for (let i = 0; i < polys.length; i++) {
+    if (polys[i].length === 3 && rnd() < 0.45) flippables.push(i);
+  }
+
+  const name = `Endless ${n}`;
+  const lvl = makeLevelFromPolys(`endless-${n}`, "endless", n - ENDLESS_START, name, polys, flippables);
+  lvl.levelNum = n;
+  return lvl;
+}
+
+const endlessCache = new Map();
+function getEndlessLevel(n) {
+  const key = Math.max(ENDLESS_START, n | 0);
+  if (!endlessCache.has(key)) endlessCache.set(key, generateEndlessLevel(key));
+  return endlessCache.get(key);
 }
 
 function rect(x, y, w, h) { return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]; }
@@ -223,15 +331,20 @@ function easyLevels() {
       { poly: tri(2*U,0.5*U,3*U,0,3*U,U), color: "#22c55e" },
     ]},
     { name: "Lightning", pieces: [
-      { poly: poly([U,0],[2*U,0],[1.2*U,1.5*U],[0.2*U,1.5*U]), color: "#f59e0b" },
-      { poly: poly([0.8*U,1.2*U],[1.8*U,1.2*U],[0.8*U,3*U],[-0.2*U,3*U]), color: "#eab308" },
-      { poly: tri(2*U,0,2.5*U,0.5*U,1.5*U,0.5*U), color: "#ef4444" },
+      { poly: [[0,0],[44,0],[44,132],[0,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[44,88],[132,88],[132,132],[44,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[44,0],[88,0],[88,88],[44,88]], color: COLORS[2%COLORS.length] },
+      { poly: [[88,0],[132,0],[132,88],[88,88]], color: COLORS[3%COLORS.length] },
+      { poly: [[0,132],[88,132],[88,176],[0,176]], color: COLORS[4%COLORS.length] },
+      { poly: [[88,132],[132,132],[132,176],[88,176]], color: COLORS[5%COLORS.length] }
     ]},
     { name: "Cup", pieces: [
-      { poly: rect(0,0,2*U,2*U), color: "#3b82f6" },
-      { poly: rect(0.5*U,2*U,U,0.5*U), color: "#64748b" },
-      { poly: tri(2*U,0.3*U,2.8*U,0.7*U,2*U,1.1*U), color: "#22c55e" },
-      { poly: tri(0,0,0.5*U,0,0,0.5*U), color: "#ef4444" },
+      { poly: [[0,176],[176,176],[176,220],[0,220]], color: COLORS[0%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,88],[0,88]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,88],[88,88],[88,176],[0,176]], color: COLORS[2%COLORS.length] },
+      { poly: [[88,88],[176,88],[176,176],[88,176]], color: COLORS[3%COLORS.length] },
+      { poly: [[44,0],[132,0],[132,88],[44,88]], color: COLORS[4%COLORS.length] },
+      { poly: [[132,0],[176,0],[176,88],[132,88]], color: COLORS[5%COLORS.length] }
     ]},
     { name: "Plane", pieces: [
       { poly: rect(U,0,U,3*U), color: "#3b82f6" },
@@ -239,6 +352,97 @@ function easyLevels() {
       { poly: tri(2*U,U,3*U,U,2*U,2*U), color: "#ef4444" },
       { poly: tri(U,0,2*U,0,1.5*U,-U), color: "#22c55e" },
       { poly: tri(U,3*U,1.5*U,3.8*U,2*U,3*U), color: "#f59e0b" },
+    ]},
+    { name: "Mushroom", pieces: [
+      { poly: tri(0,0,3*U,0,1.5*U,-1.5*U), color: "#ef4444" },
+      { poly: rect(0,0,3*U,0.8*U), color: "#fca5a5" },
+      { poly: rect(U,0.8*U,U,1.6*U), color: "#f59e0b" },
+      { poly: rect(0.8*U,2.4*U,1.4*U,0.5*U), color: "#92400e" },
+    ]},
+    { name: "Kite", pieces: [
+      { poly: tri(U,0,2*U,U,U,2*U), color: "#3b82f6" },
+      { poly: tri(U,0,0,U,U,2*U), color: "#22c55e" },
+      { poly: tri(U,2*U,1.6*U,2.8*U,0.4*U,2.8*U), color: "#f59e0b" },
+      { poly: tri(U,2.8*U,1.3*U,3.6*U,0.7*U,3.6*U), color: "#ef4444" },
+    ]},
+    { name: "Flag", pieces: [
+      { poly: rect(0,0,0.4*U,3.5*U), color: "#64748b" },
+      { poly: tri(0.4*U,0,2.4*U,0.6*U,0.4*U,1.2*U), color: "#ef4444" },
+      { poly: rect(0.4*U,1.2*U,1.4*U,0.8*U), color: "#3b82f6" },
+      { poly: rect(0,3.5*U,1.2*U,0.4*U), color: "#475569" },
+    ]},
+    { name: "Boot", pieces: [
+      { poly: [[0,44],[44,44],[44,132],[0,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[44,44],[88,44],[88,132],[44,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[88,44],[132,44],[132,132],[88,132]], color: COLORS[2%COLORS.length] },
+      { poly: [[0,0],[88,0],[88,44],[0,44]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,0],[132,0],[132,44]], color: COLORS[4%COLORS.length] },
+      { poly: [[88,0],[132,44],[88,44]], color: COLORS[5%COLORS.length], flippable:true },
+      { poly: [[0,132],[44,132],[44,176],[0,176]], color: COLORS[6%COLORS.length] },
+      { poly: [[44,132],[132,132],[132,176],[44,176]], color: COLORS[7%COLORS.length] }
+    ]},
+    { name: "Envelope", pieces: [
+      { poly: [[0,44],[176,44],[176,88],[0,88]], color: COLORS[0%COLORS.length] },
+      { poly: [[132,88],[176,88],[176,220],[132,220]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,176],[132,176],[132,220],[0,220]], color: COLORS[2%COLORS.length] },
+      { poly: [[0,88],[88,88],[88,176],[0,176]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,88],[132,88],[132,176],[88,176]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,0],[132,0],[132,44],[0,44]], color: COLORS[5%COLORS.length] },
+      { poly: [[132,0],[176,0],[176,44],[132,44]], color: COLORS[6%COLORS.length] }
+    ]},
+    { name: "Tent", pieces: [
+      { poly: [[44,0],[176,0],[176,44],[44,44]], color: COLORS[0%COLORS.length] },
+      { poly: [[44,44],[88,44],[88,132],[44,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[88,44],[176,44],[176,88],[88,88]], color: COLORS[2%COLORS.length] },
+      { poly: [[88,88],[176,88],[176,132],[88,132]], color: COLORS[3%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,88],[0,88]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,88],[44,88],[44,132],[0,132]], color: COLORS[5%COLORS.length] },
+      { poly: [[176,0],[220,0],[220,44],[176,44]], color: COLORS[6%COLORS.length] },
+      { poly: [[176,44],[220,44],[220,132],[176,132]], color: COLORS[7%COLORS.length] }
+    ]},
+    { name: "Candle", pieces: [
+      { poly: [[0,44],[44,44],[44,132],[0,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[44,44],[88,44],[88,132],[44,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,44],[0,44]], color: COLORS[2%COLORS.length] },
+      { poly: [[44,0],[132,0],[132,44],[44,44]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,44],[132,44],[132,132],[88,132]], color: COLORS[4%COLORS.length] },
+      { poly: [[88,132],[132,132],[132,176],[88,176]], color: COLORS[5%COLORS.length] },
+      { poly: [[0,132],[44,132],[44,176],[0,176]], color: COLORS[6%COLORS.length] },
+      { poly: [[44,132],[88,132],[88,176],[44,176]], color: COLORS[7%COLORS.length] }
+    ]},
+    { name: "Wrench", pieces: [
+      { poly: [[44,44],[88,44],[88,132],[44,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[88,44],[176,44],[176,132],[88,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[44,132],[88,132],[88,220],[44,220]], color: COLORS[2%COLORS.length] },
+      { poly: [[88,132],[176,132],[176,220],[88,220]], color: COLORS[3%COLORS.length] },
+      { poly: [[0,0],[132,0],[132,44],[0,44]], color: COLORS[4%COLORS.length] },
+      { poly: [[132,0],[176,0],[176,44],[132,44]], color: COLORS[5%COLORS.length] },
+      { poly: [[0,44],[44,44],[44,132],[0,132]], color: COLORS[6%COLORS.length] },
+      { poly: [[0,132],[44,132],[44,220]], color: COLORS[7%COLORS.length], flippable:true },
+      { poly: [[0,132],[44,220],[0,220]], color: COLORS[8%COLORS.length] }
+    ]},
+    { name: "Bird", pieces: [
+      { poly: [[44,88],[132,88],[132,132],[44,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[132,0],[220,0],[220,44],[132,44]], color: COLORS[1%COLORS.length] },
+      { poly: [[44,0],[132,0],[132,44],[44,44]], color: COLORS[2%COLORS.length] },
+      { poly: [[44,44],[132,44],[132,88],[44,88]], color: COLORS[3%COLORS.length] },
+      { poly: [[132,44],[176,44],[176,132],[132,132]], color: COLORS[4%COLORS.length] },
+      { poly: [[176,44],[220,44],[220,132],[176,132]], color: COLORS[5%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,44],[0,44]], color: COLORS[6%COLORS.length] },
+      { poly: [[0,44],[44,44],[0,132]], color: COLORS[7%COLORS.length] },
+      { poly: [[44,44],[44,132],[0,132]], color: COLORS[8%COLORS.length], flippable:true }
+    ]},
+    { name: "TV", pieces: [
+      { poly: [[0,88],[44,88],[0,176]], color: COLORS[0%COLORS.length], flippable:true },
+      { poly: [[44,88],[44,176],[0,176]], color: COLORS[1%COLORS.length] },
+      { poly: [[44,88],[88,88],[88,176],[44,176]], color: COLORS[2%COLORS.length] },
+      { poly: [[0,0],[88,0],[88,44],[0,44]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,0],[132,0],[132,44],[88,44]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,44],[44,44],[44,88],[0,88]], color: COLORS[5%COLORS.length] },
+      { poly: [[44,44],[132,44],[132,88],[44,88]], color: COLORS[6%COLORS.length] },
+      { poly: [[88,88],[132,88],[132,132],[88,132]], color: COLORS[7%COLORS.length] },
+      { poly: [[88,132],[132,132],[88,176]], color: COLORS[8%COLORS.length] },
+      { poly: [[132,132],[132,176],[88,176]], color: COLORS[9%COLORS.length] }
     ]},
   ];
 }
@@ -255,20 +459,20 @@ function mediumLevels() {
       { poly: tri(-0.5*U,-1*U,0.5*U,-1.5*U,0,0), color:"#f59e0b", flippable:true },
     ]},
     { name: "Runner", pieces: [
-      { poly: tri(U,0,2*U,0,1.5*U,-U), color:"#ef4444" },
-      { poly: rect(U,0,U,1.8*U), color:"#3b82f6" },
-      { poly: tri(0,0.5*U,U,0.5*U,U,1.2*U), color:"#22c55e" },
-      { poly: tri(2*U,0.5*U,3*U,0,U,1.2*U), color:"#22c55e", flippable:true },
-      { poly: tri(U,1.8*U,1.5*U,1.8*U,0.5*U,3*U), color:"#f59e0b" },
-      { poly: tri(1.5*U,1.8*U,2*U,1.8*U,2.5*U,3*U), color:"#a855f7" },
+      { poly: [[88,0],[176,0],[176,132],[88,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[0,132],[44,132],[44,220],[0,220]], color: COLORS[1%COLORS.length] },
+      { poly: [[44,132],[176,132],[176,220],[44,220]], color: COLORS[2%COLORS.length] },
+      { poly: [[0,0],[88,0],[88,44],[0,44]], color: COLORS[3%COLORS.length] },
+      { poly: [[0,44],[88,44],[88,132],[0,132]], color: COLORS[4%COLORS.length] }
     ]},
     { name: "Fox", pieces: [
-      { poly: tri(0,0,2*U,0,U,1.2*U), color:"#f97316" },
-      { poly: rect(0.2*U,1.2*U,1.6*U,1.2*U), color:"#fb923c" },
-      { poly: tri(0,0,0.2*U,1.2*U,-0.8*U,0.8*U), color:"#ef4444" },
-      { poly: tri(2*U,0,2.8*U,0.8*U,1.8*U,1.2*U), color:"#ef4444" },
-      { poly: tri(1.8*U,1.8*U,2.8*U,2.4*U,1.4*U,2.4*U), color:"#22c55e", flippable:true },
-      { poly: tri(0.2*U,1.8*U,-0.4*U,2.6*U,0.8*U,2.4*U), color:"#84cc16" },
+      { poly: [[0,88],[132,88],[132,132],[0,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[132,0],[220,0],[220,88]], color: COLORS[1%COLORS.length] },
+      { poly: [[132,0],[220,88],[132,88]], color: COLORS[2%COLORS.length], flippable:true },
+      { poly: [[132,88],[220,88],[220,132],[132,132]], color: COLORS[3%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,88]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,0],[44,88],[0,88]], color: COLORS[5%COLORS.length] },
+      { poly: [[44,0],[132,0],[132,88],[44,88]], color: COLORS[6%COLORS.length] }
     ]},
     { name: "Key", pieces: [
       { poly: rect(0,0,3*U,0.8*U), color:"#64748b" },
@@ -295,12 +499,15 @@ function mediumLevels() {
       { poly: rect(2.4*U,0.5*U,0.8*U,0.5*U), color:"#ec4899" },
     ]},
     { name: "Pyramid", pieces: [
-      { poly: tri(2*U,0,4*U,3*U,0,3*U), color:"#f59e0b" },
-      { poly: tri(2*U,0,3*U,1.5*U,1*U,1.5*U), color:"#ef4444" },
-      { poly: tri(1*U,1.5*U,3*U,1.5*U,2*U,3*U), color:"#3b82f6" },
-      { poly: tri(0,3*U,1*U,1.5*U,2*U,3*U), color:"#22c55e" },
-      { poly: tri(4*U,3*U,3*U,1.5*U,2*U,3*U), color:"#a855f7" },
-      { poly: rect(1.5*U,3*U,U,0.8*U), color:"#64748b" },
+      { poly: [[0,0],[132,0],[132,44],[0,44]], color: COLORS[0%COLORS.length] },
+      { poly: [[0,44],[44,44],[44,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,44],[44,132],[0,132]], color: COLORS[2%COLORS.length], flippable:true },
+      { poly: [[44,44],[88,44],[44,132]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,44],[88,132],[44,132]], color: COLORS[4%COLORS.length], flippable:true },
+      { poly: [[88,44],[132,44],[132,132],[88,132]], color: COLORS[5%COLORS.length] },
+      { poly: [[0,132],[44,132],[44,176],[0,176]], color: COLORS[6%COLORS.length] },
+      { poly: [[44,132],[132,132],[132,176]], color: COLORS[7%COLORS.length], flippable:true },
+      { poly: [[44,132],[132,176],[44,176]], color: COLORS[8%COLORS.length], flippable:true }
     ]},
     { name: "Hammer", pieces: [
       { poly: rect(0,0,2.5*U,1.2*U), color:"#64748b" },
@@ -311,28 +518,31 @@ function mediumLevels() {
       { poly: tri(0,0,0.8*U,0,0.4*U,-0.6*U), color:"#f59e0b", flippable:true },
     ]},
     { name: "Whale", pieces: [
-      { poly: tri(0,1*U,3*U,0,3*U,2*U), color:"#3b82f6" },
-      { poly: tri(3*U,0.5*U,4*U,0,4*U,1*U), color:"#60a5fa" },
-      { poly: tri(3*U,1*U,4*U,2*U,3*U,1.5*U), color:"#60a5fa" },
-      { poly: rect(-0.5*U,0.8*U,0.5*U,0.4*U), color:"#1d4ed8" },
-      { poly: tri(1*U,2*U,2*U,2*U,1.5*U,2.8*U), color:"#22c55e", flippable:true },
-      { poly: tri(0,1*U,1*U,0.5*U,0.5*U,1.5*U), color:"#93c5fd" },
+      { poly: [[176,0],[220,0],[220,132],[176,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,132],[0,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[44,0],[176,0],[176,44],[44,44]], color: COLORS[2%COLORS.length] },
+      { poly: [[44,44],[88,44],[88,132],[44,132]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,44],[132,44],[132,132],[88,132]], color: COLORS[4%COLORS.length] },
+      { poly: [[132,44],[176,44],[176,132],[132,132]], color: COLORS[5%COLORS.length] }
     ]},
     { name: "Letter A", pieces: [
-      { poly: poly([0,3*U],[0.8*U,3*U],[1.8*U,0],[1*U,0]), color:"#ef4444" },
-      { poly: poly([2*U,3*U],[2.8*U,3*U],[1.8*U,0],[1*U,0]), color:"#3b82f6" },
-      { poly: rect(0.8*U,1.8*U,1.2*U,0.5*U), color:"#22c55e" },
-      { poly: tri(1*U,0,1.8*U,0,1.4*U,-0.8*U), color:"#f59e0b" },
-      { poly: tri(0,3*U,0.4*U,3.5*U,0.8*U,3*U), color:"#a855f7", flippable:true },
-      { poly: tri(2*U,3*U,2.4*U,3.5*U,2.8*U,3*U), color:"#ec4899" },
+      { poly: [[88,0],[132,0],[132,132],[88,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[0,0],[88,0],[88,44]], color: COLORS[1%COLORS.length], flippable:true },
+      { poly: [[0,0],[88,44],[0,44]], color: COLORS[2%COLORS.length], flippable:true },
+      { poly: [[0,44],[44,44],[44,132],[0,132]], color: COLORS[3%COLORS.length] },
+      { poly: [[44,44],[88,44],[88,132],[44,132]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,132],[88,132],[0,176]], color: COLORS[5%COLORS.length] },
+      { poly: [[88,132],[88,176],[0,176]], color: COLORS[6%COLORS.length] },
+      { poly: [[88,132],[132,132],[132,176],[88,176]], color: COLORS[7%COLORS.length] }
     ]},
     { name: "Pinwheel", pieces: [
-      { poly: tri(0,0,1.5*U,0,0,1.5*U), color:"#ef4444" },
-      { poly: tri(0,0,0,-1.5*U,-1.5*U,0), color:"#3b82f6" },
-      { poly: tri(0,0,-1.5*U,0,0,1.5*U), color:"#22c55e" },
-      { poly: tri(0,0,0,1.5*U,1.5*U,0), color:"#f59e0b" },
-      { poly: rect(-0.3*U,1.5*U,0.6*U,1.8*U), color:"#64748b" },
-      { poly: tri(1.5*U,0,2.2*U,-0.5*U,1.5*U,-1*U), color:"#a855f7", flippable:true },
+      { poly: [[132,0],[176,0],[176,176],[132,176]], color: COLORS[0%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,88],[0,88]], color: COLORS[1%COLORS.length] },
+      { poly: [[44,0],[132,0],[132,88],[44,88]], color: COLORS[2%COLORS.length] },
+      { poly: [[0,88],[88,88],[88,176],[0,176]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,88],[132,88],[132,176],[88,176]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,176],[88,176],[88,220],[0,220]], color: COLORS[5%COLORS.length] },
+      { poly: [[88,176],[176,176],[176,220],[88,220]], color: COLORS[6%COLORS.length] }
     ]},
     { name: "Crab", pieces: [
       { poly: rect(0,0.5*U,3*U,1.2*U), color:"#ef4444" },
@@ -352,20 +562,123 @@ function mediumLevels() {
       { poly: tri(1*U,-0.8*U,1.3*U,-1.3*U,1.6*U,-0.8*U), color:"#22c55e", flippable:true },
     ]},
     { name: "Lamp", pieces: [
-      { poly: tri(0.5*U,0,2.5*U,0,1.5*U,-1.2*U), color:"#f59e0b" },
-      { poly: rect(0,0,3*U,0.6*U), color:"#fbbf24" },
-      { poly: rect(1.2*U,0.6*U,0.6*U,2*U), color:"#64748b" },
-      { poly: rect(0.7*U,2.6*U,1.6*U,0.4*U), color:"#475569" },
-      { poly: tri(0,0,0.5*U,0,0,0.6*U), color:"#ef4444", flippable:true },
-      { poly: tri(3*U,0,3*U,0.6*U,2.5*U,0), color:"#3b82f6" },
+      { poly: [[0,0],[176,0],[176,44],[0,44]], color: COLORS[0%COLORS.length] },
+      { poly: [[0,44],[88,44],[88,88],[0,88]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,88],[88,88],[88,176],[0,176]], color: COLORS[2%COLORS.length] },
+      { poly: [[88,44],[176,44],[176,88],[88,88]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,88],[176,88],[176,176],[88,176]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,176],[132,176],[0,220]], color: COLORS[5%COLORS.length] },
+      { poly: [[132,176],[132,220],[0,220]], color: COLORS[6%COLORS.length] },
+      { poly: [[132,176],[176,176],[132,220]], color: COLORS[7%COLORS.length] },
+      { poly: [[176,176],[176,220],[132,220]], color: COLORS[8%COLORS.length], flippable:true }
     ]},
     { name: "Heart", pieces: [
-      { poly: tri(0,0.8*U,1*U,0,2*U,0.8*U), color:"#ef4444" },
-      { poly: tri(2*U,0.8*U,3*U,0,4*U,0.8*U), color:"#f43f5e" },
-      { poly: tri(0,0.8*U,4*U,0.8*U,2*U,3*U), color:"#ec4899" },
-      { poly: tri(0,0.8*U,1*U,0.8*U,0.5*U,1.6*U), color:"#fb7185" },
-      { poly: tri(3*U,0.8*U,4*U,0.8*U,3.5*U,1.6*U), color:"#fb7185" },
-      { poly: tri(1.2*U,2.2*U,2.8*U,2.2*U,2*U,3*U), color:"#be123c", flippable:true },
+      { poly: [[176,0],[220,0],[220,132],[176,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[132,0],[176,0],[176,132],[132,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[44,88],[132,88],[132,132],[44,132]], color: COLORS[2%COLORS.length] },
+      { poly: [[44,0],[88,0],[44,88]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,0],[88,88],[44,88]], color: COLORS[4%COLORS.length] },
+      { poly: [[88,0],[132,0],[132,88],[88,88]], color: COLORS[5%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,88],[0,88]], color: COLORS[6%COLORS.length] },
+      { poly: [[0,88],[44,88],[0,132]], color: COLORS[7%COLORS.length], flippable:true },
+      { poly: [[44,88],[44,132],[0,132]], color: COLORS[8%COLORS.length], flippable:true }
+    ]},
+    { name: "Anchor", pieces: [
+      { poly: [[44,44],[88,44],[88,132],[44,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[88,44],[132,44],[132,132],[88,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,0],[88,0],[88,44],[0,44]], color: COLORS[2%COLORS.length] },
+      { poly: [[88,0],[132,0],[132,44],[88,44]], color: COLORS[3%COLORS.length] },
+      { poly: [[0,44],[44,44],[44,132],[0,132]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,132],[44,132],[44,176],[0,176]], color: COLORS[5%COLORS.length] },
+      { poly: [[44,132],[88,132],[88,176],[44,176]], color: COLORS[6%COLORS.length] },
+      { poly: [[88,132],[132,132],[132,176],[88,176]], color: COLORS[7%COLORS.length] }
+    ]},
+    { name: "Teapot", pieces: [
+      { poly: [[0,44],[44,44],[44,132],[0,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[0,132],[44,132],[44,220]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,132],[44,220],[0,220]], color: COLORS[2%COLORS.length] },
+      { poly: [[44,44],[132,44],[132,132],[44,132]], color: COLORS[3%COLORS.length] },
+      { poly: [[132,44],[176,44],[176,132],[132,132]], color: COLORS[4%COLORS.length] },
+      { poly: [[44,132],[88,132],[88,220],[44,220]], color: COLORS[5%COLORS.length] },
+      { poly: [[88,132],[176,132],[176,220],[88,220]], color: COLORS[6%COLORS.length] },
+      { poly: [[0,0],[88,0],[88,44],[0,44]], color: COLORS[7%COLORS.length] },
+      { poly: [[88,0],[176,0],[176,44],[88,44]], color: COLORS[8%COLORS.length] }
+    ]},
+    { name: "Shark", pieces: [
+      { poly: [[176,0],[220,0],[220,132],[176,132]], color: COLORS[0%COLORS.length] },
+      { poly: [[88,88],[176,88],[176,132],[88,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[88,0],[176,0],[176,44],[88,44]], color: COLORS[2%COLORS.length] },
+      { poly: [[88,44],[176,44],[176,88],[88,88]], color: COLORS[3%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,44],[0,44]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,44],[44,44],[44,132],[0,132]], color: COLORS[5%COLORS.length] },
+      { poly: [[44,0],[88,0],[88,88],[44,88]], color: COLORS[6%COLORS.length] },
+      { poly: [[44,88],[88,88],[88,132]], color: COLORS[7%COLORS.length] },
+      { poly: [[44,88],[88,132],[44,132]], color: COLORS[8%COLORS.length], flippable:true }
+    ]},
+    { name: "Seesaw", pieces: [
+      { poly: [[44,88],[88,88],[88,176],[44,176]], color: COLORS[0%COLORS.length] },
+      { poly: [[88,88],[132,88],[132,176],[88,176]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,0],[88,0],[88,44],[0,44]], color: COLORS[2%COLORS.length] },
+      { poly: [[88,0],[132,0],[132,44],[88,44]], color: COLORS[3%COLORS.length] },
+      { poly: [[0,44],[44,44],[44,88],[0,88]], color: COLORS[4%COLORS.length] },
+      { poly: [[0,88],[44,88],[44,176],[0,176]], color: COLORS[5%COLORS.length] },
+      { poly: [[44,44],[88,44],[88,88],[44,88]], color: COLORS[6%COLORS.length] },
+      { poly: [[88,44],[132,44],[132,88],[88,88]], color: COLORS[7%COLORS.length] }
+    ]},
+    { name: "Snail", pieces: [
+      { poly: tri(0.5*U,1*U,2.5*U,1*U,1.5*U,0), color:"#a855f7" },
+      { poly: rect(0.5*U,1*U,2*U,1.2*U), color:"#c084fc" },
+      { poly: tri(0.5*U,2.2*U,2.5*U,2.2*U,1.5*U,3.2*U), color:"#7c3aed" },
+      { poly: rect(2.5*U,1.8*U,1.2*U,0.4*U), color:"#94a3b8" },
+      { poly: tri(2.5*U,1.8*U,3*U,1.2*U,3.2*U,1.8*U), color:"#22c55e", flippable:true },
+      { poly: rect(-0.2*U,2.2*U,0.7*U,0.4*U), color:"#64748b" },
+    ]},
+    { name: "Cactus 2", pieces: [
+      { poly: rect(1.2*U,0.5*U,1*U,3*U), color:"#22c55e" },
+      { poly: rect(0,1.2*U,1.2*U,0.7*U), color:"#16a34a" },
+      { poly: rect(0,0.5*U,0.6*U,0.7*U), color:"#15803d" },
+      { poly: rect(2.2*U,1.6*U,1.2*U,0.7*U), color:"#16a34a", flippable:true },
+      { poly: rect(2.8*U,0.9*U,0.6*U,0.7*U), color:"#15803d" },
+      { poly: rect(0.8*U,3.5*U,1.8*U,0.6*U), color:"#92400e" },
+    ]},
+    { name: "Sailboat", pieces: [
+      { poly: tri(1.8*U,0,1.8*U,2.2*U,0.2*U,2.2*U), color:"#3b82f6" },
+      { poly: tri(1.8*U,0.4*U,3*U,2.2*U,1.8*U,2.2*U), color:"#60a5fa", flippable:true },
+      { poly: rect(1.7*U,2.2*U,0.3*U,0.8*U), color:"#92400e" },
+      { poly: rect(0,3*U,3.6*U,0.6*U), color:"#78350f" },
+      { poly: tri(0,3*U,0,3.6*U,-0.6*U,3.6*U), color:"#ef4444" },
+      { poly: tri(3.6*U,3*U,4.2*U,3.6*U,3.6*U,3.6*U), color:"#ef4444" },
+    ]},
+    { name: "Frog", pieces: [
+      { poly: [[0,88],[44,88],[44,220],[0,220]], color: COLORS[0%COLORS.length] },
+      { poly: [[132,88],[176,88],[176,220],[132,220]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,0],[44,0],[44,88],[0,88]], color: COLORS[2%COLORS.length] },
+      { poly: [[44,176],[132,176],[132,220],[44,220]], color: COLORS[3%COLORS.length] },
+      { poly: [[44,0],[88,0],[88,88],[44,88]], color: COLORS[4%COLORS.length] },
+      { poly: [[44,88],[88,88],[88,176],[44,176]], color: COLORS[5%COLORS.length] },
+      { poly: [[88,88],[132,88],[132,176],[88,176]], color: COLORS[6%COLORS.length] },
+      { poly: [[88,0],[176,0],[176,44],[88,44]], color: COLORS[7%COLORS.length] },
+      { poly: [[88,44],[176,44],[176,88],[88,88]], color: COLORS[8%COLORS.length] }
+    ]},
+    { name: "Magnifier", pieces: [
+      { poly: tri(0.5*U,0,2.5*U,0,1.5*U,1*U), color:"#60a5fa" },
+      { poly: tri(0.5*U,2*U,2.5*U,2*U,1.5*U,1*U), color:"#60a5fa" },
+      { poly: rect(0,0.5*U,0.5*U,1*U), color:"#3b82f6" },
+      { poly: rect(2.5*U,0.5*U,0.5*U,1*U), color:"#3b82f6" },
+      { poly: rect(1.3*U,2*U,0.4*U,1.8*U), color:"#92400e", flippable:true },
+      { poly: rect(1*U,3.8*U,1*U,0.4*U), color:"#78350f" },
+    ]},
+    { name: "House 2", pieces: [
+      { poly: [[44,0],[88,0],[88,88],[44,88]], color: COLORS[0%COLORS.length] },
+      { poly: [[0,88],[88,88],[88,132],[0,132]], color: COLORS[1%COLORS.length] },
+      { poly: [[0,132],[88,132],[88,176],[0,176]], color: COLORS[2%COLORS.length] },
+      { poly: [[88,0],[132,0],[132,44],[88,44]], color: COLORS[3%COLORS.length] },
+      { poly: [[88,44],[132,44],[132,88],[88,88]], color: COLORS[4%COLORS.length] },
+      { poly: [[88,88],[132,88],[132,132],[88,132]], color: COLORS[5%COLORS.length] },
+      { poly: [[88,132],[132,132],[88,176]], color: COLORS[6%COLORS.length] },
+      { poly: [[132,132],[132,176],[88,176]], color: COLORS[7%COLORS.length], flippable:true },
+      { poly: [[0,0],[44,0],[44,44],[0,44]], color: COLORS[8%COLORS.length] },
+      { poly: [[0,44],[44,44],[44,88],[0,88]], color: COLORS[9%COLORS.length] }
     ]},
   ];
 }
@@ -391,7 +704,7 @@ function genPackLevels(packId) {
 
   if (packId === "hard") {
     L.push(mk("Castle", [[[0,0],[1,0],[1,1],[0,1]],[[1,0],[3,0],[3,1],[1,1]],[[3,0],[4,0],[4,1],[3,1]],[[0,1],[1,1],[1,3],[0,3]],[[1,1],[2,2],[1,3]],[[2,2],[3,1],[3,3],[1,3]],[[3,1],[4,1],[4,3],[3,3]],[[0,3],[2,3],[2,4],[0,4]],[[2,3],[4,3],[4,4],[2,4]]], [4,7]));
-    L.push(mk("Helicopter", [[[1,0],[3,0],[3,0.5],[1,0.5]],[[1.5,0.5],[2.5,0.5],[2.5,1.5],[1.5,1.5]],[[0,1.5],[4,1.5],[3.5,2.5],[0.5,2.5]],[[0.5,2.5],[1.5,2.5],[1,3.5]],[[2.5,2.5],[3.5,2.5],[3,3.5]],[[3.5,1.7],[5,1.2],[5,2],[3.5,2.2]],[[0,1.5],[0.5,2.5],[-0.5,2.2],[-0.5,1.2]],[[1.5,2.5],[2.5,2.5],[2.5,3],[1.5,3]],[[1.7,3],[2.3,3],[2,3.8]]], [3,4,8]));
+    L.push(mk("Helicopter", [[[132,0],[176,0],[132,132]],[[176,0],[176,132],[132,132]],[[0,0],[44,0],[44,132],[0,132]],[[0,132],[44,132],[44,220]],[[0,132],[44,220],[0,220]],[[44,132],[176,132],[176,220],[44,220]],[[44,0],[132,0],[132,44],[44,44]],[[44,44],[132,44],[132,132],[44,132]]], []));
     L.push(mk("Turtle", [[[1,0],[3,0],[3.5,1],[0.5,1]],[[0.5,1],[3.5,1],[4,2],[0,2]],[[0,2],[4,2],[3.5,3],[0.5,3]],[[0.5,3],[1.5,3],[1,3.8]],[[2.5,3],[3.5,3],[3,3.8]],[[0,2],[-0.8,1.5],[0.5,1]],[[4,2],[4.8,1.5],[3.5,1]],[[1.5,0],[2.5,0],[2.2,-0.6],[1.8,-0.6]],[[1.5,3],[2.5,3],[2,3.5]]], [5,6,8]));
     L.push(mk("Robot", [[[1,0],[2,0],[2,1],[1,1]],[[0.5,1],[2.5,1],[2.5,1.5],[0.5,1.5]],[[0.5,1.5],[1.5,1.5],[1.5,3],[0.5,3]],[[1.5,1.5],[2.5,1.5],[2.5,3],[1.5,3]],[[0,1.5],[0.5,1.5],[0.5,2.8],[0,2.8]],[[2.5,1.5],[3,1.5],[3,2.8],[2.5,2.8]],[[0.5,3],[1.2,3],[1.2,4],[0.5,4]],[[1.8,3],[2.5,3],[2.5,4],[1.8,4]],[[1.2,3],[1.8,3],[1.5,3.5]]], [4,5]));
     L.push(mk("Scorpion", [[[2,0],[3,0],[3.5,1],[1.5,1]],[[1.5,1],[3.5,1],[4,2],[1,2]],[[1,2],[4,2],[3.5,3],[1.5,3]],[[3.5,1],[4.5,0.5],[4.8,1.2],[4,2]],[[4,2],[4.8,2.8],[4.2,3.2],[3.5,3]],[[1.5,1],[1,0.5],[0.2,0.8],[1,2]],[[1,2],[0.2,2.5],[0.5,3.2],[1.5,3]],[[2.2,3],[2.8,3],[2.5,3.8]],[[1.5,3],[2.2,3],[1.8,3.6]],[[2.8,3],[3.5,3],[3.2,3.6]]], [2,5,6]));
@@ -402,27 +715,47 @@ function genPackLevels(packId) {
     L.push(mk("Windmill", [[[1.5,1.5],[2.5,1.5],[2.5,2.5],[1.5,2.5]],[[1.5,0],[2.5,0],[2.5,1.5],[1.5,1.5]],[[2.5,1.5],[4,1.5],[4,2.5],[2.5,2.5]],[[1.5,2.5],[2.5,2.5],[2.5,4],[1.5,4]],[[0,1.5],[1.5,1.5],[1.5,2.5],[0,2.5]],[[0.5,0],[1.5,0],[1.5,1.5]],[[2.5,0],[3.5,0],[2.5,1.5]],[[2.5,2.5],[4,3.5],[2.5,4]],[[0,3.5],[1.5,2.5],[1.5,4]]], [5,6,7,8]));
     L.push(mk("Spider", [[[1.5,1.5],[2.5,1.5],[3,2.5],[1,2.5]],[[1,2.5],[3,2.5],[2.5,3.5],[1.5,3.5]],[[1.5,1.5],[1,0.5],[0,0.8],[1,2.5]],[[2.5,1.5],[3,0.5],[4,0.8],[3,2.5]],[[1,2.5],[0,2],[0,3],[1.5,3.5]],[[3,2.5],[4,2],[4,3],[2.5,3.5]],[[1.5,3.5],[0.8,4.5],[1.5,4.8],[2,3.5]],[[2.5,3.5],[3.2,4.5],[2.5,4.8],[2,3.5]],[[1.8,0.8],[2.2,0.8],[2,1.5]]], [2,3,4,5,6,7]));
     L.push(mk("Ship", [[[2,0],[3,0],[3.5,1],[1.5,1]],[[1.5,1],[3.5,1],[4,2],[1,2]],[[1,2],[4,2],[4.5,3],[0.5,3]],[[0.5,3],[4.5,3],[4,3.8],[1,3.8]],[[2.3,0],[2.7,0],[2.7,-1],[2.3,-1]],[[2.7,-1],[3.5,-0.5],[2.7,0]],[[0,2.5],[-0.8,3.2],[0.5,3]],[[4.5,3],[5.3,3.2],[5,2.5]],[[1.8,3.8],[2.4,3.8],[2.1,4.5]],[[2.6,3.8],[3.2,3.8],[2.9,4.5]]], [5,6,7]));
-    L.push(mk("Owl", [[[1,0],[2,0],[2.5,0.8],[0.5,0.8]],[[0.5,0.8],[2.5,0.8],[3,2],[0,2]],[[0,2],[3,2],[2.5,3.2],[0.5,3.2]],[[0.5,0.8],[0,2],[-0.5,1.2]],[[2.5,0.8],[3.5,1.2],[3,2]],[[1,3.2],[1.5,3.2],[1.2,4]],[[1.5,3.2],[2,3.2],[1.8,4]],[[0.8,1.2],[1.2,1.2],[1,1.6]],[[1.8,1.2],[2.2,1.2],[2,1.6]]], [3,4,8]));
-    L.push(mk("Motorcycle", [[[0.5,1.5],[1.5,1.5],[1.5,2.5],[0.5,2.5]],[[2.5,1.5],[3.5,1.5],[3.5,2.5],[2.5,2.5]],[[1.5,1.5],[2.5,1.5],[2.5,2],[1.5,2]],[[1.2,0.5],[2.2,0.5],[2.5,1.5],[1.5,1.5]],[[2.2,0.5],[2.8,0],[3.2,0.5],[2.5,1]],[[0.8,1],[1.5,1.5],[0.5,1.5]],[[2.5,2],[3,2.5],[2.5,2.5]],[[0.5,2.5],[1,2.5],[0.75,3]],[[3,2.5],[3.5,2.5],[3.25,3]]], [4,5,6]));
-    L.push(mk("Cactus", [[[1.5,0],[2.5,0],[2.5,4],[1.5,4]],[[0,1],[1.5,1],[1.5,1.8],[0.5,1.8],[0.5,2.5],[0,2.5]],[[2.5,1.5],[4,1.5],[4,3],[3.5,3],[3.5,2.3],[2.5,2.3]],[[1,4],[3,4],[3.2,4.5],[0.8,4.5]],[[1.5,0],[2, -0.8],[2.5,0]],[[0,1],[0.5,0.5],[1,1]],[[3,1.5],[3.5,1],[4,1.5]],[[0.5,2.5],[1,2.5],[1,3],[0.5,3]],[[3,2.3],[3.5,2.3],[3.5,3],[3,3]]], [5,6,7,8]));
+    L.push(mk("Owl", [[[44,0],[132,0],[132,44],[44,44]],[[44,44],[132,44],[132,88],[44,88]],[[0,132],[88,132],[88,176]],[[0,132],[88,176],[0,176]],[[88,132],[132,132],[132,176],[88,176]],[[0,0],[44,0],[44,44],[0,44]],[[0,44],[44,44],[44,132]],[[0,44],[44,132],[0,132]],[[44,88],[88,88],[88,132],[44,132]],[[88,88],[132,88],[132,132],[88,132]]], [2]));
+    L.push(mk("Motorcycle", [[[0,44],[44,44],[0,176]],[[44,44],[44,176],[0,176]],[[132,44],[176,44],[176,176],[132,176]],[[44,44],[132,44],[132,132],[44,132]],[[44,132],[132,132],[132,176],[44,176]],[[0,0],[44,0],[44,44],[0,44]],[[44,0],[176,0],[176,44],[44,44]],[[0,176],[132,176],[132,220],[0,220]],[[132,176],[176,176],[176,220],[132,220]]], [1]));
+    L.push(mk("Cactus", [[[88,88],[220,88],[220,132],[88,132]],[[176,0],[220,0],[220,88],[176,88]],[[88,0],[176,0],[176,44],[88,44]],[[88,44],[176,44],[176,88],[88,88]],[[0,0],[44,0],[0,44]],[[44,0],[44,44],[0,44]],[[0,44],[44,44],[44,132],[0,132]],[[44,0],[88,0],[88,44],[44,44]],[[44,44],[88,44],[88,132],[44,132]]], [5]));
+    L.push(mk("Treasure", [[[44,88],[132,88],[132,132],[44,132]],[[0,0],[44,0],[44,44],[0,44]],[[44,0],[132,0],[132,44],[44,44]],[[0,132],[88,132],[88,176],[0,176]],[[88,132],[132,132],[132,176],[88,176]],[[0,44],[44,44],[44,88],[0,88]],[[0,88],[44,88],[44,132],[0,132]],[[44,44],[88,44],[88,88],[44,88]],[[88,44],[132,44],[132,88],[88,88]]], []));
+    L.push(mk("Galleon", [[[1,2],[4,2],[4.5,3],[0.5,3]],[[0.5,3],[4.5,3],[4,3.8],[1,3.8]],[[2,0],[2.5,0],[2.5,2],[2,2]],[[2.5,0.2],[3.8,1],[2.5,1.8]],[[1,0.5],[2,0.5],[2,1.5],[1,1.5]],[[0,2.5],[-0.6,3],[0.5,3]],[[4.5,3],[5.1,3],[4.5,2.5]],[[1.5,3.8],[2.2,3.8],[1.8,4.5]],[[2.8,3.8],[3.5,3.8],[3.2,4.5]]], [3,5,6]));
+    L.push(mk("Piano", [[[132,0],[176,0],[176,88],[132,88]],[[44,0],[88,0],[88,88],[44,88]],[[88,0],[132,0],[132,88],[88,88]],[[0,0],[44,0],[44,88]],[[0,0],[44,88],[0,88]],[[0,88],[44,88],[44,132],[0,132]],[[176,0],[220,0],[220,44],[176,44]],[[176,44],[220,44],[220,132],[176,132]],[[44,88],[88,88],[88,132],[44,132]],[[88,88],[176,88],[176,132],[88,132]]], [3]));
+    L.push(mk("Beetle", [[[1,1],[3,1],[3.5,2],[0.5,2]],[[0.5,2],[3.5,2],[3,3],[1,3]],[[0.5,2],[0,1],[0,2.5],[1,3]],[[3.5,2],[4,1],[4,2.5],[3,3]],[[1.2,0.2],[1.8,0.2],[1.5,1]],[[2.2,0.2],[2.8,0.2],[2.5,1]],[[1,3],[0.5,3.8],[1,4],[1.5,3]],[[2.5,3],[3,4],[3.5,3.8],[3,3]],[[1.7,3],[2.3,3],[2,3.6]]], [2,3,6,7]));
+    L.push(mk("Fountain", [[[0,88],[44,88],[44,220]],[[0,88],[44,220],[0,220]],[[44,176],[176,176],[176,220],[44,220]],[[132,0],[176,0],[176,88],[132,88]],[[132,88],[176,88],[176,176],[132,176]],[[88,0],[132,0],[132,88]],[[88,0],[132,88],[88,88]],[[44,88],[132,88],[132,132],[44,132]],[[44,132],[132,132],[132,176],[44,176]],[[0,0],[44,0],[0,88]],[[44,0],[44,88],[0,88]],[[44,0],[88,0],[88,88],[44,88]]], [10]));
+    L.push(mk("Submarine", [[[0,44],[88,44],[88,88]],[[0,44],[88,88],[0,88]],[[0,88],[88,88],[88,132],[0,132]],[[132,0],[220,0],[220,44],[132,44]],[[132,44],[220,44],[220,88],[132,88]],[[88,88],[132,88],[132,132],[88,132]],[[132,88],[220,88],[220,132],[132,132]],[[0,0],[44,0],[44,44],[0,44]],[[44,0],[88,0],[44,44]],[[88,0],[88,44],[44,44]],[[88,0],[132,0],[132,44],[88,44]],[[88,44],[132,44],[132,88],[88,88]]], []));
+    L.push(mk("Trophy", [[[44,0],[88,0],[88,88],[44,88]],[[44,88],[88,88],[88,176],[44,176]],[[88,88],[132,88],[132,176],[88,176]],[[88,0],[132,0],[132,44],[88,44]],[[88,44],[132,44],[132,88],[88,88]],[[0,88],[44,88],[44,132],[0,132]],[[0,132],[44,132],[44,176],[0,176]],[[0,0],[44,0],[44,44],[0,44]],[[0,44],[44,44],[44,88],[0,88]]], []));
+    L.push(mk("Kangaroo", [[[0,176],[132,176],[132,220],[0,220]],[[132,0],[176,0],[176,88],[132,88]],[[0,88],[44,88],[44,176],[0,176]],[[0,0],[44,0],[44,88],[0,88]],[[44,88],[132,88],[132,132],[44,132]],[[44,132],[132,132],[132,176],[44,176]],[[44,0],[132,0],[132,44],[44,44]],[[44,44],[132,44],[132,88],[44,88]],[[132,88],[176,88],[132,132]],[[176,88],[176,132],[132,132]],[[132,132],[176,132],[176,220],[132,220]]], []));
+    L.push(mk("Dinosaur", [[[1,1],[3,1],[3.5,2],[0.5,2]],[[0.5,2],[3.5,2],[4,3],[0,3]],[[0,3],[1.5,3],[1,4],[0,4]],[[2.5,3],[4,3],[4,4],[3,4]],[[3.5,1],[4.5,0.5],[5,1.5],[4,2]],[[1,0.2],[2,0.2],[2.5,1],[1,1]],[[0.5,2],[-0.5,1.5],[-0.3,2.5],[0,3]],[[4,3],[4.8,3.5],[4.5,4],[4,4]],[[2,0], [2.5,-0.5],[2.8,0.2],[2.5,1]]], [4,6,8]));
+    L.push(mk("Bridge 2", [[[0,2],[1,2],[1,4],[0,4]],[[4,2],[5,2],[5,4],[4,4]],[[1,2],[4,2],[4,2.8],[1,2.8]],[[1,1.2],[2,0.5],[3,0.5],[4,1.2],[4,2],[1,2]],[[0,4],[1,4],[0.5,4.8]],[[4,4],[5,4],[4.5,4.8]],[[1.8,2.8],[2.2,2.8],[2.2,3.5],[1.8,3.5]],[[2.8,2.8],[3.2,2.8],[3.2,3.5],[2.8,3.5]],[[2.3,0],[2.7,0],[2.5,0.5]]], [3,8]));
   }
 
   if (packId === "veryhard") {
-    L.push(mk("Eagle", [[[2,0],[3,0],[2.5,1]],[[1.5,1],[3.5,1],[4,2],[1,2]],[[1,2],[4,2],[3.5,3],[1.5,3]],[[0,1],[1.5,1],[1,2]],[[3.5,1],[5,1],[4,2]],[[1.5,3],[2.5,3],[2,4]],[[2.5,3],[3.5,3],[3,4]],[[2,4],[2.5,4.5],[2,5]],[[3,4],[3.5,4.5],[3,5]],[[0,3],[1,2],[1.5,3],[0.5,3.5]],[[4,2],[5,3],[4.5,3.5],[3.5,3]],[[2.2,0.3],[2.8,0.3],[2.5,0.8]]], [3,4,9,10,11]));
+    L.push(mk("Eagle", [[[0,0],[44,0],[44,132]],[[0,0],[44,132],[0,132]],[[44,88],[132,88],[132,132],[44,132]],[[44,0],[132,0],[132,44],[44,44]],[[44,44],[132,44],[132,88],[44,88]],[[0,132],[88,132],[88,176]],[[0,132],[88,176],[0,176]],[[88,132],[132,132],[132,176]],[[88,132],[132,176],[88,176]]], [1,8]));
     L.push(mk("Dragon", [[[2,1],[3,1],[3.5,2],[1.5,2]],[[1.5,2],[3.5,2],[4,3],[1,3]],[[1,3],[4,3],[3,4],[2,4]],[[3.5,2],[4.5,1],[5,2],[4,3]],[[1.5,2],[0.5,1],[0,2],[1,3]],[[2,4],[2.5,5],[1.5,5]],[[3,4],[3.5,5],[2.5,5]],[[4,3],[5,3.5],[4.5,4.2],[3.5,3.5]],[[1,3],[0,3.5],[0.5,4.2],[1.5,3.5]],[[2.3,0],[2.7,0],[2.8,1],[2.2,1]],[[2.7,0],[3.3,-0.3],[3.2,0.5],[2.8,1]],[[1.7,0],[2.3,0],[2.2,1],[1.8,0.5]]], [4,5,8,10,11]));
-    L.push(mk("Pagoda", [[[1.5,0],[2.5,0],[3,0.8],[1,0.8]],[[1,0.8],[3,0.8],[3.5,1.8],[0.5,1.8]],[[0.5,1.8],[3.5,1.8],[4,3],[0,3]],[[0,3],[4,3],[4,4],[0,4]],[[0.5,4],[1,4],[1,5],[0.5,5]],[[3,4],[3.5,4],[3.5,5],[3,5]],[[1.7,4],[2.3,4],[2.3,5],[1.7,5]],[[1.8,0],[2.2,0],[2.2,-0.5],[1.8,-0.5]],[[0.2,3],[0.8,3],[0.5,3.5]],[[3.2,3],[3.8,3],[3.5,3.5]],[[1.5,1.2],[2.5,1.2],[2,1.6]]], [8,9,10]));
-    L.push(mk("Lighthouse", [[[1.5,0],[2.5,0],[2.7,0.8],[1.3,0.8]],[[1.3,0.8],[2.7,0.8],[3,2],[1,2]],[[1,2],[3,2],[3.2,3.2],[0.8,3.2]],[[0.8,3.2],[3.2,3.2],[3.5,4.5],[0.5,4.5]],[[0,4.5],[4,4.5],[4.2,5],[-0.2,5]],[[1.7,-0.5],[2.3,-0.5],[2.5,0],[1.5,0]],[[0,1.2],[1.3,1.2],[1.1,1.6],[0.2,1.6]],[[2.7,1.2],[4,1.2],[3.8,1.6],[2.9,1.6]],[[1.7,2.4],[2.3,2.4],[2.3,2.8],[1.7,2.8]],[[1.7,3.6],[2.3,3.6],[2.3,4],[1.7,4]]], [6,7]));
+    L.push(mk("Pagoda", [[[0,0],[44,0],[44,132],[0,132]],[[44,0],[132,0],[132,44],[44,44]],[[132,0],[220,0],[220,44]],[[132,0],[220,44],[132,44]],[[132,44],[220,44],[220,132],[132,132]],[[44,44],[132,44],[44,88]],[[132,44],[132,88],[44,88]],[[44,88],[132,88],[132,132],[44,132]]], [6]));
+    L.push(mk("Lighthouse", [[[0,44],[132,44],[132,88],[0,88]],[[88,88],[132,88],[132,176],[88,176]],[[0,88],[88,88],[88,132],[0,132]],[[0,132],[88,132],[88,176],[0,176]],[[0,0],[44,0],[44,44],[0,44]],[[44,0],[132,0],[132,44],[44,44]]], []));
     L.push(mk("Bulldozer", [[[0,1.5],[3,1.5],[3,3],[0,3]],[[3,1],[4.5,1],[4.5,3],[3,3]],[[0,0.5],[1.5,0.5],[1.5,1.5],[0,1.5]],[[0.3,3],[1.2,3],[1.2,3.8],[0.3,3.8]],[[1.8,3],[2.7,3],[2.7,3.8],[1.8,3.8]],[[3.3,3],[4.2,3],[4.2,3.8],[3.3,3.8]],[[4.5,1.8],[5.5,2.5],[4.5,3]],[[ -0.5,2],[0,1.5],[0,3],[-0.5,2.8]],[[1.5,0.8],[2.5,0.8],[2.5,1.5],[1.5,1.5]],[[2.5,1],[3,1],[3,1.5],[2.5,1.5]]], [6,7]));
-    L.push(mk("Butterfly", [[[1.5,1.5],[2.5,1.5],[2.5,3.5],[1.5,3.5]],[[0,0],[1.5,1.5],[0,2.5]],[[0,2.5],[1.5,3.5],[0,5]],[[2.5,1.5],[4,0],[4,2.5]],[[2.5,3.5],[4,2.5],[4,5]],[[1.5,1.5],[2,0.5],[2.5,1.5]],[[1.2,0.5],[1.5,1.5],[0.8,1]],[[2.5,1.5],[3.2,1],[2.8,0.5]],[[1.7,3.5],[2,4.2],[2.3,3.5]],[[0.5,1],[1,1.5],[0.3,1.8]],[[3,1.5],[3.5,1],[3.7,1.8]],[[1.5,0.2],[2.5,0.2],[2,0.7]]], [1,2,3,4,9,10]));
+    L.push(mk("Butterfly", [[[176,0],[220,0],[176,132]],[[220,0],[220,132],[176,132]],[[44,88],[176,88],[176,132],[44,132]],[[44,0],[88,0],[88,88],[44,88]],[[88,0],[176,0],[176,44],[88,44]],[[88,44],[176,44],[176,88],[88,88]],[[0,0],[44,0],[44,44],[0,44]],[[0,44],[44,44],[44,132]],[[0,44],[44,132],[0,132]]], [1,7]));
     L.push(mk("Tractor", [[[0.5,1],[3,1],[3,2.5],[0.5,2.5]],[[3,1.5],[4.2,1.5],[4.2,2.5],[3,2.5]],[[0.8,0],[2,0],[2,1],[0.8,1]],[[0,2.5],[1.2,2.5],[1.2,3.5],[0,3.5]],[[2.8,2.5],[4,2.5],[4,3.5],[2.8,3.5]],[[4.2,2],[5,2.2],[4.2,2.5]],[[2,0.3],[2.8,0.3],[2.8,1],[2,1]],[[0.2,0.8],[0.8,0.8],[0.8,1],[0.2,1]],[[1.2,2.5],[1.8,2.5],[1.5,3]],[[2.2,2.5],[2.8,2.5],[2.5,3]],[[0.5,3.5],[0.8,3.8],[0.2,3.8]]], [5,7,10]));
-    L.push(mk("Phoenix", [[[2,0.5],[3,0.5],[2.5,1.5]],[[1,1.5],[4,1.5],[3.5,2.5],[1.5,2.5]],[[1.5,2.5],[3.5,2.5],[3,4],[2,4]],[[0,0],[1,1.5],[0,2.5]],[[4,1.5],[5,0],[5,2.5]],[[2,4],[2.5,5],[1.5,5.5]],[[3,4],[3.5,5.5],[2.5,5]],[[1,2.5],[0,3.5],[1,4],[1.5,3]],[[4,2.5],[5,3.5],[4,4],[3.5,3]],[[2.2,-0.2],[2.8,-0.2],[2.5,0.5]],[[1.5,4.5],[2,4],[2,4.8]],[[3,4],[3.5,4.5],[3,4.8]]], [3,4,8,10,11]));
-    L.push(mk("Fortress", [[[0,1],[5,1],[5,4],[0,4]],[[0,0],[1,0],[1,1],[0,1]],[[2,0],[3,0],[3,1],[2,1]],[[4,0],[5,0],[5,1],[4,1]],[[1,0.3],[2,0.3],[2,1],[1,1]],[[3,0.3],[4,0.3],[4,1],[3,1]],[[0.5,4],[1.5,4],[1,5]],[[3.5,4],[4.5,4],[4,5]],[[2,4],[3,4],[2.5,5]],[[2,2],[3,2],[3,3],[2,3]],[[0.5,2],[1.2,2],[1.2,2.8],[0.5,2.8]],[[3.8,2],[4.5,2],[4.5,2.8],[3.8,2.8]]], [6,7,8]));
-    L.push(mk("Manta Ray", [[[0,2],[4,2],[2,4]],[[0,2],[2,0],[4,2],[2,1.2]],[[0,2],[-1,1],[-1.5,2],[0,2.5]],[[4,2],[5,1],[5.5,2],[4,2.5]],[[2,4],[2.3,5],[1.7,5]],[[1,1.5],[2,1],[3,1.5],[2,2]],[[0.5,2],[1.2,2.4],[0.5,2.8]],[[3.5,2],[2.8,2.4],[3.5,2.8]],[[1.5,2.8],[2,3.3],[2.5,2.8]],[[0.8,1],[1.4,0.6],[1.8,1.2]],[[2.2,1.2],[2.6,0.6],[3.2,1]]], [2,3,6,7,9,10]));
+    L.push(mk("Phoenix", [[[0,44],[44,44],[44,220],[0,220]],[[44,176],[176,176],[176,220],[44,220]],[[44,44],[88,44],[88,176],[44,176]],[[88,44],[176,44],[176,88],[88,88]],[[88,88],[176,88],[176,176],[88,176]],[[0,0],[44,0],[44,44],[0,44]],[[44,0],[176,0],[176,44]],[[44,0],[176,44],[44,44]]], [7]));
+    L.push(mk("Fortress", [[[88,88],[220,88],[220,132],[88,132]],[[0,88],[88,88],[88,132],[0,132]],[[88,0],[132,0],[132,88],[88,88]],[[0,0],[44,0],[0,88]],[[44,0],[44,88],[0,88]],[[44,0],[88,0],[88,88],[44,88]],[[132,0],[220,0],[220,44],[132,44]],[[132,44],[220,44],[220,88],[132,88]]], [4]));
+    L.push(mk("Manta Ray", [[[0,44],[44,44],[44,132],[0,132]],[[44,44],[88,44],[44,132]],[[88,44],[88,132],[44,132]],[[88,44],[132,44],[88,132]],[[132,44],[132,132],[88,132]],[[0,0],[44,0],[44,44],[0,44]],[[44,0],[132,0],[132,44],[44,44]],[[0,132],[88,132],[88,176],[0,176]],[[88,132],[132,132],[132,176],[88,176]]], [1,2,3]));
     L.push(mk("Steam Train", [[[0,1.5],[1.5,1.5],[1.5,3],[0,3]],[[1.5,1.8],[4,1.8],[4,3],[1.5,3]],[[4,1.5],[5.5,1.5],[5.5,3],[4,3]],[[0.3,0.5],[1.2,0.5],[1.2,1.5],[0.3,1.5]],[[2,1],[3,1],[3,1.8],[2,1.8]],[[4.3,0.8],[5.2,0.8],[5.2,1.5],[4.3,1.5]],[[0.3,3],[1,3],[1,3.7],[0.3,3.7]],[[2,3],[2.7,3],[2.7,3.7],[2,3.7]],[[3.3,3],[4,3],[4,3.7],[3.3,3.7]],[[4.8,3],[5.5,3],[5.5,3.7],[4.8,3.7]],[[1.5,1.5],[2,1.5],[2,1.8],[1.5,1.8]],[[5.5,2],[6.2,2.3],[5.5,2.6]]], [4,11]));
-    L.push(mk("Samurai", [[[1.5,0],[2.5,0],[2.8,1],[1.2,1]],[[1.2,1],[2.8,1],[3.2,2.2],[0.8,2.2]],[[0.8,2.2],[2,2.2],[2,3.5],[0.8,3.5]],[[2,2.2],[3.2,2.2],[3.2,3.5],[2,3.5]],[[0,1.2],[1.2,1.2],[0.8,2.2],[0,2]],[[2.8,1.2],[4,1.2],[4,2],[3.2,2.2]],[[0.8,3.5],[1.5,3.5],[1.2,4.5]],[[2.5,3.5],[3.2,3.5],[2.8,4.5]],[[1.5,3.5],[2,3.5],[1.8,4.2]],[[2,3.5],[2.5,3.5],[2.2,4.2]],[[1.7,-0.5],[2.3,-0.5],[2.5,0],[1.5,0]],[[0.8,1.5],[1.2,1.5],[1,1.9]]], [4,5,11]));
+    L.push(mk("Samurai", [[[0,0],[88,0],[88,44],[0,44]],[[88,0],[176,0],[176,44]],[[88,0],[176,44],[88,44]],[[0,44],[44,44],[44,132],[0,132]],[[44,44],[88,44],[88,132],[44,132]],[[88,44],[132,44],[132,132],[88,132]],[[132,44],[176,44],[176,132],[132,132]],[[176,0],[220,0],[220,44],[176,44]],[[176,44],[220,44],[220,132]],[[176,44],[220,132],[176,132]]], [1]));
     L.push(mk("Chameleon", [[[0.5,1.5],[3.5,1.5],[4,2.5],[0,2.5]],[[0,2.5],[4,2.5],[3.5,3.2],[0.5,3.2]],[[4,2.5],[5,2],[5.5,2.5],[4.8,3],[4,2.8]],[[0,2.5],[-0.8,2],[-0.5,2.8],[0.5,3.2]],[[0.8,3.2],[1.2,3.2],[1,4]],[[1.8,3.2],[2.2,3.2],[2,4]],[[2.8,3.2],[3.2,3.2],[3,4]],[[1,1.5],[1.8,0.8],[2.2,1.5]],[[2.2,1.5],[2.8,0.8],[3.4,1.5]],[[4.5,1.5],[5,2],[4.2,2.2]],[[ -0.5,2.8],[0,3.2],[-0.3,3.8]],[[5.5,2.5],[6,2.3],[5.8,2.8]]], [2,3,9,10,11]));
-    L.push(mk("Spacecraft", [[[2,0],[3,0],[3.5,1],[1.5,1]],[[1.5,1],[3.5,1],[4,2.5],[1,2.5]],[[1,2.5],[4,2.5],[3.5,3.5],[1.5,3.5]],[[0,2],[1.5,1.5],[1,2.5],[0,3]],[[3.5,1.5],[5,2],[5,3],[4,2.5]],[[1.5,3.5],[2,4.5],[1,4.5]],[[3.5,3.5],[4,4.5],[3,4.5]],[[2.2,3.5],[2.8,3.5],[2.5,4.5]],[[2.2,-0.8],[2.8,-0.8],[3,0],[2,0]],[[0.5,3],[1,2.5],[1.5,3.5],[0.8,3.8]],[[3.5,3.5],[4,2.5],[4.5,3],[4.2,3.8]],[[2.3,1.5],[2.7,1.5],[2.7,2],[2.3,2]]], [3,4,9,10]));
-    L.push(mk("Mammoth", [[[1,1],[4,1],[4.5,2],[0.5,2]],[[0.5,2],[4.5,2],[4,3.5],[1,3.5]],[[0.5,2],[-0.5,1.5],[-1,2.5],[0.5,3]],[[4.5,2],[5.2,2.5],[4.8,3.2],[4,3.5]],[[1,3.5],[1.6,3.5],[1.3,4.5]],[[2.2,3.5],[2.8,3.5],[2.5,4.5]],[[3.4,3.5],[4,3.5],[3.7,4.5]],[[1.5,0],[2.5,0],[2.5,1],[1.5,1]],[[2.5,0],[3.5,0.3],[3.2,1],[2.5,1]],[[ -1,2.5],[-1.5,3.5],[-0.5,3.5],[0.5,3]],[[4.8,3.2],[5.5,3.8],[4.8,4],[4,3.5]],[[0.8,1],[1.2,1],[1,1.5]]], [2,9,10,11]));
+    L.push(mk("Spacecraft", [[[0,88],[88,88],[88,176],[0,176]],[[0,176],[88,176],[88,220],[0,220]],[[88,88],[176,88],[176,132],[88,132]],[[88,132],[176,132],[176,220],[88,220]],[[0,0],[44,0],[44,88],[0,88]],[[44,0],[88,0],[44,88]],[[88,0],[88,88],[44,88]],[[88,0],[176,0],[176,44]],[[88,0],[176,44],[88,44]],[[88,44],[176,44],[176,88],[88,88]]], [5,6,7]));
+    L.push(mk("Mammoth", [[[0,0],[88,0],[88,44],[0,44]],[[88,44],[132,44],[132,132],[88,132]],[[0,44],[88,44],[88,88],[0,88]],[[0,88],[88,88],[88,132],[0,132]],[[132,44],[220,44],[132,88]],[[220,44],[220,88],[132,88]],[[132,88],[220,88],[220,132],[132,132]],[[88,0],[176,0],[176,44],[88,44]],[[176,0],[220,0],[220,44],[176,44]]], [4,5]));
+    L.push(mk("Crane", [[[0,132],[88,132],[88,176],[0,176]],[[0,0],[88,0],[88,44],[0,44]],[[88,0],[132,0],[132,44],[88,44]],[[88,44],[132,44],[132,88],[88,88]],[[88,88],[132,88],[132,176],[88,176]],[[0,44],[44,44],[44,88],[0,88]],[[44,44],[88,44],[88,88],[44,88]],[[0,88],[44,88],[44,132],[0,132]],[[44,88],[88,88],[88,132],[44,132]]], []));
+    L.push(mk("Pegasus", [[[132,0],[176,0],[176,132]],[[132,0],[176,132],[132,132]],[[0,0],[44,0],[44,132],[0,132]],[[44,0],[132,0],[132,44],[44,44]],[[0,132],[44,132],[44,220],[0,220]],[[44,132],[88,132],[88,220],[44,220]],[[88,132],[132,132],[132,220],[88,220]],[[132,132],[176,132],[176,220],[132,220]],[[44,44],[88,44],[44,132]],[[88,44],[88,132],[44,132]],[[88,44],[132,44],[132,132],[88,132]]], []));
+    L.push(mk("Cathedral", [[[44,0],[132,0],[132,44],[44,44]],[[132,0],[176,0],[176,88],[132,88]],[[176,0],[220,0],[220,88],[176,88]],[[44,44],[88,44],[88,132],[44,132]],[[88,44],[132,44],[132,132],[88,132]],[[0,0],[44,0],[44,88],[0,88]],[[0,88],[44,88],[0,132]],[[44,88],[44,132],[0,132]],[[132,88],[176,88],[176,132],[132,132]],[[176,88],[220,88],[220,132]],[[176,88],[220,132],[176,132]]], [9]));
+    L.push(mk("Scorpion 2", [[[1.5,1],[3.5,1],[4,2],[1,2]],[[1,2],[4,2],[3.5,3],[1.5,3]],[[3.5,1],[4.5,0.2],[5,1],[4,2]],[[4,2],[5,3],[4.5,3.8],[3.5,3]],[[1.5,1],[0.5,0.2],[0,1],[1,2]],[[1,2],[0,3],[0.5,3.8],[1.5,3]],[[2,3],[2.5,3],[2.2,4]],[[2.5,3],[3,3],[2.8,4]],[[2.2,0.2],[2.8,0.2],[2.5,1]],[[4.5,0.2],[5, -0.5],[5.2,0.2],[5,1]],[[0,1],[-0.2,0.2],[0.5, -0.5],[0.5,0.2]]], [2,3,4,5,9,10]));
+    L.push(mk("Airship", [[[0,0],[44,0],[44,132],[0,132]],[[44,0],[176,0],[44,44]],[[176,0],[176,44],[44,44]],[[132,44],[176,44],[176,132]],[[132,44],[176,132],[132,132]],[[0,132],[88,132],[0,176]],[[88,132],[88,176],[0,176]],[[0,176],[88,176],[88,220],[0,220]],[[88,132],[176,132],[176,176],[88,176]],[[88,176],[176,176],[176,220],[88,220]],[[44,44],[88,44],[88,132],[44,132]],[[88,44],[132,44],[132,132],[88,132]]], [1,2,3,5,6]));
+    L.push(mk("Knight", [[[44,88],[132,88],[132,132],[44,132]],[[44,0],[88,0],[88,88],[44,88]],[[88,0],[132,0],[132,88],[88,88]],[[0,0],[44,0],[44,44],[0,44]],[[0,44],[44,44],[44,132],[0,132]],[[176,0],[220,0],[220,44],[176,44]],[[176,44],[220,44],[220,132],[176,132]],[[132,0],[176,0],[176,88],[132,88]],[[132,88],[176,88],[176,132],[132,132]]], []));
+    L.push(mk("Lobster 2", [[[1,1.5],[4,1.5],[4.5,2.5],[0.5,2.5]],[[0.5,2.5],[4.5,2.5],[4,3.5],[1,3.5]],[[1,1.5],[0.2,0.8],[0,1.5],[0.5,2.5]],[[4,1.5],[4.8,0.8],[5,1.5],[4.5,2.5]],[[0.5,2.5],[-0.3,3],[0.2,3.8],[1,3.5]],[[4.5,2.5],[5.3,3],[4.8,3.8],[4,3.5]],[[1.5,3.5],[1.9,4.2],[1.3,4.2]],[[2.3,3.5],[2.7,4.2],[2.1,4.2]],[[3.1,3.5],[3.7,4.2],[3.1,4.2]],[[1.8,0.8],[2.2,0.8],[2,1.5]],[[2.8,0.8],[3.2,0.8],[3,1.5]]], [2,3,4,5,9,10]));
+    L.push(mk("Observatory", [[[0,132],[88,132],[88,176],[0,176]],[[88,0],[176,0],[176,44]],[[88,0],[176,44],[88,44]],[[0,0],[88,0],[88,44],[0,44]],[[88,132],[176,132],[176,176],[88,176]],[[0,176],[44,176],[44,220],[0,220]],[[44,176],[176,176],[176,220],[44,220]],[[0,44],[88,44],[88,88],[0,88]],[[0,88],[88,88],[88,132],[0,132]],[[88,44],[132,44],[132,132],[88,132]],[[132,44],[176,44],[176,132],[132,132]]], [2]));
+    L.push(mk("Trex", [[[88,0],[132,0],[132,88]],[[88,0],[132,88],[88,88]],[[132,0],[176,0],[176,88],[132,88]],[[176,0],[220,0],[220,44],[176,44]],[[176,44],[220,44],[220,132],[176,132]],[[0,0],[44,0],[44,44],[0,44]],[[0,44],[44,44],[44,132],[0,132]],[[44,0],[88,0],[88,44],[44,44]],[[44,44],[88,44],[88,132],[44,132]],[[88,88],[132,88],[132,132],[88,132]],[[132,88],[176,88],[176,132],[132,132]]], []));
+    L.push(mk("Warship", [[[0,2],[5,2],[5.5,3],[ -0.5,3]],[[ -0.5,3],[5.5,3],[5,3.8],[0,3.8]],[[1,1],[2,1],[2,2],[1,2]],[[3,0.5],[4,0.5],[4,2],[3,2]],[[2,1.2],[3,1.2],[3,2],[2,2]],[[0.5,3.8],[1.2,3.8],[0.8,4.5]],[[2.2,3.8],[2.8,3.8],[2.5,4.5]],[[3.8,3.8],[4.5,3.8],[4.2,4.5]],[[4.5,1.2],[5,1.5],[4.5,2]],[[0,1.5],[0.5,1.2],[1,2],[0.5,2]],[[1.4,0.5],[1.6,0.5],[1.6,1],[1.4,1]]], [8,9,10]));
   }
   return L;
 }
@@ -449,21 +782,44 @@ const LEVELS_BY_PACK = Object.fromEntries(PACKS.map((p) => [p.id, LEVELS.filter(
 
 
 /* ===================== persistence ===================== */
-const PROG_KEY = "tangramProgress";
+const PROG_KEY = "tangramProgressV2";
+const LEGACY_PROG_KEYS = ["tangramProgress"];
 const SETTINGS_KEY = "tangramSettings";
 
 function loadJSON(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } }
 function saveJSON(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} }
 
+function clearLegacyProgress() {
+  try {
+    for (const k of LEGACY_PROG_KEYS) localStorage.removeItem(k);
+    // reset old best tied to pre-campaign random/old progression
+    localStorage.removeItem(META.bestKey);
+  } catch {}
+}
+
 function defaultProgress() {
-  return { solved: {}, selectedPack: "easy", selectedLevel: "easy-1", hintUsed: {} };
+  return { version: PROG_VERSION, solved: {}, selectedPack: "easy", selectedLevel: LEVELS[0].id, hintUsed: {}, endlessBest: 0 };
 }
 function loadProgress() {
-  const p = loadJSON(PROG_KEY, defaultProgress());
+  const raw = loadJSON(PROG_KEY, null);
+  if (!raw || typeof raw !== "object" || raw.version !== PROG_VERSION) {
+    clearLegacyProgress();
+    const fresh = defaultProgress();
+    saveProgress(fresh);
+    return fresh;
+  }
+  const p = raw;
   if (!p.solved || typeof p.solved !== "object") p.solved = {};
   if (!p.hintUsed || typeof p.hintUsed !== "object") p.hintUsed = {};
-  if (!PACK_BY_ID[p.selectedPack]) p.selectedPack = "easy";
-  if (!LEVELS_BY_ID[p.selectedLevel]) p.selectedLevel = "easy-1";
+  if (!Number.isFinite(p.endlessBest)) p.endlessBest = 0;
+  if (!PACK_BY_ID[p.selectedPack] && p.selectedPack !== "endless") p.selectedPack = "easy";
+  if (p.selectedPack === "endless" || (typeof p.selectedLevel === "string" && p.selectedLevel.startsWith("endless-"))) {
+    p.selectedPack = "endless";
+    const n = parseInt(String(p.selectedLevel || "").replace("endless-", ""), 10);
+    if (!Number.isFinite(n) || n < ENDLESS_START) p.selectedLevel = "endless-" + ENDLESS_START;
+  } else if (!LEVELS_BY_ID[p.selectedLevel]) {
+    p.selectedLevel = LEVELS[0].id;
+  }
   return p;
 }
 function saveProgress(p) { saveJSON(PROG_KEY, p); }
@@ -474,19 +830,46 @@ function loadSettings() {
 }
 function saveSettings(s) { saveJSON(SETTINGS_KEY, s); }
 
+function isEndlessId(id) { return typeof id === "string" && id.startsWith("endless-"); }
+function endlessNum(id) { const n = parseInt(String(id).replace("endless-", ""), 10); return Number.isFinite(n) ? n : ENDLESS_START; }
+function getLevelById(id) {
+  if (isEndlessId(id)) return getEndlessLevel(endlessNum(id));
+  return LEVELS_BY_ID[id] || null;
+}
+function levelNumOf(level) {
+  if (!level) return 1;
+  if (level.pack === "endless") return level.levelNum || (ENDLESS_START + (level.index || 0));
+  return (level.index || 0) + 1 + PACKS.filter((p) => p.id !== "endless").slice(0, PACKS.findIndex((p) => p.id === level.pack)).reduce((a, p) => a + (LEVELS_BY_PACK[p.id]?.length || 0), 0);
+}
+function campaignSolvedCount(progress) { return LEVELS.filter((l) => progress.solved[l.id]).length; }
+function isCampaignComplete(progress) { return campaignSolvedCount(progress) >= CAMPAIGN_MAX; }
+
 function packSolvedCount(packId, progress) {
+  if (packId === "endless") return Math.max(0, progress.endlessBest || 0);
   return (LEVELS_BY_PACK[packId] || []).filter((l) => progress.solved[l.id]).length;
 }
 function isPackUnlocked(packId, progress) {
   const pack = PACK_BY_ID[packId];
   if (!pack || !pack.unlockAfter) return true;
+  if (packId === "endless") return isCampaignComplete(progress);
   return packSolvedCount(pack.unlockAfter, progress) >= (LEVELS_BY_PACK[pack.unlockAfter] || []).length;
 }
 function isLevelUnlocked(level, progress) {
+  if (!level) return false;
+  if (level.pack === "endless") {
+    if (!isCampaignComplete(progress)) return false;
+    const n = level.levelNum || endlessNum(level.id);
+    if (n <= ENDLESS_START) return true;
+    return (progress.endlessBest || 0) >= (n - 1);
+  }
   if (!isPackUnlocked(level.pack, progress)) return false;
   if (level.index === 0) return true;
   const prev = LEVELS_BY_PACK[level.pack][level.index - 1];
   return !!(prev && progress.solved[prev.id]);
+}
+function isLevelIdUnlocked(id, progress) {
+  const l = getLevelById(id);
+  return !!l && isLevelUnlocked(l, progress);
 }
 
 /* ===================== raster win check ===================== */
@@ -509,15 +892,17 @@ function rasterCheck(solPolys, placedPolys) {
     const x1 = Math.min(W - 1, Math.ceil(b.maxX * scale + ox));
     const y0 = Math.max(0, Math.floor(b.minY * scale + oy));
     const y1 = Math.min(H - 1, Math.ceil(b.maxY * scale + oy));
-    const scaled = poly.map(([x,y]) => [x*scale+ox, y*scale+oy]);
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        if (pointInPoly(x + 0.5, y + 0.5, scaled)) {
-          if (target === "sil") sil[y*W+x] = 1;
-          else {
-            const idx = y*W+x;
-            if (fill[idx] !== -1 && fill[idx] !== val) fill[idx] = -2; // overlap
-            else if (fill[idx] === -1) fill[idx] = val;
+    const scaled = poly.map(([x, y]) => [x * scale + ox, y * scale + oy]);
+    for (let yy = y0; yy <= y1; yy++) {
+      for (let xx = x0; xx <= x1; xx++) {
+        if (pointInPoly(xx + 0.5, yy + 0.5, scaled)) {
+          const idx = yy * W + xx;
+          if (target === "sil") { sil[idx] = 1; continue; }
+          if (fill[idx] === -1) fill[idx] = val;
+          else if (fill[idx] !== val && fill[idx] !== -2) {
+            const prev = fill[idx];
+            if (polysOverlap(placedPolys[prev], placedPolys[val])) fill[idx] = -2;
+            // else edge-touching boundary pixel: keep first assignment
           }
         }
       }
@@ -528,7 +913,7 @@ function rasterCheck(solPolys, placedPolys) {
   for (let i = 0; i < placedPolys.length; i++) paint(placedPolys[i], "fill", i);
 
   let silTotal = 0, covered = 0, outside = 0, overlap = 0;
-  for (let i = 0; i < W*H; i++) {
+  for (let i = 0; i < W * H; i++) {
     if (sil[i]) { silTotal++; if (fill[i] >= 0) covered++; }
     if (fill[i] >= 0 && !sil[i]) outside++;
     if (fill[i] === -2) overlap++;
@@ -546,9 +931,12 @@ export function mount(root, context = {}) {
   let destroyed = false;
   let progress = loadProgress();
   let settings = loadSettings();
-  let level = LEVELS_BY_ID[progress.selectedLevel] || LEVELS[0];
-  if (!isPackUnlocked(level.pack, progress)) level = LEVELS_BY_PACK.easy[0];
-  if (!isLevelUnlocked(level, progress)) level = LEVELS_BY_PACK[level.pack].find((l) => isLevelUnlocked(l, progress)) || LEVELS_BY_PACK[level.pack][0];
+  let level = getLevelById(progress.selectedLevel) || LEVELS[0];
+  if (!isPackUnlocked(level.pack, progress)) level = LEVELS[0];
+  if (!isLevelUnlocked(level, progress)) {
+    if (level.pack === "endless") level = isCampaignComplete(progress) ? getEndlessLevel(Math.max(ENDLESS_START, (progress.endlessBest || 0) + 1)) : LEVELS[0];
+    else level = (LEVELS_BY_PACK[level.pack] || []).find((l) => isLevelUnlocked(l, progress)) || LEVELS_BY_PACK[level.pack][0] || LEVELS[0];
+  }
 
   let pieces = [];
   let selectedId = -1;
@@ -795,22 +1183,49 @@ export function mount(root, context = {}) {
     if (solvedNow) return;
     solvedNow = true;
     overOpen = true;
-    overTitle = "Level Complete";
+    overTitle = level.pack === "endless" ? "Endless Level Complete" : "Level Complete";
     const pack = currentPack();
     progress.solved[level.id] = true;
-    const solvedCount = packSolvedCount(pack.id, progress);
-    const next = LEVELS_BY_PACK[pack.id][level.index + 1] || null;
-    if (next) progress.selectedLevel = next.id;
+    if (level.pack === "endless") {
+      const n = level.levelNum || endlessNum(level.id);
+      progress.endlessBest = Math.max(progress.endlessBest || 0, n);
+      progress.selectedLevel = `endless-${n + 1}`;
+      progress.selectedPack = "endless";
+    } else {
+      const solvedCount = packSolvedCount(pack.id, progress);
+      const next = (LEVELS_BY_PACK[pack.id] || [])[level.index + 1] || null;
+      if (next) {
+        progress.selectedLevel = next.id;
+      } else {
+        const nextPack = PACKS[PACKS.findIndex((p) => p.id === pack.id) + 1];
+        if (nextPack && nextPack.id === "endless" && isCampaignComplete(progress)) {
+          progress.selectedLevel = `endless-${ENDLESS_START}`;
+          progress.selectedPack = "endless";
+        } else if (nextPack && isPackUnlocked(nextPack.id, progress)) {
+          progress.selectedLevel = (LEVELS_BY_PACK[nextPack.id] || [])[0]?.id || progress.selectedLevel;
+        }
+      }
+    }
     saveProgress(progress);
     // best score: simple score based on time+moves+hints
-    const t = Math.max(1, Math.floor(elapsedMs()/1000));
-    const score = Math.max(100, 5000 - t*5 - moves*10 - hintsUsed()*100);
+    const t = Math.max(1, Math.floor(elapsedMs() / 1000));
+    const score = Math.max(100, 5000 - t * 5 - moves * 10 - hintsUsed() * 100);
     if (score > bestScore) { bestScore = score; try { localStorage.setItem(META.bestKey, String(bestScore)); } catch {} }
-    const nextPack = PACKS[PACKS.findIndex((p)=>p.id===pack.id)+1];
-    let msg = `${pack.name}: ${solvedCount}/${LEVELS_BY_PACK[pack.id].length} solved.`;
-    if (next) msg += ` Next: ${next.name}.`;
-    else if (nextPack && isPackUnlocked(nextPack.id, progress)) msg += ` ${nextPack.name} unlocked.`;
-    else msg += " Pack complete!";
+
+    let msg = "";
+    if (level.pack === "endless") {
+      const n = level.levelNum || endlessNum(level.id);
+      msg = `Endless ${n} cleared. Your endless best is ${Math.max(progress.endlessBest || 0, n)}. Next: Endless ${n + 1}.`;
+    } else {
+      const solvedCount = packSolvedCount(pack.id, progress);
+      const next = (LEVELS_BY_PACK[pack.id] || [])[level.index + 1] || null;
+      const nextPack = PACKS[PACKS.findIndex((p) => p.id === pack.id) + 1];
+      msg = `${pack.name}: ${solvedCount}/${(LEVELS_BY_PACK[pack.id] || []).length} solved.`;
+      if (next) msg += ` Next: ${next.name}.`;
+      else if (nextPack && nextPack.id === "endless" && isCampaignComplete(progress)) msg += " Campaign complete! Endless mode unlocked.";
+      else if (nextPack && isPackUnlocked(nextPack.id, progress)) msg += ` ${nextPack.name} unlocked.`;
+      else msg += " Pack complete!";
+    }
     overBody = msg;
     ovTitleEl.textContent = overTitle;
     ovBodyEl.textContent = overBody;
@@ -821,25 +1236,52 @@ export function mount(root, context = {}) {
   function renderSide() {
     packsEl.innerHTML = PACKS.map((p) => {
       const unlocked = isPackUnlocked(p.id, progress);
-      const solved = packSolvedCount(p.id, progress);
-      const total = LEVELS_BY_PACK[p.id].length;
       const on = p.id === level.pack ? " is-on" : "";
-      return `<button type="button" class="tg-pack${on}" data-pack="${p.id}" ${unlocked?"":"disabled"}>${p.name}<small>${unlocked ? `${solved}/${total} solved` : "Locked"}</small></button>`;
+      let small = "Locked";
+      if (unlocked) {
+        if (p.id === "endless") {
+          const best = Math.max(0, progress.endlessBest || 0);
+          small = best >= ENDLESS_START ? `Best ${best}` : "From 101+";
+        } else {
+          const solved = packSolvedCount(p.id, progress);
+          const total = (LEVELS_BY_PACK[p.id] || []).length;
+          small = `${solved}/${total} solved`;
+        }
+      }
+      return `<button type="button" class="tg-pack${on}" data-pack="${p.id}" ${unlocked ? "" : "disabled"}>${p.name}<small>${small}</small></button>`;
     }).join("");
-    levelsEl.innerHTML = LEVELS_BY_PACK[level.pack].map((l) => {
-      const unlocked = isLevelUnlocked(l, progress);
-      const solved = !!progress.solved[l.id];
-      const cur = l.id === level.id ? " is-cur" : "";
-      const lock = !unlocked ? " is-lock" : "";
-      const done = solved ? " is-solved" : "";
-      return `<button type="button" class="tg-lvl${cur}${lock}${done}" data-level="${l.id}" ${unlocked?"":"disabled"} aria-label="Level ${l.index+1}${solved?" solved":""}">${l.index+1}</button>`;
-    }).join("");
+
+    if (level.pack === "endless") {
+      const curN = level.levelNum || endlessNum(level.id);
+      const best = Math.max(0, progress.endlessBest || 0);
+      const start = Math.max(ENDLESS_START, curN - 2);
+      const btns = [];
+      for (let n = start; n <= curN + 4; n++) {
+        const unlocked = n <= ENDLESS_START ? true : best >= (n - 1);
+        const solved = best >= n || !!progress.solved[`endless-${n}`];
+        const cur = n === curN ? " is-cur" : "";
+        const lock = !unlocked ? " is-lock" : "";
+        const done = solved ? " is-solved" : "";
+        btns.push(`<button type="button" class="tg-lvl${cur}${lock}${done}" data-level="endless-${n}" ${unlocked ? "" : "disabled"} aria-label="Level ${n}${solved ? " solved" : ""}">${n}</button>`);
+      }
+      levelsEl.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:var(--gui-muted);margin-bottom:2px">Endless campaign: procedural silhouettes, deterministic by level number.</div>${btns.join("")}`;
+    } else {
+      levelsEl.innerHTML = (LEVELS_BY_PACK[level.pack] || []).map((l) => {
+        const unlocked = isLevelUnlocked(l, progress);
+        const solved = !!progress.solved[l.id];
+        const cur = l.id === level.id ? " is-cur" : "";
+        const lock = !unlocked ? " is-lock" : "";
+        const done = solved ? " is-solved" : "";
+        return `<button type="button" class="tg-lvl${cur}${lock}${done}" data-level="${l.id}" ${unlocked ? "" : "disabled"} aria-label="Level ${l.index + 1}${solved ? " solved" : ""}">${l.index + 1}</button>`;
+      }).join("");
+    }
     updateHud();
     updateSel();
   }
 
   function updateHud() {
-    ui.setChip("level", level.index + 1);
+    const lvlNum = level.pack === "endless" ? (level.levelNum || endlessNum(level.id)) : (level.index + 1);
+    ui.setChip("level", lvlNum);
     ui.setChip("score", progress.solved[level.id] ? "Solved" : "—");
     ui.setChip("best", bestScore || "—");
     ui.setChip("time", fmtTime(elapsedMs()));
@@ -974,7 +1416,7 @@ export function mount(root, context = {}) {
   }
 
   function loadLevel(id) {
-    const l = LEVELS_BY_ID[id];
+    const l = getLevelById(id);
     if (!l) return;
     if (!isLevelUnlocked(l, progress)) return;
     level = l;
@@ -988,12 +1430,25 @@ export function mount(root, context = {}) {
   }
 
   function nextLevel() {
-    const list = LEVELS_BY_PACK[level.pack];
+    if (level.pack === "endless") {
+      const n = (level.levelNum || endlessNum(level.id)) + 1;
+      loadLevel(`endless-${n}`);
+      return;
+    }
+    const list = LEVELS_BY_PACK[level.pack] || [];
     const next = list[level.index + 1];
     if (next) { loadLevel(next.id); return; }
-    const pIdx = PACKS.findIndex((p)=>p.id===level.pack);
+    const pIdx = PACKS.findIndex((p) => p.id === level.pack);
     const nextPack = PACKS[pIdx + 1];
-    if (nextPack && isPackUnlocked(nextPack.id, progress)) { loadLevel(LEVELS_BY_PACK[nextPack.id][0].id); return; }
+    if (nextPack) {
+      if (nextPack.id === "endless") {
+        if (isCampaignComplete(progress)) loadLevel(`endless-${ENDLESS_START}`);
+        else loadLevel(level.id);
+        return;
+      }
+      if (isPackUnlocked(nextPack.id, progress)) { loadLevel((LEVELS_BY_PACK[nextPack.id] || [])[0].id); return; }
+    }
+    if (isCampaignComplete(progress)) { loadLevel(`endless-${ENDLESS_START}`); return; }
     loadLevel(level.id);
   }
 
@@ -1097,8 +1552,13 @@ export function mount(root, context = {}) {
       const pid = packBtn.dataset.pack;
       if (!isPackUnlocked(pid, progress)) return;
       progress.selectedPack = pid;
-      const first = LEVELS_BY_PACK[pid].find((l) => isLevelUnlocked(l, progress)) || LEVELS_BY_PACK[pid][0];
-      loadLevel(first.id);
+      if (pid === "endless") {
+        const n = Math.max(ENDLESS_START, (progress.endlessBest || ENDLESS_START - 1) + 1);
+        loadLevel(`endless-${n}`);
+        return;
+      }
+      const first = (LEVELS_BY_PACK[pid] || []).find((l) => isLevelUnlocked(l, progress)) || (LEVELS_BY_PACK[pid] || [])[0];
+      if (first) loadLevel(first.id);
       return;
     }
     const lvlBtn = t.closest("[data-level]");
@@ -1127,10 +1587,8 @@ export function mount(root, context = {}) {
           renderSide(); render(); if (checkWin()) onWin();
         }
       } else if (v === "unlock") {
-        for (const l of LEVELS) progress.solved[l.id] = progress.solved[l.id] || false; // keep existing
-        // force unlock by marking previous pack complete? easier: mark all but last of each pack solved? No, better just allow pack access by setting unlock override.
-        // Simpler: mark all levels of first 3 packs solved.
-        for (const pid of ["easy","medium","hard"]) for (const l of LEVELS_BY_PACK[pid]) progress.solved[l.id] = true;
+        for (const l of LEVELS) progress.solved[l.id] = true;
+        progress.endlessBest = Math.max(progress.endlessBest || 0, ENDLESS_START - 1);
         saveProgress(progress); renderSide(); render();
       } else if (v === "resetprog") {
         progress = defaultProgress(); saveProgress(progress); bestScore = 0; try { localStorage.removeItem(META.bestKey); } catch {} loadLevel("easy-1");

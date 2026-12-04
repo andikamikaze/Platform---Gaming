@@ -92,6 +92,142 @@ const ARROW_CHAR = { up: "↑", down: "↓", left: "←", right: "→" };
 const ARROW_ROT = { up: "0deg", right: "90deg", down: "180deg", left: "270deg" };
 const ARROW_SVG = iconSVG("arrowUp", { size: 24, strokeWidth: 3 });
 
+const STORAGE_KEY = "blockPaintProgress_v1";
+const PROGRESS_SCHEMA = 1;
+const CAMPAIGN_LEVELS = 100;
+
+/* 100 handcrafted predefined levels (static, in-file). Level 101+ uses endless generator. */
+const LEVELS = [
+  { id:  1, w:4, h:4, start:[1,1], walls:[[3,0]] },
+  { id:  2, w:4, h:4, start:[1,1], walls:[[3,3]] },
+  { id:  3, w:4, h:4, start:[1,0], walls:[[3,0]] },
+  { id:  4, w:4, h:4, start:[2,2], walls:[[0,0]] },
+  { id:  5, w:4, h:4, start:[1,2], walls:[[0,0],[2,1]] },
+  { id:  6, w:4, h:4, start:[1,3], walls:[[1,0],[3,2]] },
+  { id:  7, w:4, h:4, start:[2,1], walls:[[2,2],[1,2]] },
+  { id:  8, w:4, h:4, start:[3,1], walls:[[0,0],[0,3]] },
+  { id:  9, w:4, h:4, start:[2,2], walls:[[2,1],[0,0],[2,3]] },
+  { id: 10, w:4, h:4, start:[2,2], walls:[[3,1],[0,3],[1,1]] },
+  { id: 11, w:4, h:4, start:[3,2], walls:[[3,0],[2,3]] },
+  { id: 12, w:4, h:4, start:[0,2], walls:[[3,0],[1,1]] },
+  { id: 13, w:4, h:4, start:[2,3], walls:[[3,0],[1,2]] },
+  { id: 14, w:4, h:4, start:[0,0], walls:[[2,0],[0,1],[3,0]] },
+  { id: 15, w:4, h:4, start:[3,3], walls:[[1,3],[3,1],[1,1]] },
+  { id: 16, w:4, h:5, start:[0,4], walls:[[0,3],[3,1],[3,2]] },
+  { id: 17, w:4, h:5, start:[2,3], walls:[[1,0],[0,0],[3,0],[0,1]] },
+  { id: 18, w:4, h:5, start:[1,4], walls:[[3,4],[0,0],[3,0],[1,2]] },
+  { id: 19, w:4, h:5, start:[2,1], walls:[[2,4],[3,0],[2,3],[2,0]] },
+  { id: 20, w:4, h:5, start:[0,2], walls:[[2,3],[2,2],[0,0],[2,1],[1,3]] },
+  { id: 21, w:4, h:5, start:[2,3], walls:[[3,2],[0,0]] },
+  { id: 22, w:5, h:4, start:[0,1], walls:[[0,0],[4,3]] },
+  { id: 23, w:4, h:5, start:[1,1], walls:[[3,3],[3,4]] },
+  { id: 24, w:5, h:4, start:[2,2], walls:[[3,0],[0,0],[3,2]] },
+  { id: 25, w:4, h:5, start:[1,2], walls:[[3,0],[0,3],[3,3]] },
+  { id: 26, w:5, h:4, start:[1,2], walls:[[4,2],[0,2],[3,0]] },
+  { id: 27, w:4, h:5, start:[2,3], walls:[[1,2],[1,3],[0,2],[1,1]] },
+  { id: 28, w:5, h:4, start:[4,2], walls:[[0,2],[1,2],[0,3],[4,3]] },
+  { id: 29, w:4, h:5, start:[2,2], walls:[[3,1],[1,4],[2,0],[3,0]] },
+  { id: 30, w:5, h:4, start:[0,2], walls:[[1,2],[1,3],[1,0],[0,0],[3,2]] },
+  { id: 31, w:5, h:5, start:[1,3], walls:[[3,1],[0,2],[4,3]] },
+  { id: 32, w:5, h:5, start:[3,1], walls:[[2,3],[1,1],[2,4]] },
+  { id: 33, w:5, h:5, start:[4,3], walls:[[0,0],[2,4],[1,3]] },
+  { id: 34, w:5, h:5, start:[3,0], walls:[[0,2],[2,4],[4,3]] },
+  { id: 35, w:5, h:5, start:[2,1], walls:[[2,0],[1,2],[3,0],[2,4]] },
+  { id: 36, w:5, h:5, start:[3,4], walls:[[2,1],[3,3],[3,1],[0,2]] },
+  { id: 37, w:5, h:5, start:[1,4], walls:[[4,1],[4,4],[0,2],[1,0]] },
+  { id: 38, w:5, h:5, start:[2,1], walls:[[4,0],[3,4],[2,3],[0,1]] },
+  { id: 39, w:5, h:5, start:[3,3], walls:[[4,1],[0,4],[1,0],[0,3],[3,4]] },
+  { id: 40, w:5, h:5, start:[2,4], walls:[[4,4],[0,0],[2,2],[2,1],[1,3]] },
+  { id: 41, w:5, h:5, start:[4,2], walls:[[0,4],[1,0],[2,2],[4,4],[4,1]] },
+  { id: 42, w:5, h:5, start:[2,0], walls:[[0,0],[2,4],[4,0],[4,3],[1,4]] },
+  { id: 43, w:5, h:5, start:[2,0], walls:[[2,3],[4,0],[3,4],[4,1],[1,3],[0,0]] },
+  { id: 44, w:5, h:5, start:[1,3], walls:[[1,0],[4,3],[1,1],[0,0],[0,3],[3,1]] },
+  { id: 45, w:5, h:5, start:[4,1], walls:[[2,2],[2,3],[1,2],[2,0],[1,4],[1,3]] },
+  { id: 46, w:5, h:5, start:[3,3], walls:[[2,1],[1,3],[2,0],[0,3]] },
+  { id: 47, w:5, h:5, start:[4,0], walls:[[3,0],[2,4],[1,1],[3,1]] },
+  { id: 48, w:5, h:5, start:[1,4], walls:[[2,2],[2,3],[1,2],[2,0]] },
+  { id: 49, w:5, h:5, start:[2,0], walls:[[3,4],[4,0],[3,3],[2,4]] },
+  { id: 50, w:5, h:5, start:[3,2], walls:[[1,2],[4,4],[2,0],[4,3],[1,3]] },
+  { id: 51, w:5, h:5, start:[0,2], walls:[[2,0],[4,3],[3,1],[1,4],[4,4]] },
+  { id: 52, w:5, h:5, start:[4,0], walls:[[0,2],[2,3],[3,2],[4,2],[3,1]] },
+  { id: 53, w:5, h:5, start:[0,2], walls:[[4,1],[2,1],[0,4],[4,3],[1,1]] },
+  { id: 54, w:5, h:5, start:[4,2], walls:[[1,4],[1,1],[3,0],[0,4],[0,0],[4,3]] },
+  { id: 55, w:5, h:5, start:[0,3], walls:[[4,0],[0,4],[2,2],[1,1],[3,2],[0,2]] },
+  { id: 56, w:5, h:5, start:[2,3], walls:[[2,2],[4,1],[1,1],[1,2],[1,0],[3,4]] },
+  { id: 57, w:5, h:5, start:[4,4], walls:[[1,0],[2,3],[3,2],[0,2],[4,3],[3,3]] },
+  { id: 58, w:5, h:5, start:[3,1], walls:[[2,2],[0,3],[1,2],[4,4],[2,3],[0,4],[4,0]] },
+  { id: 59, w:5, h:5, start:[1,2], walls:[[3,4],[2,0],[1,1],[0,3],[3,1],[3,3],[0,4]] },
+  { id: 60, w:5, h:5, start:[0,3], walls:[[4,0],[4,1],[0,2],[4,4],[1,2],[1,3],[3,2]] },
+  { id: 61, w:5, h:6, start:[1,3], walls:[[2,0],[1,2],[2,2],[1,4],[3,5],[4,2]] },
+  { id: 62, w:5, h:5, start:[0,3], walls:[[2,3],[3,1],[3,3],[3,0],[4,0]] },
+  { id: 63, w:5, h:5, start:[4,0], walls:[[4,3],[1,2],[1,1],[0,1],[0,4]] },
+  { id: 64, w:5, h:6, start:[4,4], walls:[[3,5],[2,0],[2,1],[3,3],[0,2],[2,4]] },
+  { id: 65, w:5, h:5, start:[2,4], walls:[[1,2],[4,1],[2,2],[0,0],[1,3],[3,2]] },
+  { id: 66, w:5, h:5, start:[3,1], walls:[[3,0],[0,0],[2,1],[0,1],[0,4],[4,3]] },
+  { id: 67, w:5, h:6, start:[3,1], walls:[[3,3],[4,5],[4,1],[4,0],[1,3],[1,4]] },
+  { id: 68, w:5, h:5, start:[4,3], walls:[[0,1],[1,2],[0,0],[4,4],[4,1],[3,1]] },
+  { id: 69, w:5, h:5, start:[1,2], walls:[[4,0],[3,3],[3,4],[0,4],[0,3],[2,3],[0,2]] },
+  { id: 70, w:5, h:6, start:[4,3], walls:[[1,5],[2,1],[2,0],[2,2],[4,0],[1,0],[0,0]] },
+  { id: 71, w:5, h:5, start:[4,2], walls:[[1,3],[1,1],[4,4],[3,0],[0,4],[4,0],[3,3]] },
+  { id: 72, w:5, h:5, start:[2,1], walls:[[4,4],[0,3],[3,4],[4,3],[1,1],[2,4],[1,2]] },
+  { id: 73, w:5, h:6, start:[2,5], walls:[[4,2],[2,1],[2,2],[2,0],[4,0],[4,5],[0,0],[3,0]] },
+  { id: 74, w:5, h:5, start:[1,2], walls:[[2,2],[3,2],[1,4],[0,4],[4,2],[0,0],[2,0],[1,0]] },
+  { id: 75, w:5, h:5, start:[2,3], walls:[[3,3],[0,4],[4,4],[4,0],[2,2],[3,4],[2,1],[0,1]] },
+  { id: 76, w:5, h:6, start:[4,5], walls:[[2,0],[0,4],[0,3],[3,2],[3,4],[1,4]] },
+  { id: 77, w:6, h:5, start:[3,3], walls:[[5,4],[4,2],[0,2],[2,3],[2,2],[3,2]] },
+  { id: 78, w:5, h:6, start:[0,1], walls:[[3,2],[2,4],[3,1],[0,5],[2,5],[4,5]] },
+  { id: 79, w:6, h:5, start:[3,2], walls:[[5,2],[2,4],[0,2],[0,1],[2,1],[4,2]] },
+  { id: 80, w:5, h:6, start:[0,4], walls:[[0,0],[3,2],[4,1],[4,5],[1,4],[1,5],[1,3]] },
+  { id: 81, w:6, h:5, start:[1,1], walls:[[1,4],[2,1],[5,2],[0,3],[0,4],[1,3],[1,2]] },
+  { id: 82, w:5, h:6, start:[3,2], walls:[[0,0],[2,4],[2,5],[3,1],[2,2],[0,4],[4,4]] },
+  { id: 83, w:6, h:5, start:[0,4], walls:[[5,4],[1,1],[2,3],[3,3],[0,2],[5,0],[4,4]] },
+  { id: 84, w:5, h:6, start:[1,4], walls:[[0,1],[0,5],[1,5],[4,5],[4,3],[3,2],[0,0],[4,0]] },
+  { id: 85, w:6, h:5, start:[5,0], walls:[[4,3],[2,3],[0,4],[2,1],[3,0],[5,1],[2,2],[0,3]] },
+  { id: 86, w:5, h:6, start:[2,4], walls:[[3,5],[0,1],[0,0],[2,3],[4,0],[4,3],[3,0],[3,3]] },
+  { id: 87, w:6, h:5, start:[3,2], walls:[[2,3],[3,0],[4,0],[0,0],[2,4],[5,0],[4,3],[5,3]] },
+  { id: 88, w:5, h:6, start:[3,2], walls:[[1,0],[4,0],[0,5],[3,3],[0,4],[3,5],[0,0],[3,4],[4,5]] },
+  { id: 89, w:6, h:5, start:[0,2], walls:[[4,3],[3,4],[0,4],[4,4],[1,4],[2,2],[3,3],[2,0],[1,2]] },
+  { id: 90, w:5, h:6, start:[4,1], walls:[[4,4],[3,3],[2,2],[2,3],[0,2],[4,0],[0,1],[3,2],[0,3]] },
+  { id: 91, w:6, h:5, start:[2,0], walls:[[4,0],[4,1],[5,4],[0,0],[0,4],[5,0],[3,2]] },
+  { id: 92, w:5, h:6, start:[3,2], walls:[[0,3],[4,1],[3,3],[4,3],[0,0],[3,4],[3,1]] },
+  { id: 93, w:6, h:5, start:[1,3], walls:[[4,0],[0,4],[5,4],[0,1],[2,1],[3,0],[0,0]] },
+  { id: 94, w:5, h:6, start:[0,1], walls:[[0,5],[1,5],[2,5],[4,0],[4,4],[3,3],[2,3],[0,2]] },
+  { id: 95, w:6, h:5, start:[1,3], walls:[[5,4],[1,1],[5,2],[5,3],[0,1],[1,2],[2,2],[4,4]] },
+  { id: 96, w:5, h:6, start:[3,1], walls:[[4,0],[3,3],[1,3],[4,5],[2,2],[4,1],[1,2],[1,4]] },
+  { id: 97, w:6, h:5, start:[2,3], walls:[[5,2],[3,0],[0,0],[5,3],[4,0],[5,4],[4,3],[4,4],[4,2]] },
+  { id: 98, w:5, h:6, start:[1,1], walls:[[4,2],[4,4],[0,0],[0,3],[1,4],[4,3],[1,0],[4,5],[3,5]] },
+  { id: 99, w:6, h:5, start:[2,3], walls:[[4,4],[5,0],[0,2],[1,2],[5,4],[0,4],[5,3],[3,3],[0,3]] },
+  { id:100, w:5, h:6, start:[0,5], walls:[[2,1],[1,4],[1,2],[0,3],[0,4],[2,2],[3,1],[0,2],[4,3],[1,1]] },
+];
+
+function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function rand() {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1 };
+}
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+        const unlocked = Math.max(1, Math.min(9999, Math.floor(Number(raw.unlocked) || 1)));
+        return { schema: PROGRESS_SCHEMA, unlocked };
+    } catch {
+        return freshProgress();
+    }
+}
+function saveProgress(p) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, schema: PROGRESS_SCHEMA })); } catch {}
+}
+
 /* Luncuran: berhenti di dinding / tepi arena. */
 function slide(cells, pos, dir, block) {
     const h = cells.length, w = cells[0].length;
@@ -177,7 +313,7 @@ function corridorLevel(w, h) {
 }
 
 /* Random walls + random start, di-retry sampai BFS membuktikan solvable. */
-function genLevel(w, h, wallCount) {
+function genLevel(w, h, wallCount, rng = Math.random) {
     const size = w * h;
     let wc = Math.max(0, Math.min((wallCount || 0) | 0, size - 8));
     if (size - wc > 20) wc = size - 20; // jaga state space bitmask tetap kecil
@@ -189,26 +325,65 @@ function genLevel(w, h, wallCount) {
         const walls = [];
         let guard = 0;
         while (walls.length < wc && guard++ < 300) {
-            const f = (Math.random() * size) | 0;
+            const f = (rng() * size) | 0;
             const fy = (f / w) | 0, fx = f % w;
             if (!cells[fy][fx]) { cells[fy][fx] = 1; walls.push(f); }
         }
         const open = [];
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!cells[y][x]) open.push({ x, y });
         if (open.length < 2 || open.length > 20) continue;
-        const level = { w, h, walls, cells, start: open[(Math.random() * open.length) | 0], free: open.length };
+        const level = { w, h, walls, cells, start: open[(rng() * open.length) | 0], free: open.length };
         if (!connected(level)) continue;
         if (solveBFS(level, budget).ok) return level; // terbukti solvable
     }
     return corridorLevel(w, h); // dijamin solvable secara konstruktif
 }
 
-function levelCfg(n) {
-    if (n <= 1) return { w: 4, h: 4, walls: 1 };
-    if (n === 2) return { w: 4, h: 4, walls: 2 };
-    if (n === 3) return { w: 4, h: 5, walls: 2 };
-    if (n === 4) return { w: 4, h: 5, walls: 3 };
-    return { w: 5, h: 5, walls: 5 };
+function endlessCfg(n) {
+    const tier = Math.max(0, n - CAMPAIGN_LEVELS - 1);
+    const w = tier % 4 < 2 ? 5 : 6;
+    const h = tier % 3 === 0 ? 5 : 6;
+    const walls = Math.min(8, 4 + Math.floor(tier / 8));
+    return { w, h, walls };
+}
+
+function generateEndlessLevel(n) {
+    const rng = mulberry32(0xB10C * n + 0x5A17);
+    const cfg = endlessCfg(n);
+    return genLevel(cfg.w, cfg.h, cfg.walls, rng);
+}
+
+function buildLevelFromSpec(spec) {
+    const { w, h, start, walls } = spec;
+    const cells = [];
+    for (let y = 0; y < h; y++) cells.push(new Array(w).fill(0));
+    const wallIdx = [];
+    for (const [wx, wy] of walls) {
+        if (wx >= 0 && wx < w && wy >= 0 && wy < h && !cells[wy][wx]) {
+            cells[wy][wx] = 1;
+            wallIdx.push(wy * w + wx);
+        }
+    }
+    let free = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!cells[y][x]) free++;
+    const sx = start && Number.isFinite(start[0]) ? start[0] : 0;
+    const sy = start && Number.isFinite(start[1]) ? start[1] : 0;
+    const safeStart = (sx >= 0 && sx < w && sy >= 0 && sy < h && !cells[sy][sx]) ? { x: sx, y: sy } : null;
+    let resolvedStart = safeStart;
+    if (!resolvedStart) {
+        for (let y = 0; y < h && !resolvedStart; y++) for (let x = 0; x < w; x++) if (!cells[y][x]) { resolvedStart = { x, y }; break; }
+    }
+    return { w, h, cells, walls: wallIdx, start: resolvedStart || { x: 0, y: 0 }, free };
+}
+
+function getLevelDef(n) {
+    const levelNo = Math.max(1, Math.floor(Number(n) || 1));
+    if (levelNo <= CAMPAIGN_LEVELS) {
+        const spec = LEVELS[levelNo - 1] || LEVELS[0];
+        return { ...buildLevelFromSpec(spec), predefined: true, levelNo };
+    }
+    const generated = generateEndlessLevel(levelNo);
+    return { ...generated, predefined: false, levelNo };
 }
 
 /* Cek semua posisi yang bisa dicapai (multi-luncuran), bukan hanya satu luncuran. */
@@ -318,14 +493,15 @@ function paintedCount(st) {
 }
 
 function makeState(levelNo) {
-    const cfg = levelCfg(levelNo);
-    const level = genLevel(cfg.w, cfg.h, cfg.walls);
+    const n = Math.max(1, Math.floor(Number(levelNo) || 1));
+    const level = getLevelDef(n);
     const start = { x: level.start.x, y: level.start.y };
     const painted = new Array(level.w * level.h).fill(0);
     painted[start.y * level.w + start.x] = 1;
     return {
-        v: 2, levelNo,
+        v: 3, levelNo: n,
         level: { w: level.w, h: level.h, cells: level.cells, walls: level.walls, free: level.free },
+        predefined: !!level.predefined,
         start, puck: { x: start.x, y: start.y }, painted, moves: 0,
         status: "playing", won: null, lastPath: [],
     };
@@ -337,6 +513,7 @@ export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"block-paint"), GAME_CSS);
     const { onExit = () => { } , category = META.category } = context;
     let state = null;
+    let progress = loadProgress();
     let helpOpen = true, cheatsOpen = false, paused = false, routeOpen = false, routeShown = false;
 
     /* ---------- shell: HUD + board + overlays ---------- */
@@ -476,9 +653,18 @@ export function mount(root, context = {}) {
     };
 
     /* ---------- aturan main ---------- */
+    function persistProgress() {
+        if (!state) return;
+        if (state.won && state.levelNo >= progress.unlocked) {
+            progress.unlocked = Math.min(9999, state.levelNo + 1);
+            saveProgress(progress);
+        }
+    }
+
     function finish(won) {
         state.status = "over";
         state.won = won;
+        if (won) persistProgress();
     }
 
     function checkEnd() {
@@ -556,7 +742,25 @@ export function mount(root, context = {}) {
             case "cheat": applyCheat(action.kind); publish(); return;
             case "restart": restartLevel(); publish(); return;
             case "new": state = makeState(state.levelNo + 1); publish(); return;
-            case "reshuffle": state = makeState(state.levelNo); publish(); return;
+            case "reshuffle": {
+                if (state.levelNo > CAMPAIGN_LEVELS) {
+                    const cfg = endlessCfg(state.levelNo);
+                    const level = genLevel(cfg.w, cfg.h, cfg.walls);
+                    const start = { x: level.start.x, y: level.start.y };
+                    const painted = new Array(level.w * level.h).fill(0);
+                    painted[start.y * level.w + start.x] = 1;
+                    state = {
+                        v: 3, levelNo: state.levelNo,
+                        level: { w: level.w, h: level.h, cells: level.cells, walls: level.walls, free: level.free },
+                        predefined: false,
+                        start, puck: { x: start.x, y: start.y }, painted, moves: 0,
+                        status: "playing", won: null, lastPath: [],
+                    };
+                } else {
+                    state = makeState(state.levelNo);
+                }
+                publish(); return;
+            }
         }
     }
 
@@ -723,16 +927,22 @@ export function mount(root, context = {}) {
         hud.moves.textContent = String(state.moves);
 
         if (state.status === "over") {
+            const endless = state.levelNo > CAMPAIGN_LEVELS;
             hud.turn.textContent = state.won ? "Cleared" : "Stuck";
             statusEl.textContent = state.won ? "Level cleared" : "No more paint";
             const c = state.won ? "#22c55e" : "#a1a1aa";
             dotEl.style.background = c;
             turnDot.style.background = c;
-            resultTitle.textContent = state.won ? "Level cleared" : "Stuck";
-            resultSub.textContent = done + "/" + state.level.free + " cells in " + state.moves + " moves - Level " + state.levelNo;
+            if (state.won && state.levelNo === CAMPAIGN_LEVELS) {
+                resultTitle.textContent = "Campaign complete!";
+                resultSub.textContent = done + "/" + state.level.free + " cells in " + state.moves + " moves - Level 100 cleared. Endless mode unlocked from Level 101+.";
+            } else {
+                resultTitle.textContent = state.won ? "Level cleared" : "Stuck";
+                resultSub.textContent = done + "/" + state.level.free + " cells in " + state.moves + " moves - " + (endless ? "Endless " : "") + "Level " + state.levelNo;
+            }
         } else {
             hud.turn.textContent = "Your turn";
-            statusEl.textContent = "Slide to paint every cell";
+            statusEl.textContent = state.levelNo > CAMPAIGN_LEVELS ? "Endless: paint every cell" : "Slide to paint every cell";
             dotEl.style.background = "#4f46e5";
             turnDot.style.background = "#4f46e5";
         }
@@ -857,8 +1067,8 @@ export function mount(root, context = {}) {
     grid.addEventListener("click", onBoardClickCapture, true);
     document.addEventListener("keydown", onKey);
 
-    /* ---------- init: selalu singleplayer ---------- */
-    state = makeState(1);
+    /* ---------- init: campaign progress, level 101+ endless ---------- */
+    state = makeState(Math.max(1, progress.unlocked || 1));
     publish();
 
     return {

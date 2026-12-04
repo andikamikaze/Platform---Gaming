@@ -4,7 +4,8 @@
   - Fase "hafalkan": K bentuk unik muncul di sel acak selama (2000 + 400*K) ms.
   - Fase "letakkan": bentuk pindah ke baki (urutan acak). Seret / pilih lalu
     letakkan tiap bentuk ke sel asalnya. Benar +10, salah -1 nyawa (3 nyawa
-    untuk seluruh game). 6 ronde: 1-3 grid 4x4, 4-6 grid 5x5, K = min(2+ronde, 6).
+    untuk seluruh game). 100 level handcrafted, 101+ endless generator.
+    Level 1-100: kurva 3x3→5x5, 2-6 bentuk. Level 101+: 5x5/6x6 endless.
   - Mode: solo, vs bot (giliran bergantian, pembuka ronde diacak),
     2 pemain online (posisi P1/P2 diacak, host-authoritative).
   - Level selalu solvable: bentuk unik + sel unik + validator + fallback.
@@ -106,12 +107,15 @@ const GAME_CSS = `
 `;
 
 
+const PROGRESS_KEY = "rememberWhereCampaign_v1";
+const LEGACY_PROGRESS_KEY = "rememberWhereBest";
+
 export const META = {
     id: "remember-where", // harus sama dengan nama file tanpa .js
     name: "Remember Where",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Hafalkan posisi bentuk, lalu seret & letakkan tiap bentuk kembali ke sel asalnya. Solo, vs bot, atau 2 pemain.",
+    desc: "Hafalkan posisi bentuk, lalu seret & letakkan tiap bentuk kembali ke sel asalnya. 100 level handcrafted + endless 101+. Solo, vs bot, atau 2 pemain.",
     art:
         '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
         '<rect x="4" y="4" width="40" height="40" rx="4" stroke-opacity=".4" stroke-width="2"/>' +
@@ -124,14 +128,124 @@ export const META = {
         '<text x="37.33" y="37.4" font-size="9" font-family="inherit" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">?</text>' +
         "</svg>",
     bg: ["#ffe4e6", "#fecdd3"],
-    bestKey: "rememberWhereBest",
+    bestKey: PROGRESS_KEY,
 };
 
 /* ================= pure helpers (module scope) ================= */
 
 const SHAPES = ["circle", "square", "triangle", "diamond", "hexagon", "ring"];
 const COLORS = ["#f87171", "#fbbf24", "#34d399", "#38bdf8", "#a78bfa", "#f472b6"];
-const TOTAL_ROUNDS = 6;
+const PREDEFINED_LEVELS = 100;
+
+/* 100 handcrafted predefined levels (static, same file). Shape: { grid, objects:[{shape,cell}], tray } */
+const LEVELS = [
+    /* 1-10: 3x3/4x4 intro, 2-3 shapes */
+    { grid: 3, objects: [{ shape: "circle", cell: 0 }, { shape: "square", cell: 4 }], tray: ["square", "circle"] },
+    { grid: 3, objects: [{ shape: "triangle", cell: 2 }, { shape: "diamond", cell: 6 }], tray: ["diamond", "triangle"] },
+    { grid: 3, objects: [{ shape: "circle", cell: 8 }, { shape: "hexagon", cell: 1 }, { shape: "square", cell: 3 }], tray: ["hexagon", "circle", "square"] },
+    { grid: 3, objects: [{ shape: "ring", cell: 4 }, { shape: "triangle", cell: 0 }, { shape: "diamond", cell: 7 }], tray: ["triangle", "ring", "diamond"] },
+    { grid: 4, objects: [{ shape: "circle", cell: 0 }, { shape: "square", cell: 5 }, { shape: "triangle", cell: 15 }], tray: ["triangle", "circle", "square"] },
+    { grid: 4, objects: [{ shape: "diamond", cell: 3 }, { shape: "hexagon", cell: 6 }, { shape: "ring", cell: 12 }], tray: ["ring", "hexagon", "diamond"] },
+    { grid: 4, objects: [{ shape: "circle", cell: 1 }, { shape: "square", cell: 7 }, { shape: "triangle", cell: 8 }, { shape: "diamond", cell: 14 }], tray: ["diamond", "triangle", "square", "circle"] },
+    { grid: 4, objects: [{ shape: "hexagon", cell: 2 }, { shape: "ring", cell: 4 }, { shape: "circle", cell: 11 }, { shape: "square", cell: 13 }], tray: ["circle", "ring", "hexagon", "square"] },
+    { grid: 4, objects: [{ shape: "triangle", cell: 0 }, { shape: "diamond", cell: 5 }, { shape: "hexagon", cell: 10 }, { shape: "ring", cell: 15 }], tray: ["hexagon", "ring", "triangle", "diamond"] },
+    { grid: 4, objects: [{ shape: "circle", cell: 3 }, { shape: "square", cell: 6 }, { shape: "triangle", cell: 9 }, { shape: "diamond", cell: 12 }], tray: ["square", "diamond", "circle", "triangle"] },
+    /* 11-25: 4x4, 3-5 shapes, varied placements */
+    { grid: 4, objects: [{ shape: "ring", cell: 1 }, { shape: "hexagon", cell: 7 }, { shape: "circle", cell: 8 }], tray: ["circle", "hexagon", "ring"] },
+    { grid: 4, objects: [{ shape: "square", cell: 2 }, { shape: "triangle", cell: 9 }, { shape: "diamond", cell: 13 }, { shape: "ring", cell: 4 }], tray: ["ring", "diamond", "square", "triangle"] },
+    { grid: 4, objects: [{ shape: "circle", cell: 15 }, { shape: "hexagon", cell: 0 }, { shape: "square", cell: 10 }, { shape: "triangle", cell: 5 }], tray: ["triangle", "hexagon", "circle", "square"] },
+    { grid: 4, objects: [{ shape: "diamond", cell: 6 }, { shape: "ring", cell: 1 }, { shape: "circle", cell: 11 }, { shape: "hexagon", cell: 12 }], tray: ["circle", "diamond", "ring", "hexagon"] },
+    { grid: 4, objects: [{ shape: "square", cell: 3 }, { shape: "triangle", cell: 4 }, { shape: "diamond", cell: 14 }, { shape: "ring", cell: 9 }], tray: ["triangle", "ring", "square", "diamond"] },
+    { grid: 4, objects: [{ shape: "circle", cell: 0 }, { shape: "square", cell: 2 }, { shape: "triangle", cell: 7 }, { shape: "diamond", cell: 8 }, { shape: "hexagon", cell: 13 }], tray: ["hexagon", "triangle", "circle", "diamond", "square"] },
+    { grid: 4, objects: [{ shape: "ring", cell: 5 }, { shape: "circle", cell: 1 }, { shape: "square", cell: 10 }, { shape: "triangle", cell: 12 }, { shape: "diamond", cell: 15 }], tray: ["diamond", "square", "ring", "circle", "triangle"] },
+    { grid: 4, objects: [{ shape: "hexagon", cell: 3 }, { shape: "ring", cell: 6 }, { shape: "circle", cell: 9 }, { shape: "square", cell: 11 }, { shape: "triangle", cell: 14 }], tray: ["circle", "triangle", "hexagon", "square", "ring"] },
+    { grid: 4, objects: [{ shape: "diamond", cell: 0 }, { shape: "hexagon", cell: 4 }, { shape: "ring", cell: 7 }, { shape: "circle", cell: 10 }, { shape: "square", cell: 15 }], tray: ["ring", "square", "diamond", "circle", "hexagon"] },
+    { grid: 4, objects: [{ shape: "triangle", cell: 2 }, { shape: "diamond", cell: 5 }, { shape: "hexagon", cell: 8 }, { shape: "ring", cell: 11 }, { shape: "circle", cell: 13 }], tray: ["circle", "hexagon", "triangle", "ring", "diamond"] },
+    { grid: 4, objects: [{ shape: "square", cell: 1 }, { shape: "triangle", cell: 6 }, { shape: "diamond", cell: 9 }, { shape: "hexagon", cell: 12 }, { shape: "ring", cell: 14 }], tray: ["hexagon", "ring", "square", "diamond", "triangle"] },
+    { grid: 4, objects: [{ shape: "circle", cell: 4 }, { shape: "square", cell: 3 }, { shape: "triangle", cell: 11 }, { shape: "diamond", cell: 13 }, { shape: "hexagon", cell: 6 }], tray: ["triangle", "circle", "hexagon", "square", "diamond"] },
+    { grid: 4, objects: [{ shape: "ring", cell: 0 }, { shape: "circle", cell: 7 }, { shape: "square", cell: 8 }, { shape: "triangle", cell: 10 }, { shape: "diamond", cell: 15 }], tray: ["square", "ring", "diamond", "triangle", "circle"] },
+    { grid: 4, objects: [{ shape: "hexagon", cell: 1 }, { shape: "ring", cell: 2 }, { shape: "circle", cell: 5 }, { shape: "square", cell: 12 }, { shape: "triangle", cell: 14 }], tray: ["triangle", "circle", "ring", "hexagon", "square"] },
+    { grid: 4, objects: [{ shape: "diamond", cell: 3 }, { shape: "hexagon", cell: 4 }, { shape: "ring", cell: 9 }, { shape: "circle", cell: 6 }, { shape: "square", cell: 13 }], tray: ["circle", "square", "hexagon", "diamond", "ring"] },
+    /* 26-45: 4x4/5x5, 4-6 shapes, harder spacing */
+    { grid: 4, objects: [{ shape: "triangle", cell: 0 }, { shape: "diamond", cell: 3 }, { shape: "hexagon", cell: 12 }, { shape: "ring", cell: 15 }, { shape: "circle", cell: 5 }, { shape: "square", cell: 10 }], tray: ["square", "ring", "circle", "hexagon", "triangle", "diamond"] },
+    { grid: 4, objects: [{ shape: "circle", cell: 1 }, { shape: "square", cell: 4 }, { shape: "triangle", cell: 6 }, { shape: "diamond", cell: 9 }, { shape: "hexagon", cell: 11 }, { shape: "ring", cell: 14 }], tray: ["hexagon", "circle", "ring", "triangle", "square", "diamond"] },
+    { grid: 4, objects: [{ shape: "ring", cell: 2 }, { shape: "circle", cell: 7 }, { shape: "square", cell: 8 }, { shape: "triangle", cell: 13 }, { shape: "diamond", cell: 11 }, { shape: "hexagon", cell: 4 }], tray: ["triangle", "hexagon", "ring", "square", "diamond", "circle"] },
+    { grid: 4, objects: [{ shape: "diamond", cell: 0 }, { shape: "hexagon", cell: 5 }, { shape: "ring", cell: 10 }, { shape: "circle", cell: 15 }, { shape: "square", cell: 3 }, { shape: "triangle", cell: 12 }], tray: ["circle", "triangle", "diamond", "ring", "hexagon", "square"] },
+    { grid: 4, objects: [{ shape: "square", cell: 6 }, { shape: "triangle", cell: 1 }, { shape: "diamond", cell: 8 }, { shape: "hexagon", cell: 15 }, { shape: "ring", cell: 3 }, { shape: "circle", cell: 10 }], tray: ["ring", "diamond", "square", "circle", "hexagon", "triangle"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 0 }, { shape: "square", cell: 6 }, { shape: "triangle", cell: 12 }, { shape: "diamond", cell: 18 }], tray: ["diamond", "square", "circle", "triangle"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 4 }, { shape: "ring", cell: 8 }, { shape: "circle", cell: 16 }, { shape: "square", cell: 20 }], tray: ["circle", "ring", "hexagon", "square"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 2 }, { shape: "diamond", cell: 10 }, { shape: "hexagon", cell: 14 }, { shape: "ring", cell: 22 }], tray: ["hexagon", "triangle", "ring", "diamond"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 1 }, { shape: "square", cell: 7 }, { shape: "triangle", cell: 13 }, { shape: "diamond", cell: 19 }, { shape: "hexagon", cell: 23 }], tray: ["triangle", "hexagon", "circle", "diamond", "square"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 3 }, { shape: "circle", cell: 9 }, { shape: "square", cell: 11 }, { shape: "triangle", cell: 17 }, { shape: "diamond", cell: 21 }], tray: ["diamond", "circle", "ring", "square", "triangle"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 0 }, { shape: "ring", cell: 5 }, { shape: "circle", cell: 12 }, { shape: "square", cell: 18 }, { shape: "triangle", cell: 24 }], tray: ["square", "triangle", "hexagon", "circle", "ring"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 4 }, { shape: "hexagon", cell: 6 }, { shape: "ring", cell: 13 }, { shape: "circle", cell: 20 }, { shape: "square", cell: 22 }], tray: ["ring", "square", "diamond", "hexagon", "circle"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 1 }, { shape: "diamond", cell: 8 }, { shape: "hexagon", cell: 15 }, { shape: "ring", cell: 16 }, { shape: "circle", cell: 24 }], tray: ["circle", "hexagon", "triangle", "ring", "diamond"] },
+    { grid: 5, objects: [{ shape: "square", cell: 2 }, { shape: "triangle", cell: 9 }, { shape: "diamond", cell: 10 }, { shape: "hexagon", cell: 17 }, { shape: "ring", cell: 23 }], tray: ["hexagon", "ring", "square", "diamond", "triangle"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 3 }, { shape: "square", cell: 7 }, { shape: "triangle", cell: 11 }, { shape: "diamond", cell: 19 }, { shape: "hexagon", cell: 21 }], tray: ["triangle", "diamond", "circle", "hexagon", "square"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 0 }, { shape: "circle", cell: 8 }, { shape: "square", cell: 12 }, { shape: "triangle", cell: 16 }, { shape: "diamond", cell: 24 }], tray: ["diamond", "triangle", "ring", "circle", "square"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 4 }, { shape: "ring", cell: 6 }, { shape: "circle", cell: 18 }, { shape: "square", cell: 20 }, { shape: "triangle", cell: 22 }], tray: ["circle", "hexagon", "triangle", "ring", "square"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 1 }, { shape: "hexagon", cell: 9 }, { shape: "ring", cell: 13 }, { shape: "circle", cell: 17 }, { shape: "square", cell: 21 }, { shape: "triangle", cell: 5 }], tray: ["triangle", "circle", "ring", "diamond", "hexagon", "square"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 2 }, { shape: "square", cell: 10 }, { shape: "triangle", cell: 14 }, { shape: "diamond", cell: 18 }, { shape: "hexagon", cell: 22 }, { shape: "ring", cell: 6 }], tray: ["hexagon", "ring", "diamond", "square", "circle", "triangle"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 3 }, { shape: "circle", cell: 7 }, { shape: "square", cell: 11 }, { shape: "triangle", cell: 15 }, { shape: "diamond", cell: 23 }, { shape: "hexagon", cell: 19 }], tray: ["diamond", "hexagon", "triangle", "ring", "circle", "square"] },
+    /* 46-70: 5x5, 5-6 shapes, increasing challenge */
+    { grid: 5, objects: [{ shape: "ring", cell: 0 }, { shape: "circle", cell: 4 }, { shape: "square", cell: 12 }, { shape: "triangle", cell: 20 }, { shape: "diamond", cell: 24 }, { shape: "hexagon", cell: 8 }], tray: ["hexagon", "diamond", "ring", "square", "triangle", "circle"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 1 }, { shape: "square", cell: 5 }, { shape: "triangle", cell: 9 }, { shape: "diamond", cell: 13 }, { shape: "hexagon", cell: 17 }, { shape: "ring", cell: 21 }], tray: ["ring", "triangle", "circle", "hexagon", "square", "diamond"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 2 }, { shape: "hexagon", cell: 6 }, { shape: "ring", cell: 10 }, { shape: "circle", cell: 14 }, { shape: "square", cell: 18 }, { shape: "triangle", cell: 22 }], tray: ["circle", "diamond", "triangle", "ring", "hexagon", "square"] },
+    { grid: 5, objects: [{ shape: "square", cell: 3 }, { shape: "triangle", cell: 7 }, { shape: "diamond", cell: 11 }, { shape: "hexagon", cell: 15 }, { shape: "ring", cell: 19 }, { shape: "circle", cell: 23 }], tray: ["hexagon", "circle", "square", "ring", "triangle", "diamond"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 0 }, { shape: "circle", cell: 6 }, { shape: "square", cell: 12 }, { shape: "triangle", cell: 18 }, { shape: "diamond", cell: 24 }, { shape: "hexagon", cell: 16 }], tray: ["diamond", "hexagon", "triangle", "circle", "ring", "square"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 4 }, { shape: "square", cell: 8 }, { shape: "triangle", cell: 12 }, { shape: "diamond", cell: 16 }, { shape: "hexagon", cell: 20 }, { shape: "ring", cell: 10 }], tray: ["ring", "square", "hexagon", "diamond", "circle", "triangle"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 0 }, { shape: "diamond", cell: 2 }, { shape: "hexagon", cell: 14 }, { shape: "ring", cell: 22 }, { shape: "circle", cell: 11 }, { shape: "square", cell: 13 }], tray: ["circle", "ring", "square", "triangle", "hexagon", "diamond"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 1 }, { shape: "ring", cell: 3 }, { shape: "circle", cell: 15 }, { shape: "square", cell: 21 }, { shape: "triangle", cell: 9 }, { shape: "diamond", cell: 17 }], tray: ["triangle", "hexagon", "diamond", "circle", "ring", "square"] },
+    { grid: 5, objects: [{ shape: "square", cell: 5 }, { shape: "triangle", cell: 7 }, { shape: "diamond", cell: 19 }, { shape: "hexagon", cell: 23 }, { shape: "ring", cell: 11 }, { shape: "circle", cell: 13 }], tray: ["ring", "diamond", "hexagon", "square", "circle", "triangle"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 6 }, { shape: "square", cell: 8 }, { shape: "triangle", cell: 16 }, { shape: "diamond", cell: 18 }, { shape: "hexagon", cell: 2 }, { shape: "ring", cell: 22 }], tray: ["hexagon", "circle", "ring", "triangle", "square", "diamond"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 0 }, { shape: "hexagon", cell: 4 }, { shape: "ring", cell: 20 }, { shape: "circle", cell: 24 }, { shape: "square", cell: 7 }, { shape: "triangle", cell: 17 }], tray: ["square", "ring", "diamond", "triangle", "hexagon", "circle"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 1 }, { shape: "circle", cell: 9 }, { shape: "square", cell: 12 }, { shape: "triangle", cell: 15 }, { shape: "diamond", cell: 23 }, { shape: "hexagon", cell: 19 }], tray: ["triangle", "hexagon", "ring", "circle", "diamond", "square"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 3 }, { shape: "ring", cell: 5 }, { shape: "circle", cell: 11 }, { shape: "square", cell: 13 }, { shape: "triangle", cell: 21 }, { shape: "diamond", cell: 17 }], tray: ["circle", "diamond", "square", "hexagon", "ring", "triangle"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 2 }, { shape: "diamond", cell: 6 }, { shape: "hexagon", cell: 10 }, { shape: "ring", cell: 14 }, { shape: "circle", cell: 18 }, { shape: "square", cell: 22 }], tray: ["ring", "square", "triangle", "circle", "hexagon", "diamond"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 0 }, { shape: "square", cell: 8 }, { shape: "triangle", cell: 16 }, { shape: "diamond", cell: 24 }, { shape: "hexagon", cell: 4 }, { shape: "ring", cell: 20 }], tray: ["diamond", "ring", "hexagon", "circle", "triangle", "square"] },
+    { grid: 5, objects: [{ shape: "square", cell: 1 }, { shape: "triangle", cell: 7 }, { shape: "diamond", cell: 13 }, { shape: "hexagon", cell: 19 }, { shape: "ring", cell: 3 }, { shape: "circle", cell: 21 }], tray: ["circle", "hexagon", "ring", "square", "diamond", "triangle"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 4 }, { shape: "hexagon", cell: 6 }, { shape: "ring", cell: 18 }, { shape: "circle", cell: 22 }, { shape: "square", cell: 2 }, { shape: "triangle", cell: 14 }], tray: ["triangle", "circle", "diamond", "hexagon", "square", "ring"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 0 }, { shape: "circle", cell: 2 }, { shape: "square", cell: 10 }, { shape: "triangle", cell: 14 }, { shape: "diamond", cell: 22 }, { shape: "hexagon", cell: 24 }], tray: ["hexagon", "triangle", "ring", "square", "circle", "diamond"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 5 }, { shape: "ring", cell: 9 }, { shape: "circle", cell: 15 }, { shape: "square", cell: 19 }, { shape: "triangle", cell: 1 }, { shape: "diamond", cell: 23 }], tray: ["diamond", "circle", "hexagon", "ring", "square", "triangle"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 3 }, { shape: "diamond", cell: 7 }, { shape: "hexagon", cell: 11 }, { shape: "ring", cell: 13 }, { shape: "circle", cell: 17 }, { shape: "square", cell: 21 }], tray: ["square", "ring", "triangle", "hexagon", "diamond", "circle"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 4 }, { shape: "square", cell: 6 }, { shape: "triangle", cell: 8 }, { shape: "diamond", cell: 16 }, { shape: "hexagon", cell: 18 }, { shape: "ring", cell: 20 }], tray: ["ring", "hexagon", "diamond", "triangle", "square", "circle"] },
+    { grid: 5, objects: [{ shape: "square", cell: 0 }, { shape: "triangle", cell: 12 }, { shape: "diamond", cell: 24 }, { shape: "hexagon", cell: 2 }, { shape: "ring", cell: 10 }, { shape: "circle", cell: 14 }], tray: ["circle", "diamond", "ring", "hexagon", "triangle", "square"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 1 }, { shape: "hexagon", cell: 23 }, { shape: "ring", cell: 5 }, { shape: "circle", cell: 19 }, { shape: "square", cell: 7 }, { shape: "triangle", cell: 17 }], tray: ["triangle", "square", "circle", "ring", "hexagon", "diamond"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 2 }, { shape: "circle", cell: 22 }, { shape: "square", cell: 6 }, { shape: "triangle", cell: 18 }, { shape: "diamond", cell: 10 }, { shape: "hexagon", cell: 14 }], tray: ["hexagon", "diamond", "triangle", "square", "circle", "ring"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 0 }, { shape: "ring", cell: 24 }, { shape: "circle", cell: 3 }, { shape: "square", cell: 21 }, { shape: "triangle", cell: 11 }, { shape: "diamond", cell: 13 }], tray: ["diamond", "triangle", "square", "circle", "ring", "hexagon"] },
+    /* 71-90: 5x5, 6 shapes, tight patterns */
+    { grid: 5, objects: [{ shape: "circle", cell: 0 }, { shape: "square", cell: 1 }, { shape: "triangle", cell: 5 }, { shape: "diamond", cell: 6 }, { shape: "hexagon", cell: 12 }, { shape: "ring", cell: 18 }], tray: ["ring", "hexagon", "diamond", "triangle", "square", "circle"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 3 }, { shape: "circle", cell: 4 }, { shape: "square", cell: 8 }, { shape: "triangle", cell: 9 }, { shape: "diamond", cell: 16 }, { shape: "hexagon", cell: 22 }], tray: ["hexagon", "diamond", "triangle", "square", "circle", "ring"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 20 }, { shape: "ring", cell: 21 }, { shape: "circle", cell: 15 }, { shape: "square", cell: 16 }, { shape: "triangle", cell: 7 }, { shape: "diamond", cell: 13 }], tray: ["triangle", "circle", "ring", "hexagon", "square", "diamond"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 23 }, { shape: "hexagon", cell: 24 }, { shape: "ring", cell: 18 }, { shape: "circle", cell: 19 }, { shape: "square", cell: 11 }, { shape: "triangle", cell: 17 }], tray: ["square", "ring", "diamond", "hexagon", "circle", "triangle"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 2 }, { shape: "diamond", cell: 10 }, { shape: "hexagon", cell: 12 }, { shape: "ring", cell: 14 }, { shape: "circle", cell: 22 }, { shape: "square", cell: 6 }], tray: ["circle", "square", "ring", "hexagon", "diamond", "triangle"] },
+    { grid: 5, objects: [{ shape: "square", cell: 1 }, { shape: "triangle", cell: 3 }, { shape: "diamond", cell: 11 }, { shape: "hexagon", cell: 13 }, { shape: "ring", cell: 21 }, { shape: "circle", cell: 23 }], tray: ["ring", "circle", "hexagon", "diamond", "triangle", "square"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 0 }, { shape: "square", cell: 4 }, { shape: "triangle", cell: 6 }, { shape: "diamond", cell: 8 }, { shape: "hexagon", cell: 16 }, { shape: "ring", cell: 18 }], tray: ["hexagon", "ring", "triangle", "diamond", "circle", "square"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 20 }, { shape: "circle", cell: 24 }, { shape: "square", cell: 15 }, { shape: "triangle", cell: 19 }, { shape: "diamond", cell: 5 }, { shape: "hexagon", cell: 9 }], tray: ["diamond", "hexagon", "square", "triangle", "ring", "circle"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 1 }, { shape: "ring", cell: 7 }, { shape: "circle", cell: 13 }, { shape: "square", cell: 17 }, { shape: "triangle", cell: 23 }, { shape: "diamond", cell: 11 }], tray: ["triangle", "diamond", "square", "circle", "ring", "hexagon"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 3 }, { shape: "hexagon", cell: 5 }, { shape: "ring", cell: 11 }, { shape: "circle", cell: 13 }, { shape: "square", cell: 19 }, { shape: "triangle", cell: 21 }], tray: ["circle", "triangle", "ring", "hexagon", "square", "diamond"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 0 }, { shape: "diamond", cell: 2 }, { shape: "hexagon", cell: 10 }, { shape: "ring", cell: 12 }, { shape: "circle", cell: 20 }, { shape: "square", cell: 22 }], tray: ["square", "circle", "ring", "hexagon", "diamond", "triangle"] },
+    { grid: 5, objects: [{ shape: "square", cell: 4 }, { shape: "triangle", cell: 14 }, { shape: "diamond", cell: 24 }, { shape: "hexagon", cell: 6 }, { shape: "ring", cell: 16 }, { shape: "circle", cell: 8 }], tray: ["circle", "ring", "hexagon", "diamond", "triangle", "square"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 2 }, { shape: "square", cell: 10 }, { shape: "triangle", cell: 12 }, { shape: "diamond", cell: 14 }, { shape: "hexagon", cell: 22 }, { shape: "ring", cell: 18 }], tray: ["ring", "hexagon", "diamond", "triangle", "square", "circle"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 0 }, { shape: "circle", cell: 8 }, { shape: "square", cell: 12 }, { shape: "triangle", cell: 16 }, { shape: "diamond", cell: 24 }, { shape: "hexagon", cell: 4 }], tray: ["hexagon", "diamond", "triangle", "square", "circle", "ring"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 1 }, { shape: "ring", cell: 5 }, { shape: "circle", cell: 9 }, { shape: "square", cell: 15 }, { shape: "triangle", cell: 19 }, { shape: "diamond", cell: 23 }], tray: ["diamond", "triangle", "square", "circle", "ring", "hexagon"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 3 }, { shape: "hexagon", cell: 7 }, { shape: "ring", cell: 11 }, { shape: "circle", cell: 17 }, { shape: "square", cell: 21 }, { shape: "triangle", cell: 13 }], tray: ["triangle", "square", "circle", "ring", "hexagon", "diamond"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 6 }, { shape: "diamond", cell: 8 }, { shape: "hexagon", cell: 16 }, { shape: "ring", cell: 18 }, { shape: "circle", cell: 2 }, { shape: "square", cell: 22 }], tray: ["square", "circle", "ring", "hexagon", "diamond", "triangle"] },
+    { grid: 5, objects: [{ shape: "square", cell: 0 }, { shape: "triangle", cell: 4 }, { shape: "diamond", cell: 20 }, { shape: "hexagon", cell: 24 }, { shape: "ring", cell: 12 }, { shape: "circle", cell: 7 }], tray: ["circle", "ring", "hexagon", "diamond", "triangle", "square"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 1 }, { shape: "square", cell: 3 }, { shape: "triangle", cell: 21 }, { shape: "diamond", cell: 23 }, { shape: "hexagon", cell: 11 }, { shape: "ring", cell: 13 }], tray: ["ring", "hexagon", "diamond", "triangle", "square", "circle"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 5 }, { shape: "circle", cell: 9 }, { shape: "square", cell: 15 }, { shape: "triangle", cell: 19 }, { shape: "diamond", cell: 2 }, { shape: "hexagon", cell: 22 }], tray: ["hexagon", "diamond", "triangle", "square", "circle", "ring"] },
+    /* 91-100: 5x5, 6 shapes, milestone finale */
+    { grid: 5, objects: [{ shape: "hexagon", cell: 0 }, { shape: "ring", cell: 6 }, { shape: "circle", cell: 12 }, { shape: "square", cell: 18 }, { shape: "triangle", cell: 24 }, { shape: "diamond", cell: 4 }], tray: ["diamond", "triangle", "square", "circle", "ring", "hexagon"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 4 }, { shape: "hexagon", cell: 8 }, { shape: "ring", cell: 12 }, { shape: "circle", cell: 16 }, { shape: "square", cell: 20 }, { shape: "triangle", cell: 0 }], tray: ["triangle", "square", "circle", "ring", "hexagon", "diamond"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 1 }, { shape: "diamond", cell: 7 }, { shape: "hexagon", cell: 13 }, { shape: "ring", cell: 17 }, { shape: "circle", cell: 23 }, { shape: "square", cell: 9 }], tray: ["square", "circle", "ring", "hexagon", "diamond", "triangle"] },
+    { grid: 5, objects: [{ shape: "square", cell: 3 }, { shape: "triangle", cell: 5 }, { shape: "diamond", cell: 11 }, { shape: "hexagon", cell: 13 }, { shape: "ring", cell: 19 }, { shape: "circle", cell: 21 }], tray: ["circle", "ring", "hexagon", "diamond", "triangle", "square"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 2 }, { shape: "square", cell: 14 }, { shape: "triangle", cell: 22 }, { shape: "diamond", cell: 10 }, { shape: "hexagon", cell: 6 }, { shape: "ring", cell: 18 }], tray: ["ring", "hexagon", "diamond", "triangle", "square", "circle"] },
+    { grid: 5, objects: [{ shape: "ring", cell: 0 }, { shape: "circle", cell: 4 }, { shape: "square", cell: 20 }, { shape: "triangle", cell: 24 }, { shape: "diamond", cell: 2 }, { shape: "hexagon", cell: 22 }], tray: ["hexagon", "diamond", "triangle", "square", "circle", "ring"] },
+    { grid: 5, objects: [{ shape: "hexagon", cell: 1 }, { shape: "ring", cell: 9 }, { shape: "circle", cell: 11 }, { shape: "square", cell: 13 }, { shape: "triangle", cell: 15 }, { shape: "diamond", cell: 23 }], tray: ["diamond", "triangle", "square", "circle", "ring", "hexagon"] },
+    { grid: 5, objects: [{ shape: "diamond", cell: 0 }, { shape: "hexagon", cell: 8 }, { shape: "ring", cell: 16 }, { shape: "circle", cell: 24 }, { shape: "square", cell: 4 }, { shape: "triangle", cell: 12 }], tray: ["triangle", "square", "circle", "ring", "hexagon", "diamond"] },
+    { grid: 5, objects: [{ shape: "triangle", cell: 3 }, { shape: "diamond", cell: 7 }, { shape: "hexagon", cell: 11 }, { shape: "ring", cell: 13 }, { shape: "circle", cell: 17 }, { shape: "square", cell: 21 }], tray: ["square", "circle", "ring", "hexagon", "diamond", "triangle"] },
+    { grid: 5, objects: [{ shape: "circle", cell: 0 }, { shape: "square", cell: 4 }, { shape: "triangle", cell: 6 }, { shape: "diamond", cell: 18 }, { shape: "hexagon", cell: 20 }, { shape: "ring", cell: 24 }], tray: ["ring", "hexagon", "diamond", "triangle", "square", "circle"] },
+];
 
 const memorizeMs = (k) => 2000 + 400 * (k || 0);
 
@@ -176,13 +290,27 @@ function isSolvable(r) {
     );
 }
 
-/* Generator level acak yang dijamin bisa diselesaikan:
-   coba beberapa seed turunan, validasi, fallback deterministik bila perlu. */
-function genRound(seed, round) {
-    const size = round <= 3 ? 4 : 5;
-    const k = Math.min(2 + round, 6, SHAPES.length, size * size);
-    for (let a = 0; a < 8; a++) {
-        const rnd = mulberry32((seed + a * 0x9e3779b9) >>> 0);
+function normalizeLevel(def, levelNum) {
+    const grid = def.grid;
+    const objects = def.objects.map((o) => ({
+        id: o.shape,
+        shape: o.shape,
+        color: COLORS[SHAPES.indexOf(o.shape)] || COLORS[0],
+        cell: o.cell,
+    }));
+    const tray = (def.tray && def.tray.length === objects.length)
+        ? def.tray.slice()
+        : objects.map((o) => o.id).slice().reverse();
+    return { grid, k: objects.length, objects, tray, levelNum, isEndless: levelNum > PREDEFINED_LEVELS };
+}
+
+/* Endless generator for 101+. Deterministic by seed+levelNum, validated solvable/fair. */
+function generateEndlessLevel(levelNum, seed) {
+    const tier = levelNum - PREDEFINED_LEVELS; // 1..∞
+    const size = tier <= 30 ? 5 : 6;
+    const k = Math.min(6, SHAPES.length, size * size);
+    for (let a = 0; a < 12; a++) {
+        const rnd = mulberry32((seed + levelNum * 7919 + a * 0x9e3779b9) >>> 0);
         const cells = [];
         for (let i = 0; i < size * size; i++) cells.push(i);
         for (let i = 0; i < k; i++) {
@@ -199,14 +327,32 @@ function genRound(seed, round) {
             cell: cells[j],
         }));
         const tray = shuffle(objects.map((o) => o.id), rnd);
-        const r = { grid: size, k, objects, tray };
+        const r = { grid: size, k, objects, tray, levelNum, isEndless: true };
         if (isSolvable(r)) return r;
     }
-    /* fallback deterministik — dijamin valid */
+    /* deterministic fallback */
     const objects = SHAPES.slice(0, k).map((s, j) => ({
-        id: s, shape: s, color: COLORS[j], cell: j,
+        id: s, shape: s, color: COLORS[j], cell: j % (size * size),
     }));
-    return { grid: size, k, objects, tray: objects.map((o) => o.id).reverse() };
+    return { grid: size, k, objects, tray: objects.map((o) => o.id).reverse(), levelNum, isEndless: true };
+}
+
+function getLevel(levelNum, seed) {
+    if (levelNum <= PREDEFINED_LEVELS) {
+        const def = LEVELS[levelNum - 1];
+        if (def) {
+            const r = normalizeLevel(def, levelNum);
+            if (isSolvable(r)) return r;
+        }
+        // should not happen for handcrafted data; fallback to endless generator
+        return generateEndlessLevel(PREDEFINED_LEVELS + 1, seed);
+    }
+    return generateEndlessLevel(levelNum, seed);
+}
+
+/* Backward-compatible wrapper used by tests/debug. */
+function genRound(seed, round) {
+    return getLevel(round, seed);
 }
 
 /* ---------- SVG murni (tanpa emoji / aset) ---------- */
@@ -253,7 +399,7 @@ export function mount(root, context = {}) {
     hud: { keys: { best: "best" }, },
     info: [
     { raw: "<span class=\"rw-stat gui-chip\">Status <b data-hud=\"status\">Bersiap</b></span>" },
-    { raw: "<span class=\"rw-stat gui-chip\">Ronde <b data-hud=\"round\">1/6</b></span>" },
+    { raw: "<span class=\"rw-stat gui-chip\">Level <b data-hud=\"round\">1/100</b></span>" },
     { raw: "<span class=\"rw-stat gui-chip\">Bentuk <b data-hud=\"found\">0/0</b></span>" },
     { raw: "<span class=\"rw-stat gui-chip\">Nyawa <span class=\"rw-lives\" data-hud=\"lives\"></span></span>" },
     { raw: "<span data-hud=\"scores\" class=\"gui-chip\"></span>" },
@@ -273,7 +419,7 @@ export function mount(root, context = {}) {
         title: "How to play",
         closeLabel: "Close", closeAction: "help-close",
         sections: [
-      { title: "How to play", items: ["<b>1</b><span><strong>Hafalkan.</strong> Sejumlah bentuk unik muncul di sel acak selama 2000 + 400×jumlah bentuk milidetik (bar waktu menyusut).</span>","<b>2</b><span><strong>Bentuk tersembunyi.</strong> Semua bentuk pindah ke baki di bawah grid dalam urutan acak.</span>","<b>3</b><span><strong>Letakkan.</strong> Seret (drag &amp; drop) bentuk ke sel asalnya, atau klik/tap bentuk lalu klik/tap sel. Bisa juga lewat keyboard atau pad virtual.</span>","<b>4</b><span><strong>Skor.</strong> Benar: sel hijau, +10 poin. Salah: sel bergetar merah, −1 nyawa; bentuk kembali ke baki dan boleh dicoba di sel lain. 3 nyawa untuk seluruh game.</span>","<b>5</b><span><strong>Giliran.</strong> Mode bot / 2 pemain: giliran bergantian tiap percobaan. Pembuka tiap ronde diacak. Bonus cepat diberikan kepada yang menuntaskan ronde.</span>","<b>6</b><span><strong>Progresi.</strong> Ronde 1–3 grid 4×4, ronde 4–6 grid 5×5; jumlah bentuk = min(2 + ronde, 6).</span>"], paragraphs: [] }
+      { title: "How to play", items: ["<b>1</b><span><strong>Hafalkan.</strong> Sejumlah bentuk unik muncul di sel acak selama 2000 + 400×jumlah bentuk milidetik (bar waktu menyusut).</span>","<b>2</b><span><strong>Bentuk tersembunyi.</strong> Semua bentuk pindah ke baki di bawah grid dalam urutan acak.</span>","<b>3</b><span><strong>Letakkan.</strong> Seret (drag &amp; drop) bentuk ke sel asalnya, atau klik/tap bentuk lalu klik/tap sel. Bisa juga lewat keyboard atau pad virtual.</span>","<b>4</b><span><strong>Skor.</strong> Benar: sel hijau, +10 poin. Salah: sel bergetar merah, −1 nyawa; bentuk kembali ke baki dan boleh dicoba di sel lain. 3 nyawa untuk seluruh game.</span>","<b>5</b><span><strong>Giliran.</strong> Mode bot / 2 pemain: giliran bergantian tiap percobaan. Pembuka tiap level diacak. Bonus cepat diberikan kepada yang menuntaskan level.</span>","<b>6</b><span><strong>Progresi.</strong> 100 level handcrafted: 3x3→5x5, 2-6 bentuk, kurva naik bertahap. Level 101+ masuk mode endless generator (5x5/6x6, 6 bentuk).</span>"], paragraphs: [] }
         ],
         note: "Press H to reopen this guide",
         primary: "Got it", primaryAction: "help-close",
@@ -298,7 +444,7 @@ export function mount(root, context = {}) {
       },
     start: {
       title: "start",
-      body: "<div ><h2 >Remember Where</h2></div> <div class=\"rw-scroll\"> <p >Bentuk muncul sebentar di grid, lalu tersembunyi dan pindah ke baki. Tugasmu: mengembalikan setiap bentuk ke sel tempat ia muncul tadi.</p> <ol class=\"rw-howto\"> <li><b>1</b><span>Hafalkan posisi &amp; jenis tiap bentuk sebelum bar waktu habis.</span></li> <li><b>2</b><span>Seret bentuk dari baki ke selnya — atau klik bentuk lalu klik sel.</span></li> <li><b>3</b><span>Benar +10 poin. Salah −1 nyawa (3 nyawa untuk seluruh game). Tuntaskan 6 ronde!</span></li> </ol> <div data-start-local=\"\"> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-start=\"solo\">Main solo</button> <button class=\"gui-btn\" type=\"button\" data-start=\"bot\">Lawan bot</button> <button class=\"gui-btn\" type=\"button\" data-help=\"\">Cara main</button> </div> <p class=\"rw-hintline\" style=\"text-align:left\">Lawan bot: giliran bergantian, yang jalan duluan tiap ronde diacak.</p> </div> <div data-start-host=\"\" hidden=\"\"> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-start=\"versus\">Mulai 2 pemain</button> <button class=\"gui-btn\" type=\"button\" data-help=\"\">Cara main</button> </div> <p class=\"rw-hintline\" style=\"text-align:left\">Posisi pemain (P1/P2) diacak saat mulai. Giliran pertama tiap ronde juga acak.</p> </div> <div data-start-guest=\"\" hidden=\"\"> <p style=\"margin:0\">Menunggu host memulai permainan…</p> </div> </div>",
+      body: "<div ><h2 >Remember Where</h2></div> <div class=\"rw-scroll\"> <p >Bentuk muncul sebentar di grid, lalu tersembunyi dan pindah ke baki. Tugasmu: mengembalikan setiap bentuk ke sel tempat ia muncul tadi.</p> <ol class=\"rw-howto\"> <li><b>1</b><span>Hafalkan posisi &amp; jenis tiap bentuk sebelum bar waktu habis.</span></li> <li><b>2</b><span>Seret bentuk dari baki ke selnya — atau klik bentuk lalu klik sel.</span></li> <li><b>3</b><span>Benar +10 poin. Salah −1 nyawa (3 nyawa untuk seluruh game). Tuntaskan 100 level handcrafted, lalu lanjut ke endless 101+!</span></li> </ol> <div data-start-local=\"\"> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-start=\"solo\">Main solo</button> <button class=\"gui-btn\" type=\"button\" data-start=\"bot\">Lawan bot</button> <button class=\"gui-btn\" type=\"button\" data-help=\"\">Cara main</button> </div> <p class=\"rw-hintline\" style=\"text-align:left\">Lawan bot: giliran bergantian, yang jalan duluan tiap level diacak.</p> </div> <div data-start-host=\"\" hidden=\"\"> <div > <button class=\"gui-btn gui-primary\" type=\"button\" data-start=\"versus\">Mulai 2 pemain</button> <button class=\"gui-btn\" type=\"button\" data-help=\"\">Cara main</button> </div> <p class=\"rw-hintline\" style=\"text-align:left\">Posisi pemain (P1/P2) diacak saat mulai. Giliran pertama tiap level juga acak.</p> </div> <div data-start-guest=\"\" hidden=\"\"> <p style=\"margin:0\">Menunggu host memulai permainan…</p> </div> </div>",
     },
     over: {
       title: "over",
@@ -383,7 +529,11 @@ export function mount(root, context = {}) {
     let vpadOn = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     const cheats = { xray: false, slow: false, god: false };
     let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { /* abaikan */ }
+    try {
+        // Reset/version old progress: discard legacy random-era score, keep only campaign-v1 progress.
+        localStorage.removeItem(LEGACY_PROGRESS_KEY);
+        best = Number(localStorage.getItem(PROGRESS_KEY)) || 0;
+    } catch (e) { /* abaikan */ }
     /* Bantuan internal hanya otomatis muncul sekali per perangkat. */
     let seenHelp = true;
     try { seenHelp = localStorage.getItem("rw-help-seen") === "1"; } catch (e) { seenHelp = true; }
@@ -515,7 +665,7 @@ export function mount(root, context = {}) {
     function beginRound() {
         const s = state;
         clearTimers();
-        const r = genRound((s.seed + s.round * 7919) >>> 0, s.round);
+        const r = getLevel(s.round, s.seed);
         s.grid = r.grid; s.k = r.k; s.objects = r.objects; s.tray = r.tray;
         s.placed = {};
         s.phase = "memorize";
@@ -526,10 +676,11 @@ export function mount(root, context = {}) {
         s.memEndsAt = Date.now() + s.memMs;
         s.pickStartedAt = 0;
         s.noteSeq++;
+        const endlessTag = s.round > PREDEFINED_LEVELS ? " (Endless)" : "";
         s.note = {
             text: s.gameMode === "solo"
-                ? "Ronde " + s.round + ": hafalkan " + s.k + " bentuk!"
-                : "Ronde " + s.round + ": " + (s.gameMode === "bot"
+                ? "Level " + s.round + endlessTag + ": hafalkan " + s.k + " bentuk!"
+                : "Level " + s.round + endlessTag + ": " + (s.gameMode === "bot"
                     ? (s.first === 0 ? "kamu" : "bot")
                     : "P" + (s.first + 1)) + " jalan duluan",
         };
@@ -557,10 +708,13 @@ export function mount(root, context = {}) {
         s.scores[seat] += bonus;
         s.evSeq++; s.event = { kind: "clear", cell: -1, seat };
         s.noteSeq++;
+        const milestone = !skipped && s.round === PREDEFINED_LEVELS
+            ? " · 100 level selesai! Mode endless dimulai."
+            : "";
         s.note = {
             text: skipped
-                ? "Ronde " + s.round + " dilewati (cheat)"
-                : "Ronde " + s.round + " selesai · bonus cepat +" + bonus
+                ? "Level " + s.round + " dilewati (cheat)"
+                : "Level " + s.round + " selesai · bonus cepat +" + bonus + milestone
         };
         publish();
         clearTimers();
@@ -570,7 +724,6 @@ export function mount(root, context = {}) {
     function nextRound() {
         const s = state;
         if (!s || s.phase !== "clear") return;
-        if (s.round >= TOTAL_ROUNDS) { gameOver(true); return; }
         s.round++;
         beginRound();
     }
@@ -732,7 +885,9 @@ export function mount(root, context = {}) {
                     phase === "clear" ? "Ronde selesai" :
                         phase === "over" ? "Permainan selesai" : "Bersiap";
 
-        hud.round.textContent = (s ? s.round : 1) + "/" + TOTAL_ROUNDS;
+        hud.round.textContent = s
+            ? (s.round > PREDEFINED_LEVELS ? s.round + "/∞" : s.round + "/" + PREDEFINED_LEVELS)
+            : "1/" + PREDEFINED_LEVELS;
         hud.found.textContent = (s ? Object.keys(s.placed).length : 0) + "/" + (s ? s.k : 0);
         hud.lives.innerHTML = heartsHtml(s ? s.lives : 3);
         if (!s || s.gameMode === "solo") {
@@ -846,13 +1001,14 @@ export function mount(root, context = {}) {
             const r = s.result || { cleared: false, winner: null };
             let title, cls = "";
             if (!r.cleared) { title = "Nyawa habis"; cls = "rw-lose"; }
-            else if (s.gameMode === "solo") { title = "Semua ronde selesai!"; cls = "rw-win"; }
+            else if (s.gameMode === "solo") { title = "Campaign selesai!"; cls = "rw-win"; }
             else if (r.winner === null) { title = "Seri!"; }
             else if (r.winner === mySeat()) { title = "Kamu menang!"; cls = "rw-win"; }
             else { title = s.gameMode === "bot" ? "Bot menang" : "Lawan menang"; cls = "rw-lose"; }
             ovTitle.textContent = title;
             ovTitle.className = "rw-ov-title" + (cls ? " " + cls : "");
-            const lines = ["Ronde tercapai: " + s.round + "/" + TOTAL_ROUNDS];
+            const levelLabel = s.round > PREDEFINED_LEVELS ? s.round + " (endless)" : s.round + "/" + PREDEFINED_LEVELS;
+            const lines = ["Level tercapai: " + levelLabel];
             if (s.gameMode === "solo") {
                 lines.push("Skor akhir: " + s.scores[0] + " · Kesalahan: " + s.mistakes[0]);
             } else {

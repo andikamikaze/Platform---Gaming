@@ -109,17 +109,59 @@ export const META = {
     desc: "Ruang terkunci dengan kode acak — kumpulkan petunjuk dan keluar sebelum giliran habis.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="26" y="8" width="16" height="32" rx="2"/><circle cx="38" cy="26" r="1.6"/><path d="M26 14H8M6 14v-4h2v4"/><circle cx="16" cy="28" r="8"/><path d="M16 24v4l3 2"/></svg>',
     bg: ["#99f6e4", "#2dd4bf"],
-    bestKey: "escapeRoomBest",
+    bestKey: "escapeRoomCampaign_v1",
 };
 
 /* ---------------- aturan murni ---------------- */
 const AP_TURN = 3;
 const MAX_ROUNDS = 30;
-const LEVELS = 5;
-const LEVEL_NAME = ["Ruang Belajar", "Kantor", "Arsip", "Galeri", "Brankas Bawah Tanah"];
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "escapeRoomCampaign_v1";
+const OLD_PROGRESS_KEYS = ["escapeRoomBest", "escapeRoomBestTime"];
 const CARRIER_LABEL = { clock: "Jam", books: "Buku merah", blooms: "Bunga", desk: "Laci meja", vent: "Ventilasi", safe: "Brankas", poster: "Poster" };
 const CARRIER_ICON = { clock: "🕒", books: "📕", blooms: "🌸", desk: "🗄️", vent: "🪟", safe: "🔒", poster: "🖼️" };
 const OBJ_LABEL = { door: "pintu", painting: "lukisan", poster: "poster", clock: "jam", books: "rak buku", blooms: "tanaman", desk: "laci meja", vent: "ventilasi", safe: "brankas", rug: "karpet", sofa: "sofa", bin: "tempat sampah" };
+
+function clearLegacyProgress() {
+    try { for (const k of OLD_PROGRESS_KEYS) localStorage.removeItem(k); } catch (_) {}
+}
+function loadProgress() {
+    clearLegacyProgress();
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+        if (raw && raw.schemaVersion === 1) {
+            return {
+                schemaVersion: 1,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, parseInt(raw.unlocked, 10) || 1)),
+                bestLevel: Math.max(0, parseInt(raw.bestLevel, 10) || 0),
+                bestTurns: Math.max(0, parseInt(raw.bestTurns, 10) || 0),
+            };
+        }
+    } catch (_) {}
+    return { schemaVersion: 1, unlocked: 1, bestLevel: 0, bestTurns: 0 };
+}
+function saveProgress(p) {
+    try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+            schemaVersion: 1,
+            unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, p.unlocked | 0)),
+            bestLevel: Math.max(0, p.bestLevel | 0),
+            bestTurns: Math.max(0, p.bestTurns | 0),
+        }));
+    } catch (_) {}
+}
+
+const LEVEL_THEMES = [
+    "Ruang Belajar", "Kantor", "Arsip", "Galeri", "Brankas Bawah Tanah",
+    "Lobi Hotel", "Laboratorium", "Perpustakaan", "Studio Seni", "Ruang Kontrol",
+    "Gudang Tua", "Kabinet Rahasia", "Ruang Musik", "Observatorium", "Bengkel",
+    "Ruang Peta", "Apotek Lama", "Ruang Arsip Rahasia", "Kamar Kapten", "Ruang Jam",
+];
+function levelName(n) {
+    const id = Math.max(1, n | 0);
+    if (id <= CAMPAIGN_LEVELS) return LEVEL_THEMES[(id - 1) % LEVEL_THEMES.length] + " " + id;
+    return "Endless Room " + id;
+}
 const ITEM_LABEL = { key: "Kunci", screwdriver: "Obeng", crowbar: "Linggis", uv: "Senter UV" };
 const ITEM_ICON = { key: "🔑", screwdriver: "🪛", crowbar: "🧰", uv: "🔦" };
 const CONTAINER_REQ = { desk: "key", vent: "screwdriver", safe: "crowbar" };
@@ -160,32 +202,21 @@ function clueFor(rng, carrier, digit, level) {
     return { digit, text: "Catatan: 'setengah dari " + digit * 2 + "'." };
 }
 
-function genLayout(level, seed) {
-    const rng = mulberry32(seed);
-    const containers = ["desk"];
-    if (level >= 2) containers.push("vent");
-    if (level >= 3) containers.push("safe");
-    const poster = level >= 4;
-    const contents = { desk: {}, vent: {}, safe: {} };
-    if (level >= 2) contents.desk.item = "screwdriver";
-    if (level >= 3) contents.vent.item = "crowbar";
-    if (poster) contents.safe.item = "uv";
-    const lockedPool = containers.concat(poster ? ["poster"] : []);
-    let carriers = poster ? ["poster"] : [];
-    carriers.push(pick(rng, containers));
-    const rest = shuffle(rng, FREE_CARRIERS.concat(lockedPool.filter((c) => !carriers.includes(c))));
-    for (const c of rest) { if (carriers.length >= 4) break; carriers.push(c); }
-    carriers = shuffle(rng, carriers);
-    const order = shuffle(rng, carriers);
-    const clues = {};
-    for (const c of carriers) clues[c] = clueFor(rng, c, 1 + ri(rng, 9), level);
-    const code = order.map((c) => clues[c].digit).join("");
-    const orderLoc = level === 1 ? "painting" : pick(rng, containers);
-    for (const c of containers) {
-        if (c === orderLoc) contents[c].order = true;
-        if (carriers.includes(c)) contents[c].clue = true;
+function clueForStatic(carrier, digit, level) {
+    if (carrier === "clock") return { digit, text: "Jam berhenti tepat di angka " + digit + "." };
+    if (carrier === "books") return { digit, text: digit + " punggung buku berwarna merah." };
+    if (carrier === "blooms") return { digit, text: digit + " bunga sedang mekar." };
+    if (carrier === "poster") {
+        return level >= 41
+            ? { digit, text: "Coretan UV: " + "|".repeat(digit) + " (" + digit + " goresan)." }
+            : { digit, text: "Tinta UV memunculkan angka " + digit + "." };
     }
-    return { level, seed, containers, poster, contents, carriers, order, clues, code, orderLoc, keySource: pick(rng, FREE_SOURCES) };
+    // container/paper clues - deterministic by digit/level
+    const v = (digit + level) % 3;
+    if (level <= 15) return { digit, text: "Secarik kertas: angka " + digit + "." };
+    if (v === 0) { const a = Math.floor(digit / 2); return { digit, text: "Catatan: '" + a + " + " + (digit - a) + "'." }; }
+    if (v === 1) { const b = 1 + (level % 9); return { digit, text: "Catatan: '" + (digit + b) + " − " + b + "'." }; }
+    return { digit, text: "Catatan: 'setengah dari " + (digit * 2) + "'." };
 }
 
 function validateLayout(L) {
@@ -206,12 +237,272 @@ function validateLayout(L) {
     return L.carriers.every(acc) && acc(L.orderLoc);
 }
 
-function makeState(level) {
-    let seed = 0, layout = null, tries = 0;
-    do { seed = (Math.random() * 0xffffffff) >>> 0; layout = genLayout(level, seed); }
-    while (!validateLayout(layout) && ++tries < 25);
+function buildLayoutFromSpec(spec) {
+    const { level, seed, containers, poster, keySource, carriers, order, orderLoc, digitMap } = spec;
+    const contents = { desk: {}, vent: {}, safe: {} };
+    if (containers.includes("vent")) contents.desk.item = "screwdriver";
+    if (containers.includes("safe")) contents.vent.item = "crowbar";
+    if (poster) contents.safe.item = "uv";
+    for (const c of containers) {
+        if (c === orderLoc) contents[c].order = true;
+        if (carriers.includes(c)) contents[c].clue = true;
+    }
+    const clues = {};
+    for (const c of carriers) {
+        const d = digitMap[c];
+        clues[c] = clueForStatic(c, d, level);
+    }
+    const code = order.map((c) => clues[c].digit).join("");
+    const layout = {
+        level, seed: seed >>> 0, containers: containers.slice(), poster: !!poster,
+        contents, carriers: carriers.slice(), order: order.slice(), clues, code,
+        orderLoc, keySource, name: levelName(level),
+        objective: { type: "escape", codeLen: 4, maxRounds: MAX_ROUNDS },
+        hazard: { apPerTurn: AP_TURN, wrongCodeApPenalty: 2 },
+    };
+    return layout;
+}
+
+function genLayout(level, seed) {
+    const rng = mulberry32(seed >>> 0);
+    const tier = Math.max(1, level | 0);
+    const containers = ["desk"];
+    if (tier >= 2) containers.push("vent");
+    if (tier >= 3) containers.push("safe");
+    const poster = tier >= 4;
+    const contents = { desk: {}, vent: {}, safe: {} };
+    if (containers.includes("vent")) contents.desk.item = "screwdriver";
+    if (containers.includes("safe")) contents.vent.item = "crowbar";
+    if (poster) contents.safe.item = "uv";
+    const lockedPool = containers.concat(poster ? ["poster"] : []);
+    let carriers = poster ? ["poster"] : [];
+    carriers.push(pick(rng, containers));
+    const rest = shuffle(rng, FREE_CARRIERS.concat(lockedPool.filter((c) => !carriers.includes(c))));
+    for (const c of rest) { if (carriers.length >= 4) break; carriers.push(c); }
+    carriers = shuffle(rng, carriers);
+    const order = shuffle(rng, carriers);
+    const clues = {};
+    for (const c of carriers) clues[c] = clueFor(rng, c, 1 + ri(rng, 9), tier);
+    const code = order.map((c) => clues[c].digit).join("");
+    const orderLoc = tier <= 1 ? "painting" : pick(rng, containers);
+    for (const c of containers) {
+        if (c === orderLoc) contents[c].order = true;
+        if (carriers.includes(c)) contents[c].clue = true;
+    }
     return {
-        phase: "play", level, layout,
+        level: tier, seed: seed >>> 0, containers, poster, contents, carriers, order, clues, code, orderLoc,
+        keySource: pick(rng, FREE_SOURCES), name: levelName(tier),
+        objective: { type: "escape", codeLen: 4, maxRounds: MAX_ROUNDS },
+        hazard: { apPerTurn: AP_TURN, wrongCodeApPenalty: 2 },
+        endless: tier > CAMPAIGN_LEVELS,
+    };
+}
+
+function buildStaticLevels() {
+    const KS = FREE_SOURCES;
+    const CONT = {
+        A: ["desk"],
+        B: ["desk", "vent"],
+        C: ["desk", "vent", "safe"],
+    };
+    // 100 handcrafted curated specs. Each: [keySource, orderLoc, c1,c2,c3,c4, d1,d2,d3,d4]
+    // containers/poster derived by tier: 1-10 A/no, 11-20 B/no, 21-40 C/no, 41-100 C/yes
+    const SPECS = [
+        // 1-10: Ruang Belajar tutorial, desk only, painting order, 3 free + desk carriers
+        ["rug","painting","clock","books","blooms","desk",1,2,3,4],
+        ["sofa","painting","books","clock","desk","blooms",3,1,4,2],
+        ["bin","painting","blooms","desk","clock","books",5,2,1,3],
+        ["rug","painting","clock","blooms","books","desk",2,4,1,5],
+        ["sofa","painting","desk","clock","books","blooms",6,3,2,1],
+        ["bin","painting","books","blooms","desk","clock",4,5,2,3],
+        ["rug","painting","clock","desk","blooms","books",7,1,3,2],
+        ["sofa","painting","blooms","books","clock","desk",2,6,4,1],
+        ["bin","painting","desk","blooms","books","clock",3,1,5,4],
+        ["rug","painting","books","clock","desk","blooms",8,2,1,6],
+        // 11-20: Kantor, add vent, order can be in desk/vent
+        ["sofa","desk","clock","books","vent","blooms",2,3,4,1],
+        ["bin","vent","books","vent","clock","desk",5,1,2,3],
+        ["rug","desk","blooms","clock","desk","vent",1,6,2,4],
+        ["sofa","vent","clock","vent","books","blooms",3,2,5,1],
+        ["bin","desk","desk","books","clock","vent",4,1,3,2],
+        ["rug","vent","vent","blooms","clock","books",2,7,1,4],
+        ["sofa","desk","books","desk","vent","clock",6,3,1,2],
+        ["bin","vent","clock","books","vent","blooms",1,4,3,5],
+        ["rug","desk","blooms","vent","desk","clock",5,2,4,1],
+        ["sofa","vent","desk","clock","blooms","vent",3,8,2,1],
+        // 21-30: add safe, no poster
+        ["bin","desk","clock","desk","safe","books",4,1,2,3],
+        ["rug","vent","books","safe","vent","clock",2,5,1,6],
+        ["sofa","safe","blooms","desk","clock","safe",3,2,7,1],
+        ["bin","desk","safe","books","desk","blooms",1,4,3,2],
+        ["rug","vent","clock","vent","safe","books",6,1,2,5],
+        ["sofa","safe","desk","blooms","safe","clock",2,3,1,4],
+        ["bin","desk","books","clock","desk","safe",5,2,6,1],
+        ["rug","vent","safe","vent","books","blooms",1,3,4,2],
+        ["sofa","safe","clock","safe","desk","books",7,2,1,3],
+        ["bin","desk","blooms","desk","vent","safe",2,4,1,5],
+        // 31-40: safe, harder combos
+        ["rug","vent","desk","safe","clock","books",3,1,5,2],
+        ["sofa","safe","vent","clock","safe","blooms",4,6,1,3],
+        ["bin","desk","books","desk","safe","vent",2,1,3,4],
+        ["rug","vent","safe","blooms","vent","desk",5,2,4,1],
+        ["sofa","safe","clock","books","safe","desk",1,7,2,3],
+        ["bin","desk","vent","desk","blooms","safe",6,3,1,2],
+        ["rug","vent","books","safe","clock","vent",2,1,4,5],
+        ["sofa","safe","desk","vent","safe","books",3,2,5,1],
+        ["bin","desk","blooms","clock","desk","vent",8,1,2,4],
+        ["rug","safe","safe","books","blooms","desk",1,3,2,6],
+        // 41-50: poster+UV appears, all containers
+        ["sofa","desk","poster","clock","desk","books",2,4,1,3],
+        ["bin","vent","clock","poster","vent","blooms",5,1,3,2],
+        ["rug","safe","books","desk","poster","clock",3,2,6,1],
+        ["sofa","desk","poster","blooms","safe","desk",1,4,2,5],
+        ["bin","vent","vent","poster","clock","books",6,2,1,3],
+        ["rug","safe","desk","books","poster","safe",2,5,1,4],
+        ["sofa","desk","clock","poster","desk","blooms",4,3,2,1],
+        ["bin","vent","poster","vent","books","safe",1,2,7,3],
+        ["rug","safe","blooms","poster","clock","desk",3,1,4,2],
+        ["sofa","desk","safe","desk","poster","books",5,2,1,6],
+        // 51-60: poster mixes, trickier orderLoc
+        ["bin","vent","clock","books","poster","vent",2,3,4,1],
+        ["rug","safe","poster","desk","blooms","safe",7,1,2,3],
+        ["sofa","desk","books","poster","clock","desk",1,5,3,2],
+        ["bin","vent","vent","blooms","poster","safe",4,2,1,6],
+        ["rug","safe","desk","poster","books","clock",3,1,5,2],
+        ["sofa","desk","poster","safe","desk","blooms",2,6,1,4],
+        ["bin","vent","clock","vent","poster","books",8,1,2,3],
+        ["rug","safe","blooms","desk","safe","poster",1,3,4,2],
+        ["sofa","desk","books","clock","poster","vent",5,2,1,7],
+        ["bin","safe","poster","books","desk","safe",2,4,3,1],
+        // 61-70: advanced, order in safe/vent often
+        ["rug","vent","safe","poster","vent","clock",3,1,2,5],
+        ["sofa","safe","desk","books","poster","safe",6,2,4,1],
+        ["bin","desk","clock","safe","desk","poster",1,3,5,2],
+        ["rug","vent","poster","vent","blooms","desk",4,2,1,3],
+        ["sofa","safe","books","poster","safe","clock",2,7,1,4],
+        ["bin","desk","vent","desk","poster","blooms",5,1,3,2],
+        ["rug","vent","clock","books","vent","poster",1,4,2,6],
+        ["sofa","safe","poster","safe","desk","books",3,2,5,1],
+        ["bin","desk","blooms","poster","clock","safe",8,1,2,4],
+        ["rug","vent","desk","vent","poster","books",2,3,1,5],
+        // 71-80: complex, all features
+        ["sofa","safe","poster","clock","safe","desk",4,1,6,2],
+        ["bin","desk","books","poster","vent","safe",1,5,2,3],
+        ["rug","vent","safe","blooms","poster","vent",7,2,1,4],
+        ["sofa","safe","clock","desk","safe","poster",3,1,4,2],
+        ["bin","desk","poster","books","desk","vent",2,6,3,1],
+        ["rug","vent","vent","poster","safe","clock",5,1,2,4],
+        ["sofa","safe","books","safe","poster","blooms",1,3,2,8],
+        ["bin","desk","desk","clock","poster","safe",4,2,5,1],
+        ["rug","vent","poster","vent","books","desk",6,3,1,2],
+        ["sofa","safe","blooms","poster","safe","clock",2,1,4,7],
+        // 81-90: hard, varied order locations
+        ["bin","desk","clock","poster","desk","safe",3,5,1,2],
+        ["rug","vent","books","safe","poster","vent",1,2,6,4],
+        ["sofa","safe","poster","desk","clock","safe",4,1,3,2],
+        ["bin","desk","vent","books","desk","poster",7,2,1,5],
+        ["rug","vent","safe","poster","vent","blooms",2,3,4,1],
+        ["sofa","safe","desk","clock","poster","safe",5,1,2,6],
+        ["bin","desk","poster","desk","books","vent",1,4,3,2],
+        ["rug","vent","blooms","poster","safe","clock",8,2,1,3],
+        ["sofa","safe","books","vent","poster","safe",3,1,5,2],
+        ["bin","desk","clock","poster","desk","books",2,6,1,4],
+        // 91-100: master, all mechanics tight
+        ["rug","vent","poster","safe","vent","clock",4,1,2,7],
+        ["sofa","safe","desk","poster","books","safe",1,3,5,2],
+        ["bin","desk","books","clock","poster","vent",6,2,1,3],
+        ["rug","vent","safe","poster","desk","blooms",2,4,1,5],
+        ["sofa","safe","clock","books","safe","poster",3,1,7,2],
+        ["bin","desk","poster","vent","desk","clock",5,2,3,1],
+        ["rug","vent","books","poster","safe","desk",1,8,2,4],
+        ["sofa","safe","desk","clock","poster","books",4,3,1,6],
+        ["bin","desk","poster","blooms","vent","safe",2,1,5,3],
+        ["rug","safe","clock","poster","desk","books",7,2,4,1],
+    ];
+
+    const levels = [];
+    for (let i = 0; i < CAMPAIGN_LEVELS; i++) {
+        const level = i + 1;
+        const s = SPECS[i];
+        const containers = level <= 10 ? CONT.A.slice() : level <= 20 ? CONT.B.slice() : CONT.C.slice();
+        const poster = level >= 41;
+        const [keySource, orderLoc, c1, c2, c3, c4, d1, d2, d3, d4] = s;
+        const order = [c1, c2, c3, c4];
+        const carriers = Array.from(new Set(order));
+        // Ensure all carriers are accessible in this tier; fix if needed.
+        const allowedCarriers = new Set(FREE_CARRIERS.concat(containers).concat(poster ? ["poster"] : []));
+        for (let k = 0; k < carriers.length; k++) {
+            if (!allowedCarriers.has(carriers[k])) carriers[k] = "desk";
+        }
+        for (let k = 0; k < order.length; k++) {
+            if (!allowedCarriers.has(order[k])) order[k] = "desk";
+        }
+        // make sure order has 4 entries and all are in carriers
+        for (const c of order) if (!carriers.includes(c)) carriers.push(c);
+        // ensure exactly 4 carriers for consistency
+        while (carriers.length < 4) {
+            const candidate = ["clock","books","blooms","desk","vent","safe","poster"].find((c) => allowedCarriers.has(c) && !carriers.includes(c));
+            if (!candidate) break;
+            carriers.push(candidate);
+        }
+        if (carriers.length > 4) carriers.length = 4;
+        // ensure order uses only carriers
+        for (let k = 0; k < 4; k++) if (!carriers.includes(order[k])) order[k] = carriers[k % carriers.length];
+
+        const digitMap = {};
+        const ds = [d1, d2, d3, d4];
+        order.forEach((c, idx) => { digitMap[c] = Math.max(1, Math.min(9, ds[idx] | 0)); });
+        // fill any carrier missing digit (shouldn't happen)
+        for (const c of carriers) if (!digitMap[c]) digitMap[c] = 1 + ((level + c.length) % 9);
+
+        let fixedOrderLoc = orderLoc;
+        if (fixedOrderLoc !== "painting" && !containers.includes(fixedOrderLoc)) fixedOrderLoc = containers[0];
+        if (level === 1) fixedOrderLoc = "painting";
+
+        const spec = {
+            level, seed: ((level * 2654435761) >>> 0),
+            containers, poster, keySource: KS.includes(keySource) ? keySource : "rug",
+            carriers, order, orderLoc: fixedOrderLoc, digitMap,
+        };
+        let layout = buildLayoutFromSpec(spec);
+        if (!validateLayout(layout)) {
+            // deterministic repair: put order in painting and ensure carriers accessible
+            spec.orderLoc = "painting";
+            layout = buildLayoutFromSpec(spec);
+            if (!validateLayout(layout)) {
+                // fallback: simple safe layout
+                spec.carriers = ["clock","books","blooms","desk"].filter((c) => allowedCarriers.has(c)).slice(0,4);
+                while (spec.carriers.length < 4) spec.carriers.push("desk");
+                spec.order = spec.carriers.slice();
+                spec.digitMap = { [spec.carriers[0]]:1,[spec.carriers[1]]:2,[spec.carriers[2]]:3,[spec.carriers[3]]:4 };
+                layout = buildLayoutFromSpec(spec);
+            }
+        }
+        layout.id = level;
+        levels.push(layout);
+    }
+    return levels;
+}
+
+const STATIC_LEVELS = buildStaticLevels();
+
+function getLevelLayout(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    if (n <= CAMPAIGN_LEVELS) return STATIC_LEVELS[n - 1];
+    // 101+ endless generator: deterministic seed per level, validated
+    let seed = ((n * 1103515245 + 12345) >>> 0);
+    for (let tries = 0; tries < 40; tries++) {
+        const layout = genLayout(n, seed + tries * 1013);
+        if (validateLayout(layout)) return layout;
+    }
+    return genLayout(n, seed);
+}
+
+function makeState(level) {
+    const n = Math.max(1, parseInt(level, 10) || 1);
+    const layout = getLevelLayout(n);
+    return {
+        phase: "play", level: n, layout,
         ap: AP_TURN, turnsTaken: 0,
         known: {}, orderKnown: false,
         items: { key: false, screwdriver: false, crowbar: false, uv: false },
@@ -235,14 +526,16 @@ export function mount(root, context = {}) {
     let cheatsOpen = false;
     let helpOpen = true;
     let paused = false;
-    let uiLevel = 1;
+    let uiLevel = Math.max(1, campaignProgress.unlocked || 1);
     let padVal = "";
     let armedItem = null;
     let sel = 0;
     let lastFxN = 0;
     let cheatCodeShown = false;
     let destroyed = false;
-    let best = readBest();
+    let campaignProgress = loadProgress();
+    saveProgress(campaignProgress);
+    let best = campaignProgress.bestTurns || 0;
 
     const timers = new Map();
     let deferredTimers = [];
@@ -319,7 +612,20 @@ export function mount(root, context = {}) {
         overlays: {
             start: {
                 title: "Escape Room",
-                body: '<p data-el="startInfo"></p><div class="er-lvrow" data-el="levels"><button class="er-lv" type="button" data-level="1">1</button><button class="er-lv" type="button" data-level="2">2</button><button class="er-lv" type="button" data-level="3">3</button><button class="er-lv" type="button" data-level="4">4</button><button class="er-lv" type="button" data-level="5">5</button></div>',
+                body: '<p data-el="startInfo"></p>' +
+                    '<div class="er-lvrow" style="align-items:center;margin-bottom:8px">' +
+                    '<button class="er-lv" type="button" data-act="level-prev" data-el="levelPrev" aria-label="Level sebelumnya">−</button>' +
+                    '<span class="gui-chip">LEVEL <b data-el="startLevelNum">1</b></span>' +
+                    '<button class="er-lv" type="button" data-act="level-next" data-el="levelNext" aria-label="Level berikutnya">+</button>' +
+                    '</div>' +
+                    '<div class="er-lvrow" data-el="levels">' +
+                    '<button class="er-lv" type="button" data-level="1">1</button>' +
+                    '<button class="er-lv" type="button" data-level="10">10</button>' +
+                    '<button class="er-lv" type="button" data-level="25">25</button>' +
+                    '<button class="er-lv" type="button" data-level="50">50</button>' +
+                    '<button class="er-lv" type="button" data-level="75">75</button>' +
+                    '<button class="er-lv" type="button" data-level="100">100</button>' +
+                    '</div>',
                 primary: "Mulai", primaryAction: "start",
                 primaryAttrs: ' data-el="startBtn" data-act="start"',
             },
@@ -489,8 +795,18 @@ export function mount(root, context = {}) {
         submitAction({ type: "start", level });
     }
 
-    function readBest() { try { return parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch { return 0; } }
-    function saveBest(n) { try { if (!best || n < best) { best = n; localStorage.setItem(META.bestKey, String(n)); } } catch { } }
+    function persistProgress() { saveProgress(campaignProgress); }
+    function recordWin(level, turns) {
+        if (level > (campaignProgress.bestLevel || 0)) campaignProgress.bestLevel = level;
+        if (!campaignProgress.bestTurns || turns < campaignProgress.bestTurns) {
+            campaignProgress.bestTurns = turns;
+            best = turns;
+        }
+        const nextUnlock = Math.min(CAMPAIGN_LEVELS + 9999, level + 1);
+        if (nextUnlock > (campaignProgress.unlocked || 1)) campaignProgress.unlocked = nextUnlock;
+        uiLevel = Math.max(uiLevel, nextUnlock);
+        persistProgress();
+    }
 
     const fmtTime = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
     const orderText = () => "Urutan: " + state.layout.order.map((c) => CARRIER_LABEL[c]).join(" → ") + ".";
@@ -586,7 +902,8 @@ export function mount(root, context = {}) {
 
         if (t === "start") {
             if (state.phase === "play") return;
-            const lv = Math.min(LEVELS, Math.max(1, parseInt(action.level, 10) || 1));
+            const unlocked = Math.max(1, campaignProgress.unlocked || 1);
+            const lv = Math.min(unlocked, Math.max(1, parseInt(action.level, 10) || 1));
             state = makeState(lv);
             uiOverlay = null; padVal = ""; armedItem = null; cheatCodeShown = false; sel = 0;
             publish(); return;
@@ -661,7 +978,12 @@ export function mount(root, context = {}) {
             if (v === L.code) {
                 state.winner = 0; state.phase = "over"; state.turnsTaken++;
                 setFx("win", "door", "Kode benar — kunci terbuka. Kamu lolos!", "");
-                if (!state.cheated) saveBest(state.turnsTaken);
+                if (!state.cheated) recordWin(state.level, state.turnsTaken);
+                else { // still unlock progression but don't record cheated best
+                    const nextUnlock = Math.min(CAMPAIGN_LEVELS + 9999, state.level + 1);
+                    if (nextUnlock > (campaignProgress.unlocked || 1)) { campaignProgress.unlocked = nextUnlock; persistProgress(); }
+                    uiLevel = Math.max(uiLevel, nextUnlock);
+                }
             } else {
                 state.ap = Math.max(0, state.ap - 2);
                 setFx("badcode", null, "Kode salah. Keypad menolak (−2 AP).", "");
@@ -1308,7 +1630,7 @@ export function mount(root, context = {}) {
         if (helpOpen || paused) uiOverlay = null;
 
         subEl.textContent = state && state.layout
-            ? LEVEL_NAME[state.level - 1] + " · Pemain tunggal"
+            ? (state.layout.name || levelName(state.level)) + " · Pemain tunggal"
             : "Pilih level";
         statusEl.textContent = !state ? "Menyiapkan…"
             : phase === "ready" ? "Siap"
@@ -1343,9 +1665,21 @@ export function mount(root, context = {}) {
         helpOpen ? show(ov.help) : hide(ov.help);
 
         if (phase === "ready" || !state) {
-            $('[data-el="startInfo"]').textContent = "Level " + uiLevel + " — " + LEVEL_NAME[uiLevel - 1];
+            const unlocked = Math.max(1, campaignProgress.unlocked || 1);
+            const endless = uiLevel > CAMPAIGN_LEVELS;
+            $('[data-el="startInfo"]').textContent = "Level " + uiLevel + " — " + levelName(uiLevel) + (endless ? " (Endless)" : "") + " · Terbuka sampai " + Math.min(unlocked, CAMPAIGN_LEVELS + 9999);
+            const sln = $('[data-el="startLevelNum"]');
+            if (sln) sln.textContent = String(uiLevel);
             show($('[data-el="startBtn"]'));
-            root.querySelectorAll("[data-level]").forEach((b) => { b.classList.toggle("on", +b.dataset.level === uiLevel); });
+            root.querySelectorAll("[data-level]").forEach((b) => {
+                const lv = +b.dataset.level;
+                b.classList.toggle("on", lv === uiLevel);
+                b.disabled = lv > unlocked;
+            });
+            const prevBtn = $('[data-act="level-prev"]');
+            const nextBtnPick = $('[data-act="level-next"]');
+            if (prevBtn) prevBtn.disabled = uiLevel <= 1;
+            if (nextBtnPick) nextBtnPick.disabled = uiLevel >= unlocked;
         }
         if (phase === "over") {
             const win = state.winner === 0;
@@ -1353,8 +1687,12 @@ export function mount(root, context = {}) {
             title.textContent = win ? "Kamu lolos!" : "Giliran habis";
             title.className = win ? "er-win" : "er-lose";
             const secs = Math.max(0, (Date.now() - state.startedAt) / 1000);
-            $('[data-el="ovSub"]').textContent = "Giliran: " + state.turnsTaken + " · Waktu: " + fmtTime(secs) + (state.cheated ? " · (cheat aktif)" : "");
-            $('[data-el="nextBtn"]').disabled = state.level >= LEVELS;
+            const cleared100 = win && state.level === CAMPAIGN_LEVELS;
+            $('[data-el="ovSub"]').textContent = "Level " + state.level + " — " + levelName(state.level) +
+                " · Giliran: " + state.turnsTaken + " · Waktu: " + fmtTime(secs) +
+                (state.cheated ? " · (cheat aktif)" : "") +
+                (cleared100 ? " · Endless 101+ terbuka!" : "");
+            $('[data-el="nextBtn"]').disabled = false;
         }
         if (cheatsOpen) {
             const cc = $('[data-el="cheatCode"]');
@@ -1446,13 +1784,15 @@ export function mount(root, context = {}) {
         switch (act) {
             case "start": submitAction({ type: "start", level: uiLevel }); break;
             case "replay": submitAction({ type: "start", level: state ? state.level : uiLevel }); break;
-            case "next": submitAction({ type: "start", level: Math.min(LEVELS, (state ? state.level : uiLevel) + 1) }); break;
+            case "next": submitAction({ type: "start", level: (state ? state.level : uiLevel) + 1 }); break;
             case "restart": restartGame(); break;
             case "resume": togglePause(false); break;
             case "end": if (!paused && !helpOpen && !cheatsOpen && state && state.phase === "play") submitAction({ type: "end" }); break;
             case "notes": if (!paused && !helpOpen && !cheatsOpen) { uiOverlay = uiOverlay === "notes" ? null : "notes"; render(); } break;
             case "cheats": toggleCheats(); break;
             case "close": uiOverlay = null; cheatsOpen = false; render(); break;
+            case "level-prev": uiLevel = Math.max(1, uiLevel - 1); render(); break;
+            case "level-next": uiLevel = Math.min(Math.max(1, campaignProgress.unlocked || 1), uiLevel + 1); render(); break;
         }
     }
 
@@ -1484,7 +1824,12 @@ export function mount(root, context = {}) {
         if (el.hasAttribute("data-help-close")) { toggleHelp(false); return; }
         if (el.hasAttribute("data-pause")) { togglePause(); return; }
         if (el.dataset.act) { handleAct(el.dataset.act); return; }
-        if (el.dataset.level) { uiLevel = +el.dataset.level; render(); return; }
+        if (el.dataset.level) {
+            const unlocked = Math.max(1, campaignProgress.unlocked || 1);
+            uiLevel = Math.min(unlocked, Math.max(1, +el.dataset.level || 1));
+            render();
+            return;
+        }
         if (el.dataset.k) { padPress(el.dataset.k); return; }
         if (el.dataset.item) {
             if (paused || helpOpen || cheatsOpen) return;

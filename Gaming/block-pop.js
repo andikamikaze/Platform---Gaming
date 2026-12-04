@@ -9,7 +9,9 @@ export const META = {
   bg: ["#fbcfe8", "#c084fc"],
 };
 
-const STORAGE_KEY = "blockPopProgress_v1";
+const STORAGE_KEY = "blockPopProgress_v2";
+const PROGRESS_SCHEMA = 2;
+const CAMPAIGN_LEVELS = 100;
 
 const COLORS = [
   { id: "red",    name: "Red",    hex: "#ef4444", edge: "#b91c1c", soft: "#fee2e2", symbol: "heart" },
@@ -35,19 +37,108 @@ const POWER_SVG = {
 };
 
 const LEVELS = [
-  { id: 1,  moves: 20, colors: 4, goals: [{ type: "score", value: 1200 }], seed: 101 },
-  { id: 2,  moves: 20, colors: 4, goals: [{ type: "score", value: 1500 }], seed: 102 },
-  { id: 3,  moves: 18, colors: 4, goals: [{ type: "collect", color: "red", value: 18 }], seed: 103 },
-  { id: 4,  moves: 18, colors: 4, goals: [{ type: "score", value: 1800 }], seed: 104 },
-  { id: 5,  moves: 17, colors: 5, goals: [{ type: "collect", color: "blue", value: 20 }], seed: 105 },
-  { id: 6,  moves: 17, colors: 5, goals: [{ type: "score", value: 2200 }], seed: 106 },
-  { id: 7,  moves: 16, colors: 5, goals: [{ type: "collect", color: "green", value: 22 }], seed: 107 },
-  { id: 8,  moves: 16, colors: 5, goals: [{ type: "score", value: 2600 }, { type: "collect", color: "yellow", value: 16 }], seed: 108 },
-  { id: 9,  moves: 15, colors: 5, goals: [{ type: "collect", color: "purple", value: 24 }], seed: 109 },
-  { id: 10, moves: 15, colors: 5, goals: [{ type: "score", value: 3000 }], seed: 110 },
-  { id: 11, moves: 14, colors: 5, goals: [{ type: "score", value: 3200 }, { type: "collect", color: "red", value: 18 }], seed: 111 },
-  { id: 12, moves: 14, colors: 5, goals: [{ type: "score", value: 3600 }, { type: "collect", color: "blue", value: 20 }], seed: 112 },
+  { id:   1, moves: 22, colors: 4, goals: [{ type: "score", value: 1120 }], seed: 101 },
+  { id:   2, moves: 22, colors: 4, goals: [{ type: "score", value: 1240 }], seed: 102 },
+  { id:   3, moves: 22, colors: 4, goals: [{ type: "collect", color: "red", value: 15 }], seed: 103 },
+  { id:   4, moves: 21, colors: 4, goals: [{ type: "score", value: 1480 }], seed: 104 },
+  { id:   5, moves: 21, colors: 4, goals: [{ type: "score", value: 1600 }], seed: 105 },
+  { id:   6, moves: 21, colors: 4, goals: [{ type: "collect", color: "yellow", value: 17 }], seed: 106 },
+  { id:   7, moves: 20, colors: 4, goals: [{ type: "score", value: 1840 }], seed: 107 },
+  { id:   8, moves: 20, colors: 4, goals: [{ type: "score", value: 1960 }], seed: 108 },
+  { id:   9, moves: 20, colors: 4, goals: [{ type: "collect", color: "blue", value: 18 }], seed: 109 },
+  { id:  10, moves: 19, colors: 4, goals: [{ type: "score", value: 2200 }], seed: 110 },
+  { id:  11, moves: 19, colors: 4, goals: [{ type: "score", value: 2320 }], seed: 111 },
+  { id:  12, moves: 19, colors: 4, goals: [{ type: "score", value: 2440 }, { type: "collect", color: "yellow", value: 15 }], seed: 112 },
+  { id:  13, moves: 19, colors: 4, goals: [{ type: "score", value: 2560 }], seed: 113 },
+  { id:  14, moves: 19, colors: 4, goals: [{ type: "collect", color: "green", value: 20 }], seed: 114 },
+  { id:  15, moves: 19, colors: 4, goals: [{ type: "score", value: 2800 }], seed: 115 },
+  { id:  16, moves: 18, colors: 4, goals: [{ type: "score", value: 2920 }, { type: "collect", color: "red", value: 17 }], seed: 116 },
+  { id:  17, moves: 18, colors: 4, goals: [{ type: "score", value: 3040 }], seed: 117 },
+  { id:  18, moves: 18, colors: 4, goals: [{ type: "collect", color: "blue", value: 22 }], seed: 118 },
+  { id:  19, moves: 18, colors: 5, goals: [{ type: "score", value: 3280 }], seed: 119 },
+  { id:  20, moves: 18, colors: 5, goals: [{ type: "score", value: 3400 }, { type: "collect", color: "purple", value: 19 }], seed: 120 },
+  { id:  21, moves: 17, colors: 5, goals: [{ type: "score", value: 3520 }], seed: 121 },
+  { id:  22, moves: 17, colors: 5, goals: [{ type: "collect", color: "yellow", value: 24 }], seed: 122 },
+  { id:  23, moves: 17, colors: 5, goals: [{ type: "score", value: 3760 }], seed: 123 },
+  { id:  24, moves: 17, colors: 5, goals: [{ type: "score", value: 3880 }, { type: "collect", color: "green", value: 21 }], seed: 124 },
+  { id:  25, moves: 17, colors: 5, goals: [{ type: "score", value: 4000 }], seed: 125 },
+  { id:  26, moves: 17, colors: 5, goals: [{ type: "score", value: 4140 }], seed: 126 },
+  { id:  27, moves: 17, colors: 5, goals: [{ type: "score", value: 4280 }, { type: "collect", color: "yellow", value: 20 }], seed: 127 },
+  { id:  28, moves: 17, colors: 5, goals: [{ type: "collect", color: "blue", value: 23 }], seed: 128 },
+  { id:  29, moves: 17, colors: 5, goals: [{ type: "score", value: 4560 }], seed: 129 },
+  { id:  30, moves: 17, colors: 5, goals: [{ type: "score", value: 4700 }, { type: "collect", color: "purple", value: 21 }], seed: 130 },
+  { id:  31, moves: 17, colors: 5, goals: [{ type: "collect", color: "red", value: 24 }], seed: 131 },
+  { id:  32, moves: 17, colors: 5, goals: [{ type: "score", value: 4980 }], seed: 132 },
+  { id:  33, moves: 17, colors: 5, goals: [{ type: "score", value: 5120 }, { type: "collect", color: "blue", value: 22 }], seed: 133 },
+  { id:  34, moves: 16, colors: 5, goals: [{ type: "collect", color: "green", value: 25 }], seed: 134 },
+  { id:  35, moves: 16, colors: 5, goals: [{ type: "score", value: 5400 }], seed: 135 },
+  { id:  36, moves: 16, colors: 5, goals: [{ type: "score", value: 5540 }, { type: "collect", color: "red", value: 23 }], seed: 136 },
+  { id:  37, moves: 16, colors: 5, goals: [{ type: "collect", color: "yellow", value: 26 }], seed: 137 },
+  { id:  38, moves: 16, colors: 5, goals: [{ type: "score", value: 5820 }], seed: 138 },
+  { id:  39, moves: 16, colors: 5, goals: [{ type: "score", value: 5960 }, { type: "collect", color: "green", value: 24 }], seed: 139 },
+  { id:  40, moves: 16, colors: 5, goals: [{ type: "collect", color: "purple", value: 27 }], seed: 140 },
+  { id:  41, moves: 16, colors: 5, goals: [{ type: "score", value: 6240 }], seed: 141 },
+  { id:  42, moves: 15, colors: 5, goals: [{ type: "score", value: 6380 }, { type: "collect", color: "yellow", value: 25 }], seed: 142 },
+  { id:  43, moves: 15, colors: 5, goals: [{ type: "collect", color: "blue", value: 28 }], seed: 143 },
+  { id:  44, moves: 15, colors: 5, goals: [{ type: "score", value: 6660 }], seed: 144 },
+  { id:  45, moves: 15, colors: 5, goals: [{ type: "score", value: 6800 }, { type: "collect", color: "purple", value: 26 }], seed: 145 },
+  { id:  46, moves: 15, colors: 5, goals: [{ type: "collect", color: "red", value: 29 }], seed: 146 },
+  { id:  47, moves: 15, colors: 5, goals: [{ type: "score", value: 7080 }], seed: 147 },
+  { id:  48, moves: 15, colors: 5, goals: [{ type: "score", value: 7220 }, { type: "collect", color: "blue", value: 27 }], seed: 148 },
+  { id:  49, moves: 15, colors: 5, goals: [{ type: "collect", color: "green", value: 30 }], seed: 149 },
+  { id:  50, moves: 14, colors: 5, goals: [{ type: "score", value: 7500 }], seed: 150 },
+  { id:  51, moves: 15, colors: 5, goals: [{ type: "score", value: 7650 }], seed: 151 },
+  { id:  52, moves: 15, colors: 5, goals: [{ type: "score", value: 7800 }, { type: "collect", color: "yellow", value: 24 }], seed: 152 },
+  { id:  53, moves: 15, colors: 5, goals: [{ type: "score", value: 7950 }], seed: 153 },
+  { id:  54, moves: 15, colors: 5, goals: [{ type: "score", value: 8100 }, { type: "collect", color: "green", value: 25 }], seed: 154 },
+  { id:  55, moves: 15, colors: 5, goals: [{ type: "score", value: 8250 }], seed: 155 },
+  { id:  56, moves: 15, colors: 5, goals: [{ type: "score", value: 8400 }, { type: "collect", color: "red", value: 25 }], seed: 156 },
+  { id:  57, moves: 15, colors: 5, goals: [{ type: "score", value: 8550 }], seed: 157 },
+  { id:  58, moves: 15, colors: 5, goals: [{ type: "score", value: 8700 }, { type: "collect", color: "blue", value: 26 }], seed: 158 },
+  { id:  59, moves: 15, colors: 5, goals: [{ type: "score", value: 8850 }], seed: 159 },
+  { id:  60, moves: 15, colors: 5, goals: [{ type: "score", value: 9000 }, { type: "collect", color: "purple", value: 26 }], seed: 160 },
+  { id:  61, moves: 14, colors: 5, goals: [{ type: "score", value: 9150 }], seed: 161 },
+  { id:  62, moves: 14, colors: 5, goals: [{ type: "score", value: 9300 }, { type: "collect", color: "yellow", value: 27 }], seed: 162 },
+  { id:  63, moves: 14, colors: 5, goals: [{ type: "score", value: 9450 }], seed: 163 },
+  { id:  64, moves: 14, colors: 5, goals: [{ type: "score", value: 9600 }, { type: "collect", color: "green", value: 27 }], seed: 164 },
+  { id:  65, moves: 14, colors: 5, goals: [{ type: "score", value: 9750 }], seed: 165 },
+  { id:  66, moves: 14, colors: 5, goals: [{ type: "score", value: 9900 }, { type: "collect", color: "red", value: 28 }], seed: 166 },
+  { id:  67, moves: 14, colors: 5, goals: [{ type: "score", value: 10050 }], seed: 167 },
+  { id:  68, moves: 14, colors: 5, goals: [{ type: "score", value: 10200 }, { type: "collect", color: "blue", value: 28 }], seed: 168 },
+  { id:  69, moves: 14, colors: 5, goals: [{ type: "score", value: 10350 }], seed: 169 },
+  { id:  70, moves: 14, colors: 5, goals: [{ type: "score", value: 10500 }, { type: "collect", color: "purple", value: 29 }], seed: 170 },
+  { id:  71, moves: 13, colors: 5, goals: [{ type: "score", value: 10650 }], seed: 171 },
+  { id:  72, moves: 13, colors: 5, goals: [{ type: "score", value: 10800 }, { type: "collect", color: "yellow", value: 29 }], seed: 172 },
+  { id:  73, moves: 13, colors: 5, goals: [{ type: "score", value: 10950 }], seed: 173 },
+  { id:  74, moves: 13, colors: 5, goals: [{ type: "score", value: 11100 }, { type: "collect", color: "green", value: 30 }], seed: 174 },
+  { id:  75, moves: 13, colors: 5, goals: [{ type: "score", value: 11250 }], seed: 175 },
+  { id:  76, moves: 13, colors: 5, goals: [{ type: "score", value: 11360 }, { type: "collect", color: "red", value: 30 }], seed: 176 },
+  { id:  77, moves: 13, colors: 5, goals: [{ type: "score", value: 11520 }], seed: 177 },
+  { id:  78, moves: 13, colors: 5, goals: [{ type: "score", value: 11680 }, { type: "collect", color: "blue", value: 28 }, { type: "collect", color: "purple", value: 20 }], seed: 178 },
+  { id:  79, moves: 13, colors: 5, goals: [{ type: "score", value: 11840 }, { type: "collect", color: "green", value: 31 }], seed: 179 },
+  { id:  80, moves: 13, colors: 5, goals: [{ type: "score", value: 12000 }], seed: 180 },
+  { id:  81, moves: 13, colors: 5, goals: [{ type: "score", value: 12160 }, { type: "collect", color: "red", value: 29 }, { type: "collect", color: "blue", value: 21 }], seed: 181 },
+  { id:  82, moves: 13, colors: 5, goals: [{ type: "score", value: 12320 }, { type: "collect", color: "yellow", value: 31 }], seed: 182 },
+  { id:  83, moves: 13, colors: 5, goals: [{ type: "score", value: 12480 }], seed: 183 },
+  { id:  84, moves: 13, colors: 5, goals: [{ type: "score", value: 12640 }, { type: "collect", color: "green", value: 29 }, { type: "collect", color: "red", value: 21 }], seed: 184 },
+  { id:  85, moves: 13, colors: 5, goals: [{ type: "score", value: 12800 }, { type: "collect", color: "purple", value: 32 }], seed: 185 },
+  { id:  86, moves: 13, colors: 5, goals: [{ type: "score", value: 12960 }], seed: 186 },
+  { id:  87, moves: 13, colors: 5, goals: [{ type: "score", value: 13120 }, { type: "collect", color: "yellow", value: 30 }, { type: "collect", color: "green", value: 22 }], seed: 187 },
+  { id:  88, moves: 13, colors: 5, goals: [{ type: "score", value: 13280 }, { type: "collect", color: "blue", value: 33 }], seed: 188 },
+  { id:  89, moves: 12, colors: 5, goals: [{ type: "score", value: 13440 }], seed: 189 },
+  { id:  90, moves: 12, colors: 5, goals: [{ type: "score", value: 13600 }, { type: "collect", color: "purple", value: 31 }, { type: "collect", color: "yellow", value: 22 }], seed: 190 },
+  { id:  91, moves: 12, colors: 5, goals: [{ type: "score", value: 13760 }, { type: "collect", color: "red", value: 34 }], seed: 191 },
+  { id:  92, moves: 12, colors: 5, goals: [{ type: "score", value: 13920 }], seed: 192 },
+  { id:  93, moves: 12, colors: 5, goals: [{ type: "score", value: 14080 }, { type: "collect", color: "blue", value: 31 }, { type: "collect", color: "purple", value: 23 }], seed: 193 },
+  { id:  94, moves: 12, colors: 5, goals: [{ type: "score", value: 14240 }, { type: "collect", color: "green", value: 34 }], seed: 194 },
+  { id:  95, moves: 12, colors: 5, goals: [{ type: "score", value: 14400 }], seed: 195 },
+  { id:  96, moves: 12, colors: 5, goals: [{ type: "score", value: 14560 }, { type: "collect", color: "red", value: 32 }, { type: "collect", color: "blue", value: 23 }], seed: 196 },
+  { id:  97, moves: 12, colors: 5, goals: [{ type: "score", value: 14720 }, { type: "collect", color: "yellow", value: 35 }], seed: 197 },
+  { id:  98, moves: 12, colors: 5, goals: [{ type: "score", value: 14880 }], seed: 198 },
+  { id:  99, moves: 12, colors: 5, goals: [{ type: "score", value: 15040 }, { type: "collect", color: "green", value: 32 }, { type: "collect", color: "red", value: 24 }], seed: 199 },
+  { id: 100, moves: 12, colors: 5, goals: [{ type: "score", value: 15200 }, { type: "collect", color: "purple", value: 36 }], seed: 200 },
 ];
+
 const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
 
 const GAME_CSS = `
@@ -103,19 +194,54 @@ function mulberry32(seed) {
   };
 }
 
+function generateEndlessLevel(n) {
+  // Deterministic endless campaign level for 101+. Fair/playable: board auto-shuffles when no moves.
+  const seed = 1000 + n * 37;
+  const r = mulberry32(seed);
+  const tier = Math.max(1, n - CAMPAIGN_LEVELS);
+  const moves = Math.max(11, 13 - Math.floor(tier / 40));
+  const colors = 5;
+  const scoreBase = 14800 + Math.min(tier, 60) * 120 + Math.floor(r() * 400);
+  const score = Math.max(12000, Math.round(scoreBase / 10) * 10);
+  const goals = [{ type: "score", value: score }];
+  const roll = r();
+  if (roll < 0.55) {
+    const color = COLORS[Math.floor(r() * COLORS.length)].id;
+    const collect = Math.min(55, 28 + Math.floor(tier / 4) + Math.floor(r() * 8));
+    goals.push({ type: "collect", color, value: collect });
+  } else if (roll < 0.78) {
+    const c1 = COLORS[Math.floor(r() * COLORS.length)].id;
+    let c2 = COLORS[Math.floor(r() * COLORS.length)].id;
+    if (c2 === c1) c2 = COLORS[(COLORS.findIndex((x) => x.id === c1) + 2) % COLORS.length].id;
+    goals.push({ type: "collect", color: c1, value: Math.min(45, 26 + Math.floor(tier / 5) + Math.floor(r() * 6)) });
+    goals.push({ type: "collect", color: c2, value: Math.min(35, 20 + Math.floor(tier / 6) + Math.floor(r() * 5)) });
+  }
+  return { id: n, moves, colors, goals, seed, endless: true };
+}
+
+function getLevel(n) {
+  if (n <= CAMPAIGN_LEVELS) return LEVEL_BY_ID[n] || LEVELS[0];
+  return generateEndlessLevel(n);
+}
+
+function freshProgress() {
+  return { schema: PROGRESS_SCHEMA, unlocked: 1, bestScore: 0, stars: {}, seenHelp: false };
+}
 function loadProgress() {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    const unlocked = Math.max(1, Math.min(LEVELS.length, Number(raw.unlocked) || 1));
+    if (raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+    const unlocked = Math.max(1, Math.floor(Number(raw.unlocked) || 1));
     const bestScore = Math.max(0, Number(raw.bestScore) || 0);
     const stars = raw.stars && typeof raw.stars === "object" ? raw.stars : {};
-    return { unlocked, bestScore, stars };
+    const seenHelp = !!raw.seenHelp;
+    return { schema: PROGRESS_SCHEMA, unlocked, bestScore, stars, seenHelp };
   } catch {
-    return { unlocked: 1, bestScore: 0, stars: {} };
+    return freshProgress();
   }
 }
 function saveProgress(p) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); } catch {}
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, schema: PROGRESS_SCHEMA })); } catch {}
 }
 
 function cloneBoard(board) { return board.map((row) => row.map((cell) => (cell ? { ...cell } : null))); }
@@ -263,8 +389,8 @@ export function mount(root, context = {}) {
   const { category = META.category, onExit = () => {} } = context;
 
   let progress = loadProgress();
-  let levelNum = Math.min(Math.max(1, progress.unlocked || 1), LEVELS.length);
-  let level = LEVEL_BY_ID[levelNum];
+  let levelNum = Math.max(1, progress.unlocked || 1);
+  let level = getLevel(levelNum);
   let rand = mulberry32(level.seed);
   let state = null;
   let destroyed = false;
@@ -498,21 +624,23 @@ export function mount(root, context = {}) {
       const stars = starRating(level, state);
       const prev = Number(progress.stars[level.id] || 0);
       progress.stars[level.id] = Math.max(prev, stars);
-      progress.unlocked = Math.max(progress.unlocked || 1, Math.min(LEVELS.length, level.id + 1));
+      progress.unlocked = Math.max(progress.unlocked || 1, level.id + 1);
       progress.bestScore = Math.max(progress.bestScore || 0, state.score);
       saveProgress(progress);
-      ui.overlay("over").querySelector(".gui-head h3").textContent = "Level complete";
+      ui.overlay("over").querySelector(".gui-head h3").textContent = level.id === CAMPAIGN_LEVELS ? "Campaign complete!" : "Level complete";
       ui.setButton("restart", { label: "Restart" });
       const primary = ui.overlay("over").querySelector('[data-ui-action="next"],[data-act="next"]');
-      if (primary) primary.textContent = level.id < LEVELS.length ? "Next level" : "Play again";
-      ui.overlay("over").querySelector("[data-stars]").innerHTML = [1,2,3].map((i) => `<span class="${i <= stars ? "on" : ""}">★</span>`).join("");
-      ui.overlay("over").querySelector("[data-over-note]").textContent = level.id < LEVELS.length ? `Level ${level.id} cleared. Ready for level ${level.id + 1}?` : "You cleared all 12 Block Pop levels!";
+      if (primary) primary.textContent = level.id === CAMPAIGN_LEVELS ? "Start endless" : "Next level";
+      ui.overlay("over").querySelector("[data-stars]").innerHTML = [1,2,3].map((i) => `<span class="${i <= stars ? "on" : ""}">?</span>`).join("");
+      if (level.id === CAMPAIGN_LEVELS) ui.overlay("over").querySelector("[data-over-note]").textContent = "You cleared all 100 handcrafted levels! Level 101+ continues with endless generated levels.";
+      else if (level.id > CAMPAIGN_LEVELS) ui.overlay("over").querySelector("[data-over-note]").textContent = `Endless level ${level.id} cleared. Ready for level ${level.id + 1}?`;
+      else ui.overlay("over").querySelector("[data-over-note]").textContent = `Level ${level.id} cleared. Ready for level ${level.id + 1}?`;
     } else {
       persistProgress();
       ui.overlay("over").querySelector(".gui-head h3").textContent = "Out of moves";
       const primary = ui.overlay("over").querySelector('[data-ui-action="next"],[data-act="next"]');
       if (primary) primary.textContent = "Retry";
-      ui.overlay("over").querySelector("[data-stars]").innerHTML = [1,2,3].map(() => `<span>★</span>`).join("");
+      ui.overlay("over").querySelector("[data-stars]").innerHTML = [1,2,3].map(() => `<span>?</span>`).join("");
       ui.overlay("over").querySelector("[data-over-note]").textContent = "No moves left. Try again or use cheats from the HUD to practice.";
     }
     ui.overlay("over").querySelector("[data-over-score]").textContent = String(state.score);
@@ -666,8 +794,8 @@ export function mount(root, context = {}) {
   }
 
   function loadLevel(n) {
-    levelNum = Math.min(Math.max(1, n), LEVELS.length);
-    level = LEVEL_BY_ID[levelNum];
+    levelNum = Math.max(1, Math.floor(n));
+    level = getLevel(levelNum);
     state = newStateForLevel(level);
     overOpen = false; overData = null;
     helpOpen = false; cheatsOpen = false; pauseOpen = false;
@@ -754,8 +882,8 @@ export function mount(root, context = {}) {
     if (act === "shuffle") { doShuffle(); return; }
     if (act === "next") {
       if (overOpen && overData && !overData.won) { overOpen = false; overData = null; loadLevel(levelNum); return; }
-      if (levelNum < LEVELS.length) { overOpen = false; loadLevel(levelNum + 1); }
-      else { overOpen = false; loadLevel(1); }
+      overOpen = false; overData = null;
+      loadLevel(levelNum + 1);
       return;
     }
     if (act === "replay") { overOpen = false; loadLevel(levelNum); return; }

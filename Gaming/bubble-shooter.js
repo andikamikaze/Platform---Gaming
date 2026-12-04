@@ -54,44 +54,193 @@ const cellY = (r) => OY + r * DY;
 const clampA = (a) => Math.max(MIN_A, Math.min(MAX_A, a));
 const cloneRows = (rows) => rows.map((r) => ({ off: r.off, cells: r.cells.slice() }));
 
-/* ---------------- curated levels (no random generator, all solvable) ---------------- */
+/* ---------------- campaign progress + level data ---------------- */
+const STORAGE_KEY = "bubbleShooterProgress_v2";
+const PROGRESS_SCHEMA = 2;
+const CAMPAIGN_LEVELS = 100;
+
+function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestScore: 0 };
+}
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+        return {
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Math.floor(Number(raw.unlocked) || 1))),
+            bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
+        };
+    } catch (_) {
+        return freshProgress();
+    }
+}
+function saveProgress(p) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); } catch (_) { /* storage unavailable */ }
+}
+
+function mulberry32(a) {
+    return function () {
+        let t = (a += 0x6d2b79f5);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
 const CHAR_COLOR = { R: 0, B: 1, G: 2, Y: 3, P: 4 };
+const COLOR_CHARS = ["R", "B", "G", "Y", "P"];
+
 const LEVELS = [
-    {
-        name: "Prism", map: [
-            "RRBBGGYYRR",
-            "RBBGGYYRR",
-            "BBGGYYRRBB",
-            "BGGYYRRBB",
-            "GGYYRRBBGG",
-            ".GYYRRBB.",
-        ]
-    },
-    {
-        name: "Columns", map: [
-            "RBGYRBGYRB",
-            "RBGYRBGYR",
-            "RBGYRBGYRB",
-            "RBGYRBGYR",
-            "RBGYRBGYRB",
-        ]
-    },
-    {
-        name: "Bloom", map: [
-            "YYYYRRYYYY",
-            "YYYRRRYYY",
-            "YYRRBBRRYY",
-            "YRRBBBRRY",
-            "RRBBGGBBRR",
-            "RBBGGGBBR",
-        ]
-    },
+  { id: 1, name: "Prism", map: ["RBGYPRBGYR", "RBGYPRBGY", "RBGYPRBGYR", "RBGYPRBGY", "RBGYPRBGYR"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 2, name: "Columns", map: ["RBGYRBGYRB", "BGYRBGYRB", "GYRBGYRBRB", "YRBGYRBRB", "RBGYRBRBGY"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 3, name: "Bloom", map: ["RGRGRGRGRG", "GRGRGRGRG", "BYBYBYBYBY", "YBYBYBYBY", "RGRGRGRGRG"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 4, name: "Sunrise", map: ["RRBBGGYYPP", "RRBBGGYYP", "RRBBGGYYPP", "RRBBGGYYP", "RRBBGGYYPP"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 5, name: "Lagoon", map: ["RBGYPRBGYP", "BGYPRBGYP", "GYPRBGYPRB", "YPRBGYPRB", "PRBGYPRBGY"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 6, name: "Candy Bars", map: ["RPYGBRBGYP", "PYGBRBGYP", "RPYGBRBGYP", "PYGBRBGYP", "RPYGBRBGYP", "PYGBRBGYP"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 7, name: "Chevron", map: [".RBBGGYYP.", "BBGGYYPPR", "RRBBGGYYPP", "BBGGYYPPR", "RRBBGGYYPP", "BBGGYYPPR"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 8, name: "Orchard", map: ["RBBGGYYPPR", "RBBGGYYPP", "BBGGYYPPRR", "BBGGYYPPR", "BGGYYPPRRB", "BGGYYPPRR"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 9, name: "Harbor", map: ["RRBBGGYYPP", "BBGGYYPPR", "GGYYPPRRBB", "YYPPRRBBG", "PPRRBBGGYY", "RRBBGGYYP"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 10, name: "Gateway", map: [".BGYPRBGY.", "YPRBGYPRB", "BGYPRBGYPR", "PRBGYPRBG", "GYPRBGYPRB", "RBGYPRBGY"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 11, name: "Ripple", map: ["PYGBRRBGYP", "PYGBRBGYP", "RPYGBBGYPR", "RPYGBGYPR", "BRPYGGYPRB", "BRPYGYPRB"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 12, name: "Trellis", map: ["RBGYPPYGBR", "BGYPRYGBR", "GYPRBGBRPY", "YPRBGBRPY", "PRBGYRPYGB", "RBGYPPYGB"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 13, name: "Basket", map: ["RRRBBGGYYP", "RBBGGYYPR", "BGGYYPRRRB", "GYYPRRRBB", "YPRRRBBGGY", "RRRBBGGYY"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 14, name: "Beacon", map: ["RBGRBGYPYP", "GRBGYPYPR", "GRBGYPYPRB", "YPYPRBGRB", "BGYPYPRBGR", "RBGRBGYPY"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 15, name: "Mosaic", map: ["RBGYPRBGYP", "RBGYPRBGY", "BGYPRBGYPR", "BGYPRBGYP", "GYPRBGYPRB", "GYPRBGYPR"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 16, name: "Zigzag", map: ["RBGYPRBGYP", "GYPRBGYPR", "RBGYPRBGYP", "GYPRBGYPR", "RBGYPRBGYP", "GYPRBGYPR", "RBGYPRBGYP"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 17, name: "Lattice", map: [".BGYPPYGB.", "BGYPPYGBR", "GYPPYGBRRB", "YPPYGBRRB", "PPYGBRRBGY", "PYGBRRBGY", "YGBRRBGYPP"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 7 },
+  { id: 18, name: "Petals", map: ["RRBGGYPPYB", "GGYPPYBRR", "PPYBRRBGGY", "BRRBGGYPP", "BGGYPPYBRR", "YPPYBRRBG", "YBRRBGGYPP"], target: {"type":"clear"}, moveLimit: 55, newRowEvery: 7 },
+  { id: 19, name: "Crown", map: ["RRBBGGYYPP", "BBGGYYPPR", "GGYYPPRRBB", "YYPPRRBBG", "PPRRBBGGYY", "RRBBGGYYP", "BBGGYYPPRR"], target: {"type":"clear"}, moveLimit: 55, newRowEvery: 7 },
+  { id: 20, name: "Pinwheel", map: [".BPPBRBPP.", "BGRRGBGRR", "GYBBYGYBBY", "YPGGPYPGG", "PRYYRPRYYR", "RBPPBRBPP", "BGRRGBGRRG"], target: {"type":"clear"}, moveLimit: 55, newRowEvery: 7 },
+  { id: 21, name: "Dunes", map: ["YRBGPYRBGY", "YRBGPYRBG", "YRBGPYRBGY", "YRBGPYRBG", "YRBGPYRBGY", "YRBGPYRBG", "YRBGPYRBGY"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 6 },
+  { id: 22, name: "Quilt", map: ["YRBGYRBGYR", "RBGYRBGYR", "BGYRBGYRYR", "GYRBGYRYR", "YRBGYRYRBG", "RBGYRYRBG", "BGYRYRBGYR"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 6 },
+  { id: 23, name: "Temple", map: ["YBYBYBYBYB", "BYBYBYBYB", "RGRGRGRGRG", "GRGRGRGRG", "YBYBYBYBYB", "BYBYBYBYB", "RGRGRGRGRG"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 6 },
+  { id: 24, name: "Cascade", map: ["YYRRBBGGPP", "YYRRBBGGP", "YYRRBBGGPP", "YYRRBBGGP", "YYRRBBGGPP", "YYRRBBGGP", "YYRRBBGGPP"], target: {"type":"clear"}, moveLimit: null, newRowEvery: 6 },
+  { id: 25, name: "Orbit", map: ["YRBGPYRBGP", "RBGPYRBGP", "BGPYRBGPYR", "GPYRBGPYR", "PYRBGPYRBG", "YRBGPYRBG", "RBGPYRBGPY"], target: {"type":"score","value":2750}, moveLimit: 50, newRowEvery: 6 },
+  { id: 26, name: "Ember", map: ["YPGBRYRBGP", "PGBRYRBGP", "YPGBRYRBGP", "PGBRYRBGP", "YPGBRYRBGP", "PGBRYRBGP", "YPGBRYRBGP"], target: {"type":"clear"}, moveLimit: 50, newRowEvery: 6 },
+  { id: 27, name: "Frost", map: [".YRRBBGGP.", "RRBBGGPPY", "YYRRBBGGPP", "RRBBGGPPY", "YYRRBBGGPP", "RRBBGGPPY", "YYRRBBGGPP"], target: {"type":"clear"}, moveLimit: 50, newRowEvery: 6 },
+  { id: 28, name: "Garden", map: ["YRRBBGGPPY", "YRRBBGGPP", "RRBBGGPPYY", "RRBBGGPPY", "RBBGGPPYYR", "RBBGGPPYY", "BBGGPPYYRR"], target: {"type":"clear"}, moveLimit: 50, newRowEvery: 6 },
+  { id: 29, name: "Delta", map: ["YYRRBBGGPP", "RRBBGGPPY", "BBGGPPYYRR", "GGPPYYRRB", "PPYYRRBBGG", "YYRRBBGGP", "RRBBGGPPYY"], target: {"type":"clear"}, moveLimit: 50, newRowEvery: 6 },
+  { id: 30, name: "Pyramid", map: [".RBGPYRBG.", "GPYR.GPYR", "RBGPYRBGPY", "PYRBGPYRB", "BGPYRBGPYR", "YRBGPYRBG", "GPYRBGPYRB"], target: {"type":"clear"}, moveLimit: 50, newRowEvery: 6 },
+  { id: 31, name: "Lantern", map: ["PGBRYYRBGP", "PGBRYRBGP", "YPGBRRBGPY", "YPGBRBGPY", "RYPGBBGPYR", "RYPGBGPYR", "BRYPGGPYRB"], target: {"type":"clear"}, moveLimit: 48, newRowEvery: 6 },
+  { id: 32, name: "Coral", map: ["YRBGPPGBRY", "RBGPYGBRY", "BGPYRBRYPG", "GPYRBRYPG", "PYRBGYPGBR", "YRBGPPGBR", "RBGPYGBRYP"], target: {"type":"clear"}, moveLimit: 48, newRowEvery: 6 },
+  { id: 33, name: "Aurora", map: ["YYYRRBBGGP", "YRRBBGGPY", "RBBGGPYYYR", "BGGPYYYRR", "GPYYYRRBBG", "YYYRRBBGG", "YRRBBGGPYY"], target: {"type":"clear"}, moveLimit: 48, newRowEvery: 6 },
+  { id: 34, name: "Ribbons", map: ["YRBYRBGPGP", "BYRBGPGPY", "BYRBGPGPYR", "GPGPYRBYR", "RBGPGPYRBY", "YRBYRBGPG", "GPGPYRBYRB"], target: {"type":"clear"}, moveLimit: 48, newRowEvery: 6 },
+  { id: 35, name: "Citadel", map: ["YRBGPYRBGP", "YRBG.YRBG", "RBGPYRBGPY", "RBGPYRBGP", "BGPYRBGPYR", "BGPYRBGPY", "GPYRBGPYRB"], target: {"type":"clear"}, moveLimit: 47, newRowEvery: 6 },
+  { id: 36, name: "Meadow", map: ["YRBGPYRBGP", "BGPYRBGPY", "YRBGPYRBGP", "BGPYRBGPY", "YRBGPYRBGP", "BGPYRBGPY", "YRBGPYRBGP", "BGPYRBGPY"], target: {"type":"clear"}, moveLimit: 47, newRowEvery: 6 },
+  { id: 37, name: "Comet", map: [".RBGPPGBR.", "RBGPPGBRY", "BGPPGBRYYR", "GPPGBRYYR", "PPGBRYYRBG", "PGBRYYRBG", "GBRYYRBGPP", "BRYYRBGPP"], target: {"type":"clear"}, moveLimit: 47, newRowEvery: 6 },
+  { id: 38, name: "Tapestry", map: ["YYRBBGPPGR", "BBGPPGRYY", "PPGRYYRBBG", "RYYRBBGPP", "RBBGPPGRYY", "GPPGRYYRB", "GRYYRBBGPP", "YRBBGPPGR"], target: {"type":"clear"}, moveLimit: 47, newRowEvery: 6 },
+  { id: 39, name: "Harlequin", map: ["YYRRBBGGPP", "RRBBGGPPY", "BBGGPPYYRR", "GGPPYYRRB", "PPYYRRBBGG", "YYRRBBGGP", "RRBBGGPPYY", "BBGGPPYYR"], target: {"type":"clear"}, moveLimit: 47, newRowEvery: 6 },
+  { id: 40, name: "Summit", map: [".RPPRYRPP.", "RBYY.RBYY", "BGRRGBGRRG", "GPBBPGPBB", "PYGGYPYGGY", "YRPPRYRPP", "RBYYBRBYYB", "BGRRGBGRR"], target: {"type":"clear"}, moveLimit: 46, newRowEvery: 6 },
+  { id: 41, name: "Terrace", map: ["GYRBPGYRBG", "GYRBPGYRB", "GYRBPGYRBG", "GYRBPGYRB", "GYRBPGYRBG", "GYRBPGYRB", "GYRBPGYRBG", "GYRBPGYRB"], target: {"type":"clear"}, moveLimit: 44, newRowEvery: 6 },
+  { id: 42, name: "Vortex", map: ["GYRBGYRBGY", "YRBGYRBGY", "RBGYRBGYGY", "BGYRBGYGY", "GYRBGYGYRB", "YRBGYGYRB", "RBGYGYRBGY", "BGYGYRBGY"], target: {"type":"clear"}, moveLimit: 44, newRowEvery: 6 },
+  { id: 43, name: "Canopy", map: ["GRGRGRGRGR", "RGRGRGRGR", "YBYBYBYBYB", "BYBYBYBYB", "GRGRGRGRGR", "RGRGRGRGR", "YBYBYBYBYB", "BYBYBYBYB"], target: {"type":"clear"}, moveLimit: 44, newRowEvery: 6 },
+  { id: 44, name: "Marina", map: ["GGYYRRBBPP", "GGYYRRBBP", "GGYYRRBBPP", "GGYYRRBBP", "GGYYRRBBPP", "GGYYRRBBP", "GGYYRRBBPP", "GGYYRRBBP"], target: {"type":"clear"}, moveLimit: 44, newRowEvery: 6 },
+  { id: 45, name: "Saffron", map: ["GYRBPGYRBP", "YRBP.YRBP", "RBPGYRBPGY", "BPGYRBPGY", "PGYRBPGYRB", "GYRBPGYRB", "YRBPGYRBPG", "RBPGYRBPG"], target: {"type":"clear"}, moveLimit: 43, newRowEvery: 6 },
+  { id: 46, name: "Glacier", map: ["GPBRYGYRBP", "PBRYGYRBP", "GPBRYGYRBP", "PBRYGYRBP", "GPBRYGYRBP", "PBRYGYRBP", "GPBRYGYRBP", "PBRYGYRBP"], target: {"type":"clear"}, moveLimit: 43, newRowEvery: 6 },
+  { id: 47, name: "Bamboo", map: [".GYYRRBBP.", "YYRRBBPPG", "GGYYRRBBPP", "YYRRBBPPG", "GGYYRRBBPP", "YYRRBBPPG", "GGYYRRBBPP", "YYRRBBPPG"], target: {"type":"clear"}, moveLimit: 43, newRowEvery: 6 },
+  { id: 48, name: "Mirage", map: ["GYYRRBBPPG", "GYYRRBBPP", "YYRRBBPPGG", "YYRRBBPPG", "YRRBBPPGGY", "YRRBBPPGG", "RRBBPPGGYY", "RRBBPPGGY"], target: {"type":"clear"}, moveLimit: 43, newRowEvery: 6 },
+  { id: 49, name: "Pagoda", map: ["GGYYRRBBPP", "YYRRBBPPG", "RRBBPPGGYY", "BBPPGGYYR", "PPGGYYRRBB", "GGYYRRBBP", "YYRRBBPPGG", "RRBBPPGGY"], target: {"type":"clear"}, moveLimit: 43, newRowEvery: 6 },
+  { id: 50, name: "Fortress", map: [".YRBPGYRB.", "BPGY.BPGY", "YRBPGYRBPG", "PGYRBPGYR", "RBPGYRBPGY", "GYRBPGYRB", "BPGYRBPGYR", "YRBPGYRBP"], target: {"type":"score","value":3500}, moveLimit: 42, newRowEvery: 6 },
+  { id: 51, name: "Nebula", map: ["PBRYGGYRBP", "PBRYGYRBP", "GPBRYYRBPG", "GPBRYRBPG", "YGPBRRBPGY", "YGPBRBPGY", "RYGPBBPGYR", "RYGPBPGYR"], target: {"type":"clear"}, moveLimit: 42, newRowEvery: 6 },
+  { id: 52, name: "Wreath", map: ["GYRBPPBRYG", "YRBPGBRYG", "RBPGYRYGPB", "BPGYRYGPB", "PGYRBGPBRY", "GYRBPPBRY", "YRBPGBRYGP", "RBPGYRYGP"], target: {"type":"clear"}, moveLimit: 42, newRowEvery: 6 },
+  { id: 53, name: "Sunburst", map: ["GGGYYRRBBP", "GYYRRBBPG", "YRRBBPGGGY", "RBBPGGGYY", "BPGGGYYRRB", "GGGYYRRBB", "GYYRRBBPGG", "YRRBBPGGG"], target: {"type":"clear"}, moveLimit: 42, newRowEvery: 6 },
+  { id: 54, name: "Cavern", map: ["GYRGYRBPBP", "RGYRBPBPG", "RGYRBPBPGY", "BPBPGYRGY", "YRBPBPGYRG", "GYRGYRBPB", "BPBPGYRGYR", "YRBPBPGYR"], target: {"type":"clear"}, moveLimit: 42, newRowEvery: 6 },
+  { id: 55, name: "Plaza", map: ["GYRBPGYRBP", "GYRB.GYRB", "YRBPGYRBPG", "YRBPGYRBP", "RBPGYRBPGY", "RBPGYRBPG", "BPGYRBPGYR", "BPGYRBPGY"], target: {"type":"clear"}, moveLimit: 41, newRowEvery: 6 },
+  { id: 56, name: "Grove", map: ["GYRBPGYRBP", "RBPGYRBPG", "GYRBPGYRBP", "RBPGYRBPG", "GYRBPGYRBP", "RBPGYRBPG", "GYRBPGYRBP", "RBPGYRBPG", "GYRBPGYRBP"], target: {"type":"clear"}, moveLimit: 41, newRowEvery: 6 },
+  { id: 57, name: "Monsoon", map: [".YRBPPBRY.", "YRBPPBRYG", "RBPPBRYGGY", "BPPBRYGGY", "PPBRYGGYRB", "PBRYGGYRB", "BRYGGYRBPP", "RYGGYRBPP", "YGGYRBPPBR"], target: {"type":"clear"}, moveLimit: 41, newRowEvery: 6 },
+  { id: 58, name: "Bastion", map: ["GGYRRBPPBY", "RRBPPBYGG", "PPBYGGYRRB", "YGGYRRBPP", "YRRBPPBYGG", "BPPBYGGYR", "BYGGYRRBPP", "GYRRBPPBY", "RBPPBYGGYR"], target: {"type":"clear"}, moveLimit: 41, newRowEvery: 6 },
+  { id: 59, name: "Spire", map: ["GGYYRRBBPP", "YYRRBBPPG", "RRBBPPGGYY", "BBPPGGYYR", "PPGGYYRRBB", "GGYYRRBBP", "YYRRBBPPGG", "RRBBPPGGY", "BBPPGGYYRR"], target: {"type":"clear"}, moveLimit: 41, newRowEvery: 6 },
+  { id: 60, name: "Horizon", map: [".YPPYGYPP.", "YRGG.YRGG", "RBYYBRBYYB", "BPRRPBPRR", "PGBBGPGBBG", "GYPPYGYPP", "YRGGRYRGGR", "RBYYBRBYY", "B.RRPBPR.P"], target: {"type":"clear"}, moveLimit: 40, newRowEvery: 6 },
+  { id: 61, name: "Lagoon II", map: ["BGYRPBGYRB", "BGYRPBGYR", "BGYRPBGYRB", "BGYRPBGYR", "BGYRPBGYRB", "BGYRPBGYR", "BGYRPBGYRB", "BGYRPBGYR", "BGYRPBGYRB"], target: {"type":"clear"}, moveLimit: 40, newRowEvery: 5 },
+  { id: 62, name: "Prism II", map: ["BGYRBGYRBG", "GYRBGYRBG", "YRBGYRBGBG", "RBGYRBGBG", "BGYRBGBGYR", "GYRBGBGYR", "YRBGBGYRBG", "RBGBGYRBG", "BGBGYRBGYR"], target: {"type":"clear"}, moveLimit: 40, newRowEvery: 5 },
+  { id: 63, name: "Chevron II", map: ["BYBYBYBYBY", "YBYBYBYBY", "GRGRGRGRGR", "RGRGRGRGR", "BYBYBYBYBY", "YBYBYBYBY", "GRGRGRGRGR", "RGRGRGRGR", "BYBYBYBYBY"], target: {"type":"clear"}, moveLimit: 40, newRowEvery: 5 },
+  { id: 64, name: "Orchard II", map: ["BBGGYYRRPP", "BBGGYYRRP", "BBGGYYRRPP", "BBGGYYRRP", "BBGGYYRRPP", "BBGGYYRRP", "BBGGYYRRPP", "BBGGYYRRP", "B.GGYYRR.P"], target: {"type":"clear"}, moveLimit: 40, newRowEvery: 5 },
+  { id: 65, name: "Harbor II", map: ["BGYRPBGYRP", "GYRP.GYRP", "YRPBGYRPBG", "RPBGYRPBG", "PBGYRPBGYR", "BGYRPBGYR", "GYRPBGYRPB", "YRPBGYRPB", "RPBGYRPBGY"], target: {"type":"clear"}, moveLimit: 39, newRowEvery: 5 },
+  { id: 66, name: "Mosaic II", map: ["BPRYGBGYRP", "PRYGBGYRP", "BPRYGBGYRP", "PRYGBGYRP", "BPRYGBGYRP", "PRYGBGYRP", "BPRYGBGYRP", "PRYGBGYRP", "BPRYGBGYRP"], target: {"type":"clear"}, moveLimit: 39, newRowEvery: 5 },
+  { id: 67, name: "Pinwheel II", map: [".BGGYYRRP.", "GGYYRRPPB", "BBGGYYRRPP", "GGYYRRPPB", "BBGGYYRRPP", "GGYYRRPPB", "BBGGYYRRPP", "GGYYRRPPB", "BBGGYYRRPP"], target: {"type":"clear"}, moveLimit: 39, newRowEvery: 5 },
+  { id: 68, name: "Cascade II", map: ["BGGYYRRPPB", "BGGYYRRPP", "GGYYRRPPBB", "GGYYRRPPB", "GYYRRPPBBG", "GYYRRPPBB", "YYRRPPBBGG", "YYRRPPBBG", "Y.RPPBBG.Y"], target: {"type":"clear"}, moveLimit: 39, newRowEvery: 5 },
+  { id: 69, name: "Aurora II", map: ["BBGGYYRRPP", "GGYYRRPPB", "YYRRPPBBGG", "RRPPBBGGY", "PPBBGGYYRR", "BBGGYYRRP", "GGYYRRPPBB", "YYRRPPBBG", "RRPPBBGGYY"], target: {"type":"clear"}, moveLimit: 39, newRowEvery: 5 },
+  { id: 70, name: "Citadel II", map: [".GYRPBGYR.", "RPBG.RPBG", "GYRPBGYRPB", "PBGYRPBGY", "YRPBGYRPBG", "BGYRPBGYR", "RPBGYRPBGY", "GYRPBGYRP", "PBGYRPBGYR"], target: {"type":"clear"}, moveLimit: 38, newRowEvery: 5 },
+  { id: 71, name: "Comet II", map: ["PRYGBBGYRP", "PRYGBGYRP", "BPRYGGYRPB", "BPRYGYRPB", "GBPRYYRPBG", "GBPRYRPBG", "YGBPRRPBGY", "YGBPRPBGY", "RYGBPPBGYR"], target: {"type":"clear"}, moveLimit: 38, newRowEvery: 5 },
+  { id: 72, name: "Terrace II", map: ["BGYRPPRYGB", "GYRPBRYGB", "YRPBGYGBPR", "RPBGYGBPR", "PBGYRBPRYG", "BGYRPPRYG", "GYRPBRYGBP", "YRPBGYGBP", "R.BGYGBP.Y"], target: {"type":"clear"}, moveLimit: 38, newRowEvery: 5 },
+  { id: 73, name: "Canopy II", map: ["BBBGGYYRRP", "BGGYYRRPB", "GYYRRPBBBG", "YRRPBBBGG", "RPBBBGGYYR", "BBBGGYYRR", "BGGYYRRPBB", "GYYRRPBBB", "YRRPBBBGGY"], target: {"type":"clear"}, moveLimit: 38, newRowEvery: 5 },
+  { id: 74, name: "Marina II", map: ["BGYBGYRPRP", "YBGYRPRPB", "YBGYRPRPBG", "RPRPBGYBG", "GYRPRPBGYB", "BGYBGYRPR", "RPRPBGYBGY", "GYRPRPBGY", "RPBGYBGYRP"], target: {"type":"clear"}, moveLimit: 38, newRowEvery: 5 },
+  { id: 75, name: "Glacier II", map: ["BGYRPBGYRP", "BGYR.BGYR", "GYRPBGYRPB", "GYRPBGYRP", "YRPBGYRPBG", "YRPBGYRPB", "RPBGYRPBGY", "RPBGYRPBG", "PBGYRPBGYR"], target: {"type":"score","value":4250}, moveLimit: 37, newRowEvery: 5 },
+  { id: 76, name: "Pagoda II", map: ["BGYRPBGYRP", "YRPBGYRPB", "BGYRPBGYRP", "YRPBGYRPB", "BGYRPBGYRP", "YRPBGYRPB", "BGYRPBGYRP", "YRPBGYRPB", "BGYRPBGYRP", "Y.PBGYR.B"], target: {"type":"clear"}, moveLimit: 37, newRowEvery: 5 },
+  { id: 77, name: "Nebula II", map: [".GYRPPRYG.", "GYRPPRYGB", "YRPPRYGBBG", "RPPRYGBBG", "PPRYGBBGYR", "PRYGBBGYR", "RYGBBGYRPP", "YGBBGYRPP", "GBBGYRPPRY", "BBGYRPPRY"], target: {"type":"clear"}, moveLimit: 37, newRowEvery: 5 },
+  { id: 78, name: "Sunburst II", map: ["BBGYYRPPRG", "YYRPPRGBB", "PPRGBBGYYR", "GBBGYYRPP", "GYYRPPRGBB", "RPPRGBBGY", "RGBBGYYRPP", "BGYYRPPRG", "YRPPRGBBGY", "PRGBBGYYR"], target: {"type":"clear"}, moveLimit: 37, newRowEvery: 5 },
+  { id: 79, name: "Bastion II", map: ["BBGGYYRRPP", "GGYYRRPPB", "YYRRPPBBGG", "RRPPBBGGY", "PPBBGGYYRR", "BBGGYYRRP", "GGYYRRPPBB", "YYRRPPBBG", "RRPPBBGGYY", "PPBBGGYYR"], target: {"type":"clear"}, moveLimit: 37, newRowEvery: 5 },
+  { id: 80, name: "Spire II", map: [".GPPGBGPP.", "GYBB.GYBB", "YRGGRYRGGR", "RPYYPRPYY", "PBRRBPBRRB", "BGPPGBGPP", "GYBBYGYBBY", "YRGGRYRGG", "RPYYPRPYYP", "P.RRBPB.R"], target: {"type":"clear"}, moveLimit: 36, newRowEvery: 5 },
+  { id: 81, name: "Grand Prism", map: ["PBRYGPBRYP", "PBRYGPBRY", "PBRYGPBRYP", "PBRYGPBRY", "PBRYGPBRYP", "PBRYGPBRY", "PBRYGPBRYP", "PBRYGPBRY", "PBRYGPBRYP", "PBRYGPBRY"], target: {"type":"clear"}, moveLimit: 36, newRowEvery: 5 },
+  { id: 82, name: "Grand Mosaic", map: ["PBRYPBRYPB", "BRYPBRYPB", "RYPBRYPBPB", "YPBRYPBPB", "PBRYPBPBRY", "BRYPBPBRY", "RYPBPBRYPB", "YPBPBRYPB", "PBPBRYPBRY", "BPBRYPBRY"], target: {"type":"clear"}, moveLimit: 36, newRowEvery: 5 },
+  { id: 83, name: "Grand Cascade", map: ["PRPRPRPRPR", "RPRPRPRPR", "BYBYBYBYBY", "YBYBYBYBY", "PRPRPRPRPR", "RPRPRPRPR", "BYBYBYBYBY", "YBYBYBYBY", "PRPRPRPRPR", "RPRPRPRPR"], target: {"type":"clear"}, moveLimit: 36, newRowEvery: 5 },
+  { id: 84, name: "Grand Aurora", map: ["PPBBRRYYGG", "PPBBRRYYG", "PPBBRRYYGG", "PPBBRRYYG", "PPBBRRYYGG", "PPBBRRYYG", "PPBBRRYYGG", "PPBBRRYYG", "PPBBRRYYGG", "P.BBRRY.G"], target: {"type":"clear"}, moveLimit: 36, newRowEvery: 5 },
+  { id: 85, name: "Grand Citadel", map: ["PBRYGPBRYG", "BRYG.BRYG", "RYGPBRYGPB", "YGPBRYGPB", "GPBRYGPBRY", "PBRYGPBRY", "BRYGPBRYGP", "RYGPBRYGP", "YGPBRYGPBR", "GPBRYGPBR"], target: {"type":"clear"}, moveLimit: 35, newRowEvery: 5 },
+  { id: 86, name: "Grand Canopy", map: ["PGYRBPBRYG", "GYRBPBRYG", "PGYRBPBRYG", "GYRBPBRYG", "PGYRBPBRYG", "GYRBPBRYG", "PGYRBPBRYG", "GYRBPBRYG", "PGYRBPBRYG", "GYRBPBRYG"], target: {"type":"clear"}, moveLimit: 35, newRowEvery: 5 },
+  { id: 87, name: "Grand Glacier", map: [".PBBRRYYG.", "BBRRYYGGP", "PPBBRRYYGG", "BBRRYYGGP", "PPBBRRYYGG", "BBRRYYGGP", "PPBBRRYYGG", "BBRRYYGGP", "PPBBRRYYGG", "BBRRYYGGP"], target: {"type":"clear"}, moveLimit: 35, newRowEvery: 5 },
+  { id: 88, name: "Grand Nebula", map: ["PBBRRYYGGP", "PBBRRYYGG", "BBRRYYGGPP", "BBRRYYGGP", "BRRYYGGPPB", "BRRYYGGPP", "RRYYGGPPBB", "RRYYGGPPB", "RYYGGPPBBR", "R.YGGPP.B"], target: {"type":"clear"}, moveLimit: 35, newRowEvery: 5 },
+  { id: 89, name: "Grand Bastion", map: ["PPBBRRYYGG", "BBRRYYGGP", "RRYYGGPPBB", "YYGGPPBBR", "GGPPBBRRYY", "PPBBRRYYG", "BBRRYYGGPP", "RRYYGGPPB", "YYGGPPBBRR", "GGPPBBRRY"], target: {"type":"clear"}, moveLimit: 35, newRowEvery: 5 },
+  { id: 90, name: "Grand Spire", map: [".BRYGPBRY.", "YGPB.YGPB", "BRYGPBRYGP", "GPBRYGPBR", "RYGPBRYGPB", "PBRYGPBRY", "YGPBRYGPBR", "BRYGPBRYG", "GPBRYGPBRY", "RYGPBRYGP"], target: {"type":"clear"}, moveLimit: 34, newRowEvery: 5 },
+  { id: 91, name: "Master Bloom", map: ["GYRBPPBRYG", "GYRBPBRYG", "PGYRBBRYGP", "PGYRBRYGP", "BPGYRRYGPB", "BPGYRYGPB", "RBPGYYGPBR", "RBPGYGPBR", "YRBPGGPBRY", "YRBPGPBRY"], target: {"type":"clear"}, moveLimit: 34, newRowEvery: 5 },
+  { id: 92, name: "Master Chevron", map: ["PBRYGGYRBP", "BRYGPYRBP", "RYGPBRBPGY", "YGPBRBPGY", "GPBRYPGYRB", "PBRYGGYRB", "BRYGPYRBPG", "RYGPBRBPG", "YGPBRBPGYR", "G.BRYPG.R"], target: {"type":"clear"}, moveLimit: 34, newRowEvery: 5 },
+  { id: 93, name: "Master Lattice", map: ["PPPBBRRYYG", "PBBRRYYGP", "BRRYYGPPPB", "RYYGPPPBB", "YGPPPBBRRY", "PPPBBRRYY", "PBBRRYYGPP", "BRRYYGPPP", "RYYGPPPBBR", "YGPPPBBRR"], target: {"type":"clear"}, moveLimit: 34, newRowEvery: 5 },
+  { id: 94, name: "Master Orbit", map: ["PBRPBRYGYG", "RPBRYGYGP", "RPBRYGYGPB", "YGYGPBRPB", "BRYGYGPBRP", "PBRPBRYGY", "YGYGPBRPBR", "BRYGYGPBR", "YGPBRPBRYG", "YGPBRPBRY"], target: {"type":"clear"}, moveLimit: 34, newRowEvery: 5 },
+  { id: 95, name: "Master Summit", map: ["PBRYGPBRYG", "PBRY.PBRY", "BRYGPBRYGP", "BRYGPBRYG", "RYGPBRYGPB", "RYGPBRYGP", "YGPBRYGPBR", "YGPBRYGPB", "GPBRYGPBRY", "GPBRYGPBR"], target: {"type":"clear"}, moveLimit: 33, newRowEvery: 5 },
+  { id: 96, name: "Master Vortex", map: ["PBRYGPBRYG", "RYGPBRYGP", "PBRYGPBRYG", "RYGPBRYGP", "PBRYGPBRYG", "RYGPBRYGP", "PBRYGPBRYG", "RYGPBRYGP", "PBRYGPBRYG", "RYGPBRYGP", "P.RYGPBR.G"], target: {"type":"clear"}, moveLimit: 33, newRowEvery: 5 },
+  { id: 97, name: "Master Grove", map: [".BRYGGYRB.", "BRYGGYRBP", "RYGGYRBPPB", "YGGYRBPPB", "GGYRBPPBRY", "GYRBPPBRY", "YRBPPBRYGG", "RBPPBRYGG", "BPPBRYGGYR", "PPBRYGGYR", "PBRYGGYRBP"], target: {"type":"clear"}, moveLimit: 33, newRowEvery: 5 },
+  { id: 98, name: "Master Horizon", map: ["PPBRRYGGYB", "RRYGGYBPP", "GGYBPPBRRY", "BPPBRRYGG", "BRRYGGYBPP", "YGGYBPPBR", "YBPPBRRYGG", "PBRRYGGYB", "RYGGYBPPBR", "GYBPPBRRY", "PPBRRYGGYB"], target: {"type":"clear"}, moveLimit: 33, newRowEvery: 5 },
+  { id: 99, name: "Master Temple", map: ["PPBBRRYYGG", "BBRRYYGGP", "RRYYGGPPBB", "YYGGPPBBR", "GGPPBBRRYY", "PPBBRRYYG", "BBRRYYGGPP", "RRYYGGPPB", "YYGGPPBBRR", "GGPPBBRRY", "PPBBRRYYGG"], target: {"type":"clear"}, moveLimit: 33, newRowEvery: 5 },
+  { id: 100, name: "Finale", map: [".BGGBPBGG.", "BRPP.BRPP", "RYBBYRYBBY", "YGRRGYGRR", "GPYYPGPYYP", "PBGGBPBGG", "BRPPRBRPPR", "RYBBYRYBB", "YGRRGYGRRG", "GPYYPGPYY", "P.GGBPBG.B"], target: {"type":"clear"}, moveLimit: 30, newRowEvery: 5 }
 ];
-function buildLevel(idx) {
-    return LEVELS[idx].map.map((s, r) => ({
+
+function buildLevel(levelDef) {
+    return levelDef.map.map((s, r) => ({
         off: r % 2,
         cells: Array.from(s, (ch) => (ch === "." ? null : CHAR_COLOR[ch])),
     }));
+}
+
+function generateEndlessLevel(n) {
+    // Deterministic endless layout for 101+. Static 1-100 remain handcrafted above.
+    const tier = Math.max(1, n - CAMPAIGN_LEVELS);
+    const rng = mulberry32(9000 + n * 97);
+    const rows = Math.min(12, 9 + Math.floor(tier / 20));
+    const newRowEvery = Math.max(4, 5 - Math.floor(tier / 60));
+    const moveLimit = Math.max(24, 34 - Math.floor(tier / 8));
+    const palettes = [["R","B","G","Y","P"],["Y","R","B","G","P"],["G","Y","R","B","P"],["B","G","Y","R","P"],["P","B","R","Y","G"]];
+    const pal = palettes[(n - 1) % palettes.length];
+    const namesA = ["Endless Orbit","Endless Drift","Endless Surge","Endless Bloom","Endless Spire","Endless Rift","Endless Nova","Endless Tide"];
+    const name = namesA[(n - 1) % namesA.length] + " " + n;
+    const pattern = Math.floor(rng() * 5);
+    const map = [];
+    for (let r = 0; r < rows; r++) {
+        const off = r % 2;
+        const cols = off ? COLS_B : COLS_A;
+        let row = "";
+        for (let c = 0; c < cols; c++) {
+            let ch;
+            if (pattern === 0) ch = pal[(c + r) % 5];
+            else if (pattern === 1) ch = pal[(c + Math.floor(r / 2)) % 5];
+            else if (pattern === 2) ch = pal[((r % 2 === 0 ? c : c + 2) + r) % 5];
+            else if (pattern === 3) ch = pal[(Math.floor(c / 2) + r) % 5];
+            else ch = pal[(c * 2 + r) % 5];
+            if (r === 0 && (c === 0 || c === cols - 1) && rng() < 0.35) ch = ".";
+            if (r === 1 && c === Math.floor(cols / 2) && rng() < 0.25) ch = ".";
+            row += ch;
+        }
+        map.push(row);
+    }
+    const target = (tier % 15 === 0)
+        ? { type: "score", value: 3200 + tier * 20 }
+        : { type: "clear" };
+    return { id: n, name, map, target, moveLimit, newRowEvery, endless: true };
+}
+
+function getLevel(n) {
+    const num = Math.max(1, Math.floor(Number(n) || 1));
+    if (num <= CAMPAIGN_LEVELS) return LEVELS[num - 1];
+    return generateEndlessLevel(num);
 }
 
 /* ---------------- pure grid rules ---------------- */
@@ -257,22 +406,29 @@ function bestWildColor(rows, r, c, fallback) {
 }
 
 /* ---------------- state factory & shot resolution (singleplayer) ---------------- */
-function freshState() {
-    const li = Math.floor(Math.random() * LEVELS.length); // pilih level kurasi, bukan generate acak
-    const rows = buildLevel(li);
+function freshState(levelNum) {
+    const levelDef = getLevel(levelNum);
+    const rows = buildLevel(levelDef);
     const pal = colorsPresent(rows);
-    const pick = () => pal[Math.floor(Math.random() * pal.length)];
+    const pick = () => (pal.length ? pal[Math.floor(Math.random() * pal.length)] : 0);
+    const moveLimit = Number.isFinite(levelDef.moveLimit) ? Math.max(1, Math.floor(levelDef.moveLimit)) : null;
+    const newRowEvery = Math.max(2, Math.floor(Number(levelDef.newRowEvery) || NEW_ROW_EVERY));
     return {
-        v: 2,
+        v: 3,
         phase: "playing",
-        levelIdx: li,
-        levelName: LEVELS[li].name,
+        levelNum: Math.max(1, Math.floor(Number(levelNum) || 1)),
+        levelDef,
+        levelName: "Lv " + levelDef.id + " · " + levelDef.name,
         rows,
         loaded: pick(),
         next: pick(),
         score: 0,
         popped: 0,
         shots: 0,
+        movesUsed: 0,
+        moveLimit,
+        target: levelDef.target || { type: "clear" },
+        newRowEvery,
         sinceRow: 0,
         rowsAdded: 0,
         cheats: { wild: false, freeze: false },
@@ -281,6 +437,13 @@ function freshState() {
         reason: "",
     };
 }
+
+function isTargetMet(st) {
+    if (!st || !st.target) return gridEmpty(st.rows);
+    if (st.target.type === "score") return st.score >= Number(st.target.value || 0) || gridEmpty(st.rows);
+    return gridEmpty(st.rows);
+}
+
 function resolveShot(st, angle) {
     const sim = simulateShot(st.rows, angle);
     const shot = {
@@ -290,6 +453,7 @@ function resolveShot(st, angle) {
         pops: [], floats: [], rowAdded: false,
     };
     st.shots += 1;
+    st.movesUsed += 1;
     st.lastShot = shot;
     if (!sim.cell) {
         st.phase = "over"; st.won = false; st.reason = "jammed";
@@ -316,18 +480,18 @@ function resolveShot(st, angle) {
         }
     }
     st.sinceRow += 1;
-    if (gridEmpty(st.rows)) {
-        st.phase = "over"; st.won = true; st.reason = "clear";
+    if (isTargetMet(st)) {
+        st.phase = "over"; st.won = true; st.reason = st.target.type === "score" ? "score" : "clear";
         return;
     }
-    if (st.sinceRow >= NEW_ROW_EVERY && !st.cheats.freeze) {
+    if (st.sinceRow >= st.newRowEvery && !st.cheats.freeze) {
         st.sinceRow = 0;
         st.rowsAdded += 1;
         const pal = colorsPresent(st.rows).sort((a, b) => a - b);
         const off = st.rows[0].off ^ 1;
         const n = off ? COLS_B : COLS_A;
         const cells = [];
-        for (let cc = 0; cc < n; cc++) cells.push(pal[(cc + st.rowsAdded) % pal.length]);
+        for (let cc = 0; cc < n; cc++) cells.push(pal.length ? pal[(cc + st.rowsAdded) % pal.length] : 0);
         st.rows.unshift({ off, cells });
         shot.rowAdded = true;
     }
@@ -335,8 +499,12 @@ function resolveShot(st, angle) {
         st.phase = "over"; st.won = false; st.reason = "danger";
         return;
     }
+    if (st.moveLimit !== null && st.movesUsed >= st.moveLimit) {
+        st.phase = "over"; st.won = false; st.reason = "moves";
+        return;
+    }
     st.loaded = st.next;
-    const pal = colorsPresent(st.rows); // amunisi hanya warna yang masih ada → selalu bisa diselesaikan
+    const pal = colorsPresent(st.rows);
     st.next = pal.length ? pal[Math.floor(Math.random() * pal.length)] : 0;
 }
 
@@ -352,21 +520,23 @@ export function mount(root, context = {}) {
 
     /* ---- UI-local state (canonical state/engine untouched) ---- */
     let cheatsOpen = false, helpOpen = true, paused = false;
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey) || 0) || 0; } catch (_) { /* storage blocked */ }
+    let progress = loadProgress();
+    let currentLevelNum = Math.max(1, Math.floor(Number(progress.unlocked) || 1));
+    let best = Math.max(0, Math.floor(Number(progress.bestScore) || 0));
 
     const ui = createGameShell(root, {
       prefix: "bub", // unik: ".bs-" dipakai block-shift di CSS/games.css
       category,
       hud: {
         values: {
-          level: "Level", score: "0", best: String(best),
-          left: "Row in " + NEW_ROW_EVERY,
+          level: "Lv " + currentLevelNum, score: "0", best: String(best),
+          left: "—",
         },
       },
       info: [
         { raw: '<span class="gui-chip"><i class="gui-dot" data-hud="statusdot"></i><span data-hud="status">Ready</span></span>' },
         { raw: '<span class="gui-chip">NEXT <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle data-hud="next" cx="8" cy="8" r="7" fill="#e2e8f0"/></svg></span>' },
+        { raw: '<span class="gui-chip" data-hud="target">Target: Clear</span>' },
       ],
       board: {
         type: "builder",
@@ -428,9 +598,10 @@ export function mount(root, context = {}) {
             { title: "Rules", items: [
               "Match 3 or more of the same colour to pop them.",
               "Disconnected bubbles drop for bonus points.",
-              `A new row is added every ${NEW_ROW_EVERY} shots.`,
-              "Cross the dashed danger line and you lose.",
-              "Clear the whole board to win and beat your best score.",
+              "A new row is added periodically; the HUD shows when the next row arrives.",
+              "Some levels have a move limit or score target - check the HUD target chip.",
+              "Cross the dashed danger line or run out of moves and you lose.",
+              "Clear 100 handcrafted campaign levels. Level 101+ continues as endless generated layouts.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -467,6 +638,7 @@ export function mount(root, context = {}) {
         status: $('[data-hud="status"]'),
         statusDot: $('[data-hud="statusdot"]'),
         next: $('[data-hud="next"]'),
+        target: $('[data-hud="target"]'),
     };
     const ov = {
         cheat: $('[data-ov="cheat"]'),
@@ -566,21 +738,30 @@ export function mount(root, context = {}) {
         }
     }
     function statusText() {
-        if (!state) return "Loading…";
-        if (state.phase === "over") return state.won ? "Board cleared" : "Game over";
-        if (state.shots === 0) return "Ready — take a shot";
+        if (!state) return "Loading...";
+        if (state.phase === "over") {
+            if (state.won) return state.levelNum >= CAMPAIGN_LEVELS ? "Campaign level cleared" : "Level cleared";
+            return "Game over";
+        }
+        if (state.shots === 0) return "Ready - take a shot";
         return "Your turn";
     }
-    function saveBest() {
-        if (!META.bestKey || !state || state.phase !== "over" || savedBest) return;
+    function targetText() {
+        if (!state) return "Target";
+        const base = state.target && state.target.type === "score" ? ("Score " + state.target.value) : "Clear board";
+        const moves = state.moveLimit !== null ? (" · Moves " + Math.max(0, state.moveLimit - state.movesUsed) + "/" + state.moveLimit) : "";
+        return "Target: " + base + moves;
+    }
+    function saveOutcome() {
+        if (!state || state.phase !== "over" || savedBest) return;
         savedBest = true;
-        try {
-            const prev = Number(localStorage.getItem(META.bestKey) || 0);
-            if (state.score > prev) {
-                localStorage.setItem(META.bestKey, String(state.score));
-                best = state.score;
-            }
-        } catch (_) { /* storage unavailable */ }
+        if (state.score > best) best = state.score;
+        progress.bestScore = Math.max(progress.bestScore || 0, best);
+        if (state.won) {
+            const nextUnlock = Math.max(progress.unlocked || 1, state.levelNum + 1);
+            progress.unlocked = nextUnlock;
+        }
+        saveProgress(progress);
     }
     function markToggle(el, on) {
         if (!el) return;
@@ -610,6 +791,12 @@ export function mount(root, context = {}) {
         ov.result.hidden = state.phase !== "over" || cheatsOpen || helpOpen || paused;
         fireBtn.disabled = !canShoot();
     }
+    function setResultPrimary(label, action) {
+        const btn = ov.result.querySelector("[data-action]");
+        if (!btn) return;
+        btn.textContent = label;
+        btn.setAttribute("data-action", action);
+    }
     function drawAll() {
         if (!state || destroyed) return;
         shownRows = cloneRows(state.rows);
@@ -619,23 +806,36 @@ export function mount(root, context = {}) {
         hud.level.textContent = state.levelName;
         hud.score.textContent = String(state.score);
         hud.status.textContent = statusText();
-        hud.left.textContent = state.cheats.freeze ? "Ceiling frozen" : "Row in " + (NEW_ROW_EVERY - state.sinceRow);
+        const rowInfo = state.cheats.freeze ? "Ceiling frozen" : "Row in " + Math.max(0, state.newRowEvery - state.sinceRow);
+        const moveInfo = state.moveLimit !== null ? "Moves " + Math.max(0, state.moveLimit - state.movesUsed) : rowInfo;
+        hud.left.textContent = state.moveLimit !== null ? (moveInfo + " · " + rowInfo) : rowInfo;
+        if (hud.target) hud.target.textContent = targetText();
         hud.next.setAttribute("fill", PALETTE[state.next] ?? "#e2e8f0");
         loadedEl.setAttribute("fill", state.cheats.wild ? "#ffffff" : PALETTE[state.loaded]);
         loadedEl.setAttribute("stroke", state.cheats.wild ? "#94a3b8" : "none");
         loadedEl.setAttribute("stroke-dasharray", state.cheats.wild ? "3 3" : "none");
         syncCheats();
         if (state.phase === "over") {
-            resTitle.textContent = state.won ? "Board cleared" : "Game over";
-            const why = { clear: "Board cleared", danger: "Danger line crossed", jammed: "Board jammed" }[state.reason] || "";
-            resSub.textContent = "Score " + state.score + (why ? " · " + why : "");
+            const whyMap = { clear: "Board cleared", score: "Target score reached", danger: "Danger line crossed", jammed: "Board jammed", moves: "Out of moves" };
+            const why = whyMap[state.reason] || "";
+            if (state.won) {
+                const isCampaignEnd = state.levelNum === CAMPAIGN_LEVELS;
+                resTitle.textContent = isCampaignEnd ? "Campaign complete!" : (state.levelNum > CAMPAIGN_LEVELS ? "Endless level cleared" : "Level cleared");
+                resSub.textContent = "Score " + state.score + (why ? " · " + why : "") + " · Lv " + state.levelNum;
+                setResultPrimary(isCampaignEnd ? "Start Endless" : "Next Level", "next");
+            } else {
+                resTitle.textContent = "Game over";
+                resSub.textContent = "Score " + state.score + (why ? " · " + why : "") + " · Lv " + state.levelNum;
+                setResultPrimary("Retry", "restart");
+            }
             resBest.textContent = "Best " + Math.max(best, state.score);
         }
         syncUI();
         drawAim();
-        saveBest();
+        saveOutcome();
         hud.best.textContent = String(best);
     }
+
     function animateShot(ls) {
         animating = true;
         renderGrid(shownRows);
@@ -728,7 +928,16 @@ export function mount(root, context = {}) {
                 }
             }
         } else if (action.type === "restart") {
-            state = freshState(); // level & amunisi diacak ulang tiap match
+            state = freshState(currentLevelNum);
+            savedBest = false;
+            angle = -Math.PI / 2;
+            render();
+        } else if (action.type === "next") {
+            const nextLevel = Math.max(1, (state?.levelNum || currentLevelNum) + 1);
+            currentLevelNum = nextLevel;
+            progress.unlocked = Math.max(progress.unlocked || 1, nextLevel);
+            saveProgress(progress);
+            state = freshState(currentLevelNum);
             savedBest = false;
             angle = -Math.PI / 2;
             render();
@@ -863,7 +1072,8 @@ export function mount(root, context = {}) {
         if (t.closest("[data-help]")) { toggleHelp(); return; }
         if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
         if (t.closest("[data-exit]")) { onExit(); return; }
-        if (t.closest("[data-restart]")) { if (paused) setPaused(false); applyAction({ type: "restart" }); return; }
+        if (t.closest("[data-restart]") || t.closest('[data-action="restart"]')) { if (paused) setPaused(false); applyAction({ type: "restart" }); return; }
+        if (t.closest('[data-action="next"]')) { if (paused) setPaused(false); applyAction({ type: "next" }); return; }
         if (t.closest("[data-cheats]")) { toggleCheats(); return; }
         if (t.closest("[data-cheat-close]")) { toggleCheats(false); return; }
         if (t.closest("[data-pause]")) { setPaused(!paused); return; }
@@ -882,7 +1092,7 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
 
     /* ---------------- boot: bantuan selalu tampil lebih dulu ---------------- */
-    state = freshState();
+    state = freshState(currentLevelNum);
     render();
 
     return {

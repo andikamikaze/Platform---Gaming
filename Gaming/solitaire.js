@@ -92,6 +92,155 @@ const SUIT_MARK = {
 const RED = "#dc2626", BLK = "#26262e";
 const MAX_PASSES = 3;
 
+/* ---------- campaign (100 handcrafted predefined + 101+ endless) ---------- */
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_KEY = "solitaireCampaignV1";
+const LEGACY_BEST_KEY = "solitaireBest";
+const LEVELS = [
+    { id: 1, seed: 1 },
+    { id: 2, seed: 2 },
+    { id: 3, seed: 3 },
+    { id: 4, seed: 4 },
+    { id: 5, seed: 5 },
+    { id: 6, seed: 6 },
+    { id: 7, seed: 7 },
+    { id: 8, seed: 8 },
+    { id: 9, seed: 9 },
+    { id: 10, seed: 10 },
+    { id: 11, seed: 11 },
+    { id: 12, seed: 12 },
+    { id: 13, seed: 13 },
+    { id: 14, seed: 14 },
+    { id: 15, seed: 15 },
+    { id: 16, seed: 16 },
+    { id: 17, seed: 17 },
+    { id: 18, seed: 18 },
+    { id: 19, seed: 19 },
+    { id: 20, seed: 20 },
+    { id: 21, seed: 21 },
+    { id: 22, seed: 22 },
+    { id: 23, seed: 23 },
+    { id: 24, seed: 24 },
+    { id: 25, seed: 25 },
+    { id: 26, seed: 26 },
+    { id: 27, seed: 27 },
+    { id: 28, seed: 28 },
+    { id: 29, seed: 29 },
+    { id: 30, seed: 30 },
+    { id: 31, seed: 31 },
+    { id: 32, seed: 32 },
+    { id: 33, seed: 33 },
+    { id: 34, seed: 34 },
+    { id: 35, seed: 35 },
+    { id: 36, seed: 36 },
+    { id: 37, seed: 37 },
+    { id: 38, seed: 38 },
+    { id: 39, seed: 39 },
+    { id: 40, seed: 40 },
+    { id: 41, seed: 41 },
+    { id: 42, seed: 42 },
+    { id: 43, seed: 43 },
+    { id: 44, seed: 44 },
+    { id: 45, seed: 45 },
+    { id: 46, seed: 46 },
+    { id: 47, seed: 47 },
+    { id: 48, seed: 48 },
+    { id: 49, seed: 49 },
+    { id: 50, seed: 50 },
+    { id: 51, seed: 51 },
+    { id: 52, seed: 52 },
+    { id: 53, seed: 53 },
+    { id: 54, seed: 54 },
+    { id: 55, seed: 55 },
+    { id: 56, seed: 56 },
+    { id: 57, seed: 57 },
+    { id: 58, seed: 58 },
+    { id: 59, seed: 59 },
+    { id: 60, seed: 60 },
+    { id: 61, seed: 61 },
+    { id: 62, seed: 62 },
+    { id: 63, seed: 63 },
+    { id: 64, seed: 64 },
+    { id: 65, seed: 65 },
+    { id: 66, seed: 66 },
+    { id: 67, seed: 67 },
+    { id: 68, seed: 68 },
+    { id: 69, seed: 69 },
+    { id: 70, seed: 70 },
+    { id: 71, seed: 71 },
+    { id: 72, seed: 72 },
+    { id: 73, seed: 73 },
+    { id: 74, seed: 74 },
+    { id: 75, seed: 75 },
+    { id: 76, seed: 76 },
+    { id: 77, seed: 77 },
+    { id: 78, seed: 78 },
+    { id: 79, seed: 79 },
+    { id: 80, seed: 80 },
+    { id: 81, seed: 81 },
+    { id: 82, seed: 82 },
+    { id: 83, seed: 83 },
+    { id: 84, seed: 84 },
+    { id: 85, seed: 85 },
+    { id: 86, seed: 86 },
+    { id: 87, seed: 87 },
+    { id: 88, seed: 88 },
+    { id: 89, seed: 89 },
+    { id: 90, seed: 90 },
+    { id: 91, seed: 91 },
+    { id: 92, seed: 92 },
+    { id: 93, seed: 93 },
+    { id: 94, seed: 94 },
+    { id: 95, seed: 95 },
+    { id: 96, seed: 96 },
+    { id: 97, seed: 97 },
+    { id: 98, seed: 98 },
+    { id: 99, seed: 99 },
+    { id: 100, seed: 100 },
+];
+
+function readCampaign() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.schema === CAMPAIGN_SCHEMA) {
+                const level = Math.max(1, Math.floor(+parsed.level || 1));
+                const unlocked = Math.max(1, Math.floor(+parsed.unlocked || level));
+                return { schema: CAMPAIGN_SCHEMA, level, unlocked };
+            }
+        }
+    } catch (_) { /* storage blocked/corrupt */ }
+    // Versioned reset: old random/session progress does not carry into predefined campaign.
+    const fresh = { schema: CAMPAIGN_SCHEMA, level: 1, unlocked: 1 };
+    try {
+        localStorage.removeItem(LEGACY_BEST_KEY); // clear legacy score-based best
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(fresh));
+        localStorage.setItem(LEGACY_BEST_KEY, "1"); // platform bestKey reflects unlocked level
+    } catch (_) { }
+    return fresh;
+}
+
+function writeCampaign(next) {
+    const cur = readCampaign();
+    const level = Math.max(1, Math.floor(+((next && next.level) != null ? next.level : cur.level) || 1));
+    const unlocked = Math.max(cur.unlocked, Math.max(1, Math.floor(+((next && next.unlocked) != null ? next.unlocked : cur.unlocked) || 1)), Math.min(level, 1000000));
+    const data = { schema: CAMPAIGN_SCHEMA, level, unlocked };
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(data));
+        localStorage.setItem(LEGACY_BEST_KEY, String(unlocked)); // keep platform bestKey in sync
+    } catch (_) { }
+    return data;
+}
+
+function isPredefinedLevel(n) { return n >= 1 && n <= LEVELS.length; }
+function getLevelDef(n) { return isPredefinedLevel(n) ? LEVELS[n - 1] : null; }
+function levelSeed(levelNum) {
+    const def = getLevelDef(levelNum);
+    if (def && def.seed != null) return def.seed >>> 0;
+    return (Math.random() * 0xffffffff) >>> 0;
+}
+
 /* ---------- pure rules ---------- */
 function isRed(s) { return s === 1 || s === 2; }
 function canTableau(m, onto) {
@@ -438,7 +587,7 @@ export function mount(root, context = {}) {
     const RECYCLE_ICON = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
 
     /* local (non-synced) ui state */
-    let sel = null, cursor = -1, levelNum = 0, cheated = false, history = [];
+    let sel = null, cursor = -1, currentLevel = 1, cheated = false, history = [];
     let timers = [], botTimer = 0, flashT = 0, oppOpen = typeof window !== "undefined" && window.innerWidth > 760;
     let paused = false, pausedAt = 0, botDue = 0, botLeft = 0, flashDue = 0, flashLeft = 0;
     let helpOpen = false, cheatsOpen = false, overOpen = false;
@@ -522,7 +671,7 @@ export function mount(root, context = {}) {
               "You may pick up a single card or a valid descending run, then drop it on a column or foundation.",
               "Foundations build <b>up by suit</b> from the Ace.",
               `Click the stock to draw one card. When it empties you may recycle the waste \u2014 up to ${MAX_PASSES} passes total.`,
-              "Every level is generated to be <b>winnable</b> (draw-1, within the pass limit).",
+              "Levels 1–100 are handcrafted campaign deals; level 101+ is endless with generated winnable deals (draw-1, within the pass limit).",
             ] },
             { title: "Mouse / touch", items: [
               "Click / tap a card or run to select, click / tap a destination to drop.",
@@ -532,7 +681,7 @@ export function mount(root, context = {}) {
             { title: "Keyboard", items: [
               '<span class="gui-kbd">D / Space</span> draw or recycle \u00b7 <span class="gui-kbd">A</span> best card to foundation \u00b7 <span class="gui-kbd">F / \u2191</span> send selected card to foundation',
               '<span class="gui-kbd">1\u20137</span> select a column\u2019s top card, or drop there \u00b7 <span class="gui-kbd">\u2190 / \u2192</span> move cursor \u00b7 <span class="gui-kbd">Enter / \u2193</span> select/drop at cursor',
-              '<span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause \u00b7 <span class="gui-kbd">R / N</span> new level \u00b7 <span class="gui-kbd">V</span> opponent board',
+              '<span class="gui-kbd">H</span> help \u00b7 <span class="gui-kbd">C</span> cheats \u00b7 <span class="gui-kbd">P</span> pause \u00b7 <span class="gui-kbd">R / N</span> restart/next level \u00b7 <span class="gui-kbd">V</span> opponent board',
               '<span class="gui-kbd">Esc</span> cancel / close \u00b7 <span class="gui-kbd">U</span> undo (cheat)',
             ] },
           ],
@@ -557,6 +706,8 @@ export function mount(root, context = {}) {
     for (const k of hudKeys) hud[k] = root.querySelector('[data-hud="' + k + '"]');
     /* UI-kit aliases: preset chip wrapper + dynamic draw-button label + cheats close. */
     hud.bestchip = root.querySelector('[data-chip="best"]');
+    const bestLbl = hud.bestchip?.querySelector('.gui-chip-label, .label, [data-label]');
+    if (bestLbl) bestLbl.textContent = "Unlocked";
     const drawLabel = root.querySelector('[data-act="draw"] .gui-btn-label');
     if (drawLabel) { drawLabel.dataset.hud = "drawlabel"; hud.drawlabel = drawLabel; }
     root.querySelectorAll("[data-cheat-close]").forEach((b) => { b.dataset.close = ""; });
@@ -583,8 +734,8 @@ export function mount(root, context = {}) {
         flashDue = Date.now() + dur;
         flashT = setTimeout(() => { flashT = 0; flashDue = 0; hud.msg.textContent = DEFAULT_MSG; hud.msg.title = DEFAULT_MSG; }, dur);
     }
-    function readBest() { try { return +(localStorage.getItem(META.bestKey) || 0); } catch (e) { return 0; } }
-    function writeBest(v) { try { localStorage.setItem(META.bestKey, String(v)); } catch (e) { } }
+    function readBest() { return readCampaign().unlocked; }
+    function writeBest(_v) { /* campaign progress is persisted via writeCampaign */ }
 
     /* ---------- pause: freeze bot + timer anchors, resume without a jump ---------- */
     function setPaused(on) {
@@ -776,10 +927,12 @@ export function mount(root, context = {}) {
         hud.oppbar.style.width = (foundTotal(ob) / 52 * 100) + "%";
         hud.opplast.textContent = ob.stuck ? "stuck" : "";
         hud.opphead.textContent = opponentName() + "'s board";
-        hud.level.textContent = state.level;
-        hud.best.textContent = readBest();
+        hud.level.textContent = isPredefinedLevel(state.level) ? (state.level + "/100") : (state.level + "+");
+        const camp = readCampaign();
+        hud.best.textContent = camp.unlocked > LEVELS.length ? (camp.unlocked + "+") : (camp.unlocked + "/" + LEVELS.length);
         hud.best.hidden = online;
         hud.bestchip.hidden = online;
+        hud.bestchip.title = online ? "" : "Highest unlocked campaign level";
 
         /* turn chip */
         const chip = hud.turnchip;
@@ -849,18 +1002,24 @@ export function mount(root, context = {}) {
     function endGame(winner, reason) {
         state.phase = "over"; state.winner = winner; state.reason = reason;
         sel = null; clearTimers();
-        if (!online && !cheated) {
-            const score = foundTotal(state.boards[0]) * 10 + (winner === 0 ? 100 : 0);
-            if (score > readBest()) writeBest(score);
-        }
         const me = getMySeat();
+        const won = winner === me;
+        if (!online && !cheated && won) {
+            const nextLevel = Math.max(1, (state.level | 0) + 1);
+            writeCampaign({ level: nextLevel, unlocked: nextLevel });
+        }
         const big = $("[data-overbig]");
         if (winner === "draw") { big.textContent = "Draw"; big.className = "sol-big draw"; }
-        else if (winner === me) { big.textContent = "You win!"; big.className = "sol-big win"; }
+        else if (won) { big.textContent = "You win!"; big.className = "sol-big win"; }
         else { big.textContent = "You lose"; big.className = "sol-big lose"; }
-        $("[data-overtitle]").textContent = winner === "draw" ? "It's a draw" : (winner === me ? "Victory" : "Defeat");
-        $("[data-overreason]").textContent = reason + (cheated ? " (cheats were used — score not saved)" : "");
+        $("[data-overtitle]").textContent = winner === "draw" ? "It's a draw" : (won ? "Victory" : "Defeat");
+        const progressNote = (!online && won)
+            ? (isPredefinedLevel(state.level) ? " Level " + state.level + " cleared." : " Endless level cleared.")
+            : "";
+        $("[data-overreason]").textContent = reason + progressNote + (cheated ? " (cheats were used — progress not saved)" : "");
         $("[data-overscores]").textContent = "Foundations — " + (playerName || "You") + ": " + foundTotal(state.boards[me]) + "/52 · " + opponentName() + ": " + foundTotal(state.boards[1 - me]) + "/52.";
+        const restartBtn = root.querySelector('[data-ov="over"] [data-restart]');
+        if (restartBtn) restartBtn.textContent = (!online && won) ? "Next level" : "Play again";
         overOpen = true;
         render();
     }
@@ -888,7 +1047,11 @@ export function mount(root, context = {}) {
     function applyAction(action, actorTransport) {
         if (!state) return;
         const seat = online ? (actorTransport === 0 ? state.seats.host : 1 - state.seats.host) : actorTransport;
-        if (action.type === "restart") { newRound(); publish(); return; }
+        if (action.type === "restart") {
+            const won = state && state.phase === "over" && state.winner === getMySeat();
+            const next = online ? Math.max(1, ((state && state.level) | 0) + 1) : (won ? Math.max(1, ((state && state.level) | 0) + 1) : Math.max(1, ((state && state.level) | 0) || nextCampaignLevel()));
+            newRound(next); publish(); return;
+        }
         if (action.type === "cheat") { if (!online && seat === 0 && state.phase === "playing") doCheat(action.kind); publish(); return; }
         if (state.phase !== "playing" || seat !== state.turn) return;
         const b = state.boards[seat];
@@ -970,11 +1133,18 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- flow ---------- */
-    function newRound() {
+    function nextCampaignLevel() {
+        if (online) return Math.max(1, ((state && state.level) | 0) + 1);
+        return Math.max(1, readCampaign().level | 0);
+    }
+
+    function newRound(targetLevel) {
         clearTimers();
         paused = false; pausedAt = 0; overOpen = false;
-        levelNum++;
-        const seed = (Math.random() * 0xffffffff) >>> 0;
+        const level = Math.max(1, Math.floor(+targetLevel || nextCampaignLevel() || 1));
+        currentLevel = level;
+        if (!online) writeCampaign({ level });
+        const seed = levelSeed(level);
         const deal = makeSolvableDeal(seed);
         const mk = () => ({
             cols: deal.cols.map((col) => col.map((c) => ({ s: c.s, r: c.r, up: c.up }))),
@@ -983,11 +1153,12 @@ export function mount(root, context = {}) {
         });
         const hostSeat = online ? (Math.random() < 0.5 ? 0 : 1) : 0;
         const first = Math.random() < 0.5 ? 0 : 1;
-        state = { v: 1, seed, level: levelNum, seats: { host: hostSeat }, turn: first, first, phase: "playing", winner: null, reason: "", boards: [mk(), mk()], last: ["", ""] };
+        state = { v: 2, seed, level, campaign: !online, predefined: isPredefinedLevel(level), seats: { host: hostSeat }, turn: first, first, phase: "playing", winner: null, reason: "", boards: [mk(), mk()], last: ["", ""] };
         sel = null; cursor = -1; history = []; cheated = false;
         hide(ovOver);
         const me = getMySeat();
-        flash("Level " + levelNum + ": you are Player " + (me + 1) + ". " + (first === me ? "You start!" : opponentName() + " starts!"), 3600);
+        const kind = isPredefinedLevel(level) ? "Level " + level + "/100" : "Endless " + level;
+        flash(kind + ": you are Player " + (me + 1) + ". " + (first === me ? "You start!" : opponentName() + " starts!"), 3600);
     }
 
     /* ---------- local interaction helpers ---------- */

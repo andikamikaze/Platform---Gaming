@@ -114,10 +114,10 @@ export const META = {
   name: "Block Shift",
   category: "puzzle",
   catLabel: "Puzzle",
-  desc: "1.000 puzzle slide generatif: Classic (blok oranye 2×2) & Pro (2 batang oranye 1×2). Geser keping penghalang, bawa target oranye ke pintu keluar bawah-tengah.",
+  desc: "100 level campaign handcrafted + endless dari 101+: Classic (blok oranye 2×2) & Pro (2 batang oranye 1×2). Geser keping penghalang, bawa target oranye ke pintu keluar bawah-tengah.",
   art: '<svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="6" y="6" width="10" height="10" rx="3" fill="#fff" fill-opacity=".9"/><rect x="19" y="6" width="10" height="10" rx="3" fill="#fff" fill-opacity=".6"/><rect x="6" y="19" width="10" height="23" rx="4" fill="#fff" fill-opacity=".75"/><rect x="19" y="19" width="23" height="23" rx="5" fill="#fff"/><path d="M30.5 24l7 11h-14l7-11z" fill="#5b21b6"/></svg>',
   bg: ["#c4b5fd", "#5b21b6"],
-  bestKey: "blockShiftBest",
+  bestKey: "blockShiftCampaignBest",
 };
 
 /* ---------- Data & helper murni ---------- */
@@ -165,6 +165,138 @@ const MODES = {
   pro: { label: "Pro", tiers: PRO_TIERS, counts: [74, 74, 73, 73, 73, 73], total: 440 },
 };
 const MODE_KEYS = Object.keys(MODES);
+
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "blockShiftCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+
+/* 100 handcrafted predefined campaign levels (static, in-file).
+   Curated from deterministic generator pool (mode|tier|idx|bs-v1), ordered by difficulty.
+   Levels 1-70: Classic (tier 0->7). Levels 71-100: Pro (tier 0->5). Level 101+: endless generator. */
+const LEVELS = [
+  { id: 1, mode: "classic", tier: 0, idx: 3 },
+  { id: 2, mode: "classic", tier: 0, idx: 14 },
+  { id: 3, mode: "classic", tier: 0, idx: 25 },
+  { id: 4, mode: "classic", tier: 0, idx: 36 },
+  { id: 5, mode: "classic", tier: 0, idx: 47 },
+  { id: 6, mode: "classic", tier: 0, idx: 58 },
+  { id: 7, mode: "classic", tier: 0, idx: 69 },
+  { id: 8, mode: "classic", tier: 0, idx: 10 },
+  { id: 9, mode: "classic", tier: 0, idx: 21 },
+  { id: 10, mode: "classic", tier: 0, idx: 32 },
+  { id: 11, mode: "classic", tier: 1, idx: 3 },
+  { id: 12, mode: "classic", tier: 1, idx: 14 },
+  { id: 13, mode: "classic", tier: 1, idx: 25 },
+  { id: 14, mode: "classic", tier: 1, idx: 36 },
+  { id: 15, mode: "classic", tier: 1, idx: 47 },
+  { id: 16, mode: "classic", tier: 1, idx: 58 },
+  { id: 17, mode: "classic", tier: 1, idx: 69 },
+  { id: 18, mode: "classic", tier: 1, idx: 10 },
+  { id: 19, mode: "classic", tier: 1, idx: 21 },
+  { id: 20, mode: "classic", tier: 1, idx: 32 },
+  { id: 21, mode: "classic", tier: 2, idx: 3 },
+  { id: 22, mode: "classic", tier: 2, idx: 14 },
+  { id: 23, mode: "classic", tier: 2, idx: 25 },
+  { id: 24, mode: "classic", tier: 2, idx: 36 },
+  { id: 25, mode: "classic", tier: 2, idx: 47 },
+  { id: 26, mode: "classic", tier: 2, idx: 58 },
+  { id: 27, mode: "classic", tier: 2, idx: 69 },
+  { id: 28, mode: "classic", tier: 2, idx: 10 },
+  { id: 29, mode: "classic", tier: 2, idx: 21 },
+  { id: 30, mode: "classic", tier: 2, idx: 32 },
+  { id: 31, mode: "classic", tier: 3, idx: 3 },
+  { id: 32, mode: "classic", tier: 3, idx: 14 },
+  { id: 33, mode: "classic", tier: 3, idx: 25 },
+  { id: 34, mode: "classic", tier: 3, idx: 36 },
+  { id: 35, mode: "classic", tier: 3, idx: 47 },
+  { id: 36, mode: "classic", tier: 3, idx: 58 },
+  { id: 37, mode: "classic", tier: 3, idx: 69 },
+  { id: 38, mode: "classic", tier: 3, idx: 10 },
+  { id: 39, mode: "classic", tier: 3, idx: 21 },
+  { id: 40, mode: "classic", tier: 3, idx: 32 },
+  { id: 41, mode: "classic", tier: 4, idx: 3 },
+  { id: 42, mode: "classic", tier: 4, idx: 14 },
+  { id: 43, mode: "classic", tier: 4, idx: 25 },
+  { id: 44, mode: "classic", tier: 4, idx: 36 },
+  { id: 45, mode: "classic", tier: 4, idx: 47 },
+  { id: 46, mode: "classic", tier: 4, idx: 58 },
+  { id: 47, mode: "classic", tier: 4, idx: 69 },
+  { id: 48, mode: "classic", tier: 4, idx: 10 },
+  { id: 49, mode: "classic", tier: 4, idx: 21 },
+  { id: 50, mode: "classic", tier: 4, idx: 32 },
+  { id: 51, mode: "classic", tier: 5, idx: 3 },
+  { id: 52, mode: "classic", tier: 5, idx: 14 },
+  { id: 53, mode: "classic", tier: 5, idx: 25 },
+  { id: 54, mode: "classic", tier: 5, idx: 36 },
+  { id: 55, mode: "classic", tier: 5, idx: 47 },
+  { id: 56, mode: "classic", tier: 5, idx: 58 },
+  { id: 57, mode: "classic", tier: 5, idx: 69 },
+  { id: 58, mode: "classic", tier: 5, idx: 10 },
+  { id: 59, mode: "classic", tier: 6, idx: 3 },
+  { id: 60, mode: "classic", tier: 6, idx: 14 },
+  { id: 61, mode: "classic", tier: 6, idx: 25 },
+  { id: 62, mode: "classic", tier: 6, idx: 36 },
+  { id: 63, mode: "classic", tier: 6, idx: 47 },
+  { id: 64, mode: "classic", tier: 6, idx: 58 },
+  { id: 65, mode: "classic", tier: 7, idx: 3 },
+  { id: 66, mode: "classic", tier: 7, idx: 14 },
+  { id: 67, mode: "classic", tier: 7, idx: 25 },
+  { id: 68, mode: "classic", tier: 7, idx: 36 },
+  { id: 69, mode: "classic", tier: 7, idx: 47 },
+  { id: 70, mode: "classic", tier: 7, idx: 58 },
+  { id: 71, mode: "pro", tier: 0, idx: 5 },
+  { id: 72, mode: "pro", tier: 0, idx: 18 },
+  { id: 73, mode: "pro", tier: 0, idx: 31 },
+  { id: 74, mode: "pro", tier: 0, idx: 44 },
+  { id: 75, mode: "pro", tier: 0, idx: 57 },
+  { id: 76, mode: "pro", tier: 1, idx: 5 },
+  { id: 77, mode: "pro", tier: 1, idx: 18 },
+  { id: 78, mode: "pro", tier: 1, idx: 31 },
+  { id: 79, mode: "pro", tier: 1, idx: 44 },
+  { id: 80, mode: "pro", tier: 1, idx: 57 },
+  { id: 81, mode: "pro", tier: 2, idx: 5 },
+  { id: 82, mode: "pro", tier: 2, idx: 18 },
+  { id: 83, mode: "pro", tier: 2, idx: 31 },
+  { id: 84, mode: "pro", tier: 2, idx: 44 },
+  { id: 85, mode: "pro", tier: 2, idx: 57 },
+  { id: 86, mode: "pro", tier: 3, idx: 5 },
+  { id: 87, mode: "pro", tier: 3, idx: 18 },
+  { id: 88, mode: "pro", tier: 3, idx: 31 },
+  { id: 89, mode: "pro", tier: 3, idx: 44 },
+  { id: 90, mode: "pro", tier: 3, idx: 57 },
+  { id: 91, mode: "pro", tier: 4, idx: 5 },
+  { id: 92, mode: "pro", tier: 4, idx: 18 },
+  { id: 93, mode: "pro", tier: 4, idx: 31 },
+  { id: 94, mode: "pro", tier: 4, idx: 44 },
+  { id: 95, mode: "pro", tier: 4, idx: 57 },
+  { id: 96, mode: "pro", tier: 5, idx: 5 },
+  { id: 97, mode: "pro", tier: 5, idx: 18 },
+  { id: 98, mode: "pro", tier: 5, idx: 31 },
+  { id: 99, mode: "pro", tier: 5, idx: 44 },
+  { id: 100, mode: "pro", tier: 5, idx: 57 },
+];
+const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
+
+function getCampaignLevel(n) {
+  return LEVEL_BY_ID[n] || LEVELS[0];
+}
+
+function getEndlessLevel(n) {
+  // 101+ endless: deterministic by level number, alternates modes and escalates difficulty.
+  const k = n - CAMPAIGN_LEVELS; // 1-based endless index
+  const mode = k % 2 === 1 ? "classic" : "pro";
+  const tiers = MODES[mode].tiers.length;
+  const tier = Math.min(tiers - 1, Math.floor((k - 1) / 8));
+  const count = MODES[mode].counts[tier];
+  const idx = (k * 17 + 7) % count;
+  return { id: n, mode, tier, idx, endless: true };
+}
+
+function resolveLevel(n) {
+  const num = Math.max(1, Math.floor(n || 1));
+  if (num <= CAMPAIGN_LEVELS) return getCampaignLevel(num);
+  return getEndlessLevel(num);
+}
 
 /* RNG deterministik per puzzle (nomor puzzle = susunan yang sama selalu). */
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -465,7 +597,7 @@ export function mount(root, context = {}) {
 
   root.classList.add("bs-app");
 
-  const ui = { mode: "classic", tier: 0, idx: 0, sel: "R", round: 0, cheated: false, saved: 0, anim: null };
+  const ui = { mode: "classic", tier: 0, idx: 0, sel: "R", round: 0, cheated: false, saved: 0, anim: null, levelNum: 1 };
   const cheats = { hint: false, ghost: false };
   let myPath = [], history = [];
 
@@ -481,24 +613,38 @@ export function mount(root, context = {}) {
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* abaikan */ } },
   };
-  const best = store.get(META.bestKey, {});
   let soundOn = store.get("blockShiftSound", true);
 
-  /* Progres per mode: tier aktif + kursor puzzle per tier + total menang. */
-  const prog = store.get("blockShiftProg", null) || {};
-  for (const m of MODE_KEYS) {
-    const n = MODES[m].tiers.length;
-    const p = prog[m] || {};
-    prog[m] = {
-      t: Math.min(Math.max(0, p.t | 0), n - 1),
-      pos: Array.from({ length: n }, (_, i) => Math.min(Math.max(0, (p.pos && p.pos[i] | 0) || 0), MODES[m].counts[i] - 1)),
-      wins: Math.max(0, p.wins | 0),
-    };
+  /* Campaign progress (versioned) — old blockShiftProg/blockShiftBest keys intentionally ignored. */
+  function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestByLevel: {} };
   }
-  ui.mode = prog.classic.wins || prog.pro.wins ? (prog.pro.wins > prog.classic.wins ? "pro" : "classic") : "classic";
+  function loadProgress() {
+    const raw = store.get(PROGRESS_KEY, null);
+    if (!raw || raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+    const unlocked = Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Math.floor(Number(raw.unlocked) || 1)));
+    const bestByLevel = {};
+    if (raw.bestByLevel && typeof raw.bestByLevel === "object") {
+      for (const [k, v] of Object.entries(raw.bestByLevel)) {
+        const ln = Math.floor(Number(k));
+        const mv = Math.floor(Number(v));
+        if (ln >= 1 && mv > 0) bestByLevel[ln] = mv;
+      }
+    }
+    return { schema: PROGRESS_SCHEMA, unlocked, bestByLevel };
+  }
+  const progress = loadProgress();
+  const saveProgress = () => store.set(PROGRESS_KEY, progress);
+  const bestForLevel = (ln) => progress.bestByLevel[ln] || 0;
+  const setBestForLevel = (ln, moves) => {
+    if (!bestForLevel(ln) || moves < bestForLevel(ln)) { progress.bestByLevel[ln] = moves; return true; }
+    return false;
+  };
+
+  ui.mode = "classic";
   ui.tier = 0;
   ui.idx = 0;
-  const saveProg = () => store.set("blockShiftProg", prog);
+  ui.levelNum = Math.max(1, Math.min(progress.unlocked, CAMPAIGN_LEVELS + 1));
 
   /* ----- suara ----- */
   let actx = null;
@@ -532,6 +678,7 @@ export function mount(root, context = {}) {
     category: context.category || META.category,
     hud: { keys: { score: "you", best: "best", time: "time" }, hiddenChips: ["moves", "level"] },
     info: [
+      { raw: '<span class="bs-chip gui-chip">LEVEL <b data-hud="level">1/100</b></span>' },
       { raw: '<span class="bs-chip gui-chip">PAR <b data-hud="par">—</b></span>' },
       { raw: '<span class="bs-chip gui-chip">JARAK <b data-hud="dist">0</b></span>' },
       { raw: '<span class="bs-chip gui-chip">BISA DIGESER <b data-hud="movable">0</b></span>' },
@@ -582,7 +729,7 @@ export function mount(root, context = {}) {
     overlays: {
       mode: {
         title: "Pilih mode",
-        body: '<p class="bs-modepick">Pilih gaya puzzle. Level diacak otomatis setiap puzzle, jadi tidak ada pilihan level.</p><div class="bs-modes"><button class="bs-mode" type="button" data-mode-pick="classic">CLASSIC<small>560 puzzle · blok oranye 2×2</small></button><button class="bs-mode" type="button" data-mode-pick="pro">PRO<small>440 puzzle · 2 batang oranye 1×2</small></button></div>',
+        body: '<p class="bs-modepick">Campaign 100 level: 1-70 Classic, 71-100 Pro, lalu 101+ endless. Pilih mode untuk lompat ke level campaign mode itu atau main endless acak.</p><div class="bs-modes"><button class="bs-mode" type="button" data-mode-pick="classic">CLASSIC<small>Level 1-70 · blok oranye 2×2</small></button><button class="bs-mode" type="button" data-mode-pick="pro">PRO<small>Level 71-100 · 2 batang oranye 1×2</small></button></div>',
         note: "Mode bisa diganti lagi lewat tombol Mode.",
       },
       help: {
@@ -605,8 +752,8 @@ export function mount(root, context = {}) {
           },
           {
             title: "Progres & keyboard", items: [
-              'Menang → <b>Lanjut</b> ke puzzle baru dengan level acak. Rekor & progres menang tersimpan otomatis.',
-              'Pilih mode lewat tombol <b>Mode</b>; ‹ › untuk pindah puzzle dalam level saat ini; nomor puzzle selalu menghasilkan susunan yang sama.',
+              'Menang → <b>Lanjut</b> ke level berikutnya. Campaign 100 level handcrafted, lalu 101+ endless. Rekor langkah per level tersimpan otomatis.',
+              '‹ › untuk pindah level (level 101+ terbuka setelah campaign). Tombol <b>Mode</b> untuk lompat ke mode Classic/Pro.',
               '<span class="gui-kbd">H</span> help · <span class="gui-kbd">C</span> cheats · <span class="gui-kbd">P</span> pause · <span class="gui-kbd">R</span> ulangi · <span class="gui-kbd">L</span> pilih mode · <span class="gui-kbd">[</span> / <span class="gui-kbd">]</span> puzzle prev/next · <span class="gui-kbd">Z</span> undo · <span class="gui-kbd">M</span> suara.',
             ], paragraphs: [],
           },
@@ -663,7 +810,7 @@ export function mount(root, context = {}) {
   const sndBtn = $("[data-snd]");
   const cheatsGrid = $("[data-cheat-grid]");
   const hud = {
-    you: $('[data-hud="you"]'), par: $('[data-hud="par"]'),
+    you: $('[data-hud="you"]'), level: $('[data-hud="level"]'), par: $('[data-hud="par"]'),
     dist: $('[data-hud="dist"]'), movable: $('[data-hud="movable"]'),
     best: $('[data-hud="best"]'), time: $('[data-hud="time"]'), note: $('[data-hud="note"]'),
   };
@@ -678,23 +825,32 @@ export function mount(root, context = {}) {
   /* ----- state ----- */
 
   const canAct = () => Boolean(state) && state.winner < 0;
-  const bestKey = (m, t) => `${m}-${t + 1}`;
 
-  function newState(mode, tier, idx, flash) {
+  function newState(levelNum, flash) {
+    const def = resolveLevel(levelNum);
+    const mode = def.mode;
+    const tier = Math.min(Math.max(0, def.tier), MODES[mode].tiers.length - 1);
+    const idx = Math.min(Math.max(0, def.idx), MODES[mode].counts[tier] - 1);
     const cfg = MODES[mode].tiers[tier];
     const g = generate(mode, tier, idx);
     myPath = g.solution.map((m) => ({ ...m }));
     history = [];
     Object.keys(cheats).forEach((k) => { cheats[k] = false; });
     ui.cheated = false;
+    ui.mode = mode;
+    ui.tier = tier;
+    ui.idx = idx;
+    ui.levelNum = Math.max(1, Math.floor(levelNum));
     ui.sel = defaultSel(mode);
     ui.anim = null;
     return {
+      levelNum: Math.max(1, Math.floor(levelNum)),
       mode, tier, idx, pieces: g.pieces,
       byId: Object.fromEntries(g.pieces.map((p) => [p.id, p])),
       start: g.start, board: clonePos(g.start), moves: 0, par: g.par,
       limit: g.par != null ? g.par + cfg.slack : cfg.band[0] * 2 + 20,
       winner: -1, round: (state?.round || 0) + 1, note: flash || "",
+      endless: levelNum > CAMPAIGN_LEVELS,
     };
   }
 
@@ -719,7 +875,12 @@ export function mount(root, context = {}) {
       state.winner = 1;
       sfx.win();
       try { navigator.vibrate && navigator.vibrate([60, 40, 80]); } catch { /* abaikan */ }
-      if (!ui.cheated) { prog[state.mode].wins++; saveProg(); }
+      if (!ui.cheated) {
+        setBestForLevel(state.levelNum, state.moves);
+        if (state.levelNum >= progress.unlocked) progress.unlocked = Math.min(state.levelNum + 1, CAMPAIGN_LEVELS + 9999);
+        saveProgress();
+      }
+      if (state.levelNum === CAMPAIGN_LEVELS) state.note = "Campaign 100 level selesai! Level 101+ endless terbuka.";
     } else if (state.moves >= state.limit || allMoves(state.board, state.pieces).length === 0) {
       state.winner = 0;
       state.note = allMoves(state.board, state.pieces).length === 0 ? "Semua keping sudah tidak bisa digeser." : "Batas langkah habis.";
@@ -728,32 +889,91 @@ export function mount(root, context = {}) {
     publish();
   }
 
-  const randomTier = (m) => Math.floor(Math.random() * MODES[m].tiers.length);
-  const randomIdx = (m, t) => Math.floor(Math.random() * MODES[m].counts[t]);
-
   /* Generasi bisa makan waktu (BFS) → layar tunggu dulu, token anti-balapan. */
-  function newGame(mode = ui.mode, tier = randomTier(ui.mode), idx = randomIdx(ui.mode, tier), flash = "") {
+  function loadLevel(levelNum, flash = "") {
     cancelDrag();
-    ui.mode = MODES[mode] ? mode : ui.mode;
-    ui.tier = Math.min(Math.max(0, tier), MODES[ui.mode].tiers.length - 1);
-    ui.idx = Math.min(Math.max(0, idx), MODES[ui.mode].counts[ui.tier] - 1);
-    prog[ui.mode].t = ui.tier;
-    prog[ui.mode].pos[ui.tier] = ui.idx;
-    saveProg();
+    const ln = Math.max(1, Math.floor(levelNum || 1));
+    ui.levelNum = ln;
     const token = ++genToken;
     state = null;
     publish();
     setTimeout(() => {
       if (destroyed || token !== genToken) return;
       clockAt = freezeAt || Date.now();
-      state = newState(ui.mode, ui.tier, ui.idx, flash);
+      state = newState(ln, flash);
       publish();
     }, 20);
   }
 
+  function newGame(mode = ui.mode, tier, idx, flash = "") {
+    // Backward-compatible: if called as newGame(mode,tier,idx) from old paths, map to nearest campaign level; otherwise load current.
+    if (typeof tier === "number" && typeof idx === "number") {
+      // Find matching campaign level or load endless with those params.
+      const match = LEVELS.find((l) => l.mode === mode && l.tier === tier && l.idx === idx);
+      if (match) { loadLevel(match.id, flash); return; }
+      // Fallback: load as endless-style by creating a synthetic endless level number not used; easier to just load current.
+      ui.mode = MODES[mode] ? mode : ui.mode;
+      ui.tier = tier; ui.idx = idx;
+      const token = ++genToken;
+      state = null;
+      publish();
+      setTimeout(() => {
+        if (destroyed || token !== genToken) return;
+        clockAt = freezeAt || Date.now();
+        state = newState(ui.levelNum, flash);
+        // Override with specific mode/tier/idx for compatibility
+        const cfg = MODES[ui.mode].tiers[ui.tier];
+        const g = generate(ui.mode, ui.tier, ui.idx);
+        myPath = g.solution.map((m) => ({ ...m }));
+        history = [];
+        Object.keys(cheats).forEach((k) => { cheats[k] = false; });
+        ui.cheated = false; ui.sel = defaultSel(ui.mode); ui.anim = null;
+        state = {
+          levelNum: ui.levelNum, mode: ui.mode, tier: ui.tier, idx: ui.idx, pieces: g.pieces,
+          byId: Object.fromEntries(g.pieces.map((p) => [p.id, p])),
+          start: g.start, board: clonePos(g.start), moves: 0, par: g.par,
+          limit: g.par != null ? g.par + cfg.slack : cfg.band[0] * 2 + 20,
+          winner: -1, round: (state?.round || 0) + 1, note: flash || "", endless: ui.levelNum > CAMPAIGN_LEVELS,
+        };
+        publish();
+      }, 20);
+      return;
+    }
+    loadLevel(ui.levelNum, typeof tier === "string" ? tier : flash);
+  }
+
   function newRandomGame(mode = ui.mode, flash = "") {
-    const t = randomTier(mode);
-    newGame(mode, t, randomIdx(mode, t), flash);
+    // Random endless level in chosen mode.
+    const m = MODES[mode] ? mode : ui.mode;
+    const k = CAMPAIGN_LEVELS + 1 + Math.floor(Math.random() * 200);
+    const base = getEndlessLevel(k);
+    // Force mode
+    const tiers = MODES[m].tiers.length;
+    const tier = Math.floor(Math.random() * tiers);
+    const idx = Math.floor(Math.random() * MODES[m].counts[tier]);
+    // Find or create a synthetic levelNum for endless; use k but override mode by loading directly
+    cancelDrag();
+    const token = ++genToken;
+    ui.levelNum = k; ui.mode = m; ui.tier = tier; ui.idx = idx;
+    state = null; publish();
+    setTimeout(() => {
+      if (destroyed || token !== genToken) return;
+      clockAt = freezeAt || Date.now();
+      const cfg = MODES[m].tiers[tier];
+      const g = generate(m, tier, idx);
+      myPath = g.solution.map((mv) => ({ ...mv }));
+      history = [];
+      Object.keys(cheats).forEach((ck) => { cheats[ck] = false; });
+      ui.cheated = false; ui.sel = defaultSel(m); ui.anim = null;
+      state = {
+        levelNum: k, mode: m, tier, idx, pieces: g.pieces,
+        byId: Object.fromEntries(g.pieces.map((p) => [p.id, p])),
+        start: g.start, board: clonePos(g.start), moves: 0, par: g.par,
+        limit: g.par != null ? g.par + cfg.slack : cfg.band[0] * 2 + 20,
+        winner: -1, round: (state?.round || 0) + 1, note: flash || "Endless acak.", endless: true,
+      };
+      publish();
+    }, 20);
   }
 
   function setMode(m, fromModal = false) {
@@ -761,22 +981,28 @@ export function mount(root, context = {}) {
     sfx.click();
     ui.mode = m;
     if (fromModal) toggleMode(false);
-    newRandomGame(m);
+    // In campaign: jump to next unlocked level of that mode if exists, else endless random in that mode.
+    const next = LEVELS.find((l) => l.mode === m && l.id >= 1 && l.id <= Math.max(progress.unlocked, 1));
+    if (next) loadLevel(next.id);
+    else newRandomGame(m);
   }
   function navPuzzle(d) {
-    const n = MODES[ui.mode].counts[ui.tier];
-    const ni = Math.min(Math.max(0, ui.idx + d), n - 1);
-    if (ni === ui.idx) return;
-    sfx.click();
-    newGame(ui.mode, ui.tier, ni);
+    const target = ui.levelNum + d;
+    if (target < 1) return;
+    if (target > CAMPAIGN_LEVELS && target > progress.unlocked) return; // allow navigating into unlocked endless
+    if (target <= CAMPAIGN_LEVELS || target <= progress.unlocked) {
+      sfx.click();
+      loadLevel(target);
+    }
   }
   function randPuzzle() {
     sfx.click();
-    newRandomGame();
+    newRandomGame(ui.mode);
   }
   function nextPuzzle() {
     sfx.click();
-    newRandomGame(ui.mode, "Puzzle baru · level acak.");
+    const next = ui.levelNum + 1;
+    loadLevel(next, next > CAMPAIGN_LEVELS ? "Endless mode!" : "");
   }
 
   function publish() { render(); }
@@ -959,10 +1185,15 @@ export function mount(root, context = {}) {
   }
 
   function renderSelectors() {
-    const M = MODES[ui.mode];
+    const M = MODES[ui.mode] || MODES.classic;
+    const ln = ui.levelNum || 1;
+    const endless = ln > CAMPAIGN_LEVELS;
     root.querySelectorAll("[data-mode-pick]").forEach((b) => b.classList.toggle("is-on", b.dataset.modePick === ui.mode));
-    puzzleEl.textContent = `#${ui.idx + 1}`;
-    countEl.textContent = `${M.label} · ${M.total} puzzle · ✓${prog[ui.mode].wins}`;
+    puzzleEl.textContent = endless ? `E${ln - CAMPAIGN_LEVELS}` : `#${ln}`;
+    const cleared = Math.max(0, Math.min(progress.unlocked - 1, CAMPAIGN_LEVELS));
+    countEl.textContent = endless
+      ? `${M.label} · Endless ${ln - CAMPAIGN_LEVELS} · Campaign ${cleared}/${CAMPAIGN_LEVELS}`
+      : `${M.label} · Level ${ln}/${CAMPAIGN_LEVELS} · ✓${cleared}`;
     if (sndBtn) {
       sndBtn.classList.toggle("is-off", !soundOn);
       sndBtn.title = soundOn ? "Suara: ON (M)" : "Suara: OFF (M)";
@@ -1018,22 +1249,25 @@ export function mount(root, context = {}) {
       clockAt = freezeAt || Date.now();
     }
     if (!state.byId[ui.sel]) ui.sel = defaultSel(state.mode);
-    const bk = bestKey(state.mode, state.tier);
     if (won && ui.saved !== state.round) {
       ui.saved = state.round;
-      if (!ui.cheated && (!best[bk] || state.moves < best[bk])) {
-        best[bk] = state.moves;
-        store.set(META.bestKey, best);
+      if (!ui.cheated) {
+        setBestForLevel(state.levelNum, state.moves);
+        if (state.levelNum >= progress.unlocked) progress.unlocked = Math.min(state.levelNum + 1, CAMPAIGN_LEVELS + 9999);
+        saveProgress();
+        try { localStorage.setItem(META.bestKey, String(Math.max(0, progress.unlocked - 1))); } catch { /* abaikan */ }
       }
     }
 
     const dist = redDist(state.board, state.mode);
     const movable = new Set(allMoves(state.board, state.pieces).map((m) => m.id)).size;
+    const levelLabel = state.levelNum > CAMPAIGN_LEVELS ? `Endless ${state.levelNum}` : `Lv ${state.levelNum}/${CAMPAIGN_LEVELS}`;
+    if (hud.level) hud.level.textContent = levelLabel;
     hud.you.textContent = `${state.moves}/${state.limit}`;
     hud.par.textContent = state.par != null ? String(state.par) : "—";
     hud.dist.textContent = String(dist);
     hud.movable.textContent = String(movable);
-    hud.best.textContent = best[bk] ? String(best[bk]) : "—";
+    hud.best.textContent = bestForLevel(state.levelNum) ? String(bestForLevel(state.levelNum)) : "—";
     hud.time.textContent = fmt((freezeAt || Date.now()) - clockAt);
 
     let note = state.note || "";
@@ -1064,12 +1298,18 @@ export function mount(root, context = {}) {
     if (notchEl) notchEl.classList.toggle("is-win", won);
 
     if (over) {
-      out.title.textContent = won ? "Puzzle selesai!" : "Belum selesai";
-      out.sub.textContent = `${MODES[state.mode].label} · Puzzle #${state.idx + 1}` + (won && !ui.cheated ? " · progres tersimpan" : "");
+      const ln = state.levelNum;
+      const endless = ln > CAMPAIGN_LEVELS;
+      const clearedCampaign = !endless && won && ln === CAMPAIGN_LEVELS;
+      out.title.textContent = clearedCampaign ? "Campaign selesai!" : (won ? "Puzzle selesai!" : "Belum selesai");
+      const levelTag = endless ? `Endless ${ln - CAMPAIGN_LEVELS}` : `Level ${ln}/${CAMPAIGN_LEVELS}`;
+      out.sub.textContent = `${MODES[state.mode].label} · ${levelTag}` + (won && !ui.cheated ? " · progres tersimpan" : "") + (clearedCampaign ? " · 101+ endless terbuka" : "");
       out.moves.textContent = `${state.moves}/${state.limit}`;
       out.par.textContent = state.par != null ? String(state.par) : "—";
-      out.best.textContent = best[bk] ? String(best[bk]) : "—";
+      out.best.textContent = bestForLevel(ln) ? String(bestForLevel(ln)) : "—";
       out.time.textContent = hud.time.textContent;
+      const nextBtn = ov.over.querySelector("[data-next]");
+      if (nextBtn) nextBtn.textContent = clearedCampaign ? "Mulai Endless ▶" : (endless ? "Endless berikutnya ▶" : "Level berikutnya ▶");
     }
     renderCheats();
     syncOverlays();
@@ -1109,7 +1349,7 @@ export function mount(root, context = {}) {
     else if (paused) togglePause(false);
     else if (cheatsOpen) toggleCheats(false);
     else if (helpOpen) toggleHelp(false);
-    newGame(ui.mode, ui.tier, ui.idx);
+    loadLevel(ui.levelNum);
   }
 
   /* ----- event ----- */
@@ -1127,7 +1367,7 @@ export function mount(root, context = {}) {
     if (nv) { navPuzzle(Number(nv.dataset.nav)); return; }
     if (t.closest("[data-rand]")) { randPuzzle(); return; }
     if (t.closest("[data-next]")) { nextPuzzle(); return; }
-    if (t.closest("[data-replay]")) { newGame(ui.mode, ui.tier, ui.idx); return; }
+    if (t.closest("[data-replay]")) { loadLevel(ui.levelNum); return; }
     if (t.closest("[data-help]")) { toggleHelp(); return; }
     if (t.closest("[data-help-close]")) { toggleHelp(false); return; }
     if (t.closest("[data-cheats]")) { toggleCheats(); return; }
@@ -1202,9 +1442,9 @@ export function mount(root, context = {}) {
     hud.time.textContent = fmt((freezeAt || Date.now()) - clockAt);
   }, 500);
 
-  modeOpen = true;
+  modeOpen = false;
   syncFreeze();
-  newRandomGame(ui.mode);
+  loadLevel(ui.levelNum);
 
   return {
     destroy() {

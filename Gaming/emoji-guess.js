@@ -75,10 +75,39 @@ export const META = {
     bestKey: "emojiGuessWins",
 };
 
-/* ---------------- rules ---------------- */
-const ROUNDS = 8;   // total kartu per match (dimainkan sendiri)
+/* ---------------- rules / campaign ---------------- */
+const CAMPAIGN_LEVELS = 100;
 const TRIES = 5;    // kesempatan tebak per kartu
-const HINTS = 2;    // hint per match
+const HINTS = 2;    // hint per level
+const PROGRESS_KEY = "emojiGuessCampaignV1";
+const PROGRESS_SCHEMA = 1;
+
+function defaultProgress() {
+    return { schema: PROGRESS_SCHEMA, highestCleared: 0, endlessBest: CAMPAIGN_LEVELS };
+}
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+        if (raw && raw.schema === PROGRESS_SCHEMA) {
+            return {
+                schema: PROGRESS_SCHEMA,
+                highestCleared: Math.max(0, Math.min(CAMPAIGN_LEVELS, raw.highestCleared | 0)),
+                endlessBest: Math.max(CAMPAIGN_LEVELS, raw.endlessBest | 0),
+            };
+        }
+    } catch (e) { /* ignore */ }
+    // Old progress key (emojiGuessWins) intentionally ignored - campaign reset.
+    return defaultProgress();
+}
+function saveProgress(p) {
+    try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+            schema: PROGRESS_SCHEMA,
+            highestCleared: Math.max(0, Math.min(CAMPAIGN_LEVELS, p.highestCleared | 0)),
+            endlessBest: Math.max(CAMPAIGN_LEVELS, p.endlessBest | 0),
+        }));
+    } catch (e) { /* ignore */ }
+}
 
 /* ---------------- pictogram library (48x48 stroke icons) ---------------- */
 const PIC = {
@@ -133,64 +162,132 @@ const PIC = {
     wheel: '<circle cx="24" cy="24" r="15"/><circle cx="24" cy="24" r="4"/><path d="M24 9v11m0 8v11M9 24h11m8 0h11M13 13l8 8m6 6l8 8M35 13l-8 8m-6 6l-8 8"/>',
     sail: '<path d="M22 6v30"/><path d="M22 8c10 4 14 14 14 26H22"/><path d="M22 14c-6 3-9 9-9 20h9"/>',
     boat: '<path d="M8 30h32l-6 10H14z"/><path d="M18 30v-8h12v8"/><path d="M24 22v-6l6 2-6 2"/>',
+    horse: '<path d="M12 38V26l4-8 6-4 8 2 4 6 2 6v10"/><path d="M16 38v4m8-4v4m8-4v4M30 16l4-4m-14 6l-4 2"/><circle cx="33" cy="20" r="1.2"/>',
+    shoe: '<path d="M8 34h18l8-6 6 4v6H8z"/><path d="M8 34v-8h14v8"/>',
+    hand: '<path d="M18 40V24m0 4V16m6 12V14m6 14V16m6 14V20m0 12V20c0-2 3-2 3 0v14c0 6-4 10-10 10h-4c-5 0-9-2-11-6l-4-8c-1-2 2-4 4-2l4 4"/>',
+    eye: '<path d="M4 24s7-12 20-12 20 12 20 12-7 12-20 12S4 24 4 24z"/><circle cx="24" cy="24" r="6"/><circle cx="24" cy="24" r="2.5"/>',
+    clock: '<circle cx="24" cy="24" r="15"/><path d="M24 14v10l7 4"/>',
+    bag: '<path d="M10 18h28v22H10z"/><path d="M17 18v-4a7 7 0 0 1 14 0v4"/><path d="M10 24h28"/>',
+    box: '<path d="M8 16l16-8 16 8v16l-16 8-16-8z"/><path d="M8 16l16 8 16-8M24 24v16"/>',
+    brush: '<path d="M34 8l6 6-16 16-8 2 2-8z"/><path d="M18 30c-3 0-6 2-6 6 4 0 8-1 10-4"/>',
+    corn: '<path d="M18 10c4 0 8 4 8 14s-4 14-8 14-8-4-8-14 4-14 8-14z"/><path d="M26 14c4 2 8 2 12 0-2 6-6 10-12 12"/>',
+    hat: '<path d="M8 34h32"/><path d="M14 34V20a10 10 0 0 1 20 0v14"/><path d="M12 26h24"/>',
+    drum: '<ellipse cx="24" cy="16" rx="12" ry="5"/><path d="M12 16v16c0 3 5 5 12 5s12-2 12-5V16"/><path d="M12 22l12 10 12-10"/>',
+    heart: '<path d="M24 40S8 30 8 20a8 8 0 0 1 16-2 8 8 0 0 1 16 2c0 10-16 20-16 20z"/>',
+    crown: '<path d="M8 36l4-20 8 8 4-12 4 12 8-8 4 20z"/><path d="M8 36h32v4H8z"/>',
+    note: '<path d="M16 10h20v24"/><path d="M16 34a5 4 0 1 0 0 .1zM36 30a5 4 0 1 0 0 .1z"/><path d="M16 18h20"/>',
+    foot: '<path d="M18 8c4 0 7 3 7 7v4l7 8c2 3 2 7-1 10-3 3-8 4-12 2l-5-3c-3-2-4-6-2-9l6-9v-3c0-4 0-7 0-7z"/><circle cx="20" cy="10" r="1.5"/>',
+    back: '<path d="M14 8v32"/><path d="M34 16L14 24l20 8"/>',
+    mail: '<rect x="6" y="12" width="36" height="24" rx="3"/><path d="M6 15l18 13 18-13"/>',
+    tooth: '<path d="M12 18c0-8 5-10 12-10s12 2 12 10c0 6-2 8-3 14-1 5-2 8-4 8s-3-4-5-4-3 4-5 4-3-3-4-8c-1-6-3-8-3-14z"/>',
+    cow: '<path d="M10 30V20l4-6h20l4 6v10"/><path d="M14 30v8m20-8v8M10 24h-4m32 0h4"/><ellipse cx="24" cy="30" rx="7" ry="5"/><circle cx="21" cy="29" r="1"/><circle cx="27" cy="29" r="1"/>',
 };
 
-/* ---------------- word bank: word + 2 pictogram keys + category ---------------- */
-const BANK = [
-    { word: "sunflower", pics: ["sun", "flower"], cat: "Nature" },
-    { word: "snowman", pics: ["snowflake", "person"], cat: "Nature" },
-    { word: "rainbow", pics: ["raincloud", "arc"], cat: "Nature" },
-    { word: "starfish", pics: ["star", "fish"], cat: "Nature" },
-    { word: "waterfall", pics: ["drop", "falldown"], cat: "Nature" },
-    { word: "earthquake", pics: ["earth", "crack"], cat: "Nature" },
-    { word: "firefly", pics: ["flame", "bug"], cat: "Nature" },
-    { word: "moonlight", pics: ["moon", "bulb"], cat: "Nature" },
-    { word: "lighthouse", pics: ["bulb", "house"], cat: "Places" },
-    { word: "sandcastle", pics: ["dunes", "castle"], cat: "Places" },
-    { word: "keyboard", pics: ["key", "board"], cat: "Things" },
-    { word: "sunglasses", pics: ["sun", "glasses"], cat: "Things" },
-    { word: "pineapple", pics: ["pine", "apple"], cat: "Food" },
-    { word: "watermelon", pics: ["drop", "melon"], cat: "Food" },
-    { word: "raindrop", pics: ["raincloud", "drop"], cat: "Nature" },
-    { word: "snowfall", pics: ["snowflake", "falldown"], cat: "Nature" },
-    { word: "rainfall", pics: ["raincloud", "falldown"], cat: "Nature" },
-    { word: "snowball", pics: ["snowflake", "ball"], cat: "Nature" },
-    { word: "fireball", pics: ["flame", "ball"], cat: "Nature" },
-    { word: "sunlight", pics: ["sun", "bulb"], cat: "Nature" },
-    { word: "starlight", pics: ["star", "bulb"], cat: "Nature" },
-    { word: "flashlight", pics: ["lightning", "bulb"], cat: "Things" },
-    { word: "sunfish", pics: ["sun", "fish"], cat: "Nature" },
-    { word: "swordfish", pics: ["sword", "fish"], cat: "Nature" },
-    { word: "shellfish", pics: ["shell", "fish"], cat: "Nature" },
-    { word: "earthworm", pics: ["earth", "worm"], cat: "Nature" },
-    { word: "bookworm", pics: ["book", "worm"], cat: "Things" },
-    { word: "bedbug", pics: ["bed", "bug"], cat: "Nature" },
-    { word: "housefly", pics: ["house", "bug"], cat: "Nature" },
-    { word: "birdhouse", pics: ["bird", "house"], cat: "Places" },
-    { word: "treehouse", pics: ["pine", "house"], cat: "Places" },
-    { word: "firehouse", pics: ["flame", "house"], cat: "Places" },
-    { word: "doorbell", pics: ["door", "bell"], cat: "Things" },
-    { word: "keyring", pics: ["key", "ring"], cat: "Things" },
-    { word: "keyhole", pics: ["key", "hole"], cat: "Things" },
-    { word: "cupcake", pics: ["cup", "cake"], cat: "Food" },
-    { word: "pancake", pics: ["pan", "cake"], cat: "Food" },
-    { word: "mooncake", pics: ["moon", "cake"], cat: "Food" },
-    { word: "pinecone", pics: ["pine", "cone"], cat: "Nature" },
-    { word: "raincoat", pics: ["raincloud", "coat"], cat: "Things" },
-    { word: "flowerbed", pics: ["flower", "bed"], cat: "Nature" },
-    { word: "campfire", pics: ["tent", "flame"], cat: "Nature" },
-    { word: "bonfire", pics: ["bone", "flame"], cat: "Nature" },
-    { word: "rockstar", pics: ["stone", "star"], cat: "Things" },
-    { word: "moonstone", pics: ["moon", "stone"], cat: "Things" },
-    { word: "sandstone", pics: ["dunes", "stone"], cat: "Nature" },
-    { word: "sandpaper", pics: ["dunes", "paper"], cat: "Things" },
-    { word: "surfboard", pics: ["wave", "board"], cat: "Things" },
-    { word: "fishbowl", pics: ["fish", "bowl"], cat: "Things" },
-    { word: "waterwheel", pics: ["drop", "wheel"], cat: "Things" },
-    { word: "sailboat", pics: ["sail", "boat"], cat: "Things" },
-    { word: "houseboat", pics: ["house", "boat"], cat: "Places" },
-    { word: "nightfall", pics: ["moon", "falldown"], cat: "Nature" },
-    { word: "snowdrop", pics: ["snowflake", "drop"], cat: "Nature" },
+/* ---------------- campaign levels (100 handcrafted) ---------------- */
+/* Data shape per level: id, question, options, answer, explanation, word, pics, cat.
+   question/options/answer/explanation follow the trivia campaign shape; word/pics/cat
+   drive the emoji-guess gameplay. Levels 1-100 are static handcrafted data. */
+const LEVELS = [
+    { id: 1, word: "sunflower", pics: ["sun", "flower"], cat: "Nature", question: "What word do these pictograms form?", options: ["sunflower", "rainflower", "sunlight", "moonflower"], answer: "sunflower", explanation: "A sunflower is a tall plant with a large yellow flower head that turns toward the sun." },
+    { id: 2, word: "snowman", pics: ["snowflake", "person"], cat: "Nature", question: "What word do these pictograms form?", options: ["snowman", "rainman", "snowfall", "iceman"], answer: "snowman", explanation: "A snowman is a figure made of packed snow, usually shaped like a person." },
+    { id: 3, word: "rainbow", pics: ["raincloud", "arc"], cat: "Nature", question: "What word do these pictograms form?", options: ["rainbow", "rainfall", "raincoat", "sunbow"], answer: "rainbow", explanation: "A rainbow is a colorful arc that appears in the sky when sunlight passes through rain." },
+    { id: 4, word: "cupcake", pics: ["cup", "cake"], cat: "Food", question: "What word do these pictograms form?", options: ["cupcake", "pancake", "teacake", "cupboard"], answer: "cupcake", explanation: "A cupcake is a small cake baked in a cup-shaped container." },
+    { id: 5, word: "starfish", pics: ["star", "fish"], cat: "Nature", question: "What word do these pictograms form?", options: ["starfish", "sunfish", "swordfish", "goldfish"], answer: "starfish", explanation: "A starfish is a sea animal with a star-shaped body." },
+    { id: 6, word: "doorbell", pics: ["door", "bell"], cat: "Things", question: "What word do these pictograms form?", options: ["doorbell", "doorknob", "doorstop", "handbell"], answer: "doorbell", explanation: "A doorbell is a bell or buzzer at a door that visitors press to signal their arrival." },
+    { id: 7, word: "keyhole", pics: ["key", "hole"], cat: "Things", question: "What word do these pictograms form?", options: ["keyhole", "keyring", "lockbox", "keynote"], answer: "keyhole", explanation: "A keyhole is the hole in a lock where a key is inserted." },
+    { id: 8, word: "firefly", pics: ["flame", "bug"], cat: "Nature", question: "What word do these pictograms form?", options: ["firefly", "housefly", "bedbug", "firebug"], answer: "firefly", explanation: "A firefly is a beetle that produces light from its body at night." },
+    { id: 9, word: "bookworm", pics: ["book", "worm"], cat: "Things", question: "What word do these pictograms form?", options: ["bookworm", "earthworm", "bookcase", "hookworm"], answer: "bookworm", explanation: "A bookworm is a person who loves reading books." },
+    { id: 10, word: "raincoat", pics: ["raincloud", "coat"], cat: "Things", question: "What word do these pictograms form?", options: ["raincoat", "rainbow", "overcoat", "rainfall"], answer: "raincoat", explanation: "A raincoat is a waterproof coat worn to stay dry in the rain." },
+    { id: 11, word: "birdhouse", pics: ["bird", "house"], cat: "Places", question: "What word do these pictograms form?", options: ["birdhouse", "treehouse", "lighthouse", "firehouse"], answer: "birdhouse", explanation: "A birdhouse is a small shelter made for birds to nest in." },
+    { id: 12, word: "pancake", pics: ["pan", "cake"], cat: "Food", question: "What word do these pictograms form?", options: ["pancake", "cupcake", "mooncake", "hotcake"], answer: "pancake", explanation: "A pancake is a flat cake made from batter and cooked in a pan." },
+    { id: 13, word: "snowball", pics: ["snowflake", "ball"], cat: "Nature", question: "What word do these pictograms form?", options: ["snowball", "fireball", "football", "snowfall"], answer: "snowball", explanation: "A snowball is a ball made of packed snow, often thrown in play." },
+    { id: 14, word: "bedbug", pics: ["bed", "bug"], cat: "Nature", question: "What word do these pictograms form?", options: ["bedbug", "firefly", "housefly", "ladybug"], answer: "bedbug", explanation: "A bedbug is a small insect that can live in beds and bite people." },
+    { id: 15, word: "sailboat", pics: ["sail", "boat"], cat: "Things", question: "What word do these pictograms form?", options: ["sailboat", "houseboat", "rowboat", "speedboat"], answer: "sailboat", explanation: "A sailboat is a boat propelled by sails using wind power." },
+    { id: 16, word: "sunlight", pics: ["sun", "bulb"], cat: "Nature", question: "What word do these pictograms form?", options: ["sunlight", "moonlight", "starlight", "sunrise"], answer: "sunlight", explanation: "Sunlight is the natural light that comes from the sun." },
+    { id: 17, word: "keyring", pics: ["key", "ring"], cat: "Things", question: "What word do these pictograms form?", options: ["keyring", "keyhole", "earring", "ringtone"], answer: "keyring", explanation: "A keyring is a ring that holds keys together." },
+    { id: 18, word: "housefly", pics: ["house", "bug"], cat: "Nature", question: "What word do these pictograms form?", options: ["housefly", "firefly", "butterfly", "bedbug"], answer: "housefly", explanation: "A housefly is a common fly often found in and around houses." },
+    { id: 19, word: "fishbowl", pics: ["fish", "bowl"], cat: "Things", question: "What word do these pictograms form?", options: ["fishbowl", "dustbowl", "fruitbowl", "fishpond"], answer: "fishbowl", explanation: "A fishbowl is a round glass bowl used for keeping pet fish." },
+    { id: 20, word: "moonlight", pics: ["moon", "bulb"], cat: "Nature", question: "What word do these pictograms form?", options: ["moonlight", "sunlight", "starlight", "flashlight"], answer: "moonlight", explanation: "Moonlight is the light reflected from the moon." },
+    { id: 21, word: "campfire", pics: ["tent", "flame"], cat: "Nature", question: "What word do these pictograms form?", options: ["campfire", "bonfire", "wildfire", "firehouse"], answer: "campfire", explanation: "A campfire is an outdoor fire made at a campsite for warmth or cooking." },
+    { id: 22, word: "raindrop", pics: ["raincloud", "drop"], cat: "Nature", question: "What word do these pictograms form?", options: ["raindrop", "snowdrop", "teardrop", "dewdrop"], answer: "raindrop", explanation: "A raindrop is a single drop of rain." },
+    { id: 23, word: "treehouse", pics: ["pine", "house"], cat: "Places", question: "What word do these pictograms form?", options: ["treehouse", "birdhouse", "lighthouse", "houseboat"], answer: "treehouse", explanation: "A treehouse is a small house built among the branches of a tree." },
+    { id: 24, word: "pineapple", pics: ["pine", "apple"], cat: "Food", question: "What word do these pictograms form?", options: ["pineapple", "crabapple", "applepie", "pinecone"], answer: "pineapple", explanation: "A pineapple is a tropical fruit with sweet yellow flesh and a spiky skin." },
+    { id: 25, word: "starlight", pics: ["star", "bulb"], cat: "Nature", question: "What word do these pictograms form?", options: ["starlight", "sunlight", "moonlight", "spotlight"], answer: "starlight", explanation: "Starlight is the light that comes from stars." },
+    { id: 26, word: "fireball", pics: ["flame", "ball"], cat: "Nature", question: "What word do these pictograms form?", options: ["fireball", "snowball", "football", "eyeball"], answer: "fireball", explanation: "A fireball is a ball of fire or a very bright meteor." },
+    { id: 27, word: "keyboard", pics: ["key", "board"], cat: "Things", question: "What word do these pictograms form?", options: ["keyboard", "surfboard", "cardboard", "clipboard"], answer: "keyboard", explanation: "A keyboard is a set of keys used to type on a computer or typewriter." },
+    { id: 28, word: "sunglasses", pics: ["sun", "glasses"], cat: "Things", question: "What word do these pictograms form?", options: ["sunglasses", "eyeglasses", "hourglass", "wineglass"], answer: "sunglasses", explanation: "Sunglasses are glasses with dark lenses that protect eyes from sunlight." },
+    { id: 29, word: "watermelon", pics: ["drop", "melon"], cat: "Food", question: "What word do these pictograms form?", options: ["watermelon", "muskmelon", "waterfall", "waterwheel"], answer: "watermelon", explanation: "A watermelon is a large fruit with green rind, red flesh, and black seeds." },
+    { id: 30, word: "lighthouse", pics: ["bulb", "house"], cat: "Places", question: "What word do these pictograms form?", options: ["lighthouse", "birdhouse", "firehouse", "treehouse"], answer: "lighthouse", explanation: "A lighthouse is a tower with a bright light that guides ships at sea." },
+    { id: 31, word: "earthworm", pics: ["earth", "worm"], cat: "Nature", question: "What word do these pictograms form?", options: ["earthworm", "bookworm", "silkworm", "glowworm"], answer: "earthworm", explanation: "An earthworm is a worm that lives in soil and helps improve it." },
+    { id: 32, word: "sandcastle", pics: ["dunes", "castle"], cat: "Places", question: "What word do these pictograms form?", options: ["sandcastle", "sandstone", "castle", "sandpaper"], answer: "sandcastle", explanation: "A sandcastle is a model castle built out of sand, usually at the beach." },
+    { id: 33, word: "snowfall", pics: ["snowflake", "falldown"], cat: "Nature", question: "What word do these pictograms form?", options: ["snowfall", "rainfall", "nightfall", "waterfall"], answer: "snowfall", explanation: "Snowfall is the fall of snow from the sky." },
+    { id: 34, word: "rainfall", pics: ["raincloud", "falldown"], cat: "Nature", question: "What word do these pictograms form?", options: ["rainfall", "snowfall", "waterfall", "nightfall"], answer: "rainfall", explanation: "Rainfall is the amount of rain that falls in a place over time." },
+    { id: 35, word: "flashlight", pics: ["lightning", "bulb"], cat: "Things", question: "What word do these pictograms form?", options: ["flashlight", "sunlight", "moonlight", "spotlight"], answer: "flashlight", explanation: "A flashlight is a small portable electric light held in the hand." },
+    { id: 36, word: "swordfish", pics: ["sword", "fish"], cat: "Nature", question: "What word do these pictograms form?", options: ["swordfish", "starfish", "shellfish", "sunfish"], answer: "swordfish", explanation: "A swordfish is a large ocean fish with a long, sword-like bill." },
+    { id: 37, word: "houseboat", pics: ["house", "boat"], cat: "Places", question: "What word do these pictograms form?", options: ["houseboat", "sailboat", "rowboat", "steamboat"], answer: "houseboat", explanation: "A houseboat is a boat designed or adapted to be lived in." },
+    { id: 38, word: "pinecone", pics: ["pine", "cone"], cat: "Nature", question: "What word do these pictograms form?", options: ["pinecone", "pineapple", "icecream", "snowcone"], answer: "pinecone", explanation: "A pinecone is the woody cone that contains the seeds of a pine tree." },
+    { id: 39, word: "waterfall", pics: ["drop", "falldown"], cat: "Nature", question: "What word do these pictograms form?", options: ["waterfall", "rainfall", "snowfall", "nightfall"], answer: "waterfall", explanation: "A waterfall is water falling from a height, such as over a cliff." },
+    { id: 40, word: "flowerbed", pics: ["flower", "bed"], cat: "Nature", question: "What word do these pictograms form?", options: ["flowerbed", "flowerpot", "riverbed", "seedbed"], answer: "flowerbed", explanation: "A flowerbed is an area of ground where flowers are grown." },
+    { id: 41, word: "surfboard", pics: ["wave", "board"], cat: "Things", question: "What word do these pictograms form?", options: ["surfboard", "keyboard", "cardboard", "snowboard"], answer: "surfboard", explanation: "A surfboard is a long board used for riding ocean waves." },
+    { id: 42, word: "mooncake", pics: ["moon", "cake"], cat: "Food", question: "What word do these pictograms form?", options: ["mooncake", "cupcake", "pancake", "fruitcake"], answer: "mooncake", explanation: "A mooncake is a traditional pastry eaten during the Mid-Autumn Festival." },
+    { id: 43, word: "firehouse", pics: ["flame", "house"], cat: "Places", question: "What word do these pictograms form?", options: ["firehouse", "lighthouse", "treehouse", "birdhouse"], answer: "firehouse", explanation: "A firehouse is a station where firefighters and fire trucks are based." },
+    { id: 44, word: "sunfish", pics: ["sun", "fish"], cat: "Nature", question: "What word do these pictograms form?", options: ["sunfish", "starfish", "swordfish", "shellfish"], answer: "sunfish", explanation: "A sunfish is a large ocean fish known for its round, flat body." },
+    { id: 45, word: "bonfire", pics: ["bone", "flame"], cat: "Nature", question: "What word do these pictograms form?", options: ["bonfire", "campfire", "wildfire", "gunfire"], answer: "bonfire", explanation: "A bonfire is a large outdoor fire, often for celebration or burning waste." },
+    { id: 46, word: "sandpaper", pics: ["dunes", "paper"], cat: "Things", question: "What word do these pictograms form?", options: ["sandpaper", "newspaper", "wallpaper", "notepaper"], answer: "sandpaper", explanation: "Sandpaper is paper with a rough surface used for smoothing materials." },
+    { id: 47, word: "shellfish", pics: ["shell", "fish"], cat: "Nature", question: "What word do these pictograms form?", options: ["shellfish", "starfish", "swordfish", "jellyfish"], answer: "shellfish", explanation: "Shellfish are sea animals with shells, such as clams, crabs, or shrimp." },
+    { id: 48, word: "waterwheel", pics: ["drop", "wheel"], cat: "Things", question: "What word do these pictograms form?", options: ["waterwheel", "pinwheel", "cartwheel", "steering"], answer: "waterwheel", explanation: "A waterwheel is a large wheel turned by flowing water to power machinery." },
+    { id: 49, word: "nightfall", pics: ["moon", "falldown"], cat: "Nature", question: "What word do these pictograms form?", options: ["nightfall", "waterfall", "snowfall", "rainfall"], answer: "nightfall", explanation: "Nightfall is the time in the evening when it becomes dark." },
+    { id: 50, word: "rockstar", pics: ["stone", "star"], cat: "Things", question: "What word do these pictograms form?", options: ["rockstar", "superstar", "popstar", "rockband"], answer: "rockstar", explanation: "A rockstar is a famous rock musician or someone very admired." },
+    { id: 51, word: "moonstone", pics: ["moon", "stone"], cat: "Things", question: "What word do these pictograms form?", options: ["moonstone", "sandstone", "gemstone", "keystone"], answer: "moonstone", explanation: "Moonstone is a gem that shows a soft, moon-like glow." },
+    { id: 52, word: "sandstone", pics: ["dunes", "stone"], cat: "Nature", question: "What word do these pictograms form?", options: ["sandstone", "moonstone", "limestone", "gravestone"], answer: "sandstone", explanation: "Sandstone is a rock made of sand grains pressed together over time." },
+    { id: 53, word: "snowdrop", pics: ["snowflake", "drop"], cat: "Nature", question: "What word do these pictograms form?", options: ["snowdrop", "raindrop", "teardrop", "dewdrop"], answer: "snowdrop", explanation: "A snowdrop is a small white flower that blooms early in spring." },
+    { id: 54, word: "earthquake", pics: ["earth", "crack"], cat: "Nature", question: "What word do these pictograms form?", options: ["earthquake", "heartbreak", "landslide", "aftershock"], answer: "earthquake", explanation: "An earthquake is a sudden shaking of the ground caused by movement in Earth's crust." },
+    { id: 55, word: "horseshoe", pics: ["horse", "shoe"], cat: "Things", question: "What word do these pictograms form?", options: ["horseshoe", "horseback", "snowshoe", "shoelace"], answer: "horseshoe", explanation: "A horseshoe is a U-shaped metal plate nailed to a horse's hoof for protection." },
+    { id: 56, word: "handbag", pics: ["hand", "bag"], cat: "Things", question: "What word do these pictograms form?", options: ["handbag", "backpack", "sandbag", "mailbag"], answer: "handbag", explanation: "A handbag is a small bag carried by hand or on the shoulder." },
+    { id: 57, word: "eyeball", pics: ["eye", "ball"], cat: "Things", question: "What word do these pictograms form?", options: ["eyeball", "fireball", "snowball", "football"], answer: "eyeball", explanation: "An eyeball is the round part of the eye inside the eye socket." },
+    { id: 58, word: "clockwork", pics: ["clock", "wheel"], cat: "Things", question: "What word do these pictograms form?", options: ["clockwork", "homework", "teamwork", "network"], answer: "clockwork", explanation: "Clockwork refers to the mechanism of gears and springs inside a clock or mechanical device." },
+    { id: 59, word: "mailbox", pics: ["mail", "box"], cat: "Things", question: "What word do these pictograms form?", options: ["mailbox", "toolbox", "sandbox", "matchbox"], answer: "mailbox", explanation: "A mailbox is a box where incoming mail is delivered." },
+    { id: 60, word: "toothbrush", pics: ["tooth", "brush"], cat: "Things", question: "What word do these pictograms form?", options: ["toothbrush", "hairbrush", "paintbrush", "toothpaste"], answer: "toothbrush", explanation: "A toothbrush is a brush used for cleaning teeth." },
+    { id: 61, word: "cornbread", pics: ["corn", "cake"], cat: "Food", question: "What word do these pictograms form?", options: ["cornbread", "shortbread", "gingerbread", "flatbread"], answer: "cornbread", explanation: "Cornbread is bread made from cornmeal." },
+    { id: 62, word: "cowbell", pics: ["cow", "bell"], cat: "Things", question: "What word do these pictograms form?", options: ["cowbell", "doorbell", "dumbbell", "bluebell"], answer: "cowbell", explanation: "A cowbell is a bell hung around a cow's neck so its location can be heard." },
+    { id: 63, word: "sunhat", pics: ["sun", "hat"], cat: "Things", question: "What word do these pictograms form?", options: ["sunhat", "cowboy", "tophat", "helmet"], answer: "sunhat", explanation: "A sunhat is a hat designed to shade the face and head from the sun." },
+    { id: 64, word: "heartbeat", pics: ["heart", "drum"], cat: "Nature", question: "What word do these pictograms form?", options: ["heartbeat", "heartburn", "heartwood", "heartland"], answer: "heartbeat", explanation: "A heartbeat is the regular pulsing movement of the heart." },
+    { id: 65, word: "keystone", pics: ["key", "stone"], cat: "Things", question: "What word do these pictograms form?", options: ["keystone", "moonstone", "sandstone", "cobblestone"], answer: "keystone", explanation: "A keystone is the central stone at the top of an arch that holds the other stones in place." },
+    { id: 66, word: "footnote", pics: ["foot", "note"], cat: "Things", question: "What word do these pictograms form?", options: ["footnote", "keynote", "banknote", "footstep"], answer: "footnote", explanation: "A footnote is a note printed at the bottom of a page giving extra information." },
+    { id: 67, word: "backbone", pics: ["back", "bone"], cat: "Nature", question: "What word do these pictograms form?", options: ["backbone", "wishbone", "jawbone", "tailbone"], answer: "backbone", explanation: "The backbone is the spine, the column of bones supporting the body." },
+    { id: 68, word: "horseback", pics: ["horse", "back"], cat: "Things", question: "What word do these pictograms form?", options: ["horseback", "horseshoe", "drawback", "fallback"], answer: "horseback", explanation: "Horseback means on the back of a horse, as in horseback riding." },
+    { id: 69, word: "eyedrop", pics: ["eye", "drop"], cat: "Things", question: "What word do these pictograms form?", options: ["eyedrop", "raindrop", "snowdrop", "teardrop"], answer: "eyedrop", explanation: "An eyedrop is a drop of liquid medicine put into the eye." },
+    { id: 70, word: "handbell", pics: ["hand", "bell"], cat: "Things", question: "What word do these pictograms form?", options: ["handbell", "doorbell", "cowbell", "dumbbell"], answer: "handbell", explanation: "A handbell is a bell designed to be rung by hand." },
+    { id: 71, word: "sunbeam", pics: ["sun", "lightning"], cat: "Nature", question: "What word do these pictograms form?", options: ["sunbeam", "moonbeam", "sunburn", "sunlight"], answer: "sunbeam", explanation: "A sunbeam is a ray of sunlight shining down from the sky." },
+    { id: 72, word: "sunburn", pics: ["sun", "flame"], cat: "Nature", question: "What word do these pictograms form?", options: ["sunburn", "sunbeam", "sunrise", "sunset"], answer: "sunburn", explanation: "Sunburn is redness and pain of the skin caused by too much sun exposure." },
+    { id: 73, word: "bookcase", pics: ["book", "box"], cat: "Things", question: "What word do these pictograms form?", options: ["bookcase", "bookworm", "suitcase", "briefcase"], answer: "bookcase", explanation: "A bookcase is a piece of furniture with shelves for holding books." },
+    { id: 74, word: "rainbird", pics: ["raincloud", "bird"], cat: "Nature", question: "What word do these pictograms form?", options: ["rainbird", "bluebird", "songbird", "blackbird"], answer: "rainbird", explanation: "A rainbird is a bird believed to sing before rain; it can also refer to certain cuckoo species." },
+    { id: 75, word: "starboard", pics: ["star", "board"], cat: "Things", question: "What word do these pictograms form?", options: ["starboard", "surfboard", "keyboard", "cardboard"], answer: "starboard", explanation: "Starboard is the right-hand side of a ship or aircraft when facing forward." },
+    { id: 76, word: "horsefly", pics: ["horse", "bug"], cat: "Nature", question: "What word do these pictograms form?", options: ["horsefly", "housefly", "firefly", "butterfly"], answer: "horsefly", explanation: "A horsefly is a large biting fly that often feeds on the blood of horses." },
+    { id: 77, word: "snowbird", pics: ["snowflake", "bird"], cat: "Nature", question: "What word do these pictograms form?", options: ["snowbird", "bluebird", "songbird", "hummingbird"], answer: "snowbird", explanation: "A snowbird is a person who moves to a warmer place during winter, or a type of bird seen in snow." },
+    { id: 78, word: "keynote", pics: ["key", "note"], cat: "Things", question: "What word do these pictograms form?", options: ["keynote", "footnote", "banknote", "denote"], answer: "keynote", explanation: "A keynote is the main idea or central theme of a speech or event." },
+    { id: 79, word: "bagpipe", pics: ["bag", "note"], cat: "Things", question: "What word do these pictograms form?", options: ["bagpipe", "windpipe", "drainpipe", "tailpipe"], answer: "bagpipe", explanation: "A bagpipe is a musical instrument with pipes and a bag that the player squeezes." },
+    { id: 80, word: "eyeglass", pics: ["eye", "glasses"], cat: "Things", question: "What word do these pictograms form?", options: ["eyeglass", "sunglass", "hourglass", "spyglass"], answer: "eyeglass", explanation: "An eyeglass is a lens for correcting vision, or a single lens worn in front of the eye." },
+    { id: 81, word: "moonflower", pics: ["moon", "flower"], cat: "Nature", question: "What word do these pictograms form?", options: ["moonflower", "sunflower", "wallflower", "wildflower"], answer: "moonflower", explanation: "A moonflower is a plant with flowers that open in the evening." },
+    { id: 82, word: "firebird", pics: ["flame", "bird"], cat: "Nature", question: "What word do these pictograms form?", options: ["firebird", "snowbird", "bluebird", "songbird"], answer: "firebird", explanation: "A firebird is a mythical bird associated with fire, appearing in many folk tales." },
+    { id: 83, word: "cornfield", pics: ["corn", "dunes"], cat: "Nature", question: "What word do these pictograms form?", options: ["cornfield", "cornbread", "battlefield", "airfield"], answer: "cornfield", explanation: "A cornfield is a field where corn is grown." },
+    { id: 84, word: "sunbird", pics: ["sun", "bird"], cat: "Nature", question: "What word do these pictograms form?", options: ["sunbird", "snowbird", "songbird", "firebird"], answer: "sunbird", explanation: "A sunbird is a small, brightly colored tropical bird that feeds on nectar." },
+    { id: 85, word: "handbook", pics: ["hand", "book"], cat: "Things", question: "What word do these pictograms form?", options: ["handbook", "notebook", "cookbook", "textbook"], answer: "handbook", explanation: "A handbook is a small book giving useful facts or instructions." },
+    { id: 86, word: "toothache", pics: ["tooth", "crack"], cat: "Nature", question: "What word do these pictograms form?", options: ["toothache", "headache", "backache", "earache"], answer: "toothache", explanation: "A toothache is pain in or around a tooth." },
+    { id: 87, word: "heartwood", pics: ["heart", "pine"], cat: "Nature", question: "What word do these pictograms form?", options: ["heartwood", "hardwood", "firewood", "driftwood"], answer: "heartwood", explanation: "Heartwood is the dense inner part of a tree trunk." },
+    { id: 88, word: "moonbeam", pics: ["moon", "lightning"], cat: "Nature", question: "What word do these pictograms form?", options: ["moonbeam", "sunbeam", "moonlight", "laserbeam"], answer: "moonbeam", explanation: "A moonbeam is a ray of light from the moon." },
+    { id: 89, word: "backdrop", pics: ["back", "drop"], cat: "Things", question: "What word do these pictograms form?", options: ["backdrop", "raindrop", "snowdrop", "teardrop"], answer: "backdrop", explanation: "A backdrop is a painted background used on a stage, or the setting for an event." },
+    { id: 90, word: "hatbox", pics: ["hat", "box"], cat: "Things", question: "What word do these pictograms form?", options: ["hatbox", "mailbox", "toolbox", "matchbox"], answer: "hatbox", explanation: "A hatbox is a box for storing or transporting a hat." },
+    { id: 91, word: "footprint", pics: ["foot", "paper"], cat: "Things", question: "What word do these pictograms form?", options: ["footprint", "blueprint", "handprint", "newsprint"], answer: "footprint", explanation: "A footprint is an impression left by a foot on a surface." },
+    { id: 92, word: "drumbeat", pics: ["drum", "heart"], cat: "Things", question: "What word do these pictograms form?", options: ["drumbeat", "heartbeat", "backbeat", "upbeat"], answer: "drumbeat", explanation: "A drumbeat is a stroke or rhythm made by a drum." },
+    { id: 93, word: "bullseye", pics: ["cow", "eye"], cat: "Things", question: "What word do these pictograms form?", options: ["bullseye", "fisheye", "hawkeye", "buckeye"], answer: "bullseye", explanation: "A bullseye is the center of a target in archery or darts." },
+    { id: 94, word: "starship", pics: ["star", "boat"], cat: "Things", question: "What word do these pictograms form?", options: ["starship", "warship", "airship", "flagship"], answer: "starship", explanation: "A starship is a spacecraft designed for travel between stars, often in science fiction." },
+    { id: 95, word: "corncob", pics: ["corn", "bone"], cat: "Food", question: "What word do these pictograms form?", options: ["corncob", "cornbread", "popcorn", "cornmeal"], answer: "corncob", explanation: "A corncob is the central core of an ear of corn, where the kernels grow." },
+    { id: 96, word: "notebook", pics: ["note", "book"], cat: "Things", question: "What word do these pictograms form?", options: ["notebook", "handbook", "cookbook", "yearbook"], answer: "notebook", explanation: "A notebook is a book of blank pages for writing notes." },
+    { id: 97, word: "brainstorm", pics: ["bulb", "raincloud"], cat: "Things", question: "What word do these pictograms form?", options: ["brainstorm", "rainstorm", "sandstorm", "snowstorm"], answer: "brainstorm", explanation: "A brainstorm is a sudden good idea, or a group session for generating ideas." },
+    { id: 98, word: "timekeeper", pics: ["clock", "key"], cat: "Things", question: "What word do these pictograms form?", options: ["timekeeper", "gatekeeper", "shopkeeper", "bookkeeper"], answer: "timekeeper", explanation: "A timekeeper is a person who records or keeps track of time." },
+    { id: 99, word: "heartbreak", pics: ["heart", "crack"], cat: "Nature", question: "What word do these pictograms form?", options: ["heartbreak", "earthquake", "outbreak", "daybreak"], answer: "heartbreak", explanation: "Heartbreak is overwhelming sadness, especially from losing someone or something loved." },
+    { id: 100, word: "handwheel", pics: ["hand", "wheel"], cat: "Things", question: "What word do these pictograms form?", options: ["handwheel", "cartwheel", "pinwheel", "flywheel"], answer: "handwheel", explanation: "A handwheel is a wheel operated by hand to control a machine or mechanism." },
 ];
 
 /* ---------------- pure helpers ---------------- */
@@ -205,43 +302,68 @@ function shuffle(a) {
 function norm(s) {
     return String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
 }
-/* Kartu dianggap "bisa diselesaikan" bila kedua ikonnya ada, jawabannya
-   berupa huruf a-z dengan panjang wajar, dan hurufnya bisa diungkap hint. */
+/* Card is solvable when both icons exist, answer is a reasonable a-z word, and hint can reveal letters. */
 function isSolvable(c) {
     return (
-        Array.isArray(c.pics) && c.pics.length === 2 &&
+        c && Array.isArray(c.pics) && c.pics.length === 2 &&
         c.pics.every((k) => PIC[k]) &&
         /^[a-z]{4,14}$/.test(c.word) &&
         new Set(c.word).size >= 3
     );
 }
-/* Random level generator: tiap match menyusun ROUNDS kartu acak yang
-   dijamin valid + solvable, pasangan ikon unik, kategori tidak monoton. */
-function generateDeck(n) {
-    const pool = shuffle(BANK.filter(isSolvable));
-    const out = [];
-    const pairs = new Set();
-    for (const c of pool) {
-        const key = c.pics.join("+");
-        if (pairs.has(key)) continue;
-        const L = out.length;
-        if (L >= 2 && out[L - 1].cat === c.cat && out[L - 2].cat === c.cat) continue;
-        pairs.add(key);
-        out.push({ word: c.word, pics: c.pics.slice(), cat: c.cat });
-        if (out.length === n) break;
+function seededRng(seed) {
+    let t = (seed >>> 0) || 1;
+    return function () {
+        t += 0x6D2B79F5;
+        let x = Math.imul(t ^ (t >>> 15), 1 | t);
+        x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
+        return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+}
+function shuffleSeeded(a, seed) {
+    const arr = a.slice();
+    const rnd = seededRng(seed);
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
     }
-    for (const c of pool) {
-        if (out.length >= n) break;
-        const key = c.pics.join("+");
-        if (pairs.has(key)) continue;
-        pairs.add(key);
-        out.push({ word: c.word, pics: c.pics.slice(), cat: c.cat });
-    }
-    while (out.length < n && pool.length) {
-        const c = pool[out.length % pool.length];
-        out.push({ word: c.word, pics: c.pics.slice(), cat: c.cat });
-    }
-    return out;
+    return arr;
+}
+const LEVEL_BY_ID = new Map(LEVELS.map((l) => [l.id, l]));
+const GENERATOR_POOL = LEVELS.filter(isSolvable);
+function cloneLevel(l, id) {
+    return {
+        id: id == null ? l.id : id,
+        word: l.word,
+        pics: l.pics.slice(),
+        cat: l.cat,
+        question: l.question || "What word do these pictograms form?",
+        options: Array.isArray(l.options) ? l.options.slice() : [l.word],
+        answer: l.answer || l.word,
+        explanation: l.explanation || "",
+        endless: !!l.endless,
+    };
+}
+/* Level 1-100: handcrafted static data. Level 101+: endless generator from question bank/rules. */
+function getEndlessLevel(n) {
+    const tier = Math.max(1, n - CAMPAIGN_LEVELS);
+    const pool = shuffleSeeded(GENERATOR_POOL, n * 2654435761);
+    const pick = pool[(tier - 1) % pool.length];
+    const base = cloneLevel(pick, n);
+    base.endless = true;
+    // Deterministic option shuffle per endless level to keep it fresh while fair.
+    const opts = shuffleSeeded(base.options, n * 1013904223 + 17);
+    if (!opts.includes(base.answer)) opts[0] = base.answer;
+    base.options = opts.slice(0, 4);
+    return base;
+}
+function getLevel(n) {
+    const num = Math.max(1, Math.floor(n));
+    if (num <= CAMPAIGN_LEVELS) return cloneLevel(LEVEL_BY_ID.get(num) || LEVELS[0], num);
+    return getEndlessLevel(num);
+}
+function levelLabel(n) {
+    return n > CAMPAIGN_LEVELS ? `Endless ${n - CAMPAIGN_LEVELS}` : `${n}/${CAMPAIGN_LEVELS}`;
 }
 function picSvg(key) {
     return '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + PIC[key] + "</svg>";
@@ -260,19 +382,23 @@ export function mount(root, context = {}) {
     let frozen = false;
     let state = null;
     let lastKey = "";
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { }
-    function saveBest() { try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { } }
+    let progress = loadProgress();
+    function bestLabel() {
+        const c = Math.max(0, Math.min(CAMPAIGN_LEVELS, progress.highestCleared | 0));
+        if (c >= CAMPAIGN_LEVELS) return `100+${Math.max(0, (progress.endlessBest | 0) - CAMPAIGN_LEVELS)}`;
+        return String(c);
+    }
+    function persistProgress() { saveProgress(progress); }
     /* ---------------- shell dari UI kit bersama ---------------- */
     const ui = createGameShell(root, {
       prefix: "eg",
       category: context.category || META.category,
       hud: {
-        keys: { score: "you" },
-        values: { round: "1 / " + ROUNDS, you: 0, tries: TRIES, best },
+        keys: { score: "cleared" },
+        values: { round: "1/" + CAMPAIGN_LEVELS, score: 0, cleared: 0, tries: TRIES, best: bestLabel() },
       },
       info: [
-        { raw: '<span class="gui-chip eg-seat" data-seat="0"><span data-name="0">You</span> <b data-score="0">0</b></span>' },
+        { raw: '<span class="gui-chip eg-seat" data-seat="0"><span data-name="0">Cleared</span> <b data-score="0">0</b></span>' },
         { raw: '<span class="gui-chip" data-hud="cat"><span class="eg-cat" data-cat>&nbsp;</span></span>' },
         { raw: '<span class="gui-chip"><i class="eg-dotstat"></i><span data-status>Ready</span></span>' },
         { raw: '<span class="gui-chip">HINTS <b data-hud="hints" data-hints>' + HINTS + '</b></span>' },
@@ -316,10 +442,10 @@ export function mount(root, context = {}) {
           ],
         },
         over: {
-          title: '<span data-ovtitle>Match complete</span>',
+          title: '<span data-ovtitle>Level complete</span>',
           body: '<p data-ovscore></p><p data-ovsub></p>',
-          note: "Personal best is saved in this browser",
-          primary: "Play again", primaryAction: "restart",
+          note: "Campaign progress is saved in this browser",
+          primary: "Next level", primaryAction: "next-level",
         },
         pause: {
           title: "Paused",
@@ -338,10 +464,10 @@ export function mount(root, context = {}) {
               'Tap <span class="gui-kbd">Keys</span> to toggle the on-screen keyboard, then tap letters and Go.',
             ] },
             { title: "Rules", items: [
-              "Singleplayer: " + ROUNDS + " cards per match, played one after another.",
-              TRIES + " guesses per card and " + HINTS + " hints per match. A missed card reveals the answer.",
-              "Score a point for every correct word and try to beat your personal best.",
-              "Your best score is saved in this browser and shown in the HUD and result screen.",
+              "Campaign: 100 handcrafted emoji puzzle levels, then endless generated levels from 101+.",
+              TRIES + " guesses per level and " + HINTS + " hints per level. A missed level reveals the answer and lets you retry.",
+              "Clear each level to unlock the next one. Your campaign progress is saved in this browser.",
+              "Levels 1-100 are curated and static; level 101+ is generated endlessly from the question bank.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -354,7 +480,7 @@ export function mount(root, context = {}) {
     const $ = (s) => root.querySelector(s);
     const statusEl = $("[data-status]");
     const seatEl = $('[data-seat="0"]');
-    const scoreEls = [$('[data-hud="you"]'), $('[data-score="0"]')];
+    const scoreEls = [$('[data-hud="score"]'), $('[data-score="0"]')].filter(Boolean);
     const roundEl = $('[data-hud="round"]'), catEl = $("[data-cat]");
     const triesNumEl = $('[data-hud="tries"]'), hintsEl = $("[data-hints]"), bestEl = $('[data-hud="best"]');
     const picsEl = $("[data-pics]"), maskEl = $("[data-mask]"), triesEl = $("[data-tries]");
@@ -366,6 +492,8 @@ export function mount(root, context = {}) {
         pause: $('[data-ov="pause"]'), help: $('[data-ov="help"]'),
     };
     const ovTitle = $("[data-ovtitle]"), ovScore = $("[data-ovscore]"), ovSub = $("[data-ovsub]");
+    const ovNextBtn = $('[data-ov="over"] [data-act="next-level"]');
+    const ovOverNote = $('[data-ov="over"] .gui-note');
     const cheatBtns = {
         reveal: $('[data-cheat="reveal"]'), solve: $('[data-cheat="solve"]'),
         hint: $('[data-cheat="hint"]'), tries: $('[data-cheat="tries"]'),
@@ -457,28 +585,27 @@ export function mount(root, context = {}) {
             statusEl.textContent = "Loading…";
             triesNumEl.textContent = "—";
             hintsEl.textContent = "—";
-            bestEl.textContent = String(best);
+            bestEl.textContent = bestLabel();
             inputEl.disabled = true; guessBtn.disabled = true; hintBtn.disabled = true;
             restartBtn.disabled = true;
             kbdEl.classList.add("off");
             syncOverlays();
             return;
         }
-        const card = state.deck[Math.min(state.round, ROUNDS - 1)];
+        const card = state.card;
         const mine = state.phase === "play" && !state.lock && !frozen;
 
         statusEl.textContent = frozen ? "Paused"
-            : state.phase === "over" ? "Match complete"
-                : state.lock ? "Next card…"
+            : state.phase === "over" ? (state.overKind === "failed" ? "Level failed" : "Level cleared")
+                : state.lock ? "Next level…"
                     : "Your turn";
 
-        scoreEls[0].textContent = String(state.score);
-        scoreEls[1].textContent = String(state.score);
+        for (const el of scoreEls) el.textContent = String(state.cleared);
         seatEl.classList.toggle("on", state.phase === "play" && mine);
         triesNumEl.textContent = String(state.tries);
         hintsEl.textContent = String(state.hints);
-        bestEl.textContent = String(best);
-        roundEl.textContent = Math.min(state.round + 1, ROUNDS) + " / " + ROUNDS;
+        bestEl.textContent = bestLabel();
+        roundEl.textContent = levelLabel(state.levelNum);
         catEl.textContent = card.cat;
         picsEl.innerHTML =
             '<div class="eg-pic">' + picSvg(card.pics[0]) + "</div>" +
@@ -503,13 +630,13 @@ export function mount(root, context = {}) {
         hintBtn.title = "Reveal a letter, " + state.hints + " left (?)";
         restartBtn.disabled = false;
         kbdEl.classList.toggle("off", !mine);
-        // Tombol cheat tetap aktif saat panel cheats terbuka (panel itu membekukan timer).
+        // Cheat buttons stay active while cheat panel is open (it freezes timers).
         for (const k in cheatBtns) cheatBtns[k].disabled = state.phase !== "play" || state.lock || (frozen && !cheatOpen);
 
         fbEl.textContent = state.fb ? state.fb.text : "";
         fbEl.className = "eg-fb" + (state.fb && state.fb.tone !== "info" ? " " + state.fb.tone : "");
 
-        const key = state.nonce + ":" + state.round;
+        const key = state.nonce + ":" + state.levelNum;
         if (key !== lastKey) {
             lastKey = key;
             inputEl.value = "";
@@ -518,9 +645,29 @@ export function mount(root, context = {}) {
 
         if (state.phase === "over") {
             if (cheatOpen || paused) { cheatOpen = false; paused = false; syncFreeze(); }
-            ovTitle.textContent = state.score === ROUNDS ? "Perfect match!" : "Match complete";
-            ovScore.textContent = "Score: " + state.score + " / " + ROUNDS;
-            ovSub.textContent = "Personal best: " + best + (state.cheated ? " · cheats used" : "");
+            const cleared = state.overKind !== "failed";
+            const endless = state.levelNum > CAMPAIGN_LEVELS;
+            const milestone = cleared && state.levelNum === CAMPAIGN_LEVELS;
+            ovTitle.textContent = state.overKind === "failed" ? "Level failed"
+                : milestone ? "Campaign complete!"
+                    : endless ? "Endless level cleared!" : "Level cleared!";
+            ovScore.textContent = cleared
+                ? `Level ${levelLabel(state.levelNum)} cleared · Total cleared: ${state.cleared}`
+                : `Answer: ${card.word} · Level ${levelLabel(state.levelNum)}`;
+            const explain = card.explanation ? ` ${card.explanation}` : "";
+            ovSub.textContent = (cleared ? `Correct: ${card.word}.` : "Try again when ready.") + explain + (state.cheated ? " · cheats used" : "");
+            if (ovNextBtn) {
+                ovNextBtn.textContent = cleared ? (milestone ? "Start endless" : "Next level") : "Retry level";
+                ovNextBtn.dataset.act = cleared ? "next-level" : "retry-level";
+            }
+            if (ovOverNote) {
+                ovOverNote.textContent = milestone
+                    ? "You cleared all 100 handcrafted levels. Level 101+ is endless generated from the question bank."
+                    : "Campaign progress is saved in this browser.";
+            }
+        } else {
+            if (ovNextBtn) { ovNextBtn.textContent = "Next level"; ovNextBtn.dataset.act = "next-level"; }
+            if (ovOverNote) ovOverNote.textContent = "Campaign progress is saved in this browser.";
         }
         syncOverlays();
     }
@@ -530,39 +677,73 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- game setup ---------------- */
-    function newGame() {
+    function loadLevel(levelNum, opts = {}) {
         clearTimers();
+        const n = Math.max(1, Math.floor(levelNum));
+        const card = getLevel(n);
         state = {
             nonce: Math.random().toString(36).slice(2),
             phase: "play",
-            round: 0,
-            deck: generateDeck(ROUNDS),
+            levelNum: n,
+            card,
             tries: TRIES,
             revealed: [],
-            score: 0,
+            cleared: opts.cleared != null ? opts.cleared : (state ? state.cleared : 0),
             hints: HINTS,
             lock: false,
-            fb: { tone: "info", text: "Guess the first word" },
+            fb: { tone: "info", text: opts.text || (n === 1 ? "Guess the word from the two pictograms" : `Level ${levelLabel(n)} — guess the word`) },
             cheated: false,
+            overKind: null,
         };
         publish();
     }
 
-    function advanceRound() {
-        if (!state || state.phase !== "play") return;
-        state.round++;
-        if (state.round >= ROUNDS) { finish(); return; }
-        state.tries = TRIES;
-        state.revealed = [];
-        state.lock = false;
-        state.fb = { tone: "info", text: "Next card — " + (state.round + 1) + " / " + ROUNDS };
-        publish();
+    function newGame() {
+        progress = loadProgress();
+        const clearedBase = Math.max(0, progress.highestCleared | 0);
+        let resume = Math.min(CAMPAIGN_LEVELS, clearedBase) + 1;
+        if (clearedBase >= CAMPAIGN_LEVELS) resume = Math.max(CAMPAIGN_LEVELS + 1, (progress.endlessBest | 0));
+        resume = Math.max(1, resume);
+        loadLevel(resume, { cleared: clearedBase, text: `Level ${levelLabel(resume)} — guess the word from the two pictograms` });
     }
 
-    function finish() {
+    function restartLevel() {
+        if (!state) { newGame(); return; }
+        loadLevel(state.levelNum, { cleared: state.cleared, text: `Restarted level ${levelLabel(state.levelNum)}` });
+    }
+
+    function nextLevel() {
+        if (!state) { newGame(); return; }
+        const n = Math.max(1, state.levelNum + 1);
+        loadLevel(n, { cleared: state.cleared, text: `Level ${levelLabel(n)} — guess the word` });
+    }
+
+    function retryLevel() {
+        if (!state) { newGame(); return; }
+        loadLevel(state.levelNum, { cleared: state.cleared, text: `Try again — level ${levelLabel(state.levelNum)}` });
+    }
+
+    function recordClear() {
+        if (!state) return;
+        const n = state.levelNum;
+        if (n <= CAMPAIGN_LEVELS) {
+            progress.highestCleared = Math.max(progress.highestCleared | 0, n);
+        } else {
+            progress.highestCleared = Math.max(progress.highestCleared | 0, CAMPAIGN_LEVELS);
+            progress.endlessBest = Math.max(progress.endlessBest | 0, n);
+        }
+        persistProgress();
+    }
+
+    function completeLevel(success) {
+        if (!state) return;
         state.phase = "over";
         state.lock = false;
-        if (state.score > best) { best = state.score; saveBest(); }
+        state.overKind = success ? "cleared" : "failed";
+        if (success) {
+            state.cleared++;
+            recordClear();
+        }
         publish();
     }
 
@@ -579,15 +760,17 @@ export function mount(root, context = {}) {
         state.lock = true;
         state.fb = { tone: "bad", text };
         publish();
-        after(1600, advanceRound);
+        after(1400, () => completeLevel(false));
     }
 
     /* ---------------- reducer (singleplayer) ---------------- */
     function applyAction(action) {
         if (!state || !action || typeof action !== "object") return;
-        if (action.type === "restart") { newGame(); return; }
+        if (action.type === "restart") { restartLevel(); return; }
+        if (action.type === "next-level") { nextLevel(); return; }
+        if (action.type === "retry-level") { retryLevel(); return; }
         if (state.phase !== "play") return;
-        const card = state.deck[Math.min(state.round, ROUNDS - 1)];
+        const card = state.card;
         if (action.type === "cheat") { applyCheat(action.id, card); return; }
         if (state.lock || frozen) return;
 
@@ -595,12 +778,11 @@ export function mount(root, context = {}) {
             const v = norm(action.value);
             if (!v) return;
             if (v === norm(card.word)) {
-                state.score++;
                 state.revealed = [...card.word];
                 state.lock = true;
                 state.fb = { tone: "good", text: "Correct — “" + card.word + "”" };
                 publish();
-                after(1100, advanceRound);
+                after(900, () => completeLevel(true));
             } else {
                 state.tries--;
                 if (state.tries <= 0) {
@@ -630,12 +812,12 @@ export function mount(root, context = {}) {
         } else if (id === "tries") {
             state.tries = TRIES;
         } else if (id === "solve") {
-            state.score++;
             state.revealed = [...card.word];
             state.lock = true;
+            state.cheated = true;
             state.fb = { tone: "good", text: "Solved “" + card.word + "” (cheat)" };
             publish();
-            after(1100, advanceRound);
+            after(900, () => completeLevel(true));
             return;
         } else {
             return;
@@ -700,6 +882,8 @@ export function mount(root, context = {}) {
         const a = btn.dataset.act;
         if (a === "submit") submitAction({ type: "guess", value: inputEl.value });
         else if (a === "restart") submitAction({ type: "restart" });
+        else if (a === "next-level") submitAction({ type: "next-level" });
+        else if (a === "retry-level") submitAction({ type: "retry-level" });
     }
 
     function onInputKey(e) {
@@ -732,7 +916,10 @@ export function mount(root, context = {}) {
         if (is("R")) { e.preventDefault(); restartGame(); return; }
         if (!state || frozen) return;
         if (state.phase === "over") {
-            if (k === "Enter") { e.preventDefault(); submitAction({ type: "restart" }); }
+            if (k === "Enter") {
+                e.preventDefault();
+                submitAction({ type: state.overKind === "failed" ? "retry-level" : "next-level" });
+            }
             return;
         }
         if (k === "?") { e.preventDefault(); submitAction({ type: "hint" }); return; }

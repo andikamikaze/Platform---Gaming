@@ -11,10 +11,12 @@
 (() => {
     "use strict";
 
-    /* ---------- pure rules (exposed via _test) ---------- */
-    const PADS = 4,
-        ROUNDS = 8;
+    /* ---------- pure rules / campaign data (exposed via _test) ---------- */
+    const PADS = 4;
     const PAD_FREQ = [262, 330, 392, 494];
+    const CAMPAIGN_LEVELS = 100;
+    const PROGRESS_KEY = "musicMemoryCampaign_v1";
+    const LEGACY_KEYS = ["musicMemoryBest", "musicMemoryBestRound"];
 
     function makeSequence(n) {
         const out = [];
@@ -29,16 +31,229 @@
         }
         return input.length >= seq.length ? -1 : -2; /* -2 = keep going */
     }
-    function flashMs(round) {
-        return Math.max(280, 580 - round * 32);
+    function clampLevelWindowMs(ms) {
+        return Math.max(180, Math.min(900, ms | 0));
     }
+    function levelFlashMs(levelDef, round) {
+        const base = clampLevelWindowMs(levelDef && levelDef.windowMs ? levelDef.windowMs : 520);
+        const len = Math.max(1, (levelDef && levelDef.sequence ? levelDef.sequence.length : 8));
+        const r = Math.max(1, round | 0);
+        const tighten = Math.floor((r - 1) * Math.max(2, (base - 200) / Math.max(8, len * 1.5)));
+        return Math.max(180, base - tighten);
+    }
+    function levelGapMs(levelDef) {
+        const bpm = Math.max(60, Math.min(220, (levelDef && levelDef.bpm) | 0 || 100));
+        return Math.max(90, Math.round(60000 / bpm * 0.35));
+    }
+
+    const LEVELS = [
+        {"id":1,"sequence":[0,1,2],"bpm":72,"windowMs":620,"targetScore":3,"name":"First Steps"},
+        {"id":2,"sequence":[2,1,0],"bpm":72,"windowMs":620,"targetScore":3,"name":"Step Down"},
+        {"id":3,"sequence":[0,2,1],"bpm":76,"windowMs":600,"targetScore":3,"name":"Little Hop"},
+        {"id":4,"sequence":[1,3,2],"bpm":76,"windowMs":600,"targetScore":3,"name":"High Step"},
+        {"id":5,"sequence":[0,0,1,2],"bpm":80,"windowMs":580,"targetScore":4,"name":"Double Tap"},
+        {"id":6,"sequence":[3,2,1,0],"bpm":80,"windowMs":580,"targetScore":4,"name":"Fall Down"},
+        {"id":7,"sequence":[0,1,2,3],"bpm":84,"windowMs":560,"targetScore":4,"name":"Climb Up"},
+        {"id":8,"sequence":[2,0,2,1],"bpm":84,"windowMs":560,"targetScore":4,"name":"Ping Pong"},
+        {"id":9,"sequence":[1,2,3,2],"bpm":88,"windowMs":540,"targetScore":4,"name":"Hill Top"},
+        {"id":10,"sequence":[0,3,1,2],"bpm":88,"windowMs":540,"targetScore":4,"name":"Zig Zag"},
+        {"id":11,"sequence":[0,1,0,2,1],"bpm":90,"windowMs":530,"targetScore":5,"name":"Echo"},
+        {"id":12,"sequence":[3,2,3,1,2],"bpm":90,"windowMs":530,"targetScore":5,"name":"Echo High"},
+        {"id":13,"sequence":[0,2,1,3,2],"bpm":92,"windowMs":520,"targetScore":5,"name":"Wave"},
+        {"id":14,"sequence":[1,0,1,2,3],"bpm":92,"windowMs":520,"targetScore":5,"name":"Lift Off"},
+        {"id":15,"sequence":[2,3,2,1,0],"bpm":94,"windowMs":510,"targetScore":5,"name":"Soft Land"},
+        {"id":16,"sequence":[0,1,2,1,0],"bpm":94,"windowMs":510,"targetScore":5,"name":"Arch"},
+        {"id":17,"sequence":[3,1,3,1,2],"bpm":96,"windowMs":500,"targetScore":5,"name":"Alternating"},
+        {"id":18,"sequence":[0,2,0,3,1],"bpm":96,"windowMs":500,"targetScore":5,"name":"Skip Beat"},
+        {"id":19,"sequence":[1,2,1,3,0],"bpm":98,"windowMs":490,"targetScore":5,"name":"Wander"},
+        {"id":20,"sequence":[2,0,3,1,2],"bpm":98,"windowMs":490,"targetScore":5,"name":"Crossroads"},
+        {"id":21,"sequence":[0,1,2,3,2,1],"bpm":100,"windowMs":480,"targetScore":6,"name":"Mountain"},
+        {"id":22,"sequence":[3,2,1,0,1,2],"bpm":100,"windowMs":480,"targetScore":6,"name":"Valley"},
+        {"id":23,"sequence":[0,0,2,2,1,3],"bpm":102,"windowMs":470,"targetScore":6,"name":"Double Step"},
+        {"id":24,"sequence":[1,3,1,3,0,2],"bpm":102,"windowMs":470,"targetScore":6,"name":"Fence"},
+        {"id":25,"sequence":[0,2,1,3,2,0],"bpm":104,"windowMs":460,"targetScore":6,"name":"Loop"},
+        {"id":26,"sequence":[2,1,3,0,2,1],"bpm":104,"windowMs":460,"targetScore":6,"name":"Twist"},
+        {"id":27,"sequence":[0,1,3,2,0,3],"bpm":106,"windowMs":450,"targetScore":6,"name":"Spark"},
+        {"id":28,"sequence":[3,0,2,1,3,0],"bpm":106,"windowMs":450,"targetScore":6,"name":"Mirror"},
+        {"id":29,"sequence":[1,2,0,3,1,2],"bpm":108,"windowMs":440,"targetScore":6,"name":"Cascade"},
+        {"id":30,"sequence":[2,3,1,0,2,3],"bpm":108,"windowMs":440,"targetScore":6,"name":"Ripple"},
+        {"id":31,"sequence":[0,1,2,0,1,2],"bpm":110,"windowMs":430,"targetScore":6,"name":"Repeat Climb"},
+        {"id":32,"sequence":[3,2,1,3,2,1],"bpm":110,"windowMs":430,"targetScore":6,"name":"Repeat Fall"},
+        {"id":33,"sequence":[0,2,3,1,0,2],"bpm":112,"windowMs":425,"targetScore":6,"name":"Arpeggio"},
+        {"id":34,"sequence":[1,3,2,0,1,3],"bpm":112,"windowMs":425,"targetScore":6,"name":"Broken Chord"},
+        {"id":35,"sequence":[0,3,0,3,1,2],"bpm":114,"windowMs":420,"targetScore":6,"name":"Siren"},
+        {"id":36,"sequence":[2,1,2,1,3,0],"bpm":114,"windowMs":420,"targetScore":6,"name":"Wobble"},
+        {"id":37,"sequence":[0,1,0,2,0,3],"bpm":116,"windowMs":415,"targetScore":6,"name":"Fan Out"},
+        {"id":38,"sequence":[3,2,3,1,3,0],"bpm":116,"windowMs":415,"targetScore":6,"name":"Fan In"},
+        {"id":39,"sequence":[1,0,2,1,3,2],"bpm":118,"windowMs":410,"targetScore":6,"name":"Stairs Up"},
+        {"id":40,"sequence":[2,3,1,2,0,1],"bpm":118,"windowMs":410,"targetScore":6,"name":"Stairs Down"},
+        {"id":41,"sequence":[0,1,2,3,2,1,0],"bpm":120,"windowMs":400,"targetScore":7,"name":"Full Arch"},
+        {"id":42,"sequence":[3,2,1,0,1,2,3],"bpm":120,"windowMs":400,"targetScore":7,"name":"Full Valley"},
+        {"id":43,"sequence":[0,2,1,3,0,2,1],"bpm":122,"windowMs":395,"targetScore":7,"name":"Weave"},
+        {"id":44,"sequence":[1,3,2,0,1,3,2],"bpm":122,"windowMs":395,"targetScore":7,"name":"Weave Back"},
+        {"id":45,"sequence":[0,0,1,2,3,3,2],"bpm":124,"windowMs":390,"targetScore":7,"name":"Gather"},
+        {"id":46,"sequence":[2,3,3,1,0,0,1],"bpm":124,"windowMs":390,"targetScore":7,"name":"Scatter"},
+        {"id":47,"sequence":[0,3,1,2,0,3,1],"bpm":126,"windowMs":385,"targetScore":7,"name":"Jumper"},
+        {"id":48,"sequence":[1,2,0,3,1,2,0],"bpm":126,"windowMs":385,"targetScore":7,"name":"Carousel"},
+        {"id":49,"sequence":[2,0,2,3,1,0,1],"bpm":128,"windowMs":380,"targetScore":7,"name":"Syncopate"},
+        {"id":50,"sequence":[3,1,0,2,3,1,2],"bpm":128,"windowMs":380,"targetScore":7,"name":"Midpoint"},
+        {"id":51,"sequence":[0,1,2,3,0,1,2,3],"bpm":130,"windowMs":370,"targetScore":8,"name":"Double Scale"},
+        {"id":52,"sequence":[3,2,1,0,3,2,1,0],"bpm":130,"windowMs":370,"targetScore":8,"name":"Double Fall"},
+        {"id":53,"sequence":[0,2,1,3,2,0,3,1],"bpm":132,"windowMs":365,"targetScore":8,"name":"Figure Eight"},
+        {"id":54,"sequence":[1,0,3,2,1,0,3,2],"bpm":132,"windowMs":365,"targetScore":8,"name":"Serpentine"},
+        {"id":55,"sequence":[0,3,0,2,1,3,1,2],"bpm":134,"windowMs":360,"targetScore":8,"name":"Lightning"},
+        {"id":56,"sequence":[2,1,3,1,0,2,0,3],"bpm":134,"windowMs":360,"targetScore":8,"name":"Thunder"},
+        {"id":57,"sequence":[0,1,1,2,2,3,3,0],"bpm":136,"windowMs":355,"targetScore":8,"name":"Stepping Stones"},
+        {"id":58,"sequence":[3,3,2,2,1,1,0,3],"bpm":136,"windowMs":355,"targetScore":8,"name":"Stone Fall"},
+        {"id":59,"sequence":[1,2,3,1,2,3,0,2],"bpm":138,"windowMs":350,"targetScore":8,"name":"Rolling"},
+        {"id":60,"sequence":[2,0,1,2,0,1,3,1],"bpm":138,"windowMs":350,"targetScore":8,"name":"Tumbling"},
+        {"id":61,"sequence":[0,2,3,1,0,3,2,1],"bpm":140,"windowMs":345,"targetScore":8,"name":"Jazz Hop"},
+        {"id":62,"sequence":[1,3,0,2,1,0,3,2],"bpm":140,"windowMs":345,"targetScore":8,"name":"Swing"},
+        {"id":63,"sequence":[0,1,3,0,2,3,1,2],"bpm":142,"windowMs":340,"targetScore":8,"name":"Off Beat"},
+        {"id":64,"sequence":[2,3,0,2,1,0,3,1],"bpm":142,"windowMs":340,"targetScore":8,"name":"Back Beat"},
+        {"id":65,"sequence":[0,3,2,1,0,3,2,0],"bpm":144,"windowMs":335,"targetScore":8,"name":"Palindrome-ish"},
+        {"id":66,"sequence":[1,0,1,2,3,2,3,0],"bpm":144,"windowMs":335,"targetScore":8,"name":"Zigzag Climb"},
+        {"id":67,"sequence":[3,1,2,0,3,1,2,0],"bpm":146,"windowMs":330,"targetScore":8,"name":"Crossfire"},
+        {"id":68,"sequence":[0,2,0,1,3,1,3,2],"bpm":146,"windowMs":330,"targetScore":8,"name":"Twin Peaks"},
+        {"id":69,"sequence":[2,1,0,3,2,1,0,3],"bpm":148,"windowMs":325,"targetScore":8,"name":"Descending Echo"},
+        {"id":70,"sequence":[3,0,1,2,3,0,1,2],"bpm":148,"windowMs":325,"targetScore":8,"name":"Ascending Echo"},
+        {"id":71,"sequence":[0,1,2,3,2,1,0,1,2],"bpm":150,"windowMs":320,"targetScore":9,"name":"Long Arch"},
+        {"id":72,"sequence":[3,2,1,0,1,2,3,2,1],"bpm":150,"windowMs":320,"targetScore":9,"name":"Long Valley"},
+        {"id":73,"sequence":[0,2,1,3,0,2,1,3,2],"bpm":152,"windowMs":315,"targetScore":9,"name":"Long Weave"},
+        {"id":74,"sequence":[1,3,0,2,1,3,0,2,1],"bpm":152,"windowMs":315,"targetScore":9,"name":"Braided"},
+        {"id":75,"sequence":[0,1,0,2,3,2,1,3,0],"bpm":154,"windowMs":310,"targetScore":9,"name":"Pyramid"},
+        {"id":76,"sequence":[3,2,3,1,0,1,2,0,3],"bpm":154,"windowMs":310,"targetScore":9,"name":"Inverted Pyramid"},
+        {"id":77,"sequence":[0,3,1,2,0,3,1,2,3],"bpm":156,"windowMs":305,"targetScore":9,"name":"Spiral Up"},
+        {"id":78,"sequence":[3,0,2,1,3,0,2,1,0],"bpm":156,"windowMs":305,"targetScore":9,"name":"Spiral Down"},
+        {"id":79,"sequence":[1,2,0,3,1,2,0,3,1],"bpm":158,"windowMs":300,"targetScore":9,"name":"Engine"},
+        {"id":80,"sequence":[2,1,3,0,2,1,3,0,2],"bpm":158,"windowMs":300,"targetScore":9,"name":"Clockwork"},
+        {"id":81,"sequence":[0,1,2,3,0,1,2,3,0,1],"bpm":160,"windowMs":295,"targetScore":10,"name":"Triple Climb"},
+        {"id":82,"sequence":[3,2,1,0,3,2,1,0,3,2],"bpm":160,"windowMs":295,"targetScore":10,"name":"Triple Fall"},
+        {"id":83,"sequence":[0,2,3,1,0,2,3,1,2,0],"bpm":162,"windowMs":290,"targetScore":10,"name":"Gallop"},
+        {"id":84,"sequence":[1,3,2,0,1,3,2,0,3,1],"bpm":162,"windowMs":290,"targetScore":10,"name":"Canter"},
+        {"id":85,"sequence":[0,3,0,3,1,2,1,2,0,3],"bpm":164,"windowMs":285,"targetScore":10,"name":"Alarm"},
+        {"id":86,"sequence":[2,0,2,1,3,1,3,0,2,1],"bpm":164,"windowMs":285,"targetScore":10,"name":"Counterpoint"},
+        {"id":87,"sequence":[0,1,3,2,0,1,3,2,1,0],"bpm":166,"windowMs":280,"targetScore":10,"name":"Mirrored Run"},
+        {"id":88,"sequence":[3,2,0,1,3,2,0,1,2,3],"bpm":166,"windowMs":280,"targetScore":10,"name":"Mirrored Rise"},
+        {"id":89,"sequence":[1,0,2,3,1,0,2,3,0,1],"bpm":168,"windowMs":275,"targetScore":10,"name":"Relentless"},
+        {"id":90,"sequence":[2,3,1,0,2,3,1,0,3,2],"bpm":168,"windowMs":275,"targetScore":10,"name":"Unbroken"},
+        {"id":91,"sequence":[0,1,2,3,2,1,0,1,2,3,2],"bpm":170,"windowMs":270,"targetScore":11,"name":"Grand Arch"},
+        {"id":92,"sequence":[3,2,1,0,1,2,3,2,1,0,1],"bpm":170,"windowMs":270,"targetScore":11,"name":"Grand Valley"},
+        {"id":93,"sequence":[0,2,1,3,0,2,1,3,0,2,1],"bpm":172,"windowMs":265,"targetScore":11,"name":"Master Weave"},
+        {"id":94,"sequence":[1,3,0,2,1,3,0,2,1,3,0],"bpm":172,"windowMs":265,"targetScore":11,"name":"Master Braid"},
+        {"id":95,"sequence":[0,1,0,3,2,3,1,2,0,1,3],"bpm":174,"windowMs":260,"targetScore":11,"name":"Virtuoso"},
+        {"id":96,"sequence":[2,3,1,0,2,3,1,0,3,2,0],"bpm":174,"windowMs":260,"targetScore":11,"name":"Showstopper"},
+        {"id":97,"sequence":[0,2,3,1,0,3,2,1,2,0,3],"bpm":176,"windowMs":255,"targetScore":11,"name":"Finale Prep"},
+        {"id":98,"sequence":[1,0,3,2,1,0,2,3,1,2,0],"bpm":176,"windowMs":255,"targetScore":11,"name":"Encore"},
+        {"id":99,"sequence":[0,1,2,0,3,2,1,3,0,2,3,1],"bpm":178,"windowMs":250,"targetScore":12,"name":"Maestro"},
+        {"id":100,"sequence":[0,1,2,3,1,0,3,2,0,2,1,3],"bpm":180,"windowMs":245,"targetScore":12,"name":"Perfect Pitch"}
+    ];
+
+    function normalizeLevelDef(def, fallbackId) {
+        const id = Math.max(1, (def && def.id) | 0 || fallbackId | 0 || 1);
+        const seqRaw = Array.isArray(def && def.sequence) ? def.sequence : [];
+        const sequence = seqRaw.map((n) => {
+            const v = Number(n);
+            return Number.isFinite(v) ? ((Math.round(v) % PADS) + PADS) % PADS : 0;
+        });
+        if (!sequence.length) sequence.push(0, 1, 2);
+        const bpm = Math.max(60, Math.min(220, Math.round(Number(def && def.bpm) || 100)));
+        const windowMs = clampLevelWindowMs(Math.round(Number(def && def.windowMs) || 520));
+        const targetScore = Math.max(1, Math.min(sequence.length, Math.round(Number(def && def.targetScore) || sequence.length)));
+        return {
+            id,
+            name: String((def && def.name) || (id > CAMPAIGN_LEVELS ? "Endless " + (id - CAMPAIGN_LEVELS) : "Level " + id)),
+            sequence,
+            bpm,
+            windowMs,
+            targetScore,
+            endless: id > CAMPAIGN_LEVELS || !!(def && def.endless),
+        };
+    }
+
+    function seededRand(seed) {
+        let s = (seed >>> 0) || 1;
+        return function () {
+            s = (s * 1664525 + 1013904223) >>> 0;
+            return s / 0x100000000;
+        };
+    }
+
+    function generateLevel(levelNum) {
+        const n = Math.max(CAMPAIGN_LEVELS + 1, levelNum | 0);
+        const rand = seededRand((n * 2654435761 + 1013904223) >>> 0);
+        const extra = n - CAMPAIGN_LEVELS;
+        const len = Math.min(16, 8 + Math.floor(extra / 8) + (rand() < 0.35 ? 1 : 0));
+        const bpm = Math.min(210, 150 + Math.floor(extra * 1.8) + Math.floor(rand() * 12));
+        const windowMs = Math.max(170, 320 - Math.floor(extra * 2.2) - Math.floor(rand() * 18));
+        const sequence = [];
+        let prev = Math.floor(rand() * PADS);
+        for (let i = 0; i < len; i++) {
+            let note = Math.floor(rand() * PADS);
+            if (i > 0 && note === prev && rand() < 0.55) note = (note + 1 + Math.floor(rand() * (PADS - 1))) % PADS;
+            if (i >= 2 && note === sequence[i - 1] && note === sequence[i - 2]) note = (note + 1) % PADS;
+            sequence.push(note);
+            prev = note;
+        }
+        return normalizeLevelDef({
+            id: n,
+            name: "Endless " + extra,
+            sequence,
+            bpm,
+            windowMs,
+            targetScore: len,
+            endless: true,
+        }, n);
+    }
+
+    function getLevelDef(levelNum) {
+        const n = Math.max(1, levelNum | 0);
+        if (n <= LEVELS.length) return normalizeLevelDef(LEVELS[n - 1], n);
+        return generateLevel(n);
+    }
+
+    function loadProgress() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+            if (raw && raw.schemaVersion === 1) {
+                return {
+                    schemaVersion: 1,
+                    maxUnlocked: Math.max(1, Math.min(9999, Number(raw.maxUnlocked) || 1)),
+                    bestLevel: Math.max(0, Math.min(9999, Number(raw.bestLevel) || 0)),
+                };
+            }
+        } catch (_) {}
+        return { schemaVersion: 1, maxUnlocked: 1, bestLevel: 0 };
+    }
+
+    function saveProgress(p) {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (_) {}
+    }
+
+    function resetLegacyProgress() {
+        try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch (_) {}
+    }
+
+    function flashMs(roundOrLevel, maybeRound) {
+        if (roundOrLevel && typeof roundOrLevel === "object") return levelFlashMs(roundOrLevel, maybeRound);
+        return Math.max(280, 580 - (Number(roundOrLevel) || 0) * 32);
+    }
+
     const TEST = {
         PADS,
-        ROUNDS,
+        ROUNDS: 8,
         PAD_FREQ,
+        CAMPAIGN_LEVELS,
+        PROGRESS_KEY,
+        LEVELS,
         makeSequence,
         checkInput,
         flashMs,
+        levelFlashMs,
+        levelGapMs,
+        getLevelDef,
+        generateLevel,
+        normalizeLevelDef,
     };
 
     const META = {
@@ -46,7 +261,7 @@
         name: "Music Memory",
         category: "music",
         catLabel: "Music",
-        desc: "Watch the tune, play it back - grow the sequence to 8 notes.",
+        desc: "Repeat curated note patterns across 100 handcrafted levels, then endless generated patterns from level 101+.",
         art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="9"/><circle cx="32" cy="20" r="7"/><circle cx="20" cy="33" r="7"/><path d="M40 38c3-2 4-6 3-9"/><path d="M44 30l1-3 3 2"/></svg>',
         bg: ["#bfdbfe", "#3b82f6"],
     };
@@ -237,9 +452,9 @@
 <div class="mm-hud">
   <div class="mm-info">
     <span class="mm-chip game-status" data-chip="status"><i class="game-status-dot"></i><span data-hud="status">Press Start to play</span></span>
-    <span class="mm-chip">ROUND <b data-hud="round">1</b>/${ROUNDS}</span>
-    <span class="mm-chip">NOTES <b data-hud="notes">1</b></span>
-    <span class="mm-chip">BEST <b data-hud="score">0</b></span>
+    <span class="mm-chip">LEVEL <b data-hud="level">1</b></span>
+    <span class="mm-chip">SCORE <b data-hud="score">0/3</b></span>
+    <span class="mm-chip">BEST <b data-hud="best">0</b></span>
   </div>
   <div class="mm-tools">
     <button class="mm-btn mm-icon-btn" type="button" data-act="mute" aria-label="Mute" title="Mute sound"><span data-ico="on">${iconSVG("volume", 14)}</span><span data-ico="off" hidden>${iconSVG("volumeX", 14)}</span><span class="mm-label" data-label="mute">Mute</span></button>
@@ -254,16 +469,19 @@
   <div class="mm-wrap"><div class="mm-grid" data-el="pads"></div></div>
   <div class="mm-ov" data-ov="start">
     <div class="mm-card">
-      <div class="mm-head"><h2>Music Memory</h2><span class="mm-note">${ROUNDS} rounds</span></div>
-      <p class="mm-sub">The pads flash a little tune - watch and listen, then tap it back in the same order. Each round adds one note. Repeat all ${ROUNDS} rounds to win; one wrong pad ends the run.</p>
-      <div class="mm-foot"><button class="mm-btn" type="button" data-help>How to play</button><button class="mm-btn acc" type="button" data-act="start">Start game</button></div>
+      <div class="mm-head"><h2>Music Memory</h2><span class="mm-note">${CAMPAIGN_LEVELS} levels + endless</span></div>
+      <p class="mm-sub">Watch the pads flash a curated tune pattern, then repeat it in the same order. Clear ${CAMPAIGN_LEVELS} handcrafted levels with rising BPM and complexity. Level 101+ switches to endless generated patterns.</p>
+      <div class="mm-foot"><button class="mm-btn" type="button" data-help>How to play</button><button class="mm-btn acc" type="button" data-act="start">Start level</button></div>
     </div>
   </div>
   <div class="mm-ov" data-ov="over" hidden>
     <div class="mm-card">
       <div class="mm-head"><h2 data-ov="title">Game over</h2></div>
       <p class="mm-sub" data-ov="reason"></p>
-      <div class="mm-foot"><span class="mm-note">Press H to reopen the guide</span><button class="mm-btn acc" type="button" data-act="start">Play again</button></div>
+      <div class="mm-foot">
+        <button class="mm-btn" type="button" data-act="retry">Retry level</button>
+        <button class="mm-btn acc" type="button" data-act="next" data-ov-next hidden>Next level</button>
+      </div>
     </div>
   </div>
   <div class="mm-ov" data-ov="pause" hidden>
@@ -289,19 +507,20 @@
           <b>Desktop</b>
           <ul>
             <li>Watch the pads flash, then press <span class="mm-kbd">1</span>-<span class="mm-kbd">4</span> or click them in the same order.</li>
-            <li><span class="mm-kbd">Space</span> or <span class="mm-kbd">Enter</span> starts a new game.</li>
-            <li><span class="mm-kbd">H</span> help &middot; <span class="mm-kbd">C</span> cheats &middot; <span class="mm-kbd">P</span> pause &middot; <span class="mm-kbd">R</span> restart.</li>
+            <li><span class="mm-kbd">Space</span> or <span class="mm-kbd">Enter</span> starts/retries; after a clear it advances to the next level.</li>
+            <li><span class="mm-kbd">H</span> help &middot; <span class="mm-kbd">C</span> cheats &middot; <span class="mm-kbd">P</span> pause &middot; <span class="mm-kbd">R</span> restart level.</li>
           </ul>
           <b>Mobile</b>
           <ul>
-            <li>Tap the coloured pads in the order they lit up. The HUD buttons handle help, cheats, pause, restart, sound and exit.</li>
+            <li>Tap the coloured pads in the order they lit up. Use HUD buttons for help, cheats, pause, restart, sound and exit.</li>
           </ul>
         </div>
         <div>
           <b>Rules</b>
           <ul>
-            <li>Each round adds one note and the tune gets faster as rounds go up.</li>
-            <li>Repeat all ${ROUNDS} rounds to win. One wrong pad ends the run; your best round is kept.</li>
+            <li>Each level is a curated note pattern. Each round adds one more note from that pattern until the full sequence is complete.</li>
+            <li>Complete the level's target sequence to clear it. A wrong pad fails the level; retry to improve.</li>
+            <li>Levels 1-${CAMPAIGN_LEVELS} are handcrafted. Level 101+ uses endless generated patterns with rising BPM/complexity.</li>
           </ul>
           <div class="mm-foot"><span class="mm-note">Press H to reopen this guide</span><button class="mm-btn acc" type="button" data-help-close>Got it</button></div>
         </div>
@@ -312,9 +531,9 @@
 
             /* ---------------- refs ---------------- */
             const padsEl = $('[data-el="pads"]');
-            const hudRound = $('[data-hud="round"]');
-            const hudNotes = $('[data-hud="notes"]');
-            const hudBest = $('[data-hud="score"]');
+            const hudLevel = $('[data-hud="level"]');
+            const hudScore = $('[data-hud="score"]');
+            const hudBest = $('[data-hud="best"]');
             const hudStatus = $('[data-hud="status"]');
             const statusChip = $('[data-chip="status"]');
             const ov = {
@@ -326,6 +545,7 @@
             };
             const ovTitle = $('[data-ov="title"]');
             const ovReason = $('[data-ov="reason"]');
+            const ovNext = $('[data-ov-next]');
             const cheatGrid = $('[data-cheatgrid]');
             const cheatActs = $('[data-cheatacts]');
             const pbtn = $('[data-pause]');
@@ -337,26 +557,31 @@
             const iconOff = $('[data-ico="off"]');
 
             /* ---------------- state ---------------- */
+            resetLegacyProgress();
+            let progress = loadProgress();
             let active = false,
                 started = false,
                 over = false;
             let paused = false,
                 cheatsOpen = false,
                 helpOpen = false;
-            let seq = [],
-                round = 1,
-                input = [],
-                best = 0;
-            let phase = "idle", /* idle | watch | go */
-                statusText = "Press Start to play";
+            let levelNum = Math.max(1, progress.maxUnlocked || 1);
+            let levelDef = getLevelDef(levelNum);
+            let seq = levelDef.sequence.slice();
+            let round = 1;
+            let input = [];
+            let score = 0;
+            let lastClear = false;
+            let phase = "idle"; /* idle | watch | go */
+            let statusText = "Press Start to play";
             const cheats = { slow: false, noFail: false };
             const CHEAT_LABELS = {
                 slow: "Slow tune (2x note time)",
                 noFail: "Wrong notes don't end the run",
             };
             const CHEAT_ACTS = [
-                ["skip", "Skip to next round"],
-                ["resetBest", "Reset best"],
+                ["skip", "Skip / clear level"],
+                ["resetBest", "Reset campaign progress"],
             ];
 
             /* pausable timers: pending callbacks keep their remaining time and
@@ -438,9 +663,11 @@
                 cheatActs.innerHTML = a;
             }
             function hud() {
-                hudRound.textContent = String(round);
-                hudNotes.textContent = String(round);
-                hudBest.textContent = String(best);
+                const total = Math.max(1, levelDef.sequence.length);
+                const shownRound = Math.min(round, total);
+                hudLevel.textContent = String(levelDef.id) + (levelDef.endless ? "+" : "");
+                hudScore.textContent = String(Math.max(0, score)) + "/" + String(levelDef.targetScore);
+                hudBest.textContent = String(progress.bestLevel || 0);
                 hudStatus.textContent = statusText;
                 hudStatus.title = statusText;
                 statusChip.className = "mm-chip game-status" +
@@ -450,6 +677,8 @@
                 ov.pause.hidden = !paused || cheatsOpen || helpOpen;
                 ov.cheat.hidden = !cheatsOpen || helpOpen;
                 ov.help.hidden = !helpOpen;
+                ovNext.hidden = !lastClear;
+                ovNext.textContent = levelDef.id >= CAMPAIGN_LEVELS ? "Next endless level" : "Next level";
                 pauseLabel.textContent = paused ? "Resume" : "Pause";
                 pbtn.setAttribute("aria-label", paused ? "Resume" : "Pause");
                 pbtn.querySelector("svg").innerHTML = paused ? ICON_PATHS.play.map((d) => '<path d="' + d + '"/>').join("") : ICON_PATHS.pause.map((d) => '<path d="' + d + '"/>').join("");
@@ -497,16 +726,17 @@
             /* ---------------- sequence playback ---------------- */
             function playRound() {
                 input = [];
-                setPhase("watch", "Watch...");
-                const fl = flashMs(round) * (cheats.slow ? 2 : 1);
+                setPhase("watch", "Watch... " + levelDef.name);
+                const fl = flashMs(levelDef, round) * (cheats.slow ? 2 : 1);
+                const gap = Math.max(120, levelGapMs(levelDef) * (cheats.slow ? 1.6 : 1));
                 seq.slice(0, round).forEach((pad, i) => {
-                    after(i * (fl + 200), () => lightPad(pad, fl));
+                    after(i * (fl + gap), () => lightPad(pad, fl));
                 });
-                after(round * (fl + 200) + 120, () => {
+                after(round * (fl + gap) + 120, () => {
                     if (phase === "watch")
                         setPhase(
                             "go",
-                            "Your turn - " + round + " note" + (round > 1 ? "s" : ""),
+                            "Your turn - " + round + "/" + seq.length + " note" + (round > 1 ? "s" : ""),
                         );
                 });
             }
@@ -515,19 +745,20 @@
             function pressPad(i) {
                 if (!active || !started || over || frozen()) return;
                 if (phase !== "go") return;
-                lightPad(i, 160);
+                lightPad(i, Math.max(140, Math.min(220, levelDef.windowMs * 0.35)));
                 input.push(i);
                 const res = checkInput(input, seq.slice(0, round));
                 if (res === -2) return; /* still going */
                 if (res === -1) {
                     /* round complete */
-                    if (round > best) best = round;
-                    if (round >= ROUNDS) {
+                    score = Math.max(score, round);
+                    if (round >= seq.length) {
                         win();
                         return;
                     }
                     round++;
-                    setPhase("idle", "Nice! Round " + round + "...");
+                    hud();
+                    setPhase("idle", "Nice! Round " + round + "/" + seq.length + "...");
                     after(700, () => {
                         if (started && !over) playRound();
                     });
@@ -538,60 +769,76 @@
                         if (started && !over) playRound();
                     });
                 } else {
+                    score = Math.max(score, Math.max(0, round - 1));
                     lose(res);
                 }
             }
+            function persistClear() {
+                const cleared = levelDef.id;
+                if (cleared > (progress.bestLevel || 0)) progress.bestLevel = cleared;
+                if (cleared + 1 > (progress.maxUnlocked || 1)) progress.maxUnlocked = Math.min(9999, cleared + 1);
+                saveProgress(progress);
+            }
             function win() {
                 over = true;
+                lastClear = true;
+                score = seq.length;
+                persistClear();
                 for (const el of padsEl.children) el.classList.add("win");
-                setPhase("idle", "Flawless!");
-                ovTitle.textContent = "Perfect pitch!";
+                setPhase("idle", "Level " + levelDef.id + " clear!");
+                ovTitle.textContent = levelDef.id >= CAMPAIGN_LEVELS ? "Campaign clear!" : "Level clear!";
                 ovTitle.className = "mm-win";
+                const nextId = levelDef.id + 1;
+                const nextLabel = nextId > CAMPAIGN_LEVELS ? "Endless Level " + nextId : "Level " + nextId;
                 ovReason.textContent =
-                    "You repeated all " +
-                    ROUNDS +
-                    " rounds, " +
-                    ROUNDS +
-                    " notes long. Maestro!";
+                    "You repeated " + seq.length + " notes on \"" + levelDef.name + "\" (BPM " + levelDef.bpm + "). " +
+                    (levelDef.id >= CAMPAIGN_LEVELS ? nextLabel + " is ready." : "Unlocked " + nextLabel + ".");
+                hud();
             }
             function lose(badIndex) {
                 over = true;
+                lastClear = false;
                 setPhase("idle", "Oops - wrong pad");
                 ovTitle.textContent = "Wrong note";
                 ovTitle.className = "mm-lose";
                 ovReason.textContent =
-                    "Note " +
-                    (badIndex + 1) +
-                    " of " +
-                    round +
-                    " broke the tune. You reached round " +
-                    round +
-                    " (best " +
-                    best +
-                    "). Try again!";
+                    "Note " + (badIndex + 1) + " of " + round + " broke \"" + levelDef.name + "\". " +
+                    "Score " + score + "/" + levelDef.targetScore + ". Best level " + (progress.bestLevel || 0) + ". Try again!";
+                hud();
             }
 
             /* ---------------- flow ---------------- */
-            function startGame() {
+            function loadLevel(n) {
+                levelNum = Math.max(1, n | 0);
+                levelDef = getLevelDef(levelNum);
+                seq = levelDef.sequence.slice();
+                round = 1;
+                input = [];
+                score = 0;
+                lastClear = false;
+            }
+            function startGame(targetLevel) {
                 clearTimers();
                 clearLights();
                 actx();
-                seq = makeSequence(ROUNDS);
-                round = 1;
-                input = [];
+                const next = typeof targetLevel === "number" ? targetLevel : (started || over ? levelNum : Math.max(1, progress.maxUnlocked || 1));
+                loadLevel(next);
                 over = false;
                 started = true;
                 paused = false;
                 cheatsOpen = false;
                 helpOpen = false;
                 syncFreeze();
-                setPhase("idle", "Get ready...");
+                setPhase("idle", "Level " + levelDef.id + ": " + levelDef.name);
                 after(400, () => {
                     if (started && !over) playRound();
                 });
             }
+            function startNextLevel() {
+                startGame(levelNum + 1);
+            }
             function restart() {
-                startGame();
+                startGame(levelNum);
             }
 
             /* ---------------- overlay toggles ---------------- */
@@ -622,24 +869,15 @@
             }
             function cheatAction(key) {
                 if (key === "resetBest") {
-                    best = 0;
+                    progress = { schemaVersion: 1, maxUnlocked: 1, bestLevel: 0 };
+                    saveProgress(progress);
                     hud();
                     return;
                 }
                 if (!started || over) return;
                 if (key === "skip") {
                     clearTimers();
-                    if (round > best) best = round;
-                    if (round >= ROUNDS) {
-                        win();
-                        return;
-                    }
-                    round++;
-                    input = [];
-                    setPhase("idle", "Cheat: skipped to round " + round + "...");
-                    after(500, () => {
-                        if (started && !over) playRound();
-                    });
+                    win();
                 }
             }
 
@@ -672,7 +910,8 @@
                 if (c === "Enter") {
                     if (helpOpen) toggleHelp(false);
                     else if (cheatsOpen) toggleCheats(false);
-                    else if (!started || over) startGame();
+                    else if (!started) startGame();
+                    else if (over) lastClear ? startNextLevel() : startGame(levelNum);
                     e.preventDefault();
                     return;
                 }
@@ -682,7 +921,8 @@
                     e.preventDefault();
                 } else if (e.key === " " || c === "Space") {
                     e.preventDefault();
-                    if (!started || over) startGame();
+                    if (!started) startGame();
+                    else if (over) lastClear ? startNextLevel() : startGame(levelNum);
                 }
             };
             document.addEventListener("keydown", onKey);
@@ -713,6 +953,8 @@
                 if (!btn) return;
                 const a = btn.dataset.act;
                 if (a === "start") startGame();
+                else if (a === "retry") startGame(levelNum);
+                else if (a === "next") startNextLevel();
                 else if (a === "mute") { muted = !muted; hud(); }
             });
 
@@ -738,7 +980,7 @@
                 if (!over && started) {
                     setPhase(
                         "idle",
-                        "Stopped - press Restart to replay round " + round,
+                        "Stopped - press Restart to replay Level " + levelNum,
                     );
                 }
             }

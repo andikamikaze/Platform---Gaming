@@ -69,10 +69,10 @@ export const META = {
     name: "Drag Strip 3D",
     category: "racing",
     catLabel: "Racing",
-    desc: "Drag race 3D side-scrolling seperempat mil, best of 3, dengan pilihan kendaraan.",
+    desc: "Drag race 3D campaign: 100 level handcrafted, lalu level 101+ endless generator. Kalahkan lawan dan kejar target ET.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 36h40"/><path d="M7 30l4-9h13l6 7h11l3 3v5H7z"/><circle cx="15" cy="36" r="3.5"/><circle cx="36" cy="36" r="3.5"/><path d="M6 14h7M3 20h7"/></svg>',
     bg: ["#e5e7eb", "#94a3b8"],
-    bestKey: "dragStripBestEt",
+    bestKey: "dragStripCampaign_v1",
 };
 
 const VEHICLES = [
@@ -141,6 +141,222 @@ function shiftQuality(f, v, wide) {
     if (f >= b.band[0] && f <= b.band[1]) return "perfect";
     if (f >= b.green[0] && f <= b.green[1]) return "good";
     return f > b.green[1] ? "late" : "bog";
+}
+
+/* ================= Campaign: 100 handcrafted + 101+ endless ================= */
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "dragStripCampaign_v1";
+const OLD_KEYS = ["dragStripBestEt"];
+
+const WEATHER = {
+    clear:   { id: "clear",   name: "Cerah",      grip: 1.00, wind: 0.00, sky: ["#87ceeb", "#e0f2fe"] },
+    dusk:    { id: "dusk",    name: "Senja",      grip: 1.00, wind: 0.01, sky: ["#fb923c", "#fde68a"] },
+    night:   { id: "night",   name: "Malam",      grip: 0.99, wind: 0.01, sky: ["#1e293b", "#334155"] },
+    rain:    { id: "rain",    name: "Hujan",      grip: 0.95, wind: 0.02, sky: ["#64748b", "#cbd5e1"] },
+    storm:   { id: "storm",   name: "Badai",      grip: 0.92, wind: 0.04, sky: ["#475569", "#94a3b8"] },
+    hot:     { id: "hot",     name: "Panas",      grip: 0.98, wind: 0.00, sky: ["#7dd3fc", "#fef08a"] },
+    fog:     { id: "fog",     name: "Kabut",      grip: 0.97, wind: 0.01, sky: ["#cbd5e1", "#e2e8f0"] },
+};
+const OBSTACLE = {
+    none:    { id: "none",    name: "Bersih",       launchPenalty: 0.00, rpmDrag: 0.00 },
+    cross:   { id: "cross",   name: "Angin Samping", launchPenalty: 0.01, rpmDrag: 0.01 },
+    oil:     { id: "oil",     name: "Jalur Licin",   launchPenalty: 0.03, rpmDrag: 0.02 },
+    bump:    { id: "bump",    name: "Jalan Bergelombang", launchPenalty: 0.02, rpmDrag: 0.03 },
+    traffic: { id: "traffic", name: "Gangguan Trafik", launchPenalty: 0.01, rpmDrag: 0.04 },
+};
+const TRACKS = {
+    city:    { id: "city",    name: "City Strip",     theme: "city" },
+    desert:  { id: "desert",  name: "Desert Run",     theme: "desert" },
+    coastal: { id: "coastal", name: "Coastal Road",   theme: "coastal" },
+    mountain:{ id: "mountain",name: "Mountain Pass",  theme: "mountain" },
+    airport: { id: "airport", name: "Airport Runway", theme: "airport" },
+    neon:    { id: "neon",    name: "Neon Night",     theme: "neon" },
+};
+
+function L(id, name, track, opponent, targetEt, weather, obstacle) {
+    return { id, name, track: TRACKS[track], opponent, targetEt, weather: WEATHER[weather], obstacle: OBSTACLE[obstacle] };
+}
+
+// 100 handcrafted levels: track/lintasan + lawan + target waktu + cuaca/obstacle
+const LEVELS = [
+    L(1,"Pemanasan","city","roadster",10.20,"clear","none"),
+    L(2,"Start Bersih","city","roadster",10.10,"clear","none"),
+    L(3,"Gas Pertama","city","sedan",10.00,"clear","none"),
+    L(4,"Belok Angin","coastal","sedan",9.95,"clear","cross"),
+    L(5,"Senja Santai","city","sedan",9.90,"dusk","none"),
+    L(6,"Hatch Muda","city","hatch",9.92,"clear","none"),
+    L(7,"Jalur Licin","city","hatch",9.95,"rain","oil"),
+    L(8,"Pantai Pagi","coastal","sedan",9.88,"clear","none"),
+    L(9,"Roadster Balik","desert","roadster",9.85,"hot","none"),
+    L(10,"Tes Waktu","airport","hatch",9.85,"clear","none"),
+
+    L(11,"Langkah Naik","city","sedan",9.80,"clear","none"),
+    L(12,"Angin Pantai","coastal","hatch",9.82,"clear","cross"),
+    L(13,"Senja Kota","city","muscle",9.90,"dusk","none"),
+    L(14,"Gurun Panas","desert","sedan",9.78,"hot","none"),
+    L(15,"Hujan Ringan","city","hatch",9.85,"rain","none"),
+    L(16,"Runway 1","airport","sedan",9.75,"clear","none"),
+    L(17,"Malam Neon","neon","hatch",9.80,"night","none"),
+    L(18,"Muscle Datang","city","muscle",9.85,"clear","none"),
+    L(19,"Bergelombang","mountain","sedan",9.82,"clear","bump"),
+    L(20,"Target Ketat","airport","hatch",9.72,"clear","none"),
+
+    L(21,"EV Challenge","city","ev",9.78,"clear","none"),
+    L(22,"Pantai Licin","coastal","sedan",9.80,"rain","oil"),
+    L(23,"Senja Gurun","desert","muscle",9.82,"dusk","none"),
+    L(24,"Lalu Lintas","city","hatch",9.76,"clear","traffic"),
+    L(25,"Night Sprint","neon","ev",9.75,"night","none"),
+    L(26,"Pegunungan","mountain","muscle",9.80,"fog","bump"),
+    L(27,"Runway 2","airport","ev",9.72,"clear","none"),
+    L(28,"Badai Ringan","coastal","hatch",9.78,"storm","cross"),
+    L(29,"Hot Rod","desert","muscle",9.74,"hot","none"),
+    L(30,"Cek Presisi","city","sedan",9.68,"clear","none"),
+
+    L(31,"Turbo Rival","city","hatch",9.66,"clear","none"),
+    L(32,"Malam Hujan","neon","muscle",9.75,"rain","oil"),
+    L(33,"Angin Kencang","coastal","ev",9.70,"clear","cross"),
+    L(34,"Bandara Malam","airport","muscle",9.72,"night","none"),
+    L(35,"Gurun Licin","desert","hatch",9.70,"hot","oil"),
+    L(36,"Tanjakan Palsu","mountain","ev",9.68,"fog","bump"),
+    L(37,"Dragster Intip","city","dragster",9.80,"clear","none"),
+    L(38,"Neon Rush","neon","hatch",9.64,"night","traffic"),
+    L(39,"Senja Basah","city","sedan",9.68,"dusk","oil"),
+    L(40,"Target Pro","airport","muscle",9.66,"clear","none"),
+
+    L(41,"Muscle Night","neon","muscle",9.65,"night","none"),
+    L(42,"Coastal Storm","coastal","ev",9.70,"storm","cross"),
+    L(43,"Desert Drag","desert","dragster",9.72,"hot","none"),
+    L(44,"City Bumps","city","hatch",9.62,"clear","bump"),
+    L(45,"Fog Run","mountain","sedan",9.66,"fog","none"),
+    L(46,"Runway Turbo","airport","hatch",9.60,"clear","none"),
+    L(47,"Rain Master","city","ev",9.66,"rain","oil"),
+    L(48,"Neon Muscle","neon","muscle",9.62,"night","traffic"),
+    L(49,"Hot Pursuit","desert","ev",9.60,"hot","cross"),
+    L(50,"Setengah Jalan","airport","dragster",9.65,"clear","none"),
+
+    L(51,"Dragster Lesson","city","dragster",9.62,"clear","none"),
+    L(52,"Storm Coast","coastal","muscle",9.64,"storm","cross"),
+    L(53,"Night Oil","neon","hatch",9.60,"rain","oil"),
+    L(54,"Mountain Air","mountain","ev",9.58,"fog","bump"),
+    L(55,"Desert Heat","desert","muscle",9.58,"hot","none"),
+    L(56,"Airport Rush","airport","dragster",9.60,"clear","none"),
+    L(57,"City Traffic","city","ev",9.56,"clear","traffic"),
+    L(58,"Dusk Drift","coastal","muscle",9.58,"dusk","cross"),
+    L(59,"Neon Storm","neon","dragster",9.62,"storm","none"),
+    L(60,"Pro Target","airport","ev",9.54,"clear","none"),
+
+    L(61,"Dragster City","city","dragster",9.58,"clear","none"),
+    L(62,"Wet Runway","airport","muscle",9.58,"rain","oil"),
+    L(63,"Fog Mountain","mountain","dragster",9.60,"fog","bump"),
+    L(64,"Hot Neon","neon","ev",9.52,"hot","none"),
+    L(65,"Coastal Bump","coastal","hatch",9.54,"clear","bump"),
+    L(66,"Desert Storm","desert","dragster",9.58,"storm","cross"),
+    L(67,"Night Traffic","city","muscle",9.54,"night","traffic"),
+    L(68,"Precision EV","airport","ev",9.50,"clear","none"),
+    L(69,"Rain Muscle","neon","muscle",9.56,"rain","oil"),
+    L(70,"Elite Target","airport","dragster",9.55,"clear","none"),
+
+    L(71,"Dragster Heat","desert","dragster",9.54,"hot","none"),
+    L(72,"Storm Runway","airport","ev",9.52,"storm","cross"),
+    L(73,"Mountain Night","mountain","muscle",9.54,"night","bump"),
+    L(74,"Neon Precision","neon","dragster",9.54,"night","none"),
+    L(75,"City Oil","city","ev",9.50,"rain","oil"),
+    L(76,"Coastal Elite","coastal","dragster",9.52,"clear","cross"),
+    L(77,"Fog Drag","mountain","dragster",9.55,"fog","bump"),
+    L(78,"Hot Hatch","desert","hatch",9.48,"hot","none"),
+    L(79,"Traffic Night","city","muscle",9.50,"night","traffic"),
+    L(80,"Master Run","airport","dragster",9.50,"clear","none"),
+
+    L(81,"Storm Master","coastal","dragster",9.52,"storm","cross"),
+    L(82,"Neon Oil","neon","ev",9.48,"rain","oil"),
+    L(83,"Desert Elite","desert","dragster",9.50,"hot","none"),
+    L(84,"Mountain Storm","mountain","muscle",9.52,"storm","bump"),
+    L(85,"Airport Night","airport","dragster",9.48,"night","none"),
+    L(86,"City Crosswind","city","ev",9.46,"clear","cross"),
+    L(87,"Bumpy Heat","desert","muscle",9.48,"hot","bump"),
+    L(88,"Neon Dragster","neon","dragster",9.48,"night","traffic"),
+    L(89,"Rain Elite","coastal","ev",9.48,"rain","oil"),
+    L(90,"Penultimate Prep","airport","dragster",9.46,"clear","none"),
+
+    L(91,"Finale 1","city","dragster",9.46,"night","none"),
+    L(92,"Finale 2","desert","dragster",9.45,"hot","cross"),
+    L(93,"Finale 3","coastal","dragster",9.45,"storm","cross"),
+    L(94,"Finale 4","mountain","dragster",9.46,"fog","bump"),
+    L(95,"Finale 5","neon","dragster",9.44,"night","traffic"),
+    L(96,"Finale 6","airport","dragster",9.44,"clear","none"),
+    L(97,"Finale 7","city","ev",9.42,"rain","oil"),
+    L(98,"Finale 8","desert","dragster",9.43,"storm","cross"),
+    L(99,"Finale 9","neon","dragster",9.42,"night","traffic"),
+    L(100,"Grand Finale","airport","dragster",9.40,"clear","none"),
+];
+
+function cloneLevel(lvl) {
+    return JSON.parse(JSON.stringify(lvl));
+}
+
+function generateLevel(n) {
+    const id = Math.max(CAMPAIGN_LEVELS + 1, n | 0);
+    const rng = mulberry32(id * 1103515245 + 12345);
+    const trackKeys = Object.keys(TRACKS);
+    const weatherKeys = Object.keys(WEATHER);
+    const obstacleKeys = Object.keys(OBSTACLE);
+    const oppPool = ["hatch", "muscle", "ev", "dragster", "sedan"];
+    const track = trackKeys[(rng() * trackKeys.length) | 0];
+    const weather = weatherKeys[(rng() * weatherKeys.length) | 0];
+    const obstacleRoll = rng();
+    const obstacle = obstacleRoll < 0.35 ? "none" : obstacleKeys[1 + ((rng() * (obstacleKeys.length - 1)) | 0)];
+    const opp = oppPool[(rng() * oppPool.length) | 0];
+    const extra = Math.min(80, id - CAMPAIGN_LEVELS);
+    const targetEt = Math.max(8.90, 9.45 - extra * 0.004 - rng() * 0.08);
+    const skill = Math.min(0.98, 0.72 + extra * 0.002 + rng() * 0.08);
+    return {
+        id,
+        name: "Endless " + id,
+        track: TRACKS[track],
+        opponent: { vehicle: opp, skill },
+        targetEt: +targetEt.toFixed(2),
+        weather: WEATHER[weather],
+        obstacle: OBSTACLE[obstacle],
+        endless: true,
+    };
+}
+
+function levelById(n) {
+    const id = Math.max(1, n | 0);
+    if (id <= CAMPAIGN_LEVELS) return cloneLevel(LEVELS[id - 1]);
+    return generateLevel(id);
+}
+
+function loadProgress() {
+    try {
+        const raw = localStorage.getItem(PROGRESS_KEY);
+        if (!raw) return { schemaVersion: 1, unlocked: 1, bestLevel: 0, bestEt: null };
+        const p = JSON.parse(raw);
+        if (!p || p.schemaVersion !== 1) return { schemaVersion: 1, unlocked: 1, bestLevel: 0, bestEt: null };
+        return {
+            schemaVersion: 1,
+            unlocked: Math.max(1, parseInt(p.unlocked, 10) || 1),
+            bestLevel: Math.max(0, parseInt(p.bestLevel, 10) || 0),
+            bestEt: typeof p.bestEt === "number" && isFinite(p.bestEt) ? p.bestEt : null,
+        };
+    } catch (_) {
+        return { schemaVersion: 1, unlocked: 1, bestLevel: 0, bestEt: null };
+    }
+}
+
+function saveProgress(p) {
+    try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+            schemaVersion: 1,
+            unlocked: Math.max(1, p.unlocked | 0),
+            bestLevel: Math.max(0, p.bestLevel | 0),
+            bestEt: typeof p.bestEt === "number" && isFinite(p.bestEt) ? p.bestEt : null,
+        }));
+    } catch (_) { /* storage unavailable */ }
+}
+
+function clearOldProgress() {
+    try { for (const k of OLD_KEYS) localStorage.removeItem(k); } catch (_) { /* ignore */ }
 }
 
 export function mount(root, context = {}) {
@@ -373,9 +589,10 @@ export function mount(root, context = {}) {
         category: context.category || META.category,
         hud: { hiddenChips: ["lap", "time", "pos", "pen"] },
         info: [
-            { key: "round", label: "R", value: "1/3", el: "roundTag" },
-            { key: "wins", label: "W", value: "0–0", el: "winTag" },
-            { key: "best", label: "BEST", value: "–", el: "bestTag" },
+            { key: "level", label: "LVL", value: "1", el: "levelTag" },
+            { key: "target", label: "TGT", value: "-", el: "targetTag" },
+            { key: "best", label: "BEST", value: "-", el: "bestTag" },
+            { raw: '<span class="gui-chip" data-el="weatherTag">Cerah</span>' },
             { raw: '<span class="gui-chip ds-status"><i></i><span data-status>Siap</span></span>' },
             { raw: '<span class="gui-chip ds-cheat-flag" data-el="cheatTag" hidden>CHEAT</span>' },
             { raw: '<div class="ds-gauges"><span class="ds-gauge ds-gauge-rpm"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="none" stroke="#e5e7eb" stroke-width="8"/><circle cx="50" cy="50" r="45" fill="none" stroke="#10b981" stroke-width="8" stroke-dasharray="283" stroke-dashoffset="283" data-el="rpmArc" transform="rotate(-90 50 50)"/><line x1="50" y1="50" x2="50" y2="15" stroke="#ef4444" stroke-width="3" data-el="needle" transform="rotate(0 50 50)"/></svg><span class="ds-gauge-label">RPM</span><b data-el="rpmVal">0</b></span></div>' },
@@ -420,8 +637,9 @@ export function mount(root, context = {}) {
                     '<ul class="ds-log" data-el="overLog"></ul>' +
                     '<span class="ds-note" data-el="overBest"></span>',
                 actions: [
-                    { label: "Balapan lagi", variant: "gui-primary", attrs: ' data-rematch' },
-                    { label: "Ganti kendaraan", attrs: ' data-repick' },
+                    { label: "Level Berikutnya", variant: "gui-primary", attrs: ' data-nextlevel data-el="nextBtn"' },
+                    { label: "Coba Lagi", variant: "gui-primary", attrs: ' data-rematch data-el="rematchBtn"' },
+                    { label: "Ganti Kendaraan", attrs: ' data-repick data-el="repickBtn"' },
                 ],
             },
             pause: {
@@ -445,11 +663,11 @@ export function mount(root, context = {}) {
                     },
                     {
                         title: "Aturan", items: [
-                            "Pilih kendaraan, lalu stage. Tunggu tiga lampu kuning menyala.",
-                            "Tekan tepat setelah lampu hijau untuk RT terbaik; terlalu awal = false start.",
-                            "Shift ketika jarum RPM berada di zona hijau/tengah (perfect) agar ET lebih cepat.",
-                            "Best of 3 ronde; lawan dikalahkan bila ET-mu lebih kecil.",
-                            "Cheat hanya berlaku saat melawan bot.",
+                            "Mode AI: 100 level campaign handcrafted, lalu level 101+ endless generator.",
+                            "Setiap level punya lawan, target ET, cuaca, dan obstacle terkurasi.",
+                            "Pilih kendaraan, stage, tunggu hijau, lalu shift di zona RPM yang tepat.",
+                            "Menang jika ET-mu lebih cepat dari lawan; kejar target ET untuk tantangan ekstra.",
+                            "Mode room: best of 3 seperti sebelumnya. Cheat hanya berlaku saat melawan bot.",
                         ]
                     },
                 ],
@@ -488,14 +706,22 @@ export function mount(root, context = {}) {
     let disp = [{ p: 0, rpm: 0, mph: 0 }, { p: 0, rpm: 0, mph: 0 }];
     let wheelDeg = [0, 0];
     let particles = [[], []];
-    let bestEt = null, lastLogLen = 0;
-    try { const b = parseFloat(localStorage.getItem(META.bestKey)); if (isFinite(b)) bestEt = b; } catch (e) { }
+    clearOldProgress();
+    let campaignProgress = online ? { schemaVersion: 1, unlocked: 1, bestLevel: 0, bestEt: null } : loadProgress();
+    saveProgress(campaignProgress);
+    let campaignLevelNum = online ? 1 : Math.max(1, campaignProgress.unlocked | 0);
+    let campaignLevel = online ? null : levelById(campaignLevelNum);
+    let bestEt = campaignProgress.bestEt, lastLogLen = 0;
 
     const myName = (playerName || "KAMU").toUpperCase().slice(0, 10);
-    const oppName = online ? "LAWAN" : "TURBO";
+    const oppName = () => online ? "LAWAN" : (campaignLevel ? (VEHICLES.find(v => v.id === (campaignLevel.opponent.vehicle || campaignLevel.opponent))?.name || "RIVAL").toUpperCase().slice(0, 10) : "TURBO");
     const vehOf = (i, st) => VEHICLES.find((v) => v.id === (st || state).vehicles[i]) || null;
     const anyCheat = () => Object.values(cheats).some(Boolean);
     const wideFor = (i) => !online && i === 0 && cheats.wideBand;
+    const winsNeeded = () => online ? 2 : 1;
+    const curLevel = () => online ? null : campaignLevel;
+    const levelWeather = () => curLevel()?.weather || WEATHER.clear;
+    const levelObstacle = () => curLevel()?.obstacle || OBSTACLE.none;
 
     function createParticle(lane, x, y, type = 'exhaust') {
         return {
@@ -613,30 +839,47 @@ export function mount(root, context = {}) {
         };
     }
 
+    function oppVehicleId() {
+        if (online) return VEHICLES[(Math.random() * VEHICLES.length) | 0].id;
+        const o = campaignLevel?.opponent;
+        const id = typeof o === "string" ? o : o?.vehicle;
+        return VEHICLES.some(v => v.id === id) ? id : "sedan";
+    }
+
     function newMatch(vehicles) {
         const seats = Math.random() < 0.5 ? [0, 1] : [1, 0];
+        const oppId = online ? (vehicles ? vehicles[1] : VEHICLES[(Math.random() * VEHICLES.length) | 0].id) : oppVehicleId();
+        const myVeh = vehicles ? vehicles[0] : null;
+        const vs = [myVeh, oppId];
         return Object.assign({
-            v: 1, t: 0,
-            phase: vehicles ? "stage" : "pick",
+            v: 2, t: 0,
+            phase: myVeh ? "stage" : "pick",
             round: 1, wins: [0, 0], log: [], seats,
-            vehicles: vehicles ? vehicles.slice() : [null, online ? null : VEHICLES[(Math.random() * VEHICLES.length) | 0].id],
-            ready: vehicles ? [true, true] : [false, !online],
+            vehicles: vs,
+            ready: [!!myVeh, true],
+            campaign: !online ? { level: campaignLevelNum, targetEt: campaignLevel?.targetEt ?? null, name: campaignLevel?.name || "", weather: campaignLevel?.weather?.id || "clear", obstacle: campaignLevel?.obstacle?.id || "none" } : null,
         }, roundFields());
     }
 
     function makeBotPlan() {
         const v = vehOf(1); if (!v) return null;
         const rng = mulberry32((Math.random() * 0x7fffffff) | 0);
+        const lvl = curLevel();
+        const skill = !online && lvl ? clamp(typeof lvl.opponent === "object" && lvl.opponent.skill ? lvl.opponent.skill : (0.45 + Math.min(0.45, (lvl.id - 1) * 0.004)), 0.2, 0.99) : 0.65;
         const targets = [];
         for (let k = 0; k < v.gears - 1; k++) {
-            const roll = rng(); let f;
-            if (roll < 0.5) f = (v.band[0] + v.band[1]) / 2 + (rng() - 0.5) * 0.02;
-            else if (roll < 0.82) f = rng() < 0.5 ? v.green[0] + 0.02 + rng() * 0.03 : v.green[1] - 0.02 - rng() * 0.03;
-            else if (roll < 0.93) f = 0.955 + rng() * 0.04;
+            const roll = rng();
+            const perfectChance = 0.25 + skill * 0.55;
+            const goodChance = perfectChance + (1 - skill) * 0.35;
+            let f;
+            if (roll < perfectChance) f = (v.band[0] + v.band[1]) / 2 + (rng() - 0.5) * 0.02;
+            else if (roll < goodChance) f = rng() < 0.5 ? v.green[0] + 0.02 + rng() * 0.03 : v.green[1] - 0.02 - rng() * 0.03;
+            else if (roll < goodChance + 0.08) f = 0.955 + rng() * 0.04;
             else f = Math.max(0.5, v.green[0] - 0.05 - rng() * 0.07);
             targets.push(Math.min(0.999, f));
         }
-        return { rt: 170 + rng() * 260, targets };
+        const rtBase = 220 - skill * 90;
+        return { rt: Math.max(110, rtBase + rng() * (120 - skill * 60)), targets };
     }
 
     function publish(force) {
@@ -654,7 +897,9 @@ export function mount(root, context = {}) {
         let pen = 0;
         for (const q of r.shifts) pen += v.pen[q] || 0;
         const nitro = !online && i === 0 && cheats.nitro ? 0.35 : 0;
-        return Math.max(7.6, v.base + Math.max(0, ((r.rt ?? 150) - 150) / 1000) + pen - nitro);
+        const w = levelWeather(), ob = levelObstacle();
+        const envPen = (1 - (w.grip || 1)) * 1.2 + (ob.rpmDrag || 0) * 0.8 + (i === me ? (ob.launchPenalty || 0) * 0.3 : (ob.launchPenalty || 0) * 0.15);
+        return Math.max(7.6, v.base + Math.max(0, ((r.rt ?? 150) - 150) / 1000) + pen + envPen - nitro);
     }
 
     function beginTree() {
@@ -682,10 +927,24 @@ export function mount(root, context = {}) {
         publish(true);
     }
 
+    function saveCampaignResult(winner) {
+        if (online) return;
+        const won = winner === me;
+        const myEt = state.run[me].et;
+        if (typeof myEt === "number" && (bestEt === null || myEt < bestEt)) bestEt = myEt;
+        if (won) {
+            campaignProgress.bestLevel = Math.max(campaignProgress.bestLevel || 0, campaignLevelNum);
+            campaignProgress.unlocked = Math.max(campaignProgress.unlocked || 1, campaignLevelNum + 1);
+        }
+        if (typeof bestEt === "number") campaignProgress.bestEt = bestEt;
+        saveProgress(campaignProgress);
+    }
+
     function endRound(winner, reason) {
         state.result = { winner, reason, ets: [state.run[0].et, state.run[1].et] };
         state.wins[winner] += 1;
         state.log.push({ r: state.round, e: [state.run[0].et, state.run[1].et], w: winner, fs: reason === "fs" ? 1 - winner : null });
+        saveCampaignResult(winner);
         state.phase = "result";
         publish(true);
         scheduleResult(RESULT_MS);
@@ -703,7 +962,8 @@ export function mount(root, context = {}) {
     function advance() {
         if (!state || state.phase !== "result") return;
         if (resultTimer) { clearTimeout(resultTimer); resultTimer = null; }
-        if (state.wins[0] >= 2 || state.wins[1] >= 2) state.phase = "over";
+        const need = winsNeeded();
+        if (state.wins[0] >= need || state.wins[1] >= need) state.phase = "over";
         else { state.round += 1; Object.assign(state, roundFields()); state.phase = "stage"; }
         publish(true);
     }
@@ -741,8 +1001,24 @@ export function mount(root, context = {}) {
                 break;
             }
             case "next": if (state.phase === "result") advance(); break;
-            case "rematch": if (state.phase === "over") { state = newMatch(state.vehicles); publish(true); } break;
-            case "repick": if (state.phase === "over") { state = newMatch(null); publish(true); } break;
+            case "nextlevel": {
+                if (state.phase !== "over" || online) break;
+                if (state.wins[me] >= winsNeeded()) campaignLevelNum = Math.max(1, campaignLevelNum + 1);
+                campaignLevel = levelById(campaignLevelNum);
+                state = newMatch(state.vehicles);
+                publish(true);
+                break;
+            }
+            case "rematch": if (state.phase === "over") {
+                if (!online) campaignLevel = levelById(campaignLevelNum);
+                state = newMatch(state.vehicles);
+                publish(true);
+            } break;
+            case "repick": if (state.phase === "over") {
+                if (!online) campaignLevel = levelById(campaignLevelNum);
+                state = newMatch(null);
+                publish(true);
+            } break;
         }
     }
 
@@ -759,6 +1035,10 @@ export function mount(root, context = {}) {
         else if (s.phase === "tree" || (s.phase === "run" && !r.launched && !r.fs)) submitAction({ type: "launch" });
         else if (s.phase === "run") submitAction({ type: "shift" });
         else if (s.phase === "result") submitAction({ type: "next" });
+        else if (s.phase === "over") {
+            if (!online && s.wins[me] >= winsNeeded()) submitAction({ type: "nextlevel" });
+            else submitAction({ type: "rematch" });
+        }
     }
 
     function stepRunner(i, dt) {
@@ -767,7 +1047,9 @@ export function mount(root, context = {}) {
         if (r.et !== null) r.ts += (3.2 - r.ts) * Math.min(1, dt / 420);
         const sdt = dt * r.ts;
         r.simMs += sdt;
-        const mul = !online && i === 0 && cheats.slowRev ? 0.55 : 1;
+        const w = levelWeather(), ob = levelObstacle();
+        const envMul = (w.grip || 1) * (1 - (ob.rpmDrag || 0) * 0.3);
+        const mul = (!online && i === 0 && cheats.slowRev ? 0.55 : 1) * envMul;
         if (r.shifts.length < v.gears - 1) {
             r.rpm = Math.min(1, r.rpm + (v.rise[r.gear - 1] * mul * sdt) / 1000);
             if (r.rpm >= 1) { r.pin += sdt; if (r.pin >= PIN_MS) doShift(i, "late"); }
@@ -917,7 +1199,7 @@ export function mount(root, context = {}) {
             setAttr(cr.wf, "transform", `rotate(${(wheelDeg[i] % 360).toFixed(0)})`);
             setAttr(cr.wr, "transform", `rotate(${((wheelDeg[i] * 0.94) % 360).toFixed(0)})`);
             setAttr(cr.lines, "opacity", r.launched && !r.done ? clamp((disp[i].mph - 60) / 160, 0, 0.6).toFixed(2) : "0");
-            setTxt(cr.lab, (i === me ? myName : oppName) + " · P" + (s.seats[i] + 1));
+            setTxt(cr.lab, (i === me ? myName : oppName()) + " · P" + (s.seats[i] + 1));
 
             renderParticles(i);
         }
@@ -956,46 +1238,54 @@ export function mount(root, context = {}) {
         const simEst = mr.launched && !mr.done ? mr.simMs + (now() - view.recv) * mr.ts : mr.simMs;
         const etShow = mr.et !== null ? Math.min(simEst, mr.et * 1000) : simEst;
         setTxt(E.etVal, mr.fs ? "FS" : (etShow / 1000).toFixed(2));
-        setTxt(E.oppLab, oppName);
+        setTxt(E.oppLab, oppName());
         setTxt(E.oppVal, orr.fs ? "FS" : orr.launched ? "G" + orr.gear + " · " + Math.round(disp[opp].mph) + " mph" : "–");
         E.dotMe.style.left = (disp[me].p * 100).toFixed(1) + "%";
         E.dotOpp.style.left = (disp[opp].p * 100).toFixed(1) + "%";
         E.dotMe.style.background = carRefs[me] ? carRefs[me].color : "#111827";
         E.dotOpp.style.background = carRefs[opp] ? carRefs[opp].color : "#9ca3af";
 
-        setTxt(E.roundTag, "R" + s.round + "/3");
-        setTxt(E.winTag, s.wins[me] + "–" + s.wins[opp]);
-        setTxt(E.bestTag, bestEt !== null ? bestEt.toFixed(2) + "s" : "–");
+        const lvl = curLevel();
+        const lvlLabel = online ? ("R" + s.round + "/3") : (campaignLevelNum > CAMPAIGN_LEVELS ? ("L" + campaignLevelNum + "+") : ("L" + campaignLevelNum + "/" + CAMPAIGN_LEVELS));
+        setTxt(E.levelTag, lvlLabel);
+        const tgt = online ? (s.wins[me] + "-" + s.wins[opp]) : (lvl && lvl.targetEt ? lvl.targetEt.toFixed(2) + "s" : "-");
+        setTxt(E.targetTag, tgt);
+        setTxt(E.bestTag, bestEt !== null ? bestEt.toFixed(2) + "s" : "-");
+        if (E.weatherTag) { const w = levelWeather(), ob = levelObstacle(); setTxt(E.weatherTag, online ? "PvP" : (w.name + (ob.id !== "none" ? " · " + ob.name : ""))); }
         E.cheatTag.hidden = online || !anyCheat();
         let status = "Siap";
-        if (s.phase === "pick") status = s.ready[me] ? "Menunggu lawan memilih…" : "Pilih kendaraan";
-        else if (s.phase === "stage") status = s.staged[me] ? "Menunggu lawan stage…" : "Ketuk / Spasi: stage";
+        const cLvl = curLevel();
+        if (s.phase === "pick") status = s.ready[me] ? "Menunggu lawan..." : (online ? "Pilih kendaraan" : "Pilih kendaraan untuk level " + campaignLevelNum);
+        else if (s.phase === "stage") status = s.staged[me] ? "Menunggu lawan stage..." : (online ? "Ketuk / Spasi: stage" : ("Level " + campaignLevelNum + (cLvl ? " · " + cLvl.name : "") + " — Ketuk/Spasi: stage"));
         else if (s.phase === "tree" || (s.phase === "run" && !mr.launched && !mr.fs))
-            status = s.greenAt[me] > 0 && estNow >= s.greenAt[me] ? "GO!" : "Tunggu hijau…";
+            status = s.greenAt[me] > 0 && estNow >= s.greenAt[me] ? "GO!" : "Tunggu hijau...";
         else if (s.phase === "run") status = mr.fs ? "Red light" : mr.et !== null ? "Gas!" : "Shift!";
-        else if (s.phase === "result") status = "Ronde selesai";
-        else if (s.phase === "over") status = "Match selesai";
+        else if (s.phase === "result") status = online ? "Ronde selesai" : (s.result && s.result.winner === me ? "Level clear!" : "Belum lolos");
+        else if (s.phase === "over") status = online ? "Match selesai" : (s.wins[me] >= winsNeeded() ? "Level selesai" : "Coba lagi");
         setTxt(statusEl, status);
         let actLabel = "GO";
         if (s.phase === "stage") actLabel = "Stage";
         else if (s.phase === "tree" || (s.phase === "run" && !mr.launched && !mr.fs)) actLabel = "Launch";
         else if (s.phase === "run") actLabel = "Shift";
         else if (s.phase === "result") actLabel = "Next";
+        else if (s.phase === "over") actLabel = (!online && s.wins[me] >= winsNeeded()) ? "Next Level" : "Retry";
         setTxt(E.actLabel, actLabel);
 
         let bt = "", bs = "", bc = "#111827", show = false;
         if (s.phase === "stage") {
-            show = true; bt = "RONDE " + s.round;
+            show = true; bt = online ? "RONDE " + s.round : ("LEVEL " + campaignLevelNum);
             const ov = vehOf(opp, s);
-            bs = ov ? "vs " + oppName + " · " + ov.name : "";
+            bs = ov ? "vs " + oppName() + " · " + ov.name : "";
         } else if (s.phase === "result" && s.result) {
             show = true;
-            if (s.result.reason === "fs") { bt = "RED LIGHT"; bs = (s.result.winner === me ? myName : oppName) + " mengambil ronde ini"; bc = "#dc2626"; }
+            if (s.result.reason === "fs") { bt = "RED LIGHT"; bs = (s.result.winner === me ? myName : oppName()) + " mengambil ronde ini"; bc = "#dc2626"; }
             else {
                 const win = s.result.winner === me;
-                bt = (win ? myName : oppName) + " MENANG";
+                bt = (win ? myName : oppName()) + " MENANG";
                 const e0 = s.result.ets[me], e1 = s.result.ets[opp];
-                bs = (e0 !== null ? e0.toFixed(2) : "–") + "s vs " + (e1 !== null ? e1.toFixed(2) : "–") + "s";
+                const tgtEt = (!online && curLevel()) ? curLevel().targetEt : null;
+                const tgtTxt = tgtEt ? " · TGT " + tgtEt.toFixed(2) + "s" : "";
+                bs = (e0 !== null ? e0.toFixed(2) : "FS") + "s vs " + (e1 !== null ? e1.toFixed(2) : "FS") + "s" + tgtTxt;
                 bc = win ? "#059669" : "#dc2626";
             }
         }
@@ -1011,20 +1301,42 @@ export function mount(root, context = {}) {
         }
 
         if (s.phase === "over") {
-            const won = s.wins[me] >= 2;
-            setTxt(E.overTitle, won ? "MATCH MENANG" : "MATCH KALAH");
+            const won = s.wins[me] >= winsNeeded();
+            const lvl = curLevel();
+            if (online) {
+                setTxt(E.overTitle, won ? "MATCH MENANG" : "MATCH KALAH");
+                setTxt(E.overScore, s.wins[me] + " - " + s.wins[opp] + " vs " + oppName());
+            } else {
+                const cleared = won;
+                setTxt(E.overTitle, cleared ? "LEVEL CLEAR" : "LEVEL GAGAL");
+                const myEt = s.run[me].et, oppEt = s.run[opp].et;
+                const tgt = lvl && lvl.targetEt ? " · Target " + lvl.targetEt.toFixed(2) + "s" : "";
+                setTxt(E.overScore, "L" + campaignLevelNum + " " + (lvl ? lvl.name : "") + " — " + (myEt !== null ? myEt.toFixed(2) : "FS") + "s vs " + (oppEt !== null ? oppEt.toFixed(2) : "FS") + "s" + tgt);
+            }
             E.overTitle.style.color = won ? "#059669" : "#dc2626";
-            setTxt(E.overScore, s.wins[me] + " – " + s.wins[opp] + " vs " + oppName);
-            const logKey = s.log.map((l) => l.r + ":" + l.w).join(",");
+            const logKey = s.log.map((l) => l.r + ":" + l.w).join(",") + "|" + campaignLevelNum + "|" + (online?"o":"c");
             if (E.overLog.__k !== logKey) {
                 E.overLog.__k = logKey;
                 E.overLog.innerHTML = s.log.map((l) => {
                     const mine = l.e[me], theirs = l.e[opp];
-                    const txt = "R" + l.r + " · " + (mine !== null ? mine.toFixed(2) : "FS") + " vs " + (theirs !== null ? theirs.toFixed(2) : "FS") + " · " + (l.w === me ? "M" : "K");
+                    const txt = "R" + l.r + " · " + (mine !== null ? mine.toFixed(2) : "FS") + " vs " + (theirs !== null ? theirs.toFixed(2) : "FS") + " · " + (l.w === me ? "W" : "L");
                     return '<li class="' + (l.w === me ? "w" : "l") + '">' + txt + "</li>";
                 }).join("");
             }
-            setTxt(E.overBest, bestEt !== null ? "Best ET " + bestEt.toFixed(2) + "s" : "");
+            const nextBtn = root.querySelector('[data-nextlevel]');
+            const rematchBtn = root.querySelector('[data-rematch]');
+            const repickBtn = root.querySelector('[data-repick]');
+            if (nextBtn) nextBtn.hidden = online || !won;
+            if (rematchBtn) {
+                rematchBtn.hidden = !online && won;
+                const txt = online ? "Balapan lagi" : "Coba Lagi";
+                const lbl = rematchBtn.querySelector('.gui-btn-label');
+                if (lbl) lbl.textContent = txt; else rematchBtn.textContent = txt;
+            }
+            if (repickBtn) { const lbl = repickBtn.querySelector('.gui-btn-label'); if (lbl) lbl.textContent = "Ganti Kendaraan"; }
+            const bestLine = bestEt !== null ? "Best ET " + bestEt.toFixed(2) + "s" : "";
+            const progLine = !online ? "Progress: L" + (campaignProgress.unlocked|0) + (campaignLevelNum > CAMPAIGN_LEVELS ? " (Endless)" : "/" + CAMPAIGN_LEVELS) : "";
+            setTxt(E.overBest, [bestLine, progLine].filter(Boolean).join(" · "));
         }
     }
 
@@ -1053,6 +1365,7 @@ export function mount(root, context = {}) {
         if (isFrozen()) { const b = t.closest("button"); if (b) b.blur(); return; }
         const vb = t.closest("[data-veh]");
         if (vb) { submitAction({ type: "pick", vehicle: vb.dataset.veh }); return; }
+        if (t.closest("[data-nextlevel]")) { submitAction({ type: "nextlevel" }); return; }
         if (t.closest("[data-rematch]")) { submitAction({ type: "rematch" }); return; }
         if (t.closest("[data-repick]")) { submitAction({ type: "repick" }); return; }
         const b = t.closest("button");

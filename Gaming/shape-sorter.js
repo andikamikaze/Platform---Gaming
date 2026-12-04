@@ -103,9 +103,14 @@ export function mount(root, context = {}) {
     const NUM_WORD = ["ONE", "TWO", "THREE", "FOUR"];
     const TARGET = 8;      /* poin untuk menang */
     const HEARTS = 3;      /* nyawa awal tiap pemain */
-    const LEVEL_STEP = 6;  /* tiap 6 puzzle = naik level (variasi bertambah) */
+    const LEVEL_STEP = 6;  /* tiap 6 puzzle = naik level (variasi bertambah, generator 101+) */
     const BOT_ACC = 0.78;  /* akurasi bot normal */
     const BOT_ACC_DIZZY = 0.12; /* saat cheat "Clumsy bot" aktif */
+
+    /* ---------- campaign: 100 handcrafted predefined + 101+ endless ---------- */
+    const CAMPAIGN_LEVELS = 100;
+    const PROGRESS_KEY = "shapeSorterCampaign_v1";
+    const PROGRESS_SCHEMA = 1;
 
     const KIND_META = {
         shape: { label: "SHAPES", prompt: "MATCH THE SHAPE", hint: "Tap the bin with the same shape." },
@@ -118,6 +123,175 @@ export function mount(root, context = {}) {
     const POOL_L1 = ["shape", "color"];
     const POOL_L2 = ["shape", "color", "word", "count"];
     const POOL_L3 = ["shape", "color", "word", "count", "pattern", "odd"];
+
+    /* ---------- LEVELS data builders (handcrafted entries) ---------- */
+    const COLOR = Object.fromEntries(COLORS.map((c) => [c.name, c.hex]));
+    function mkShape(id, answerShape, colorName, timer) {
+        const bins = SHAPES.map((s) => ({ type: "shape", value: s, label: s.toUpperCase() }));
+        const answer = SHAPES.indexOf(answerShape);
+        const color = COLOR[colorName];
+        const meta = KIND_META.shape;
+        return { id, kind: "shape", level: Math.ceil(id / 10), label: meta.label, prompt: meta.prompt, hint: meta.hint, timer: timer || 0, bins, answer, item: { shape: answerShape, color }, ghost: { shape: answerShape, color } };
+    }
+    function mkColor(id, itemShape, colorName, timer) {
+        const binColors = ["RED", "BLUE", "GREEN", "YELLOW"];
+        // ensure answer color is in bins; pick 4 distinct colors
+        let picks = binColors.slice();
+        if (picks.indexOf(colorName) < 0) picks[3] = colorName;
+        // for variety, rotate based on id
+        const all4 = [["RED","BLUE","GREEN","YELLOW"],["RED","ORANGE","GREEN","PURPLE"],["BLUE","YELLOW","GREEN","PURPLE"],["RED","BLUE","YELLOW","PURPLE"],["ORANGE","BLUE","GREEN","YELLOW"],["RED","ORANGE","BLUE","GREEN"]][id % 6];
+        picks = all4.indexOf(colorName) >= 0 ? all4 : [colorName, "RED", "BLUE", "GREEN"].filter((v, i, a) => a.indexOf(v) === i).slice(0, 4);
+        while (picks.length < 4) { for (const c of ["RED","ORANGE","YELLOW","GREEN","BLUE","PURPLE"]) if (picks.indexOf(c) < 0) { picks.push(c); break; } }
+        picks = picks.slice(0, 4);
+        const bins = picks.map((n) => ({ type: "color", value: COLOR[n], label: n }));
+        const answer = picks.indexOf(colorName);
+        const meta = KIND_META.color;
+        return { id, kind: "color", level: Math.ceil(id / 10), label: meta.label, prompt: meta.prompt, hint: meta.hint, timer: timer || 0, bins, answer, item: { shape: itemShape, color: COLOR[colorName] }, ghost: { shape: itemShape, color: COLOR[colorName] } };
+    }
+    function mkWord(id, shape, colorName, timer) {
+        const bins = SHAPES.map((s) => ({ type: "word", value: s, label: s.toUpperCase() }));
+        const answer = SHAPES.indexOf(shape);
+        const color = COLOR[colorName] || "#334155";
+        const meta = KIND_META.word;
+        return { id, kind: "word", level: Math.ceil(id / 10), label: meta.label, prompt: meta.prompt, hint: meta.hint, timer: timer || 0, bins, answer, item: { shape, color }, ghost: { shape, color } };
+    }
+    function mkCount(id, n, shape, colorName, timer) {
+        const bins = [1, 2, 3, 4].map((k) => ({ type: "count", value: k, label: String(k), sub: NUM_WORD[k - 1] }));
+        const answer = n - 1;
+        const color = COLOR[colorName];
+        const meta = KIND_META.count;
+        return { id, kind: "count", level: Math.ceil(id / 10), label: meta.label, prompt: meta.prompt, hint: meta.hint, timer: timer || 0, bins, answer, item: { n, shape, color }, ghost: { shape, color } };
+    }
+    function mkPattern(id, seq, next, timer) {
+        const bins = SHAPES.map((s) => ({ type: "shape", value: s, label: s.toUpperCase() }));
+        const answer = SHAPES.indexOf(next);
+        const meta = KIND_META.pattern;
+        return { id, kind: "pattern", level: Math.ceil(id / 10), label: meta.label, prompt: meta.prompt, hint: meta.hint, timer: timer || 0, bins, answer, item: { seq: seq.slice() }, ghost: { shape: next, color: "#334155" } };
+    }
+    function mkOdd(id, cells, oddShape, colorName, timer) {
+        const bins = SHAPES.map((s) => ({ type: "shape", value: s, label: s.toUpperCase() }));
+        const answer = SHAPES.indexOf(oddShape);
+        const color = COLOR[colorName];
+        const meta = KIND_META.odd;
+        return { id, kind: "odd", level: Math.ceil(id / 10), label: meta.label, prompt: meta.prompt, hint: meta.hint, timer: timer || 0, bins, answer, item: { cells: cells.slice(), color }, ghost: { shape: oddShape, color } };
+    }
+
+    /* 100 handcrafted predefined campaign levels (static, in-file).
+       L1-10 shapes, L11-20 colors, L21-30 words, L31-40 counting,
+       L41-50 patterns, L51-60 odd-one-out, L61-100 mixed progression.
+       101+ uses endless generator. */
+    const LEVELS = [
+        // 1-10: Shape matching (easy, clear colors)
+        mkShape(1, "circle", "RED", 0),
+        mkShape(2, "square", "BLUE", 0),
+        mkShape(3, "triangle", "GREEN", 0),
+        mkShape(4, "star", "YELLOW", 0),
+        mkShape(5, "circle", "PURPLE", 0),
+        mkShape(6, "square", "ORANGE", 0),
+        mkShape(7, "triangle", "BLUE", 0),
+        mkShape(8, "star", "RED", 0),
+        mkShape(9, "circle", "GREEN", 0),
+        mkShape(10, "triangle", "ORANGE", 0),
+        // 11-20: Color matching
+        mkColor(11, "circle", "RED", 0),
+        mkColor(12, "square", "BLUE", 0),
+        mkColor(13, "triangle", "GREEN", 0),
+        mkColor(14, "star", "YELLOW", 0),
+        mkColor(15, "circle", "PURPLE", 0),
+        mkColor(16, "square", "ORANGE", 0),
+        mkColor(17, "triangle", "RED", 0),
+        mkColor(18, "star", "BLUE", 0),
+        mkColor(19, "circle", "GREEN", 0),
+        mkColor(20, "square", "YELLOW", 0),
+        // 21-30: Word matching (shape names)
+        mkWord(21, "circle", "RED", 0),
+        mkWord(22, "square", "BLUE", 0),
+        mkWord(23, "triangle", "GREEN", 0),
+        mkWord(24, "star", "PURPLE", 0),
+        mkWord(25, "circle", "ORANGE", 0),
+        mkWord(26, "triangle", "YELLOW", 0),
+        mkWord(27, "square", "RED", 0),
+        mkWord(28, "star", "BLUE", 0),
+        mkWord(29, "circle", "GREEN", 0),
+        mkWord(30, "triangle", "PURPLE", 0),
+        // 31-40: Counting
+        mkCount(31, 1, "circle", "RED", 0),
+        mkCount(32, 2, "square", "BLUE", 0),
+        mkCount(33, 3, "triangle", "GREEN", 0),
+        mkCount(34, 4, "star", "YELLOW", 0),
+        mkCount(35, 2, "circle", "PURPLE", 0),
+        mkCount(36, 3, "star", "ORANGE", 0),
+        mkCount(37, 1, "triangle", "BLUE", 0),
+        mkCount(38, 4, "square", "RED", 0),
+        mkCount(39, 2, "star", "GREEN", 0),
+        mkCount(40, 3, "circle", "YELLOW", 0),
+        // 41-50: Patterns (ABAB / ABC)
+        mkPattern(41, ["circle","square","circle","square","circle"], "square", 0),
+        mkPattern(42, ["triangle","star","triangle","star","triangle"], "star", 0),
+        mkPattern(43, ["square","circle","square","circle","square"], "circle", 0),
+        mkPattern(44, ["star","triangle","star","triangle","star"], "triangle", 0),
+        mkPattern(45, ["circle","triangle","square","circle","triangle"], "square", 0),
+        mkPattern(46, ["star","circle","star","circle","star"], "circle", 0),
+        mkPattern(47, ["square","triangle","star","square","triangle"], "star", 0),
+        mkPattern(48, ["circle","star","circle","star","circle"], "star", 0),
+        mkPattern(49, ["triangle","circle","square","triangle","circle"], "square", 0),
+        mkPattern(50, ["square","star","triangle","square","star"], "triangle", 0),
+        // 51-60: Odd one out
+        mkOdd(51, ["circle","circle","circle","square"], "square", "RED", 0),
+        mkOdd(52, ["triangle","triangle","star","triangle"], "star", "BLUE", 0),
+        mkOdd(53, ["square","circle","square","square"], "circle", "GREEN", 0),
+        mkOdd(54, ["star","star","triangle","star"], "triangle", "YELLOW", 0),
+        mkOdd(55, ["circle","square","circle","circle"], "square", "PURPLE", 0),
+        mkOdd(56, ["triangle","triangle","triangle","circle"], "circle", "ORANGE", 0),
+        mkOdd(57, ["star","square","star","star"], "square", "RED", 0),
+        mkOdd(58, ["circle","circle","star","circle"], "star", "BLUE", 0),
+        mkOdd(59, ["square","triangle","square","square"], "triangle", "GREEN", 0),
+        mkOdd(60, ["star","star","star","circle"], "circle", "YELLOW", 0),
+        // 61-70: Mixed - easy revisit
+        mkShape(61, "star", "PURPLE", 0),
+        mkColor(62, "triangle", "ORANGE", 0),
+        mkWord(63, "square", "GREEN", 0),
+        mkCount(64, 4, "circle", "BLUE", 0),
+        mkPattern(65, ["circle","square","circle","square","circle"], "square", 0),
+        mkOdd(66, ["triangle","circle","triangle","triangle"], "circle", "PURPLE", 0),
+        mkShape(67, "circle", "YELLOW", 0),
+        mkColor(68, "star", "RED", 0),
+        mkWord(69, "triangle", "ORANGE", 0),
+        mkCount(70, 1, "star", "GREEN", 0),
+        // 71-80: Mixed - medium
+        mkPattern(71, ["star","square","star","square","star"], "square", 0),
+        mkOdd(72, ["circle","circle","triangle","circle"], "triangle", "BLUE", 0),
+        mkWord(73, "star", "RED", 0),
+        mkCount(74, 3, "square", "PURPLE", 0),
+        mkColor(75, "circle", "YELLOW", 0),
+        mkPattern(76, ["triangle","circle","star","triangle","circle"], "star", 0),
+        mkShape(77, "square", "GREEN", 0),
+        mkOdd(78, ["square","star","square","square"], "star", "ORANGE", 0),
+        mkCount(79, 2, "triangle", "RED", 0),
+        mkWord(80, "circle", "BLUE", 0),
+        // 81-90: Mixed - harder
+        mkPattern(81, ["square","triangle","circle","square","triangle"], "circle", 0),
+        mkOdd(82, ["star","triangle","star","star"], "triangle", "PURPLE", 0),
+        mkCount(83, 4, "triangle", "ORANGE", 0),
+        mkWord(84, "square", "YELLOW", 0),
+        mkColor(85, "star", "PURPLE", 0),
+        mkShape(86, "triangle", "RED", 0),
+        mkPattern(87, ["circle","star","triangle","circle","star"], "triangle", 0),
+        mkOdd(88, ["circle","square","circle","circle"], "square", "GREEN", 0),
+        mkCount(89, 3, "star", "BLUE", 0),
+        mkWord(90, "circle", "PURPLE", 0),
+        // 91-100: Mixed - milestone finish
+        mkPattern(91, ["star","circle","square","star","circle"], "square", 0),
+        mkOdd(92, ["triangle","triangle","square","triangle"], "square", "RED", 0),
+        mkCount(93, 4, "circle", "GREEN", 0),
+        mkWord(94, "star", "ORANGE", 0),
+        mkColor(95, "square", "BLUE", 0),
+        mkShape(96, "star", "YELLOW", 0),
+        mkPattern(97, ["triangle","square","star","triangle","square"], "star", 0),
+        mkOdd(98, ["circle","star","circle","circle"], "star", "PURPLE", 0),
+        mkCount(99, 2, "square", "ORANGE", 0),
+        mkWord(100, "triangle", "RED", 0),
+    ];
 
     /* mulberry32 — PRNG deterministik kecil (dipakai bersama antar klien) */
     function mulberry32(a) {
@@ -139,30 +313,36 @@ export function mount(root, context = {}) {
         return a;
     }
 
-    /* ---------- generator level acak, DIJAMIN bisa diselesaikan ----------
-       Setiap puzzle dibangun dengan tepat SATU bin yang benar dari 4 bin unik,
-       deterministik dari seed → host & guest melihat puzzle identik tanpa
-       perlu mengirim data puzzle lewat jaringan. */
+    /* ---------- campaign 1-100 handcrafted, 101+ endless generator ----------
+       Levels 1-100: static LEVELS data (handcrafted, deterministic).
+       Levels 101+:   procedural generator, deterministic per seed, solvable by construction. */
     let gen = null;
     function stream(seed) {
-        if (!gen || gen.seed !== seed) gen = { seed: seed, rnd: mulberry32(seed), list: [] };
+        if (!gen || gen.seed !== seed) {
+            // Prefill 0..99 with handcrafted levels; 100+ generated on demand.
+            gen = { seed: seed, rnd: mulberry32(seed), list: LEVELS.slice() };
+        }
         return gen;
     }
     function puzzleAt(seed, index) {
+        if (index < CAMPAIGN_LEVELS) return LEVELS[index];
         const g = stream(seed);
         while (g.list.length <= index) g.list.push(buildNext(g));
         return g.list[index];
     }
+    function campaignLevelNum(index) { return index + 1; }
+    function isEndlessIndex(index) { return index >= CAMPAIGN_LEVELS; }
     function shapeBins(rnd) {
         return shuffle(SHAPES, rnd).map((s) => ({ type: "shape", value: s, label: s.toUpperCase() }));
     }
     function buildNext(g) {
         const rnd = g.rnd;
         const i = g.list.length;
-        const level = Math.floor(i / LEVEL_STEP) + 1;
-        const pool = level >= 3 ? POOL_L3 : level === 2 ? POOL_L2 : POOL_L1;
+        const campaignLvl = i + 1; // 101+
+        const tier = Math.floor(i / LEVEL_STEP) + 1;
+        const pool = tier >= 3 ? POOL_L3 : tier === 2 ? POOL_L2 : POOL_L1;
         let kind = pool[ri(rnd, pool.length)];
-        if (i >= 2 && g.list[i - 1].kind === kind && g.list[i - 2].kind === kind) {
+        if (i >= 2 && g.list[i - 1] && g.list[i - 2] && g.list[i - 1].kind === kind && g.list[i - 2].kind === kind) {
             kind = pool[(pool.indexOf(kind) + 1 + ri(rnd, pool.length - 1)) % pool.length];
         }
         const meta = KIND_META[kind];
@@ -214,7 +394,7 @@ export function mount(root, context = {}) {
             item = { cells: cells, color: color };
             ghost = { shape: odd, color: color };
         }
-        return { kind: kind, level: level, label: meta.label, prompt: meta.prompt, hint: meta.hint, bins: bins, answer: answer, item: item, ghost: ghost };
+        return { id: campaignLvl, kind: kind, level: campaignLvl, label: meta.label, prompt: meta.prompt, hint: meta.hint, timer: 0, bins: bins, answer: answer, item: item, ghost: ghost, endless: true };
     }
 
     /* ================= util presentasi ================= */
@@ -356,8 +536,36 @@ export function mount(root, context = {}) {
     let cheatUsed = false;
 
     let best = 0, streak = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (err) { best = 0; }
-    function writeBest() { try { localStorage.setItem(META.bestKey, String(best)); } catch (err) { /* abaikan */ } }
+    let campaign = { schema: PROGRESS_SCHEMA, unlocked: 1, bestLevel: 0, bestStreak: 0 };
+    function freshCampaign() { return { schema: PROGRESS_SCHEMA, unlocked: 1, bestLevel: 0, bestStreak: 0 }; }
+    function loadCampaign() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+            if (raw.schema !== PROGRESS_SCHEMA) return freshCampaign();
+            return {
+                schema: PROGRESS_SCHEMA,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Math.floor(Number(raw.unlocked) || 1))),
+                bestLevel: Math.max(0, Math.floor(Number(raw.bestLevel) || 0)),
+                bestStreak: Math.max(0, Math.floor(Number(raw.bestStreak) || 0)),
+            };
+        } catch (err) { return freshCampaign(); }
+    }
+    function saveCampaign() {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(campaign)); } catch (err) { /* abaikan */ }
+    }
+    function writeBest() {
+        campaign.bestStreak = best;
+        saveCampaign();
+    }
+    function recordCampaignProgress(qi) {
+        const lvl = qi + 1;
+        if (lvl > campaign.bestLevel) campaign.bestLevel = lvl;
+        if (lvl + 1 > campaign.unlocked) campaign.unlocked = Math.min(lvl + 1, CAMPAIGN_LEVELS + 9999);
+        saveCampaign();
+    }
+    campaign = loadCampaign();
+    best = campaign.bestStreak || 0;
+    // Old progress key (shapeSorterBestStreak) intentionally not read - campaign reset/versioned.
 
     /* ================= shell (UI kit) ================= */
     const legendRowsKit = [
@@ -393,14 +601,14 @@ export function mount(root, context = {}) {
       overlays: {
         start: {
           title: "Shape Sorter",
-          headExtra: '<span class="gui-tag">FIRST TO ' + TARGET + '</span>',
+          headExtra: '<span class="gui-tag">100 LEVELS</span>',
           body: `<p>A puzzle appears at the top. Send it to the right bin before your rival does!</p>
-            <ul><li>You and your rival <b>take turns</b> solving puzzles.</li>
+            <ul><li><b>100 handcrafted levels</b>, then <b>endless 101+</b> generated rounds.</li>
+              <li>You and your rival <b>take turns</b> solving puzzles.</li>
               <li>Correct = <b>+1 point</b>. Wrong = <b>&minus;1 heart</b> (${HEARTS} hearts each).</li>
-              <li>First to <b>${TARGET} points</b> wins. Lose all hearts and you're out.</li>
-              <li>New puzzle types unlock as the <b>level</b> goes up.</li></ul>
+              <li>First to <b>${TARGET} points</b> wins a match. Lose all hearts and you're out.</li></ul>
             <div class="shs-coin" data-startcoin></div>`,
-          note: "Keys 1–4 pick a bin",
+          note: "Keys 1–4 pick a bin · 100 handcrafted + endless 101+",
           primary: "Start game", primaryAction: "start",
           actions: [{ label: "How to play", variant: "ghost", attrs: ' data-act="help"' }],
         },
@@ -409,7 +617,8 @@ export function mount(root, context = {}) {
           closeLabel: "Close", closeAction: "help-close",
           sections: [
             { title: "Goal", paragraphs: [
-              "Take turns with your rival. A correct bin gives +1 point; a wrong bin costs 1 heart. First to " + TARGET + " points wins — run out of hearts and you lose. Every match re-rolls who starts and who is P1 / P2.",
+              "Take turns with your rival. A correct bin gives +1 point; a wrong bin costs 1 heart. First to " + TARGET + " points wins a match — run out of hearts and you lose. Every match re-rolls who starts and who is P1 / P2.",
+              "Campaign: <b>100 handcrafted levels</b> in order, then <b>endless 101+</b> generated rounds. Your campaign progress is saved automatically.",
             ] },
             { title: "Puzzle types", paragraphs: [legendRowsKit] },
             { title: "Controls", paragraphs: [
@@ -573,6 +782,7 @@ export function mount(root, context = {}) {
         const playing = state.phase === "playing";
         const over = state.phase === "over";
         const p = state.phase !== "lobby" ? puzzleAt(state.seed, state.qi) : null;
+        if (p) recordCampaignProgress(state.qi);
         const myTurn = playing && state.turn === mySeat;
         const oppSeat = 1 - mySeat;
 
@@ -595,7 +805,8 @@ export function mount(root, context = {}) {
         const myHearts = state.hearts[mySeat];
         for (let i = 0; i < Math.max(HEARTS, myHearts); i++) hh += heartIcon(i < myHearts);
         hud.hearts.innerHTML = hh;
-        hud.level.textContent = p ? p.level : "0";
+        const lvlNum = p ? (state.qi + 1) : 0;
+        hud.level.textContent = lvlNum > 0 ? (lvlNum > CAMPAIGN_LEVELS ? lvlNum + "+" : lvlNum + "/" + CAMPAIGN_LEVELS) : "0";
         hud.qi.textContent = p ? state.qi + 1 : "0";
         hud.kind.textContent = p ? p.label : "READY";
         hud.best.textContent = String(best);
@@ -628,7 +839,8 @@ export function mount(root, context = {}) {
                 return '<div class="shs-stat"><b>' + esc(seatName(seat)) + (seat === mySeat ? " (you)" : "") + "</b>" +
                     state.scores[seat] + " pts \u00B7 " + acc + " accuracy \u00B7 " + state.hearts[seat] + " \u2665 left</div>";
             }).join("");
-            $("[data-overstreak]").textContent = "Win streak: " + streak + " \u00B7 Best: " + best + (cheatUsed ? " (assisted match \u2014 not counted)" : "");
+            const campInfo = "Campaign: level " + Math.min(campaign.unlocked, CAMPAIGN_LEVELS + 9999) + (campaign.unlocked > CAMPAIGN_LEVELS ? "+ endless" : "/" + CAMPAIGN_LEVELS) + " unlocked";
+            $("[data-overstreak]").textContent = "Win streak: " + streak + " \u00B7 Best: " + best + (cheatUsed ? " (assisted match \u2014 not counted)" : "") + " \u00B7 " + campInfo;
             $("[data-overbest]").textContent = String(best);
         }
         syncOverlays();
@@ -721,6 +933,7 @@ export function mount(root, context = {}) {
             if (ok) { state.scores[seat]++; state.hits[seat]++; }
             else if (!shielded) state.hearts[seat]--;
             state.result = { n: (state.result ? state.result.n + 1 : 1), seat: seat, ok: ok, bin: bin, qi: state.qi, shielded: shielded };
+            recordCampaignProgress(state.qi);
             if (ok && state.scores[seat] >= state.target) {
                 state.phase = "over"; state.winner = seat; state.reason = "target";
             } else if (!ok && state.hearts[seat] <= 0) {

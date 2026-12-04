@@ -12,7 +12,7 @@ export const META = {
     name: "Uno",
     category: "cards",
     catLabel: "Cards",
-    desc: "Match colors and numbers, play action cards, and empty your hand first. Solvable random levels, cheats, and 2-player rooms.",
+    desc: "Match colors and numbers, play action cards, and empty your hand first. 100 handcrafted campaign levels, endless 101+, cheats, and 2-player rooms.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="5" width="25" height="35" rx="4" fill="#3b82f6"/><rect x="17" y="8" width="25" height="35" rx="4" fill="#ef4444"/><ellipse cx="29.5" cy="25.5" rx="8" ry="11.5" fill="#fff" stroke-width="2.5"/></svg>',
     bg: ["#fee2e2", "#ef4444"],
     bestKey: "unoBestLevel",
@@ -309,9 +309,180 @@ function cardLabel(c) {
     return "Wild Draw Four";
 }
 
-const skillFor = (level) => (level <= 2 ? 0 : level <= 5 ? 1 : 2);
 const SKILL_LABEL = ["Casual", "Smart", "Sharp"];
 const newSeed = () => (Math.random() * 0x7fffffff) | 0;
+
+/* ================= campaign: 100 handcrafted predefined + 101+ endless ================= */
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "unoCampaign_v1";
+const LEGACY_BEST_KEY = META.bestKey;
+
+const LEVELS = [
+    { id: 1, name: "First Shuffle", seed: 1015709, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 2, name: "Color Match", seed: 2024752, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 3, name: "Number Line", seed: 3013399, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 4, name: "Action Intro", seed: 4011218, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 5, name: "Wild Card", seed: 5011089, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 6, name: "Quick Draw", seed: 6008908, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 7, name: "Turn Around", seed: 7008779, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 8, name: "Double Trouble", seed: 8007622, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 9, name: "Color Switch", seed: 9005445, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 10, name: "Opening Hand", seed: 10005312, players: 2, skill: 0, objective: "Win a 1v1 duel against a casual bot." },
+    { id: 11, name: "Duel Warmup", seed: 11003199, players: 2, skill: 0, objective: "Beat 1 bot in a duel scenario." },
+    { id: 12, name: "Rival Deal", seed: 12003066, players: 2, skill: 0, objective: "Beat 1 bot in a duel scenario." },
+    { id: 13, name: "Side by Side", seed: 13000889, players: 2, skill: 0, objective: "Beat 1 bot in a duel scenario." },
+    { id: 14, name: "Steady Pace", seed: 14000756, players: 2, skill: 0, objective: "Beat 1 bot in a duel scenario." },
+    { id: 15, name: "Head to Head", seed: 14998579, players: 2, skill: 0, objective: "Beat 1 bot in a duel scenario." },
+    { id: 16, name: "Smart Rival", seed: 16113407, players: 2, skill: 1, objective: "Beat 1 bot in a duel scenario." },
+    { id: 17, name: "Counter Play", seed: 16953476, players: 2, skill: 1, objective: "Beat 1 bot in a duel scenario." },
+    { id: 18, name: "Tight Hand", seed: 18054721, players: 2, skill: 1, objective: "Beat 1 bot in a duel scenario." },
+    { id: 19, name: "Last Card", seed: 18889742, players: 2, skill: 1, objective: "Beat 1 bot in a duel scenario." },
+    { id: 20, name: "Duel Master", seed: 19987403, players: 2, skill: 1, objective: "Beat 1 bot in a duel scenario." },
+    { id: 21, name: "Third Player", seed: 21132993, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 22, name: "Table Opens", seed: 21906468, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 23, name: "Three-Way", seed: 23003619, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 24, name: "Round Robin", seed: 24101806, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 25, name: "Crowded Table", seed: 24939885, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 26, name: "Middle Seat", seed: 26038056, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 27, name: "Triple Threat", seed: 26872055, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 28, name: "Color Clash", seed: 27970226, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 29, name: "Action Chain", seed: 29062257, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 30, name: "Triad Tactics", seed: 29898300, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 31, name: "Three Smart", seed: 30995451, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 32, name: "Hand Pressure", seed: 32095622, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 33, name: "Skip Trap", seed: 32931653, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 34, name: "Reverse Turn", seed: 34027776, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 35, name: "Trio Finale", seed: 35125967, players: 3, skill: 1, objective: "Win a 3-player table against 2 bots." },
+    { id: 36, name: "Sharper Minds", seed: 35955850, players: 3, skill: 1, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 37, name: "Tactical Trio", seed: 37054025, players: 3, skill: 1, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 38, name: "Wild Swing", seed: 37888020, players: 3, skill: 1, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 39, name: "Draw Pile", seed: 38989267, players: 3, skill: 1, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 40, name: "Fast Hands", seed: 40087454, players: 3, skill: 1, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 41, name: "Color Lock", seed: 40921437, players: 3, skill: 1, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 42, name: "Risky Play", seed: 42019608, players: 3, skill: 1, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 43, name: "Sharp Turn", seed: 43111591, players: 3, skill: 1, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 44, name: "Triple Sharp", seed: 43838843, players: 3, skill: 2, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 45, name: "Mind Games", seed: 44903224, players: 3, skill: 2, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 46, name: "Pressure Point", seed: 46032629, players: 3, skill: 2, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 47, name: "Combo Breaker", seed: 47097010, players: 3, skill: 2, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 48, name: "Close Call", seed: 48226927, players: 3, skill: 2, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 49, name: "No Mercy", seed: 48767020, players: 3, skill: 2, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 50, name: "Trio Summit", seed: 49905641, players: 3, skill: 2, objective: "Outplay 2 bots at a 3-player table." },
+    { id: 51, name: "Full Table", seed: 50866060, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 52, name: "Four Seats", seed: 52126025, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 53, name: "Table Talk", seed: 53125898, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 54, name: "Open Deal", seed: 53866231, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 55, name: "Four-Way Race", seed: 54864048, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 56, name: "Crowd Control", seed: 55863933, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 57, name: "Color Storm", seed: 57136190, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 58, name: "Action Storm", seed: 58136571, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 59, name: "Hand Juggle", seed: 59134372, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 60, name: "Table Tension", seed: 59883289, players: 4, skill: 1, objective: "Win a full 4-player table against 3 bots." },
+    { id: 61, name: "Sharp Table", seed: 60908569, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 62, name: "Four Sharp", seed: 61972948, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 63, name: "Quick Hands", seed: 63103891, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 64, name: "Wild Pressure", seed: 64175406, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 65, name: "Skip Chain", seed: 64782061, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 66, name: "Reverse Storm", seed: 65845416, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 67, name: "Draw Stack", seed: 66976359, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 68, name: "Tight Finish", seed: 68039714, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 69, name: "Card Count", seed: 69169633, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 70, name: "Table Master", seed: 70235068, players: 4, skill: 2, objective: "Win a full 4-player table against 3 bots." },
+    { id: 71, name: "Elite Four", seed: 70831483, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 72, name: "Sharp Eyes", seed: 71896886, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 73, name: "No Room", seed: 73025781, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 74, name: "Power Play", seed: 74091184, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 75, name: "Calculated Risk", seed: 75220047, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 76, name: "Wild Gamble", seed: 75761162, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 77, name: "Color War", seed: 76891081, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 78, name: "Action War", seed: 77962628, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 79, name: "Final Push", seed: 79093571, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 80, name: "Sharp Summit", seed: 80156958, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 81, name: "Endgame Prep", seed: 80750325, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 82, name: "Hard Deal", seed: 81826968, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 83, name: "Narrow Win", seed: 82957911, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 84, name: "Bot Gauntlet", seed: 84021266, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 85, name: "Sharp Gauntlet", seed: 85110225, players: 4, skill: 2, objective: "Defeat 3 sharp bots in a 4-player match." },
+    { id: 86, name: "Elite Deal", seed: 86241132, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 87, name: "Grand Table", seed: 86780203, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 88, name: "Master Hand", seed: 87911142, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 89, name: "Pressure Cooker", seed: 88974501, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 90, name: "Iron Will", seed: 90105440, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 91, name: "Penultimate I", seed: 91168831, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 92, name: "Penultimate II", seed: 91782650, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 93, name: "Penultimate III", seed: 92848057, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 94, name: "Penultimate IV", seed: 93976948, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 95, name: "Penultimate V", seed: 95042355, players: 4, skill: 2, objective: "Survive an elite 4-player scenario." },
+    { id: 96, name: "Finale I", seed: 96171214, players: 4, skill: 2, objective: "Conquer finale scenario 96 against 3 sharp bots." },
+    { id: 97, name: "Finale II", seed: 97236621, players: 4, skill: 2, objective: "Conquer finale scenario 97 against 3 sharp bots." },
+    { id: 98, name: "Finale III", seed: 97841224, players: 4, skill: 2, objective: "Conquer finale scenario 98 against 3 sharp bots." },
+    { id: 99, name: "Finale IV", seed: 98906631, players: 4, skill: 2, objective: "Conquer finale scenario 99 against 3 sharp bots." },
+    { id: 100, name: "Grand Finale", seed: 100028354, players: 4, skill: 2, objective: "Conquer finale scenario 100 against 3 sharp bots." },
+];
+
+function loadCampaignProgress() {
+    try {
+        const raw = localStorage.getItem(PROGRESS_KEY);
+        if (!raw) return { schemaVersion: 1, unlocked: 1, bestLevel: 0 };
+        const p = JSON.parse(raw);
+        if (!p || p.schemaVersion !== 1) return { schemaVersion: 1, unlocked: 1, bestLevel: 0 };
+        return {
+            schemaVersion: 1,
+            unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, parseInt(p.unlocked, 10) || 1)),
+            bestLevel: Math.max(0, parseInt(p.bestLevel, 10) || 0),
+        };
+    } catch (_) {
+        return { schemaVersion: 1, unlocked: 1, bestLevel: 0 };
+    }
+}
+
+function saveCampaignProgress(p) {
+    try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+            schemaVersion: 1,
+            unlocked: Math.max(1, p.unlocked | 0),
+            bestLevel: Math.max(0, p.bestLevel | 0),
+        }));
+    } catch (_) {}
+}
+
+function endlessLevelConfig(levelNum) {
+    const n = Math.max(CAMPAIGN_LEVELS + 1, levelNum | 0);
+    const extra = n - CAMPAIGN_LEVELS;
+    const seed = ((n * 1103515245 + 12345) >>> 0) ^ ((extra * 2654435761) >>> 0);
+    const players = extra % 7 === 0 ? 3 : 4;
+    const skill = 2;
+    return {
+        id: n,
+        name: "Endless " + n,
+        seed,
+        players,
+        skill,
+        objective: "Win endless scenario " + n + " against " + (players - 1) + " sharp bots.",
+        endless: true,
+    };
+}
+
+function getLevelConfig(levelNum, onlineMode = false) {
+    if (onlineMode) {
+        return {
+            id: 1,
+            name: "Room Match",
+            seed: newSeed(),
+            players: 2,
+            skill: 1,
+            objective: "Win the room match.",
+            endless: false,
+            room: true,
+        };
+    }
+    const n = Math.max(1, levelNum | 0);
+    if (n <= CAMPAIGN_LEVELS) {
+        const base = LEVELS[n - 1];
+        return { ...base, endless: false };
+    }
+    return endlessLevelConfig(n);
+}
 
 /* ================= painter kartu (SVG flat minimalis) ================= */
 
@@ -378,8 +549,9 @@ export function mount(root, context = {}) {
     let pauseStart = 0, pauseOffset = 0;
     const toastTimers = new Set();
     const offs = [];
-    let best = 0;
-    try { best = parseInt(localStorage.getItem(META.bestKey) || "0", 10) || 0; } catch (_) { }
+    let campaignProgress = online ? { schemaVersion: 1, unlocked: 1, bestLevel: 0 } : loadCampaignProgress();
+    if (!online) saveCampaignProgress(campaignProgress);
+    let best = campaignProgress.bestLevel || 0;
 
     createGameShell(root, {
       prefix: "uno",
@@ -453,7 +625,7 @@ export function mount(root, context = {}) {
             ] },
             { title: "Rules", paragraphs: [
               "Be the first to empty your hand. UNO is called automatically at one card \u2014 no penalty, no timers.",
-              "Every deal is seeded and validated so you start with at least two playable cards. Win \u2192 next level with smarter bots. Lose \u2192 retry the <i>exact same deal</i>.",
+              "Campaign: 100 handcrafted levels, then endless from level 101+. Every deal is seeded and validated so you start with a playable opening. Win \u2192 next level. Lose \u2192 retry the <i>same scenario</i>.",
             ] },
             { title: "Controls", items: [
               '<span class="gui-kbd">\u2190 \u2192</span> select \u00b7 <span class="gui-kbd">Enter</span> play \u00b7 <span class="gui-kbd">D</span> draw \u00b7 <span class="gui-kbd">1\u20134</span> pick color',
@@ -664,18 +836,27 @@ export function mount(root, context = {}) {
     }
 
     /* ---------------- ronde baru ---------------- */
-    function newGame(level, seed) {
+    function newGame(level, seedOverride, opts = {}) {
         if (botTimer) { clearTimeout(botTimer); botTimer = null; }
         paused = false; pauseStart = 0; botRemain = null;
-        const nPlayers = online ? 2 : 4;
-        const deal = generateDeal(seed, nPlayers);
+        const cfg = online ? getLevelConfig(1, true) : getLevelConfig(level, false);
+        if (online) {
+            cfg.seed = seedOverride == null ? newSeed() : seedOverride;
+            cfg.name = "Room Match";
+            cfg.objective = "Win the room match.";
+        } else if (seedOverride != null) {
+            // Explicit seed override (used for endless retry stability / special cases).
+            cfg.seed = seedOverride;
+        }
+        const nPlayers = online ? 2 : Math.max(2, Math.min(4, cfg.players || 4));
+        const deal = generateDeal(cfg.seed, nPlayers);
         const swap = online ? Math.random() < 0.5 : false; /* posisi pemain multiplayer diacak */
         const names = online ? connNames() : ["You", "Ada", "Ben", "Cleo"];
         const players = [];
         for (let s = 0; s < nPlayers; s++) {
             const conn = online ? (swap ? 1 - s : s) : s;
             players.push({
-                name: online ? names[conn] || "Player " + (conn + 1) : names[s],
+                name: online ? names[conn] || "Player " + (conn + 1) : names[s] || "Bot " + s,
                 ai: !online && s > 0,
                 hand: deal.hands[s],
                 calledUno: false,
@@ -683,15 +864,30 @@ export function mount(root, context = {}) {
         }
         state = {
             roundId: state ? state.roundId + 1 : 1,
-            level, seed, nPlayers, players,
-            deck: deal.deck, discard: [deal.first],
-            turn: deal.starter, dir: 1, currentColor: deal.first.color,
-            phase: "play", winner: null, winReason: null,
-            swapSeats: swap, cheated: false, cheats: { reveal: false, freePlay: false },
-            lastAction: players[deal.starter].name + " goes first 🎲",
+            level: online ? 1 : (cfg.id || level),
+            seed: cfg.seed,
+            nPlayers,
+            players,
+            deck: deal.deck,
+            discard: [deal.first],
+            turn: deal.starter,
+            dir: 1,
+            currentColor: deal.first.color,
+            phase: "play",
+            winner: null,
+            winReason: null,
+            swapSeats: swap,
+            cheated: false,
+            cheats: { reveal: false, freePlay: false },
+            lastAction: (online ? "Room match" : (cfg.name || ("Level " + (cfg.id || level)))) + " — " + players[deal.starter].name + " goes first 🎲",
+            skill: Math.max(0, Math.min(2, cfg.skill == null ? 1 : cfg.skill)),
+            levelName: cfg.name || ("Level " + level),
+            objective: cfg.objective || "Win the round.",
+            endless: !!cfg.endless,
         };
         sel = 0; picker = null; scrollSelFlag = false; lastTopSig = "";
-        toast("Level " + level + " · " + (deal.starter === mySeat() ? "you start!" : players[deal.starter].name + " starts"), "good");
+        const lvlLabel = online ? "Room match" : (state.endless ? "Endless " + state.level : "Level " + state.level);
+        toast(lvlLabel + " · " + (deal.starter === mySeat() ? "you start!" : players[deal.starter].name + " starts"), "good");
         if (online) toast("Random seats: you are Player " + (mySeat() + 1));
     }
 
@@ -699,10 +895,20 @@ export function mount(root, context = {}) {
     function noteResult() {
         if (!state || online || state.phase !== "over" || notedRound === state.roundId) return;
         notedRound = state.roundId;
-        if (state.winner === 0 && !state.cheated && state.winReason !== "cheat" && state.level > best) {
-            best = state.level;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (_) { }
-            toast("🏆 New best: Level " + best, "good");
+        if (state.winner === 0 && !state.cheated && state.winReason !== "cheat") {
+            const nextUnlock = Math.max(campaignProgress.unlocked, state.level + 1);
+            const nextBest = Math.max(campaignProgress.bestLevel, state.level);
+            if (nextUnlock !== campaignProgress.unlocked || nextBest !== campaignProgress.bestLevel) {
+                campaignProgress = { schemaVersion: 1, unlocked: nextUnlock, bestLevel: nextBest };
+                saveCampaignProgress(campaignProgress);
+            }
+            if (state.level > best) {
+                best = state.level;
+                toast("🏆 New best: Level " + best, "good");
+            }
+            if (state.level === CAMPAIGN_LEVELS) {
+                toast("Campaign clear! Endless 101+ unlocked.", "good");
+            }
         }
     }
 
@@ -750,7 +956,7 @@ export function mount(root, context = {}) {
         if (!p.ai) return;
         let oppMin = 99;
         for (let i = 0; i < state.nPlayers; i++) if (i !== seat) oppMin = Math.min(oppMin, state.players[i].hand.length);
-        const idx = aiPick(p.hand, topCard(), state.currentColor, oppMin, skillFor(state.level));
+        const idx = aiPick(p.hand, topCard(), state.currentColor, oppMin, state.skill == null ? 1 : state.skill);
         if (idx >= 0) {
             const c = p.hand[idx];
             const color = isWildK(c) ? aiColorChoice(p.hand.filter((_, k) => k !== idx)) : null;
@@ -772,7 +978,7 @@ export function mount(root, context = {}) {
             publish(); return;
         }
         if (type === "nextLevel") {
-            if (!online && state.phase === "over" && state.winner === 0) { newGame(state.level + 1, newSeed()); publish(); }
+            if (!online && state.phase === "over" && state.winner === 0) { newGame(state.level + 1); publish(); }
             return;
         }
         if (type === "cheat") {
@@ -868,8 +1074,8 @@ export function mount(root, context = {}) {
         sel = Math.max(0, Math.min(sel, me.hand.length - 1));
 
         /* HUD chips + status */
-        hud.level.textContent = String(state.level);
-        hud.skill.textContent = online ? "" : SKILL_LABEL[skillFor(state.level)] + " bots";
+        hud.level.textContent = online ? String(state.level) : (state.endless ? String(state.level) : state.level + "/" + CAMPAIGN_LEVELS);
+        hud.skill.textContent = online ? "" : (SKILL_LABEL[state.skill == null ? 1 : state.skill] + " bots");
         hud.best.textContent = best ? String(best) : "—";
         hud.bestChip.hidden = online;
         hud.hand.textContent = String(me.hand.length);
@@ -1021,19 +1227,28 @@ export function mount(root, context = {}) {
     function renderOver() {
         if (!state || state.phase !== "over") return;
         const my = mySeat(), win = state.winner === my;
+        const clearedCampaign = win && !online && state.level === CAMPAIGN_LEVELS;
+        const endless = !online && state.level > CAMPAIGN_LEVELS;
         overTitle.textContent = win ? "You win!" : state.players[state.winner].name + " wins";
         let reason;
         if (state.winReason === "stalemate") reason = "The piles ran dry — fewest cards takes the round.";
         else if (state.winReason === "cheat") reason = "Instant-win cheat was used.";
         else if (win) reason = "You shed every card first.";
         else reason = "They shed every card first. You still hold " + state.players[my].hand.length + " card" + (state.players[my].hand.length === 1 ? "" : "s") + ".";
+        if (!online) {
+            const lvlTag = endless ? ("Endless " + state.level) : ("Level " + state.level + " / " + CAMPAIGN_LEVELS);
+            reason = lvlTag + " · " + reason;
+            if (clearedCampaign) reason += " Campaign 100 levels cleared! Endless 101+ is now open.";
+        }
         if (!online && state.cheated) reason += " Cheats were used — best level not recorded.";
         overReason.textContent = reason;
+        const nextLabel = clearedCampaign ? "Start Endless 101" : (endless ? "Next Endless" : "Next level");
+        const retryHint = "Same scenario = same deal. You can beat it!";
         overBtns.innerHTML = online
             ? '<button type="button" class="gui-btn gui-primary" data-act="restart">Rematch</button>'
             : win
-                ? '<button type="button" class="gui-btn gui-primary" data-act="nextLevel">Next level</button><button type="button" class="gui-btn" data-act="restart">Replay level</button>'
-                : '<button type="button" class="gui-btn gui-primary" data-act="restart">Retry same deal</button><span class="uno-ovhint">Same seed = same cards. You can beat it!</span>';
+                ? '<button type="button" class="gui-btn gui-primary" data-act="nextLevel">' + nextLabel + '</button><button type="button" class="gui-btn" data-act="restart">Replay level</button>'
+                : '<button type="button" class="gui-btn gui-primary" data-act="restart">Retry same deal</button><span class="uno-ovhint">' + retryHint + '</span>';
     }
 
     /* ---------------- events: klik / keyboard / wheel ---------------- */
@@ -1144,7 +1359,7 @@ export function mount(root, context = {}) {
             sub(() => room.onState((nextState) => { if (!nextState) return; state = nextState; render(); }));
         }
     } else {
-        newGame(1, newSeed());
+        newGame(Math.max(1, campaignProgress.unlocked || 1));
         publish();
     }
 

@@ -67,63 +67,180 @@
         }
         return keys;
     }
-    const MELODIES = [
-        {
-            name: "Twinkle Twinkle",
-            notes: [
-                "C4",
-                "C4",
-                "G4",
-                "G4",
-                "A4",
-                "A4",
-                "G4",
-                "F4",
-                "F4",
-                "E4",
-                "E4",
-                "D4",
-                "D4",
-                "C4",
-            ],
-        },
-        {
-            name: "Ode to Joy",
-            notes: [
-                "E4",
-                "E4",
-                "F4",
-                "G4",
-                "G4",
-                "F4",
-                "E4",
-                "D4",
-                "C4",
-                "C4",
-                "D4",
-                "E4",
-                "E4",
-                "D4",
-                "D4",
-            ],
-        },
-        {
-            name: "Jingle Bells",
-            notes: [
-                "E4",
-                "E4",
-                "E4",
-                "E4",
-                "E4",
-                "E4",
-                "E4",
-                "G4",
-                "C4",
-                "D4",
-                "E4",
-            ],
-        },
+    /* ---- Campaign levels (100 handcrafted, static, same file) ---- */
+﻿    const LEVELS = [
+    { id: 1, name: "First Keys", bpm: 60, windowMs: 418, targetScore: 55, notes: ["C4","D4","E4","F4"] },
+    { id: 2, name: "Step Up", bpm: 61, windowMs: 416, targetScore: 55, notes: ["C4","C#4","D4","D#4"] },
+    { id: 3, name: "Step Down", bpm: 62, windowMs: 414, targetScore: 56, notes: ["C4","D4","E4","G4"] },
+    { id: 4, name: "Three Notes", bpm: 63, windowMs: 412, targetScore: 56, notes: ["C#4","C4","D4","D#4"] },
+    { id: 5, name: "Little Skip", bpm: 64, windowMs: 410, targetScore: 57, notes: ["C#4","E4","D4","F#4","E4"] },
+    { id: 6, name: "Echo", bpm: 65, windowMs: 408, targetScore: 57, notes: ["C#4","D4","E4","F#4","E4"] },
+    { id: 7, name: "Morning", bpm: 66, windowMs: 406, targetScore: 58, notes: ["D4","C#4","D4","F4","E4"] },
+    { id: 8, name: "Up & Down", bpm: 67, windowMs: 404, targetScore: 58, notes: ["D4","D4","E4","A4","E4"] },
+    { id: 9, name: "Five Step", bpm: 68, windowMs: 402, targetScore: 59, notes: ["D4","C4","D4","E4","E4"] },
+    { id: 10, name: "Simple Tune", bpm: 69, windowMs: 400, targetScore: 59, notes: ["D#4","E4","D4","G#4","E4","G4"] },
+    { id: 11, name: "Twinkle Start", bpm: 69, windowMs: 398, targetScore: 59, notes: ["C4","D4","E4","F4","E4","D4"] },
+    { id: 12, name: "Happy Steps", bpm: 70, windowMs: 396, targetScore: 60, notes: ["C4","C#4","D4","D#4","E4","D#4"] },
+    { id: 13, name: "Soft Leap", bpm: 71, windowMs: 394, targetScore: 60, notes: ["C4","D4","E4","G4","E4","D4"] },
+    { id: 14, name: "Mirror", bpm: 72, windowMs: 392, targetScore: 61, notes: ["C#4","C4","D4","D#4","E4","E4"] },
+    { id: 15, name: "Little Waltz", bpm: 73, windowMs: 390, targetScore: 61, notes: ["C#4","E4","D4","F#4","E4","G4","F#4"] },
+    { id: 16, name: "Bell Ring", bpm: 74, windowMs: 388, targetScore: 62, notes: ["C#4","D4","E4","F#4","E4","D4","C#4"] },
+    { id: 17, name: "Sunny", bpm: 75, windowMs: 386, targetScore: 62, notes: ["D4","C#4","D4","F4","E4","D#4","E4"] },
+    { id: 18, name: "Cloud Hop", bpm: 76, windowMs: 384, targetScore: 63, notes: ["D4","D4","E4","A4","E4","D4","D4"] },
+    { id: 19, name: "Stepping Stones", bpm: 77, windowMs: 382, targetScore: 63, notes: ["D4","C4","D4","E4","E4","E4","G4"] },
+    { id: 20, name: "Round Trip", bpm: 78, windowMs: 380, targetScore: 64, notes: ["D#4","E4","D4","G#4","E4","G4","G#4","E4"] },
+    { id: 21, name: "Jingle Bit", bpm: 78, windowMs: 378, targetScore: 64, notes: ["C4","D4","E4","G4","A4","G4","E4","D4"] },
+    { id: 22, name: "Ode Spark", bpm: 79, windowMs: 376, targetScore: 64, notes: ["C4","E4","G4","C5","G4","E4","C4","D4"] },
+    { id: 23, name: "Scale Walk", bpm: 80, windowMs: 374, targetScore: 65, notes: ["C4","D#4","F4","G4","F4","D#4","C4","A#3"] },
+    { id: 24, name: "Leap Frog", bpm: 81, windowMs: 372, targetScore: 65, notes: ["C#4","D4","F4","G#4","A4","G4","F#4","D4"] },
+    { id: 25, name: "Call & Reply", bpm: 82, windowMs: 370, targetScore: 66, notes: ["C#4","G4","F4","F4","D4","E4","F#4","G4","C4"] },
+    { id: 26, name: "High Low", bpm: 83, windowMs: 368, targetScore: 66, notes: ["C#4","D4","E4","G#4","A4","G4","F4","D4","C4"] },
+    { id: 27, name: "Major Mood", bpm: 84, windowMs: 366, targetScore: 67, notes: ["D4","E4","G4","D5","G4","E4","D4","D4","C4"] },
+    { id: 28, name: "Gentle Arc", bpm: 85, windowMs: 364, targetScore: 67, notes: ["D4","D#4","F4","A4","F4","D#4","D4","A#3","C4"] },
+    { id: 29, name: "Quick Steps", bpm: 86, windowMs: 362, targetScore: 68, notes: ["D4","D4","F4","A4","A4","G4","G4","D4","C4"] },
+    { id: 30, name: "Folk Tune", bpm: 87, windowMs: 360, targetScore: 68, notes: ["D#4","G4","F4","G4","D4","E4","G#4","G4","C4","A#4"] },
+    { id: 31, name: "Dancing Notes", bpm: 87, windowMs: 358, targetScore: 68, notes: ["C4","D4","E4","G4","A4","G4","E4","D4","C4","D4"] },
+    { id: 32, name: "Skipping Rope", bpm: 88, windowMs: 356, targetScore: 69, notes: ["C4","E4","G4","C5","G4","E4","C4","D4","C4","E4"] },
+    { id: 33, name: "Star Path", bpm: 89, windowMs: 354, targetScore: 69, notes: ["C4","D#4","F4","G4","F4","D#4","C4","A#3","C4","D#4"] },
+    { id: 34, name: "River Flow", bpm: 90, windowMs: 352, targetScore: 70, notes: ["C#4","D4","F4","G#4","A4","G4","F#4","D4","C4","D#4"] },
+    { id: 35, name: "Mountain", bpm: 91, windowMs: 350, targetScore: 70, notes: ["C#4","G4","F4","F4","D4","E4","F#4","G4","C4","G#4","F4"] },
+    { id: 36, name: "Valley", bpm: 92, windowMs: 348, targetScore: 71, notes: ["C#4","D4","E4","G#4","A4","G4","F4","D4","C4","D#4","E4"] },
+    { id: 37, name: "Swing", bpm: 93, windowMs: 346, targetScore: 71, notes: ["D4","E4","G4","D5","G4","E4","D4","D4","C4","F#4","G4"] },
+    { id: 38, name: "March", bpm: 94, windowMs: 344, targetScore: 72, notes: ["D4","D#4","F4","A4","F4","D#4","D4","A#3","C4","F4","F4"] },
+    { id: 39, name: "Lullaby", bpm: 95, windowMs: 342, targetScore: 72, notes: ["D4","D4","F4","A4","A4","G4","G4","D4","C4","E4","F4"] },
+    { id: 40, name: "Carousel", bpm: 96, windowMs: 340, targetScore: 73, notes: ["D#4","G4","F4","G4","D4","E4","G#4","G4","C4","A#4","F4","E4"] },
+    { id: 41, name: "Bright Run", bpm: 96, windowMs: 338, targetScore: 73, notes: ["C4","D4","E4","F4","G4","A4","B4","C5","B4","A4","C4","D4"] },
+    { id: 42, name: "Shadow Play", bpm: 97, windowMs: 336, targetScore: 73, notes: ["C4","G4","C5","G4","C4","F4","A4","F4","C4","E4","C4","G4"] },
+    { id: 43, name: "Spiral", bpm: 98, windowMs: 334, targetScore: 74, notes: ["C4","C#4","E4","F4","G4","G#4","B4","C5","B4","G4","C4","C#4"] },
+    { id: 44, name: "Zigzag", bpm: 99, windowMs: 332, targetScore: 74, notes: ["C#4","E4","G4","C5","C5","B4","G#4","E4","D4","C#4","C4","E4"] },
+    { id: 45, name: "Cascade", bpm: 100, windowMs: 330, targetScore: 75, notes: ["C#4","D4","D#4","F#4","G4","G#4","B4","C5","A#4","A4","C4","D4","E4"] },
+    { id: 46, name: "Fanfare", bpm: 101, windowMs: 328, targetScore: 75, notes: ["C#4","D4","E4","F#4","G4","A4","C5","C5","B4","A#4","C4","D4","F4"] },
+    { id: 47, name: "Minuet Bit", bpm: 102, windowMs: 326, targetScore: 76, notes: ["D4","G4","C5","A4","C4","F4","B4","F4","C4","F#4","C4","G4","D5"] },
+    { id: 48, name: "Gavotte", bpm: 103, windowMs: 324, targetScore: 76, notes: ["D4","C#4","E4","G4","G4","G#4","C#5","C5","B4","A4","C4","C#4","F#4"] },
+    { id: 49, name: "Serenade", bpm: 104, windowMs: 322, targetScore: 77, notes: ["D4","E4","G4","C#5","C5","B4","A4","E4","D4","D4","C4","E4","A4"] },
+    { id: 50, name: "Nocturne Bit", bpm: 105, windowMs: 320, targetScore: 77, notes: ["D#4","D4","D#4","G#4","G4","G#4","C#5","C5","A#4","B4","C4","D4","F#4","F4"] },
+    { id: 51, name: "Chromatic Hint", bpm: 105, windowMs: 318, targetScore: 77, notes: ["C5","D5","E5","F5","G5","A5","B5","C6","B5","A5","C5","D5","E5","F5"] },
+    { id: 52, name: "Blue Note", bpm: 106, windowMs: 316, targetScore: 78, notes: ["C5","G5","C6","G5","C5","F5","A5","F5","C5","E5","C5","G5","C6","G5"] },
+    { id: 53, name: "Syncopation", bpm: 107, windowMs: 314, targetScore: 78, notes: ["C5","C#5","E5","F5","G5","G#5","B5","C6","B5","G5","C5","C#5","E5","F5"] },
+    { id: 54, name: "Triplet Feel", bpm: 108, windowMs: 312, targetScore: 79, notes: ["C#5","E5","G5","C6","C6","B5","G#5","E5","D5","C#5","C5","E5","G#5","B5"] },
+    { id: 55, name: "Wide Leap", bpm: 109, windowMs: 310, targetScore: 79, notes: ["C#5","D5","D#5","F#5","G5","G#5","B5","C6","A#5","A5","C5","D5","E5","F5","G5"] },
+    { id: 56, name: "Arpeggio", bpm: 110, windowMs: 308, targetScore: 80, notes: ["C#5","D5","E5","F#5","G5","A5","C6","C6","B5","A#5","C5","D5","F5","F5","G5"] },
+    { id: 57, name: "Broken Chord", bpm: 111, windowMs: 306, targetScore: 80, notes: ["D5","G5","C6","A5","C5","F5","B5","F5","C5","F#5","C5","G5","C6","G5","C5"] },
+    { id: 58, name: "Pedal Tone", bpm: 112, windowMs: 304, targetScore: 81, notes: ["D5","C#5","E5","G5","G5","G#5","C6","C6","B5","A5","C5","C#5","F#5","F5","G5"] },
+    { id: 59, name: "Sequence", bpm: 113, windowMs: 302, targetScore: 81, notes: ["D5","E5","G5","C6","C6","B5","A5","E5","D5","D5","C5","E5","A5","B5","C6"] },
+    { id: 60, name: "Inversion", bpm: 114, windowMs: 300, targetScore: 82, notes: ["D#5","D5","D#5","G#5","G5","G#5","C6","C6","A#5","B5","C5","D5","F#5","F5","G5","B5"] },
+    { id: 61, name: "Fast Run", bpm: 114, windowMs: 298, targetScore: 82, notes: ["C5","D5","D#5","G5","G#5","G5","D#5","D5","C5","B4","C5","D5","D#5","G5","G#5","G5"] },
+    { id: 62, name: "Cross Hand", bpm: 115, windowMs: 296, targetScore: 82, notes: ["C5","E5","G5","A#5","C6","A#5","G5","E5","C5","D5","C5","E5","G5","A#5","C6","A#5"] },
+    { id: 63, name: "Octave Jump", bpm: 116, windowMs: 294, targetScore: 83, notes: ["C5","C#5","D#5","F#5","G5","F#5","D#5","C#5","C5","C#5","C5","C#5","D#5","F#5","G5","F#5"] },
+    { id: 64, name: "Sixteenth Hint", bpm: 117, windowMs: 292, targetScore: 83, notes: ["C#5","F5","G5","C6","G5","F5","C#5","F5","G5","C6","C5","F5","G#5","C6","G5","F#5"] },
+    { id: 65, name: "Jazz Step", bpm: 118, windowMs: 290, targetScore: 84, notes: ["C#5","D5","F5","A#5","C6","A5","F#5","D5","C5","D#5","C5","D5","F#5","A5","C6","A#5","F5"] },
+    { id: 66, name: "Blues Walk", bpm: 119, windowMs: 288, targetScore: 84, notes: ["C#5","D5","D#5","G#5","G#5","G5","E5","D5","C5","C5","C5","D5","E5","G5","G#5","G#5","D#5"] },
+    { id: 67, name: "Rock Riff", bpm: 120, windowMs: 286, targetScore: 85, notes: ["D5","E5","G5","C6","C6","A#5","A5","E5","C5","E5","C5","E5","A5","A#5","C6","C6","G5"] },
+    { id: 68, name: "Pop Hook", bpm: 121, windowMs: 284, targetScore: 85, notes: ["D5","C#5","D#5","G#5","G5","F#5","F5","C#5","C5","D#5","C5","C#5","F5","F#5","G5","G#5","D#5"] },
+    { id: 69, name: "Disco Beat", bpm: 122, windowMs: 282, targetScore: 86, notes: ["D5","F5","G5","C6","G5","F5","D5","F5","G5","C6","C5","F5","A5","C6","G5","G5","C5"] },
+    { id: 70, name: "Funk Pulse", bpm: 123, windowMs: 280, targetScore: 86, notes: ["D#5","D5","F5","C6","C6","A5","G#5","D5","C5","F5","C5","D5","G#5","A5","C6","C6","F5","D5"] },
+    { id: 71, name: "Trill Prep", bpm: 123, windowMs: 278, targetScore: 86, notes: ["A#4","D5","F5","F#5","A5","F5","D#5","E5","B4","C5","A#4","D5","F5","F#5","A5","F5","D#5","E5"] },
+    { id: 72, name: "Ornament", bpm: 124, windowMs: 276, targetScore: 87, notes: ["A#4","E5","A5","A5","C6","G#5","G5","F#5","B4","D#5","A#4","E5","A5","A5","C6","G#5","G5","F#5"] },
+    { id: 73, name: "Grace Note", bpm: 125, windowMs: 274, targetScore: 87, notes: ["A#4","C#5","F5","F5","G#5","E5","D#5","D#5","B4","D5","A#4","C#5","F5","F5","G#5","E5","D#5","D#5"] },
+    { id: 74, name: "Long Phrase", bpm: 126, windowMs: 272, targetScore: 88, notes: ["B4","F5","A5","C6","G#5","D#5","C#5","G5","F#5","C6","A#4","F5","A#5","B5","G#5","E5","C5","G5"] },
+    { id: 75, name: "Two Voices", bpm: 127, windowMs: 270, targetScore: 88, notes: ["B4","D5","G5","A5","C6","G5","F#5","E5","B4","E5","A#4","D5","G#5","G#5","C6","G#5","F5","E5","C5"] },
+    { id: 76, name: "Counter Line", bpm: 128, windowMs: 268, targetScore: 89, notes: ["B4","D5","F5","G5","A5","F5","E5","E5","B4","C#5","A#4","D5","F#5","F#5","A5","F#5","D#5","E5","C5"] },
+    { id: 77, name: "Call Echo", bpm: 129, windowMs: 266, targetScore: 89, notes: ["C5","E5","A5","B5","C6","G#5","A5","F#5","B4","F5","A#4","E5","B5","A5","C6","A#5","G5","F#5","C#5"] },
+    { id: 78, name: "Rhythm Shift", bpm: 130, windowMs: 264, targetScore: 90, notes: ["C5","C#5","F5","G5","G#5","E5","F5","D#5","B4","E5","A#4","C#5","G5","F5","G#5","F#5","D#5","D#5","C#5"] },
+    { id: 79, name: "Accent Beat", bpm: 131, windowMs: 262, targetScore: 90, notes: ["C5","F5","A5","C6","G#5","D#5","D5","G5","F#5","C6","A#4","F5","B5","B5","G#5","F5","C5","G5","G#5"] },
+    { id: 80, name: "Off Beat", bpm: 132, windowMs: 260, targetScore: 91, notes: ["C#5","D5","G5","B5","C6","G5","G#5","E5","B4","F#5","A#4","D5","A#5","G#5","C6","A#5","F5","E5","D5","D#5"] },
+    { id: 81, name: "Sprint", bpm: 132, windowMs: 258, targetScore: 91, notes: ["A#4","D5","F#5","F5","A5","G#5","C6","C6","G5","G5","D5","D5","D5","C#5","F5","E5","G#5","C6","B5","B5"] },
+    { id: 82, name: "Marathon", bpm: 133, windowMs: 256, targetScore: 91, notes: ["A#4","D#5","G#5","G#5","C6","G5","F#5","F5","B4","E5","E5","A5","D5","D5","G5","G5","C6","B5","F5","E5"] },
+    { id: 83, name: "Staccato", bpm: 134, windowMs: 254, targetScore: 92, notes: ["A#4","C#5","F#5","F#5","B5","B5","A#5","A5","D#5","D5","A#4","C#5","D5","C5","F5","F5","A#5","C6","A5","G#5"] },
+    { id: 84, name: "Legato", bpm: 135, windowMs: 252, targetScore: 92, notes: ["B4","F5","C6","C6","B5","D#5","C#5","A5","B5","A5","A#4","F5","D#5","E5","B5","C6","A#5","G5","C5","G#5"] },
+    { id: 85, name: "Chromatic Run", bpm: 136, windowMs: 250, targetScore: 93, notes: ["B4","D5","G5","G5","C6","A#5","C6","A5","E5","E5","A#4","B4","D#5","C#5","F#5","F#5","B5","C6","B5","G#5","D#5"] },
+    { id: 86, name: "Modal Mix", bpm: 137, windowMs: 248, targetScore: 93, notes: ["B4","D5","F#5","F#5","A5","G#5","C6","C6","G5","G#5","D5","D5","D#5","C#5","F5","F5","G#5","C6","C6","B5","F#5"] },
+    { id: 87, name: "Dorian Shade", bpm: 138, windowMs: 246, targetScore: 94, notes: ["C5","D#5","G#5","A#5","C6","G5","G#5","F5","B4","F#5","E5","A5","E5","D5","G5","A5","C6","B5","G5","E5","A#4"] },
+    { id: 88, name: "Pentatonic", bpm: 139, windowMs: 244, targetScore: 94, notes: ["C5","C#5","F#5","G#5","B5","B5","C6","A5","D#5","E5","A#4","C#5","E5","C5","F5","G5","A#5","C6","B5","G#5","D5"] },
+    { id: 89, name: "Whole Tone", bpm: 140, windowMs: 242, targetScore: 95, notes: ["C5","F5","C6","C6","B5","D#5","D5","A5","B5","A#5","A#4","F5","E5","E5","B5","C6","A#5","G5","C#5","G#5","A#5"] },
+    { id: 90, name: "Diminished", bpm: 141, windowMs: 240, targetScore: 95, notes: ["C#5","D5","G5","A5","C6","A#5","C6","A5","E5","F#5","A#4","B4","F5","C#5","F#5","G#5","B5","C6","C6","G#5","D#5","F5"] },
+    { id: 91, name: "Finale Prep", bpm: 141, windowMs: 238, targetScore: 95, notes: ["A#4","D5","F#5","F5","A5","G#5","C6","C6","G5","G5","D5","D5","D5","C#5","F5","E5","G#5","C6","B5","B5","F#5","F#5"] },
+    { id: 92, name: "Virtuoso Run", bpm: 142, windowMs: 236, targetScore: 96, notes: ["A#4","D#5","G#5","G#5","C6","G5","F#5","F5","B4","E5","E5","A5","D5","D5","G5","G5","C6","B5","F5","E5","A#4","D#5"] },
+    { id: 93, name: "Grand Arpeggio", bpm: 143, windowMs: 234, targetScore: 96, notes: ["A#4","C#5","F#5","F#5","B5","B5","A#5","A5","D#5","D5","A#4","C#5","D5","C5","F5","F5","A#5","C6","A5","G#5","D5","C#5"] },
+    { id: 94, name: "Double Time", bpm: 144, windowMs: 232, targetScore: 97, notes: ["B4","F5","C6","C6","B5","D#5","C#5","A5","B5","A5","A#4","F5","D#5","E5","B5","C6","A#5","G5","C5","G#5","A#5","G#5"] },
+    { id: 95, name: "Lightning", bpm: 145, windowMs: 230, targetScore: 97, notes: ["B4","D5","G5","G5","C6","A#5","C6","A5","E5","E5","A#4","B4","D#5","C#5","F#5","F#5","B5","C6","B5","G#5","D#5","D#5","D5"] },
+    { id: 96, name: "Master Phrase", bpm: 146, windowMs: 228, targetScore: 98, notes: ["B4","D5","F#5","F#5","A5","G#5","C6","C6","G5","G#5","D5","D5","D#5","C#5","F5","F5","G#5","C6","C6","B5","F#5","G5","F#5"] },
+    { id: 97, name: "Cadenza", bpm: 147, windowMs: 226, targetScore: 98, notes: ["C5","D#5","G#5","A#5","C6","G5","G#5","F5","B4","F#5","E5","A5","E5","D5","G5","A5","C6","B5","G5","E5","A#4","F5","G#5"] },
+    { id: 98, name: "Encore", bpm: 148, windowMs: 224, targetScore: 99, notes: ["C5","C#5","F#5","G#5","B5","B5","C6","A5","D#5","E5","A#4","C#5","E5","C5","F5","G5","A#5","C6","B5","G#5","D5","D#5","D5"] },
+    { id: 99, name: "Legend", bpm: 149, windowMs: 222, targetScore: 99, notes: ["C5","F5","C6","C6","B5","D#5","D5","A5","B5","A#5","A#4","F5","E5","E5","B5","C6","A#5","G5","C#5","G#5","A#5","A5","D5"] },
+    { id: 100, name: "Grand Finale", bpm: 150, windowMs: 220, targetScore: 100, notes: ["C#5","D5","G5","A5","C6","A#5","C6","A5","E5","F#5","A#4","B4","F5","C#5","F#5","G#5","B5","C6","C6","G#5","D#5","F5","D5","A#4"] }
     ];
+
+    const CAMPAIGN_SCHEMA = "virtual-piano-campaign-v1";
+    const CAMPAIGN_KEY = "virtual-piano-campaign-v1";
+    const LEGACY_CAMPAIGN_KEYS = ["virtual-piano-progress","virtual-piano-level","virtual-piano-campaign","virtualPianoProgress"];
+
+    function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+    function vpSeeded(n) {
+        let x = (n | 0) ^ 0x6d2b79f5;
+        return function () {
+            x |= 0; x = (x + 0x6d2b79f5) | 0;
+            let t = Math.imul(x ^ (x >>> 15), 1 | x);
+            t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+    function generateEndlessLevel(n) {
+        const lvl = Math.max(101, n | 0);
+        const rnd = vpSeeded(lvl * 1013 + 77);
+        const tier = Math.floor((lvl - 101) / 25);
+        const len = clamp(24 + Math.floor((lvl - 101) / 8), 24, 40);
+        const bpm = clamp(150 + Math.floor((lvl - 101) * 0.6), 150, 190);
+        const windowMs = clamp(220 - Math.floor((lvl - 101) * 0.5), 90, 220);
+        const targetScore = 100;
+        const baseOct = 4 + (tier % 2);
+        const midiBase = 12 * (baseOct + 1);
+        const scales = [[0,2,4,5,7,9,11,12],[0,2,3,5,7,8,10,12],[0,3,5,6,7,10,12],[0,2,4,7,9,12,14]];
+        const scale = scales[tier % scales.length];
+        const notes = [];
+        for (let j = 0; j < len; j++) {
+            const deg = scale[Math.floor(rnd() * scale.length)];
+            const wiggle = Math.floor(rnd() * 3) - 1;
+            let m = midiBase + deg + wiggle + (j % 4 === 0 ? Math.floor(rnd() * 5) - 2 : 0);
+            m = clamp(m, 48, 84);
+            notes.push(m2n(m));
+        }
+        return { id: lvl, name: "Endless " + lvl, bpm, windowMs, targetScore, notes, endless: true };
+    }
+    function getCampaignLevel(n) {
+        const lvl = Math.max(1, n | 0);
+        if (lvl <= LEVELS.length) return LEVELS[lvl - 1];
+        return generateEndlessLevel(lvl);
+    }
+    function loadCampaign() {
+        try {
+            for (const k of LEGACY_CAMPAIGN_KEYS) { try { localStorage.removeItem(k); } catch (e) {} }
+            const raw = localStorage.getItem(CAMPAIGN_KEY);
+            if (!raw) return { schema: CAMPAIGN_SCHEMA, level: 1, bestLevel: 1, bestScore: 0 };
+            const p = JSON.parse(raw);
+            if (!p || p.schema !== CAMPAIGN_SCHEMA) return { schema: CAMPAIGN_SCHEMA, level: 1, bestLevel: 1, bestScore: 0 };
+            return {
+                schema: CAMPAIGN_SCHEMA,
+                level: clamp(p.level | 0 || 1, 1, 9999),
+                bestLevel: clamp(p.bestLevel | 0 || 1, 1, 9999),
+                bestScore: clamp(p.bestScore | 0 || 0, 0, 100),
+            };
+        } catch (e) {
+            return { schema: CAMPAIGN_SCHEMA, level: 1, bestLevel: 1, bestScore: 0 };
+        }
+    }
+    function saveCampaign(c) {
+        try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schema: CAMPAIGN_SCHEMA,
+            level: clamp(c.level | 0 || 1, 1, 9999),
+            bestLevel: clamp(c.bestLevel | 0 || 1, 1, 9999),
+            bestScore: clamp(c.bestScore | 0 || 0, 0, 100),
+        })); } catch (e) {}
+    }
+
+    /* Legacy 3 melodies kept for Listen mode song list compatibility */
+    const MELODIES = LEVELS.slice(0, 3).map(function (l) { return { name: l.name, notes: l.notes.slice() }; });
+
     const KEYMAP = {
         a: 0,
         w: 1,
@@ -154,6 +271,11 @@
         buildKeys,
         MELODIES,
         KEYMAP,
+        LEVELS,
+        getCampaignLevel,
+        generateEndlessLevel,
+        CAMPAIGN_KEY,
+        CAMPAIGN_SCHEMA,
     };
 
     /* ---------- inline icons (no ESM import; keeps classic MGP) ---------- */
@@ -731,7 +853,7 @@
       <span class="ln-chip" data-chip="mode">MODE <b data-hud="mode">Listen</b></span>
       <span class="ln-chip title" data-hud="song">F&uuml;r Elise</span>
       <span class="ln-chip status" data-el="statuschip"><b data-hud="status">Press Start to play</b></span>
-      <span class="ln-chip" data-el="challengechip" hidden>NOTE <b data-hud="note">-</b><span data-el="melchip" hidden> &middot; PRG <b data-hud="prog">0</b>/<b data-hud="total">0</b></span><span data-el="mischip" hidden> &middot; MISS <b data-hud="miss">0</b>/${MISTAKES}</span> &middot; ACC <b data-hud="score">0</b></span>
+      <span class="ln-chip" data-el="challengechip" hidden>LVL <b data-hud="level">1</b> &middot; NOTE <b data-hud="note">-</b><span data-el="melchip" hidden> &middot; PRG <b data-hud="prog">0</b>/<b data-hud="total">0</b></span><span data-el="mischip" hidden> &middot; MISS <b data-hud="miss">0</b>/<b data-hud="missmax">3</b></span> &middot; ACC <b data-hud="score">0</b></span>
       <span class="ln-chip coach" data-el="coachchip" hidden><b class="cbig" data-el="coachBig"></b><span class="csmall" data-el="coachSmall"></span><span class="cacc" data-el="coachAcc"></span></span>
       <span class="ln-prog" data-el="progchip" aria-hidden="true"><i data-el="progBar"></i></span>
     </div>
@@ -752,9 +874,9 @@
         </select>
       </div>
       <div class="ln-grp ln-melodies ln-opt" data-el="picker" hidden>
-        <button class="ln-mini" type="button" data-act="mel0">Twinkle</button>
-        <button class="ln-mini" type="button" data-act="mel1">Ode to Joy</button>
-        <button class="ln-mini" type="button" data-act="mel2">Jingle Bells</button>
+        <button class="ln-mini" type="button" data-act="mel0">Prev Lv</button>
+        <button class="ln-mini" type="button" data-act="mel1">Restart Lv</button>
+        <button class="ln-mini" type="button" data-act="mel2">Next Lv</button>
         <button class="ln-mini" type="button" data-act="octdown">Oct &minus;</button>
         <button class="ln-mini" type="button" data-act="octup">Oct +</button>
         <button class="ln-mini" type="button" data-act="sustain" data-el="sustainbtn">Sustain</button>
@@ -828,9 +950,10 @@
         <p class="ln-sub" data-ov="reason"></p>
         <div class="ln-foot"><div class="ln-actions">
           <button class="ln-btn" type="button" data-act="free">Free play</button>
-          <button class="ln-btn" type="button" data-act="retry">Retry melody</button>
-          <button class="ln-btn" type="button" data-act="relearn">Try again</button>
-          <button class="ln-btn acc" type="button" data-restart>Play again</button>
+          <button class="ln-btn" type="button" data-act="retry" data-el="retrybtn">Retry level</button>
+          <button class="ln-btn acc" type="button" data-act="nextlevel" data-el="nextbtn">Next level</button>
+          <button class="ln-btn" type="button" data-act="relearn" data-el="relearnbtn">Try again</button>
+          <button class="ln-btn" type="button" data-restart data-el="playagainbtn">Play again</button>
         </div></div>
       </div>
     </div>
@@ -872,7 +995,7 @@
               <li><strong>Free play</strong>: nothing to hit &mdash; every note you play rises as a ribbon of light.</li>
               <li><strong>Listen</strong>: a timed, public-domain melody plays itself with falling lights.</li>
               <li><strong>Learn</strong>: the melody waits at each note until you find the glowing key.</li>
-              <li><strong>Challenge</strong>: the classic game &mdash; repeat the lit notes with at most ${MISTAKES} wrong notes.</li>
+              <li><strong>Challenge</strong>: campaign mode &mdash; 100 handcrafted levels, then endless from 101+. Repeat the lit notes, stay under the miss limit, and hit the target accuracy.</li>
             </ul>
             <b>Rules</b>
             <ul>
@@ -903,6 +1026,8 @@
                 hudProg = $('[data-hud="prog"]'),
                 hudTotal = $('[data-hud="total"]'),
                 hudMiss = $('[data-hud="miss"]'),
+                hudMissMax = $('[data-hud="missmax"]'),
+                hudLevel = $('[data-hud="level"]'),
                 hudScore = $('[data-hud="score"]'),
                 hudMode = $('[data-hud="mode"]'),
                 hudSong = $('[data-hud="song"]');
@@ -916,7 +1041,11 @@
             const ovStart = ov.start,
                 ovOver = ov.over,
                 ovTitle = $('[data-ov="title"]'),
-                ovReason = $('[data-ov="reason"]');
+                ovReason = $('[data-ov="reason"]'),
+                retryBtn = $('[data-el="retrybtn"]'),
+                nextBtn = $('[data-el="nextbtn"]'),
+                relearnBtn = $('[data-el="relearnbtn"]'),
+                playAgainBtn = $('[data-el="playagainbtn"]');
             const hudEl = $('[data-el="hud"]'),
                 songSel = $('[data-el="song"]'),
                 playBtn = $('[data-el="play"]'),
@@ -958,6 +1087,9 @@
             let melody = -1,
                 prog = 0,
                 mistakes = 0;
+            let campaign = loadCampaign();
+            let campaignLevelNum = clamp(campaign.level || 1, 1, 9999);
+            let currentLevel = getCampaignLevel(campaignLevelNum);
             const st = {
                 mode: "listen",
                 song: 1,
@@ -1293,27 +1425,44 @@
                 statusEl.title = txt;
                 statusChip.className = "ln-chip status" + (cls ? " " + cls : "");
             }
+            function challengeNotes() { return currentLevel && currentLevel.notes ? currentLevel.notes : []; }
+            function challengeName() { return currentLevel ? ("Level " + currentLevel.id + " · " + currentLevel.name) : "Challenge"; }
+            function allowedMistakes() {
+                const total = challengeNotes().length || 1;
+                const target = currentLevel && currentLevel.targetScore ? currentLevel.targetScore : 80;
+                return Math.max(1, Math.ceil(total * Math.max(0, 100 - target) / 100));
+            }
+            function challengeAccuracy() {
+                const total = challengeNotes().length || 1;
+                return Math.round((prog / total) * 100);
+            }
             function updateHud() {
+                const notes = challengeNotes();
                 hudProg.textContent = String(prog);
-                hudTotal.textContent = melody >= 0 ? String(MELODIES[melody].notes.length) : "0";
+                hudTotal.textContent = melody >= 0 ? String(notes.length) : "0";
                 hudMiss.textContent = String(mistakes);
+                if (hudMissMax) hudMissMax.textContent = String(melody >= 0 ? allowedMistakes() : MISTAKES);
+                if (hudLevel) hudLevel.textContent = String(campaignLevelNum);
                 melChip.hidden = melody < 0;
                 misChip.hidden = melody < 0;
                 challengeChip.hidden = st.mode !== "challenge";
-                hudScore.textContent = String(st.mode === "learn" ? st.hits : Math.round(prog / Math.max(1, MELODIES[melody >= 0 ? melody : 0].notes.length) * 100));
+                if (st.mode === "learn") hudScore.textContent = String(st.hits);
+                else if (melody >= 0) hudScore.textContent = String(challengeAccuracy()) + "%";
+                else hudScore.textContent = "0";
             }
             function clearTargets() {
                 keysEl.querySelectorAll(".target").forEach(function (el) { el.classList.remove("target"); });
             }
             function markTarget() {
                 clearTargets();
-                if (melody < 0 || prog >= MELODIES[melody].notes.length) return;
-                const el = keyEl(MELODIES[melody].notes[prog]);
+                const notes = challengeNotes();
+                if (melody < 0 || prog >= notes.length) return;
+                const el = keyEl(notes[prog]);
                 if (el) el.classList.add("target");
             }
 
             /* ========================================================= */
-            /* original challenge logic — preserved                       */
+            /* Challenge campaign logic — 100 predefined + 101+ endless    */
             /* ========================================================= */
             function press(note) {
                 if (!active || !started || frozen()) return;
@@ -1325,14 +1474,15 @@
                     later(function () { el.classList.remove("on"); }, 150);
                 }
                 if (melody < 0 || over) return;
-                const target = MELODIES[melody].notes[prog];
+                const notes = challengeNotes();
+                const target = notes[prog];
                 if (note === target) {
                     prog++;
-                    if (prog >= MELODIES[melody].notes.length) {
+                    if (prog >= notes.length) {
                         win();
                         return;
                     }
-                    setStatus("Nice - " + (MELODIES[melody].notes.length - prog) + " notes to go", "good");
+                    setStatus("Nice - " + (notes.length - prog) + " notes to go", "good");
                 } else {
                     if (cheats.noWrong) {
                         setStatus("No-wrong cheat - aim for " + target, "good");
@@ -1341,31 +1491,64 @@
                     }
                     mistakes++;
                     playNote("C2");
-                    if (mistakes >= MISTAKES) {
+                    if (mistakes > allowedMistakes()) {
                         lose();
                         return;
                     }
-                    setStatus("Oops, that was " + note + " - aim for " + target, "bad");
+                    setStatus("Oops, that was " + note + " - aim for " + target + " (" + mistakes + "/" + allowedMistakes() + ")", "bad");
                 }
                 updateHud();
                 markTarget();
             }
+            function persistCampaign(winScore) {
+                const score = clamp(winScore | 0, 0, 100);
+                if (score > (campaign.bestScore || 0)) campaign.bestScore = score;
+                if (campaignLevelNum >= (campaign.bestLevel || 1)) campaign.bestLevel = Math.max(campaign.bestLevel || 1, campaignLevelNum + 1);
+                campaign.level = Math.max(campaign.level || 1, campaignLevelNum + 1);
+                campaign.schema = CAMPAIGN_SCHEMA;
+                saveCampaign(campaign);
+            }
+            function setOverButtons(opts) {
+                const o = opts || {};
+                if (retryBtn) { retryBtn.hidden = !!o.hideRetry; retryBtn.textContent = o.retryText || "Retry level"; }
+                if (nextBtn) nextBtn.hidden = !o.showNext;
+                if (relearnBtn) relearnBtn.hidden = !!o.hideRelearn;
+                if (playAgainBtn) { playAgainBtn.hidden = !!o.hidePlayAgain; playAgainBtn.textContent = o.playAgainText || "Play again"; }
+            }
             function win() {
                 over = true;
                 clearTargets();
-                ovTitle.textContent = "Melody mastered!";
-                ovTitle.className = "mgp-ov-title mgp-win";
-                ovReason.textContent = MELODIES[melody].name + " played clean with " + mistakes + " wrong note" + (mistakes === 1 ? "" : "s") + ".";
-                setStatus("Melody complete!", "good");
+                const notes = challengeNotes();
+                const acc = challengeAccuracy();
+                const passed = acc >= ((currentLevel && currentLevel.targetScore) || 0);
+                if (passed) {
+                    persistCampaign(acc);
+                    ovTitle.textContent = campaignLevelNum >= 100 ? "Level " + campaignLevelNum + " cleared!" : "Level cleared!";
+                    ovTitle.className = "mgp-ov-title mgp-win";
+                    const next = campaignLevelNum + 1;
+                    ovReason.textContent = challengeName() + " complete. Accuracy " + acc + "% (" + mistakes + " miss" + (mistakes === 1 ? "" : "es") + "). " + (next > 100 ? "Endless level " + next + " unlocked!" : "Next: level " + next + ".");
+                    setStatus("Level " + campaignLevelNum + " complete! " + (next > 100 ? "Endless mode awaits." : "Level " + next + " ready."), "good");
+                    setOverButtons({ showNext: true, hideRelearn: true, retryText: "Retry level", playAgainText: "Play again" });
+                } else {
+                    ovTitle.textContent = "Score too low";
+                    ovTitle.className = "mgp-ov-title mgp-lose";
+                    ovReason.textContent = challengeName() + ": " + acc + "% accuracy, target " + (currentLevel.targetScore || 0) + "%. Try again.";
+                    setStatus("Need " + (currentLevel.targetScore || 0) + "% accuracy to pass", "bad");
+                    setOverButtons({ showNext: false, hideRelearn: true, retryText: "Retry level", playAgainText: "Play again" });
+                }
+                updateHud();
                 syncUI();
             }
             function lose() {
                 over = true;
                 clearTargets();
+                const notes = challengeNotes();
                 ovTitle.textContent = "Too many wrongs";
                 ovTitle.className = "mgp-ov-title mgp-lose";
-                ovReason.textContent = "Three wrong notes in " + MELODIES[melody].name + ". You got " + prog + "/" + MELODIES[melody].notes.length + " - one more run?";
+                ovReason.textContent = "Too many wrong notes in " + challengeName() + ". You got " + prog + "/" + notes.length + " - try again?";
                 setStatus("Challenge failed", "bad");
+                setOverButtons({ showNext: false, hideRelearn: true, retryText: "Retry level", playAgainText: "Play again" });
+                updateHud();
                 syncUI();
             }
             function freePlay() {
@@ -1378,18 +1561,30 @@
                 setStatus("Play anything - keys A S D F G H J K L and W E T Y U O P.");
                 ovOver.setAttribute("hidden", "");
             }
-            function startMelody(i) {
-                melody = i;
+            function startCampaignLevel(n) {
+                campaignLevelNum = clamp(n | 0 || 1, 1, 9999);
+                currentLevel = getCampaignLevel(campaignLevelNum);
+                melody = 0; // active challenge flag
                 prog = 0;
                 mistakes = 0;
                 over = false;
-                base = 4; /* melodies live on C4..B5 */
+                base = 4;
                 renderLegacyKeys();
                 layout();
                 updateHud();
                 markTarget();
-                setStatus("Repeat " + MELODIES[i].name + " - lit key is your next note");
+                const notes = challengeNotes();
+                setStatus(challengeName() + " - repeat " + notes.length + " notes. Target " + (currentLevel.targetScore || 0) + "%, " + allowedMistakes() + " misses allowed.");
                 ovOver.setAttribute("hidden", "");
+                paintHud();
+                paintMode();
+                syncFreeze();
+                syncUI();
+            }
+            function startMelody(i) {
+                // Legacy entry point: map old melody buttons to campaign levels
+                if (typeof i === "number" && i >= 0 && i <= 2 && campaignLevelNum <= 3) startCampaignLevel(i + 1);
+                else startCampaignLevel(campaignLevelNum);
             }
             function shiftOct(d) {
                 if (melody >= 0) return; /* locked during challenge */
@@ -1469,6 +1664,7 @@
                     ovTitle.textContent = acc >= 70 ? "Bravissimo!" : "Keep practicing";
                     ovTitle.className = "mgp-ov-title " + (acc >= 70 ? "mgp-win" : "mgp-lose");
                     ovReason.textContent = st.hits + " of " + total + " notes found on the first try · " + acc + "% accuracy.";
+                    setOverButtons({ showNext: false, hideRelearn: false, hideRetry: true, playAgainText: "Play again" });
                     syncUI();
                 }, 1500);
             }
@@ -1556,9 +1752,9 @@
                     setStatus("Mouse, touch or keyboard: Z…/ from C3, Q…] from C4.");
                 } else if (st.mode === "challenge") {
                     hudMode.textContent = "CHALLENGE";
-                    hudSong.textContent = melody >= 0 ? MELODIES[melody].name : "Pick a melody";
-                    hudSong.title = "";
-                    if (melody < 0) setStatus("Repeat the lit notes with at most " + MISTAKES + " wrong notes.");
+                    hudSong.textContent = melody >= 0 ? ("Lv " + campaignLevelNum + ": " + (currentLevel ? currentLevel.name : "")) : "Pick a level";
+                    hudSong.title = currentLevel ? ("BPM " + currentLevel.bpm + " · Window " + currentLevel.windowMs + "ms · Target " + currentLevel.targetScore + "%") : "";
+                    if (melody < 0) setStatus("Campaign: 100 predefined levels, then endless from 101+.");
                 } else {
                     hudMode.textContent = st.mode === "listen" ? "LISTEN" : "LEARN";
                     hudSong.textContent = sg.title;
@@ -1885,12 +2081,10 @@
                 ovOver.setAttribute("hidden", "");
                 keysEl.classList.toggle("legacy", mode === "challenge");
                 if (mode === "challenge") {
-                    renderLegacyKeys();
                     st.playing = false;
                     over = false;
-                    if (melody < 0) freePlay(); else { updateHud(); markTarget(); }
-                    paintHud();
-                    updateHud();
+                    startCampaignLevel(campaignLevelNum);
+                    return;
                 } else {
                     buildLuminoteKeys();
                     layout();
@@ -1976,7 +2170,7 @@
                 over = false;
                 if (toastTimer) { cancelTimer(toastTimer); toastTimer = 0; }
                 toastEl.classList.remove("show");
-                if (st.mode === "challenge") startMelody(melody >= 0 ? melody : 0);
+                if (st.mode === "challenge") startCampaignLevel(campaignLevelNum);
                 else {
                     resetSong(-2.4);
                     st.playing = true;
@@ -2130,11 +2324,12 @@
                 if (frozen() && a !== "wake" && a !== "more" && a !== "start") return;
                 if (a === "start") startGame();
                 else if (a === "free") { setMode("free"); freePlay(); }
-                else if (a === "retry") { setMode("challenge"); startMelody(melody >= 0 ? melody : 0); }
+                else if (a === "retry") { setMode("challenge"); startCampaignLevel(campaignLevelNum); }
+                else if (a === "nextlevel") { setMode("challenge"); startCampaignLevel(campaignLevelNum + 1); }
                 else if (a === "relearn") { setMode("learn"); }
-                else if (a === "mel0") { setMode("challenge"); startMelody(0); }
-                else if (a === "mel1") { setMode("challenge"); startMelody(1); }
-                else if (a === "mel2") { setMode("challenge"); startMelody(2); }
+                else if (a === "mel0") { setMode("challenge"); startCampaignLevel(Math.max(1, campaignLevelNum - 1)); }
+                else if (a === "mel1") { setMode("challenge"); startCampaignLevel(campaignLevelNum); }
+                else if (a === "mel2") { setMode("challenge"); startCampaignLevel(campaignLevelNum + 1); }
                 else if (a === "octdown") shiftOct(-1);
                 else if (a === "octup") shiftOct(1);
                 else if (a === "sustain") {

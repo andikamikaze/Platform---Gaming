@@ -33,6 +33,13 @@ const GAME_CSS = `
 .lr .lr-sub{margin:8px 0 0;font:600 11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted);text-align:center}
 .lr .lr-count{font:800 64px/1 ui-sans-serif,system-ui,sans-serif;color:var(--gui-accent);text-align:center;font-variant-numeric:tabular-nums}
 .lr .lr-first{text-align:center;margin-top:8px}
+.lr .lr-level-row{display:flex;align-items:center;gap:8px}
+.lr .lr-level-row [data-level-nav]{min-width:44px;min-height:44px;border:1px solid var(--gui-line);border-radius:10px;background:var(--gui-surface);color:var(--gui-ink);font:700 18px/1 ui-sans-serif,system-ui,sans-serif;cursor:pointer}
+.lr .lr-level-row [data-level-nav]:hover{border-color:var(--gui-accent)}
+.lr .lr-level-row [data-level-nav]:disabled{opacity:.4;cursor:not-allowed}
+.lr .lr-level-card{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--gui-line);border-radius:12px;background:var(--gui-surface);text-align:center}
+.lr .lr-level-card b{display:block;font:800 14px/1.2 ui-sans-serif,system-ui,sans-serif;color:var(--gui-ink)}
+.lr .lr-level-card small{display:block;margin-top:4px;font:600 11px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--gui-muted)}
 .lr [data-ov="count"] .gui-card,.lr [data-ov="pause"] .gui-card{width:min(360px,100%)}
 .lr [data-ov="count"] .gui-body{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:140px}
 .lr [data-ov="setup"] .gui-body{display:flex;flex-direction:column;gap:14px}
@@ -53,7 +60,7 @@ const GAME_CSS = `
 }
 `;
 
-/* Lane Rush — sprint 4 jalur 2000 m.
+/* Lane Rush — sprint 4 jalur campaign 100 level + endless 101+.
    Mode: Solo, Duel vs Bot, Duel vs Pemain (room), traffic searah / 2 arah.
    Generator dijamin solvable (jalur aman random-walk maks 1 lajur/baris).
    Tabrakan = fisika knockback + durabilitas berkurang (bukan instant crash). */
@@ -63,24 +70,102 @@ export const META = {
     name: "Lane Rush",
     category: "racing",
     catLabel: "Racing",
-    desc: "Sprint 4 jalur sejauh 2000 m: salip traffic, jaga durabilitas, menangkan duel.",
+    desc: "Sprint 4 jalur campaign 100 level: salip traffic, capai target waktu, lanjut endless dari 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="18" y="5" width="12" height="30" rx="5"/><path d="M21 12h6M21 28h6"/><path d="M14 13v8M34 13v8M14 27v8M34 27v8"/><path d="M20 40v4M28 40v4"/></svg>',
     bg: ["#312e81", "#4338ca"],
     bestKey: "laneRushBest",
 };
 
 /* ================= konstanta & data murni (tanpa DOM) ================= */
-const LANES = 4, WIN_DIST = 2000, PX_PER_M = 10;
+const LANES = 4, DEFAULT_DIST = 2000, PX_PER_M = 10;
 const SPEED0 = 220, SPEED_MAX = 520;
 const ROAD_X = 60, LANE_W = 90, TRACK_W = 480, BOARD_H = 640;
 const SPAWN_AHEAD = 80, DROP_BEHIND = 18, BASE_CY = 556;
 const SVGNS = "http://www.w3.org/2000/svg";
 const PUB_MS = 100; /* laju publish state host ke Firebase */
 
+const CAMPAIGN_LEVELS = 100;
+const CAMPAIGN_KEY = "laneRushCampaign_v1";
+const LEGACY_BEST_KEY = "laneRushBest";
+
+function loadCampaignProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "{}");
+        if (raw && raw.schema === 1) {
+            return {
+                schema: 1,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, parseInt(raw.unlocked, 10) || 1)),
+                bestTimes: raw.bestTimes && typeof raw.bestTimes === "object" ? raw.bestTimes : {},
+            };
+        }
+    } catch (_) {}
+    return { schema: 1, unlocked: 1, bestTimes: {} };
+}
+function saveCampaignProgress(p) {
+    try {
+        localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+            schema: 1,
+            unlocked: Math.max(1, p.unlocked | 0),
+            bestTimes: p.bestTimes && typeof p.bestTimes === "object" ? p.bestTimes : {},
+        }));
+    } catch (_) {}
+}
+
+/* ---------- campaign: 100 handcrafted predefined + 101+ endless ---------- */
+/* Racing mechanic (approved): track/lintasan + target waktu/posisi/lawan terkurasi.
+   Data shape: track data, lawan, target waktu, cuaca/obstacle. */
+const TRACK_NAMES = [
+    "City Warmup","Harbor Dash","Sunset Strip","Market Mile","Blue Bridge",
+    "Neon Run","Coast Line","Downtown Sprint","Tunnel Rush","Ridge Road",
+    "Desert Drift","Canyon Pass","Rainy Mile","Fog Harbor","Night Circuit",
+    "Cargo Route","Expressway","Mountain Cut","River Bend","Metro Loop",
+];
+const WEATHERS = ["clear","clear","clear","rain","fog","night"];
+function handcraftedLevel(i) {
+    const n = i + 1;
+    const tier = Math.floor(i / 10); // 0-9
+    const inTier = i % 10;
+    const twoWay = tier >= 3 ? (inTier % 3 === 0 || tier >= 7) : (tier === 2 && inTier >= 7);
+    const dist = 1600 + tier * 60 + (inTier % 5) * 40; // 1600..~2200
+    const baseTarget = dist / 170 + tier * 2.2 + inTier * 0.35; // seconds
+    const targetTime = Math.round((baseTarget + (twoWay ? 4 : 0)) * 10) / 10;
+    const density = Math.round((0.82 + tier * 0.045 + inTier * 0.008 + (twoWay ? 0.08 : 0)) * 100) / 100;
+    const speedMod = Math.round((1 + tier * 0.012 + inTier * 0.002) * 100) / 100;
+    const weather = tier < 2 ? "clear" : WEATHERS[(tier + inTier) % WEATHERS.length];
+    const obstacle = tier >= 5 ? (inTier % 4 === 0 ? "heavy" : inTier % 4 === 2 ? "trucks" : "normal") : "normal";
+    const opp = (tier === 0 && inTier < 4) ? "none" : (tier >= 8 ? "bot-fast" : tier >= 4 ? "bot" : "bot-easy");
+    const seed = ((n * 1103515245 + 12345) >>> 0);
+    const name = TRACK_NAMES[i % TRACK_NAMES.length] + " " + n;
+    return { id: n, name, dist, targetTime, twoWay, seed, density, speedMod, weather, obstacle, opp };
+}
+const LEVELS = Array.from({ length: CAMPAIGN_LEVELS }, (_, i) => handcraftedLevel(i));
+
+function generateEndlessLevel(n) {
+    const i = Math.max(0, n - 101);
+    const tier = 10 + Math.floor(i / 15);
+    const inTier = i % 15;
+    const twoWay = i % 2 === 0 || tier > 12;
+    const dist = 1800 + (i % 12) * 50;
+    const density = Math.min(1.55, 1.15 + i * 0.004);
+    const speedMod = Math.min(1.25, 1.1 + i * 0.0015);
+    const targetTime = Math.round((dist / 165 + 18 + i * 0.25 + (twoWay ? 4 : 0)) * 10) / 10;
+    const weather = WEATHERS[(i + 3) % WEATHERS.length];
+    const obstacle = i % 3 === 0 ? "heavy" : i % 3 === 1 ? "trucks" : "normal";
+    const opp = i % 5 === 0 ? "none" : "bot-fast";
+    const seed = ((n * 1664525 + 1013904223) >>> 0);
+    return { id: n, name: `Endless ${n}`, dist, targetTime, twoWay, seed, density, speedMod, weather, obstacle, opp, endless: true };
+}
+function getLevelDef(n) {
+    const levelNum = Math.max(1, n | 0);
+    if (levelNum <= CAMPAIGN_LEVELS) return LEVELS[levelNum - 1];
+    return generateEndlessLevel(levelNum);
+}
+function isEndlessLevel(n) { return (n | 0) > CAMPAIGN_LEVELS; }
+
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const laneX = (i) => ROAD_X + LANE_W / 2 + i * LANE_W;
-const speedAt = (d) => SPEED0 + (SPEED_MAX - SPEED0) * Math.min(1, d / WIN_DIST);
-const rowSpacing = (d) => 55 - 25 * Math.min(1, d / WIN_DIST);
+const speedAt = (d, dist = DEFAULT_DIST) => SPEED0 + (SPEED_MAX - SPEED0) * Math.min(1, d / Math.max(1, dist));
+const rowSpacing = (d, dist = DEFAULT_DIST) => 55 - 25 * Math.min(1, d / Math.max(1, dist));
 const overlap = (a, b) =>
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -116,9 +201,18 @@ const TRAFFIC = [
     { id: "police", w: 44, h: 74, f: [0.68, 0.88], mass: 1.1, wt: 6, col: "#e5e7eb" },
 ];
 const TYPE_TOTAL = TRAFFIC.reduce((s, t) => s + t.wt, 0);
-function pickType(r) {
-    let x = r() * TYPE_TOTAL;
-    for (const t of TRAFFIC) { x -= t.wt; if (x < 0) return t; }
+function pickType(r, obstacle) {
+    let total = 0;
+    const weights = TRAFFIC.map((t) => {
+        let w = t.wt;
+        if (obstacle === "heavy" && t.mass >= 1.4) w *= 1.8;
+        if (obstacle === "trucks" && (t.id === "truck" || t.id === "bus")) w *= 2.2;
+        if (obstacle === "heavy" && t.mass < 1) w *= 0.8;
+        total += w;
+        return w;
+    });
+    let x = r() * total;
+    for (let i = 0; i < TRAFFIC.length; i++) { x -= weights[i]; if (x < 0) return TRAFFIC[i]; }
     return TRAFFIC[0];
 }
 const PALETTE = ["#f87171", "#fb923c", "#fbbf24", "#a3e635", "#34d399", "#22d3ee", "#60a5fa", "#a78bfa", "#f472b6", "#94a3b8"];
@@ -234,8 +328,10 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: { hiddenChips: ["lap", "time", "pos", "pen"] },
       info: [
+        { raw: '<span class="gui-chip">LEVEL <b data-levelchip>1</b></span>' },
         { raw: '<span class="gui-chip">STATUS <b data-status>Siap</b></span>' },
         { raw: '<span class="gui-chip">WAKTU <b data-time>0.0</b>s</span>' },
+        { raw: '<span class="gui-chip">TARGET <b data-target>–</b>s</span>' },
         { raw: '<span class="gui-chip low" data-bestchip hidden>TB <b data-best>–</b>s</span>' },
         { raw: '<span class="gui-chip" data-mode>Solo</span>' },
         { raw: '<span class="gui-chip">JARAK <b data-hud-dist>0</b>m</span>' },
@@ -256,16 +352,23 @@ export function mount(root, context = {}) {
       },
       overlays: {
         setup: {
-          title: "Pilih kendaraan",
+          title: "Lane Rush Campaign",
           wide: true,
-          body: '<div data-moderow>' +
+          body: '<div data-levelrow>' +
+                '<div class="lr-label">Level</div>' +
+                '<div class="lr-level-row">' +
+                '<button type="button" data-level-nav="-1" aria-label="Level sebelumnya">‹</button>' +
+                '<div class="lr-level-card"><b data-levelname>Level 1</b><small data-levelmeta>Target —</small></div>' +
+                '<button type="button" data-level-nav="1" aria-label="Level berikutnya">›</button>' +
+                '</div></div>' +
+                '<div data-moderow>' +
                 '<div class="lr-label">Mode</div>' +
                 '<div class="lr-seg">' +
                 '<button type="button" data-seg data-set="mode" data-val="solo">Solo</button>' +
                 '<button type="button" data-seg data-set="mode" data-val="bot">vs Bot</button></div></div>' +
-                '<div><div class="lr-label">Lalu lintas</div><div class="lr-seg">' +
-                '<button type="button" data-seg data-set="traffic" data-val="1">Searah</button>' +
-                '<button type="button" data-seg data-set="traffic" data-val="2">2 Arah</button></div></div>' +
+                '<div><div class="lr-label">Lalu lintas (kurasi level)</div><div class="lr-seg">' +
+                '<button type="button" data-seg data-set="traffic" data-val="1" disabled>Searah</button>' +
+                '<button type="button" data-seg data-set="traffic" data-val="2" disabled>2 Arah</button></div></div>' +
                 '<div><div class="lr-label">Kendaraan</div><div class="lr-rides">' +
                 RIDES.map((r) => {
                   const spd = Math.round(((r.top - 0.85) / 0.3) * 100);
@@ -321,7 +424,7 @@ export function mount(root, context = {}) {
               "Ketuk papan untuk mengarahkan mobil ke lajur yang disentuh",
             ] },
             { title: "Aturan", items: [
-              "Sprint 4 lajur sejauh 2000 m; salip traffic tanpa kehabisan durabilitas.",
+              "Campaign 100 level handcrafted: selesaikan jarak, kejar target waktu, lalu lanjut endless dari level 101+.",
               "Setiap baris dijamin punya minimal satu lajur aman, tetapi lajur aman bisa bergeser.",
               "Tabrakan memantulkan mobil dan mengurangi HP — bukan langsung kalah.",
               "Mode vs Bot atau vs Pemain: yang lebih dulu finis menang; leak coin toss menentukan start.",
@@ -347,8 +450,10 @@ export function mount(root, context = {}) {
 
     const $ = (s) => root.querySelector(s);
     const svgEl = $("[data-svg]");
+    const levelChipEl = $("[data-levelchip]");
     const statusEl = $("[data-status]");
     const timeEl = $("[data-time]");
+    const targetEl = $("[data-target]");
     const bestChip = $("[data-bestchip]");
     const bestEl = $("[data-best]");
     const modeEl = $("[data-mode]");
@@ -375,15 +480,43 @@ export function mount(root, context = {}) {
     const startBtn = $("[data-startbtn]");
     const modeRow = $("[data-moderow]");
     const oppEl = $("[data-opp]");
+    const levelNameEl = $("[data-levelname]");
+    const levelMetaEl = $("[data-levelmeta]");
     const padEls = {
         left: $('[data-pad="left"]'), right: $('[data-pad="right"]'),
         up: $('[data-pad="up"]'), down: $('[data-pad="down"]'),
     };
 
     /* ---------------- state (serializable utk Firebase) ---------------- */
+    let campaignProgress = loadCampaignProgress();
+    saveCampaignProgress(campaignProgress);
+
+    function applyLevelToState(s, levelNum) {
+        const n = Math.max(1, levelNum | 0);
+        const def = getLevelDef(n);
+        s.levelNum = n;
+        s.levelName = def.name;
+        s.dist = def.dist || DEFAULT_DIST;
+        s.targetTime = def.targetTime || 0;
+        s.twoWay = !!def.twoWay;
+        s.seed = def.seed >>> 0;
+        s.density = def.density || 1;
+        s.speedMod = def.speedMod || 1;
+        s.weather = def.weather || "clear";
+        s.obstacle = def.obstacle || "normal";
+        s.levelOpp = def.opp || "none";
+        s.endless = !!def.endless || n > CAMPAIGN_LEVELS;
+        // For local modes, level suggests opponent; preserve solo/bot toggle by keeping duel choice unless online.
+        if (!online) {
+            if (s.duel) s.bot = true;
+            else s.bot = false;
+        }
+        return def;
+    }
+
     function freshState(prev) {
         const duel = online ? true : Boolean(prev?.duel);
-        const twoWay = Boolean(prev?.twoWay);
+        const levelNum = Math.max(1, (prev?.levelNum | 0) || campaignProgress.unlocked || 1);
         const players = [];
         for (let i = 0; i < (duel ? 2 : 1); i++) {
             const veh = prev?.players?.[i]?.vehicle ?? (!online && i === 0 ? RIDES[0].id : null);
@@ -395,31 +528,48 @@ export function mount(root, context = {}) {
                 wreck: false, wreckT: 0, finished: false, finishT: 0, unlockAt: 0,
             });
         }
-        return {
+        const s = {
             phase: "setup", seed: (Math.random() * 1e9) >>> 0,
-            duel, twoWay, bot: duel && !online,
+            duel, twoWay: false, bot: duel && !online,
             sides: duel ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0], /* posisi track diacak */
             first: Math.random() < 0.5 ? 0 : 1,                          /* siapa start duluan diacak */
             stag: 400 + Math.floor(Math.random() * 500),
             cd: 0, t: 0, winner: null, players, cars: [[], []],
+            levelNum, dist: DEFAULT_DIST, targetTime: 0, density: 1, speedMod: 1,
+            weather: "clear", obstacle: "normal", levelName: "", levelOpp: "none", endless: false,
         };
+        applyLevelToState(s, levelNum);
+        return s;
     }
 
     function makeGen(seed, startLane) {
         return { rng: mulberry32(seed), nextD: 70, path: startLane, id: 1 };
     }
 
-    function startRace() {
+    function startRace(levelNum) {
         const s = state;
+        if (levelNum != null) applyLevelToState(s, levelNum);
+        else applyLevelToState(s, s.levelNum || 1);
+        const def = getLevelDef(s.levelNum);
         if (!s.players[0].vehicle) s.players[0].vehicle = RIDES[0].id;
+        if (s.duel && !s.players[1]) {
+            s.players.push({
+                vehicle: null, input: { lane: 1, thr: 0 },
+                d: 0, v: 0, thr: 1, lane: 1, xf: laneX(1), lt: 9999,
+                x: laneX(1), py: BASE_CY, ang: 0, kx: 0, kvx: 0, sv: 0,
+                hp: 100, maxHp: 100, inv: 0, slow: 0,
+                wreck: false, wreckT: 0, finished: false, finishT: 0, unlockAt: 0,
+            });
+        }
         if (s.duel && !s.players[1].vehicle)
-            s.players[1].vehicle = s.bot ? RIDES[Math.floor(Math.random() * RIDES.length)].id : RIDES[0].id;
-        s.seed = (Math.random() * 1e9) >>> 0;
-        s.sides = s.duel ? (Math.random() < 0.5 ? [0, 1] : [1, 0]) : [0];
-        s.first = Math.random() < 0.5 ? 0 : 1;
-        s.stag = 400 + Math.floor(Math.random() * 500);
+            s.players[1].vehicle = s.bot ? RIDES[((s.levelNum || 1) + 2) % RIDES.length].id : RIDES[0].id;
+        const rng = mulberry32(((def.seed >>> 0) ^ ((s.levelNum * 2654435761) >>> 0)) >>> 0);
+        s.seed = def.seed >>> 0;
+        s.sides = s.duel ? (rng() < 0.5 ? [0, 1] : [1, 0]) : [0];
+        s.first = rng() < 0.5 ? 0 : 1;
+        s.stag = 400 + Math.floor(rng() * 500);
         s.phase = "countdown"; s.cd = 3.0; s.t = 0; s.winner = null; s.cars = [[], []];
-        const sl = s.twoWay ? 2 + Math.floor(Math.random() * 2) : 1 + Math.floor(Math.random() * 2);
+        const sl = s.twoWay ? 2 + Math.floor(rng() * 2) : 1 + Math.floor(rng() * 2);
         s.players.forEach((p, i) => {
             const r = rideOf(p);
             Object.assign(p, {
@@ -442,13 +592,15 @@ export function mount(root, context = {}) {
     /* ---------------- generator baris: DIJAMIN ada jalur lolos ---------------- */
     function spawnRows(g, p, i) {
         const s = state;
-        while (g.nextD - p.d < SPAWN_AHEAD && g.nextD < WIN_DIST - 20) {
-            const prog = g.nextD / WIN_DIST, r = g.rng;
+        const dist = s.dist || DEFAULT_DIST;
+        while (g.nextD - p.d < SPAWN_AHEAD && g.nextD < dist - 20) {
+            const prog = g.nextD / dist, r = g.rng;
             const roll = r();
             const step = roll < 0.3 ? -1 : roll < 0.6 ? 0 : 1;
             g.path = clamp(g.path + step, s.twoWay ? 2 : 0, LANES - 1); /* jalur aman geser maks 1 */
-            const maxCars = s.twoWay ? 2 : prog < 0.3 ? 1 : prog < 0.7 ? 2 : 3; /* tak pernah 4 */
-            const n = Math.min(1 + Math.floor(r() * maxCars), maxCars);
+            const dens = clamp(s.density || 1, 0.7, 1.7);
+            const maxCars = s.twoWay ? 2 : prog < 0.25 ? 1 : prog < 0.65 ? 2 : 3; /* tak pernah 4 */
+            const n = Math.min(1 + Math.floor(r() * maxCars * (0.85 + dens * 0.2)), maxCars);
             const others = [0, 1, 2, 3].filter((l) => l !== g.path);
             for (let k = others.length - 1; k > 0; k--) {
                 const j = Math.floor(r() * (k + 1));
@@ -460,7 +612,7 @@ export function mount(root, context = {}) {
                 if (on.length > 1) lanes = lanes.filter((l) => l >= 2).concat(on.slice(0, 1));
             }
             for (const l of lanes) {
-                const t = pickType(r);
+                const t = pickType(r, s.obstacle);
                 s.cars[i].push({
                     id: g.id++, lane: l, d: g.nextD + (r() * 6 - 3),
                     f: t.f[0] + r() * (t.f[1] - t.f[0]),
@@ -469,7 +621,7 @@ export function mount(root, context = {}) {
                     v: 0, hx: 0, hit: null,
                 });
             }
-            g.nextD += rowSpacing(g.nextD) * (s.twoWay ? 1.2 : 1);
+            g.nextD += rowSpacing(g.nextD, dist) * (s.twoWay ? 1.2 : 1) / dens;
         }
     }
 
@@ -591,7 +743,9 @@ export function mount(root, context = {}) {
         const locked = s.t < p.unlockAt; /* stagger: yang kalah coin-toss start belakangan */
         const tgt = 1 + 0.32 * p.input.thr; /* gas / rem -> maju / mundur */
         p.thr += (tgt - p.thr) * Math.min(1, dt * 3.5);
-        let spd = speedAt(p.d) * ride.top * p.thr * (p.slow > 0 ? 0.55 : 1);
+        const dist = s.dist || DEFAULT_DIST;
+        const speedMod = s.speedMod || 1;
+        let spd = speedAt(p.d, dist) * ride.top * p.thr * speedMod * (p.slow > 0 ? 0.55 : 1);
         if (locked) spd = 0;
         p.v = spd / PX_PER_M;
         p.d += p.v * dt;
@@ -606,7 +760,7 @@ export function mount(root, context = {}) {
         p.sv += (-(p.ang - tilt) * 30 - p.sv * 6) * dt;
         p.ang += p.sv * dt;
         spawnRows(gens[i], p, i);
-        const trafficSpd = speedAt(p.d) * (canCheat && cheats.slow && i === playerIndex ? 0.45 : 1);
+        const trafficSpd = speedAt(p.d, dist) * speedMod * (canCheat && cheats.slow && i === playerIndex ? 0.45 : 1);
         stepTraffic(i, dt, trafficSpd);
         if (p.inv <= 0 && !(canCheat && cheats.ghost && i === playerIndex)) {
             const pr = { x: p.x - ride.w / 2 + 3, y: p.py - ride.h / 2 + 3, w: ride.w - 6, h: ride.h - 6 };
@@ -616,7 +770,7 @@ export function mount(root, context = {}) {
             }
         }
         const dEff = p.d + (BASE_CY - p.py) / PX_PER_M;
-        if (dEff >= WIN_DIST) { p.finished = true; p.finishT = s.t; p.d = WIN_DIST; }
+        if (dEff >= dist) { p.finished = true; p.finishT = s.t; p.d = dist; }
         s.cars[i] = s.cars[i].filter((c) => {
             if (c.hit) return c.hit.t < 1.1;
             return c.dir > 0 ? p.d - c.d < DROP_BEHIND : c.d > p.d - 30;
@@ -626,6 +780,16 @@ export function mount(root, context = {}) {
     function done(w) {
         const s = state;
         s.phase = "done"; s.winner = w;
+        const p = s.players[playerIndex] || s.players[0];
+        const won = s.duel ? w === playerIndex : w === 0;
+        if (won && !online) {
+            const t = (p.finishT || s.t) / 1000;
+            const ln = s.levelNum || 1;
+            const prev = campaignProgress.bestTimes[String(ln)];
+            if (prev == null || t < prev) campaignProgress.bestTimes[String(ln)] = Math.round(t * 10) / 10;
+            if (ln >= campaignProgress.unlocked) campaignProgress.unlocked = ln + 1;
+            saveCampaignProgress(campaignProgress);
+        }
         if (!s.duel && w === 0) {
             const t = s.players[0].finishT / 1000;
             if (best == null || t < best) {
@@ -783,12 +947,15 @@ ${scenerySvg(state.twoWay)}
             : s.phase === "setup" ? "Siap"
                 : s.phase === "countdown" ? "Bersedia"
                     : s.phase === "race" ? "Balapan" : "Selesai";
+        if (levelChipEl) levelChipEl.textContent = s.endless ? `E${s.levelNum - CAMPAIGN_LEVELS}` : `${s.levelNum}/${CAMPAIGN_LEVELS}`;
         timeEl.textContent = (s.t / 1000).toFixed(1);
-        modeEl.textContent = (online ? "vs Pemain" : s.duel ? "vs Bot" : "Solo") + (s.twoWay ? " • 2 arah" : "");
-        bestChip.hidden = !(best != null && !s.duel);
-        if (best != null) bestEl.textContent = best.toFixed(1);
+        if (targetEl) targetEl.textContent = s.targetTime ? s.targetTime.toFixed(1) : "–";
+        modeEl.textContent = (online ? "vs Pemain" : s.duel ? "vs Bot" : "Solo") + (s.twoWay ? " • 2 arah" : "") + ` • ${s.weather || "clear"}`;
+        const lvlBest = campaignProgress.bestTimes[String(s.levelNum || 1)];
+        bestChip.hidden = !(lvlBest != null);
+        if (lvlBest != null) bestEl.textContent = Number(lvlBest).toFixed(1);
         const me = s.players[playerIndex] || s.players[0];
-        hudDistEl.textContent = Math.floor(Math.min(WIN_DIST, me.d));
+        hudDistEl.textContent = Math.floor(Math.min(s.dist || DEFAULT_DIST, me.d));
         const frac = clamp(me.hp / me.maxHp, 0, 1);
         hudHpEl.style.width = Math.round(frac * 100) + "%";
         hudHpEl.style.background = frac > 0.5 ? "#34d399" : frac > 0.25 ? "#fbbf24" : "#ef4444";
@@ -832,12 +999,23 @@ ${scenerySvg(state.twoWay)}
 
     function renderSetup() {
         const s = state, me = s.players[playerIndex];
+        if (levelNameEl) levelNameEl.textContent = s.endless ? `Endless ${s.levelNum}` : `Level ${s.levelNum}: ${s.levelName}`;
+        if (levelMetaEl) {
+            const lb = campaignProgress.bestTimes[String(s.levelNum || 1)];
+            const bestTxt = lb != null ? ` • TB ${Number(lb).toFixed(1)}s` : "";
+            levelMetaEl.textContent = `${s.dist}m • target ${s.targetTime.toFixed(1)}s • ${s.twoWay ? "2 arah" : "searah"} • ${s.weather}${bestTxt}`;
+        }
+        root.querySelectorAll("[data-level-nav]").forEach((b) => {
+            const dir = Number(b.dataset.levelNav || 0);
+            const next = (s.levelNum || 1) + dir;
+            b.disabled = online ? true : (dir < 0 ? next < 1 : next > campaignProgress.unlocked);
+        });
         modeRow.hidden = online;
         root.querySelectorAll('[data-set="mode"]').forEach((b) =>
             b.classList.toggle("on", (b.dataset.val === "bot") === s.duel));
         root.querySelectorAll('[data-set="traffic"]').forEach((b) => {
             b.classList.toggle("on", (b.dataset.val === "2") === s.twoWay);
-            b.disabled = online && !room.isHost;
+            b.disabled = true; // curated by level
         });
         root.querySelectorAll("[data-ride]").forEach((b) =>
             b.classList.toggle("on", b.dataset.ride === me.vehicle));
@@ -856,31 +1034,40 @@ ${scenerySvg(state.twoWay)}
 
     function renderDone() {
         const s = state;
+        const won = s.duel ? s.winner === playerIndex : s.winner === 0;
         let title, cls;
         if (s.winner === -1) { title = s.duel ? "Seri!" : "Hancur!"; cls = "lose"; }
-        else if (!s.duel) { title = s.winner === 0 ? "Finis!" : "Hancur!"; cls = s.winner === 0 ? "win" : "lose"; }
+        else if (!s.duel) { title = won ? "Level Clear!" : "Hancur!"; cls = won ? "win" : "lose"; }
         else {
-            title = online ? nameOf(s.winner) + " menang!" : s.winner === playerIndex ? "Menang!" : "Kalah!";
-            cls = s.winner === playerIndex ? "win" : "lose";
+            title = online ? nameOf(s.winner) + " menang!" : won ? "Menang!" : "Kalah!";
+            cls = won ? "win" : "lose";
         }
         titleEl.textContent = title;
         titleEl.className = cls;
+        const p = s.players[playerIndex] || s.players[0];
+        const tSec = ((p.finishT || s.t) / 1000).toFixed(1);
+        const distTxt = `${Math.floor(Math.min(s.dist || DEFAULT_DIST, p.d))}/${Math.floor(s.dist || DEFAULT_DIST)} m`;
+        const targetTxt = s.targetTime ? ` • target ${s.targetTime.toFixed(1)}s` : "";
+        const lvlTxt = s.endless ? `Endless ${s.levelNum}` : `Level ${s.levelNum}/${CAMPAIGN_LEVELS}`;
         if (!s.duel) {
-            const p = s.players[0];
-            reasonEl.textContent = s.winner === 0
-                ? `2000 m • ${(p.finishT / 1000).toFixed(1)} s • durabilitas ${Math.round((p.hp / p.maxHp) * 100)}%`
-                : `${Math.floor(Math.min(WIN_DIST, p.d))} m • ${(s.t / 1000).toFixed(1)} s`;
+            reasonEl.textContent = won
+                ? `${lvlTxt} • ${distTxt} • ${tSec}s${targetTxt} • HP ${Math.round((p.hp / p.maxHp) * 100)}%`
+                : `${lvlTxt} • ${distTxt} • ${tSec}s${targetTxt}`;
         } else {
             reasonEl.textContent =
-                s.players.map((p, i) => `${nameOf(i)} ${Math.floor(Math.min(WIN_DIST, p.d))} m`).join(" • ") +
-                ` • ${(s.t / 1000).toFixed(1)} s`;
+                `${lvlTxt} • ` + s.players.map((pl, i) => `${nameOf(i)} ${Math.floor(Math.min(s.dist || DEFAULT_DIST, pl.d))}m`).join(" • ") +
+                ` • ${(s.t / 1000).toFixed(1)}s${targetTxt}`;
         }
         const guest = online && !room.isHost;
         againBtn.hidden = guest;
         setupBtn.hidden = guest;
         waitNote.hidden = !guest;
         const againLabel = againBtn.querySelector(".gui-btn-label");
-        if (againLabel) againLabel.textContent = online ? "Rematch" : "Main lagi";
+        if (againLabel) {
+            if (online) againLabel.textContent = "Rematch";
+            else if (won) againLabel.textContent = s.levelNum >= CAMPAIGN_LEVELS ? "Level Berikutnya" : "Level Berikutnya";
+            else againLabel.textContent = "Coba Lagi";
+        }
     }
 
     function renderTrack(i) {
@@ -892,7 +1079,7 @@ ${scenerySvg(state.twoWay)}
         const scroll = p.d * PX_PER_M;
         R.lines.setAttribute("transform", `translate(0,${(scroll % 80).toFixed(1)})`);
         R.posts.setAttribute("transform", `translate(0,${(scroll % 160).toFixed(1)})`);
-        const fy = BASE_CY - (WIN_DIST - p.d) * PX_PER_M;
+        const fy = BASE_CY - ((s.dist || DEFAULT_DIST) - p.d) * PX_PER_M;
         if (fy > -30 && fy < 680) {
             R.finish.setAttribute("transform", `translate(0,${fy.toFixed(1)})`);
             R.finish.removeAttribute("visibility");
@@ -912,7 +1099,7 @@ ${scenerySvg(state.twoWay)}
         const frac = p.hp / p.maxHp;
         R.hp.setAttribute("width", String(Math.max(0, 120 * frac)));
         R.hp.setAttribute("fill", frac > 0.5 ? "#34d399" : frac > 0.25 ? "#fbbf24" : "#ef4444");
-        R.dist.textContent = Math.floor(Math.min(WIN_DIST, p.d)) + " m";
+        R.dist.textContent = Math.floor(Math.min(s.dist || DEFAULT_DIST, p.d)) + " m";
         R.spd.textContent = Math.round(p.v * 3.6) + " km/h";
     }
 
@@ -947,6 +1134,15 @@ ${scenerySvg(state.twoWay)}
             case "restart":
                 if (actor !== 0 || s.phase === "setup") return;
                 startRace();
+                break;
+            case "next":
+                if (actor !== 0 || s.phase !== "done") return;
+                {
+                    const won = s.duel ? s.winner === playerIndex : s.winner === 0;
+                    const nextNum = won ? Math.min((s.levelNum || 1) + 1, campaignProgress.unlocked) : (s.levelNum || 1);
+                    if (online) { state = freshState({ ...s, levelNum: nextNum }); }
+                    else startRace(nextNum);
+                }
                 break;
             case "rematch":
                 if (actor !== 0 || s.phase !== "done") return;
@@ -1056,7 +1252,7 @@ ${scenerySvg(state.twoWay)}
         else if (k === " ") {
             if (!state) return;
             if (state.phase === "setup") submitAction({ type: "start" });
-            else if (state.phase === "done") submitAction({ type: online ? "rematch" : "restart" });
+            else if (state.phase === "done") submitAction({ type: online ? "rematch" : "next" });
         }
     }
     function onKeyUp(e) {
@@ -1111,10 +1307,11 @@ ${scenerySvg(state.twoWay)}
         const p = state.players[playerIndex];
         if (kind === "repair" && !p.wreck) p.hp = p.maxHp;
         else if (kind === "jump") {
-            p.d = Math.min(WIN_DIST - 40, p.d + 250);
+            const dist = state.dist || DEFAULT_DIST;
+            p.d = Math.min(dist - 40, p.d + 250);
             state.cars[playerIndex] = state.cars[playerIndex].filter((c) => Math.abs(c.d - p.d) > 25);
             p.inv = 1200;
-        } else if (kind === "win") p.d = WIN_DIST;
+        } else if (kind === "win") p.d = state.dist || DEFAULT_DIST;
         render();
     }
 
@@ -1132,6 +1329,16 @@ ${scenerySvg(state.twoWay)}
         if (t.closest("[data-pause]")) { setPaused(!paused); return; }
         if (t.closest("[data-restart]")) {
             if (!helpOpen && !cheatOpen && state && state.phase !== "setup") submitAction({ type: "restart" });
+            return;
+        }
+        const levelNav = t.closest("[data-level-nav]");
+        if (levelNav) {
+            if (!online && state && state.phase === "setup") {
+                const dir = Number(levelNav.dataset.levelNav || 0);
+                const next = clamp((state.levelNum || 1) + dir, 1, campaignProgress.unlocked);
+                applyLevelToState(state, next);
+                render();
+            }
             return;
         }
         const st = t.closest("[data-steer]");
@@ -1162,7 +1369,7 @@ ${scenerySvg(state.twoWay)}
         if (!btn) return;
         const act = btn.dataset.act;
         if (act === "start") submitAction({ type: "start" });
-        else if (act === "again") submitAction({ type: online ? "rematch" : "restart" });
+        else if (act === "again") submitAction({ type: online ? "rematch" : "next" });
         else if (act === "tosetup") submitAction({ type: "rematch" });
         else if (act === "restart") { if (state && state.phase !== "setup") submitAction({ type: "restart" }); }
         else if (act === "resume") setPaused(false);

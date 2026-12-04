@@ -108,10 +108,10 @@ export const META = {
     name: "Sudoku",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Fill the 9x9 grid so every row, column and box holds 1-9. Solo, vs bot, or an online turn-based race.",
+    desc: "Fill the 9x9 grid so every row, column and box holds 1-9. 100 handcrafted campaign levels, then endless 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><rect x="5" y="5" width="38" height="38" rx="3"/><path stroke-width="1" opacity=".3" d="M9.2 5v38M13.4 5v38M21.9 5v38M26.1 5v38M34.5 5v38M38.7 5v38M5 9.2h38M5 13.4h38M5 21.9h38M5 26.1h38M5 34.5h38M5 38.7h38"/><path stroke-width="2" opacity=".85" d="M17.7 5v38M30.3 5v38M5 17.7h38M5 30.3h38"/><g fill="currentColor" stroke="none" font-family="inherit" font-size="8" text-anchor="middle"><text x="11.3" y="14.1">5</text><text x="32.4" y="14.1">8</text><text x="24" y="26.8">7</text><text x="36.6" y="39.4">3</text></g></svg>',
     bg: ["#dcfce7", "#bbf7d0"],
-    bestKey: "sudokuBestTimes",
+    bestKey: "sudokuCampaign_v1",
 };
 
 /* ---------------- grid engine (pure, testable) ---------------- */
@@ -217,7 +217,7 @@ const TARGETS = { easy: 40, medium: 32, hard: 26 };
 A 2.5s budget guarantees this never hangs; the result is always
 a valid, uniquely solvable puzzle. */
 function generate(difficulty) {
-    const target = TARGETS[difficulty] || TARGETS.medium;
+    const target = typeof difficulty === 'number' ? difficulty : (TARGETS[difficulty] || TARGETS.medium);
     const t0 = Date.now();
     const solution = generateFull();
     const puzzle = solution.slice();
@@ -282,6 +282,191 @@ function popcount(x) {
     return n;
 }
 
+/* ---------------- campaign: 100 handcrafted predefined + endless 101+ ---------------- */
+const CAMPAIGN_KEY = "sudokuCampaign_v1";
+const CAMPAIGN_VER = 1;
+const LEGACY_BEST_KEY = "sudokuBestTimes";
+
+const LEVELS = [
+  { id:1, diff:"easy", g:44, p:"009305000008040015502791830140860002023509460900014083054937108280050300000408600", s:"419385276738642915562791834145863792823579461976214583654937128287156349391428657" },
+  { id:2, diff:"easy", g:44, p:"070030609830004501156089047020050103590000062603020050240860935905300078307090010", s:"472135689839674521156289347728456193594713862613928754241867935965341278387592416" },
+  { id:3, diff:"easy", g:44, p:"034072000091386007800000310709510284005208100182049503013000008600931740000820630", s:"534172896291386457876495312769513284345268179182749563413657928628931745957824631" },
+  { id:4, diff:"easy", g:44, p:"012507080507080621900601573006002140100000009094100700765908002389010407020703890", s:"612537984537489621948621573876392145153874269294165738765948312389216457421753896" },
+  { id:5, diff:"easy", g:43, p:"009030056045090010678001000204073980901258604086910503000700148060040390410080200", s:"129437856345896712678521439254673981931258674786914523593762148862145397417389265" },
+  { id:6, diff:"easy", g:43, p:"005600030071000805043008716500410380430285091028063004369800140804000250050004900", s:"285671439671349825943528716596417382437285691128963574369852147814796253752134968" },
+  { id:7, diff:"easy", g:43, p:"005007020000603958409500763073200006906874302200006570324005607891702000060400200", s:"635987124712643958489521763173259846956874312248316579324195687891762435567438291" },
+  { id:8, diff:"easy", g:42, p:"580460002700502001900010854105308200340000089008905703672030005800106007400057038", s:"581469372734582961926713854195378246347621589268945713672834195853196427419257638" },
+  { id:9, diff:"easy", g:42, p:"820590670501340002970200400256009004400000001100400759005008047700014506049035028", s:"824591673561347892973286415256179384497853261138462759315628947782914536649735128" },
+  { id:10, diff:"easy", g:42, p:"167020300054376200038050760805700420000000000072001903049010630001965840006030519", s:"167428395954376281238159764815793426693542178472681953549817632321965847786234519" },
+  { id:11, diff:"easy", g:41, p:"000710290769032480002008700800403070057080360010206008004300800085140637071065000", s:"538714296769532481142698753826453179457981362913276548694327815285149637371865924" },
+  { id:12, diff:"easy", g:41, p:"007059000030004200200863007054928370090541020012637590400376005008100060000480700", s:"187259643936714258245863917654928371793541826812637594429376185378195462561482739" },
+  { id:13, diff:"easy", g:41, p:"062400785800600192107080000608300950500070006031009807000040209789005003426003510", s:"962431785843657192157982634678324951594178326231569847315846279789215463426793518" },
+  { id:14, diff:"easy", g:40, p:"100820090089000320070039008802401070560302041010607802300960080048000150090048003", s:"153824697489716325276539418832491576567382941914657832321965784648273159795148263" },
+  { id:15, diff:"easy", g:40, p:"270483560015020300800007400700800090192000856030002004001200007006070180027318045", s:"279483561415629378863157429754861293192734856638592714581246937346975182927318645" },
+  { id:16, diff:"easy", g:40, p:"007800013091604020030021004000506309716000245309207000400970060060102430170005800", s:"247859613591634728638721954824516379716398245359247186482973561965182437173465892" },
+  { id:17, diff:"easy", g:39, p:"900206004870030190052800736069000000005129600000000350541002870097010065600705001", s:"913276584876534192452891736769453218385129647124687359541962873297318465638745921" },
+  { id:18, diff:"easy", g:39, p:"700600050326805104000010602000901547004060200152407000208040000607209418010008006", s:"741692853326875194589314672863921547974563281152487369298146735637259418415738926" },
+  { id:19, diff:"easy", g:39, p:"070480093020079100504203800740090020005040900080020046007908602008160070610054080", s:"176485293823679154594213867741396528265847931389521746457938612938162475612754389" },
+  { id:20, diff:"easy", g:38, p:"259103804070200000030000205043700920102000507085002340904000030000009010307401659", s:"259163874876245193431897265643758921192634587785912346914526738568379412327481659" },
+  { id:21, diff:"easy", g:37, p:"089005003000049500570060001240038009708010406900450032300080024002790000800300170", s:"189275643623149587574863291245638719738912456961457832317586924452791368896324175" },
+  { id:22, diff:"easy", g:37, p:"090080003203570009108060024009400000730628045000007800980040701400039206300010090", s:"594182673263574189178963524829451367731628945645397812986245731417839256352716498" },
+  { id:23, diff:"easy", g:37, p:"006400002000093070007560009460701095720050064390602017800076900050380000100005600", s:"936417582584293176217568439468731295721859364395642817842176953659384721173925648" },
+  { id:24, diff:"easy", g:37, p:"700000004904060005218050609007590000540628097000073200102040983800010502400000006", s:"756289134934167825218354679327591468541628397689473251162745983873916542495832716" },
+  { id:25, diff:"easy", g:37, p:"061003802003690014004020003602000350005080700097000208300010400540036100708400630", s:"961543872273698514854127963682974351435281796197365248326719485549836127718452639" },
+  { id:26, diff:"easy", g:37, p:"020350070038607000000001620092843500800090004003176890059700000000509380080062050", s:"621354978938627415475981623792843561816295734543176892159738246264519387387462159" },
+  { id:27, diff:"easy", g:36, p:"047002600520000000008709520830265700010000060005418092082904100000000047006100250", s:"947532681523681479168749523839265714214397865675418392782954136351826947496173258" },
+  { id:28, diff:"easy", g:36, p:"486300710300070004107000083000034001001507400900680000740000806500040002013002549", s:"486329715325178694197456283678234951231597468954681327742915836569843172813762549" },
+  { id:29, diff:"easy", g:36, p:"000090021170605400040000008720560300408903207005042086600000040007406015850020000", s:"586394721172685439349271568721568394468913257935742186613857942297436815854129673" },
+  { id:30, diff:"easy", g:36, p:"003168009104000060000403002300500906940306051805001004400602000030000608700819400", s:"523168749184297365679453182312584976947326851865971234498632517231745698756819423" },
+  { id:31, diff:"easy", g:36, p:"068040017012800300040120000005600470600209003083005900000092030009001640820060750", s:"568943217912857364347126895295638471674219583183475926456792138739581642821364759" },
+  { id:32, diff:"easy", g:36, p:"806009300702086401100004009071600004400000008600002910500200006307840205004900703", s:"846519372792386451153724869971638524425197638638452917589273146367841295214965783" },
+  { id:33, diff:"easy", g:35, p:"034000215000201460801500030508400000300070001000005906080003107013702000275000690", s:"634897215759231468821546739568419372392678541147325986486953127913762854275184693" },
+  { id:34, diff:"medium", g:35, p:"000300100009400270060800395020900003013642950700003010947008030032005400005004000", s:"278359164359416278461827395526971843813642957794583612947268531132795486685134729" },
+  { id:35, diff:"medium", g:35, p:"007400000030107900924000007000948025609010408840356000700000589008503060000001200", s:"187429356536187942924635817371948625659712438842356791713264589298573164465891273" },
+  { id:36, diff:"medium", g:35, p:"020035800304200500080060040096047000100386004000920670040010030003004206002850010", s:"921435867364278591785169342296547183157386924438921675549612738813794256672853419" },
+  { id:37, diff:"medium", g:35, p:"010700603084300900700905040543200000008050400000007235060408009001009760409006080", s:"915784623684312957732965148543291876278653491196847235367428519821539764459176382" },
+  { id:38, diff:"medium", g:35, p:"542010603006008521003200000050090000069070210000050040000001900981600400205080167", s:"542719683796348521813265794158492376469873215327156849674521938981637452235984167" },
+  { id:39, diff:"medium", g:34, p:"107200050090080070280307610600010720000000000018020009061803047050070060070002503", s:"137246958496581372285397614643918725529734186718625439961853247352479861874162593" },
+  { id:40, diff:"medium", g:34, p:"310000200082000000609042000060108900971203486008604010000420605000000120005000094", s:"317586249482319567659742831264178953971253486538694712893421675746935128125867394" },
+  { id:41, diff:"medium", g:34, p:"520009800070831005830240070180000050000000000090000041050024037300578060007300089", s:"524769813976831425831245976183497652462153798795682341658924137319578264247316589" },
+  { id:42, diff:"medium", g:34, p:"008700020400500160076029500507004090800000001020100406005870630089003005030005800", s:"358716924492538167176429583517364298864952371923187456245871639689243715731695842" },
+  { id:43, diff:"medium", g:34, p:"080020704420009000536040002800200070790000053040005009200010398000800061108030040", s:"981526734427389615536741982815293476792468153643175829254617398379854261168932547" },
+  { id:44, diff:"medium", g:34, p:"030050020280003100001048070000007051018302760720500000060870500009400012040020080", s:"637951428284763195951248376493687251518392764726514839162879543879435612345126987" },
+  { id:45, diff:"medium", g:33, p:"409000000520139040600007050080790630000060000036012080040900008090876024000000107", s:"479625813528139746613487952182794635954368271736512489247951368391876524865243197" },
+  { id:46, diff:"medium", g:33, p:"090600000045300069010905200008200090002796100050008700007803050520009370000002040", s:"893624517245317869716985234678251493432796185951438726167843952524169378389572641" },
+  { id:47, diff:"medium", g:33, p:"380000001041709058000003070000201030510060097030504000070900000860407210200000089", s:"387645921641729358925813674496271835512368497738594162173982546869457213254136789" },
+  { id:48, diff:"medium", g:33, p:"040000107007500003010024000006800302023615870401007500000480030500002600604000090", s:"249368157867591423315724986756849312923615874481237569192486735538972641674153298" },
+  { id:49, diff:"medium", g:33, p:"000300100005008306800002450510407603000030000403809072054200008601900700009005000", s:"296354187145798326837162459518427693972536814463819572354271968621983745789645231" },
+  { id:50, diff:"medium", g:32, p:"007900204649000805230000000700801000003609500000302007000000046105000728904006100", s:"517968234649237815238514679756841392423679581891352467372185946165493728984726153" },
+  { id:51, diff:"medium", g:31, p:"010000000002604950900130007040050068090010070570080040300041005054907300000000010", s:"417295836832674951965138427243759168698412573571386249326841795154967382789523614" },
+  { id:52, diff:"medium", g:31, p:"000001000301075002050290060500400030409050708030007005040086090900340601000700000", s:"624831579391675842758294163517428936469153728832967415143586297975342681286719354" },
+  { id:53, diff:"medium", g:31, p:"102008009300002080059030102700000000008469200000000008607090520090200006200100307", s:"172658439364912785859734162726581943538469271941327658617893524493275816285146397" },
+  { id:54, diff:"medium", g:31, p:"050009740006000850030800120008190007000040000500023400083001090014000600095200010", s:"852619743146372859937854126428196537371548962569723481783461295214935678695287314" },
+  { id:55, diff:"medium", g:31, p:"201000047000840000704001600000034800603080901008670000007400509000065000510000403", s:"281956347365847192794321685972134856643582971158679234827413569439265718516798423" },
+  { id:56, diff:"medium", g:31, p:"000900073090304500700000040030100480075040230048005010010000002007609050860002000", s:"452968173691374528783521946236197485175846239948235617519483762327619854864752391" },
+  { id:57, diff:"medium", g:30, p:"603708000809000307007090000400081000160000089000960004000070600706000901000306205", s:"653718492819624357247593816495281763162437589378965124524179638736852941981346275" },
+  { id:58, diff:"medium", g:30, p:"002095071900000000000000985008406302500000008209107500395000000000000004720610800", s:"482395671957861423613724985178456392546932718239187546395248167861579234724613859" },
+  { id:59, diff:"medium", g:30, p:"009005820506010003130020000090602300000000000004108070000050048400080602083200500", s:"749365821526817493138429765891672354267534189354198276612753948475981632983246517" },
+  { id:60, diff:"medium", g:30, p:"069000308400080600300100000075802000080304070000601820000008004001020006804000530", s:"769245318412983657358167249175892463286354971943671825627538194531429786894716532" },
+  { id:61, diff:"medium", g:30, p:"720090045003060000900400320090000200008501700002000030049002003000010600610050082", s:"726193845483265917951487326594738261368521794172946538849672153235814679617359482" },
+  { id:62, diff:"medium", g:30, p:"806000040000000082000204601790040206000608000605030078203705000980000000050000903", s:"826157349514369782379284651798541236132678495645932178263795814981423567457816923" },
+  { id:63, diff:"medium", g:29, p:"004002003000030524030500000008370200100090008009058400000005060285010000600900100", s:"574162983916837524832549716468371295153294678729658431391425867285716349647983152" },
+  { id:64, diff:"medium", g:29, p:"070000600080140000000300052010208065600090007350407090430005000000083070005000010", s:"273859641586142739194376852719238465648591327352467198437915286921683574865724913" },
+  { id:65, diff:"medium", g:29, p:"900038050010000403405000000001302008300090002200604300000000805608000010070810009", s:"962438157817965423435271986741352698386197542259684371123749865698523714574816239" },
+  { id:66, diff:"medium", g:29, p:"500090038020000100090043000200005700080472090004300002000510080007000020840020003", s:"516297438423658179798143265231985746685472391974361852362514987157839624849726513" },
+  { id:67, diff:"hard", g:29, p:"000200100182000046009004078000007069000050000910400000790800400450000683003001000", s:"674298135182573946539164278245317869368952714917486352796835421451729683823641597" },
+  { id:68, diff:"hard", g:29, p:"000480701010029500082000000030004000056030480000800060000000610003940050801052000", s:"395486721614729538782513946938164275156237489427895163549378612263941857871652394" },
+  { id:69, diff:"hard", g:28, p:"700030950003000000089001030910040620000000000037020045090600780000000200024010003", s:"746238951153479862289561437915743628462185379837926145391652784578394216624817593" },
+  { id:70, diff:"hard", g:28, p:"500094000070500000000700950008051032400000006120480700084006000000005070000140008", s:"561394827972518643843762951798651432435927186126483795384276519619835274257149368" },
+  { id:71, diff:"hard", g:28, p:"000020030008500000510007402800900010069000750050003006402700061000005900080010000", s:"947821635328564179516397482873956214169482753254173896492738561731645928685219347" },
+  { id:72, diff:"hard", g:28, p:"300050900009037006026040000060704500000000000007509060000090840900620700005070003", s:"341856927859237416726941385162784539598362174437519268673195842984623751215478693" },
+  { id:73, diff:"hard", g:28, p:"400500720002900000300870400908000000006107900000000605001026004000009100094008003", s:"469531728872964531315872469928645317536187942147293685751326894283459176694718253" },
+  { id:74, diff:"hard", g:28, p:"030480005000063700000100090080000967060000050357000080090002000002570000800019020", s:"936487215521963748748125693284351967169748352357296481495832176612574839873619524" },
+  { id:75, diff:"hard", g:27, p:"000000102034200005690017000068000000000849000000000710000760021200001350807000000", s:"785436192134298675692517483368172549571849236429653718953764821246981357817325964" },
+  { id:76, diff:"hard", g:27, p:"000007120000200300200940000060300050102070806070009040000091002005002000029800000", s:"453687129697215384281943675964328751132574896578169243846791532715432968329856417" },
+  { id:77, diff:"hard", g:27, p:"308500004009013007070000050420700000000020000000006015040000060600150900900004503", s:"368572194259413687174968352421795836586321479793846215845239761632157948917684523" },
+  { id:78, diff:"hard", g:27, p:"000006901050000003007020004080001047100080002760200080300050200200000070801900000", s:"423876951658419723917325864582691347134587692769234185346758219295163478871942536" },
+  { id:79, diff:"hard", g:27, p:"500003020002004000010090043006040100100020008009050400690010070000900300080500009", s:"564183927932674581718295643376849152145326798829751436693412875257968314481537269" },
+  { id:80, diff:"hard", g:26, p:"000031086600000007090780000045000008009000500100000230000025010800000009920170000", s:"572431986618259347394786152745312698239864571186597234467925813851643729923178465" },
+  { id:81, diff:"hard", g:25, p:"005609000300040090100000000041080900006010800009050740000000006050060003000807200", s:"475629318362148597198375624541783962726914835839256741283591476957462183614837259" },
+  { id:82, diff:"hard", g:25, p:"205403000009010000800000003090600008010070090300009010600000001000060400000504607", s:"265483179439715862871926543792641358516378294348259716654837921987162435123594687" },
+  { id:83, diff:"hard", g:25, p:"030060001000009080870200000040500003000372000100006050000005092060100000700090040", s:"439867521521439786876251439247518963695372814183946257314785692968124375752693148" },
+  { id:84, diff:"hard", g:24, p:"090300010000065003507000900000000008006801200100000000009000705800540000040009060", s:"694378512218965473537412986973624158456891237182753694329186745861547329745239861" },
+  { id:85, diff:"hard", g:26, p:"061000000750004800004097000027040030000000000040030250000950600009600087000000120", s:"961382475753164892284597316527846931398215764146739258872951643419623587635478129" },
+  { id:86, diff:"hard", g:26, p:"000840000000901000269300000700000903601000208902000005000003197000405000000069000", s:"513846729874921536269357481785612943631594278942738615456283197198475362327169854" },
+  { id:87, diff:"hard", g:26, p:"500082090008000000002340006005200008010000060200007400900076300000000700080430005", s:"537682194648791532192345876475263918813954267269817453924576381356128749781439625" },
+  { id:88, diff:"hard", g:26, p:"000005001000920000600040500307019020200000004090230706004070003000092000800600000", s:"943785261158926347672143589367419825281567934495238716524871693716392458839654172" },
+  { id:89, diff:"hard", g:24, p:"700000500000000100030086040045703000001000200000401870020530080008000000003000002", s:"716942538984375126532186947845723619371698254269451873627539481498217365153864792" },
+  { id:90, diff:"hard", g:26, p:"907061405050003000000000200000000780890000061074000000002000000000400070109850603", s:"987261435256943817413578296621395784895724361374186952732619548568432179149857623" },
+  { id:91, diff:"hard", g:26, p:"063000200050003400700406003000000025008000700620000000900508006006700030007000580", s:"463985217851273469792416853179834625348652791625197348934528176586741932217369584" },
+  { id:92, diff:"hard", g:24, p:"950004060000800000400000510008210000040000020000097600035000002000002000060100098", s:"951724863376851249482963517598216734647538921123497685835649172719382456264175398" },
+  { id:93, diff:"hard", g:25, p:"000904000000000700904000631000100002106020304300008000451000903008000000000709000", s:"637914285815362749924875631579143862186527394342698157451286973798431526263759418" },
+  { id:94, diff:"hard", g:25, p:"010500043003071800000000000000900052600080007290005000000000000007290400840007060", s:"916528743423671895578349126784913652635482917291765384369854271157296438842137569" },
+  { id:95, diff:"hard", g:26, p:"500090007004600002090005100000300074010000060480006000008900020900007800100040006", s:"531294687874631952296785143629318574315479268487526319768953421942167835153842796" },
+  { id:96, diff:"hard", g:24, p:"000008600000901500010060097070000000201000805000000040940070060005402000008600000", s:"459738612637921584812564397374859126291346875586217943943175268165482739728693451" },
+  { id:97, diff:"hard", g:24, p:"900500000005010820000000760060200100700000002009004050034000000078040500000002008", s:"987526314645713829312489765463295187751638942829174653534867291278941536196352478" },
+  { id:98, diff:"hard", g:26, p:"067500108000000072000400050010080500004000800008030040020009000140000000709008630", s:"467523198935861472281497356312984567694175823578632941826349715143756289759218634" },
+  { id:99, diff:"hard", g:25, p:"000605040930000600000089200701000000006010400000000708004390000007000024060701000", s:"172635849938274651645189273781423596596817432423956718854392167317568924269741385" },
+  { id:100, diff:"hard", g:25, p:"004600000000700090903000002020000506007194800408000010800000301050006000000005600", s:"274689135615723498983451762129378546567194823438562917896247351751936284342815679" }
+];
+
+function levelDifficulty(n) {
+  if (n <= 33) return "easy";
+  if (n <= 66) return "medium";
+  return "hard";
+}
+
+function loadCampaign() {
+  try {
+    const raw = localStorage.getItem(CAMPAIGN_KEY);
+    if (!raw) return { version: CAMPAIGN_VER, unlocked: 1, best: {} };
+    const data = JSON.parse(raw);
+    if (!data || data.version !== CAMPAIGN_VER) return { version: CAMPAIGN_VER, unlocked: 1, best: {} };
+    const unlocked = Math.max(1, Math.min(9999, Number(data.unlocked) || 1));
+    const best = (data.best && typeof data.best === "object") ? data.best : {};
+    return { version: CAMPAIGN_VER, unlocked, best };
+  } catch {
+    return { version: CAMPAIGN_VER, unlocked: 1, best: {} };
+  }
+}
+
+function saveCampaign(c) {
+  try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(c)); } catch { }
+}
+
+function bestForLevel(c, n) {
+  const v = c && c.best ? c.best[String(n)] : null;
+  return typeof v === "number" && v > 0 ? v : null;
+}
+
+function markLevelCleared(n, secs) {
+  const c = loadCampaign();
+  if (n >= c.unlocked) c.unlocked = Math.min(9999, n + 1);
+  const k = String(n);
+  if (!c.best[k] || secs < c.best[k]) c.best[k] = secs;
+  saveCampaign(c);
+  return c;
+}
+
+function parseGrid81(str) {
+  const a = new Array(81);
+  for (let i = 0; i < 81; i++) {
+    const ch = str.charCodeAt(i) - 48;
+    a[i] = ch >= 1 && ch <= 9 ? ch : 0;
+  }
+  return a;
+}
+
+function getLevelData(n) {
+  if (n <= 100) {
+    const L = LEVELS[n - 1];
+    return { puzzle: parseGrid81(L.p), solution: parseGrid81(L.s), givens: L.g, difficulty: L.diff };
+  }
+  // 101+ endless: graded, unique-solution generator
+  const tier = n <= 130 ? "hard" : (n <= 160 ? "hard" : "hard");
+  const target = n <= 120 ? 26 : n <= 150 ? 24 : 22;
+  const gen = generateEndless(target, n);
+  return { puzzle: gen.puzzle, solution: gen.solution, givens: gen.givens, difficulty: "hard" };
+}
+
+function generateEndless(target, _seed) {
+  // Endless 101+: unique-solution, graded by target givens. Uses existing solver-backed generator.
+  let best = null;
+  const attempts = target <= 24 ? 8 : 5;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const g = generate(target);
+    if (!best || Math.abs(g.givens - target) < Math.abs(best.givens - target)) best = g;
+    if (g.givens <= target) { best = g; break; }
+  }
+  if (!best || countSolutions(best.puzzle, 2) !== 1) {
+    let fallback = generate("hard");
+    let tries = 0;
+    while (countSolutions(fallback.puzzle, 2) !== 1 && tries < 10) { fallback = generate("hard"); tries++; }
+    return fallback;
+  }
+  return best;
+}
+
 /* ---------------- game mount ---------------- */
 export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"sudoku"), GAME_CSS);
@@ -315,6 +500,8 @@ export function mount(root, context = {}) {
     const fxTimers = [];
     const unsubs = [];
     let destroyed = false;
+    // Campaign: 100 handcrafted predefined levels, 101+ endless generator.
+    // Old progress (sudokuBestTimes) is intentionally ignored; campaign uses sudokuCampaign_v1.
 
     const esc = (s) =>
         String(s)
@@ -329,20 +516,15 @@ export function mount(root, context = {}) {
     const blocked = () => paused || showHelp || showCheats;
 
     function loadBest() {
-        try {
-            return JSON.parse(localStorage.getItem(META.bestKey) || "{}") || {};
-        } catch {
-            return {};
-        }
+        // Legacy API kept for compatibility; campaign best is per-level in sudokuCampaign_v1.
+        return loadCampaign().best || {};
     }
-    function saveBest(diff, secs) {
-        try {
-            const b = loadBest();
-            if (!b[diff] || secs < b[diff]) {
-                b[diff] = secs;
-                localStorage.setItem(META.bestKey, JSON.stringify(b));
-            }
-        } catch { }
+    function saveBest(_diff, secs) {
+        if (state && state.opp === "none") markLevelCleared(state.level || 1, secs);
+    }
+    function currentLevelBest(n) {
+        const c = loadCampaign();
+        return bestForLevel(c, n);
     }
 
     /* ----- skeleton: single HUD + fill-height board + sibling pad ----- */  const kitUI = createGameShell(root, {
@@ -370,8 +552,8 @@ export function mount(root, context = {}) {
         title: "How to play",
         closeLabel: "Close", closeAction: "help-close",
         sections: [
-      { title: "Goal", items: ["Fill the 9×9 grid so every row, column and 3×3 box contains the digits 1–9 exactly once.","Given digits are locked. Every puzzle is generated fresh with <b>exactly one solution</b> (Easy ~40 givens, Medium ~32, Hard ~26)."], paragraphs: [] },
-      { title: "Modes", items: ["<b>Solo</b> — a wrong digit is not placed and costs a mistake; 3 mistakes ends the run. You get 3 hints. Best clean times are saved per difficulty.","<b>VS Bot / Room race</b> — one shared board, alternating turns. A correct digit scores that cell for you and locks it; a wrong digit costs a mistake. <b>Who starts and which player seat you get are randomized every round.</b>"], paragraphs: [] },
+      { title: "Goal", items: ["Fill the 9×9 grid so every row, column and 3×3 box contains the digits 1–9 exactly once.","Given digits are locked. Solo campaign has <b>100 handcrafted predefined levels</b> with exactly one solution, then level 101+ is endless generated (also unique-solution)."], paragraphs: [] },
+      { title: "Modes", items: ["<b>Solo</b> — campaign levels. A wrong digit is not placed and costs a mistake; 3 mistakes ends the run. You get 3 hints. Best clean times are saved per level.","<b>VS Bot / Room race</b> — one shared board, alternating turns. A correct digit scores that cell for you and locks it; a wrong digit costs a mistake. <b>Who starts and which player seat you get are randomized every round.</b>"], paragraphs: [] },
       { title: "Desktop controls", items: ["Click a cell, then type <span class=\"gui-kbd\">1</span>–<span class=\"gui-kbd\">9</span> to place. <span class=\"gui-kbd\">Shift</span>+digit adds a note in any mode.","<span class=\"gui-kbd\">N</span> notes mode · <span class=\"gui-kbd\">←↑↓→</span> / <span class=\"gui-kbd\">WASD</span> move · <span class=\"gui-kbd\">Backspace</span>/<span class=\"gui-kbd\">0</span> erase notes.","<span class=\"gui-kbd\">T</span> hint · <span class=\"gui-kbd\">H</span> help · <span class=\"gui-kbd\">C</span> cheats · <span class=\"gui-kbd\">P</span> pause · <span class=\"gui-kbd\">R</span> restart · right-click toggles notes."], paragraphs: [] },
       { title: "Mobile controls", items: ["Tap a cell, then tap the virtual number pad. Use <b>Notes</b>, <b>Erase</b>, <b>Hint</b> and the on-screen D-pad."], paragraphs: [] }
         ],
@@ -539,9 +721,14 @@ export function mount(root, context = {}) {
     }
 
     /* ----- state factory ----- */
-    function makeLobby(diff, opp) {
+    function makeLobby(diff, opp, level) {
+        const camp = loadCampaign();
+        const lvl = Math.max(1, (Number(level) || camp.unlocked || 1) | 0);
+        const ld = getLevelData(lvl);
+        const isSolo = opp === "none";
         return {
-            v: 1, phase: "lobby", difficulty: diff, opp: opp,
+            v: 2, phase: "lobby", difficulty: isSolo ? ld.difficulty : (diff || ld.difficulty), opp: opp,
+            level: lvl,
             puzzle: new Array(81).fill(0), solution: new Array(81).fill(0),
             grid: new Array(81).fill(0), owner: new Array(81).fill(-1),
             hinted: new Array(81).fill(0),
@@ -553,10 +740,13 @@ export function mount(root, context = {}) {
         };
     }
     function newRound() {
-        const gen = generate(state.difficulty);
+        const solo = state.opp === "none";
+        const level = solo ? Math.max(1, (state.level || 1) | 0) : (state.level || 1);
+        const gen = solo ? getLevelData(level) : generate(state.difficulty);
         const first = (Math.random() < 0.5) ? 0 : 1;   // random first move
         state = {
-            v: 1, phase: "playing", difficulty: state.difficulty, opp: state.opp,
+            v: 2, phase: "playing", difficulty: solo ? gen.difficulty : state.difficulty, opp: state.opp,
+            level: level,
             puzzle: gen.puzzle, solution: gen.solution, grid: gen.puzzle.slice(),
             owner: new Array(81).fill(-1), hinted: new Array(81).fill(0),
             scores: [0, 0], mistakes: [0, 0], hints: [3, 3],
@@ -608,16 +798,42 @@ export function mount(root, context = {}) {
                 break;
             case "difficulty":
                 if (!TARGETS[action.value]) return;
+                if (state.opp === "none") return; // solo uses campaign levels
                 state.difficulty = action.value;
                 if (state.phase !== "lobby") newRound();
                 break;
+            case "level": {
+                const n = Math.max(1, (Number(action.value) || 1) | 0);
+                const camp = loadCampaign();
+                const max = state.opp === "none" ? Math.max(1, camp.unlocked || 1) : 9999;
+                state.level = Math.min(n, max);
+                const ld = getLevelData(state.level);
+                state.difficulty = ld.difficulty;
+                if (state.phase !== "lobby") newRound();
+                break;
+            }
+            case "nextlevel": {
+                if (state.opp !== "none") return;
+                const camp = loadCampaign();
+                const next = Math.max(1, (state.level || 1) + 1);
+                state.level = Math.min(next, Math.max(1, camp.unlocked || 1));
+                const ld = getLevelData(state.level);
+                state.difficulty = ld.difficulty;
+                newRound();
+                break;
+            }
             case "mode":
                 if (online || state.phase !== "lobby") return;
                 if (action.value !== "bot" && action.value !== "none") return;
                 state.opp = action.value;
+                if (state.opp === "none") {
+                    const camp = loadCampaign();
+                    state.level = Math.max(1, state.level || camp.unlocked || 1);
+                    state.difficulty = getLevelData(state.level).difficulty;
+                }
                 break;
             case "lobby":
-                state = makeLobby(state.difficulty, state.opp);
+                state = makeLobby(state.difficulty, state.opp, state.level || 1);
                 break;
             case "place": {
                 if (state.phase !== "playing") return;
@@ -879,15 +1095,24 @@ export function mount(root, context = {}) {
     function lobbyHTML() {
         const versus = state.opp !== "none";
         const my = mySeat();
-        const best = loadBest()[state.difficulty];
-        let h = '<div class="sdk-head"><h3>Sudoku</h3><span class="sdk-tag">' + (versus ? "Race" : "Solo") + "</span></div>";
+        const camp = loadCampaign();
+        let h = '<div class="sdk-head"><h3>Sudoku</h3><span class="sdk-tag">' + (versus ? "Race" : "Campaign") + "</span></div>";
         h += '<div class="sdk-body">';
-        h += '<p class="sdk-sub">' + (versus
-            ? "Turn-based race on one shared board: a correct digit scores that cell for you, a wrong digit costs a mistake (3 = lose). Most cells wins. First turn and player seats are randomized every round."
-            : "A wrong digit is not placed and costs a mistake — three mistakes ends the run. You get 3 hints. Every puzzle has exactly one solution.") + "</p>";
-        h += '<div class="sdk-seg">' + ["easy", "medium", "hard"].map((d) =>
-            '<button class="sdk-btn' + (state.difficulty === d ? " active" : "") +
-            '" type="button" data-act="setdiff" data-diff="' + d + '">' + cap(d) + "</button>").join("") + "</div>";
+        if (versus) {
+            h += '<p class="sdk-sub">Turn-based race on one shared board: a correct digit scores that cell for you, a wrong digit costs a mistake (3 = lose). Most cells wins. First turn and player seats are randomized every round.</p>';
+            h += '<div class="sdk-seg">' + ["easy", "medium", "hard"].map((d) =>
+                '<button class="sdk-btn' + (state.difficulty === d ? " active" : "") +
+                '" type="button" data-act="setdiff" data-diff="' + d + '">' + cap(d) + "</button>").join("") + "</div>";
+        } else {
+            h += '<p class="sdk-sub">Complete 100 handcrafted Sudoku levels (1 solution). Then level 101+ is endless. Wrong digits cost mistakes (3 = game over). You get 3 hints.</p>';
+            const lvl = state.level || 1;
+            const best = bestForLevel(camp, lvl);
+            h += '<div class="sdk-seg">' +
+                '<button class="sdk-btn" type="button" data-act="levelprev">◀</button>' +
+                '<span class="sdk-chip"><b>Level ' + lvl + (lvl > 100 ? ' (Endless)' : '') + '</b></span>' +
+                '<button class="sdk-btn" type="button" data-act="levelnext">▶</button></div>';
+            h += '<p class="sdk-sub">Best time (Lv ' + lvl + '): <b>' + (best ? fmt(best) : "—") + "</b> · Unlocked: <b>" + camp.unlocked + (camp.unlocked > 100 ? '+' : '') + "</b></p>";
+        }
         if (!online) {
             h += '<div class="sdk-seg">' +
                 '<button class="sdk-btn' + (state.opp === "none" ? " active" : "") + '" type="button" data-act="mode" data-mode="none">Solo</button>' +
@@ -895,8 +1120,6 @@ export function mount(root, context = {}) {
         } else {
             h += '<p class="sdk-sub">' + esc(playerName) + ' — you are <b style="color:' + SEAT_COLORS[my] + '">Player ' + (my + 1) + "</b> this round.</p>";
         }
-        if (!versus)
-            h += '<p class="sdk-sub">Best clean time (' + cap(state.difficulty) + "): <b>" + (best ? fmt(best) : "—") + "</b></p>";
         h += "</div>";
         h += '<div class="sdk-foot"><span class="sdk-note">Press Enter to start</span><button class="sdk-btn primary sdk-big" type="button" data-act="start">Start game</button></div>';
         return h;
@@ -906,10 +1129,10 @@ export function mount(root, context = {}) {
         const w = st.winner, time = fmt(elapsed());
         let title, color, reason;
         if (!versus) {
-            title = w === 0 ? "Solved!" : "Out of mistakes";
+            title = w === 0 ? "Level " + (st.level || 1) + " Cleared!" : "Out of mistakes";
             color = w === 0 ? "#059669" : "#dc2626";
             reason = w === 0
-                ? "All 81 cells correct in " + time + " on " + cap(st.difficulty) + "."
+                ? "All 81 cells correct in " + time + " on level " + (st.level || 1) + " (" + cap(st.difficulty) + ")."
                 : "Three wrong digits — run ended at " + time + ".";
         } else if (st.endKind === "elim") {
             title = w === my ? "You win!" : "You lose";
@@ -923,7 +1146,8 @@ export function mount(root, context = {}) {
             color = w === my ? "#059669" : "#dc2626";
             reason = seatName(w) + " filled " + st.scores[w] + " cells vs " + st.scores[1 - w] + " in " + time + ".";
         }
-        let h = '<div class="sdk-head"><h3 style="color:' + color + '">' + title + "</h3><span class=\"sdk-tag\">" + cap(st.difficulty) + "</span></div>";
+        const camp = loadCampaign();
+        let h = '<div class="sdk-head"><h3 style="color:' + color + '">' + title + "</h3><span class=\"sdk-tag\">" + (!versus ? ("Lv " + (st.level || 1)) : cap(st.difficulty)) + "</span></div>";
         h += '<div class="sdk-body"><p class="sdk-sub">' + reason + "</p>";
         if (st.cheated) h += '<span class="sdk-badge">Cheats used — no record saved</span>';
         h += '<div class="sdk-stats">' + chip("Time", time);
@@ -934,9 +1158,12 @@ export function mount(root, context = {}) {
         } else {
             h += chip("Miss", st.mistakes[0] + "/3");
             h += chip("Hints left", st.hints[0]);
+            h += chip("Unlocked", camp.unlocked + (camp.unlocked > 100 ? '+' : ''));
         }
         h += "</div></div>";
-        h += '<div class="sdk-foot"><button class="sdk-btn primary" type="button" data-act="again">Play again</button>' +
+        h += '<div class="sdk-foot">';
+        if (!versus && w === 0) h += '<button class="sdk-btn primary" type="button" data-act="nextlevel">Next level</button>';
+        h += '<button class="sdk-btn' + (versus || w !== 0 ? ' primary' : '') + '" type="button" data-act="again">' + (!versus && w === 0 ? 'Replay' : 'Play again') + '</button>' +
             '<button class="sdk-btn" type="button" data-act="settings">Settings</button></div>';
         return h;
     }
@@ -1023,7 +1250,9 @@ export function mount(root, context = {}) {
             chips += chip("Miss", st.mistakes[my] + "/3");
             chips += chip("Hints", st.hints[my]);
         } else if (st) {
-            const best = loadBest()[st.difficulty];
+            const lvl = st.level || 1;
+            const best = currentLevelBest(lvl);
+            chips += chip("Lv", lvl + (lvl > 100 ? '+' : ''));
             chips += chip("Miss", st.mistakes[0] + "/3");
             chips += chip("Hints", st.hints[0]);
             chips += chip("Best", best ? fmt(best) : "—", null).replace('class="sdk-chip"', 'class="sdk-chip" data-hud="best"');
@@ -1038,8 +1267,9 @@ export function mount(root, context = {}) {
 
         /* HUD controls: update labels, never button.textContent */
         const diffLabel = els.diff.querySelector(".gui-btn-label");
-        if (diffLabel) diffLabel.textContent = cap(st ? st.difficulty : "easy");
-        else els.diff.textContent = cap(st ? st.difficulty : "easy");
+        const diffText = st ? (st.opp === "none" ? ("Lv " + (st.level || 1)) : cap(st.difficulty)) : "Easy";
+        if (diffLabel) diffLabel.textContent = diffText;
+        else els.diff.textContent = diffText;
         els.diff.disabled = !st || blocked();
         els.erasebtn.disabled = !playing || blocked();
         els.notesbtn.disabled = !playing || blocked();
@@ -1177,14 +1407,32 @@ export function mount(root, context = {}) {
             case "restart": doRestart(); break;
             case "diff": {
                 if (!state || blocked()) break;
-                const next = state.difficulty === "easy" ? "medium" : state.difficulty === "medium" ? "hard" : "easy";
-                submitAction({ type: "difficulty", value: next });
+                if (state.opp === "none") {
+                    const camp = loadCampaign();
+                    const next = Math.min((state.level || 1) + 1, Math.max(1, camp.unlocked || 1));
+                    submitAction({ type: "level", value: next });
+                } else {
+                    const next = state.difficulty === "easy" ? "medium" : state.difficulty === "medium" ? "hard" : "easy";
+                    submitAction({ type: "difficulty", value: next });
+                }
                 break;
             }
             case "start": if (!blocked()) submitAction({ type: "start" }); break;
             case "again": if (!blocked()) submitAction({ type: "rematch" }); break;
             case "settings": if (!blocked()) submitAction({ type: "lobby" }); break;
             case "setdiff": if (!blocked()) submitAction({ type: "difficulty", value: actEl.dataset.diff }); break;
+            case "levelprev": {
+                if (blocked() || !state) break;
+                submitAction({ type: "level", value: Math.max(1, (state.level || 1) - 1) });
+                break;
+            }
+            case "levelnext": {
+                if (blocked() || !state) break;
+                const camp = loadCampaign();
+                submitAction({ type: "level", value: Math.min((state.level || 1) + 1, Math.max(1, camp.unlocked || 1)) });
+                break;
+            }
+            case "nextlevel": if (!blocked()) submitAction({ type: "nextlevel" }); break;
             case "mode": if (!blocked()) submitAction({ type: "mode", value: actEl.dataset.mode }); break;
             case "erase": eraseNotes(); break;
             case "notestoggle": if (!blocked()) { notesMode = !notesMode; render(); } break;
@@ -1283,7 +1531,8 @@ export function mount(root, context = {}) {
         const offRoom = room.onRoom?.((nextRoom) => { roomData = nextRoom; render(); });
         if (typeof offRoom === "function") unsubs.push(offRoom);
         if (room.isHost) {
-            state = makeLobby("easy", "human");
+            const camp = loadCampaign();
+            state = makeLobby("easy", "human", camp.unlocked || 1);
             publish();
             // guest acts with the guest seat (seats are randomized per round)
             const offAct = room.onAction?.((action) => applyAction(action, 1 - (state ? state.hostSeat : 0)));
@@ -1298,7 +1547,8 @@ export function mount(root, context = {}) {
             render();
         }
     } else {
-        state = makeLobby("easy", "none");
+        const camp = loadCampaign();
+        state = makeLobby("easy", "none", camp.unlocked || 1);
         render();
     }
 

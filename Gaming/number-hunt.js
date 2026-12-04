@@ -16,7 +16,7 @@ export const META = {
     name: "Number Hunt",
     category: "casual",
     catLabel: "Casual",
-    desc: "Find the secret number from 1 to 100 in 7 tries using hints.",
+    desc: "Find the secret number using higher/lower hints. 100 handcrafted campaign levels, then endless from 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="36" height="36" rx="8" fill="#0ea5e9"/><text x="24" y="30" font-size="17" font-family="inherit" font-weight="800" text-anchor="middle" fill="#fff" stroke="none">?</text><circle cx="38" cy="38" r="8" fill="#f59e0b" stroke="#92400e" stroke-width="2"/><path d="M34.5 38h7M38 34.5v7" stroke="#fff" stroke-width="2.4"/></svg>',
     bg: ["#bae6fd", "#7dd3fc"],
 };
@@ -25,6 +25,10 @@ export const META = {
 const MIN = 1;
 const MAX = 100;
 const ATTEMPTS = 7;
+const CAMPAIGN_LEVELS = 100;
+const STORAGE_KEY = "numberHuntCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+const LEGACY_STORAGE_KEYS = ["numberHuntBest", "numberHuntProgress"];
 
 function rng(seed) {
     let a = seed >>> 0;
@@ -38,30 +42,203 @@ function rng(seed) {
 }
 
 /* Random Number */
-function makeSecret(rnd) {
-    return MIN + Math.floor(rnd() * (MAX - MIN + 1));
+function makeSecret(rnd, min, max) {
+    const lo = Number.isFinite(min) ? min : MIN;
+    const hi = Number.isFinite(max) ? max : MAX;
+    return lo + Math.floor(rnd() * (hi - lo + 1));
 }
 
 /* Higher / Lower Hint */
-function hintOf(secret, guess) {
-    if (guess === secret) return "correct";
-    return guess < secret ? "higher" : "lower";
+function hintOf(secret, guessNum) {
+    if (guessNum === secret) return "correct";
+    return guessNum < secret ? "higher" : "lower";
 }
 
 /* knowledge range: [lo, hi] still possible */
-function narrow(range, guess, hint) {
+function narrow(range, guessNum, hint) {
     let lo = range[0],
         hi = range[1];
-    if (hint === "higher") lo = Math.max(lo, guess + 1);
-    if (hint === "lower") hi = Math.min(hi, guess - 1);
+    if (hint === "higher") lo = Math.max(lo, guessNum + 1);
+    if (hint === "lower") hi = Math.min(hi, guessNum - 1);
     return [lo, hi];
 }
 
+/* 100 handcrafted predefined levels (static, in-file).
+ * Shape: { id, min, max, attempts, secret }
+ * - layout: [min,max] range
+ * - move limit: attempts
+ * - spawn/target: secret (deterministic, handcrafted)
+ * Casual campaign mechanic: curated scenario with clear target. */
+const LEVELS = [
+    { id: 1, min: 1, max: 15, attempts: 6, secret: 9 },
+    { id: 2, min: 1, max: 15, attempts: 5, secret: 4 },
+    { id: 3, min: 1, max: 20, attempts: 6, secret: 17 },
+    { id: 4, min: 1, max: 20, attempts: 6, secret: 6 },
+    { id: 5, min: 1, max: 25, attempts: 6, secret: 21 },
+    { id: 6, min: 1, max: 25, attempts: 6, secret: 11 },
+    { id: 7, min: 1, max: 30, attempts: 6, secret: 3 },
+    { id: 8, min: 1, max: 30, attempts: 6, secret: 24 },
+    { id: 9, min: 1, max: 35, attempts: 7, secret: 28 },
+    { id: 10, min: 1, max: 35, attempts: 7, secret: 15 },
+    { id: 11, min: 1, max: 40, attempts: 7, secret: 37 },
+    { id: 12, min: 1, max: 40, attempts: 7, secret: 12 },
+    { id: 13, min: 1, max: 45, attempts: 7, secret: 29 },
+    { id: 14, min: 1, max: 45, attempts: 7, secret: 41 },
+    { id: 15, min: 1, max: 50, attempts: 7, secret: 7 },
+    { id: 16, min: 1, max: 50, attempts: 7, secret: 33 },
+    { id: 17, min: 1, max: 55, attempts: 7, secret: 48 },
+    { id: 18, min: 1, max: 55, attempts: 7, secret: 19 },
+    { id: 19, min: 1, max: 60, attempts: 7, secret: 52 },
+    { id: 20, min: 1, max: 60, attempts: 7, secret: 25 },
+    { id: 21, min: 10, max: 70, attempts: 7, secret: 44 },
+    { id: 22, min: 1, max: 65, attempts: 7, secret: 58 },
+    { id: 23, min: 1, max: 65, attempts: 7, secret: 14 },
+    { id: 24, min: 1, max: 70, attempts: 7, secret: 63 },
+    { id: 25, min: 1, max: 70, attempts: 7, secret: 36 },
+    { id: 26, min: 5, max: 75, attempts: 7, secret: 22 },
+    { id: 27, min: 1, max: 75, attempts: 7, secret: 69 },
+    { id: 28, min: 1, max: 75, attempts: 7, secret: 47 },
+    { id: 29, min: 1, max: 80, attempts: 7, secret: 8 },
+    { id: 30, min: 1, max: 80, attempts: 7, secret: 73 },
+    { id: 31, min: 1, max: 80, attempts: 7, secret: 55 },
+    { id: 32, min: 10, max: 90, attempts: 7, secret: 31 },
+    { id: 33, min: 1, max: 85, attempts: 7, secret: 77 },
+    { id: 34, min: 1, max: 85, attempts: 7, secret: 42 },
+    { id: 35, min: 1, max: 90, attempts: 7, secret: 16 },
+    { id: 36, min: 1, max: 90, attempts: 7, secret: 84 },
+    { id: 37, min: 1, max: 90, attempts: 7, secret: 59 },
+    { id: 38, min: 5, max: 95, attempts: 7, secret: 71 },
+    { id: 39, min: 1, max: 95, attempts: 7, secret: 23 },
+    { id: 40, min: 1, max: 95, attempts: 7, secret: 88 },
+    { id: 41, min: 1, max: 100, attempts: 7, secret: 64 },
+    { id: 42, min: 1, max: 100, attempts: 7, secret: 27 },
+    { id: 43, min: 1, max: 100, attempts: 7, secret: 91 },
+    { id: 44, min: 1, max: 100, attempts: 7, secret: 13 },
+    { id: 45, min: 1, max: 100, attempts: 7, secret: 76 },
+    { id: 46, min: 1, max: 100, attempts: 7, secret: 38 },
+    { id: 47, min: 1, max: 100, attempts: 7, secret: 52 },
+    { id: 48, min: 1, max: 100, attempts: 7, secret: 85 },
+    { id: 49, min: 1, max: 100, attempts: 7, secret: 19 },
+    { id: 50, min: 1, max: 100, attempts: 7, secret: 67 },
+    { id: 51, min: 10, max: 110, attempts: 7, secret: 54 },
+    { id: 52, min: 1, max: 105, attempts: 7, secret: 93 },
+    { id: 53, min: 1, max: 105, attempts: 7, secret: 32 },
+    { id: 54, min: 1, max: 110, attempts: 7, secret: 101 },
+    { id: 55, min: 1, max: 110, attempts: 7, secret: 46 },
+    { id: 56, min: 1, max: 110, attempts: 7, secret: 78 },
+    { id: 57, min: 5, max: 115, attempts: 7, secret: 62 },
+    { id: 58, min: 1, max: 115, attempts: 7, secret: 109 },
+    { id: 59, min: 1, max: 115, attempts: 7, secret: 24 },
+    { id: 60, min: 1, max: 120, attempts: 7, secret: 87 },
+    { id: 61, min: 1, max: 120, attempts: 7, secret: 35 },
+    { id: 62, min: 1, max: 120, attempts: 7, secret: 113 },
+    { id: 63, min: 10, max: 125, attempts: 7, secret: 68 },
+    { id: 64, min: 1, max: 125, attempts: 7, secret: 17 },
+    { id: 65, min: 1, max: 125, attempts: 7, secret: 96 },
+    { id: 66, min: 1, max: 130, attempts: 8, secret: 121 },
+    { id: 67, min: 1, max: 130, attempts: 8, secret: 43 },
+    { id: 68, min: 1, max: 130, attempts: 8, secret: 74 },
+    { id: 69, min: 1, max: 135, attempts: 8, secret: 128 },
+    { id: 70, min: 1, max: 135, attempts: 8, secret: 56 },
+    { id: 71, min: 5, max: 140, attempts: 8, secret: 99 },
+    { id: 72, min: 1, max: 140, attempts: 8, secret: 21 },
+    { id: 73, min: 1, max: 140, attempts: 8, secret: 134 },
+    { id: 74, min: 1, max: 145, attempts: 8, secret: 67 },
+    { id: 75, min: 1, max: 145, attempts: 8, secret: 118 },
+    { id: 76, min: 10, max: 150, attempts: 8, secret: 39 },
+    { id: 77, min: 1, max: 150, attempts: 8, secret: 142 },
+    { id: 78, min: 1, max: 150, attempts: 8, secret: 83 },
+    { id: 79, min: 1, max: 155, attempts: 8, secret: 26 },
+    { id: 80, min: 1, max: 155, attempts: 8, secret: 147 },
+    { id: 81, min: 1, max: 160, attempts: 8, secret: 53 },
+    { id: 82, min: 1, max: 160, attempts: 8, secret: 131 },
+    { id: 83, min: 5, max: 165, attempts: 8, secret: 112 },
+    { id: 84, min: 1, max: 165, attempts: 8, secret: 72 },
+    { id: 85, min: 1, max: 170, attempts: 8, secret: 158 },
+    { id: 86, min: 1, max: 170, attempts: 8, secret: 34 },
+    { id: 87, min: 1, max: 175, attempts: 8, secret: 94 },
+    { id: 88, min: 1, max: 175, attempts: 8, secret: 163 },
+    { id: 89, min: 10, max: 180, attempts: 8, secret: 47 },
+    { id: 90, min: 1, max: 180, attempts: 8, secret: 139 },
+    { id: 91, min: 1, max: 185, attempts: 8, secret: 171 },
+    { id: 92, min: 1, max: 185, attempts: 8, secret: 66 },
+    { id: 93, min: 1, max: 190, attempts: 8, secret: 124 },
+    { id: 94, min: 1, max: 190, attempts: 8, secret: 183 },
+    { id: 95, min: 5, max: 195, attempts: 8, secret: 81 },
+    { id: 96, min: 1, max: 195, attempts: 8, secret: 152 },
+    { id: 97, min: 1, max: 200, attempts: 8, secret: 29 },
+    { id: 98, min: 1, max: 200, attempts: 8, secret: 177 },
+    { id: 99, min: 1, max: 200, attempts: 8, secret: 108 },
+    { id: 100, min: 1, max: 200, attempts: 8, secret: 164 },
+];
+
+const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
+
+// Endless 101+: deterministic generator. Gradually wider ranges, fair attempt budget.
+function generateEndlessLevel(n) {
+    const num = Math.max(CAMPAIGN_LEVELS + 1, Math.floor(n));
+    const tier = num - CAMPAIGN_LEVELS;
+    const r = rng(num * 2654435761);
+    const span = Math.min(500, 200 + Math.floor(tier * 6) + Math.floor(r() * 20));
+    const offset = Math.floor(r() * Math.min(50, 5 + tier));
+    const min = 1 + offset;
+    const max = min + span - 1;
+    // Attempts: keep fair - at least ceil(log2(span)) + 1, slowly tightening.
+    const optimal = Math.ceil(Math.log2(span));
+    const slack = tier < 30 ? 2 : tier < 80 ? 1 : 1;
+    const attempts = Math.max(optimal + slack, 7);
+    const secret = min + Math.floor(r() * span);
+    return { id: num, min, max, attempts, secret, endless: true };
+}
+
+function getLevel(n) {
+    const num = Math.max(1, Math.floor(n));
+    if (num <= CAMPAIGN_LEVELS) return LEVEL_BY_ID[num] || LEVELS[0];
+    return generateEndlessLevel(num);
+}
+
+function levelGoalText(lvl) {
+    return `${lvl.min}-${lvl.max} in ${lvl.attempts} tries`;
+}
+
+function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestLevel: 0 };
+}
+
+function loadProgress() {
+    try {
+        for (const k of LEGACY_STORAGE_KEYS) localStorage.removeItem(k);
+    } catch (_) { }
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+        const unlocked = Math.max(1, Math.floor(Number(raw.unlocked) || 1));
+        const bestLevel = Math.max(0, Math.floor(Number(raw.bestLevel) || 0));
+        return { schema: PROGRESS_SCHEMA, unlocked, bestLevel };
+    } catch (_) {
+        return freshProgress();
+    }
+}
+
+function saveProgress(p) {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, schema: PROGRESS_SCHEMA }));
+    } catch (_) { }
+}
+
 /* Attempt Counter state */
-function newGame(rnd) {
+function newGame(levelDef) {
+    const lvl = levelDef || { min: MIN, max: MAX, attempts: ATTEMPTS, secret: 50 };
+    const min = Number.isFinite(lvl.min) ? lvl.min : MIN;
+    const max = Number.isFinite(lvl.max) ? lvl.max : MAX;
+    const attempts = Number.isFinite(lvl.attempts) ? lvl.attempts : ATTEMPTS;
+    const secret = Number.isFinite(lvl.secret) ? lvl.secret : makeSecret(Math.random, min, max);
     return {
-        secret: makeSecret(rnd),
-        range: [MIN, MAX],
+        min,
+        max,
+        attempts,
+        secret,
+        range: [min, max],
         tries: 0,
         history: [],
     };
@@ -69,25 +246,31 @@ function newGame(rnd) {
 
 /* apply a guess; returns { g, ev } ev.type = bad|higher|lower|correct|out */
 function guess(g, n) {
+    const min = Number.isFinite(g.min) ? g.min : MIN;
+    const max = Number.isFinite(g.max) ? g.max : MAX;
+    const attempts = Number.isFinite(g.attempts) ? g.attempts : ATTEMPTS;
     if (
         typeof n !== "number" ||
         !isFinite(n) ||
-        n < MIN ||
-        n > MAX ||
+        n < min ||
+        n > max ||
         Math.floor(n) !== n
     ) {
         return { g, ev: { type: "bad" } };
     }
-    if (g.tries >= ATTEMPTS) return { g, ev: { type: "out" } };
+    if (g.tries >= attempts) return { g, ev: { type: "out" } };
     const h = hintOf(g.secret, n);
     const g2 = {
-        secret: g.secret,
+        ...g,
+        min,
+        max,
+        attempts,
         range: narrow(g.range, n, h),
         tries: g.tries + 1,
         history: g.history.concat([{ n, hint: h }]),
     };
     if (h === "correct") return { g: g2, ev: { type: "correct" } };
-    if (g2.tries >= ATTEMPTS) return { g: g2, ev: { type: "out" } };
+    if (g2.tries >= attempts) return { g: g2, ev: { type: "out" } };
     return { g: g2, ev: { type: h } };
 }
 
@@ -206,7 +389,8 @@ export function mount(root, context) {
     app.innerHTML = `
 <div class="ng-hud">
   <span class="ng-chip game-status" data-chip="status"><i class="game-status-dot"></i><span data-hud="status">Press Start to play</span></span>
-  <span class="ng-chip">TRIES <b data-hud="tries">0</b>/${ATTEMPTS}</span>
+  <span class="ng-chip">LEVEL <b data-hud="level">1</b></span>
+  <span class="ng-chip">TRIES <b data-hud="tries">0</b>/<b data-hud="triesMax">${ATTEMPTS}</b></span>
   <span class="ng-chip">LEFT <b data-hud="left">${ATTEMPTS}</b></span>
   <span class="ng-chip">RANGE <b data-hud="range">${MIN}-${MAX}</b></span>
   <span class="ng-chip" data-chip="secret" hidden>SECRET <b data-hud="secret">--</b></span>
@@ -233,16 +417,16 @@ export function mount(root, context) {
   </div>
   <div class="ng-ov" data-ov="start">
     <div class="ng-card">
-      <div class="ng-head"><h2 class="mgp-ov-title">Number Hunt</h2><span class="ng-note">1&ndash;100 &middot; ${ATTEMPTS} tries</span></div>
-      <p class="ng-sub">I picked a secret number between 1 and 100. Each guess tells you to go higher or lower, and the bar shows every number still possible. Find it in ${ATTEMPTS} tries.</p>
-      <div class="ng-foot"><button class="ng-btn" type="button" data-help>How to play</button><button class="ng-btn acc" type="button" data-act="start">Start game</button></div>
+      <div class="ng-head"><h2 class="mgp-ov-title">Number Hunt</h2><span class="ng-note" data-start-note>Level 1 &middot; 1&ndash;15</span></div>
+      <p class="ng-sub" data-start-desc>I picked a secret number. Each guess tells you to go higher or lower, and the bar shows every number still possible. Clear 100 handcrafted levels, then continue into endless mode from level 101+.</p>
+      <div class="ng-foot"><button class="ng-btn" type="button" data-help>How to play</button><button class="ng-btn acc" type="button" data-act="start">Start level</button></div>
     </div>
   </div>
   <div class="ng-ov" data-ov="over" hidden>
     <div class="ng-card">
-      <div class="ng-head"><h2 class="mgp-ov-title" data-ov="title">Game over</h2><span class="ng-note">Press R to replay</span></div>
+      <div class="ng-head"><h2 class="mgp-ov-title" data-ov="title">Game over</h2><span class="ng-note" data-ov="note">Press R to retry</span></div>
       <p class="ng-sub" data-ov="reason"></p>
-      <div class="ng-foot"><span class="ng-note">Press H to reopen the guide</span><button class="ng-btn acc" type="button" data-act="start">Play again</button></div>
+      <div class="ng-foot"><span class="ng-note">Press H to reopen the guide</span><button class="ng-btn acc" type="button" data-act="next" data-ov-action>Next level</button></div>
     </div>
   </div>
   <div class="ng-ov" data-ov="pause" hidden>
@@ -279,8 +463,9 @@ export function mount(root, context) {
         <div>
           <b>Rules</b>
           <ul>
-            <li>You have ${ATTEMPTS} tries to find the secret number from ${MIN} to ${MAX}.</li>
+            <li>Each level gives you a secret number range and a limited number of tries.</li>
             <li>Each wrong guess tells you whether the secret is higher or lower and shrinks the highlighted bar to the numbers still possible.</li>
+            <li>Clear 100 handcrafted campaign levels. Level 101+ continues as endless generated scenarios.</li>
           </ul>
           <div class="ng-foot"><span class="ng-note">Press H to reopen this guide</span><button class="ng-btn acc" type="button" data-help-close>Got it</button></div>
         </div>
@@ -308,11 +493,17 @@ export function mount(root, context) {
     };
     const ovTitle = $('[data-ov="title"]');
     const ovReason = $('[data-ov="reason"]');
+    const ovNote = $('[data-ov="note"]');
+    const ovAction = $("[data-ov-action]");
+    const startNote = $("[data-start-note]");
+    const startDesc = $("[data-start-desc]");
     const cheatGrid = $("[data-cheatgrid]");
     const cheatActs = $("[data-cheatacts]");
     const hud = {
         status: $('[data-hud="status"]'),
+        level: $('[data-hud="level"]'),
         tries: $('[data-hud="tries"]'),
+        triesMax: $('[data-hud="triesMax"]'),
         left: $('[data-hud="left"]'),
         range: $('[data-hud="range"]'),
         secret: $('[data-hud="secret"]'),
@@ -328,6 +519,9 @@ export function mount(root, context) {
     const CHECK = iconSVG("check", { size: 16, strokeWidth: 3 });
 
     /* ---------------- state ---------------- */
+    let progress = loadProgress();
+    let levelNum = Math.max(1, progress.unlocked || 1);
+    let currentLevel = getLevel(levelNum);
     let g = null;
     let running = false,
         wasRunning = false,
@@ -335,7 +529,8 @@ export function mount(root, context) {
     let entry = "";
     let phase = "start"; /* start | play | over */
     let overReady = false,
-        resultWin = false;
+        resultWin = false,
+        nextLevelNum = 1;
     let paused = false,
         cheatsOpen = false,
         helpOpen = false;
@@ -427,17 +622,25 @@ export function mount(root, context) {
     }
 
     function syncUI() {
+        const lvl = currentLevel || getLevel(levelNum);
         const tries = g ? g.tries : 0;
-        const range = g ? g.range : [MIN, MAX];
+        const triesMax = g ? g.attempts : lvl.attempts;
+        const gMin = g ? g.min : lvl.min;
+        const gMax = g ? g.max : lvl.max;
+        const range = g ? g.range : [gMin, gMax];
+        hud.level.textContent = lvl.id > CAMPAIGN_LEVELS ? `${lvl.id}+` : String(lvl.id);
+        hud.level.title = lvl.endless ? `Endless level ${lvl.id}` : `Level ${lvl.id}/${CAMPAIGN_LEVELS}`;
         hud.tries.textContent = String(tries);
-        hud.left.textContent = String(Math.max(0, ATTEMPTS - tries));
+        hud.triesMax.textContent = String(triesMax);
+        hud.left.textContent = String(Math.max(0, triesMax - tries));
         hud.range.textContent = range[0] + "-" + range[1];
-        fillEl.style.left = ((range[0] - MIN) / (MAX - MIN)) * 100 + "%";
-        fillEl.style.width = (Math.max(0, range[1] - range[0] + 1) / (MAX - MIN)) * 100 + "%";
+        const span = Math.max(1, gMax - gMin);
+        fillEl.style.left = ((range[0] - gMin) / span) * 100 + "%";
+        fillEl.style.width = (Math.max(0, range[1] - range[0] + 1) / span) * 100 + "%";
         loEl.textContent = range[0];
         hiEl.textContent = range[1];
         let dots = "";
-        for (let i = 0; i < ATTEMPTS; i++)
+        for (let i = 0; i < triesMax; i++)
             dots += "<i class='" + (i < tries ? "used" : "") + "'></i>";
         triesEl.innerHTML = dots;
         histEl.innerHTML = g
@@ -459,13 +662,20 @@ export function mount(root, context) {
         secretChip.hidden = !cheats.reveal;
         hud.secret.textContent = g ? String(g.secret) : "--";
         const status = paused ? "Paused" : cheatsOpen ? "Cheats open" : helpOpen ? "Guide open"
-            : phase === "start" ? "Press Start to play"
+            : phase === "start" ? `Level ${lvl.id} ready`
                 : phase === "over" ? (resultWin ? "Solved" : "Out of tries")
                     : "Guess the number";
         hud.status.textContent = status;
         hud.status.title = status;
         statusChip.className = "ng-chip game-status" +
             (phase === "over" ? " over" : phase === "play" ? " go" : "");
+
+        if (startNote) startNote.textContent = `Level ${lvl.id}${lvl.endless ? " · Endless" : `/${CAMPAIGN_LEVELS}`} · ${lvl.min}–${lvl.max} · ${lvl.attempts} tries`;
+        if (startDesc) startDesc.textContent = lvl.id === 1
+            ? "I picked a secret number. Each guess tells you to go higher or lower, and the bar shows every number still possible. Clear 100 handcrafted levels, then continue into endless mode from level 101+."
+            : `Find the secret number from ${lvl.min} to ${lvl.max} in ${lvl.attempts} tries. ${lvl.endless ? "Endless mode: scenarios keep getting harder." : `Campaign level ${lvl.id} of ${CAMPAIGN_LEVELS}.`}`;
+        const startBtn = ov.start.querySelector('[data-act="start"]');
+        if (startBtn) startBtn.textContent = (progress.unlocked || 1) > 1 ? `Continue level ${lvl.id}` : "Start level";
 
         ov.start.hidden = phase !== "start" || cheatsOpen || helpOpen || paused;
         ov.over.hidden = phase !== "over" || !overReady || cheatsOpen || helpOpen || paused;
@@ -492,9 +702,28 @@ export function mount(root, context) {
         phase = "over";
         resultWin = win;
         overReady = false;
+        const clearedId = currentLevel ? currentLevel.id : levelNum;
+        if (win) {
+            progress.bestLevel = Math.max(progress.bestLevel || 0, clearedId);
+            progress.unlocked = Math.max(progress.unlocked || 1, clearedId + 1);
+            saveProgress(progress);
+            nextLevelNum = clearedId + 1;
+        } else {
+            nextLevelNum = clearedId;
+        }
         ovTitle.textContent = win ? "You got it!" : "Out of tries";
         ovTitle.className = "mgp-ov-title " + (win ? "mgp-win" : "mgp-lose");
         ovReason.textContent = reason;
+        if (ovNote) ovNote.textContent = win ? "Press R to restart" : "Press R to retry";
+        if (ovAction) {
+            if (win) {
+                ovAction.textContent = clearedId >= CAMPAIGN_LEVELS ? (clearedId === CAMPAIGN_LEVELS ? "Start Endless" : "Next level") : "Next level";
+                ovAction.dataset.act = "next";
+            } else {
+                ovAction.textContent = "Retry level";
+                ovAction.dataset.act = "retry";
+            }
+        }
         syncUI();
         after(600, () => {
             overReady = true;
@@ -510,7 +739,7 @@ export function mount(root, context) {
             wrapEl.classList.remove("ng-shake");
             void wrapEl.offsetWidth;
             wrapEl.classList.add("ng-shake");
-            setHint("Pick a whole number from 1 to 100", "");
+            setHint(`Pick a whole number from ${g.min} to ${g.max}`, "");
             return;
         }
         g = res.g;
@@ -519,17 +748,17 @@ export function mount(root, context) {
         /* cheats only post-process state; the pure guess() rule is untouched */
         if (cheats.quickNarrow && g.range[0] < g.secret && g.range[1] > g.secret) {
             g.range = [
-                Math.max(MIN, g.secret - 3),
-                Math.min(MAX, g.secret + 3),
+                Math.max(g.min, g.secret - 3),
+                Math.min(g.max, g.secret + 3),
             ];
         }
         syncUI();
         if (res.ev.type === "correct") {
             setHint(CHECK + " " + n + " is the secret number!", "ok");
-            finish(
-                true,
-                "Found " + g.secret + " in " + g.tries + " " + (g.tries === 1 ? "try" : "tries") + ". Great narrowing!",
-            );
+            const clearedMsg = currentLevel && currentLevel.id === CAMPAIGN_LEVELS
+                ? `Level 100 cleared! Found ${g.secret} in ${g.tries} ${g.tries === 1 ? "try" : "tries"}. Endless mode unlocked from level 101+.`
+                : `Found ${g.secret} in ${g.tries} ${g.tries === 1 ? "try" : "tries"}. Great narrowing!`;
+            finish(true, clearedMsg);
         } else if (res.ev.type === "out") {
             const h = g.history[g.history.length - 1].hint;
             setHint(
@@ -565,9 +794,11 @@ export function mount(root, context) {
         }
     }
 
-    function startGame() {
+    function startLevel(num) {
         clearTimers();
-        g = newGame(Math.random);
+        levelNum = Math.max(1, Math.floor(Number(num) || levelNum || 1));
+        currentLevel = getLevel(levelNum);
+        g = newGame(currentLevel);
         entry = "";
         running = true;
         wasRunning = true;
@@ -578,10 +809,12 @@ export function mount(root, context) {
         cheatsOpen = false;
         helpOpen = false;
         dispEl.textContent = "--";
-        setHint("Guess the secret number", "");
+        setHint(`Find ${currentLevel.min}-${currentLevel.max} in ${currentLevel.attempts} tries`, "");
         syncFreeze();
         syncUI();
     }
+
+    function startGame() { startLevel(levelNum); }
 
     /* ---------------- overlay toggles ---------------- */
     function toggleHelp(on) {
@@ -647,7 +880,8 @@ export function mount(root, context) {
         if (c === "Enter") {
             if (helpOpen) toggleHelp(false);
             else if (cheatsOpen) toggleCheats(false);
-            else if (phase !== "play") startGame();
+            else if (phase === "start") startLevel(levelNum);
+            else if (phase === "over") startLevel(nextLevelNum);
             else press("ok");
             e.preventDefault();
             return;
@@ -685,11 +919,17 @@ export function mount(root, context) {
         const key = t.closest("[data-k]");
         if (key) { press(key.dataset.k); return; }
         const btn = t.closest("[data-act]");
-        if (btn && btn.dataset.act === "start") startGame();
+        if (btn) {
+            const act = btn.dataset.act;
+            if (act === "start") startLevel(levelNum);
+            else if (act === "next") startLevel(nextLevelNum);
+            else if (act === "retry") startLevel(nextLevelNum || levelNum);
+        }
     });
 
     /* ---------- init ---------- */
-    g = newGame(rng(3));
+    nextLevelNum = levelNum;
+    g = newGame(currentLevel);
     syncUI();
 
     /* ---------- lifecycle ---------- */
@@ -719,10 +959,20 @@ export const _test = {
     MIN,
     MAX,
     ATTEMPTS,
+    CAMPAIGN_LEVELS,
+    STORAGE_KEY,
+    PROGRESS_SCHEMA,
+    LEVELS,
     rng,
     makeSecret,
     hintOf,
     narrow,
     newGame,
     guess,
+    getLevel,
+    generateEndlessLevel,
+    levelGoalText,
+    freshProgress,
+    loadProgress,
+    saveProgress,
 };

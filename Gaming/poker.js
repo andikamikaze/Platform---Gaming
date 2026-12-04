@@ -20,15 +20,19 @@
  * Run `node tools/build-games-manifest.mjs` after editing META.
  */
 
+const CAMPAIGN_VERSION = 1;
+const CAMPAIGN_BEST_KEY = "pokerCampaignBest_v" + CAMPAIGN_VERSION;
+const LEGACY_PROGRESS_KEYS = ["pokerBestLevel"];
+
 export const META = {
     id: "poker", // must match the file name (without .js)
     name: "Poker",
     category: "cards",
     catLabel: "Cards",
-    desc: "Texas Hold'em made simple. Bust the bots, clear random levels.",
+    desc: "Texas Hold'em campaign. Clear 100 curated table scenarios, then endless.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="8" width="17" height="24" rx="3" transform="rotate(-8 15 20)"/><rect x="21" y="6" width="17" height="24" rx="3" transform="rotate(8 29 18)"/><circle cx="16" cy="37" r="8" stroke-dasharray="4 3"/><circle cx="33" cy="38" r="8" stroke-dasharray="4 3"/></svg>',
     bg: ["#fde68a", "#f59e0b"],
-    bestKey: "pokerBestLevel",
+    bestKey: CAMPAIGN_BEST_KEY,
 };
 
 import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
@@ -321,6 +325,114 @@ const AI_POOL = [
     { name: "Rex", color: "#0891b2" },
     { name: "Nova", color: "#7c3aed" },
 ];
+const STYLE_BY_ID = Object.fromEntries(AI_STYLES.map((s) => [s.id, s]));
+const RIVAL = (name, color, styleId, chips) => ({ name, color, style: STYLE_BY_ID[styleId], chips });
+/* 100 handcrafted campaign scenarios. Static data in-file (no external level files).
+ * Shape: { id, sb, bb, playerChips, objective, rivals:[{name,color,style,chips}] }
+ * Winnable/fair: playerChips >= 50*bb and >= every rival chips. */
+const LEVELS = Object.freeze([
+    { id: 1, sb: 10, bb: 20, playerChips: 1400, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "station", 900)] },
+    { id: 2, sb: 10, bb: 20, playerChips: 1400, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "rock", 1000)] },
+    { id: 3, sb: 10, bb: 20, playerChips: 1500, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "station", 1100)] },
+    { id: 4, sb: 10, bb: 20, playerChips: 1500, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "shark", 1200)] },
+    { id: 5, sb: 15, bb: 30, playerChips: 1800, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "rock", 1500)] },
+    { id: 6, sb: 15, bb: 30, playerChips: 1800, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "shark", 1600)] },
+    { id: 7, sb: 15, bb: 30, playerChips: 1900, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "station", 1700)] },
+    { id: 8, sb: 20, bb: 40, playerChips: 2200, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "shark", 1900)] },
+    { id: 9, sb: 20, bb: 40, playerChips: 2200, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "rock", 2000)] },
+    { id: 10, sb: 20, bb: 40, playerChips: 2400, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "maniac", 2100)] },
+    { id: 11, sb: 20, bb: 40, playerChips: 2400, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "rock", 2200)] },
+    { id: 12, sb: 25, bb: 50, playerChips: 2800, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "shark", 2500)] },
+    { id: 13, sb: 25, bb: 50, playerChips: 2800, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "maniac", 2600)] },
+    { id: 14, sb: 25, bb: 50, playerChips: 3000, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "station", 2700)] },
+    { id: 15, sb: 30, bb: 60, playerChips: 3300, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "shark", 3000)] },
+    { id: 16, sb: 30, bb: 60, playerChips: 3300, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "maniac", 3100)] },
+    { id: 17, sb: 30, bb: 60, playerChips: 3400, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "rock", 3200)] },
+    { id: 18, sb: 35, bb: 70, playerChips: 3800, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "shark", 3500)] },
+    { id: 19, sb: 35, bb: 70, playerChips: 3900, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "maniac", 3600)] },
+    { id: 20, sb: 40, bb: 80, playerChips: 4200, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "rock", 4000)] },
+    { id: 21, sb: 20, bb: 40, playerChips: 2600, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "station", 1800), RIVAL("Cole", "#059669", "rock", 1700)] },
+    { id: 22, sb: 20, bb: 40, playerChips: 2600, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "shark", 1900), RIVAL("Rex", "#0891b2", "station", 1800)] },
+    { id: 23, sb: 25, bb: 50, playerChips: 3000, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "rock", 2200), RIVAL("Amber", "#db2777", "shark", 2100)] },
+    { id: 24, sb: 25, bb: 50, playerChips: 3000, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "maniac", 2300), RIVAL("Daisy", "#d97706", "station", 2200)] },
+    { id: 25, sb: 30, bb: 60, playerChips: 3400, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "shark", 2600), RIVAL("Nova", "#7c3aed", "rock", 2500)] },
+    { id: 26, sb: 30, bb: 60, playerChips: 3400, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "maniac", 2700), RIVAL("Cole", "#059669", "shark", 2600)] },
+    { id: 27, sb: 30, bb: 60, playerChips: 3600, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "rock", 2800), RIVAL("Rex", "#0891b2", "station", 2700)] },
+    { id: 28, sb: 35, bb: 70, playerChips: 4000, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "shark", 3100), RIVAL("Amber", "#db2777", "maniac", 3000)] },
+    { id: 29, sb: 35, bb: 70, playerChips: 4000, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "station", 3200), RIVAL("Daisy", "#d97706", "rock", 3100)] },
+    { id: 30, sb: 40, bb: 80, playerChips: 4400, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "maniac", 3500), RIVAL("Nova", "#7c3aed", "shark", 3400)] },
+    { id: 31, sb: 40, bb: 80, playerChips: 4400, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "rock", 3600), RIVAL("Cole", "#059669", "station", 3500)] },
+    { id: 32, sb: 40, bb: 80, playerChips: 4600, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "shark", 3700), RIVAL("Rex", "#0891b2", "maniac", 3600)] },
+    { id: 33, sb: 45, bb: 90, playerChips: 5000, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "station", 4000), RIVAL("Amber", "#db2777", "rock", 3900)] },
+    { id: 34, sb: 45, bb: 90, playerChips: 5000, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "maniac", 4100), RIVAL("Daisy", "#d97706", "shark", 4000)] },
+    { id: 35, sb: 50, bb: 100, playerChips: 5400, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "rock", 4400), RIVAL("Nova", "#7c3aed", "maniac", 4300)] },
+    { id: 36, sb: 30, bb: 60, playerChips: 3600, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "shark", 2800), RIVAL("Cole", "#059669", "rock", 2700)] },
+    { id: 37, sb: 35, bb: 70, playerChips: 4000, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "maniac", 3200), RIVAL("Rex", "#0891b2", "station", 3100)] },
+    { id: 38, sb: 40, bb: 80, playerChips: 4400, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "shark", 3600), RIVAL("Amber", "#db2777", "rock", 3500)] },
+    { id: 39, sb: 45, bb: 90, playerChips: 4800, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "maniac", 3900), RIVAL("Daisy", "#d97706", "shark", 3800)] },
+    { id: 40, sb: 50, bb: 100, playerChips: 5400, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "station", 4400), RIVAL("Nova", "#7c3aed", "rock", 4300)] },
+    { id: 41, sb: 50, bb: 100, playerChips: 5600, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "maniac", 4600), RIVAL("Cole", "#059669", "shark", 4500)] },
+    { id: 42, sb: 55, bb: 110, playerChips: 6000, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "rock", 5000), RIVAL("Rex", "#0891b2", "maniac", 4900)] },
+    { id: 43, sb: 55, bb: 110, playerChips: 6200, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "shark", 5200), RIVAL("Amber", "#db2777", "station", 5100)] },
+    { id: 44, sb: 60, bb: 120, playerChips: 6600, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "rock", 5600), RIVAL("Daisy", "#d97706", "maniac", 5500)] },
+    { id: 45, sb: 60, bb: 120, playerChips: 6800, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "shark", 5800), RIVAL("Nova", "#7c3aed", "rock", 5700)] },
+    { id: 46, sb: 65, bb: 130, playerChips: 7200, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "station", 6200), RIVAL("Cole", "#059669", "maniac", 6100)] },
+    { id: 47, sb: 65, bb: 130, playerChips: 7400, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "shark", 6400), RIVAL("Rex", "#0891b2", "rock", 6300)] },
+    { id: 48, sb: 70, bb: 140, playerChips: 7800, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "maniac", 6800), RIVAL("Amber", "#db2777", "shark", 6700)] },
+    { id: 49, sb: 70, bb: 140, playerChips: 8000, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "station", 7000), RIVAL("Daisy", "#d97706", "rock", 6900)] },
+    { id: 50, sb: 75, bb: 150, playerChips: 8400, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "maniac", 7400), RIVAL("Nova", "#7c3aed", "shark", 7300)] },
+    { id: 51, sb: 40, bb: 80, playerChips: 5000, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "rock", 3200), RIVAL("Cole", "#059669", "station", 3100), RIVAL("Daisy", "#d97706", "shark", 3000)] },
+    { id: 52, sb: 40, bb: 80, playerChips: 5000, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "maniac", 3300), RIVAL("Nova", "#7c3aed", "rock", 3200), RIVAL("Amber", "#db2777", "station", 3100)] },
+    { id: 53, sb: 45, bb: 90, playerChips: 5400, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "shark", 3600), RIVAL("Daisy", "#d97706", "maniac", 3500), RIVAL("Rex", "#0891b2", "rock", 3400)] },
+    { id: 54, sb: 45, bb: 90, playerChips: 5600, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "station", 3800), RIVAL("Amber", "#db2777", "shark", 3700), RIVAL("Cole", "#059669", "maniac", 3600)] },
+    { id: 55, sb: 50, bb: 100, playerChips: 6000, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "rock", 4200), RIVAL("Rex", "#0891b2", "shark", 4100), RIVAL("Nova", "#7c3aed", "station", 4000)] },
+    { id: 56, sb: 50, bb: 100, playerChips: 6200, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "maniac", 4400), RIVAL("Cole", "#059669", "rock", 4300), RIVAL("Daisy", "#d97706", "shark", 4200)] },
+    { id: 57, sb: 55, bb: 110, playerChips: 6600, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "station", 4800), RIVAL("Nova", "#7c3aed", "maniac", 4700), RIVAL("Amber", "#db2777", "rock", 4600)] },
+    { id: 58, sb: 55, bb: 110, playerChips: 6800, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "shark", 5000), RIVAL("Daisy", "#d97706", "station", 4900), RIVAL("Rex", "#0891b2", "maniac", 4800)] },
+    { id: 59, sb: 60, bb: 120, playerChips: 7200, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "rock", 5400), RIVAL("Amber", "#db2777", "shark", 5300), RIVAL("Cole", "#059669", "station", 5200)] },
+    { id: 60, sb: 60, bb: 120, playerChips: 7400, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "maniac", 5600), RIVAL("Rex", "#0891b2", "rock", 5500), RIVAL("Nova", "#7c3aed", "shark", 5400)] },
+    { id: 61, sb: 65, bb: 130, playerChips: 7800, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "station", 6000), RIVAL("Cole", "#059669", "maniac", 5900), RIVAL("Daisy", "#d97706", "rock", 5800)] },
+    { id: 62, sb: 65, bb: 130, playerChips: 8000, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "shark", 6200), RIVAL("Nova", "#7c3aed", "station", 6100), RIVAL("Amber", "#db2777", "maniac", 6000)] },
+    { id: 63, sb: 70, bb: 140, playerChips: 8400, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "rock", 6600), RIVAL("Daisy", "#d97706", "shark", 6500), RIVAL("Rex", "#0891b2", "station", 6400)] },
+    { id: 64, sb: 70, bb: 140, playerChips: 8600, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "maniac", 6800), RIVAL("Amber", "#db2777", "rock", 6700), RIVAL("Cole", "#059669", "shark", 6600)] },
+    { id: 65, sb: 75, bb: 150, playerChips: 9000, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "station", 7200), RIVAL("Rex", "#0891b2", "maniac", 7100), RIVAL("Nova", "#7c3aed", "rock", 7000)] },
+    { id: 66, sb: 50, bb: 100, playerChips: 6400, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "shark", 4600), RIVAL("Cole", "#059669", "maniac", 4500), RIVAL("Daisy", "#d97706", "rock", 4400)] },
+    { id: 67, sb: 55, bb: 110, playerChips: 6800, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "station", 5000), RIVAL("Nova", "#7c3aed", "shark", 4900), RIVAL("Amber", "#db2777", "maniac", 4800)] },
+    { id: 68, sb: 60, bb: 120, playerChips: 7200, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "rock", 5400), RIVAL("Daisy", "#d97706", "station", 5300), RIVAL("Rex", "#0891b2", "shark", 5200)] },
+    { id: 69, sb: 60, bb: 120, playerChips: 7400, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "maniac", 5600), RIVAL("Amber", "#db2777", "rock", 5500), RIVAL("Cole", "#059669", "station", 5400)] },
+    { id: 70, sb: 65, bb: 130, playerChips: 7800, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "shark", 6000), RIVAL("Rex", "#0891b2", "maniac", 5900), RIVAL("Nova", "#7c3aed", "rock", 5800)] },
+    { id: 71, sb: 65, bb: 130, playerChips: 8000, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "station", 6200), RIVAL("Cole", "#059669", "shark", 6100), RIVAL("Daisy", "#d97706", "maniac", 6000)] },
+    { id: 72, sb: 70, bb: 140, playerChips: 8400, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "rock", 6600), RIVAL("Nova", "#7c3aed", "station", 6500), RIVAL("Amber", "#db2777", "shark", 6400)] },
+    { id: 73, sb: 70, bb: 140, playerChips: 8600, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "maniac", 6800), RIVAL("Daisy", "#d97706", "rock", 6700), RIVAL("Rex", "#0891b2", "station", 6600)] },
+    { id: 74, sb: 75, bb: 150, playerChips: 9000, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "shark", 7200), RIVAL("Amber", "#db2777", "maniac", 7100), RIVAL("Cole", "#059669", "rock", 7000)] },
+    { id: 75, sb: 75, bb: 150, playerChips: 9200, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "station", 7400), RIVAL("Rex", "#0891b2", "shark", 7300), RIVAL("Nova", "#7c3aed", "maniac", 7200)] },
+    { id: 76, sb: 80, bb: 160, playerChips: 9600, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "rock", 7800), RIVAL("Cole", "#059669", "station", 7700), RIVAL("Daisy", "#d97706", "shark", 7600)] },
+    { id: 77, sb: 80, bb: 160, playerChips: 9800, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "maniac", 8000), RIVAL("Nova", "#7c3aed", "rock", 7900), RIVAL("Amber", "#db2777", "station", 7800)] },
+    { id: 78, sb: 80, bb: 160, playerChips: 10000, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "shark", 8200), RIVAL("Daisy", "#d97706", "maniac", 8100), RIVAL("Rex", "#0891b2", "rock", 8000)] },
+    { id: 79, sb: 85, bb: 170, playerChips: 10400, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "station", 8600), RIVAL("Amber", "#db2777", "shark", 8500), RIVAL("Cole", "#059669", "maniac", 8400)] },
+    { id: 80, sb: 85, bb: 170, playerChips: 10600, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "rock", 8800), RIVAL("Rex", "#0891b2", "station", 8700), RIVAL("Nova", "#7c3aed", "shark", 8600)] },
+    { id: 81, sb: 90, bb: 180, playerChips: 11000, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "maniac", 9200), RIVAL("Cole", "#059669", "rock", 9100), RIVAL("Daisy", "#d97706", "station", 9000)] },
+    { id: 82, sb: 90, bb: 180, playerChips: 11200, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "shark", 9400), RIVAL("Nova", "#7c3aed", "maniac", 9300), RIVAL("Amber", "#db2777", "rock", 9200)] },
+    { id: 83, sb: 90, bb: 180, playerChips: 11400, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "station", 9600), RIVAL("Daisy", "#d97706", "shark", 9500), RIVAL("Rex", "#0891b2", "maniac", 9400)] },
+    { id: 84, sb: 95, bb: 190, playerChips: 11800, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "rock", 10000), RIVAL("Amber", "#db2777", "station", 9900), RIVAL("Cole", "#059669", "shark", 9800)] },
+    { id: 85, sb: 95, bb: 190, playerChips: 12000, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "maniac", 10200), RIVAL("Rex", "#0891b2", "rock", 10100), RIVAL("Nova", "#7c3aed", "station", 10000)] },
+    { id: 86, sb: 100, bb: 200, playerChips: 12400, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "shark", 10600), RIVAL("Cole", "#059669", "maniac", 10500), RIVAL("Daisy", "#d97706", "rock", 10400)] },
+    { id: 87, sb: 100, bb: 200, playerChips: 12600, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "station", 10800), RIVAL("Nova", "#7c3aed", "shark", 10700), RIVAL("Amber", "#db2777", "maniac", 10600)] },
+    { id: 88, sb: 100, bb: 200, playerChips: 12800, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "rock", 11000), RIVAL("Daisy", "#d97706", "station", 10900), RIVAL("Rex", "#0891b2", "shark", 10800)] },
+    { id: 89, sb: 105, bb: 210, playerChips: 13200, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "maniac", 11400), RIVAL("Amber", "#db2777", "rock", 11300), RIVAL("Cole", "#059669", "station", 11200)] },
+    { id: 90, sb: 105, bb: 210, playerChips: 13400, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "shark", 11600), RIVAL("Rex", "#0891b2", "maniac", 11500), RIVAL("Nova", "#7c3aed", "rock", 11400)] },
+    { id: 91, sb: 110, bb: 220, playerChips: 13800, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "station", 12000), RIVAL("Cole", "#059669", "shark", 11900), RIVAL("Daisy", "#d97706", "maniac", 11800)] },
+    { id: 92, sb: 110, bb: 220, playerChips: 14000, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "rock", 12200), RIVAL("Nova", "#7c3aed", "station", 12100), RIVAL("Amber", "#db2777", "shark", 12000)] },
+    { id: 93, sb: 115, bb: 230, playerChips: 14400, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "maniac", 12600), RIVAL("Daisy", "#d97706", "rock", 12500), RIVAL("Rex", "#0891b2", "station", 12400)] },
+    { id: 94, sb: 115, bb: 230, playerChips: 14600, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "shark", 12800), RIVAL("Amber", "#db2777", "maniac", 12700), RIVAL("Cole", "#059669", "rock", 12600)] },
+    { id: 95, sb: 120, bb: 240, playerChips: 15000, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "station", 13200), RIVAL("Rex", "#0891b2", "shark", 13100), RIVAL("Nova", "#7c3aed", "maniac", 13000)] },
+    { id: 96, sb: 120, bb: 240, playerChips: 15200, objective: "Bust all rivals", rivals: [RIVAL("Amber", "#db2777", "rock", 13600), RIVAL("Cole", "#059669", "station", 13500), RIVAL("Daisy", "#d97706", "shark", 13400)] },
+    { id: 97, sb: 125, bb: 250, playerChips: 15600, objective: "Bust all rivals", rivals: [RIVAL("Rex", "#0891b2", "maniac", 14000), RIVAL("Nova", "#7c3aed", "rock", 13900), RIVAL("Amber", "#db2777", "station", 13800)] },
+    { id: 98, sb: 125, bb: 250, playerChips: 15800, objective: "Bust all rivals", rivals: [RIVAL("Cole", "#059669", "shark", 14200), RIVAL("Daisy", "#d97706", "maniac", 14100), RIVAL("Rex", "#0891b2", "rock", 14000)] },
+    { id: 99, sb: 130, bb: 260, playerChips: 16200, objective: "Bust all rivals", rivals: [RIVAL("Nova", "#7c3aed", "station", 14600), RIVAL("Amber", "#db2777", "shark", 14500), RIVAL("Cole", "#059669", "maniac", 14400)] },
+    { id: 100, sb: 130, bb: 260, playerChips: 16600, objective: "Bust all rivals", rivals: [RIVAL("Daisy", "#d97706", "maniac", 15000), RIVAL("Rex", "#0891b2", "shark", 14900), RIVAL("Nova", "#7c3aed", "rock", 14800)] },
+]);
+
 /* AI betting decision: strong raise/call, medium call, weak fold.
  * style tweaks thresholds (bias) and raise frequency (aggr).
  * timid (cheat): never raise, fold to any bet. */
@@ -351,29 +463,51 @@ function aiDecide(strength, toCall, pot, chips, rand, style, timid) {
 }
 
 /* ================================================================ */
-/* Random level generator — guaranteed winnable                      */
+/* Campaign levels — 100 handcrafted, 101+ endless generator         */
 /* ================================================================ */
-/* Every level: player stack >= 50 BB and >= every rival stack, so the
- * level can always be cleared. Blinds double per level (capped), rival
- * count / names / styles / stacks are random. Stack carries over. */
-function genLevel(num, carry, rng) {
+function cloneLevel(level, num) {
+    return {
+        id: level.id || num,
+        num,
+        sb: level.sb,
+        bb: level.bb,
+        playerChips: level.playerChips,
+        objective: level.objective || "Bust all rivals",
+        rivals: level.rivals.map((r) => ({ name: r.name, color: r.color, style: r.style, chips: r.chips })),
+    };
+}
+
+function getCampaignLevel(num, carry, rng) {
+    if (num <= LEVELS.length) return cloneLevel(LEVELS[num - 1], num);
+    return genEndlessLevel(num, carry, rng);
+}
+
+/* Endless 101+: random but winnable/fair scenarios. Player stack >= 50 BB
+ * and never smaller than any rival stack. Blinds scale gradually, rival
+ * count/styles/stacks vary. Stack carries over with a guaranteed floor. */
+function genEndlessLevel(num, carry, rng) {
     rng = rng || Math.random;
-    const bb = 20 * Math.pow(2, Math.min(num - 1, 3)); /* 20, 40, 80, 160 cap */
-    const sb = bb / 2;
+    const tier = Math.max(0, num - LEVELS.length - 1);
+    const bb = Math.min(500, 160 + tier * 10); /* gradual climb past L100 */
+    const sb = Math.floor(bb / 2);
     const floor = bb * 50;
     const playerChips = Math.max(floor, Math.ceil((carry || 0) / 10) * 10);
-    const maxR = Math.min(3, num);
-    const count = 1 + Math.floor(rng() * maxR);
+    const count = 2 + (tier % 2); /* 2-3 rivals */
     const pool = AI_POOL.slice();
     const rivals = [];
     for (let i = 0; i < count; i++) {
         const meta = pool.splice((rng() * pool.length) | 0, 1)[0];
         const style = AI_STYLES[(rng() * AI_STYLES.length) | 0];
-        let chips = bb * (30 + ((rng() * 31) | 0)); /* 30..60 BB */
+        let chips = bb * (34 + ((rng() * 25) | 0)); /* 34..58 BB */
         chips = Math.min(chips, playerChips); /* winnable guarantee */
         rivals.push({ name: meta.name, color: meta.color, style, chips });
     }
-    return { num, sb, bb, playerChips, rivals };
+    return { id: num, num, sb, bb, playerChips, objective: "Bust all rivals", rivals };
+}
+
+/* Back-compat: genLevel returns campaign level for 1-100, endless for 101+. */
+function genLevel(num, carry, rng) {
+    return getCampaignLevel(num, carry, rng);
 }
 
 /* ================================================================ */
@@ -998,7 +1132,8 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Goal", items: [
               "Win pots with the best hand at showdown, or by making everyone else fold.",
-              "Offline: bust all rivals to clear the level. Levels are random but always winnable \u2014 your stack is at least 50 big blinds and never smaller than any rival's.",
+              "Offline campaign: clear 100 handcrafted table scenarios by busting every rival. Level 101+ switches to endless fair/random scenarios.",
+              "Every scenario is winnable \u2014 your stack is at least 50 big blinds and never smaller than any rival's.",
               "Online: heads-up match, bust your opponent. Seats and the first button are drawn at random.",
             ] },
             { title: "A hand in 4 steps", items: [
@@ -1119,11 +1254,21 @@ export function mount(root, context = {}) {
     }
 
     /* ---------- best level (localStorage, guarded) ---------- */
+    function clearLegacyProgress() {
+        try {
+            LEGACY_PROGRESS_KEYS.forEach((k) => { if (k !== META.bestKey) localStorage.removeItem(k); });
+        } catch (e) { /* storage blocked */ }
+    }
     function readBest() {
-        try { return Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { return 0; }
+        try {
+            const raw = localStorage.getItem(META.bestKey);
+            if (raw == null) { clearLegacyProgress(); return 0; }
+            const n = Number(raw);
+            return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+        } catch (e) { return 0; }
     }
     function writeBest(v) {
-        try { localStorage.setItem(META.bestKey, String(v)); } catch (e) { }
+        try { localStorage.setItem(META.bestKey, String(Math.max(0, Math.floor(v)))); } catch (e) { }
     }
     let best = readBest();
 
@@ -1407,7 +1552,16 @@ export function mount(root, context = {}) {
             labelOf(startBtn).textContent = "Deal level 1";
         }
         levelTitleEl.textContent = "Level " + S.level.num + " cleared!";
-        levelSubEl.textContent = "Next level: higher blinds, fresh random rivals. Your stack carries over (with a guaranteed top-up, so every level stays winnable).";
+        const nextNum = S.level.num + 1;
+        if (nextNum <= LEVELS.length) {
+            const nl = LEVELS[nextNum - 1];
+            levelSubEl.textContent = "Next: Level " + nextNum + " / " + LEVELS.length + " (curated) · " + nl.rivals.length +
+                " rival(s) · blinds " + nl.sb + "/" + nl.bb + " · starting stack " + nl.playerChips + ".";
+        } else if (S.level.num === LEVELS.length) {
+            levelSubEl.textContent = "Campaign complete! Level 101+ is Endless mode: fair random scenarios with rising blinds. Your stack carries over with a guaranteed floor.";
+        } else {
+            levelSubEl.textContent = "Endless mode: next random fair scenario with rising pressure. Your stack carries over with a guaranteed floor.";
+        }
         if (S.over) {
             if (online) {
                 const iWon = S.over.winSeat === mySeat;
@@ -1667,5 +1821,7 @@ export function mount(root, context = {}) {
 export const _test = {
     makeDeck, shuffle, eval5, evalBest, compareHands,
     holeStrength, strengthOf, aiDecide, AI_STYLES, AI_POOL,
+    LEVELS, getCampaignLevel, genEndlessLevel, cloneLevel,
     genLevel, computePots, legalMoves, createGame,
+    CAMPAIGN_BEST_KEY, LEGACY_PROGRESS_KEYS,
 };

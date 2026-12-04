@@ -219,12 +219,15 @@ export const META = {
     bestKey: "littleDetectiveBest",
 };
 
-/* ---------- tuning ---------- */
+/* ---------- tuning / campaign ---------- */
 const CASE_TIME = 300;
-const CASE_COUNT = 3;
+const CAMPAIGN_LEVELS = 100;
 const STAGE_IDS = ["where", "what", "when", "who", "how", "why"];
 const PLAYER_HUE = "#2563eb";
 const SUSPECT_HUES = ["#2563eb", "#7c3aed", "#dc2626", "#059669"];
+const PROGRESS_KEY = "littleDetectiveCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+const LEGACY_BEST_KEY = "littleDetectiveBest";
 
 /* ---------- helpers ---------- */
 function mulberry32(a) {
@@ -522,6 +525,116 @@ const THEMES = [
     },
 ];
 
+/* ---------- handcrafted campaign levels (1-100) ---------- */
+/* Each entry is a static authored case spec in this file (no external data).
+ * 101+ uses the endless generator (generateEndlessCase).
+ * Shape: {id, theme, variant, culprit, cast[4], keyTypes[3], exon[2], claims[4], tDisp[4], time}
+ */
+const LEVELS = [
+  { id:  1, theme:"cake", variant:0, culprit:"priya", cast:["ivy","gigi","theo","priya"], keyTypes:[0,1,2], exon:["gigi","theo"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:300 },
+  { id:  2, theme:"lamp", variant:0, culprit:"jax", cast:["priya","ivy","jax","sam"], keyTypes:[1,0,2], exon:["sam","priya"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:300 },
+  { id:  3, theme:"ring", variant:0, culprit:"omar", cast:["sam","omar","nora","ava"], keyTypes:[2,1,0], exon:["sam","nora"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:300 },
+  { id:  4, theme:"cake", variant:1, culprit:"sam", cast:["sam","ravi","priya","jax"], keyTypes:[0,2,1], exon:["priya","jax"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:300 },
+  { id:  5, theme:"lamp", variant:1, culprit:"priya", cast:["nora","ava","ravi","priya"], keyTypes:[1,2,0], exon:["ravi","nora"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:300 },
+  { id:  6, theme:"ring", variant:1, culprit:"jax", cast:["theo","ben","jax","gigi"], keyTypes:[2,0,1], exon:["theo","ben"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:300 },
+  { id:  7, theme:"cake", variant:2, culprit:"gigi", cast:["omar","gigi","priya","jax"], keyTypes:[0,1,2], exon:["priya","jax"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:300 },
+  { id:  8, theme:"lamp", variant:2, culprit:"theo", cast:["theo","omar","sam","ben"], keyTypes:[1,0,2], exon:["ben","omar"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:300 },
+  { id:  9, theme:"ring", variant:2, culprit:"ben", cast:["mia","jax","omar","ben"], keyTypes:[2,1,0], exon:["mia","jax"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:300 },
+  { id: 10, theme:"cake", variant:0, culprit:"ivy", cast:["ravi","mia","ivy","ava"], keyTypes:[0,2,1], exon:["mia","ava"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:300 },
+  { id: 11, theme:"lamp", variant:0, culprit:"gigi", cast:["ivy","gigi","theo","ben"], keyTypes:[1,2,0], exon:["ben","ivy"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:300 },
+  { id: 12, theme:"ring", variant:0, culprit:"theo", cast:["theo","ivy","gigi","mia"], keyTypes:[2,0,1], exon:["ivy","gigi"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:300 },
+  { id: 13, theme:"cake", variant:1, culprit:"ben", cast:["sam","priya","ivy","ben"], keyTypes:[0,1,2], exon:["priya","ivy"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:300 },
+  { id: 14, theme:"lamp", variant:1, culprit:"ava", cast:["omar","sam","ava","nora"], keyTypes:[1,0,2], exon:["nora","omar"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:300 },
+  { id: 15, theme:"ring", variant:1, culprit:"ravi", cast:["nora","ravi","gigi","mia"], keyTypes:[2,1,0], exon:["nora","gigi"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:300 },
+  { id: 16, theme:"cake", variant:2, culprit:"mia", cast:["mia","nora","ava","ravi"], keyTypes:[0,2,1], exon:["ava","ravi"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:300 },
+  { id: 17, theme:"lamp", variant:2, culprit:"nora", cast:["gigi","theo","ben","nora"], keyTypes:[1,2,0], exon:["ben","gigi"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:300 },
+  { id: 18, theme:"ring", variant:2, culprit:"ava", cast:["jax","gigi","ava","priya"], keyTypes:[2,0,1], exon:["jax","gigi"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:300 },
+  { id: 19, theme:"cake", variant:0, culprit:"ravi", cast:["priya","ravi","ava","sam"], keyTypes:[0,1,2], exon:["ava","sam"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:300 },
+  { id: 20, theme:"lamp", variant:0, culprit:"mia", cast:["mia","priya","jax","omar"], keyTypes:[1,0,2], exon:["omar","priya"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:300 },
+  { id: 21, theme:"ring", variant:0, culprit:"jax", cast:["ava","ravi","mia","jax"], keyTypes:[2,1,0], exon:["ava","ravi"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:285 },
+  { id: 22, theme:"cake", variant:1, culprit:"omar", cast:["ben","ivy","omar","theo"], keyTypes:[0,2,1], exon:["ivy","theo"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:285 },
+  { id: 23, theme:"lamp", variant:1, culprit:"sam", cast:["mia","sam","ivy","gigi"], keyTypes:[1,2,0], exon:["gigi","mia"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:285 },
+  { id: 24, theme:"ring", variant:1, culprit:"priya", cast:["priya","sam","ben","ivy"], keyTypes:[2,0,1], exon:["sam","ben"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:285 },
+  { id: 25, theme:"cake", variant:2, culprit:"jax", cast:["nora","omar","sam","jax"], keyTypes:[0,1,2], exon:["omar","sam"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:285 },
+  { id: 26, theme:"lamp", variant:2, culprit:"omar", cast:["mia","nora","omar","ravi"], keyTypes:[1,0,2], exon:["ravi","mia"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:285 },
+  { id: 27, theme:"ring", variant:2, culprit:"sam", cast:["ravi","sam","nora","ava"], keyTypes:[2,1,0], exon:["ravi","nora"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:285 },
+  { id: 28, theme:"cake", variant:0, culprit:"ben", cast:["ben","gigi","theo","nora"], keyTypes:[0,2,1], exon:["theo","nora"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:285 },
+  { id: 29, theme:"lamp", variant:0, culprit:"ivy", cast:["priya","jax","gigi","ivy"], keyTypes:[1,2,0], exon:["gigi","priya"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:285 },
+  { id: 30, theme:"ring", variant:0, culprit:"gigi", cast:["sam","priya","gigi","ava"], keyTypes:[2,0,1], exon:["sam","priya"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:285 },
+  { id: 31, theme:"cake", variant:1, culprit:"theo", cast:["omar","theo","priya","jax"], keyTypes:[0,1,2], exon:["priya","jax"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:285 },
+  { id: 32, theme:"lamp", variant:1, culprit:"ben", cast:["ben","ava","ravi","mia"], keyTypes:[1,0,2], exon:["mia","ava"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:285 },
+  { id: 33, theme:"ring", variant:1, culprit:"ivy", cast:["theo","ben","ava","ivy"], keyTypes:[2,1,0], exon:["theo","ben"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:285 },
+  { id: 34, theme:"cake", variant:2, culprit:"gigi", cast:["omar","theo","gigi","jax"], keyTypes:[0,2,1], exon:["theo","jax"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:285 },
+  { id: 35, theme:"lamp", variant:2, culprit:"mia", cast:["ivy","mia","sam","ben"], keyTypes:[1,2,0], exon:["ben","ivy"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:285 },
+  { id: 36, theme:"ring", variant:2, culprit:"nora", cast:["nora","jax","omar","sam"], keyTypes:[2,0,1], exon:["jax","omar"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:285 },
+  { id: 37, theme:"cake", variant:0, culprit:"ava", cast:["ravi","mia","nora","ava"], keyTypes:[0,1,2], exon:["mia","nora"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:285 },
+  { id: 38, theme:"lamp", variant:0, culprit:"ravi", cast:["ivy","gigi","ravi","ben"], keyTypes:[1,0,2], exon:["ben","ivy"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:285 },
+  { id: 39, theme:"ring", variant:0, culprit:"mia", cast:["nora","mia","gigi","theo"], keyTypes:[2,1,0], exon:["nora","gigi"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:285 },
+  { id: 40, theme:"cake", variant:1, culprit:"nora", cast:["nora","priya","ivy","gigi"], keyTypes:[0,2,1], exon:["ivy","gigi"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:285 },
+  { id: 41, theme:"lamp", variant:1, culprit:"ava", cast:["omar","sam","priya","ava"], keyTypes:[1,2,0], exon:["priya","omar"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:270 },
+  { id: 42, theme:"ring", variant:1, culprit:"sam", cast:["jax","omar","sam","priya"], keyTypes:[2,0,1], exon:["jax","omar"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:270 },
+  { id: 43, theme:"cake", variant:2, culprit:"priya", cast:["mia","priya","ava","ravi"], keyTypes:[0,1,2], exon:["ava","ravi"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:270 },
+  { id: 44, theme:"lamp", variant:2, culprit:"jax", cast:["jax","theo","ben","ava"], keyTypes:[1,0,2], exon:["ava","theo"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:270 },
+  { id: 45, theme:"ring", variant:2, culprit:"omar", cast:["jax","gigi","theo","omar"], keyTypes:[2,1,0], exon:["jax","gigi"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:270 },
+  { id: 46, theme:"cake", variant:0, culprit:"sam", cast:["ben","ivy","sam","theo"], keyTypes:[0,2,1], exon:["ivy","theo"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:270 },
+  { id: 47, theme:"lamp", variant:0, culprit:"priya", cast:["sam","priya","jax","omar"], keyTypes:[1,2,0], exon:["omar","sam"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:270 },
+  { id: 48, theme:"ring", variant:0, culprit:"jax", cast:["jax","ravi","mia","nora"], keyTypes:[2,0,1], exon:["ravi","mia"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:270 },
+  { id: 49, theme:"cake", variant:1, culprit:"gigi", cast:["ben","ivy","ravi","gigi"], keyTypes:[0,1,2], exon:["ivy","ravi"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:270 },
+  { id: 50, theme:"lamp", variant:1, culprit:"theo", cast:["mia","nora","theo","gigi"], keyTypes:[1,0,2], exon:["gigi","mia"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:270 },
+  { id: 51, theme:"ring", variant:1, culprit:"ben", cast:["gigi","ben","priya","ivy"], keyTypes:[2,1,0], exon:["gigi","priya"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:270 },
+  { id: 52, theme:"cake", variant:2, culprit:"ivy", cast:["ivy","omar","sam","priya"], keyTypes:[0,2,1], exon:["sam","priya"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:270 },
+  { id: 53, theme:"lamp", variant:2, culprit:"gigi", cast:["mia","nora","ava","gigi"], keyTypes:[1,2,0], exon:["ava","mia"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:270 },
+  { id: 54, theme:"ring", variant:2, culprit:"theo", cast:["ravi","priya","theo","ava"], keyTypes:[2,0,1], exon:["ravi","priya"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:270 },
+  { id: 55, theme:"cake", variant:0, culprit:"ben", cast:["ava","ben","theo","nora"], keyTypes:[0,1,2], exon:["theo","nora"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:270 },
+  { id: 56, theme:"lamp", variant:0, culprit:"ava", cast:["ava","jax","gigi","theo"], keyTypes:[1,0,2], exon:["theo","jax"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:270 },
+  { id: 57, theme:"ring", variant:0, culprit:"ravi", cast:["sam","priya","jax","ravi"], keyTypes:[2,1,0], exon:["sam","priya"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:270 },
+  { id: 58, theme:"cake", variant:1, culprit:"mia", cast:["omar","sam","mia","jax"], keyTypes:[0,2,1], exon:["sam","jax"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:270 },
+  { id: 59, theme:"lamp", variant:1, culprit:"nora", cast:["jax","nora","ravi","mia"], keyTypes:[1,2,0], exon:["mia","jax"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:270 },
+  { id: 60, theme:"ring", variant:1, culprit:"ava", cast:["ava","ben","ivy","ravi"], keyTypes:[2,0,1], exon:["ben","ivy"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:270 },
+  { id: 61, theme:"cake", variant:2, culprit:"ravi", cast:["omar","theo","ben","ravi"], keyTypes:[0,1,2], exon:["theo","ben"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:240 },
+  { id: 62, theme:"lamp", variant:2, culprit:"mia", cast:["ivy","gigi","mia","ben"], keyTypes:[1,0,2], exon:["ben","ivy"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:240 },
+  { id: 63, theme:"ring", variant:2, culprit:"jax", cast:["priya","jax","omar","sam"], keyTypes:[2,1,0], exon:["priya","omar"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:240 },
+  { id: 64, theme:"cake", variant:0, culprit:"omar", cast:["omar","mia","nora","ava"], keyTypes:[0,2,1], exon:["nora","ava"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:240 },
+  { id: 65, theme:"lamp", variant:0, culprit:"sam", cast:["ava","ravi","priya","sam"], keyTypes:[1,2,0], exon:["priya","ava"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:240 },
+  { id: 66, theme:"ring", variant:0, culprit:"priya", cast:["nora","ava","priya","theo"], keyTypes:[2,0,1], exon:["nora","ava"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:240 },
+  { id: 67, theme:"cake", variant:1, culprit:"jax", cast:["theo","jax","ivy","gigi"], keyTypes:[0,1,2], exon:["ivy","gigi"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:240 },
+  { id: 68, theme:"lamp", variant:1, culprit:"omar", cast:["omar","sam","priya","jax"], keyTypes:[1,0,2], exon:["jax","sam"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:240 },
+  { id: 69, theme:"ring", variant:1, culprit:"sam", cast:["jax","omar","theo","sam"], keyTypes:[2,1,0], exon:["jax","omar"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:240 },
+  { id: 70, theme:"cake", variant:2, culprit:"ben", cast:["mia","jax","ben","ravi"], keyTypes:[0,2,1], exon:["jax","ravi"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:240 },
+  { id: 71, theme:"lamp", variant:2, culprit:"ivy", cast:["ravi","ivy","ben","ava"], keyTypes:[1,2,0], exon:["ava","ravi"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:240 },
+  { id: 72, theme:"ring", variant:2, culprit:"gigi", cast:["gigi","omar","theo","ben"], keyTypes:[2,0,1], exon:["omar","theo"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:240 },
+  { id: 73, theme:"cake", variant:0, culprit:"theo", cast:["ben","ivy","gigi","theo"], keyTypes:[0,1,2], exon:["ivy","gigi"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:240 },
+  { id: 74, theme:"lamp", variant:0, culprit:"ben", cast:["sam","priya","ben","omar"], keyTypes:[1,0,2], exon:["omar","sam"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:240 },
+  { id: 75, theme:"ring", variant:0, culprit:"ivy", cast:["omar","ivy","mia","nora"], keyTypes:[2,1,0], exon:["omar","mia"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:240 },
+  { id: 76, theme:"cake", variant:1, culprit:"gigi", cast:["gigi","ivy","ravi","mia"], keyTypes:[0,2,1], exon:["ravi","mia"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:240 },
+  { id: 77, theme:"lamp", variant:1, culprit:"mia", cast:["theo","nora","ava","mia"], keyTypes:[1,2,0], exon:["ava","theo"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:240 },
+  { id: 78, theme:"ring", variant:1, culprit:"nora", cast:["gigi","theo","nora","ivy"], keyTypes:[2,0,1], exon:["gigi","theo"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:240 },
+  { id: 79, theme:"cake", variant:2, culprit:"ava", cast:["jax","ava","sam","priya"], keyTypes:[0,1,2], exon:["sam","priya"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:240 },
+  { id: 80, theme:"lamp", variant:2, culprit:"ravi", cast:["ravi","nora","ava","sam"], keyTypes:[1,0,2], exon:["sam","nora"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:240 },
+  { id: 81, theme:"ring", variant:2, culprit:"mia", cast:["ravi","priya","jax","mia"], keyTypes:[2,1,0], exon:["ravi","priya"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:210 },
+  { id: 82, theme:"cake", variant:0, culprit:"nora", cast:["ava","ravi","nora","ben"], keyTypes:[0,2,1], exon:["ravi","ben"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:210 },
+  { id: 83, theme:"lamp", variant:0, culprit:"ava", cast:["ben","ava","gigi","theo"], keyTypes:[1,2,0], exon:["theo","ben"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:210 },
+  { id: 84, theme:"ring", variant:0, culprit:"sam", cast:["sam","ben","ivy","gigi"], keyTypes:[2,0,1], exon:["ben","ivy"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:210 },
+  { id: 85, theme:"cake", variant:1, culprit:"priya", cast:["omar","sam","ben","priya"], keyTypes:[0,1,2], exon:["sam","ben"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:210 },
+  { id: 86, theme:"lamp", variant:1, culprit:"jax", cast:["nora","omar","jax","mia"], keyTypes:[1,0,2], exon:["mia","nora"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:210 },
+  { id: 87, theme:"ring", variant:1, culprit:"omar", cast:["mia","omar","ivy","ravi"], keyTypes:[2,1,0], exon:["mia","ivy"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:210 },
+  { id: 88, theme:"cake", variant:2, culprit:"sam", cast:["sam","mia","nora","ava"], keyTypes:[0,2,1], exon:["nora","ava"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:210 },
+  { id: 89, theme:"lamp", variant:2, culprit:"priya", cast:["ivy","gigi","theo","priya"], keyTypes:[1,2,0], exon:["theo","ivy"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:210 },
+  { id: 90, theme:"ring", variant:2, culprit:"jax", cast:["priya","ivy","jax","sam"], keyTypes:[2,0,1], exon:["priya","ivy"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:210 },
+  { id: 91, theme:"cake", variant:0, culprit:"gigi", cast:["sam","gigi","nora","ava"], keyTypes:[0,1,2], exon:["nora","ava"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:210 },
+  { id: 92, theme:"lamp", variant:0, culprit:"theo", cast:["theo","ravi","priya","jax"], keyTypes:[1,0,2], exon:["jax","ravi"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:210 },
+  { id: 93, theme:"ring", variant:0, culprit:"ben", cast:["nora","ava","ravi","ben"], keyTypes:[2,1,0], exon:["nora","ava"], claims:[0,2,1,3], tDisp:[2,1,0,3], time:210 },
+  { id: 94, theme:"cake", variant:1, culprit:"ivy", cast:["theo","ben","ivy","gigi"], keyTypes:[0,2,1], exon:["ben","gigi"], claims:[1,3,2,0], tDisp:[1,0,3,2], time:210 },
+  { id: 95, theme:"lamp", variant:1, culprit:"gigi", cast:["omar","gigi","priya","jax"], keyTypes:[1,2,0], exon:["jax","omar"], claims:[2,0,3,1], tDisp:[3,0,1,2], time:210 },
+  { id: 96, theme:"ring", variant:1, culprit:"theo", cast:["theo","omar","sam","ben"], keyTypes:[2,0,1], exon:["omar","sam"], claims:[3,1,0,2], tDisp:[0,3,2,1], time:210 },
+  { id: 97, theme:"cake", variant:2, culprit:"ben", cast:["mia","jax","omar","ben"], keyTypes:[0,1,2], exon:["jax","omar"], claims:[0,1,2,3], tDisp:[2,0,3,1], time:210 },
+  { id: 98, theme:"lamp", variant:2, culprit:"ava", cast:["ravi","mia","ava","ivy"], keyTypes:[1,0,2], exon:["ivy","ravi"], claims:[1,2,3,0], tDisp:[1,3,0,2], time:210 },
+  { id: 99, theme:"ring", variant:2, culprit:"ravi", cast:["ivy","ravi","theo","ben"], keyTypes:[2,1,0], exon:["ivy","theo"], claims:[2,3,0,1], tDisp:[3,1,2,0], time:210 },
+  { id:100, theme:"cake", variant:0, culprit:"mia", cast:["mia","ivy","gigi","theo"], keyTypes:[0,2,1], exon:["gigi","theo"], claims:[3,0,1,2], tDisp:[0,2,1,3], time:210 }
+];
+
+const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
+
 /* ---------- case generation ---------- */
 function keyText(t, c, label, th) {
     if (t === 0) return "Traces of " + c.mark + " on the " + label.toLowerCase() + ". Only " + c.name + " - " + c.phrase + " - leaves that signature.";
@@ -530,18 +643,36 @@ function keyText(t, c, label, th) {
 }
 const KEY_TITLES = ["Trace evidence", "", "Witness doodle"];
 
-function buildCase(rngSeed, idx) {
+function buildCase(rngSeed, idx, spec) {
     const r = mulberry32(rngSeed);
-    const th = THEMES[idx % THEMES.length];
-    const variantIdx = idx % MAP_VARIANTS.length;
+    const th = spec ? (THEMES.filter((t) => t.id === spec.theme)[0] || THEMES[idx % THEMES.length]) : THEMES[idx % THEMES.length];
+    const variantIdx = spec ? (spec.variant % MAP_VARIANTS.length) : (idx % MAP_VARIANTS.length);
     const variant = MAP_VARIANTS[variantIdx];
     const answerRoomData = variant.filter((room) => room.id === th.mapRoom)[0];
-    const cast = shuffleR(r, POOL).slice(0, 4).map((s, i) => Object.assign({}, s, { hue: SUSPECT_HUES[i], claim: "" }));
-    const claims = shuffleR(r, th.claims);
-    cast.forEach((s, i) => { s.claim = claims[i]; });
-    const cul = pickR(r, cast);
+    let cast;
+    if (spec && Array.isArray(spec.cast) && spec.cast.length === 4) {
+        const byId = Object.fromEntries(POOL.map((p) => [p.id, p]));
+        cast = spec.cast.map((id, i) => Object.assign({}, byId[id] || POOL[i % POOL.length], { hue: SUSPECT_HUES[i], claim: "" }));
+        const seen = new Set();
+        for (let i = 0; i < cast.length; i++) {
+            if (seen.has(cast[i].id)) {
+                const repl = POOL.find((p) => !seen.has(p.id)) || POOL[i];
+                cast[i] = Object.assign({}, repl, { hue: SUSPECT_HUES[i], claim: "" });
+            }
+            seen.add(cast[i].id);
+        }
+    } else {
+        cast = shuffleR(r, POOL).slice(0, 4).map((s, i) => Object.assign({}, s, { hue: SUSPECT_HUES[i], claim: "" }));
+    }
+    const claims = (spec && Array.isArray(spec.claims) && spec.claims.length === 4)
+        ? spec.claims.map((ci) => th.claims[((ci % th.claims.length) + th.claims.length) % th.claims.length])
+        : shuffleR(r, th.claims);
+    cast.forEach((s, i) => { s.claim = claims[i % claims.length]; });
+    const cul = (spec && spec.culprit) ? (cast.filter((s) => s.id === spec.culprit)[0] || pickR(r, cast)) : pickR(r, cast);
     const others = cast.filter((s) => s.id !== cul.id);
-    const keyT = shuffleR(r, [0, 1, 2]);
+    const keyT = (spec && Array.isArray(spec.keyTypes) && spec.keyTypes.length === 3)
+        ? spec.keyTypes.map((k) => ((k % 3) + 3) % 3)
+        : shuffleR(r, [0, 1, 2]);
 
     const hotspots = th.slots.map((sid) => {
         const pos = SLOTS[sid];
@@ -556,8 +687,12 @@ function buildCase(rngSeed, idx) {
         return { id: sid, x: pos.x, y: pos.y, w: pos.w, h: pos.h, label: label, clue: { title: f[0], text: f[1], key: false } };
     });
     const fillerIds = th.slots.filter((s) => th.keySlots.indexOf(s) < 0);
-    const exonSlots = shuffleR(r, fillerIds).slice(0, 2);
-    const exonSus = shuffleR(r, others).slice(0, 2);
+    let exonSlots = shuffleR(r, fillerIds).slice(0, 2);
+    let exonSus = shuffleR(r, others).slice(0, 2);
+    if (spec && Array.isArray(spec.exon) && spec.exon.length >= 2) {
+        const picked = spec.exon.map((id) => others.filter((o) => o.id === id)[0]).filter(Boolean);
+        if (picked.length === 2) exonSus = picked;
+    }
     exonSlots.forEach((sid, i) => {
         const h = hotspots.filter((x) => x.id === sid)[0];
         const o = exonSus[i];
@@ -569,7 +704,13 @@ function buildCase(rngSeed, idx) {
     const targetIds = Array.from(new Set([specialWhen, specialWhy].concat(shuffleR(r, th.slots)))).slice(0, 5);
 
     const timeline = th.timeline.map((e, i) => ({ id: "t" + i, time: e.time, text: e.text, order: i }));
-    const timelineDisplay = shuffleR(r, timeline).map((e) => e.id);
+    let timelineDisplay;
+    if (spec && Array.isArray(spec.tDisp) && spec.tDisp.length === 4) {
+        timelineDisplay = spec.tDisp.map((ti) => "t" + (((ti % 4) + 4) % 4));
+        if (Array.from(new Set(timelineDisplay)).length !== 4) timelineDisplay = shuffleR(r, timeline).map((e) => e.id);
+    } else {
+        timelineDisplay = shuffleR(r, timeline).map((e) => e.id);
+    }
 
     const interrogation = cast.map((s) => ({
         sid: s.id,
@@ -651,8 +792,12 @@ function buildCase(rngSeed, idx) {
         roomId: s.id === cul.id ? room.id : otherRoomIds[spotIndex++]
     }));
 
+    const levelId = spec ? spec.id : (idx + 1);
+    const timeLimit = spec && spec.time ? spec.time : CASE_TIME;
     return {
+        levelId, levelNum: levelId, endless: !!(spec && spec.endless) || levelId > CAMPAIGN_LEVELS,
         themeId: th.id, title: th.title, brief: th.brief, time: th.time, sceneNoun: th.sceneNoun,
+        timeLimit,
         props: th.props, suspects: cast, culpritId: cul.id, hotspots, specialWhen, specialWhy, targetIds,
         timeline: timeline, timelineDisplay: timelineDisplay, interrogation: interrogation,
         clearedIds: others.map((s) => s.id), grid: grid, motive: motive, evidence: evidence, answers: answers,
@@ -660,7 +805,7 @@ function buildCase(rngSeed, idx) {
             variant: variantIdx,
             rooms: variant,
             answerRoom: room.id,
-            caseNo: "CASE #00" + (idx + 1) + "120",
+            caseNo: "CASE #" + String(levelId).padStart(3, "0"),
             stamp: ["Monday, August 4, 1980 - 2:44 AM", "Thursday, March 12, 1981 - 8:02 PM", "Sunday, June 7, 1981 - 8:00 PM"][idx % 3],
             sceneText: "Six hundred gold bars, that's where it all began. The scene was sealed before anyone could search it.",
             victim: "Last seen near the " + th.sceneNoun + " at " + th.time + ".",
@@ -748,19 +893,64 @@ function checkCaseData(c) {
 }
 
 const caseCache = new Map();
-function generateCase(seed, idx) {
-    const ck = (seed >>> 0) + "|" + idx;
-    if (caseCache.has(ck)) return caseCache.get(ck);
+
+function levelTime(levelNum) {
+    if (levelNum <= CAMPAIGN_LEVELS) return (LEVEL_BY_ID[levelNum] && LEVEL_BY_ID[levelNum].time) || CASE_TIME;
+    const extra = Math.min(60, Math.floor((levelNum - 101) / 10) * 5);
+    return Math.max(150, 210 - extra);
+}
+
+function generateEndlessCase(levelNum, seed) {
+    const rngSeed = (seed + levelNum * 104729) >>> 0;
+    const spec = {
+        id: levelNum,
+        theme: THEMES[(levelNum - 1) % THEMES.length].id,
+        variant: Math.floor((levelNum - 1) / 3) % MAP_VARIANTS.length,
+        endless: true,
+        time: levelTime(levelNum),
+    };
+    // Deterministic pseudo-random but validated endless generation
     let c = null;
-    for (let attempt = 0; attempt < 96; attempt++) {
-        c = buildCase((seed + attempt * 7919) >>> 0, idx);
+    for (let attempt = 0; attempt < 128; attempt++) {
+        c = buildCase((rngSeed + attempt * 7919) >>> 0, (levelNum - 1) % 3, spec);
         if (checkCaseData(c).ok) break;
     }
-    if (caseCache.size > 240) caseCache.clear();
+    if (c) { c.endless = true; c.levelNum = levelNum; c.levelId = levelNum; c.timeLimit = spec.time; c.map.caseNo = "CASE #" + String(levelNum).padStart(3, "0"); }
+    return c;
+}
+
+function generateCase(seed, idxOrLevel) {
+    // Back-compat: if called as (seed, idx) with small idx, treat as level idx+1 for old tests.
+    const levelNum = (idxOrLevel >= 1 && idxOrLevel <= 1000) ? Math.floor(idxOrLevel) : (Math.floor(idxOrLevel) + 1);
+    const ck = (seed >>> 0) + "|L" + levelNum;
+    if (caseCache.has(ck)) return caseCache.get(ck);
+    let c = null;
+    if (levelNum <= CAMPAIGN_LEVELS) {
+        const spec = LEVEL_BY_ID[levelNum];
+        if (spec) {
+            c = buildCase((seed + levelNum * 9173) >>> 0, (levelNum - 1) % 3, spec);
+            if (!checkCaseData(c).ok) {
+                // Fallback: regenerate with attempts while keeping spec intent
+                for (let attempt = 1; attempt < 64; attempt++) {
+                    c = buildCase((seed + levelNum * 9173 + attempt * 7919) >>> 0, (levelNum - 1) % 3, spec);
+                    if (checkCaseData(c).ok) break;
+                }
+            }
+        } else {
+            c = generateEndlessCase(levelNum, seed);
+        }
+    } else {
+        c = generateEndlessCase(levelNum, seed);
+    }
+    if (caseCache.size > 300) caseCache.clear();
     caseCache.set(ck, c);
     return c;
 }
-const caseOf = (st) => generateCase((st.seed + st.salt * 104729) >>> 0, st.caseIdx);
+
+function caseOf(st) {
+    const levelNum = Math.max(1, Math.floor(st.levelNum || (st.caseIdx + 1) || 1));
+    return generateCase((st.seed + (st.salt || 0) * 104729) >>> 0, levelNum);
+}
 
 /* ---------- state + reducer ---------- */
 function newStageMap() {
@@ -769,31 +959,60 @@ function newStageMap() {
     m.where.status = "available";
     return m;
 }
-function initialState() {
+function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestScore: 0, bestLevel: 0 };
+}
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+        if (raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+        return {
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.min(9999, Math.floor(Number(raw.unlocked) || 1))),
+            bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
+            bestLevel: Math.max(0, Math.floor(Number(raw.bestLevel) || 0)),
+        };
+    } catch (e) { return freshProgress(); }
+}
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ ...freshProgress(), ...p, schema: PROGRESS_SCHEMA })); } catch (e) { /* storage blocked */ }
+}
+
+function initialState(progress) {
+    const p = progress || freshProgress();
     return {
-        v: 3, seed: (Math.random() * 4294967296) >>> 0, salt: 0, caseIdx: 0, phase: "lobby",
+        v: 4, seed: (Math.random() * 4294967296) >>> 0, salt: 0,
+        levelNum: Math.max(1, Math.floor(p.unlocked || 1)),
+        caseIdx: Math.max(0, Math.floor((p.unlocked || 1) - 1)),
+        phase: "lobby",
         view: "hub", activeStage: null, stages: newStageMap(),
         found: [], readClues: [], mapPickedClues: [], suspectPlacements: {}, positionsChecked: false, positionsOk: false, timelineOrder: [], whoAsked: {}, whoMarks: {}, gridMarks: {},
         motiveLinks: [], motiveSel: null, links: {}, pairLinks: [], finalPick: null, hints: { when: false, why: false },
-        score: 0, timeLeft: CASE_TIME, cheats: { reveal: false, keys: false, freeze: false, unlock: false, whereHints: false },
+        score: 0, timeLeft: levelTime(Math.max(1, Math.floor(p.unlocked || 1))), cheats: { reveal: false, keys: false, freeze: false, unlock: false, whereHints: false },
         cheated: false, banner: null, log: [], result: null, rev: 0,
+        progress: p,
     };
 }
 function pushLog(st, msg) { st.log.push(msg); st.log = st.log.slice(-8); }
-function setupCase(st, idx, salt) {
-    st.caseIdx = idx; st.salt = salt;
+function setupCase(st, levelNum, salt) {
+    const lv = Math.max(1, Math.floor(levelNum));
+    st.levelNum = lv;
+    st.caseIdx = Math.max(0, lv - 1);
+    st.salt = salt;
     st.view = "hub"; st.activeStage = null; st.stages = newStageMap();
     st.found = []; st.readClues = []; st.mapPickedClues = []; st.suspectPlacements = {}; st.positionsChecked = false; st.positionsOk = false; st.timelineOrder = []; st.whoAsked = {}; st.whoMarks = {};
     st.gridMarks = {}; st.motiveLinks = []; st.motiveSel = null; st.links = {}; st.pairLinks = [];
-    st.finalPick = null; st.hints = { when: false, why: false }; st.timeLeft = CASE_TIME;
+    st.finalPick = null; st.hints = { when: false, why: false };
+    st.timeLeft = levelTime(lv);
     st.banner = null; st.result = null; st.phase = "brief";
 }
 function resetMatch(st) {
     st.seed = (Math.random() * 4294967296) >>> 0;
-    st.salt = 0; st.caseIdx = 0; st.score = 0;
+    st.salt = 0; st.score = 0;
     st.cheats = { reveal: false, keys: false, freeze: false, unlock: false, whereHints: false };
     st.cheated = false; st.log = [];
-    setupCase(st, 0, 0);
+    const startLevel = Math.max(1, Math.floor((st.progress && st.progress.unlocked) || 1));
+    setupCase(st, startLevel, 0);
     st.phase = "lobby";
 }
 function refreshUnlocks(st, c) {
@@ -830,12 +1049,19 @@ function winCase(st, c) {
     const timeB = Math.floor(st.timeLeft / 5);
     const pts = 100 + timeB + 50;
     st.score += pts;
-    st.result = { ok: true, pts: pts, timeB: timeB, culpritId: c.culpritId };
+    const cleared = Math.max(1, Math.floor(st.levelNum || 1));
+    if (st.progress) {
+        st.progress.unlocked = Math.max(st.progress.unlocked || 1, cleared + 1);
+        st.progress.bestLevel = Math.max(st.progress.bestLevel || 0, cleared);
+        if (!st.cheated) st.progress.bestScore = Math.max(st.progress.bestScore || 0, st.score);
+        saveProgress(st.progress);
+    }
+    st.result = { ok: true, pts: pts, timeB: timeB, culpritId: c.culpritId, levelNum: cleared };
     st.phase = "result"; st.view = "hub"; st.activeStage = null;
     pushLog(st, "Case closed (+" + pts + ").");
 }
 function failCase(st, c) {
-    st.result = { ok: false, reason: "Out of time - the trail went cold.", culpritId: c.culpritId };
+    st.result = { ok: false, reason: "Out of time - the trail went cold.", culpritId: c.culpritId, levelNum: Math.max(1, Math.floor(st.levelNum || 1)) };
     st.phase = "result"; st.view = "hub"; st.activeStage = null;
     pushLog(st, "Case failed: out of time.");
 }
@@ -896,11 +1122,11 @@ function applyToState(st, a, seat, env) {
     if (ph === "brief") { if (t !== "begin") return false; st.phase = "play"; st.view = "hub"; return true; }
     if (ph === "result") {
         if (t === "next" && st.result && st.result.ok) {
-            if (st.caseIdx + 1 < CASE_COUNT) setupCase(st, st.caseIdx + 1, st.salt);
-            else st.phase = "final";
+            const nextLv = Math.max(1, Math.floor(st.levelNum || 1)) + 1;
+            setupCase(st, nextLv, st.salt);
             return true;
         }
-        if (t === "retry" && st.result && !st.result.ok) { setupCase(st, st.caseIdx, st.salt + 1); return true; }
+        if (t === "retry" && st.result && !st.result.ok) { setupCase(st, Math.max(1, Math.floor(st.levelNum || 1)), st.salt + 1); return true; }
         return false;
     }
     if (ph !== "play") return false;
@@ -1220,8 +1446,8 @@ export function mount(root, context = {}) {
     let state = null;
     let destroyed = false;
     let timerId = null;
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { best = 0; }
+    let progress = loadProgress();
+    let best = Math.max(0, Math.floor(progress.bestScore || 0));
 
     const ui = { help: true, cheats: false, paused: false, brief: false, evTab: "stage", pairSel: null, whereDetail: null, whereModal: null, activeSuspect: null, dismissedRev: -1, lastTickAt: 0 };
 
@@ -1232,7 +1458,7 @@ export function mount(root, context = {}) {
     hud: { keys: { score: "score", best: "bestv", time: "time" }, },
     info: [
     { raw: "<span class=\"ldx-chip gui-chip\" data-hud=\"mode\">Mode <b>Solo</b></span>" },
-    { raw: "<span class=\"ldx-chip gui-chip\">Case <b data-hud=\"case\">1/3</b></span>" },
+    { raw: "<span class=\"ldx-chip gui-chip\">Level <b data-hud=\"case\">1/100</b></span>" },
     { raw: "<span class=\"ldx-chip gui-chip\" data-chip=\"prog\">Progress <b data-hud=\"prog\">0/6</b></span>" },
     { raw: "<span class=\"ldx-chip gui-chip\" data-chip=\"ev\">Evidence <b data-hud=\"ev\">0/8</b></span>" },
     { raw: "<span class=\"ldx-status ldx-chip gui-chip\" data-chip=\"status\"><i class=\"game-status-dot\"></i><span data-hud=\"status\">Ready</span></span>" }
@@ -1273,7 +1499,7 @@ export function mount(root, context = {}) {
     function syncClock() {
         if (!state) return;
         hud.time.textContent = fmtTime(state.timeLeft) + (state.cheats.freeze ? " *" : "");
-        timeFill.style.width = Math.max(0, (state.timeLeft / CASE_TIME) * 100) + "%";
+        timeFill.style.width = Math.max(0, (state.timeLeft / (caseOf(state).timeLimit || CASE_TIME)) * 100) + "%";
     }
     function submit(a) {
         if (destroyed || !state) return;
@@ -1453,7 +1679,7 @@ export function mount(root, context = {}) {
             '<section class="ldx-wpaper"><div class="ldx-wpaperhead"><span class="ldx-wbadge">DETECTIVE</span><b>' + esc(c.map.caseNo) + " - CONFIDENTIAL</b></div>" +
             "<h4>" + esc(c.title) + '</h4><div class="ldx-wstamp">' + esc(c.map.stamp) + "</div><p>" + esc(c.map.sceneText) + "</p>" +
             '<div class="ldx-wclues">' + clueHtml + "</div>" + statements + "</section>" +
-            '<section class="ldx-wpaper ldx-wpaper-map"><div class="ldx-wpaperhead"><b>CASE ' + (st.caseIdx + 1) + " &bull; THE MAP</b>" +
+            '<section class="ldx-wpaper ldx-wpaper-map"><div class="ldx-wpaperhead"><b>LEVEL ' + Math.max(1, st.levelNum || 1) + " &bull; THE MAP</b>" +
             '<span class="ldx-wnote">Store right on the map, cross (X) a circle (O) as pencil</span></div>' +
             floorMapSvg(c, ui.whereDetail, picked, st, st.suspectPlacements, ui.activeSuspect) + '<div class="ldx-wlegend">' + legend + "</div>" +
             '<div class="ldx-wvictim">' + esc(c.map.victim) + '</div><div class="ldx-wanswer"><span>The crime scene is:</span><strong>' + esc(pickedName) + "</strong></div>" +
@@ -1616,7 +1842,7 @@ export function mount(root, context = {}) {
     const ovWrap = (inner) => '<div class="ldx-ov"><div class="ldx-card">' + inner + '</div></div>';
     function guideCard() {
         return ovWrap('<h3>How to play</h3><div class="ldx-scroll ldx-guide">' +
-            '<h4>Goal</h4><p>Close three cases. Each case has seven stages in the order WHERE, WHAT, WHEN, WHO, HOW, WHY and FINAL ACCUSATION.</p>' +
+            '<h4>Goal</h4><p>Solve the campaign: 100 handcrafted cases, then endless generated cases from level 101+. Each case has seven stages in the order WHERE, WHAT, WHEN, WHO, HOW, WHY and FINAL ACCUSATION.</p>' +
             '<h4>Main Detective Board</h4><p>The board is your hub. Open any available stage, read the case file and jump into the Evidence Board at any time. Completed stages stay open for review.</p>' +
             '<h4>Statuses</h4><p>Locked, Available, In Progress, Completed, Confirmed and Incorrect. A correct puzzle answer marks a stage Completed. Link at least one evidence item to it and press Confirm to make it Confirmed.</p>' +
             '<h4>Non-linear clues</h4><p>Finding the broken clock during WHAT opens WHEN early. Finding a hidden note opens a lead on WHY. Earlier stages can be revisited at any time.</p>' +
@@ -1639,7 +1865,7 @@ export function mount(root, context = {}) {
         return ovWrap('<h3>Paused</h3><p class="sub">The case clock is on hold. Nothing advances until you resume.</p><div class="ldx-row"><button class="ldx-btn pri" type="button" data-act="pause">Resume</button><button class="ldx-btn" type="button" data-act="help">How to play</button><button class="ldx-btn" type="button" data-act="restart">Restart</button></div>');
     }
     function briefCard(st, c) {
-        return ovWrap('<h3>Case ' + (st.caseIdx + 1) + ': ' + esc(c.title) + '</h3><p class="sub">' + esc(c.brief) + '</p>' +
+        return ovWrap('<h3>Level ' + Math.max(1, st.levelNum || 1) + ': ' + esc(c.title) + '</h3><p class="sub">' + esc(c.brief) + '</p>' +
             '<p class="ldx-ovline">7 stages - 4 suspects - 5 minutes on the clock</p>' +
             '<div class="ldx-row"><button class="ldx-btn pri" type="button" data-act="begin">Open Detective Board</button></div>');
     }
@@ -1651,21 +1877,25 @@ export function mount(root, context = {}) {
                 '<p class="ldx-ovline">+' + r.pts + ' points (100 case + ' + r.timeB + ' time + 50 final)</p>' +
                 '<p class="ldx-ovline">Score: ' + st.score + '</p>' +
                 (st.cheated ? '<p class="ldx-note">Cheats were used this match.</p>' : "") +
-                '<div class="ldx-row"><button class="ldx-btn pri" type="button" data-act="next">' + (st.caseIdx + 1 < CASE_COUNT ? "Next case" : "See final score") + '</button></div>');
+                '<div class="ldx-row"><button class="ldx-btn pri" type="button" data-act="next">' + ((st.levelNum || 1) >= CAMPAIGN_LEVELS ? "Next level (Endless)" : "Next level") + '</button></div>');
         }
         return ovWrap('<h3 class="lose">Case failed</h3><p class="sub">' + esc(r ? r.reason : "The trail went cold.") + '</p>' +
             '<div class="ldx-row"><button class="ldx-btn pri" type="button" data-act="retry">Try a fresh layout</button></div>');
     }
     function finalCard(st) {
-        if (!st.cheated && st.score > best) {
-            best = st.score;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { /* storage blocked */ }
+        if (st.progress) {
+            if (!st.cheated) st.progress.bestScore = Math.max(st.progress.bestScore || 0, st.score);
+            st.progress.bestLevel = Math.max(st.progress.bestLevel || 0, Math.max(0, (st.levelNum || 1) - 1));
+            saveProgress(st.progress);
+            best = Math.max(best, st.progress.bestScore || 0);
         }
-        return ovWrap('<h3 class="win">Match over</h3><p class="sub">All ' + CASE_COUNT + ' cases are closed.</p>' +
-            '<p class="ldx-ovline">Final score: ' + st.score + '</p>' +
-            (best === st.score ? '<p class="ldx-ovline">New personal best!</p>' : best > 0 ? '<p class="ldx-note">Best: ' + best + '</p>' : "") +
+        const cleared = Math.max(0, (st.progress && st.progress.bestLevel) || 0);
+        return ovWrap('<h3 class="win">Campaign milestone</h3><p class="sub">You have cleared ' + cleared + ' campaign level' + (cleared === 1 ? "" : "s") + '.</p>' +
+            '<p class="ldx-ovline">Score: ' + st.score + '</p>' +
+            '<p class="ldx-ovline">Unlocked: Level ' + Math.max(1, (st.progress && st.progress.unlocked) || 1) + '</p>' +
+            (best > 0 ? '<p class="ldx-note">Best score: ' + best + '</p>' : "") +
             (st.cheated ? '<p class="ldx-note">Cheats were used - best score not saved.</p>' : "") +
-            '<div class="ldx-row"><button class="ldx-btn pri" type="button" data-act="replay">Play again</button></div>');
+            '<div class="ldx-row"><button class="ldx-btn pri" type="button" data-act="replay">Continue campaign</button></div>');
     }
     function whereResultCard(c) {
         const r = ui.whereModal;
@@ -1710,14 +1940,16 @@ export function mount(root, context = {}) {
         if (!state) { statusEl.textContent = "Loading"; ovEl.innerHTML = overlayHtml(null, null); return; }
         const st = state, c = caseOf(st);
         if (st.view !== "stage" || st.activeStage !== "where") { ui.whereDetail = null; ui.whereModal = null; ui.activeSuspect = null; }
-        hud.case.textContent = (st.caseIdx + 1) + "/" + CASE_COUNT;
+        const lv = Math.max(1, Math.floor(st.levelNum || 1));
+        hud.case.textContent = lv > CAMPAIGN_LEVELS ? "Endless " + lv : lv + "/" + CAMPAIGN_LEVELS;
         hud.prog.textContent = STAGE_IDS.filter((id) => st.stages[id].status === "confirmed").length + "/6";
         hud.ev.textContent = st.found.length + "/8";
         hud.score.textContent = String(st.score);
         hud.time.textContent = fmtTime(st.timeLeft) + (st.cheats.freeze ? " *" : "");
+        if (st.progress) best = Math.max(best, st.progress.bestScore || 0);
         bestEl.textContent = best > 0 ? String(best) : "—";
         statusEl.textContent = statusText(st);
-        timeFill.style.width = Math.max(0, (st.timeLeft / CASE_TIME) * 100) + "%";
+        timeFill.style.width = Math.max(0, (st.timeLeft / (c.timeLimit || CASE_TIME)) * 100) + "%";
         cheatBtn.hidden = false;
         cheatBtn.classList.toggle("on", Object.keys(st.cheats).some((k) => st.cheats[k]));
         const cl = cheatBtn.querySelector(".ldx-btn-label");
@@ -1897,7 +2129,8 @@ export function mount(root, context = {}) {
         if (state.phase === "play") submit({ t: "tick" });
     }, 1000);
 
-    state = initialState();
+    state = initialState(progress);
+    best = Math.max(best, (state.progress && state.progress.bestScore) || 0);
     render();
 
     return {
@@ -1908,6 +2141,6 @@ export function mount(root, context = {}) {
             document.removeEventListener("keydown", onKey);
             if (timerId) { clearInterval(timerId); timerId = null; }
         },
-        _test: { generateCase, checkCaseData, solveCase, applyToState, initialState, buildCase },
+        _test: { generateCase, checkCaseData, solveCase, applyToState, initialState, buildCase, LEVELS, CAMPAIGN_LEVELS, PROGRESS_KEY, PROGRESS_SCHEMA, levelTime },
     };
 }

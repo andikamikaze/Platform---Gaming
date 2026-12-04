@@ -21,7 +21,7 @@ export const META = {
     desc: "Solo dice roguelike: roll 5 dice, form Yahtzee-style combos, multiply STR x ACC to beat 3 acts of monsters, then go Endless.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="26" height="26" rx="6"/><circle cx="11" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="23" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="17" cy="18" r="1.7" fill="currentColor" stroke="none"/><circle cx="11" cy="24" r="1.7" fill="currentColor" stroke="none"/><circle cx="23" cy="24" r="1.7" fill="currentColor" stroke="none"/><path d="M31 19l3-3 12 12-3 3z"/><path d="M34 16l-2-2m4 0l3-3"/><path d="M27 31c-2 2-2 5 0 7s5 2 7 0-2-5 0-7-5-2-7 0z" fill="currentColor" fill-opacity=".25"/></svg>',
     bg: ["#fde68a", "#b45309"],
-    bestKey: "onePageQuestBest",
+    bestKey: "onePageQuestBest_v2",
 };
 
 /* ===================================================================== */
@@ -59,6 +59,195 @@ const COMBOS = [
     { id: "five", name: "Five of a Kind", need: "5 sama", bonus: { str: 20, acc: 20, gold: 10 }, dice: 2 },
 ];
 
+/* ===================================================================== */
+/* Level Campaign — 100 handcrafted + endless 101+                         */
+/* ===================================================================== */
+
+const LEVEL_SCHEMA_VERSION = 2;
+const PROGRESS_KEY = "onePageQuestProgress_v2";
+const LEGACY_KEYS = ["onePageQuestBest"];
+
+const ACT_RULE = {
+    1: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi.",
+    2: "Wajah genap (2,4,6) tidak memberi ACC.",
+    3: "Equipment mati fight ini, atau bayar 40 emas untuk mengaktifkannya.",
+};
+
+const EVENT_DEFS = {
+    none: { name: "Standard", note: "Pertarungan standar." },
+    fog: { name: "Fog", note: "Reroll pertama fight ini gratis tapi hasilnya tersembunyi sebelum pilih." },
+    blood: { name: "Blood Moon", note: "Wajah ganjil memberi +1 STR bonus." },
+    greed: { name: "Greed", note: "Kemenangan memberi +5 emas bonus." },
+    haste: { name: "Haste", note: "Mulai dengan +1 reroll." },
+    curse: { name: "Curse", note: "Wajah 1 tidak memberi emas." },
+    shield: { name: "Shielded", note: "Threshold +10%, tapi Critical Victory memberi chest tambahan." },
+    bounty: { name: "Bounty", note: "Critical Victory memberi +15 emas." },
+};
+
+/* 100 handcrafted encounters. Setiap 4 level = 1 chapter (3 minion + 1 boss).
+ * actRule: 1|2|3 cycles to reuse core mechanics fairly.
+ * reward: { gold, chest } bonus hints for UI/logging; core economy still applies.
+ * event: key from EVENT_DEFS.
+ */
+const LEVELS = [
+    // Chapter 1 — Sporewood (Act Rule 1)
+    { id: 1, act: 1, name: "Spore Lurker", threshold: 25, boss: false, note: "Jamur pengintai.", reward: { gold: 2, chest: false }, event: "none" },
+    { id: 2, act: 1, name: "Mycelium Brute", threshold: 50, boss: false, note: "Badan spora yang tebal.", reward: { gold: 3, chest: false }, event: "none" },
+    { id: 3, act: 1, name: "Mushroom Herder", threshold: 75, boss: false, note: "Penggembala jamur.", reward: { gold: 4, chest: false }, event: "greed" },
+    { id: 4, act: 1, name: "Mushroom Farm Escape", threshold: 150, boss: true, note: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi.", reward: { gold: 8, chest: true }, event: "none" },
+    // Chapter 2 — Siren Reef (Act Rule 2)
+    { id: 5, act: 2, name: "Siren's Suitor", threshold: 200, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 5, chest: false }, event: "none" },
+    { id: 6, act: 2, name: "Coral Songstress", threshold: 300, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 6, chest: false }, event: "haste" },
+    { id: 7, act: 2, name: "Reef Chorus", threshold: 400, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 7, chest: false }, event: "none" },
+    { id: 8, act: 2, name: "Siren's Irresistible Song", threshold: 600, boss: true, note: "Wajah genap tidak memberi ACC.", reward: { gold: 12, chest: true }, event: "bounty" },
+    // Chapter 3 — Cinder Lair (Act Rule 3)
+    { id: 9, act: 3, name: "Dragon Whelp", threshold: 800, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 8, chest: false }, event: "none" },
+    { id: 10, act: 3, name: "Hoard Keeper", threshold: 1100, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 9, chest: false }, event: "greed" },
+    { id: 11, act: 3, name: "Cinder Wyrm", threshold: 1400, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 10, chest: false }, event: "none" },
+    { id: 12, act: 3, name: "Greedy Dragon's Covetousness", threshold: 2000, boss: true, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 18, chest: true }, event: "shield" },
+    // Chapter 4 — Rust Dunes (Act Rule 1)
+    { id: 13, act: 1, name: "Sand Skitter", threshold: 2300, boss: false, note: "Kumbang gurun cepat.", reward: { gold: 10, chest: false }, event: "haste" },
+    { id: 14, act: 1, name: "Rust Scorpion", threshold: 2600, boss: false, note: "Capit berkarat.", reward: { gold: 11, chest: false }, event: "none" },
+    { id: 15, act: 1, name: "Dune Raider", threshold: 2900, boss: false, note: "Perampok badai pasir.", reward: { gold: 12, chest: false }, event: "blood" },
+    { id: 16, act: 1, name: "Iron Scarab King", threshold: 3400, boss: true, note: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi.", reward: { gold: 20, chest: true }, event: "bounty" },
+    // Chapter 5 — Frozen Crypt (Act Rule 2)
+    { id: 17, act: 2, name: "Frost Ghoul", threshold: 3800, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 12, chest: false }, event: "curse" },
+    { id: 18, act: 2, name: "Ice Wraith", threshold: 4200, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 13, chest: false }, event: "none" },
+    { id: 19, act: 2, name: "Crypt Binder", threshold: 4600, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 14, chest: false }, event: "haste" },
+    { id: 20, act: 2, name: "Lich of the Pale Choir", threshold: 5200, boss: true, note: "Wajah genap tidak memberi ACC.", reward: { gold: 22, chest: true }, event: "shield" },
+    // Chapter 6 — Storm Spire (Act Rule 3)
+    { id: 21, act: 3, name: "Spark Imp", threshold: 5700, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 14, chest: false }, event: "none" },
+    { id: 22, act: 3, name: "Thunder Acolyte", threshold: 6200, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 15, chest: false }, event: "blood" },
+    { id: 23, act: 3, name: "Storm Knight", threshold: 6800, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 16, chest: false }, event: "none" },
+    { id: 24, act: 3, name: "Tempest Archon", threshold: 7600, boss: true, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 24, chest: true }, event: "bounty" },
+    // Chapter 7 — Ember Mire (Act Rule 1)
+    { id: 25, act: 1, name: "Bog Cinder", threshold: 8200, boss: false, note: "Arang hidup di rawa.", reward: { gold: 16, chest: false }, event: "greed" },
+    { id: 26, act: 1, name: "Ash Leech", threshold: 8800, boss: false, note: "Menghisap panas.", reward: { gold: 17, chest: false }, event: "none" },
+    { id: 27, act: 1, name: "Mire Shaman", threshold: 9400, boss: false, note: "Ritual asap.", reward: { gold: 18, chest: false }, event: "curse" },
+    { id: 28, act: 1, name: "The Smoldering Maw", threshold: 10400, boss: true, note: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi.", reward: { gold: 26, chest: true }, event: "shield" },
+    // Chapter 8 — Moonlit Canopy (Act Rule 2)
+    { id: 29, act: 2, name: "Night Stalker", threshold: 11200, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 18, chest: false }, event: "haste" },
+    { id: 30, act: 2, name: "Moonfang Wolf", threshold: 12000, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 19, chest: false }, event: "none" },
+    { id: 31, act: 2, name: "Canopy Shade", threshold: 12800, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 20, chest: false }, event: "blood" },
+    { id: 32, act: 2, name: "Elder Moon Owl", threshold: 14000, boss: true, note: "Wajah genap tidak memberi ACC.", reward: { gold: 28, chest: true }, event: "bounty" },
+    // Chapter 9 — Iron Foundry (Act Rule 3)
+    { id: 33, act: 3, name: "Scrap Golem", threshold: 15000, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 20, chest: false }, event: "none" },
+    { id: 34, act: 3, name: "Forge Hammerer", threshold: 16000, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 21, chest: false }, event: "greed" },
+    { id: 35, act: 3, name: "Molten Sentinel", threshold: 17200, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 22, chest: false }, event: "none" },
+    { id: 36, act: 3, name: "The Forgemaster", threshold: 18800, boss: true, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 30, chest: true }, event: "shield" },
+    // Chapter 10 — Crystal Cavern (Act Rule 1)
+    { id: 37, act: 1, name: "Shard Bat", threshold: 20000, boss: false, note: "Sayap kristal tajam.", reward: { gold: 22, chest: false }, event: "haste" },
+    { id: 38, act: 1, name: "Geode Crawler", threshold: 21200, boss: false, note: "Cangkang berkilau.", reward: { gold: 23, chest: false }, event: "none" },
+    { id: 39, act: 1, name: "Prism Stalker", threshold: 22600, boss: false, note: "Membias cahaya.", reward: { gold: 24, chest: false }, event: "blood" },
+    { id: 40, act: 1, name: "Crystal Tyrant", threshold: 24400, boss: true, note: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi.", reward: { gold: 32, chest: true }, event: "bounty" },
+    // Chapter 11 — Sunken Temple (Act Rule 2)
+    { id: 41, act: 2, name: "Temple Eel", threshold: 25800, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 24, chest: false }, event: "curse" },
+    { id: 42, act: 2, name: "Drowned Acolyte", threshold: 27400, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 25, chest: false }, event: "none" },
+    { id: 43, act: 2, name: "Tide Oracle", threshold: 29000, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 26, chest: false }, event: "greed" },
+    { id: 44, act: 2, name: "The Abyssal Idol", threshold: 31200, boss: true, note: "Wajah genap tidak memberi ACC.", reward: { gold: 34, chest: true }, event: "shield" },
+    // Chapter 12 — Sky Rampart (Act Rule 3)
+    { id: 45, act: 3, name: "Gale Harpy", threshold: 33000, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 26, chest: false }, event: "haste" },
+    { id: 46, act: 3, name: "Cloud Lancer", threshold: 34800, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 27, chest: false }, event: "none" },
+    { id: 47, act: 3, name: "Sky Warden", threshold: 36800, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 28, chest: false }, event: "blood" },
+    { id: 48, act: 3, name: "Stormkeep Commander", threshold: 39400, boss: true, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 36, chest: true }, event: "bounty" },
+    // Chapter 13 — Bone Bazaar (Act Rule 1)
+    { id: 49, act: 1, name: "Bone Peddler", threshold: 41400, boss: false, note: "Pedagang tulang licik.", reward: { gold: 28, chest: false }, event: "greed" },
+    { id: 50, act: 1, name: "Skull Juggler", threshold: 43600, boss: false, note: "Melempar tengkorak.", reward: { gold: 29, chest: false }, event: "none" },
+    { id: 51, act: 1, name: "Marrow Guard", threshold: 45800, boss: false, note: "Penjaga pasar gelap.", reward: { gold: 30, chest: false }, event: "curse" },
+    { id: 52, act: 1, name: "The Bone Merchant King", threshold: 48800, boss: true, note: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi.", reward: { gold: 38, chest: true }, event: "shield" },
+    // Chapter 14 — Verdant Labyrinth (Act Rule 2)
+    { id: 53, act: 2, name: "Vine Serpent", threshold: 51200, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 30, chest: false }, event: "haste" },
+    { id: 54, act: 2, name: "Thorn Druid", threshold: 53800, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 31, chest: false }, event: "none" },
+    { id: 55, act: 2, name: "Bramble Hydra", threshold: 56400, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 32, chest: false }, event: "blood" },
+    { id: 56, act: 2, name: "Heart of the Maze", threshold: 60000, boss: true, note: "Wajah genap tidak memberi ACC.", reward: { gold: 40, chest: true }, event: "bounty" },
+    // Chapter 15 — Clockwork Citadel (Act Rule 3)
+    { id: 57, act: 3, name: "Gear Hound", threshold: 62800, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 32, chest: false }, event: "none" },
+    { id: 58, act: 3, name: "Brass Duelist", threshold: 65800, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 33, chest: false }, event: "greed" },
+    { id: 59, act: 3, name: "Automaton Captain", threshold: 69000, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 34, chest: false }, event: "none" },
+    { id: 60, act: 3, name: "The Grand Mechanism", threshold: 73200, boss: true, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 42, chest: true }, event: "shield" },
+    // Chapter 16 — Shadow Market (Act Rule 1)
+    { id: 61, act: 1, name: "Cloak Thief", threshold: 76400, boss: false, note: "Mencuri dari bayangan.", reward: { gold: 34, chest: false }, event: "haste" },
+    { id: 62, act: 1, name: "Mask Assassin", threshold: 79800, boss: false, note: "Pisau sunyi.", reward: { gold: 35, chest: false }, event: "none" },
+    { id: 63, act: 1, name: "Smuggler Baron", threshold: 83400, boss: false, note: "Koneksi gelap.", reward: { gold: 36, chest: false }, event: "greed" },
+    { id: 64, act: 1, name: "The Shadow Broker", threshold: 88200, boss: true, note: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi.", reward: { gold: 44, chest: true }, event: "bounty" },
+    // Chapter 17 — Obsidian Volcano (Act Rule 2)
+    { id: 65, act: 2, name: "Lava Slime", threshold: 92000, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 36, chest: false }, event: "blood" },
+    { id: 66, act: 2, name: "Basalt Brute", threshold: 96000, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 37, chest: false }, event: "none" },
+    { id: 67, act: 2, name: "Magma Channeler", threshold: 100200, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 38, chest: false }, event: "curse" },
+    { id: 68, act: 2, name: "Volcano Heart", threshold: 105800, boss: true, note: "Wajah genap tidak memberi ACC.", reward: { gold: 46, chest: true }, event: "shield" },
+    // Chapter 18 — Starfall Ruins (Act Rule 3)
+    { id: 69, act: 3, name: "Fallen Starling", threshold: 110200, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 38, chest: false }, event: "haste" },
+    { id: 70, act: 3, name: "Meteor Golem", threshold: 114800, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 39, chest: false }, event: "none" },
+    { id: 71, act: 3, name: "Void-Touched Knight", threshold: 119600, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 40, chest: false }, event: "blood" },
+    { id: 72, act: 3, name: "The Star Eater", threshold: 126200, boss: true, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 48, chest: true }, event: "bounty" },
+    // Chapter 19 — Ivory Sanctum (Act Rule 1)
+    { id: 73, act: 1, name: "Sanctum Sentinel", threshold: 131200, boss: false, note: "Patung penjaga hidup.", reward: { gold: 40, chest: false }, event: "none" },
+    { id: 74, act: 1, name: "Ivory Priest", threshold: 136600, boss: false, note: "Doa yang membakar.", reward: { gold: 41, chest: false }, event: "greed" },
+    { id: 75, act: 1, name: "Radiant Judge", threshold: 142200, boss: false, note: "Vonis cahaya.", reward: { gold: 42, chest: false }, event: "curse" },
+    { id: 76, act: 1, name: "The Sanctum Avatar", threshold: 149800, boss: true, note: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi.", reward: { gold: 50, chest: true }, event: "shield" },
+    // Chapter 20 — Abyssal Trench (Act Rule 2)
+    { id: 77, act: 2, name: "Trench Lurker", threshold: 155600, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 42, chest: false }, event: "haste" },
+    { id: 78, act: 2, name: "Angler Horror", threshold: 161800, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 43, chest: false }, event: "none" },
+    { id: 79, act: 2, name: "Pressure Witch", threshold: 168200, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 44, chest: false }, event: "blood" },
+    { id: 80, act: 2, name: "Leviathan of the Deep", threshold: 177000, boss: true, note: "Wajah genap tidak memberi ACC.", reward: { gold: 52, chest: true }, event: "bounty" },
+    // Chapter 21 — Gilded Arena (Act Rule 3)
+    { id: 81, act: 3, name: "Arena Challenger", threshold: 183600, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 44, chest: false }, event: "none" },
+    { id: 82, act: 3, name: "Gilded Gladiator", threshold: 190600, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 45, chest: false }, event: "greed" },
+    { id: 83, act: 3, name: "Champion's Echo", threshold: 198000, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 46, chest: false }, event: "none" },
+    { id: 84, act: 3, name: "The Grand Champion", threshold: 208000, boss: true, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 54, chest: true }, event: "shield" },
+    // Chapter 22 — Twilight Orchard (Act Rule 1)
+    { id: 85, act: 1, name: "Rotten Applekin", threshold: 215600, boss: false, note: "Buah busuk mengamuk.", reward: { gold: 46, chest: false }, event: "curse" },
+    { id: 86, act: 1, name: "Orchard Wisp", threshold: 223600, boss: false, note: "Cahaya penyesat.", reward: { gold: 47, chest: false }, event: "haste" },
+    { id: 87, act: 1, name: "Bark Revenant", threshold: 232000, boss: false, note: "Pohon mati bangkit.", reward: { gold: 48, chest: false }, event: "none" },
+    { id: 88, act: 1, name: "The Withered Treant", threshold: 243400, boss: true, note: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi.", reward: { gold: 56, chest: true }, event: "bounty" },
+    // Chapter 23 — Phantom Library (Act Rule 2)
+    { id: 89, act: 2, name: "Ink Phantom", threshold: 252200, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 48, chest: false }, event: "blood" },
+    { id: 90, act: 2, name: "Cursed Tome", threshold: 261400, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 49, chest: false }, event: "none" },
+    { id: 91, act: 2, name: "Silent Librarian", threshold: 271000, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 50, chest: false }, event: "greed" },
+    { id: 92, act: 2, name: "The Forbidden Author", threshold: 284000, boss: true, note: "Wajah genap tidak memberi ACC.", reward: { gold: 58, chest: true }, event: "shield" },
+    // Chapter 24 — Dragon's Throne (Act Rule 3)
+    { id: 93, act: 3, name: "Throne Guard Drake", threshold: 294000, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 50, chest: false }, event: "haste" },
+    { id: 94, act: 3, name: "Royal Flamecaster", threshold: 304400, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 51, chest: false }, event: "none" },
+    { id: 95, act: 3, name: "Ancient Wyrmkin", threshold: 315400, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 52, chest: false }, event: "blood" },
+    { id: 96, act: 3, name: "The Dragon Sovereign", threshold: 330200, boss: true, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 60, chest: true }, event: "bounty" },
+    // Chapter 25 — Final Gate (Mixed climax)
+    { id: 97, act: 1, name: "Gate Sentinel Alpha", threshold: 342000, boss: false, note: "Penjaga gerbang pertama.", reward: { gold: 55, chest: false }, event: "greed" },
+    { id: 98, act: 2, name: "Gate Sentinel Beta", threshold: 354400, boss: false, note: "Wajah genap tidak memberi ACC.", reward: { gold: 58, chest: false }, event: "haste" },
+    { id: 99, act: 3, name: "Gate Sentinel Omega", threshold: 367400, boss: false, note: "Equipment mati atau bayar 40 emas.", reward: { gold: 62, chest: false }, event: "shield" },
+    { id: 100, act: 3, name: "The One-Page Overlord", threshold: 385000, boss: true, note: "Boss final campaign. Semua aturan terasa berat.", reward: { gold: 80, chest: true }, event: "bounty" },
+];
+
+const ENDLESS_NAMES = [
+    "Void Remnant", "Echo Beast", "Rift Stalker", "Chaos Spawn", "Astral Wraith",
+    "Eternal Shade", "Time Fracture", "Star Husk", "Abyss Drifter", "Doom Herald",
+];
+const ENDLESS_EVENTS = ["none", "greed", "haste", "blood", "curse", "shield", "bounty"];
+
+function getLevelDef(levelNum) {
+    const n = Math.max(1, Math.floor(levelNum));
+    if (n <= LEVELS.length) return { ...LEVELS[n - 1], levelNum: n, endless: false };
+    return generateEndlessLevel(n);
+}
+
+function generateEndlessLevel(levelNum) {
+    const n = Math.max(101, Math.floor(levelNum));
+    const depth = n - 100;
+    const cycle = depth - 1;
+    const act = (cycle % 3) + 1;
+    const boss = n % 4 === 0;
+    const base = LEVELS[99].threshold;
+    const growth = 1.045 ** depth;
+    const bossMult = boss ? 1.18 : 1;
+    const threshold = Math.round(base * growth * bossMult / 10) * 10;
+    const name = `${ENDLESS_NAMES[cycle % ENDLESS_NAMES.length]} ${depth}${boss ? " — Apex" : ""}`;
+    const event = ENDLESS_EVENTS[cycle % ENDLESS_EVENTS.length];
+    const reward = { gold: 40 + Math.floor(depth * 0.8) + (boss ? 20 : 0), chest: boss };
+    const note = boss
+        ? `Endless boss. ${ACT_RULE[act]}`
+        : `Endless encounter. ${ACT_RULE[act]}`;
+    return { id: n, levelNum: n, act, name, threshold, boss, note, reward, event, endless: true };
+}
+
 /* 12 equipment dari Wandering Trader. `fx` dipakai mesin skor. */
 const EQUIPMENT = [
     { id: "ancient-ring", name: "Ancient Ring", cost: 15, text: "Efek Equipment Kumulatif menjadi 2x.", fx: "double" },
@@ -91,21 +280,7 @@ const POTIONS = [
     { id: "occult-seal", name: "Occult Seal", cost: 11, text: "+1 STR & +1 ACC pada semua kombinasi (permanen).", fx: { comboAll: { str: 1, acc: 1 } } },
 ];
 
-/* 3 minion + 1 boss per act — 12 fight total. */
-const ENEMIES = [
-    { act: 1, name: "Spore Lurker", threshold: 25, boss: false, note: "Jamur pengintai." },
-    { act: 1, name: "Mycelium Brute", threshold: 50, boss: false, note: "Badan spora yang tebal." },
-    { act: 1, name: "Mushroom Herder", threshold: 75, boss: false, note: "Penggembala jamur." },
-    { act: 1, name: "Mushroom Farm Escape", threshold: 150, boss: true, note: "Tanpa Critical Victory, turunkan 1 level tiap kombinasi." },
-    { act: 2, name: "Siren's Suitor", threshold: 200, boss: false, note: "Wajah genap tidak memberi ACC." },
-    { act: 2, name: "Coral Songstress", threshold: 300, boss: false, note: "Wajah genap tidak memberi ACC." },
-    { act: 2, name: "Reef Chorus", threshold: 400, boss: false, note: "Wajah genap tidak memberi ACC." },
-    { act: 2, name: "Siren's Irresistible Song", threshold: 600, boss: true, note: "Wajah genap tidak memberi ACC." },
-    { act: 3, name: "Dragon Whelp", threshold: 800, boss: false, note: "Equipment mati atau bayar 40 emas." },
-    { act: 3, name: "Hoard Keeper", threshold: 1100, boss: false, note: "Equipment mati atau bayar 40 emas." },
-    { act: 3, name: "Cinder Wyrm", threshold: 1400, boss: false, note: "Equipment mati atau bayar 40 emas." },
-    { act: 3, name: "Greedy Dragon's Covetousness", threshold: 2000, boss: true, note: "Equipment mati atau bayar 40 emas." },
-];
+/* Legacy 12-fight data replaced by 100 handcrafted LEVELS + endless generator. */
 
 const CHESTS = [
     { id: "swift", name: "Boots of Haste", text: "+1 reroll di semua fight.", fx: { reroll: 1 } },
@@ -117,11 +292,7 @@ const CHESTS = [
     { id: "focus", name: "Hunter's Focus", text: "+8% pada skor kombinasi.", fx: { mult: 0.08 } },
 ];
 
-const ACT_RULE = {
-    1: "Tanpa Critical Victory, turunkan 1 level semua kombinasi.",
-    2: "Wajah genap (2,4,6) tidak memberi ACC.",
-    3: "Equipment mati fight ini, atau bayar 40 emas untuk mengaktifkannya.",
-};
+// ACT_RULE defined in Level Campaign section above.
 
 /* ===================================================================== */
 /* Util & logika murni                                                    */
@@ -183,8 +354,10 @@ function compute(state, chosen) {
     for (const v of values) {
         const f = state.faces[v];
         str += f.str + chestFx(state, "faceStr") + (state.heroData.perk.str || 0);
+        if (state.temp && state.temp.event === "blood" && v % 2 === 1) str += 1;
         acc += (state.act === 2 && v % 2 === 0) ? 0 : f.acc + chestFx(state, "faceAcc") + (state.heroData.perk.acc || 0);
-        gold += f.gold + chestFx(state, "faceGold");
+        const goldFace = (state.temp && state.temp.event === "curse" && v === 1) ? 0 : f.gold;
+        gold += goldFace + chestFx(state, "faceGold");
     }
 
     if (combo >= 0) {
@@ -268,6 +441,45 @@ export function mount(root, context = {}) {
     const { mode = "ai", onExit = () => {} } = context;
     let state = null;
     let best = 0;
+    function clearLegacyProgress() {
+        try { LEGACY_KEYS.forEach((k) => { if (k !== META.bestKey) localStorage.removeItem(k); }); } catch (_) { /* ignore */ }
+    }
+    function saveProgress() {
+        if (!state) return;
+        try {
+            const payload = {
+                v: LEVEL_SCHEMA_VERSION,
+                levelNum: state.levelNum,
+                heroId: state.heroId,
+                gold: state.gold,
+                faces: state.faces,
+                combos: state.combos,
+                equipment: state.equipment,
+                potions: state.potions,
+                chests: state.chests,
+                rerollExtra: state.rerollExtra,
+                cleared: state.cleared,
+                lastScore: state.lastScore,
+                phase: state.phase === "end" ? "end" : "fight",
+                log: state.log.slice(0, 20),
+                won: !!state.won,
+            };
+            localStorage.setItem(PROGRESS_KEY, JSON.stringify(payload));
+        } catch (_) { /* ignore */ }
+    }
+    function clearProgress() {
+        try { localStorage.removeItem(PROGRESS_KEY); } catch (_) { /* ignore */ }
+    }
+    function loadProgress() {
+        try {
+            const raw = localStorage.getItem(PROGRESS_KEY);
+            if (!raw) return null;
+            const p = JSON.parse(raw);
+            if (!p || p.v !== LEVEL_SCHEMA_VERSION || !Number.isFinite(p.levelNum)) return null;
+            return p;
+        } catch (_) { return null; }
+    }
+    clearLegacyProgress();
     try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (_) { /* ignore */ }
 
     /* Shell state — game rules in this module remain turn-based and untouched. */
@@ -288,10 +500,10 @@ export function mount(root, context = {}) {
       },
       info: [
         { raw: '<span class="gui-chip"><i class="gui-dot on"></i><b data-hud="phase">Setup</b></span>' },
-        { raw: '<span class="gui-chip">FIGHT <b data-hud="fight">—</b></span>' },
+        { raw: '<span class="gui-chip">LEVEL <b data-hud="fight">—</b></span>' },
         { raw: '<span class="gui-chip">ROLLS <b data-hud="rolls">—</b></span>' },
         { raw: '<span class="gui-chip" data-hud="bestwrap">BEST <b data-hud="best">0</b></span>' },
-        { raw: '<span class="gui-chip" data-hud="endwrap" hidden>ENDLESS <b data-hud="endless">x1</b></span>' },
+        { raw: '<span class="gui-chip" data-hud="endwrap" hidden>ENDLESS <b data-hud="endless">101+</b></span>' },
       ],
       controls: [
         { label: "Roll", icon: "sparkles", attrs: ' data-act="roll" data-rollbtn title="Roll dice (Space)"' },
@@ -333,7 +545,7 @@ export function mount(root, context = {}) {
               "Roll 5 dice, pick at least 2, then multiply STR × ACC. Beat the enemy threshold to win.",
               "Win at 2× the threshold for a Critical Victory and a free chest.",
               "Leftover rerolls become gold. At the merchant, assign dice to upgrade faces, combos, equipment and potions.",
-              "Clear 3 acts (12 fights), then continue in Endless Mode.",
+              "Clear 100 handcrafted campaign levels. Level 101+ continues as endless generated encounters.",
             ] },
           ],
           note: "Press H to reopen this guide",
@@ -377,53 +589,63 @@ export function mount(root, context = {}) {
         if (state.log.length > 40) state.log.length = 40;
     }
 
-    function newGame(heroId, endless = false, carry = null) {
+    function newGame(heroId, opts = {}) {
+        const carry = opts.carry || null;
+        const resume = opts.resume || null;
         const hero = HEROES.find((h) => h.id === heroId) || HEROES[0];
         state = {
             heroId: hero.id,
             heroData: hero,
-            gold: (hero.perk.gold || 0) + (carry ? carry.gold : 0),
-            fight: 0,
-            faces: carry ? carry.faces : freshFaces(),
-            combos: carry ? carry.combos : freshCombos(),
-            equipment: carry ? [...carry.equipment] : [],
-            potions: carry ? { ...carry.potions } : {},
-            chests: carry ? [...carry.chests] : [],
-            rerollExtra: (hero.perk.reroll || 0) + (carry ? carry.rerollExtra : 0),
-            endless,
-            multiplier: carry ? carry.multiplier : 1,
+            gold: resume ? resume.gold : (hero.perk.gold || 0) + (carry ? carry.gold : 0),
+            levelNum: resume ? resume.levelNum : (carry ? carry.levelNum : 1),
+            faces: resume ? resume.faces : (carry ? carry.faces : freshFaces()),
+            combos: resume ? resume.combos : (carry ? carry.combos : freshCombos()),
+            equipment: resume ? [...resume.equipment] : (carry ? [...carry.equipment] : []),
+            potions: resume ? { ...resume.potions } : (carry ? { ...carry.potions } : {}),
+            chests: resume ? [...resume.chests] : (carry ? [...carry.chests] : []),
+            rerollExtra: resume ? resume.rerollExtra : ((hero.perk.reroll || 0) + (carry ? carry.rerollExtra : 0)),
             phase: "fight",
             dice: [], rollsLeft: 0, chosen: [], held: [],
             shopDice: [], shopAssign: [], shopTab: "scribe",
             equipDisabled: false,
-            log: [], lastScore: 0, result: null, cleared: 0,
+            log: resume && Array.isArray(resume.log) ? resume.log.slice(0, 20) : [],
+            lastScore: resume ? (resume.lastScore || 0) : 0,
+            result: null,
+            cleared: resume ? (resume.cleared || 0) : (carry ? (carry.cleared || 0) : 0),
+            won: false,
+            campaignComplete: resume ? !!resume.campaignComplete : false,
         };
-        if (carry) {
-            state.fight = 4; // Endless mulai ulang dari Act 2 (index 4 = minion pertama Act 2)
-            state.multiplier = (carry.multiplier || 1) * 10;
-        }
-        startFight();
+        if (resume && resume.phase === "end") { finishRun(!!resume.won, true); return; }
+        startFight(!resume);
     }
 
     function enemyNow() {
-        const e = ENEMIES[state.fight];
-        if (!e) return null;
-        return { ...e, threshold: Math.round(e.threshold * state.multiplier) };
+        if (!state) return null;
+        const e = getLevelDef(state.levelNum);
+        if (e.event === "shield") return { ...e, threshold: Math.round(e.threshold * 1.1) };
+        return e;
     }
 
-    function startFight() {
+    function eventForLevel(e) {
+        return EVENT_DEFS[e.event] || EVENT_DEFS.none;
+    }
+
+    function startFight(freshLog = false) {
         const e = enemyNow();
-        if (!e) { finishRun(); return; }
+        if (!e) { finishRun(true); return; }
         state.phase = "fight";
         state.act = e.act;
         state.dice = Array.from({ length: 5 }, () => ({ v: rnd(6) }));
         state.held = [false, false, false, false, false];
         state.chosen = [0, 1, 2, 3, 4];
-        state.rollsLeft = 2 + state.rerollExtra + chestFx(state, "reroll");
-        state.temp = { scoreMult: 0, rollAcc: 0, rollGold: 0, freeRoll: 0, rerollGold: 0 };
+        const ev = eventForLevel(e);
+        state.rollsLeft = 2 + state.rerollExtra + chestFx(state, "reroll") + (e.event === "haste" ? 1 : 0);
+        state.temp = { scoreMult: 0, rollAcc: 0, rollGold: 0, freeRoll: 0, rerollGold: 0, event: e.event || "none" };
         state.equipDisabled = e.act === 3;
         state.result = null;
-        log(`Fight ${state.fight + 1}/12 — ${e.name} (threshold ${e.threshold}).`);
+        if (freshLog) log(`Level ${e.levelNum}${e.endless ? " [Endless]" : "/100"} — ${e.name} (threshold ${e.threshold}).`);
+        if (ev && e.event !== "none") log(`Event: ${ev.name} — ${ev.note}`);
+        saveProgress();
     }
 
     function rollDice(all = false) {
@@ -475,24 +697,31 @@ export function mount(root, context = {}) {
         const critical = win && score >= e.threshold * 2;
         let goldGain = r.gold + state.temp.rollGold + (win ? state.rollsLeft * (state.temp.rerollGold || 5) : 0);
         if (win) goldGain += chestFx(state, "winGold") + (state.equipment.includes("wolf-totem") && !state.equipDisabled ? 5 : 0);
+        if (win && e.event === "greed") goldGain += 5;
+        if (critical && e.event === "bounty") goldGain += 15;
+        if (e.reward && win) goldGain += (e.reward.gold || 0);
         state.gold += goldGain;
 
         if (win) {
-            state.result = { win, critical, score, threshold: e.threshold, gold: goldGain, combo: r.combo, str: r.str, acc: r.acc };
+            state.result = { win, critical, score, threshold: e.threshold, gold: goldGain, combo: r.combo, str: r.str, acc: r.acc, levelNum: e.levelNum };
             log(`${critical ? "CRITICAL VICTORY" : "Victory"}! ${score} > ${e.threshold}. +${goldGain} emas.`);
             if (e.act === 1 && !critical) {
                 for (const c of state.combos) { c.str = Math.max(0, c.str - 1); c.acc = Math.max(0, c.acc - 1); }
-                log("Act 1: tanpa Critical Victory, semua kombinasi turun 1 level.");
+                log("Act Rule 1: tanpa Critical Victory, semua kombinasi turun 1 level.");
             }
             if (critical) grantChest();
-            state.cleared++;
+            if (critical && e.event === "shield") grantChest();
+            state.cleared = Math.max(state.cleared, e.levelNum);
+            if (e.levelNum === 100) state.campaignComplete = true;
             openShop(critical, e.boss);
+            saveProgress();
         } else {
             const consolation = Math.floor(r.gold / 2);
             state.gold += consolation;
-            state.result = { win, critical: false, score, threshold: e.threshold, gold: consolation, combo: r.combo, str: r.str, acc: r.acc };
+            state.result = { win, critical: false, score, threshold: e.threshold, gold: consolation, combo: r.combo, str: r.str, acc: r.acc, levelNum: e.levelNum };
             log(`Kalah. ${score} ≤ ${e.threshold}. +${consolation} emas konsolasi.`);
-            if (e.boss) finishRun(false);
+            if (e.boss) { finishRun(false); return; }
+            saveProgress();
         }
     }
 
@@ -512,20 +741,22 @@ export function mount(root, context = {}) {
         state.shopTab = "scribe";
         state.boughtFirst = false;
         log(`Merchant: ${state.shopDice.length} dadu belanja. Tempel ke slot untuk membeli.`);
+        saveProgress();
     }
 
     function nextFight() {
         saveBest();
-        state.fight++;
-        if (state.fight >= ENEMIES.length) { finishRun(true); return; }
-        startFight();
+        state.levelNum++;
+        startFight(true);
+        render();
     }
 
-    function finishRun(won = true) {
+    function finishRun(won = true, silent = false) {
         saveBest();
         state.phase = "end";
         state.won = won;
-        log(won ? "Quest selesai! Act 3 dikalahkan." : "Quest berakhir — boss mengalahkanmu.");
+        if (!silent) log(won ? "Campaign selesai! Kamu bisa lanjut ke Endless 101+." : "Quest berakhir — boss mengalahkanmu.");
+        clearProgress();
     }
 
     function assignDie(i, target) {
@@ -631,14 +862,14 @@ export function mount(root, context = {}) {
         const e = enemyNow();
         hud.phase.textContent = !state ? "Setup" : ({ fight: "Fight", shop: "Merchant", end: "Run over" }[state.phase] || state.phase);
         hud.hero.textContent = state ? state.heroData.name : "—";
-        hud.act.textContent = state ? (e && e.act ? e.act : (state.multiplier > 1 ? 2 : 3)) : "—";
-        hud.fight.textContent = state ? `${Math.min(state.fight + 1, 12)}/12` : "—";
+        hud.act.textContent = state ? (e && e.act ? e.act : "—") : "—";
+        hud.fight.textContent = state ? (state.levelNum > 100 ? `${state.levelNum} (Endless)` : `${state.levelNum}/100`) : "—";
         hud.rolls.textContent = state && state.phase === "fight" ? state.rollsLeft : "—";
         hud.gold.textContent = state ? state.gold : 0;
         hud.score.textContent = state ? state.lastScore : 0;
         hud.best.textContent = best;
-        hud.endless.textContent = `x${state ? state.multiplier : 1}`;
-        hud.endwrap.hidden = !state || state.multiplier <= 1;
+        hud.endless.textContent = state && state.levelNum > 100 ? `101+` : "—";
+        hud.endwrap.hidden = !state || state.levelNum <= 100;
     }
 
     function dieHTML(v, cls = "") {
@@ -657,16 +888,17 @@ export function mount(root, context = {}) {
         const e = enemyNow();
         const r = compute(state, state.chosen);
         const comboName = r.combo >= 0 ? COMBOS[r.combo].name : "—";
+        const ev = eventForLevel(e);
         const resultHTML = state.result ? `<div class="${state.result.win ? "opq-win" : "opq-lose"}" style="margin:10px 0">
             ${state.result.win ? (state.result.critical ? "★ CRITICAL VICTORY" : "✔ VICTORY") : "✖ DEFEAT"} — skor ${state.result.score} vs ${state.result.threshold} · +${state.result.gold} emas
-            ${state.result.win ? '<button class="opq-btn go" data-act="next">Lanjut ke merchant →</button>' : (e.boss ? '<button class="opq-btn" data-act="restart">Main lagi</button>' : '<button class="opq-btn go" data-act="retry">Coba lagi</button>')}
+            ${state.result.win ? '<button class="opq-btn go" data-act="next">Lanjut →</button>' : (e.boss ? '<button class="opq-btn" data-act="restart">Main lagi</button>' : '<button class="opq-btn go" data-act="retry">Coba lagi</button>')}
         </div>` : "";
         elContent.innerHTML = `
-            <div class="opq-row opq-enemy"><div><b>${esc(e.name)}</b> ${e.boss ? "· BOSS" : "· minion"}<div class="opq-note">${esc(e.note)}</div></div>
+            <div class="opq-row opq-enemy"><div><b>Lv ${e.levelNum}${e.endless ? "+" : ""} · ${esc(e.name)}</b> ${e.boss ? "· BOSS" : "· minion"}<div class="opq-note">${esc(e.note)}${e.event && e.event !== "none" ? ` · Event: ${esc(ev.name)}` : ""}</div></div>
                 <div style="margin-left:auto"><span class="opq-note">Threshold</span><div class="opq-big">${e.threshold}</div></div></div>
-            ${e.act === 1 ? `<div class="opq-warn">Act 1: ${esc(ACT_RULE[1])}</div>` : ""}
-            ${e.act === 2 ? `<div class="opq-warn">Act 2: ${esc(ACT_RULE[2])}</div>` : ""}
-            ${e.act === 3 ? `<div class="opq-warn">Act 3: ${esc(ACT_RULE[3])} equipment ${state.equipDisabled ? "MATI fight ini" : "aktif"}. ${state.equipDisabled ? '<button class="opq-btn small" data-act="pay">Bayar 40 emas</button>' : ""}</div>` : ""}
+            ${e.act === 1 ? `<div class="opq-warn">Act Rule 1: ${esc(ACT_RULE[1])}</div>` : ""}
+            ${e.act === 2 ? `<div class="opq-warn">Act Rule 2: ${esc(ACT_RULE[2])}</div>` : ""}
+            ${e.act === 3 ? `<div class="opq-warn">Act Rule 3: ${esc(ACT_RULE[3])} equipment ${state.equipDisabled ? "MATI fight ini" : "aktif"}. ${state.equipDisabled ? '<button class="opq-btn small" data-act="pay">Bayar 40 emas</button>' : ""}</div>` : ""}
             <h3 style="margin-top:10px">Dadu (klik: pakai / tahan)</h3>
             <div class="opq-dice">${state.dice.map((d, i) => dieHTML(d.v, [state.chosen.includes(i) ? "used" : "", state.held[i] ? "held" : ""].filter(Boolean).join(" "))).join("")}</div>
             <div class="opq-row">
@@ -711,11 +943,13 @@ export function mount(root, context = {}) {
     }
 
     function renderEnd() {
-        elContent.innerHTML = `<h3>${state.won ? "Quest Selesai!" : "Quest Berakhir"}</h3>
-            <p>Fight dikalahkan: ${state.cleared}/12 · Emas: ${state.gold} · Skor terbaik: ${best}</p>
-            <p class="opq-note">${state.won ? "Act 3 berhasil ditaklukkan. Lanjut ke Endless Mode (mulai Act 2, threshold ×10) atau mulai quest baru." : "Kalah melawan boss. Coba pahlawan dan strategi lain."}</p>
+        const cleared = state.cleared || 0;
+        const campaignDone = cleared >= 100;
+        elContent.innerHTML = `<h3>${state.won ? (campaignDone ? "Campaign 100 Selesai!" : "Run Selesai!") : "Quest Berakhir"}</h3>
+            <p>Level ditaklukkan: ${cleared} · Emas: ${state.gold} · Skor terbaik: ${best}</p>
+            <p class="opq-note">${state.won ? (campaignDone ? "100 level handcrafted selesai. Lanjutkan ke Endless 101+ dengan build yang sama, atau mulai quest baru." : "Lanjutkan petualanganmu.") : "Kalah melawan boss. Coba pahlawan dan strategi lain."}</p>
             <div class="opq-row">
-                ${state.won ? '<button class="opq-btn go" data-act="endless">Endless Mode</button>' : ""}
+                ${state.won ? '<button class="opq-btn go" data-act="continue">Lanjut ke 101+</button>' : ""}
                 <button class="opq-btn" data-act="restart">Quest baru</button>
             </div>
             <div class="opq-log">${state.log.map((l) => `<div>${esc(l)}</div>`).join("")}</div>`;
@@ -758,6 +992,7 @@ export function mount(root, context = {}) {
     }
     function restartGame() {
         saveBest();
+        clearProgress();
         paused = false; helpOpen = false; cheatsOpen = false;
         clockShift = 0; perfShift = 0; pauseAt = 0; perfPauseAt = 0;
         state = null;
@@ -774,11 +1009,13 @@ export function mount(root, context = {}) {
                 const score = e.threshold + 1;
                 state.lastScore = score;
                 saveBest();
-                state.result = { win: true, critical: false, score, threshold: e.threshold, gold: 0, combo: -1, str: 0, acc: 0 };
+                state.result = { win: true, critical: false, score, threshold: e.threshold, gold: 0, combo: -1, str: 0, acc: 0, levelNum: e.levelNum };
                 grantChest();
-                state.cleared++;
+                state.cleared = Math.max(state.cleared, e.levelNum);
+                if (e.levelNum === 100) state.campaignComplete = true;
                 openShop(false, e.boss);
                 log("Cheat: kemenangan instan.");
+                saveProgress();
             }
         }
         render();
@@ -823,18 +1060,20 @@ export function mount(root, context = {}) {
         const act = action.dataset.act;
         if (act === "start") { newGame(action.dataset.hero); render(); return; }
         if (act === "restart") { restartGame(); return; }
-        if (act === "endless") {
-            newGame(state.heroId, true, {
+        if (act === "continue" || act === "endless") {
+            if (!state) return;
+            const next = Math.max(101, (state.cleared || 100) + 1);
+            newGame(state.heroId, { carry: {
                 gold: Math.floor(state.gold / 2), faces: state.faces, combos: state.combos,
                 equipment: state.equipment, potions: state.potions, chests: state.chests,
-                rerollExtra: state.rerollExtra, multiplier: state.multiplier,
-            });
+                rerollExtra: state.rerollExtra, cleared: state.cleared || 100, levelNum: next,
+            } });
             render(); return;
         }
         if (act === "retry") { startFight(); render(); return; }
         if (act === "roll") { rollDice(); return; }
         if (act === "attack") { attack(); render(); return; }
-        if (act === "next") { nextFight(); render(); return; }
+        if (act === "next") { nextFight(); return; }
         if (act === "pay") {
             if (state.gold >= 40) { state.gold -= 40; state.equipDisabled = false; log("Bayar 40 emas — equipment aktif."); }
             else log("Emas tidak cukup untuk membayar 40.");
@@ -886,7 +1125,20 @@ export function mount(root, context = {}) {
     root.addEventListener("click", onClick);
     root.addEventListener("contextmenu", onContext);
     document.addEventListener("keydown", onKeyDown);
-    render();
+    const saved = loadProgress();
+    if (saved && saved.heroId) {
+        try {
+            newGame(saved.heroId, { resume: saved });
+            helpOpen = false;
+            render();
+        } catch (_) {
+            clearProgress();
+            state = null;
+            render();
+        }
+    } else {
+        render();
+    }
 
     return {
         destroy() {

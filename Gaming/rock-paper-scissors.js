@@ -51,27 +51,253 @@ const GAME_CSS = `
 @media (prefers-reduced-motion:reduce){.rps-hand,.rps-pick{animation:none!important;transition:none!important}}
 `;
 
-const TARGET = 5;
 const MOVES = ["rock", "paper", "scissors"];
 const LABEL = { rock: "Rock", paper: "Paper", scissors: "Scissors" };
-/* The move that loses to a given move — only used by the "rig" cheat. */
+const BEATS = { rock: "scissors", paper: "rock", scissors: "paper" };
+/* The move that loses to a given move — also used by the "rig" cheat. */
 const LOSER = { rock: "scissors", paper: "rock", scissors: "paper" };
+const COUNTER = { rock: "paper", paper: "scissors", scissors: "rock" };
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "rpsCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+const DEFAULT_TARGET = 5;
 
 /* returns 1 if a beats b, -1 if b beats a, 0 tie */
 function judge(a, b) {
     if (a === b) return 0;
-    if (
-        (a === "rock" && b === "scissors") ||
-        (a === "paper" && b === "rock") ||
-        (a === "scissors" && b === "paper")
-    )
-        return 1;
-    return -1;
+    return BEATS[a] === b ? 1 : -1;
 }
-function aiMove() {
-    return MOVES[Math.floor(Math.random() * 3)];
+
+function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+function mulberry32(seed) {
+    let t = seed >>> 0;
+    return function () {
+        t += 0x6d2b79f5;
+        let r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
 }
-const TEST = { TARGET, MOVES, judge, aiMove };
+function pickWeighted(rng, weights) {
+    const total = MOVES.reduce((s, m) => s + Math.max(0, Number(weights[m]) || 0), 0) || 1;
+    let r = rng() * total;
+    for (const m of MOVES) {
+        r -= Math.max(0, Number(weights[m]) || 0);
+        if (r < 0) return m;
+    }
+    return "scissors";
+}
+
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+        if (raw && raw.schema === PROGRESS_SCHEMA) {
+            return {
+                schema: PROGRESS_SCHEMA,
+                maxUnlocked: clamp(Number(raw.maxUnlocked) || 1, 1, 9999),
+                bestLevel: clamp(Number(raw.bestLevel) || 0, 0, 9999),
+            };
+        }
+    } catch (_) { /* ignore */ }
+    return { schema: PROGRESS_SCHEMA, maxUnlocked: 1, bestLevel: 0 };
+}
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (_) { /* ignore */ }
+}
+
+/* ---------- 100 handcrafted campaign scenarios ----------
+   Each level: { id, name, target, pattern }
+   pattern types:
+   - random
+   - sequence: { type:"sequence", moves:[...] }
+   - favorite: { type:"favorite", move, weight }
+   - weighted: { type:"weighted", rock,paper,scissors }
+   - react: { type:"react", mode:"counter-last"|"copy-last"|"lose-last"|"counter-favorite" }
+   - adaptive: { type:"adaptive" } counters player's most-used move
+   - mixed: { type:"mixed", modes:[...patterns...] } cycles by round index
+*/
+const LEVELS = [
+    { id: 1, name: "Warm Up", target: 3, pattern: { type: "random" } },
+    { id: 2, name: "Rock Fan", target: 3, pattern: { type: "favorite", move: "rock", weight: 0.75 } },
+    { id: 3, name: "Paper Fan", target: 3, pattern: { type: "favorite", move: "paper", weight: 0.75 } },
+    { id: 4, name: "Scissors Fan", target: 3, pattern: { type: "favorite", move: "scissors", weight: 0.75 } },
+    { id: 5, name: "Simple Loop", target: 3, pattern: { type: "sequence", moves: ["rock", "paper", "scissors"] } },
+    { id: 6, name: "Reverse Loop", target: 3, pattern: { type: "sequence", moves: ["scissors", "paper", "rock"] } },
+    { id: 7, name: "Double Rock", target: 3, pattern: { type: "sequence", moves: ["rock", "rock", "paper", "scissors"] } },
+    { id: 8, name: "Double Paper", target: 3, pattern: { type: "sequence", moves: ["paper", "paper", "scissors", "rock"] } },
+    { id: 9, name: "Double Scissors", target: 3, pattern: { type: "sequence", moves: ["scissors", "scissors", "rock", "paper"] } },
+    { id: 10, name: "First Duel", target: 4, pattern: { type: "random" } },
+    { id: 11, name: "Copycat", target: 4, pattern: { type: "react", mode: "copy-last" } },
+    { id: 12, name: "Sore Loser", target: 4, pattern: { type: "react", mode: "lose-last" } },
+    { id: 13, name: "Rock Heavy", target: 4, pattern: { type: "weighted", rock: 6, paper: 2, scissors: 2 } },
+    { id: 14, name: "Paper Heavy", target: 4, pattern: { type: "weighted", rock: 2, paper: 6, scissors: 2 } },
+    { id: 15, name: "Scissors Heavy", target: 4, pattern: { type: "weighted", rock: 2, paper: 2, scissors: 6 } },
+    { id: 16, name: "Two Step", target: 4, pattern: { type: "sequence", moves: ["rock", "rock", "scissors", "scissors", "paper", "paper"] } },
+    { id: 17, name: "Stutter", target: 4, pattern: { type: "sequence", moves: ["paper", "scissors", "scissors", "rock", "rock", "paper"] } },
+    { id: 18, name: "Counter Novice", target: 4, pattern: { type: "react", mode: "counter-last" } },
+    { id: 19, name: "Mixed Signals", target: 4, pattern: { type: "mixed", modes: [{ type: "favorite", move: "rock", weight: 0.7 }, { type: "random" }] } },
+    { id: 20, name: "Steady Hand", target: 4, pattern: { type: "random" } },
+    { id: 21, name: "Rocky Road", target: 4, pattern: { type: "sequence", moves: ["rock", "paper", "rock", "scissors", "rock"] } },
+    { id: 22, name: "Paper Trail", target: 4, pattern: { type: "sequence", moves: ["paper", "scissors", "paper", "rock", "paper"] } },
+    { id: 23, name: "Blade Runner", target: 4, pattern: { type: "sequence", moves: ["scissors", "rock", "scissors", "paper", "scissors"] } },
+    { id: 24, name: "Counter Punch", target: 4, pattern: { type: "react", mode: "counter-last" } },
+    { id: 25, name: "Mirror Match", target: 5, pattern: { type: "react", mode: "copy-last" } },
+    { id: 26, name: "Feint Left", target: 5, pattern: { type: "mixed", modes: [{ type: "sequence", moves: ["rock", "rock", "paper"] }, { type: "random" }] } },
+    { id: 27, name: "Feint Right", target: 5, pattern: { type: "mixed", modes: [{ type: "sequence", moves: ["scissors", "scissors", "rock"] }, { type: "random" }] } },
+    { id: 28, name: "Feint Center", target: 5, pattern: { type: "mixed", modes: [{ type: "sequence", moves: ["paper", "paper", "scissors"] }, { type: "random" }] } },
+    { id: 29, name: "Adaptive Pup", target: 5, pattern: { type: "adaptive" } },
+    { id: 30, name: "Rhythm Break", target: 5, pattern: { type: "sequence", moves: ["rock", "scissors", "rock", "paper", "scissors", "paper"] } },
+    { id: 31, name: "Stone Wall", target: 5, pattern: { type: "favorite", move: "rock", weight: 0.6 } },
+    { id: 32, name: "Paper Wall", target: 5, pattern: { type: "favorite", move: "paper", weight: 0.6 } },
+    { id: 33, name: "Blade Wall", target: 5, pattern: { type: "favorite", move: "scissors", weight: 0.6 } },
+    { id: 34, name: "Counter Cycle", target: 5, pattern: { type: "mixed", modes: [{ type: "react", mode: "counter-last" }, { type: "sequence", moves: ["rock", "paper", "scissors"] }] } },
+    { id: 35, name: "Mind Reader", target: 5, pattern: { type: "adaptive" } },
+    { id: 36, name: "Loose Cannon", target: 5, pattern: { type: "weighted", rock: 5, paper: 3, scissors: 2 } },
+    { id: 37, name: "Tight Script", target: 5, pattern: { type: "sequence", moves: ["rock", "paper", "paper", "scissors", "rock", "scissors"] } },
+    { id: 38, name: "Bait and Switch", target: 5, pattern: { type: "mixed", modes: [{ type: "react", mode: "copy-last" }, { type: "react", mode: "counter-last" }] } },
+    { id: 39, name: "Triple Threat", target: 5, pattern: { type: "sequence", moves: ["rock", "rock", "rock", "paper", "scissors", "paper"] } },
+    { id: 40, name: "Midway Trial", target: 5, pattern: { type: "random" } },
+    { id: 41, name: "The Professor", target: 5, pattern: { type: "adaptive" } },
+    { id: 42, name: "Clockwork", target: 5, pattern: { type: "sequence", moves: ["paper", "scissors", "rock", "rock", "scissors", "paper"] } },
+    { id: 43, name: "Heavy Counter", target: 5, pattern: { type: "mixed", modes: [{ type: "react", mode: "counter-last" }, { type: "react", mode: "counter-last" }, { type: "random" }] } },
+    { id: 44, name: "False Favorite", target: 5, pattern: { type: "mixed", modes: [{ type: "favorite", move: "rock", weight: 0.8 }, { type: "favorite", move: "paper", weight: 0.8 }] } },
+    { id: 45, name: "Scissor Storm", target: 5, pattern: { type: "weighted", rock: 1, paper: 2, scissors: 7 } },
+    { id: 46, name: "Rock Slide", target: 5, pattern: { type: "weighted", rock: 7, paper: 2, scissors: 1 } },
+    { id: 47, name: "Paper Blizzard", target: 5, pattern: { type: "weighted", rock: 2, paper: 7, scissors: 1 } },
+    { id: 48, name: "Echo Chamber", target: 5, pattern: { type: "react", mode: "copy-last" } },
+    { id: 49, name: "Reverse Psych", target: 5, pattern: { type: "react", mode: "lose-last" } },
+    { id: 50, name: "Halfway Boss", target: 6, pattern: { type: "mixed", modes: [{ type: "adaptive" }, { type: "react", mode: "counter-last" }] } },
+    { id: 51, name: "Pattern Hunter", target: 6, pattern: { type: "adaptive" } },
+    { id: 52, name: "Zigzag", target: 6, pattern: { type: "sequence", moves: ["rock", "scissors", "paper", "rock", "scissors", "paper", "rock"] } },
+    { id: 53, name: "Double Bluff", target: 6, pattern: { type: "mixed", modes: [{ type: "sequence", moves: ["rock", "rock", "paper"] }, { type: "react", mode: "counter-last" }] } },
+    { id: 54, name: "Weight Shift", target: 6, pattern: { type: "mixed", modes: [{ type: "weighted", rock: 6, paper: 2, scissors: 2 }, { type: "weighted", rock: 2, paper: 6, scissors: 2 }, { type: "weighted", rock: 2, paper: 2, scissors: 6 }] } },
+    { id: 55, name: "Counter Master", target: 6, pattern: { type: "react", mode: "counter-last" } },
+    { id: 56, name: "Slow Burn", target: 6, pattern: { type: "sequence", moves: ["rock", "rock", "paper", "paper", "scissors", "scissors", "rock"] } },
+    { id: 57, name: "Chaos Light", target: 6, pattern: { type: "mixed", modes: [{ type: "random" }, { type: "sequence", moves: ["paper", "rock", "scissors"] }] } },
+    { id: 58, name: "Punisher", target: 6, pattern: { type: "mixed", modes: [{ type: "react", mode: "counter-last" }, { type: "adaptive" }, { type: "react", mode: "counter-last" }] } },
+    { id: 59, name: "Mirror Trap", target: 6, pattern: { type: "mixed", modes: [{ type: "react", mode: "copy-last" }, { type: "random" }, { type: "react", mode: "copy-last" }] } },
+    { id: 60, name: "Veteran", target: 6, pattern: { type: "adaptive" } },
+    { id: 61, name: "Sawtooth", target: 6, pattern: { type: "sequence", moves: ["rock", "paper", "scissors", "scissors", "paper", "rock"] } },
+    { id: 62, name: "Stone Rain", target: 6, pattern: { type: "mixed", modes: [{ type: "favorite", move: "rock", weight: 0.65 }, { type: "react", mode: "counter-last" }] } },
+    { id: 63, name: "Paper Cut", target: 6, pattern: { type: "mixed", modes: [{ type: "favorite", move: "paper", weight: 0.65 }, { type: "react", mode: "counter-last" }] } },
+    { id: 64, name: "Scissor Dance", target: 6, pattern: { type: "mixed", modes: [{ type: "favorite", move: "scissors", weight: 0.65 }, { type: "react", mode: "counter-last" }] } },
+    { id: 65, name: "The Gambit", target: 6, pattern: { type: "mixed", modes: [{ type: "react", mode: "lose-last" }, { type: "react", mode: "counter-last" }, { type: "react", mode: "counter-last" }] } },
+    { id: 66, name: "Cyclone", target: 6, pattern: { type: "sequence", moves: ["scissors", "rock", "paper", "paper", "rock", "scissors", "rock"] } },
+    { id: 67, name: "Cold Read", target: 6, pattern: { type: "adaptive" } },
+    { id: 68, name: "Rhythm Trap", target: 6, pattern: { type: "mixed", modes: [{ type: "sequence", moves: ["rock", "rock", "paper", "scissors"] }, { type: "adaptive" }] } },
+    { id: 69, name: "Forked Path", target: 6, pattern: { type: "mixed", modes: [{ type: "weighted", rock: 5, paper: 4, scissors: 1 }, { type: "weighted", rock: 1, paper: 4, scissors: 5 }] } },
+    { id: 70, name: "Pressure Point", target: 7, pattern: { type: "mixed", modes: [{ type: "react", mode: "counter-last" }, { type: "adaptive" }] } },
+    { id: 71, name: "Iron Will", target: 7, pattern: { type: "adaptive" } },
+    { id: 72, name: "Deceiver", target: 7, pattern: { type: "mixed", modes: [{ type: "react", mode: "copy-last" }, { type: "react", mode: "counter-last" }, { type: "adaptive" }] } },
+    { id: 73, name: "Turbulence", target: 7, pattern: { type: "mixed", modes: [{ type: "random" }, { type: "react", mode: "counter-last" }, { type: "random" }] } },
+    { id: 74, name: "Stone Script", target: 7, pattern: { type: "sequence", moves: ["rock", "scissors", "scissors", "paper", "rock", "paper", "scissors"] } },
+    { id: 75, name: "Mind Game", target: 7, pattern: { type: "mixed", modes: [{ type: "adaptive" }, { type: "adaptive" }, { type: "react", mode: "counter-last" }] } },
+    { id: 76, name: "Hard Counter", target: 7, pattern: { type: "react", mode: "counter-last" } },
+    { id: 77, name: "Shifting Sand", target: 7, pattern: { type: "mixed", modes: [{ type: "favorite", move: "rock", weight: 0.55 }, { type: "favorite", move: "scissors", weight: 0.55 }, { type: "favorite", move: "paper", weight: 0.55 }] } },
+    { id: 78, name: "Pattern Lock", target: 7, pattern: { type: "mixed", modes: [{ type: "sequence", moves: ["paper", "rock", "rock", "scissors"] }, { type: "react", mode: "counter-last" }] } },
+    { id: 79, name: "The Analyst", target: 7, pattern: { type: "adaptive" } },
+    { id: 80, name: "Gauntlet", target: 7, pattern: { type: "mixed", modes: [{ type: "react", mode: "counter-last" }, { type: "random" }, { type: "adaptive" }] } },
+    { id: 81, name: "Blade Master", target: 7, pattern: { type: "mixed", modes: [{ type: "weighted", rock: 1, paper: 3, scissors: 6 }, { type: "react", mode: "counter-last" }] } },
+    { id: 82, name: "Stone Master", target: 7, pattern: { type: "mixed", modes: [{ type: "weighted", rock: 6, paper: 3, scissors: 1 }, { type: "react", mode: "counter-last" }] } },
+    { id: 83, name: "Paper Master", target: 7, pattern: { type: "mixed", modes: [{ type: "weighted", rock: 3, paper: 6, scissors: 1 }, { type: "react", mode: "counter-last" }] } },
+    { id: 84, name: "Mirror Maze", target: 7, pattern: { type: "mixed", modes: [{ type: "react", mode: "copy-last" }, { type: "adaptive" }, { type: "react", mode: "counter-last" }] } },
+    { id: 85, name: "Calculated", target: 7, pattern: { type: "mixed", modes: [{ type: "adaptive" }, { type: "sequence", moves: ["rock", "paper", "scissors", "rock", "scissors"] }] } },
+    { id: 86, name: "Relentless", target: 8, pattern: { type: "mixed", modes: [{ type: "react", mode: "counter-last" }, { type: "adaptive" }, { type: "react", mode: "counter-last" }] } },
+    { id: 87, name: "Shadow", target: 8, pattern: { type: "mixed", modes: [{ type: "react", mode: "copy-last" }, { type: "react", mode: "counter-last" }] } },
+    { id: 88, name: "The Oracle", target: 8, pattern: { type: "adaptive" } },
+    { id: 89, name: "Storm Cycle", target: 8, pattern: { type: "mixed", modes: [{ type: "sequence", moves: ["scissors", "scissors", "rock", "paper", "paper", "rock"] }, { type: "adaptive" }] } },
+    { id: 90, name: "Endgame Tactician", target: 8, pattern: { type: "mixed", modes: [{ type: "adaptive" }, { type: "react", mode: "counter-last" }, { type: "random" }, { type: "adaptive" }] } },
+    { id: 91, name: "Granite", target: 8, pattern: { type: "mixed", modes: [{ type: "favorite", move: "rock", weight: 0.5 }, { type: "adaptive" }] } },
+    { id: 92, name: "Vellum", target: 8, pattern: { type: "mixed", modes: [{ type: "favorite", move: "paper", weight: 0.5 }, { type: "adaptive" }] } },
+    { id: 93, name: "Razor", target: 8, pattern: { type: "mixed", modes: [{ type: "favorite", move: "scissors", weight: 0.5 }, { type: "adaptive" }] } },
+    { id: 94, name: "False Random", target: 8, pattern: { type: "mixed", modes: [{ type: "random" }, { type: "react", mode: "counter-last" }, { type: "adaptive" }] } },
+    { id: 95, name: "Deep Read", target: 8, pattern: { type: "mixed", modes: [{ type: "adaptive" }, { type: "adaptive" }, { type: "react", mode: "counter-last" }] } },
+    { id: 96, name: "The Wall", target: 8, pattern: { type: "mixed", modes: [{ type: "react", mode: "counter-last" }, { type: "react", mode: "counter-last" }, { type: "adaptive" }] } },
+    { id: 97, name: "Final Feint", target: 9, pattern: { type: "mixed", modes: [{ type: "react", mode: "copy-last" }, { type: "adaptive" }, { type: "react", mode: "counter-last" }, { type: "random" }] } },
+    { id: 98, name: "Last Stand", target: 9, pattern: { type: "mixed", modes: [{ type: "adaptive" }, { type: "react", mode: "counter-last" }, { type: "adaptive" }] } },
+    { id: 99, name: "Grandmaster", target: 9, pattern: { type: "mixed", modes: [{ type: "adaptive" }, { type: "react", mode: "counter-last" }, { type: "adaptive" }, { type: "react", mode: "counter-last" }] } },
+    { id: 100, name: "The Machine Mind", target: 10, pattern: { type: "mixed", modes: [{ type: "adaptive" }, { type: "react", mode: "counter-last" }, { type: "adaptive" }, { type: "react", mode: "copy-last" }, { type: "adaptive" }] } },
+];
+
+function generateEndlessLevel(levelNum) {
+    const n = Math.max(CAMPAIGN_LEVELS + 1, levelNum | 0);
+    const tier = n - CAMPAIGN_LEVELS;
+    const rng = mulberry32((n * 2654435761) >>> 0);
+    const patternPool = [
+        { type: "adaptive" },
+        { type: "react", mode: "counter-last" },
+        { type: "react", mode: "copy-last" },
+        { type: "random" },
+        { type: "weighted", rock: 3 + Math.floor(rng() * 5), paper: 3 + Math.floor(rng() * 5), scissors: 3 + Math.floor(rng() * 5) },
+        { type: "sequence", moves: Array.from({ length: 5 + (tier % 4) }, () => MOVES[Math.floor(rng() * 3)]) },
+    ];
+    const modeCount = 2 + (tier % 4); // 2..5
+    const modes = [];
+    for (let i = 0; i < modeCount; i++) modes.push(patternPool[(tier + i * 2) % patternPool.length]);
+    // ensure at least one adaptive/counter in harder endless levels
+    if (!modes.some((m) => m.type === "adaptive" || (m.type === "react" && m.mode === "counter-last"))) {
+        modes[0] = { type: "adaptive" };
+    }
+    const target = clamp(7 + Math.floor(tier / 8), 7, 12);
+    return {
+        id: n,
+        name: `Endless ${tier}`,
+        target,
+        pattern: modes.length === 1 ? modes[0] : { type: "mixed", modes },
+        endless: true,
+    };
+}
+
+function getLevelDef(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    if (n <= CAMPAIGN_LEVELS) return LEVELS[n - 1];
+    return generateEndlessLevel(n);
+}
+
+function aiMoveFromPattern(pattern, ctx) {
+    const rng = mulberry32(((ctx.levelNum * 1103515245 + ctx.round * 1013904223 + ctx.youWins * 97 + ctx.foeWins * 131) >>> 0));
+    const lastPlayer = ctx.lastPlayer || null;
+    const resolve = (p) => {
+        if (!p || p.type === "random") return MOVES[Math.floor(rng() * 3)];
+        if (p.type === "sequence") {
+            const seq = Array.isArray(p.moves) && p.moves.length ? p.moves : MOVES;
+            const m = seq[ctx.round % seq.length];
+            return MOVES.includes(m) ? m : MOVES[Math.floor(rng() * 3)];
+        }
+        if (p.type === "favorite") {
+            const fav = MOVES.includes(p.move) ? p.move : "rock";
+            const w = clamp(Number(p.weight) || 0.7, 0, 1);
+            if (rng() < w) return fav;
+            return MOVES[Math.floor(rng() * 3)];
+        }
+        if (p.type === "weighted") return pickWeighted(rng, p);
+        if (p.type === "react") {
+            if (!lastPlayer) return MOVES[Math.floor(rng() * 3)];
+            if (p.mode === "counter-last") return COUNTER[lastPlayer];
+            if (p.mode === "copy-last") return lastPlayer;
+            if (p.mode === "lose-last") return BEATS[lastPlayer];
+            if (p.mode === "counter-favorite") return COUNTER[ctx.playerFavorite || lastPlayer];
+            return MOVES[Math.floor(rng() * 3)];
+        }
+        if (p.type === "adaptive") {
+            const counts = ctx.playerCounts || { rock: 0, paper: 0, scissors: 0 };
+            const entries = MOVES.map((m) => [m, counts[m] || 0]).sort((a, b) => b[1] - a[1]);
+            if (entries[0][1] === 0) return MOVES[Math.floor(rng() * 3)];
+            const top = entries.filter((e) => e[1] === entries[0][1]).map((e) => e[0]);
+            const predicted = top[Math.floor(rng() * top.length)];
+            return COUNTER[predicted];
+        }
+        if (p.type === "mixed") {
+            const modes = Array.isArray(p.modes) && p.modes.length ? p.modes : [{ type: "random" }];
+            return resolve(modes[ctx.round % modes.length]);
+        }
+        return MOVES[Math.floor(rng() * 3)];
+    };
+    const m = resolve(pattern);
+    return MOVES.includes(m) ? m : "rock";
+}
+
+const TEST = { MOVES, LEVELS, CAMPAIGN_LEVELS, PROGRESS_KEY, PROGRESS_SCHEMA, judge, getLevelDef, generateEndlessLevel, aiMoveFromPattern };
 
 /* ---------- SVG move icons ---------- */
 function moveSvg(kind, size) {
@@ -108,7 +334,7 @@ export const META = {
     name: "Rock Paper Scissors",
     category: "trivia",
     catLabel: "Trivia",
-    desc: "Read the machine: best-of duel, first to five round wins.",
+    desc: "Campaign 100 level skenario AI terkurasi, lalu endless dari level 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="34" r="6"/><path d="M17 31L34 10"/><path d="M31 8l7 5-4 6-7-5z"/><path d="M8 12h12m-6-6v12"/></svg>',
     bg: ["#e9d5ff", "#a855f7"],
     _test: TEST,
@@ -138,8 +364,9 @@ export function mount(root, context = {}) {
         hiddenChips: ["tries", "best"],
       },
       info: [
+        { key: "level", label: "LEVEL", value: "1" },
         { key: "foe", label: "MACHINE", value: 0 },
-        { key: "first", label: "FIRST", value: TARGET },
+        { key: "first", label: "TARGET", value: DEFAULT_TARGET },
         { raw: '<span class="gui-chip" data-hud="tell" hidden>TELL —</span>' },
       ],
       board: {
@@ -166,17 +393,18 @@ export function mount(root, context = {}) {
       },
       overlays: {
         start: {
-          title: "Ready to duel?",
+          title: "Rock Paper Scissors Campaign",
           paragraphs: [
-            "Pick a throw after the count. Rock beats scissors, scissors beat paper, paper beats rock. First to " + TARGET + " round wins takes the match.",
+            "100 handcrafted duel scenarios, then endless AI patterns from level 101+. Each level sets a target score and a machine behavior pattern.",
+            "Pick a throw after the count. Rock beats scissors, scissors beat paper, paper beats rock. Reach the target before the machine does.",
           ],
           note: "Press Space to start",
-          primary: "Start match", primaryAction: "start",
+          primary: "Start level", primaryAction: "start",
         },
         over: {
-          title: '<span data-el="overTitle">Match over</span>',
-          body: '<p data-el="overReason"></p>',
-          note: "Press R to play again",
+          title: '<span data-el="overTitle">Level complete</span>',
+          body: '<p data-el="overReason"></p><div class="gui-actions" style="margin-top:10px;justify-content:center;gap:8px;flex-wrap:wrap"><button class="gui-btn" type="button" data-act="retry">Retry level</button><button class="gui-btn gui-primary" type="button" data-act="next" data-el="nextBtn">Next level</button></div>',
+          note: "Press R to retry · N/Enter for next level",
           primary: "Play again", primaryAction: "restart",
         },
         pause: {
@@ -191,7 +419,7 @@ export function mount(root, context = {}) {
             { key: "cheat", value: "reveal", label: "Reveal the machine's throw" },
             { key: "cheat", value: "fast", label: "Skip the countdown" },
           ],
-          cardActions: [{ key: "cheatact", value: "win", label: "Win the match instantly" }],
+          cardActions: [{ key: "cheatact", value: "win", label: "Win the level instantly" }],
         },
         help: {
           title: "How to play",
@@ -199,17 +427,18 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Desktop", items: [
               'Click a throw, or press <span class="gui-kbd">1</span> Rock, <span class="gui-kbd">2</span> Paper, <span class="gui-kbd">3</span> Scissors.',
-              '<span class="gui-kbd">Space</span> starts a match from the ready screen.',
-              '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span> pause &middot; <span class="gui-kbd">R</span> restart',
+              '<span class="gui-kbd">Space</span> starts from the ready screen.',
+              '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span> pause &middot; <span class="gui-kbd">R</span> retry/restart',
             ] },
             { title: "Mobile", items: [
               "Tap a throw in the arena; both hands stay hidden until the three-count ends.",
               "Use the HUD buttons for Help, Cheats, Pause, Restart and Exit.",
             ] },
-            { title: "Rules", items: [
-              "Rock smashes scissors, scissors cut paper, paper covers rock. Same throw is a tie and the round is replayed.",
-              'Both throws are chosen before the count and revealed together at "Shoot!".',
-              "First to " + TARGET + " round wins takes the match.",
+            { title: "Campaign", items: [
+              "Levels 1-100 are handcrafted scenarios with curated AI patterns and targets.",
+              "Level 101+ uses an endless generator with escalating AI patterns.",
+              "Win a level to unlock the next. Losing lets you retry the same level.",
+              "Progress is saved in this browser with a campaign version key.",
               "Cheats: rig the machine to lose, reveal its throw, skip the countdown or win instantly.",
             ] },
           ],
@@ -229,6 +458,8 @@ export function mount(root, context = {}) {
         you: $('[data-hud="you"]'),
         foe: $('[data-hud="foe"]'),
         round: $('[data-hud="round"]'),
+        level: $('[data-hud="level"]'),
+        first: $('[data-hud="first"]'),
         tell: $('[data-hud="tell"]'),
     };
     const ov = {
@@ -240,7 +471,10 @@ export function mount(root, context = {}) {
     };
     const ovTitle = $('[data-el="overTitle"]', ov.over);
     const ovReason = $('[data-el="overReason"]', ov.over);
+    const nextBtn = $('[data-el="nextBtn"]', ov.over);
     const pauseBtn = $("[data-pause]");
+    const overPrimary = ov.over.querySelector('[data-ui-action="restart"]');
+    if (overPrimary) overPrimary.hidden = true;
 
     /* UI-kit alias: tombol overlay memakai data-act/data-cheat seperti game lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => { b.dataset.act = b.dataset.uiAction; });
@@ -254,6 +488,14 @@ export function mount(root, context = {}) {
     let you = 0, foe = 0, roundNo = 1;
     let plannedAi = "rock";
     let cheatsOpen = false, paused = false;
+    let lastLevelWon = false;
+    let progress = loadProgress();
+    saveProgress(progress);
+    let levelNum = Math.max(1, progress.maxUnlocked || 1);
+    let levelDef = getLevelDef(levelNum);
+    let playerCounts = { rock: 0, paper: 0, scissors: 0 };
+    let lastPlayerMove = null;
+    let roundsPlayed = 0;
     const cheats = { rig: false, reveal: false, fast: false };
 
     /* Pause-aware timers: keep Date.now() due anchors and replay only the
@@ -309,9 +551,20 @@ export function mount(root, context = {}) {
 
     const blocked = () => helpOpen || cheatsOpen || paused;
 
+    function planAi() {
+        plannedAi = aiMoveFromPattern(levelDef.pattern, {
+            levelNum,
+            round: roundsPlayed,
+            youWins: you,
+            foeWins: foe,
+            lastPlayer: lastPlayerMove,
+            playerCounts: { ...playerCounts },
+        });
+    }
+
     /* Consume the pre-planned throw so a revealed tell matches the reveal. */
     function machineMove(move) {
-        const m = cheats.rig && move ? LOSER[move] : plannedAi || aiMove();
+        const m = cheats.rig && move ? LOSER[move] : plannedAi || aiMoveFromPattern(levelDef.pattern, { levelNum, round: roundsPlayed, youWins: you, foeWins: foe, lastPlayer: lastPlayerMove, playerCounts: { ...playerCounts } });
         plannedAi = null;
         return m;
     }
@@ -320,6 +573,8 @@ export function mount(root, context = {}) {
         hud.you.textContent = String(you);
         hud.foe.textContent = String(foe);
         hud.round.textContent = String(roundNo);
+        if (hud.level) hud.level.textContent = levelNum > CAMPAIGN_LEVELS ? `E${levelNum - CAMPAIGN_LEVELS}` : String(levelNum);
+        if (hud.first) hud.first.textContent = String(levelDef.target);
         hud.tell.hidden = !(cheats.reveal && plannedAi && started && !over);
         hud.tell.textContent = cheats.rig
             ? "TELL: RIGGED"
@@ -363,6 +618,9 @@ export function mount(root, context = {}) {
             if (over) return;
             /* simultaneous reveal */
             const ai = machineMove(move);
+            playerCounts[move] = (playerCounts[move] || 0) + 1;
+            lastPlayerMove = move;
+            roundsPlayed++;
             youEl.innerHTML = moveSvg(move);
             foeEl.innerHTML = moveSvg(ai);
             callEl.textContent = LABEL[move] + " vs " + LABEL[ai];
@@ -384,8 +642,8 @@ export function mount(root, context = {}) {
                 resultEl.className = "rps-result tie";
             }
             updateHud();
-            if (you >= TARGET || foe >= TARGET) {
-                const won = you >= TARGET;
+            if (you >= levelDef.target || foe >= levelDef.target) {
+                const won = you >= levelDef.target;
                 after(cheats.fast ? 300 : 1000, () => finish(won));
                 return;
             }
@@ -393,7 +651,7 @@ export function mount(root, context = {}) {
             after(cheats.fast ? 250 : 900, () => {
                 if (over) return;
                 busy = false;
-                plannedAi = aiMove();
+                planAi();
                 updateHud();
                 syncUI();
                 callEl.textContent = "Pick your throw";
@@ -403,45 +661,66 @@ export function mount(root, context = {}) {
 
     function finish(won) {
         over = true;
+        lastLevelWon = won;
         plannedAi = null;
+        const def = levelDef;
         ovTitle.className = won ? "mgp-win rps-win" : "mgp-lose rps-lose";
         if (won) {
-            ovTitle.textContent = "You win the match!";
-            ovReason.textContent =
-                "Final score " + you + " - " + foe + " after " + roundNo +
-                " rounds. The machine demands a rematch.";
+            const next = levelNum + 1;
+            const unlockedNext = Math.max(progress.maxUnlocked, Math.min(9999, next));
+            if (unlockedNext !== progress.maxUnlocked || levelNum > progress.bestLevel) {
+                progress = { ...progress, maxUnlocked: unlockedNext, bestLevel: Math.max(progress.bestLevel, levelNum) };
+                saveProgress(progress);
+            }
+            const clearedCampaign = levelNum === CAMPAIGN_LEVELS;
+            ovTitle.textContent = clearedCampaign ? "Level 100 Clear!" : (levelNum > CAMPAIGN_LEVELS ? `Endless ${levelNum - CAMPAIGN_LEVELS} Clear!` : "Level Clear!");
+            ovReason.textContent = clearedCampaign
+                ? `You beat "${def.name}" ${you}-${foe}. Campaign 100 level selesai — Endless 101+ terbuka!`
+                : `You beat "${def.name}" ${you}-${foe} in ${roundNo} rounds. Level ${next}${next > CAMPAIGN_LEVELS ? " (Endless)" : ""} unlocked.`;
+            if (nextBtn) {
+                nextBtn.hidden = false;
+                nextBtn.textContent = clearedCampaign ? "Start Endless 101" : "Next level";
+            }
         } else {
-            ovTitle.textContent = "Machine wins";
-            ovReason.textContent =
-                "Final score " + you + " - " + foe +
-                ". It may be random - but today the dice loved the machine.";
+            ovTitle.textContent = levelNum > CAMPAIGN_LEVELS ? "Endless Run Failed" : "Level Failed";
+            ovReason.textContent = `Machine wins "${def.name}" ${foe}-${you}. Target was first to ${def.target}. Retry this level.`;
+            if (nextBtn) nextBtn.hidden = true;
         }
         updateHud();
         syncUI();
     }
 
-    function startGame() {
+    function startLevel(n) {
         clearTimers();
+        const requested = Math.max(1, n == null ? (progress.maxUnlocked || 1) : (n | 0));
+        levelNum = clamp(requested, 1, Math.max(progress.maxUnlocked || 1, 1));
+        levelDef = getLevelDef(levelNum);
         you = 0;
         foe = 0;
         roundNo = 1;
+        roundsPlayed = 0;
+        playerCounts = { rock: 0, paper: 0, scissors: 0 };
+        lastPlayerMove = null;
+        lastLevelWon = false;
         over = false;
         busy = false;
         started = true;
         helpOpen = false;
         cheatsOpen = false;
         paused = false;
-        plannedAi = aiMove();
+        planAi();
         ovTitle.className = "";
         clearMarks();
         youEl.innerHTML = Q_SVG;
         foeEl.innerHTML = Q_SVG;
-        callEl.textContent = "Pick your throw";
+        callEl.textContent = `${levelDef.name} — first to ${levelDef.target}`;
         resultEl.textContent = "";
         resultEl.className = "rps-result";
         updateHud();
         syncUI();
     }
+
+    function startGame() { startLevel(levelNum || progress.maxUnlocked || 1); }
 
     /* ---------- overlay / control wiring ---------- */
     function cheatsUiSync() {
@@ -473,7 +752,8 @@ export function mount(root, context = {}) {
     function cheatWin() {
         if (!started || over) return;
         cheatsOpen = false;
-        you = TARGET;
+        you = levelDef.target;
+        foe = Math.min(foe, Math.max(0, levelDef.target - 1));
         finish(true);
     }
 
@@ -517,7 +797,7 @@ export function mount(root, context = {}) {
         if (t.closest("[data-cheat-close]")) { toggleCheats(false); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-pause]")) { togglePause(); root.focus({ preventScroll: true }); return; }
         if (t.closest("[data-resume]")) { togglePause(false); root.focus({ preventScroll: true }); return; }
-        if (t.closest("[data-restart]")) { startGame(); root.focus({ preventScroll: true }); return; }
+        if (t.closest("[data-restart]")) { startLevel(levelNum); root.focus({ preventScroll: true }); return; }
         const sw = t.closest("[data-cheat]");
         if (sw) {
             const k = sw.dataset.cheat;
@@ -531,7 +811,9 @@ export function mount(root, context = {}) {
         const act = t.closest("[data-act]");
         if (act) {
             const a = act.dataset.act;
-            if (a === "start") startGame();
+            if (a === "start") startLevel(progress.maxUnlocked || 1);
+            else if (a === "retry") startLevel(levelNum);
+            else if (a === "next") startLevel(lastLevelWon ? levelNum + 1 : levelNum);
             else if (a === "cheat-win") cheatWin();
             root.focus({ preventScroll: true });
         }
@@ -562,7 +844,11 @@ export function mount(root, context = {}) {
             e.preventDefault(); return;
         }
         if (code === "KeyR") {
-            if (!e.repeat && !helpOpen && !cheatsOpen) startGame();
+            if (!e.repeat && !helpOpen && !cheatsOpen) startLevel(levelNum);
+            e.preventDefault(); return;
+        }
+        if (code === "KeyN") {
+            if (!e.repeat && !helpOpen && !cheatsOpen && over && lastLevelWon) startLevel(levelNum + 1);
             e.preventDefault(); return;
         }
         if (tag === "BUTTON") return;
@@ -570,9 +856,10 @@ export function mount(root, context = {}) {
         if (k === "1") throwMove("rock");
         else if (k === "2") throwMove("paper");
         else if (k === "3") throwMove("scissors");
-        else if (k === " " || code === "Space") {
+        else if (k === " " || code === "Space" || k === "Enter") {
             e.preventDefault();
-            if (!started || over) startGame();
+            if (!started) startLevel(progress.maxUnlocked || 1);
+            else if (over) startLevel(lastLevelWon ? levelNum + 1 : levelNum);
         }
     }
 

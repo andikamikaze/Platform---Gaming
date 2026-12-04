@@ -12,7 +12,7 @@ export const META = {
   name: "Pusher Square",
   category: "puzzle",
   catLabel: "Puzzle",
-  desc: "Push blocks onto targets in 20 Sokoban-style levels. Undo, restart, and chase par.",
+  desc: "Push blocks onto targets across 100 handcrafted Sokoban levels, then endless generated levels. Undo, restart, and chase par.",
   bg: ["#fde68a", "#b45309"],
   bestKey: "pusherSquareBest",
 };
@@ -125,229 +125,313 @@ export function starsForMoves(moves, par) {
 }
 
 /* =============================================================
+ * Seeded RNG + endless generator (level 101+)
+ * Reverse-pull generation guarantees solvability.
+ * ============================================================= */
+
+function mulberry32(seed) {
+  let t = seed >>> 0;
+  return function rand() {
+    t += 0x6d2b79f5;
+    let r = Math.imul(t ^ (t >>> 15), t | 1);
+    r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function levelSeed(levelNum) {
+  // Deterministic seed per level number.
+  let h = 2166136261 ^ (levelNum * 2654435761);
+  h = Math.imul(h ^ (h >>> 16), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function shuffle(arr, rand) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+const DIR_LIST = [DIRS.up, DIRS.down, DIRS.left, DIRS.right];
+
+function inBoundsGrid(grid, r, c) {
+  return r >= 0 && c >= 0 && r < grid.length && c < grid[0].length;
+}
+
+function isFreeForPull(grid, r, c) {
+  return inBoundsGrid(grid, r, c) && !grid[r][c].wall && !grid[r][c].block;
+}
+
+// Reverse move: pusher can walk to adjacent empty (no wall, no box) - same as forward walk.
+// Or pusher can pull a box: if box is adjacent in dir D from pusher, and cell behind pusher opposite D is free,
+// then box moves to pusher pos, pusher moves to behind-pusher.
+function randomReverseMove(grid, pusher, rand) {
+  const dirs = shuffle(DIR_LIST.slice(), rand);
+  for (const d of dirs) {
+    const nr = pusher.r + d.dr;
+    const nc = pusher.c + d.dc;
+    if (!inBoundsGrid(grid, nr, nc) || grid[nr][nc].wall) continue;
+    if (grid[nr][nc].block) {
+      // Try pull: pusher steps back opposite d, box moves into pusher
+      const br = pusher.r - d.dr;
+      const bc = pusher.c - d.dc;
+      if (isFreeForPull(grid, br, bc)) {
+        grid[nr][nc].block = false;
+        grid[pusher.r][pusher.c].block = true;
+        pusher.r = br;
+        pusher.c = bc;
+        return true;
+      }
+    } else {
+      // Walk: just move pusher
+      pusher.r = nr;
+      pusher.c = nc;
+      return true;
+    }
+  }
+  return false;
+}
+
+function countOnTargets(grid) {
+  let n = 0;
+  for (let r = 0; r < grid.length; r++) for (let c = 0; c < grid[0].length; c++) if (grid[r][c].target && grid[r][c].block) n++;
+  return n;
+}
+
+function countTargets(grid) {
+  let n = 0;
+  for (let r = 0; r < grid.length; r++) for (let c = 0; c < grid[0].length; c++) if (grid[r][c].target) n++;
+  return n;
+}
+
+function gridToMap(grid, pusher) {
+  return grid.map((row, r) => row.map((cell, c) => {
+    if (cell.wall) return "#";
+    const isP = pusher.r === r && pusher.c === c;
+    if (cell.target && cell.block) return "&";
+    if (cell.target && isP) return "+";
+    if (cell.target) return "*";
+    if (cell.block) return "$";
+    if (isP) return "@";
+    return " ";
+  }).join(""));
+}
+
+function hasDeadCorner(grid, pusher) {
+  // Simple deadlock check: box in a corner (two perpendicular walls) not on target is dead.
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[0].length; c++) {
+      const cell = grid[r][c];
+      if (!cell.block || cell.target) continue;
+      const up = !inBoundsGrid(grid, r - 1, c) || grid[r - 1][c].wall;
+      const down = !inBoundsGrid(grid, r + 1, c) || grid[r + 1][c].wall;
+      const left = !inBoundsGrid(grid, r, c - 1) || grid[r][c - 1].wall;
+      const right = !inBoundsGrid(grid, r, c + 1) || grid[r][c + 1].wall;
+      if ((up || down) && (left || right)) return true;
+    }
+  }
+  return false;
+}
+
+export function generateEndlessLevel(levelNum) {
+  const n = Math.max(101, levelNum | 0);
+  const rand = mulberry32(levelSeed(n));
+  const tier = n - 101;
+  const W = 7 + Math.min(4, Math.floor(tier / 20)); // 7..11
+  const H = 7 + Math.min(4, Math.floor((tier + 10) / 20));
+  const boxCount = 2 + Math.min(4, Math.floor(tier / 15)); // 2..6
+  const innerWalls = Math.min(8, 1 + Math.floor(tier / 10));
+  const scrambleSteps = 80 + tier * 8;
+
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const grid = [];
+    for (let r = 0; r < H; r++) {
+      const row = [];
+      for (let c = 0; c < W; c++) {
+        const wall = r === 0 || c === 0 || r === H - 1 || c === W - 1;
+        row.push({ wall, target: false, block: false });
+      }
+      grid.push(row);
+    }
+
+    // Place some internal walls (avoid blocking border ring too much)
+    let placedWalls = 0;
+    let wallTries = 0;
+    while (placedWalls < innerWalls && wallTries < 200) {
+      wallTries++;
+      const r = 1 + Math.floor(rand() * (H - 2));
+      const c = 1 + Math.floor(rand() * (W - 2));
+      if (grid[r][c].wall) continue;
+      grid[r][c].wall = true;
+      // Avoid creating 1x1 sealed cells by simple check: ensure at least 2 open neighbors
+      let openN = 0;
+      for (const d of DIR_LIST) { const nr = r + d.dr, nc = c + d.dc; if (inBoundsGrid(grid, nr, nc) && !grid[nr][nc].wall) openN++; }
+      if (openN < 2) { grid[r][c].wall = false; continue; }
+      placedWalls++;
+    }
+
+    const floorCells = [];
+    for (let r = 1; r < H - 1; r++) for (let c = 1; c < W - 1; c++) if (!grid[r][c].wall) floorCells.push({ r, c });
+    if (floorCells.length < boxCount + 2) continue;
+    shuffle(floorCells, rand);
+
+    const targets = floorCells.slice(0, boxCount);
+    for (const t of targets) { grid[t.r][t.c].target = true; grid[t.r][t.c].block = true; }
+    const pusher = { r: floorCells[boxCount].r, c: floorCells[boxCount].c };
+
+    // Scramble by reverse moves
+    for (let i = 0; i < scrambleSteps; i++) randomReverseMove(grid, pusher, rand);
+
+    const onTargets = countOnTargets(grid);
+    const totalTargets = countTargets(grid);
+    if (totalTargets !== boxCount) continue;
+    if (onTargets === totalTargets) continue; // already solved
+    if (hasDeadCorner(grid, pusher)) continue;
+    // Ensure pusher not on a box (shouldn't happen)
+    if (grid[pusher.r][pusher.c].block) continue;
+
+    const map = gridToMap(grid, pusher);
+    const par = Math.max(8, Math.round(scrambleSteps * 0.35 + boxCount * 4));
+    return { id: n, name: `Endless ${n - 100}`, par, map, endless: true };
+  }
+
+  // Fallback: simple guaranteed room
+  const size = 7;
+  const grid = [];
+  for (let r = 0; r < size; r++) {
+    const row = [];
+    for (let c = 0; c < size; c++) row.push({ wall: r === 0 || c === 0 || r === size - 1 || c === size - 1, target: false, block: false });
+    grid.push(row);
+  }
+  grid[2][2].target = true; grid[2][2].block = true;
+  grid[2][4].target = true; grid[2][4].block = true;
+  const pusher = { r: 4, c: 3 };
+  const fbRand = mulberry32(levelSeed(n) ^ 0x9e3779b9);
+  for (let i = 0; i < 120; i++) randomReverseMove(grid, pusher, fbRand);
+  return { id: n, name: `Endless ${n - 100}`, par: 30, map: gridToMap(grid, pusher), endless: true };
+}
+
+/* =============================================================
  * Levels (20 handcrafted, increasing difficulty)
  * Legend: # wall . floor @ pusher $ block * target + pusher on target & block on target
  * ============================================================= */
 
 export const LEVELS = [
-  {
-    id: 1, name: "First Push", par: 3,
-    map: [
-      "#####",
-      "#@  #",
-      "# $*#",
-      "#   #",
-      "#####",
-    ],
-  },
-  {
-    id: 2, name: "Easy Corner", par: 5,
-    map: [
-      "######",
-      "#@   #",
-      "# $* #",
-      "#    #",
-      "######",
-    ],
-  },
-  {
-    id: 3, name: "Two Boxes", par: 7,
-    map: [
-      "######",
-      "#@*  #",
-      "# $  #",
-      "# $* #",
-      "######",
-    ],
-  },
-  {
-    id: 4, name: "Around Wall", par: 6,
-    map: [
-      "######",
-      "#   @#",
-      "# ## #",
-      "# *$ #",
-      "######",
-    ],
-  },
-  {
-    id: 5, name: "Double Push", par: 12,
-    map: [
-      "######",
-      "# @  #",
-      "# $$ #",
-      "# ** #",
-      "######",
-    ],
-  },
-  {
-    id: 6, name: "Small Room", par: 13,
-    map: [
-      "#######",
-      "# $*  #",
-      "# # #@#",
-      "#  *$ #",
-      "#     #",
-      "#######",
-    ],
-  },
-  {
-    id: 7, name: "Three Crates", par: 14,
-    map: [
-      "#######",
-      "#     #",
-      "# $$ #",
-      "# *#* #",
-      "#  @  #",
-      "#######",
-    ],
-  },
-  {
-    id: 8, name: "Side Path", par: 11,
-    map: [
-      "########",
-      "# *  * #",
-      "#@$##$ #",
-      "#      #",
-      "########",
-    ],
-  },
-  {
-    id: 9, name: "Back and Forth", par: 10,
-    map: [
-      "#######",
-      "#    @#",
-      "#$###$#",
-      "#*   *#",
-      "#     #",
-      "#######",
-    ],
-  },
-  {
-    id: 10, name: "Storage Unit", par: 5,
-    map: [
-      "########",
-      "# &  & #",
-      "# #  # #",
-      "# $*   #",
-      "#@     #",
-      "########",
-    ],
-  },
-  {
-    id: 11, name: "Four Corners", par: 13,
-    map: [
-      "########",
-      "#*    &#",
-      "# $@   #",
-      "#*$ $ *#",
-      "########",
-    ],
-  },
-  {
-    id: 12, name: "The Maze", par: 9,
-    map: [
-      "########",
-      "#@&    #",
-      "# #### #",
-      "# #    #",
-      "# $  * #",
-      "########",
-    ],
-  },
-  {
-    id: 13, name: "Triple Stack", par: 17,
-    map: [
-      "########",
-      "#      #",
-      "# &* * #",
-      "# $ @$ #",
-      "#      #",
-      "########",
-    ],
-  },
-  {
-    id: 14, name: "Warehouse", par: 7,
-    map: [
-      "#########",
-      "#@*   & #",
-      "# $# #  #",
-      "#   &   #",
-      "#       #",
-      "#########",
-    ],
-  },
-  {
-    id: 15, name: "Box Shuffle", par: 6,
-    map: [
-      "########",
-      "# $ *  #",
-      "#@# ## #",
-      "# &  & #",
-      "#      #",
-      "########",
-    ],
-  },
-  {
-    id: 16, name: "Narrow Room", par: 15,
-    map: [
-      "#########",
-      "# $ *   #",
-      "# ## ## #",
-      "# * $ & #",
-      "#   @   #",
-      "#########",
-    ],
-  },
-  {
-    id: 17, name: "Five Blocks", par: 15,
-    map: [
-      "#########",
-      "# @     #",
-      "# &&&** #",
-      "#   $ $ #",
-      "#       #",
-      "#########",
-    ],
-  },
-  {
-    id: 18, name: "Cross Halls", par: 6,
-    map: [
-      "#########",
-      "#@$*#   #",
-      "#$#   # #",
-      "#*     &#",
-      "# #   # #",
-      "#  &#   #",
-      "#########",
-    ],
-  },
-  {
-    id: 19, name: "Tight Squeeze", par: 7,
-    map: [
-      "#########",
-      "# &   & #",
-      "# # # # #",
-      "# $ *   #",
-      "# # # # #",
-      "#@&     #",
-      "#########",
-    ],
-  },
-  {
-    id: 20, name: "Final Depot", par: 20,
-    map: [
-      "##########",
-      "# $ **   #",
-      "# ##  ## #",
-      "#        #",
-      "# ## $##@#",
-      "#        #",
-      "##########",
-    ],
-  },
+  // 1-20: Original handcrafted
+  { id: 1, name: "First Push", par: 2, map: ["#####","#@  #","# $*#","#   #","#####"] },
+  { id: 2, name: "Easy Corner", par: 2, map: ["######","#@   #","# $* #","#    #","######"] },
+  { id: 3, name: "Two Boxes", par: 4, map: ["######","#@*  #","# $  #","# $* #","######"] },
+  { id: 4, name: "Around Wall", par: 3, map: ["######","#   @#","# ## #","# *$ #","######"] },
+  { id: 5, name: "Double Push", par: 4, map: ["######","# @  #","# $$ #","# ** #","######"] },
+  { id: 6, name: "Small Room", par: 10, map: ["#######","# $*  #","# # #@#","#  *$ #","#     #","#######"] },
+  { id: 7, name: "Three Crates", par: 11, map: ["#######","#     #","# $$ #","# *#* #","#  @  #","#######"] },
+  { id: 8, name: "Side Path", par: 8, map: ["########","# *  * #","#@$##$ #","#      #","########"] },
+  { id: 9, name: "Back and Forth", par: 7, map: ["#######","#    @#","#$###$#","#*   *#","#     #","#######"] },
+  { id: 10, name: "Storage Unit", par: 2, map: ["########","# &  & #","# #  # #","# $*   #","#@     #","########"] },
+  { id: 11, name: "Four Corners", par: 10, map: ["########","#*    &#","# $@   #","#*$ $ *#","########"] },
+  { id: 12, name: "The Maze", par: 6, map: ["########","#@&    #","# #### #","# #    #","# $  * #","########"] },
+  { id: 13, name: "Triple Stack", par: 13, map: ["########","#      #","# &* * #","# $ @$ #","#      #","########"] },
+  { id: 14, name: "Warehouse", par: 4, map: ["#########","#@*   & #","# $# #  #","#   &   #","#       #","#########"] },
+  { id: 15, name: "Box Shuffle", par: 3, map: ["########","# $ *  #","#@# ## #","# &  & #","#      #","########"] },
+  { id: 16, name: "Narrow Room", par: 12, map: ["#########","# $ *   #","# ## ## #","# * $ & #","#   @   #","#########"] },
+  { id: 17, name: "Five Blocks", par: 12, map: ["#########","# @     #","# &&&** #","#   $ $ #","#       #","#########"] },
+  { id: 18, name: "Cross Halls", par: 3, map: ["#########","#@$*#   #","#$#   # #","#*     &#","# #   # #","#  &#   #","#########"] },
+  { id: 19, name: "Tight Squeeze", par: 4, map: ["#########","# &   & #","# # # # #","# $ *   #","# # # # #","#@&     #","#########"] },
+  { id: 20, name: "Final Depot", par: 16, map: ["##########","# $ **   #","# ##  ## #","#        #","# ## $##@#","#        #","##########"] },
+
+  // 21-40: Fundamentals (baked, deterministic, solvable)
+  { id: 21, name: "Step Aside", par: 9, map: ["######","#@   #","# $$ #","# *  #","# *  #","######"] },
+  { id: 22, name: "Box Line", par: 8, map: ["#######","#  @  #","# $$$ #","# *** #","#     #","#######"] },
+  { id: 23, name: "Corner Pocket", par: 6, map: ["###########","#       #@#","#    #  &$#","#       # #","#   &     #","#     * $ #","# # &  # *#","#  #      #","#     & # #","#       # #","###########"] },
+  { id: 24, name: "Sliding Door", par: 27, map: ["########","#   *  #","# #$## #","# @ $  #","# #*## #","#      #","########"] },
+  { id: 25, name: "Twin Lanes", par: 52, map: ["########","# @    #","# $$ $ #","# # ## #","# * * *#","#      #","########"] },
+  { id: 26, name: "Turn Around", par: 22, map: ["#######","#  *  #","# #$# #","# @ $ #","# #*# #","#     #","#######"] },
+  { id: 27, name: "Three Rooms", par: 1, map: ["###########","##@$*     #","# #   &# &#","#    &    #","#   #     #","#         #","### &#    #","##        #","# &       #","#         #","###########"] },
+  { id: 28, name: "Cargo Bay", par: 18, map: ["########","# **   #","# $$   #","# @# # #","# *  $ #","#      #","########"] },
+  { id: 29, name: "The Hook", par: 13, map: ["###########","#  # $ *  #","##* $*& & #","#@$       #","#$        #","# #       #","#  #      #","#*    #   #","#  #  #  ##","#         #","###########"] },
+  { id: 30, name: "Zigzag", par: 7, map: ["###########","#         #","#        &#","#       &@#","#   #   $$#","# #     #*#","##    * & #","#         #","#  ##     #","# &    ## #","###########"] },
+  { id: 31, name: "Pair Up", par: 4, map: ["########","#  **  #","# #$$# #","#  @   #","#      #","########"] },
+  { id: 32, name: "Long Push", par: 8, map: ["#########","#@      #","# $$$   #","# ***   #","#       #","#########"] },
+  { id: 33, name: "Blockade", par: 22, map: ["########","#  & * #","# #$#$ #","# @    #","# # #  #","#  *   #","########"] },
+  { id: 34, name: "Split", par: 19, map: ["########","# *  * #","#  $$  #","# #@#  #","#  $$  #","# *  * #","########"] },
+  { id: 35, name: "Stairs", par: 39, map: ["########","#     @#","# $#$  #","#  $   #","# **#  #","# *    #","########"] },
+  { id: 36, name: "Pocket", par: 12, map: ["#######","# &** #","# $ $ #","#  @  #","#  $  #","#  *  #","#######"] },
+  { id: 37, name: "Corridor", par: 25, map: ["##########","# @      #","# #####$ #","# *      #","# #####$ #","# *      #","##########"] },
+  { id: 38, name: "Swap", par: 33, map: ["########","# *  $ #","# #@## #","# $  * #","# # ## #","# *  $ #","########"] },
+  { id: 39, name: "Vault", par: 8, map: ["#########","#  ***  #","# #$$$# #","#   @   #","# #   # #","#       #","#########"] },
+  { id: 40, name: "Crossroads", par: 10, map: ["#########","#   *   #","# # $ # #","#* $@$ *#","# # $ # #","#   *   #","#########"] },
+
+  // 41-60: Intermediate
+  { id: 41, name: "Depot Shift", par: 11, map: ["##########","#  *  *  #","# #$##$# #","#   @    #","# #$##$# #","#  *  *  #","##########"] },
+  { id: 42, name: "Narrow Pass", par: 3, map: ["###########","#@$  *    #","# ##&     #","##        #","#      #  #","#        &#","#     #&  #","###     & #","#      #  #","#     &   #","###########"] },
+  { id: 43, name: "Storage Row", par: 13, map: ["##########","# @      #","# $$$$$  #","# *****  #","#        #","##########"] },
+  { id: 44, name: "Back Room", par: 9, map: ["###########","#         #","#&    # & #","#     # ###","#&        #","#      #  #","#  *      #","#*$  #    #","#  $     ##","# #@$  *  #","###########"] },
+  { id: 45, name: "Spiral", par: 16, map: ["###########","#  ##     #","#  #  # & #","#&   &@#  #","#     $   #","#  #*     #","#       * #","#   # $   #","#         #","#      $*##","###########"] },
+  { id: 46, name: "Two Doors", par: 1, map: ["###########","#   #    ##","#         #","#&       &#","##  #    &#","#@$*     ##","#&     #  #","#     #   #","#&        #","#      #  #","###########"] },
+  { id: 47, name: "Loading Dock", par: 13, map: ["##########","#  **  **#","#  $$  $$#","#   @    #","#        #","##########"] },
+  { id: 48, name: "Box Garden", par: 25, map: ["###########","##        #","#&        #","##  *     #","#&&   *   #","#         #","##      # #","#@$* #    #","## #$$    #","#    #    #","###########"] },
+  { id: 49, name: "The Cell", par: 23, map: ["########","# **** #","# $  $ #","# $  $ #","#  @   #","########"] },
+  { id: 50, name: "Halfway", par: 15, map: ["###########","##&#    # #","#     #   #","#       $*#","#  #      #","#     *  $#","#       $@#","# #  #  *&#","#         #","##      & #","###########"] },
+  { id: 51, name: "Tight Depot", par: 2, map: ["###########","#    & &  #","#&    #   #","#@$ *    &#","##        #","#       # #","#       # #","#         #","#  &   # ##","###       #","###########"] },
+  { id: 52, name: "Offset", par: 20, map: ["##########","# @  *   #","# $$ # $ #","# *  # * #","#    #   #","##########"] },
+  { id: 53, name: "Four Rooms", par: 1, map: ["###########","#         #","#   & #   #","##        #","#@&&      #","#$ &    # #","#* ##     #","#       # #","#    &    #","#  #    # #","###########"] },
+  { id: 54, name: "The Bend", par: 11, map: ["###########","# &       #","#      #  #","#    #    #","#      &  #","#     #   #","#   #     #","#   ##$   #","#&    *   #","#@$*  & ###","###########"] },
+  { id: 55, name: "Triple Lane", par: 14, map: ["###########","# #    ## #","#*        #","##        #","# $       #","#   #    &#","#  #@#    #","#   $   & #","#*$  * #  #","#     &   #","###########"] },
+  { id: 56, name: "Pincer", par: 31, map: ["#########","#&  @  *#","# $#$#$ #","#  # #  #","#  * *  #","#       #","#########"] },
+  { id: 57, name: "Shuffle Box", par: 9, map: ["##########","#  &  &  #","# &  $  #","# # @  # #","# &    * #","#        #","##########"] },
+  { id: 58, name: "Side Store", par: 22, map: ["#########","# * # * #","# $ # $ #","# * # * #","# $ @ $ #","#   #   #","#########"] },
+  { id: 59, name: "Crate Maze", par: 8, map: ["###########","#         #","# # * $ * #","##       &#","#       $@#","#     &  $#","# #  # # *#","#&        #","#  ##     #","#  #      #","###########"] },
+  { id: 60, name: "The Yard", par: 17, map: ["###########","#  * * *  #","# #$#$#$# #","#    @    #","# #$#$#$# #","#  * * *  #","###########"] },
+
+  // 61-80: Advanced
+  { id: 61, name: "Deep Storage", par: 13, map: ["###########","#@$      *#","#$ $ #&   #","#*#       #","#  *      #","##   #    #","##  #   # #","# &&      #","#         #","#      #  #","###########"] },
+  { id: 62, name: "Switchback", par: 3, map: ["###########","#   &@$  *#","#  # &    #","#    &    #","# #       #","#  #   #  #","#&    #   #","#         #","# &  #  # #","##        #","###########"] },
+  { id: 63, name: "Quarters", par: 14, map: ["###########","#@$   * # #","#$&       #","# $ *     #","#      #  #","#*     # ##","# #     # #","# &     # #","#   #     #","#   &     #","###########"] },
+  { id: 64, name: "The Lock", par: 15, map: ["###########","#    #    #","#    $*   #","#        ##","#       # #","#         #","#  #      #","#  # &#   #","#    &  & #","#   &@# #&#","###########"] },
+  { id: 65, name: "Freight", par: 18, map: ["###########","#&      * #","# &    #$ #","#         #","#         #","#         #","#  #   $# #","# #  #$*  #","#  # #    #","#   #@&*  #","###########"] },
+  { id: 66, name: "Narrow Yard", par: 2, map: ["###########","#  &@&# # #","#   $  ## #","#  #      #","#&  *     #","# # &     #","#    # #  #","#        &#","#         #","#         #","###########"] },
+  { id: 67, name: "Cross Dock", par: 10, map: ["###########","#    *    #","#  # $ #  #","# *$ @ $* #","#  # $ #  #","#    *    #","###########"] },
+  { id: 68, name: "Block Party", par: 14, map: ["###########","#  &      #","#      #  #","#   #    ##","# ** $   *#","#*$$      #","#       # #","# &#     ##","#$    #   #","#@#       #","###########"] },
+  { id: 69, name: "The Grid", par: 13, map: ["###########","# * # * # #","# $ # $ # #","#   @     #","# $ # $ # #","# * # * # #","###########"] },
+  { id: 70, name: "Long Haul", par: 5, map: ["###########","#   &#    #","#        ##","#         #","#        &#","# &       #","#  # &    #","#   ### #*#","#   *   $$#","#       #@#","###########"] },
+  { id: 71, name: "Warehouse 71", par: 16, map: ["###########","#         #","#  #& #   #","#         #","#  &  #   #","#   $     #","# ##+$    #","#   #   # #","# $   *   #","# * #    &#","###########"] },
+  { id: 72, name: "Tight Turns", par: 15, map: ["###########","#    &*$  #","#  &    $*#","#         #","#   #     #","#    *    #","#         #","####      #","# #@#$  & #","# #   #   #","###########"] },
+  { id: 73, name: "Six Pack", par: 21, map: ["###########","#  ***  * #","# #$$$# $ #","#   @     #","# #$$$# $ #","#  ***  * #","###########"] },
+  { id: 74, name: "The Funnel", par: 14, map: ["###########","#@        #","# ####### #","# # *** # #","# # $$$ # #","#         #","###########"] },
+  { id: 75, name: "Split Bay", par: 15, map: ["###########","#      && #","#   *  $@##","#   *   # #","#  #$   * #","#       $ #","#   #     #","#   #  # &#","#      # ##","#         #","###########"] },
+  { id: 76, name: "Corner Work", par: 8, map: ["###########","#&      & #","#         #","#  #      #","#  ##     #","# #*      #","#   $ &   #","#    #*   #","#&#   $   #","#    #@#  #","###########"] },
+  { id: 77, name: "Heavy Load", par: 22, map: ["############","#  **  **  #","# #$$##$$# #","#    @     #","# #$$##$$# #","#  **  **  #","############"] },
+  { id: 78, name: "The Maze 78", par: 47, map: ["###########","#@  #   * #","# $ # #$# #","# # # # # #","# * $   * #","#   # #   #","###########"] },
+  { id: 79, name: "Cargo Stack", par: 12, map: ["###########","#&    &   #","#       # #","#         #","#        ##","#      *  #","##    #   #","#  #     ##","#   # $&# #","#   * $@$*#","###########"] },
+  { id: 80, name: "Final Push", par: 12, map: ["###########","#    #    #","#         #","#  #      #","# &      ##","#         #","#  * &    #","#   # #* ##","#     $$# #","##    $+& #","###########"] },
+
+  // 81-100: Expert / milestone
+  { id: 81, name: "Expert 81", par: 10, map: ["###########","# #  *  $@#","##    *$ ##","### *$  #&#","#       & #","#         #","#    #    #","# &       #","#   #     #","#         #","###########"] },
+  { id: 82, name: "Labyrinth", par: 3, map: ["###########","#  #     ##","#  #  #   #","#     ##& #","# #       #","##        #","#         #","#*&     & #","#$        #","#@$*    & #","###########"] },
+  { id: 83, name: "Nine Crates", par: 3, map: ["###########","#         #","# &#    # #","#        &#","#      #  #","#       # #","# *       #","#      & ##","#&$   #   #","#@$* #   ##","###########"] },
+  { id: 84, name: "The Chamber", par: 2, map: ["###########","#   &     #","##        #","#    #  # #","#     #   #","#     ##  #","#&      & #","#        ##","#   &  *$ #","# #     &@#","###########"] },
+  { id: 85, name: "Double Depot", par: 2, map: ["###########","#   & * $@#","#        &#","# #      ##","#       & #","# #       #","# ##      #","#         #","#  ## #&  #","#     &   #","###########"] },
+  { id: 86, name: "Grand Hall", par: 18, map: ["###########","#    #    #","#        &#","#   #   #*#","#   #  # $#","#   #     #","#       $ #","#    $ ** #","#   *   $ #","#   #  #@&#","###########"] },
+  { id: 87, name: "Zigzag Depot", par: 16, map: ["###########","#         #","#   #   # #","#  $*# &  #","#        ##","#    $   ##","#    *    #","#       #*#","##       $#","# &  #  &@#","###########"] },
+  { id: 88, name: "The Fortress", par: 20, map: ["###########","#   #     #","##     $ ##","#@$  * *  #","#& #      #","#   #  # ##","#       $ #","# #       #","#&   *    #","# &       #","###########"] },
+  { id: 89, name: "Master Row", par: 10, map: ["###########","#    &    #","#  & #    #","##  * #   #","#  &$  #* #","#         #","#        ##","##  &   $@#","#      #  #","#       # #","###########"] },
+  { id: 90, name: "Crossfire", par: 17, map: ["#############","#    * *    #","# ## $#$ ## #","# * $ @ $ * #","# ## $#$ ## #","#    * *    #","#############"] },
+  { id: 91, name: "The Vault 91", par: 18, map: ["###########","#* $      #","# #@&  #  #","#* $ #   ##","#*$   $*  #","#     #   #","# # #     #","#         #","##        #","#  &      #","###########"] },
+  { id: 92, name: "Deep Maze", par: 2, map: ["###########","#         #","#  #   # ##","#     #   #","#&       &#","#&    #   #","#&      # #","#       & #","##        #","#@$ *#    #","###########"] },
+  { id: 93, name: "Tenfold", par: 9, map: ["###########","#         #","#   &  ####","##&#    & #","#         #","#   #     #","#*       ##","#      &  #","#$  $   * #","#@#       #","###########"] },
+  { id: 94, name: "The Gauntlet", par: 1, map: ["###########","#        &#","#  #      #","#         #","#  #    & #","#     ##  #","#    # & ##","#&   #    #","#        ##","# &    *$@#","###########"] },
+  { id: 95, name: "Grand Storage", par: 6, map: ["###########","#         #","#  & #    #","#     # # #","#         #","#  &  &#  #","#&    #   #","#      #  #","## $      #","#@$**   # #","###########"] },
+  { id: 96, name: "The Puzzle", par: 28, map: ["###############","#  *  *  *  * #","# #$##$##$##$ #","#      @      #","# #$##$##$##$ #","#  *  *  *  * #","###############"] },
+  { id: 97, name: "Iron Works", par: 11, map: ["###########","# ##      #","#         #","#  &      #","##        #","#  &      #","#         #","#&# # #   #","#      #$ #","#   &* $+##","###########"] },
+  { id: 98, name: "Master Depot", par: 18, map: ["###########","#  &&     #","#   &     #","#    *    #","##    #   #","#    $@#*##","#     $$  #","##  #    ##","#         #","# # *     #","###########"] },
+  { id: 99, name: "Penultimate", par: 16, map: ["###########","#   *   # #","#      $@##","#   $*  $ #","#   #  #  #","#         #","#       * #","#   #     #","#   # &   #","# &# &#   #","###########"] },
+  { id: 100, name: "Grandmaster", par: 24, map: ["###########","#     &   #","##        #","#@#       #","#$ # #    #","#*    # * #","#  #      #","##  $    $#","#*$ # * $*#","#         #","###########"] },
 ];
 
+export const PREDEFINED_COUNT = LEVELS.length;
 export const LEVEL_COUNT = LEVELS.length;
 
 
@@ -381,26 +465,32 @@ const GAME_CSS = `
  * Persistence
  * ============================================================= */
 
-const SAVE_KEY = "pusherSquareProgress";
+const SAVE_KEY = "pusherSquareProgress_v2";
+const LEGACY_SAVE_KEYS = ["pusherSquareProgress"];
+const PROGRESS_VERSION = 2;
 
 function loadProgress() {
   try {
+    // Drop legacy progress so old random/pre-campaign state cannot leak.
+    for (const k of LEGACY_SAVE_KEYS) { try { localStorage.removeItem(k); } catch { /* ignore */ } }
     const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return { version: 1, unlocked: 1, levels: {} };
+    if (!raw) return { version: PROGRESS_VERSION, unlocked: 1, levels: {} };
     const data = JSON.parse(raw);
-    if (!data || typeof data !== "object") return { version: 1, unlocked: 1, levels: {} };
+    if (!data || typeof data !== "object" || data.version !== PROGRESS_VERSION) {
+      return { version: PROGRESS_VERSION, unlocked: 1, levels: {} };
+    }
     return {
-      version: 1,
-      unlocked: Math.max(1, Math.min(LEVEL_COUNT, Number(data.unlocked) || 1)),
+      version: PROGRESS_VERSION,
+      unlocked: Math.max(1, Math.floor(Number(data.unlocked) || 1)),
       levels: data.levels && typeof data.levels === "object" ? data.levels : {},
     };
   } catch {
-    return { version: 1, unlocked: 1, levels: {} };
+    return { version: PROGRESS_VERSION, unlocked: 1, levels: {} };
   }
 }
 
 function saveProgress(progress) {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(progress)); } catch { /* ignore */ }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ ...progress, version: PROGRESS_VERSION })); } catch { /* ignore */ }
 }
 
 function bestMovesFor(progress, levelId) {
@@ -551,7 +641,7 @@ export function mount(root, context = {}) {
   const { category = META.category, onExit = () => {} } = context;
 
   let progress = loadProgress();
-  let levelIndex = Math.max(0, Math.min(LEVEL_COUNT - 1, progress.unlocked - 1));
+  let levelIndex = Math.max(0, Math.floor(Number(progress.unlocked) || 1) - 1);
   let state = null;
   let initialState = null;
   let moves = 0;
@@ -660,10 +750,17 @@ export function mount(root, context = {}) {
   const resStarsEl = root.querySelector("[data-res-stars]");
   const resBestEl = root.querySelector("[data-res-best]");
 
-  function currentLevel() { return LEVELS[levelIndex]; }
+  function isPredefinedIndex(index) { return index >= 0 && index < PREDEFINED_COUNT; }
+  function levelIdFromIndex(index) { return index + 1; }
+
+  function currentLevel() {
+    if (isPredefinedIndex(levelIndex)) return LEVELS[levelIndex];
+    return generateEndlessLevel(levelIdFromIndex(levelIndex));
+  }
 
   function loadLevel(index, opts = {}) {
-    levelIndex = Math.max(0, Math.min(LEVEL_COUNT - 1, index));
+    const maxIndex = Math.max(PREDEFINED_COUNT - 1, Math.floor(Number(progress.unlocked) || 1) - 1);
+    levelIndex = Math.max(0, Math.min(maxIndex, Math.floor(index)));
     const lvl = currentLevel();
     initialState = parseLevel(lvl.map);
     state = parseLevel(lvl.map);
@@ -680,13 +777,13 @@ export function mount(root, context = {}) {
 
   function syncHud() {
     const lvl = currentLevel();
-    ui.setChip("level", `${lvl.id}/${LEVEL_COUNT}`);
+    ui.setChip("level", lvl.id > PREDEFINED_COUNT ? `${lvl.id}/∞` : `${lvl.id}/${PREDEFINED_COUNT}`);
     ui.setChip("moves", String(moves));
     const best = bestMovesFor(progress, lvl.id);
     ui.setChip("best", best == null ? "—" : String(best));
     ui.setChip("par", String(lvl.par));
     ui.setChip("stars", starsText(starsFor(progress, lvl.id)));
-    ui.setChip("status", won ? "Complete" : paused ? "Paused" : "Playing");
+    ui.setChip("status", won ? "Complete" : paused ? "Paused" : (lvl.id > PREDEFINED_COUNT ? "Endless" : "Playing"));
     ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause" });
   }
 
@@ -697,13 +794,15 @@ export function mount(root, context = {}) {
 
   function renderLevelSelect() {
     if (!levelGridEl) return;
-    const unlocked = progress.unlocked;
+    const unlocked = Math.max(1, Math.floor(Number(progress.unlocked) || 1));
     let done = 0;
-    for (let i = 1; i <= LEVEL_COUNT; i++) if (starsFor(progress, i) > 0) done++;
+    for (let i = 1; i <= PREDEFINED_COUNT; i++) if (starsFor(progress, i) > 0) done++;
+    const endlessUnlocked = Math.max(0, unlocked - PREDEFINED_COUNT);
     if (levelMetaEl) {
-      levelMetaEl.innerHTML = `<span>${done}/${LEVEL_COUNT} completed</span><span>Unlocked ${unlocked}/${LEVEL_COUNT}</span>`;
+      const endlessNote = endlessUnlocked > 0 ? ` <span>Endless ${PREDEFINED_COUNT + 1}+</span>` : "";
+      levelMetaEl.innerHTML = `<span>${done}/${PREDEFINED_COUNT} completed</span><span>Unlocked ${Math.min(unlocked, PREDEFINED_COUNT)}/${PREDEFINED_COUNT}</span>${endlessNote}`;
     }
-    levelGridEl.innerHTML = LEVELS.map((lvl) => {
+    const predefinedHtml = LEVELS.map((lvl) => {
       const locked = lvl.id > unlocked;
       const cur = lvl.id - 1 === levelIndex;
       const st = starsFor(progress, lvl.id);
@@ -715,6 +814,17 @@ export function mount(root, context = {}) {
         <small>${locked ? "Locked" : (best == null ? `Par ${lvl.par}` : `Best ${best}`)}</small>
       </button>`;
     }).join("");
+    let endlessHtml = "";
+    if (unlocked > PREDEFINED_COUNT) {
+      const curEndless = levelIndex >= PREDEFINED_COUNT ? levelIdFromIndex(levelIndex) : PREDEFINED_COUNT + 1;
+      endlessHtml = `<div style="grid-column:1/-1;margin-top:6px;color:var(--gui-muted,#475569);font-size:12px;font-weight:700">Endless</div>
+        <button type="button" class="psq-level-btn${levelIndex >= PREDEFINED_COUNT ? " is-current" : ""}" data-level="${curEndless}" aria-label="Endless level ${curEndless}">
+          <b>${curEndless}</b>
+          <span class="psq-stars" aria-hidden="true">∞</span>
+          <small>Generator</small>
+        </button>`;
+    }
+    levelGridEl.innerHTML = predefinedHtml + endlessHtml;
   }
 
   function renderWin() {
@@ -722,15 +832,21 @@ export function mount(root, context = {}) {
     const lvl = currentLevel();
     const st = starsForMoves(moves, lvl.par);
     const best = bestMovesFor(progress, lvl.id);
-    resTitleEl.textContent = lvl.id === LEVEL_COUNT ? "All Levels Complete" : "Level Complete";
-    resSubEl.textContent = lvl.id === LEVEL_COUNT ? `You finished ${lvl.name}. Every target is covered.` : `${lvl.name} cleared. Push on to the next puzzle.`;
+    const isLastPredefined = lvl.id === PREDEFINED_COUNT;
+    const isEndless = lvl.id > PREDEFINED_COUNT;
+    resTitleEl.textContent = isLastPredefined ? "Campaign Complete" : isEndless ? "Endless Level Complete" : "Level Complete";
+    resSubEl.textContent = isLastPredefined
+      ? `You finished ${lvl.name}. Endless generated levels start at 101.`
+      : isEndless
+      ? `${lvl.name} cleared. The generator has another puzzle ready.`
+      : `${lvl.name} cleared. Push on to the next puzzle.`;
     resMovesEl.textContent = String(moves);
     resParEl.textContent = String(lvl.par);
     resStarsEl.textContent = starsText(st);
     resBestEl.textContent = best == null ? "—" : String(best);
     const nextBtn = root.querySelector('[data-ui-action="next-level"]');
     if (nextBtn) {
-      nextBtn.textContent = lvl.id === LEVEL_COUNT ? "Play Again" : "Next Level";
+      nextBtn.textContent = isEndless ? "Next Endless" : "Next Level";
       nextBtn.setAttribute("data-ui-action", "next-level");
     }
   }
@@ -761,7 +877,7 @@ export function mount(root, context = {}) {
     const nextBest = prev.bestMoves == null ? moves : Math.min(prev.bestMoves, moves);
     const nextStars = Math.max(prev.stars || 0, st);
     progress.levels[key] = { bestMoves: nextBest, stars: nextStars };
-    progress.unlocked = Math.max(progress.unlocked, Math.min(LEVEL_COUNT, lvl.id + 1));
+    progress.unlocked = Math.max(progress.unlocked, lvl.id + 1);
     saveProgress(progress);
     render();
   }
@@ -825,22 +941,19 @@ export function mount(root, context = {}) {
 
   function nextLevel() {
     const lvl = currentLevel();
-    if (lvl.id >= LEVEL_COUNT) loadLevel(0);
-    else loadLevel(lvl.id); // id is 1-based, index = id
+    loadLevel(lvl.id); // id is 1-based, index = id; works for predefined and endless
   }
 
   function applyCheat(value) {
     if (value === "unlock") {
-      progress.unlocked = LEVEL_COUNT;
+      progress.unlocked = Math.max(progress.unlocked, PREDEFINED_COUNT);
       saveProgress(progress);
       render();
     } else if (value === "skip") {
       const lvl = currentLevel();
-      if (lvl.id < LEVEL_COUNT) {
-        progress.unlocked = Math.max(progress.unlocked, lvl.id + 1);
-        saveProgress(progress);
-        loadLevel(lvl.id);
-      }
+      progress.unlocked = Math.max(progress.unlocked, lvl.id + 1);
+      saveProgress(progress);
+      loadLevel(lvl.id);
     } else if (value === "solve") {
       if (!won) {
         // mark complete with large move count? better to just complete with current moves

@@ -142,12 +142,144 @@ export function mount(root, context = {}) {
         return n;
     }
 
+    /* ---------- campaign: 100 handcrafted predefined levels, 101+ endless ---------- */
+    const CAMPAIGN_LEVELS = 100;
+    const PROGRESS_KEY = "freecell_campaign_v1";
+    const PROGRESS_SCHEMA = 1;
+    const LEVELS = [
+      { id: 1, deal: 1 },
+      { id: 2, deal: 2 },
+      { id: 3, deal: 3 },
+      { id: 4, deal: 4 },
+      { id: 5, deal: 5 },
+      { id: 6, deal: 6 },
+      { id: 7, deal: 7 },
+      { id: 8, deal: 8 },
+      { id: 9, deal: 9 },
+      { id: 10, deal: 10 },
+      { id: 11, deal: 11 },
+      { id: 12, deal: 12 },
+      { id: 13, deal: 13 },
+      { id: 14, deal: 14 },
+      { id: 15, deal: 15 },
+      { id: 16, deal: 16 },
+      { id: 17, deal: 17 },
+      { id: 18, deal: 18 },
+      { id: 19, deal: 19 },
+      { id: 20, deal: 20 },
+      { id: 21, deal: 21 },
+      { id: 22, deal: 22 },
+      { id: 23, deal: 23 },
+      { id: 24, deal: 24 },
+      { id: 25, deal: 25 },
+      { id: 26, deal: 26 },
+      { id: 27, deal: 27 },
+      { id: 28, deal: 28 },
+      { id: 29, deal: 29 },
+      { id: 30, deal: 30 },
+      { id: 31, deal: 31 },
+      { id: 32, deal: 32 },
+      { id: 33, deal: 33 },
+      { id: 34, deal: 34 },
+      { id: 35, deal: 35 },
+      { id: 36, deal: 36 },
+      { id: 37, deal: 37 },
+      { id: 38, deal: 38 },
+      { id: 39, deal: 39 },
+      { id: 40, deal: 40 },
+      { id: 41, deal: 41 },
+      { id: 42, deal: 42 },
+      { id: 43, deal: 43 },
+      { id: 44, deal: 44 },
+      { id: 45, deal: 45 },
+      { id: 46, deal: 46 },
+      { id: 47, deal: 47 },
+      { id: 48, deal: 48 },
+      { id: 49, deal: 49 },
+      { id: 50, deal: 50 },
+      { id: 51, deal: 51 },
+      { id: 52, deal: 52 },
+      { id: 53, deal: 53 },
+      { id: 54, deal: 54 },
+      { id: 55, deal: 55 },
+      { id: 56, deal: 56 },
+      { id: 57, deal: 57 },
+      { id: 58, deal: 58 },
+      { id: 59, deal: 59 },
+      { id: 60, deal: 60 },
+      { id: 61, deal: 100 },
+      { id: 62, deal: 150 },
+      { id: 63, deal: 200 },
+      { id: 64, deal: 250 },
+      { id: 65, deal: 300 },
+      { id: 66, deal: 400 },
+      { id: 67, deal: 500 },
+      { id: 68, deal: 600 },
+      { id: 69, deal: 700 },
+      { id: 70, deal: 800 },
+      { id: 71, deal: 900 },
+      { id: 72, deal: 1000 },
+      { id: 73, deal: 1200 },
+      { id: 74, deal: 1400 },
+      { id: 75, deal: 1600 },
+      { id: 76, deal: 1800 },
+      { id: 77, deal: 2000 },
+      { id: 78, deal: 2500 },
+      { id: 79, deal: 3000 },
+      { id: 80, deal: 3500 },
+      { id: 81, deal: 4000 },
+      { id: 82, deal: 4500 },
+      { id: 83, deal: 5000 },
+      { id: 84, deal: 6000 },
+      { id: 85, deal: 7000 },
+      { id: 86, deal: 8000 },
+      { id: 87, deal: 9000 },
+      { id: 88, deal: 10000 },
+      { id: 89, deal: 12000 },
+      { id: 90, deal: 14000 },
+      { id: 91, deal: 16000 },
+      { id: 92, deal: 18000 },
+      { id: 93, deal: 20000 },
+      { id: 94, deal: 22000 },
+      { id: 95, deal: 24000 },
+      { id: 96, deal: 26000 },
+      { id: 97, deal: 28000 },
+      { id: 98, deal: 30000 },
+      { id: 99, deal: 31000 },
+      { id: 100, deal: 32000 },
+    ];
+
+    function dealForLevel(level) {
+        const n = Math.max(1, Math.floor(Number(level) || 1));
+        if (n <= CAMPAIGN_LEVELS) return LEVELS[n - 1].deal;
+        // Level 101+: endless generator - random Microsoft FreeCell deal (all solvable except #11982)
+        return randomDeal();
+    }
+
+    function freshProgress() {
+        return { schema: PROGRESS_SCHEMA, unlocked: 1, current: 1 };
+    }
+    function loadProgress() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+            if (!raw || raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+            const unlocked = Math.max(1, Math.min(CAMPAIGN_LEVELS + 999999, Math.floor(Number(raw.unlocked) || 1)));
+            const current = Math.max(1, Math.min(unlocked, Math.floor(Number(raw.current) || unlocked)));
+            return { schema: PROGRESS_SCHEMA, unlocked, current };
+        } catch {
+            return freshProgress();
+        }
+    }
+    function saveProgress(p) {
+        try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch { /* ignore */ }
+    }
+
     createGameShell(root, {
       prefix: "fc",
       boardClass: "fc-panel",
       category: context.category || META.category,
       hud: {
-        hiddenChips: ["level", "score", "best", "turn"],
+        hiddenChips: ["score", "best", "turn"],
       },
       info: [
         { raw: '<span class="gui-chip">DEAL <b data-hud="deal">\u2013</b></span>' },
@@ -182,7 +314,8 @@ export function mount(root, context = {}) {
           title: '<span data-el="ovTitle">You win</span>',
           body: '<p data-el="ovReason"></p>',
           actions: [
-            { label: "Replay deal", attrs: ' data-act="restart"' },
+            { label: "Next level", attrs: ' data-act="next"' },
+            { label: "Replay level", attrs: ' data-act="restart"' },
           ],
         },
         pause: { title: "Paused", primary: "Resume", primaryAction: "resume" },
@@ -207,7 +340,8 @@ export function mount(root, context = {}) {
               "Build the four foundations from Ace to King, one per suit.",
               "Tableau columns build down in alternating red / black.",
               "Only a top card, or a correctly ordered run, may move. A run's size is limited by free cells and empty columns.",
-              "Deals #1\u201332000 (except #11982) are all solvable; the deal number is shown in the info bar.",
+              "Campaign: 100 handcrafted predefined deals (levels 1-100), then Endless from 101+ with generated solvable deals.",
+              "Deals use Microsoft FreeCell #1\u201332000 (except #11982), all proven solvable; the deal number is shown in the info bar.",
               "This is a single-player game. Pause freezes all timers.",
             ] },
           ],
@@ -228,6 +362,7 @@ export function mount(root, context = {}) {
     const hudDeal = $('[data-hud="deal"]');
     const hudMoves = $('[data-hud="moves"]');
     const hudHome = $('[data-hud="home"]');
+    const hudLevel = $('[data-hud="level"]');
     const cheatFlag = $('[data-hud="cheatflag"]');
     const cheatsEl = $('[data-ov="cheat"]');
     const wildRow = $('[data-cheat="wild"]');
@@ -237,6 +372,7 @@ export function mount(root, context = {}) {
     const ovTitle = $('[data-el="ovTitle"]');
     const ovReason = $('[data-el="ovReason"]');
     const restartBtns = $$('[data-act="restart"]');
+    const nextBtns = $$('[data-act="next"]');
     const btnCheats = $("[data-cheats]");
     const pauseBtn = $("[data-pause]");
     const restartBtn = $("[data-restart]");
@@ -246,6 +382,8 @@ export function mount(root, context = {}) {
     let sel = null, hint = null, wildArmed = false, kbActive = false;
     let cheatsOpen = false, helpOpen = true, paused = false;
     let cursor = { row: "col", col: 0, idx: 0 };
+    let progress = loadProgress();
+    let currentLevel = Math.max(1, Math.floor(Number(progress.current) || 1));
 
     /* Pause-aware timers: keep Date.now() due anchors and replay only the
        remaining delay on resume so hints / toasts never jump ahead. */
@@ -291,8 +429,8 @@ export function mount(root, context = {}) {
             moves: 0, stuck: false, cheated: false,
         };
     }
-    function initState(deal) {
-        return { deal, phase: "play", winner: null, reason: "", player: freshPlayer(deal) };
+    function initState(level, deal) {
+        return { level, deal, phase: "play", winner: null, reason: "", player: freshPlayer(deal) };
     }
     function canRestart() { return !!state; }
     function resetClient() {
@@ -310,7 +448,11 @@ export function mount(root, context = {}) {
         clearT("msg");
         setT("msg", () => { msgEl.textContent = ""; msgEl.hidden = true; }, 2400);
     }
-    function announce() { if (state) flash("Deal #" + state.deal); }
+    function announce() {
+        if (!state) return;
+        const endless = state.level > CAMPAIGN_LEVELS;
+        flash("Level " + state.level + (endless ? " (Endless)" : "/" + CAMPAIGN_LEVELS) + " - Deal #" + state.deal);
+    }
 
     /* ---------- move plumbing ---------- */
     function cardsAt(p, from, wild) {
@@ -366,6 +508,10 @@ export function mount(root, context = {}) {
         const p = state.player;
         if (foundTotal(p) === 52) {
             state.phase = "over"; state.winner = 0; state.reason = "All 52 cards are home.";
+            const nextLevel = state.level + 1;
+            if (nextLevel > progress.unlocked) progress.unlocked = nextLevel;
+            progress.current = nextLevel;
+            saveProgress(progress);
             return;
         }
         p.stuck = isStuck(p);
@@ -377,8 +523,25 @@ export function mount(root, context = {}) {
         if (dead || !a) return;
         const t = a.t;
         if (t === "restart") {
-            const deal = state ? state.deal : randomDeal();
-            state = initState(deal);
+            const level = state ? state.level : currentLevel;
+            const deal = state ? state.deal : dealForLevel(level);
+            currentLevel = level;
+            progress.current = level;
+            saveProgress(progress);
+            state = initState(level, deal);
+            resetClient();
+            publish();
+            announce();
+            return;
+        }
+        if (t === "next") {
+            const base = state ? state.level : currentLevel;
+            const nextLevel = Math.max(1, base + 1);
+            currentLevel = nextLevel;
+            progress.current = nextLevel;
+            if (nextLevel > progress.unlocked) progress.unlocked = nextLevel;
+            saveProgress(progress);
+            state = initState(nextLevel, dealForLevel(nextLevel));
             resetClient();
             publish();
             announce();
@@ -745,23 +908,31 @@ export function mount(root, context = {}) {
     }
     function fillOver() {
         const win = state.winner === 0;
-        ovTitle.textContent = statusText();
+        const lvl = state.level;
+        const endless = lvl > CAMPAIGN_LEVELS;
+        ovTitle.textContent = win ? (endless ? "Endless cleared" : "Level " + lvl + " complete") : "No more moves";
         ovTitle.className = win ? "win" : "";
         const me = state.player;
-        let r = state.reason + " You made " + me.moves + " moves on deal #" + state.deal + ".";
+        let r = state.reason + " Level " + lvl + (endless ? " (Endless)" : "/" + CAMPAIGN_LEVELS) + " - Deal #" + state.deal + ". You made " + me.moves + " moves.";
+        if (win && lvl === CAMPAIGN_LEVELS) r += " Level 101+ is now Endless mode with generated solvable deals.";
         if (me.cheated) r += " (cheats used)";
         ovReason.textContent = r;
     }
     function render() {
         if (dead) return;
         const me = state ? state.player : null;
+        const lvl = state ? state.level : currentLevel;
+        const lvlLabel = lvl > CAMPAIGN_LEVELS ? (lvl + " \u221E") : (lvl + "/" + CAMPAIGN_LEVELS);
+        if (hudLevel) hudLevel.textContent = lvlLabel;
         hudDeal.textContent = state ? "#" + state.deal : "\u2013";
         hudMoves.textContent = me ? String(me.moves) : "0";
         hudHome.textContent = me ? String(foundTotal(me)) : "0";
         cheatFlag.hidden = !(me && me.cheated);
         statusEl.textContent = statusText();
         const play = !!state && state.phase === "play";
+        const won = !!state && state.phase === "over" && state.winner === 0;
         restartBtns.forEach((b) => { b.disabled = !state; });
+        nextBtns.forEach((b) => { b.disabled = !won; });
         btnCheats.disabled = !play;
         btnCheats.classList.toggle("on", wildArmed || cheatsOpen);
         restartBtn.disabled = !state;
@@ -834,8 +1005,11 @@ export function mount(root, context = {}) {
         const actEl = t.closest("[data-act]");
         if (actEl) {
             if (actEl.disabled) return;
-            if (actEl.getAttribute("data-act") === "restart") {
+            const act = actEl.getAttribute("data-act");
+            if (act === "restart") {
                 if (!blocked() && canRestart()) submitAction({ t: "restart" });
+            } else if (act === "next") {
+                if (!blocked() && state && state.phase === "over" && state.winner === 0) submitAction({ t: "next" });
             }
             return;
         }
@@ -953,7 +1127,8 @@ export function mount(root, context = {}) {
     else window.addEventListener("resize", onResize);
 
     /* ---------- boot: help guide is shown before play starts ---------- */
-    state = initState(randomDeal());
+    currentLevel = Math.max(1, Math.floor(Number(progress.current) || progress.unlocked || 1));
+    state = initState(currentLevel, dealForLevel(currentLevel));
     resetClient();
     publish();
     announce();

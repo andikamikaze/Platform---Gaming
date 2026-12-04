@@ -1,7 +1,8 @@
 /* ==== GAME: counting-farm.js ==== */
 /* Counting Farm — game solo menghitung hewan di padang (tanpa bot/lawan).
-   10 ronde: hitung hewan, lalu pilih angka yang benar.
-   Jawaban benar = 1 bintang. Kumpulkan bintang sebanyak-banyaknya.
+   Campaign: 100 level predefined handcrafted (statis di file ini), level 101+ endless generator.
+   Setiap level = 1 ronde kurasi: hitung hewan/jenis tertentu, pilih jawaban, timer bertahap.
+   Jawaban benar = 1 bintang. Progress campaign disimpan dengan key berversi.
    Setelah mengubah file ini, jalankan: node tools/build-games-manifest.mjs */
 import { createGameShell, ensureGameStyle, removeGameStyle } from "../JS/game-ui.js";
 
@@ -10,21 +11,138 @@ export const META = {
     name: "Counting Farm",
     category: "kids",
     catLabel: "Kids",
-    desc: "Hitung hewan di padang dan pilih angka yang tepat. Kumpulkan bintang sebanyak-banyaknya!",
+    desc: "Hitung hewan di padang dan pilih angka yang tepat. 100 level handcrafted + endless 101+!",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13 L13 6"/><path d="M30 13 L35 6"/><ellipse cx="8" cy="18" rx="4.5" ry="2.5" transform="rotate(-20 8 18)"/><ellipse cx="40" cy="18" rx="4.5" ry="2.5" transform="rotate(20 40 18)"/><ellipse cx="24" cy="24" rx="13" ry="11.5"/><circle cx="24" cy="14" r="2.5"/><ellipse cx="24" cy="34" rx="8" ry="5.5"/><circle cx="20.5" cy="34" r="1.3" fill="currentColor" stroke="none"/><circle cx="27.5" cy="34" r="1.3" fill="currentColor" stroke="none"/><circle cx="19.5" cy="21" r="1.5" fill="currentColor" stroke="none"/><circle cx="28.5" cy="21" r="1.5" fill="currentColor" stroke="none"/></svg>',
     bg: ["#bbf7d0", "#86efac"],
+    bestKey: "countingFarmCampaign_v1",
 };
 
 /* ================================================================ */
-/* PURE CORE — deterministik (host & guest menghasilkan ronde sama) */
+/* CAMPAIGN DATA — 100 level handcrafted statis di file ini          */
+/* Shape: { id, target, animals, options, correct, timer, layout }   */
+/* target: null=count all, or kind string. timer: seconds, 0=none.   */
+/* layout: static seed for deterministic placement.                  */
 /* ================================================================ */
-const ROUNDS = 10;
+const PREDEFINED_LEVELS = 100;
+const PROGRESS_KEY = "countingFarmCampaign_v1";
+const LEGACY_PROGRESS_KEYS = ["countingFarmBest", "countingFarmProgress", "counting-farm-best"];
 const KINDS = ["cow", "pig", "sheep", "duck", "chicken", "horse", "goat", "rabbit"];
 const KIND_LABEL = {
     cow: "sapi", pig: "babi", sheep: "domba", duck: "bebek",
     chicken: "ayam", horse: "kuda", goat: "kambing", rabbit: "kelinci",
 };
 const PRAISE = ["Hebat!", "Tepat sekali!", "Keren!", "Benar!", "Mantap!"];
+
+const LEVELS = [
+    /* 1-10: intro, 3-4 hewan, hitung semua, tanpa timer */
+    { id: 1, target: null, animals: ["cow", "cow", "sheep"], options: [2, 3, 4], correct: 3, timer: 0, layout: 101 },
+    { id: 2, target: null, animals: ["duck", "duck", "duck"], options: [2, 3, 4], correct: 3, timer: 0, layout: 102 },
+    { id: 3, target: null, animals: ["pig", "chicken", "pig", "chicken"], options: [3, 4, 5], correct: 4, timer: 0, layout: 103 },
+    { id: 4, target: null, animals: ["rabbit", "rabbit", "sheep"], options: [1, 2, 3], correct: 3, timer: 0, layout: 104 },
+    { id: 5, target: null, animals: ["horse", "goat", "horse", "goat"], options: [3, 4, 5], correct: 4, timer: 0, layout: 105 },
+    { id: 6, target: null, animals: ["chicken", "chicken", "chicken", "duck"], options: [3, 4, 5], correct: 4, timer: 0, layout: 106 },
+    { id: 7, target: null, animals: ["cow", "pig", "sheep"], options: [2, 3, 4], correct: 3, timer: 0, layout: 107 },
+    { id: 8, target: null, animals: ["duck", "duck", "rabbit", "rabbit"], options: [3, 4, 5], correct: 4, timer: 0, layout: 108 },
+    { id: 9, target: null, animals: ["goat", "goat", "goat"], options: [2, 3, 4], correct: 3, timer: 0, layout: 109 },
+    { id: 10, target: null, animals: ["horse", "cow", "pig", "sheep"], options: [3, 4, 5], correct: 4, timer: 0, layout: 110 },
+    /* 11-20: 4-5 hewan, mulai hitung jenis tertentu, tanpa timer */
+    { id: 11, target: "cow", animals: ["cow", "cow", "sheep", "duck"], options: [1, 2, 3], correct: 2, timer: 0, layout: 111 },
+    { id: 12, target: "duck", animals: ["duck", "pig", "duck", "pig", "duck"], options: [2, 3, 4], correct: 3, timer: 0, layout: 112 },
+    { id: 13, target: null, animals: ["chicken", "rabbit", "chicken", "rabbit", "chicken"], options: [4, 5, 6], correct: 5, timer: 0, layout: 113 },
+    { id: 14, target: "sheep", animals: ["sheep", "goat", "sheep", "goat"], options: [1, 2, 3], correct: 2, timer: 0, layout: 114 },
+    { id: 15, target: "pig", animals: ["pig", "pig", "pig", "cow", "cow"], options: [2, 3, 4], correct: 3, timer: 0, layout: 115 },
+    { id: 16, target: null, animals: ["horse", "horse", "duck", "duck", "duck"], options: [4, 5, 6], correct: 5, timer: 0, layout: 116 },
+    { id: 17, target: "rabbit", animals: ["rabbit", "chicken", "rabbit", "chicken", "chicken"], options: [1, 2, 3], correct: 2, timer: 0, layout: 117 },
+    { id: 18, target: "chicken", animals: ["chicken", "chicken", "cow", "cow", "sheep"], options: [1, 2, 3], correct: 2, timer: 0, layout: 118 },
+    { id: 19, target: null, animals: ["goat", "pig", "goat", "pig", "goat"], options: [4, 5, 6], correct: 5, timer: 0, layout: 119 },
+    { id: 20, target: "horse", animals: ["horse", "horse", "sheep", "sheep", "duck"], options: [1, 2, 3], correct: 2, timer: 0, layout: 120 },
+    /* 21-35: 5-6 hewan, campuran, tanpa timer */
+    { id: 21, target: "cow", animals: ["cow", "cow", "cow", "pig", "sheep", "duck"], options: [2, 3, 4], correct: 3, timer: 0, layout: 121 },
+    { id: 22, target: null, animals: ["rabbit", "rabbit", "chicken", "chicken", "goat", "goat"], options: [5, 6, 7], correct: 6, timer: 0, layout: 122 },
+    { id: 23, target: "duck", animals: ["duck", "duck", "horse", "horse", "cow", "cow"], options: [1, 2, 3], correct: 2, timer: 0, layout: 123 },
+    { id: 24, target: "sheep", animals: ["sheep", "sheep", "sheep", "pig", "pig", "chicken"], options: [2, 3, 4], correct: 3, timer: 0, layout: 124 },
+    { id: 25, target: null, animals: ["goat", "rabbit", "duck", "cow", "horse", "pig"], options: [5, 6, 7], correct: 6, timer: 0, layout: 125 },
+    { id: 26, target: "chicken", animals: ["chicken", "chicken", "chicken", "chicken", "duck", "duck"], options: [3, 4, 5], correct: 4, timer: 0, layout: 126 },
+    { id: 27, target: "pig", animals: ["pig", "pig", "sheep", "sheep", "goat", "goat"], options: [1, 2, 3], correct: 2, timer: 0, layout: 127 },
+    { id: 28, target: null, animals: ["horse", "horse", "horse", "rabbit", "rabbit", "cow"], options: [5, 6, 7], correct: 6, timer: 0, layout: 128 },
+    { id: 29, target: "goat", animals: ["goat", "goat", "goat", "chicken", "duck", "pig"], options: [2, 3, 4], correct: 3, timer: 0, layout: 129 },
+    { id: 30, target: "rabbit", animals: ["rabbit", "rabbit", "rabbit", "rabbit", "sheep", "cow"], options: [3, 4, 5], correct: 4, timer: 0, layout: 130 },
+    { id: 31, target: null, animals: ["duck", "duck", "pig", "pig", "horse", "horse"], options: [5, 6, 7], correct: 6, timer: 0, layout: 131 },
+    { id: 32, target: "cow", animals: ["cow", "cow", "chicken", "chicken", "goat", "rabbit"], options: [1, 2, 3], correct: 2, timer: 0, layout: 132 },
+    { id: 33, target: "horse", animals: ["horse", "horse", "horse", "sheep", "duck", "pig"], options: [2, 3, 4], correct: 3, timer: 0, layout: 133 },
+    { id: 34, target: null, animals: ["chicken", "chicken", "chicken", "rabbit", "rabbit", "goat"], options: [5, 6, 7], correct: 6, timer: 0, layout: 134 },
+    { id: 35, target: "sheep", animals: ["sheep", "sheep", "cow", "cow", "horse", "duck"], options: [1, 2, 3], correct: 2, timer: 0, layout: 135 },
+    /* 36-50: 6-7 hewan, timer 25s */
+    { id: 36, target: null, animals: ["pig", "pig", "pig", "chicken", "chicken", "rabbit", "goat"], options: [6, 7, 8], correct: 7, timer: 25, layout: 136 },
+    { id: 37, target: "duck", animals: ["duck", "duck", "duck", "cow", "sheep", "horse", "pig"], options: [2, 3, 4], correct: 3, timer: 25, layout: 137 },
+    { id: 38, target: "chicken", animals: ["chicken", "chicken", "rabbit", "rabbit", "goat", "goat", "duck"], options: [1, 2, 3], correct: 2, timer: 25, layout: 138 },
+    { id: 39, target: null, animals: ["horse", "horse", "cow", "cow", "sheep", "sheep", "pig"], options: [6, 7, 8], correct: 7, timer: 25, layout: 139 },
+    { id: 40, target: "goat", animals: ["goat", "goat", "goat", "goat", "chicken", "duck", "rabbit"], options: [3, 4, 5], correct: 4, timer: 25, layout: 140 },
+    { id: 41, target: "rabbit", animals: ["rabbit", "rabbit", "rabbit", "cow", "pig", "sheep", "horse"], options: [2, 3, 4], correct: 3, timer: 25, layout: 141 },
+    { id: 42, target: null, animals: ["duck", "duck", "duck", "chicken", "chicken", "goat", "goat"], options: [6, 7, 8], correct: 7, timer: 25, layout: 142 },
+    { id: 43, target: "pig", animals: ["pig", "pig", "pig", "pig", "horse", "cow", "sheep"], options: [3, 4, 5], correct: 4, timer: 25, layout: 143 },
+    { id: 44, target: "cow", animals: ["cow", "cow", "cow", "rabbit", "duck", "chicken", "goat"], options: [2, 3, 4], correct: 3, timer: 25, layout: 144 },
+    { id: 45, target: null, animals: ["sheep", "sheep", "horse", "horse", "pig", "pig", "duck"], options: [6, 7, 8], correct: 7, timer: 25, layout: 145 },
+    { id: 46, target: "horse", animals: ["horse", "horse", "horse", "chicken", "rabbit", "goat", "cow"], options: [2, 3, 4], correct: 3, timer: 25, layout: 146 },
+    { id: 47, target: "sheep", animals: ["sheep", "sheep", "sheep", "sheep", "duck", "pig", "chicken"], options: [3, 4, 5], correct: 4, timer: 25, layout: 147 },
+    { id: 48, target: null, animals: ["rabbit", "rabbit", "goat", "goat", "cow", "cow", "horse"], options: [6, 7, 8], correct: 7, timer: 25, layout: 148 },
+    { id: 49, target: "chicken", animals: ["chicken", "chicken", "chicken", "pig", "sheep", "duck", "horse"], options: [2, 3, 4], correct: 3, timer: 25, layout: 149 },
+    { id: 50, target: "duck", animals: ["duck", "duck", "duck", "duck", "rabbit", "goat", "cow"], options: [3, 4, 5], correct: 4, timer: 25, layout: 150 },
+    /* 51-65: 7-8 hewan, timer 20s */
+    { id: 51, target: null, animals: ["cow", "cow", "pig", "pig", "sheep", "duck", "chicken", "horse"], options: [7, 8, 9], correct: 8, timer: 20, layout: 151 },
+    { id: 52, target: "goat", animals: ["goat", "goat", "goat", "rabbit", "cow", "pig", "sheep", "duck"], options: [2, 3, 4], correct: 3, timer: 20, layout: 152 },
+    { id: 53, target: "rabbit", animals: ["rabbit", "rabbit", "rabbit", "rabbit", "chicken", "horse", "goat", "cow"], options: [3, 4, 5], correct: 4, timer: 20, layout: 153 },
+    { id: 54, target: null, animals: ["pig", "pig", "sheep", "sheep", "duck", "duck", "chicken", "chicken"], options: [7, 8, 9], correct: 8, timer: 20, layout: 154 },
+    { id: 55, target: "cow", animals: ["cow", "cow", "cow", "cow", "horse", "goat", "rabbit", "pig"], options: [3, 4, 5], correct: 4, timer: 20, layout: 155 },
+    { id: 56, target: "sheep", animals: ["sheep", "sheep", "sheep", "duck", "chicken", "horse", "cow", "pig"], options: [2, 3, 4], correct: 3, timer: 20, layout: 156 },
+    { id: 57, target: null, animals: ["goat", "goat", "goat", "rabbit", "rabbit", "duck", "chicken", "horse"], options: [7, 8, 9], correct: 8, timer: 20, layout: 157 },
+    { id: 58, target: "pig", animals: ["pig", "pig", "pig", "pig", "pig", "cow", "sheep", "duck"], options: [4, 5, 6], correct: 5, timer: 20, layout: 158 },
+    { id: 59, target: "chicken", animals: ["chicken", "chicken", "chicken", "horse", "goat", "rabbit", "cow", "sheep"], options: [2, 3, 4], correct: 3, timer: 20, layout: 159 },
+    { id: 60, target: null, animals: ["duck", "duck", "duck", "pig", "pig", "chicken", "horse", "goat"], options: [7, 8, 9], correct: 8, timer: 20, layout: 160 },
+    { id: 61, target: "horse", animals: ["horse", "horse", "horse", "horse", "rabbit", "cow", "sheep", "duck"], options: [3, 4, 5], correct: 4, timer: 20, layout: 161 },
+    { id: 62, target: "duck", animals: ["duck", "duck", "duck", "chicken", "pig", "goat", "rabbit", "cow"], options: [2, 3, 4], correct: 3, timer: 20, layout: 162 },
+    { id: 63, target: null, animals: ["sheep", "sheep", "cow", "cow", "horse", "horse", "pig", "chicken"], options: [7, 8, 9], correct: 8, timer: 20, layout: 163 },
+    { id: 64, target: "goat", animals: ["goat", "goat", "goat", "goat", "goat", "rabbit", "duck", "sheep"], options: [4, 5, 6], correct: 5, timer: 20, layout: 164 },
+    { id: 65, target: "rabbit", animals: ["rabbit", "rabbit", "rabbit", "chicken", "horse", "pig", "cow", "duck"], options: [2, 3, 4], correct: 3, timer: 20, layout: 165 },
+    /* 66-80: 8-9 hewan, timer 16s */
+    { id: 66, target: null, animals: ["cow", "cow", "pig", "pig", "sheep", "sheep", "duck", "chicken", "horse"], options: [8, 9, 10], correct: 9, timer: 16, layout: 166 },
+    { id: 67, target: "chicken", animals: ["chicken", "chicken", "chicken", "chicken", "goat", "rabbit", "cow", "pig", "sheep"], options: [3, 4, 5], correct: 4, timer: 16, layout: 167 },
+    { id: 68, target: "cow", animals: ["cow", "cow", "cow", "duck", "horse", "goat", "rabbit", "chicken", "pig"], options: [2, 3, 4], correct: 3, timer: 16, layout: 168 },
+    { id: 69, target: null, animals: ["rabbit", "rabbit", "rabbit", "goat", "goat", "chicken", "duck", "pig", "sheep"], options: [8, 9, 10], correct: 9, timer: 16, layout: 169 },
+    { id: 70, target: "duck", animals: ["duck", "duck", "duck", "duck", "duck", "horse", "cow", "pig", "sheep"], options: [4, 5, 6], correct: 5, timer: 16, layout: 170 },
+    { id: 71, target: "pig", animals: ["pig", "pig", "pig", "pig", "chicken", "goat", "rabbit", "horse", "cow"], options: [3, 4, 5], correct: 4, timer: 16, layout: 171 },
+    { id: 72, target: null, animals: ["horse", "horse", "horse", "cow", "cow", "sheep", "duck", "chicken", "goat"], options: [8, 9, 10], correct: 9, timer: 16, layout: 172 },
+    { id: 73, target: "sheep", animals: ["sheep", "sheep", "sheep", "rabbit", "pig", "duck", "chicken", "horse", "goat"], options: [2, 3, 4], correct: 3, timer: 16, layout: 173 },
+    { id: 74, target: "goat", animals: ["goat", "goat", "goat", "goat", "cow", "pig", "sheep", "duck", "chicken"], options: [3, 4, 5], correct: 4, timer: 16, layout: 174 },
+    { id: 75, target: null, animals: ["chicken", "chicken", "chicken", "rabbit", "rabbit", "horse", "horse", "cow", "pig"], options: [8, 9, 10], correct: 9, timer: 16, layout: 175 },
+    { id: 76, target: "horse", animals: ["horse", "horse", "horse", "horse", "horse", "sheep", "duck", "goat", "rabbit"], options: [4, 5, 6], correct: 5, timer: 16, layout: 176 },
+    { id: 77, target: "rabbit", animals: ["rabbit", "rabbit", "rabbit", "rabbit", "cow", "pig", "chicken", "duck", "sheep"], options: [3, 4, 5], correct: 4, timer: 16, layout: 177 },
+    { id: 78, target: null, animals: ["duck", "duck", "duck", "pig", "pig", "goat", "goat", "chicken", "horse"], options: [8, 9, 10], correct: 9, timer: 16, layout: 178 },
+    { id: 79, target: "cow", animals: ["cow", "cow", "cow", "cow", "sheep", "rabbit", "duck", "chicken", "horse"], options: [3, 4, 5], correct: 4, timer: 16, layout: 179 },
+    { id: 80, target: "chicken", animals: ["chicken", "chicken", "chicken", "pig", "goat", "rabbit", "cow", "sheep", "horse"], options: [2, 3, 4], correct: 3, timer: 16, layout: 180 },
+    /* 81-95: 9-10 hewan, timer 13s */
+    { id: 81, target: null, animals: ["cow", "cow", "pig", "pig", "sheep", "sheep", "duck", "duck", "chicken", "horse"], options: [9, 10, 11], correct: 10, timer: 13, layout: 181 },
+    { id: 82, target: "pig", animals: ["pig", "pig", "pig", "pig", "pig", "goat", "rabbit", "cow", "chicken", "duck"], options: [4, 5, 6], correct: 5, timer: 13, layout: 182 },
+    { id: 83, target: "sheep", animals: ["sheep", "sheep", "sheep", "sheep", "horse", "goat", "rabbit", "cow", "pig", "duck"], options: [3, 4, 5], correct: 4, timer: 13, layout: 183 },
+    { id: 84, target: null, animals: ["chicken", "chicken", "chicken", "rabbit", "rabbit", "goat", "goat", "horse", "cow", "pig"], options: [9, 10, 11], correct: 10, timer: 13, layout: 184 },
+    { id: 85, target: "duck", animals: ["duck", "duck", "duck", "duck", "sheep", "chicken", "horse", "goat", "rabbit", "cow"], options: [3, 4, 5], correct: 4, timer: 13, layout: 185 },
+    { id: 86, target: "goat", animals: ["goat", "goat", "goat", "goat", "goat", "pig", "sheep", "duck", "chicken", "horse"], options: [4, 5, 6], correct: 5, timer: 13, layout: 186 },
+    { id: 87, target: null, animals: ["horse", "horse", "horse", "cow", "cow", "pig", "sheep", "duck", "chicken", "rabbit"], options: [9, 10, 11], correct: 10, timer: 13, layout: 187 },
+    { id: 88, target: "rabbit", animals: ["rabbit", "rabbit", "rabbit", "rabbit", "goat", "chicken", "duck", "sheep", "pig", "cow"], options: [3, 4, 5], correct: 4, timer: 13, layout: 188 },
+    { id: 89, target: "cow", animals: ["cow", "cow", "cow", "cow", "cow", "horse", "goat", "rabbit", "chicken", "duck"], options: [4, 5, 6], correct: 5, timer: 13, layout: 189 },
+    { id: 90, target: null, animals: ["pig", "pig", "pig", "sheep", "sheep", "duck", "duck", "chicken", "horse", "goat"], options: [9, 10, 11], correct: 10, timer: 13, layout: 190 },
+    { id: 91, target: "chicken", animals: ["chicken", "chicken", "chicken", "chicken", "rabbit", "cow", "pig", "sheep", "duck", "horse"], options: [3, 4, 5], correct: 4, timer: 13, layout: 191 },
+    { id: 92, target: "horse", animals: ["horse", "horse", "horse", "horse", "horse", "goat", "rabbit", "chicken", "duck", "sheep"], options: [4, 5, 6], correct: 5, timer: 13, layout: 192 },
+    { id: 93, target: null, animals: ["duck", "duck", "duck", "cow", "cow", "pig", "pig", "sheep", "chicken", "rabbit"], options: [9, 10, 11], correct: 10, timer: 13, layout: 193 },
+    { id: 94, target: "sheep", animals: ["sheep", "sheep", "sheep", "sheep", "sheep", "goat", "horse", "cow", "pig", "duck"], options: [4, 5, 6], correct: 5, timer: 13, layout: 194 },
+    { id: 95, target: "pig", animals: ["pig", "pig", "pig", "pig", "chicken", "rabbit", "goat", "horse", "cow", "sheep"], options: [3, 4, 5], correct: 4, timer: 13, layout: 195 },
+    /* 96-100: milestone, 10-12 hewan, timer 11s */
+    { id: 96, target: null, animals: ["cow", "cow", "cow", "pig", "pig", "sheep", "sheep", "duck", "chicken", "horse", "goat"], options: [10, 11, 12], correct: 11, timer: 11, layout: 196 },
+    { id: 97, target: "duck", animals: ["duck", "duck", "duck", "duck", "duck", "rabbit", "cow", "pig", "sheep", "chicken", "horse"], options: [4, 5, 6], correct: 5, timer: 11, layout: 197 },
+    { id: 98, target: "rabbit", animals: ["rabbit", "rabbit", "rabbit", "rabbit", "rabbit", "goat", "chicken", "duck", "sheep", "pig", "cow"], options: [4, 5, 6], correct: 5, timer: 11, layout: 198 },
+    { id: 99, target: null, animals: ["horse", "horse", "horse", "goat", "goat", "rabbit", "rabbit", "chicken", "duck", "sheep", "pig", "cow"], options: [11, 12, 13], correct: 12, timer: 11, layout: 199 },
+    { id: 100, target: "chicken", animals: ["chicken", "chicken", "chicken", "chicken", "chicken", "chicken", "cow", "pig", "sheep", "duck", "horse", "goat"], options: [5, 6, 7], correct: 6, timer: 11, layout: 200 },
+];
 
 function mulberry32(a) {
     let s = a >>> 0;
@@ -37,40 +155,10 @@ function mulberry32(a) {
     };
 }
 
-/* Satu ronde: 3–9 hewan, 2–4 jenis. ~55% pertanyaan menghitung jenis
-   tertentu ("berapa banyak sapi?"), sisanya menghitung semua hewan. */
-function buildRound(r, seed) {
-    const rng = mulberry32(((r + 1) * 2654435761 + (seed + 1) * 40503 + 0x1f123bb5) >>> 0);
-    const total = 3 + Math.floor(rng() * 7);
-    const kindCount = Math.min(total, 2 + Math.floor(rng() * 3));
-    const bag = KINDS.slice();
-    const kinds = [];
-    for (let i = 0; i < kindCount; i++) kinds.push(bag.splice(Math.floor(rng() * bag.length), 1)[0]);
-    const counts = kinds.map(() => 1);
-    for (let i = kindCount; i < total; i++) counts[Math.floor(rng() * kindCount)]++;
-    const animals = [];
-    kinds.forEach((k, i) => { for (let c = 0; c < counts[i]; c++) animals.push(k); });
-
-    let target = null;
-    const eligible = kinds.filter((k, i) => counts[i] <= 6);
-    if (rng() < 0.55 && eligible.length) target = eligible[Math.floor(rng() * eligible.length)];
-    const correct = target ? counts[kinds.indexOf(target)] : total;
-
-    const pool = [];
-    for (let d = 1; d <= 9; d++) if (d !== correct && Math.abs(d - correct) <= 2) pool.push(d);
-    const dis = [];
-    while (dis.length < 2) dis.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
-    const options = [correct, dis[0], dis[1]];
-    for (let i = options.length - 1; i > 0; i--) {
-        const j = Math.floor(rng() * (i + 1));
-        [options[i], options[j]] = [options[j], options[i]];
-    }
-    for (let i = animals.length - 1; i > 0; i--) {
-        const j = Math.floor(rng() * (i + 1));
-        [animals[i], animals[j]] = [animals[j], animals[i]];
-    }
-
-    /* Penempatan dari seed (bukan Math.random) → identik di semua klien */
+/* Deterministic placement from static level layout seed. */
+function placeAnimals(kinds, layoutSeed) {
+    const rng = mulberry32((layoutSeed >>> 0) || 1);
+    const total = kinds.length;
     const scale = total <= 3 ? 1.22 : total <= 6 ? 1.1 : 1.0;
     const jx = total <= 3 ? 12 : total <= 6 ? 14 : 16;
     const jy = total <= 3 ? 8 : total <= 6 ? 10 : 12;
@@ -80,44 +168,113 @@ function buildRound(r, seed) {
         const j = Math.floor(rng() * (i + 1));
         [cells[i], cells[j]] = [cells[j], cells[i]];
     }
-    const placed = animals.map((kind, i) => ({
-        kind,
-        x: cells[i].x + (rng() * 2 - 1) * jx,
-        y: cells[i].y + (rng() * 2 - 1) * jy,
-        flip: rng() < 0.5 ? -1 : 1,
-        delay: i * 70,
-        bob: -Math.floor(rng() * 2800),
-    }));
-    return { total, target, correct, options, animals: placed, scale };
+    const placed = kinds.map((kind, i) => {
+        const cell = cells[i % cells.length];
+        return {
+            kind,
+            x: cell.x + (rng() * 2 - 1) * jx,
+            y: cell.y + (rng() * 2 - 1) * jy,
+            flip: rng() < 0.5 ? -1 : 1,
+            delay: i * 70,
+            bob: -Math.floor(rng() * 2800),
+        };
+    });
+    return { placed, scale };
 }
 
-/* Jaminan ronde selalu bisa diselesaikan: jawaban benar ada tepat sekali
-   di opsi, opsi unik, hewan target pasti ada, tidak ada tumpang tindih. */
-function validRound(rd) {
+function normalizeLevel(def) {
+    const animals = Array.isArray(def.animals) ? def.animals.slice() : [];
+    const total = animals.length;
+    const target = def.target == null ? null : String(def.target);
+    const correct = Number(def.correct);
+    const options = Array.isArray(def.options) ? def.options.map(Number) : [];
+    const timer = Math.max(0, Number(def.timer) || 0);
+    const layoutSeed = (Number(def.layout) || Number(def.id) || 1) >>> 0;
+    const { placed, scale } = placeAnimals(animals, layoutSeed);
+    return { id: Number(def.id) || 0, total, target, correct, options, timer, animals: placed, scale, layoutSeed };
+}
+
+function isValidLevel(rd) {
     const o = rd.options;
+    if (!Array.isArray(rd.animals) || rd.animals.length < 1 || rd.animals.length > 12) return false;
     if (o.length !== 3 || new Set(o).size !== 3) return false;
     if (o.filter((v) => v === rd.correct).length !== 1) return false;
-    if (rd.correct < 1 || rd.correct > 9) return false;
-    if (rd.animals.length !== rd.total || rd.total > 12) return false;
+    if (rd.correct < 1 || rd.correct > 20) return false;
     if (rd.target && rd.animals.filter((a) => a.kind === rd.target).length !== rd.correct) return false;
     if (!rd.target && rd.total !== rd.correct) return false;
-    return rd.animals.every((a) => a.x >= 60 && a.x <= 580 && a.y >= 60 && a.y <= 360);
+    return rd.animals.every((a) => KINDS.includes(a.kind) && a.x >= 40 && a.x <= 600 && a.y >= 40 && a.y <= 380);
 }
 
-function makeRound(r, seed) {
-    for (let g = 0; g < 8; g++) {
-        const rd = buildRound(r, (seed + g * 0x9e3779b9) >>> 0);
-        if (validRound(rd)) return rd;
+/* Endless generator for 101+. Deterministic by levelNum+seed, kid-friendly. */
+function generateEndlessLevel(levelNum, seed) {
+    const tier = Math.max(1, levelNum - PREDEFINED_LEVELS);
+    for (let attempt = 0; attempt < 12; attempt++) {
+        const rng = mulberry32(((levelNum + 1) * 2654435761 + (seed + attempt * 97 + 1) * 40503 + 0x1f123bb5) >>> 0);
+        const total = Math.min(12, 7 + Math.floor(Math.min(tier, 20) / 4) + Math.floor(rng() * 3)); // 7..12
+        const kindCount = Math.min(total, 2 + Math.floor(rng() * 4)); // 2..5
+        const bag = KINDS.slice();
+        const kinds = [];
+        for (let i = 0; i < kindCount; i++) kinds.push(bag.splice(Math.floor(rng() * bag.length), 1)[0]);
+        const counts = kinds.map(() => 1);
+        for (let i = kindCount; i < total; i++) counts[Math.floor(rng() * kindCount)]++;
+        const animals = [];
+        kinds.forEach((k, i) => { for (let c = 0; c < counts[i]; c++) animals.push(k); });
+
+        let target = null;
+        const eligible = kinds.filter((k, i) => counts[i] >= 1 && counts[i] <= 8);
+        if (rng() < 0.6 && eligible.length) target = eligible[Math.floor(rng() * eligible.length)];
+        const correct = target ? counts[kinds.indexOf(target)] : total;
+
+        const pool = [];
+        for (let d = 1; d <= 20; d++) if (d !== correct && Math.abs(d - correct) <= 2) pool.push(d);
+        if (pool.length < 2) continue;
+        const dis = [];
+        while (dis.length < 2 && pool.length) dis.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+        if (dis.length < 2) continue;
+        const options = [correct, dis[0], dis[1]];
+        for (let i = options.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1));[options[i], options[j]] = [options[j], options[i]]; }
+        for (let i = animals.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1));[animals[i], animals[j]] = [animals[j], animals[i]]; }
+
+        const timer = tier <= 20 ? 12 : tier <= 50 ? 10 : 9;
+        const layout = ((levelNum * 131 + seed + attempt * 17) >>> 0);
+        const rd = normalizeLevel({ id: levelNum, target, animals, options, correct, timer, layout });
+        rd.isEndless = true;
+        if (isValidLevel(rd)) return rd;
     }
-    /* Fallback deterministik — mustahil gagal */
-    return {
-        total: 3, target: null, correct: 3, options: [2, 3, 4], scale: 1.22,
-        animals: [
-            { kind: "cow", x: 112, y: 212, flip: 1, delay: 0, bob: 0 },
-            { kind: "sheep", x: 250, y: 212, flip: -1, delay: 70, bob: -900 },
-            { kind: "duck", x: 388, y: 212, flip: 1, delay: 140, bob: -1800 },
-        ],
-    };
+    const rd = normalizeLevel({ id: levelNum, target: null, animals: ["cow", "pig", "sheep", "duck", "chicken", "rabbit", "goat"], options: [6, 7, 8], correct: 7, timer: 12, layout: levelNum * 17 });
+    rd.isEndless = true;
+    return rd;
+}
+
+function getLevel(levelNum, seed) {
+    if (levelNum <= PREDEFINED_LEVELS) {
+        const def = LEVELS[levelNum - 1];
+        if (def) {
+            const rd = normalizeLevel(def);
+            rd.isEndless = false;
+            if (isValidLevel(rd)) return rd;
+        }
+        return generateEndlessLevel(PREDEFINED_LEVELS + 1, seed);
+    }
+    return generateEndlessLevel(levelNum, seed);
+}
+
+function loadProgress() {
+    try {
+        // Reset/version old progress: discard legacy keys.
+        LEGACY_PROGRESS_KEYS.forEach((k) => { try { localStorage.removeItem(k); } catch (_) {} });
+        const raw = localStorage.getItem(PROGRESS_KEY);
+        if (!raw) return { schema: 1, unlocked: 1 };
+        const p = JSON.parse(raw);
+        if (!p || p.schema !== 1) return { schema: 1, unlocked: 1 };
+        return { schema: 1, unlocked: Math.max(1, Math.min(PREDEFINED_LEVELS + 9999, Math.floor(Number(p.unlocked) || 1))) };
+    } catch (_) {
+        return { schema: 1, unlocked: 1 };
+    }
+}
+
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ schema: 1, unlocked: Math.max(1, Math.floor(Number(p.unlocked) || 1)) })); } catch (_) {}
 }
 
 /* ================================================================ */
@@ -339,6 +496,7 @@ export function mount(root, context = {}) {
     let destroyed = false;
 
     /* ---- UI lokal ---- */
+    let progress = loadProgress();
     let sel = 0;
     let uiKey = "";
     let cachedRound = null;
@@ -349,30 +507,38 @@ export function mount(root, context = {}) {
     let pauseOffset = 0;
     let fiftyHidden = null; // nilai opsi yang dibuang cheat 50:50 (ronde ini)
     const cheats = { reveal: false };
-    const timers = { advance: null };
+    const timers = { advance: null, level: null, tick: null };
 
     /* Jam permainan tidak menghitung waktu pause, agar timer tidak loncat. */
     const clockNow = () => Date.now() - pauseOffset;
     const blocked = () => destroyed || paused || helpOpen || cheatOpen;
 
-    /* helper escape tidak diperlukan: semua teks game sudah statis/sanitized */
-
-    /* ---- state awal: singleplayer, tanpa bot maupun lawan ---- */
-    function freshState() {
+    /* ---- state awal: campaign, singleplayer ---- */
+    function freshState(levelNum) {
+        const start = Math.max(1, Math.min(PREDEFINED_LEVELS + 9999, Math.floor(Number(levelNum) || progress.unlocked || 1)));
         return {
-            phase: "playing", roundNo: 1,
+            phase: "playing",
+            levelNum: start,
             seed: (Math.random() * 0x7fffffff) | 0,
-            stars: 0, lastPick: null,
+            stars: 0,
+            solved: 0,
+            lastPick: null,
+            timeLeft: 0,
         };
     }
 
     function currentRound() {
-        const key = state.roundNo + ":" + state.seed;
+        const key = state.levelNum + ":" + state.seed;
         if (key !== uiKey || !cachedRound) {
             uiKey = key;
-            cachedRound = makeRound(state.roundNo, state.seed);
+            cachedRound = getLevel(state.levelNum, state.seed);
         }
         return cachedRound;
+    }
+
+    function levelLabel(n) {
+        const lv = n == null ? state.levelNum : n;
+        return lv > PREDEFINED_LEVELS ? `Lv ${lv} (∞)` : `Lv ${lv}/${PREDEFINED_LEVELS}`;
     }
 
     /* ---------------- shell (UI kit) ---------------- */
@@ -380,12 +546,13 @@ export function mount(root, context = {}) {
       prefix: "cfm",
       category: context.category || META.category,
       hud: {
-        values: { round: `1/${ROUNDS}` },
+        values: { round: `1/${PREDEFINED_LEVELS}` },
         hiddenChips: ["score", "best", "turn"],
       },
       info: [
         { raw: '<span class="gui-chip"><i class="gui-dot" data-dot></i><b data-status>Memuat…</b></span>' },
-        { raw: '<span class="gui-chip"><span class="cfm-star">★</span> <b data-hud="stars">0</b>/' + ROUNDS + '</span>' },
+        { raw: '<span class="gui-chip"><span class="cfm-star">★</span> <b data-hud="stars">0</b></span>' },
+        { raw: '<span class="gui-chip">⏱ <b data-hud="timer">--</b></span>' },
       ],
       board: {
         type: "builder",
@@ -412,8 +579,9 @@ export function mount(root, context = {}) {
               "Gunakan tombol di bar HUD untuk Help, Cheats, Pause, Restart dan Exit.",
             ] },
             { title: "Rules", items: [
-              "10 ronde. Pertanyaan bisa menanyakan jenis hewan tertentu atau jumlah semua hewan.",
-              "Jawaban benar mendapat 1 bintang. Kumpulkan bintang sebanyak mungkin!",
+              `100 level handcrafted. Level 101+ masuk mode endless generator.`,
+              "Setiap level: hitung semua hewan atau jenis tertentu, lalu pilih jawaban.",
+              "Jawaban benar mendapat 1 bintang. Beberapa level punya batas waktu.",
               "Game ini dimainkan sendiri (singleplayer), tanpa bot maupun lawan.",
             ] },
             { title: "Cheats", items: [
@@ -464,6 +632,7 @@ export function mount(root, context = {}) {
     const fbEl = $("[data-fb]");
     const starsEl = $('[data-hud="stars"]');
     const roundEl = $('[data-hud="round"]');
+    const timerEl = $('[data-hud="timer"]');
     const statusEl = $("[data-status]");
     const dotEl = $("[data-dot]");
     const cheatBtnEl = $("[data-cheats]");
@@ -507,24 +676,26 @@ export function mount(root, context = {}) {
         const canPick = state.phase === "playing";
 
         if (starsEl) starsEl.textContent = String(state.stars);
-        roundEl.textContent = `${Math.min(state.roundNo, ROUNDS)}/${ROUNDS}`;
+        roundEl.textContent = levelLabel();
 
         optsEl.querySelectorAll(".cfm-opt").forEach((b, i) => {
             const v = rd.options[i];
             b.disabled = !canPick || v === fiftyHidden;
-            b.classList.toggle("cfm-right", !!state.lastPick && !state.lastPick.skipped && v === rd.correct);
-            b.classList.toggle("cfm-wrong", !!state.lastPick && !state.lastPick.correct && !state.lastPick.skipped && state.lastPick.value === v);
+            b.classList.toggle("cfm-right", !!state.lastPick && !state.lastPick.skipped && !state.lastPick.timeout && v === rd.correct);
+            b.classList.toggle("cfm-wrong", !!state.lastPick && !state.lastPick.correct && !state.lastPick.skipped && !state.lastPick.timeout && state.lastPick.value === v);
             b.classList.toggle("cfm-reveal", cheats.reveal && canPick && v === rd.correct);
             b.classList.toggle("cfm-hidden", v === fiftyHidden);
         });
         updateSel();
+        updateTimerDisplay();
 
         let fb = "", fbCls = "cfm-fb";
         if (state.phase === "reveal" && state.lastPick) {
             const p = state.lastPick;
-            if (p.skipped) fb = "Ronde dilewati.";
+            if (p.timeout) { fb = "Waktu habis! Jawaban: " + rd.correct + "."; fbCls += " cfm-bad"; }
+            else if (p.skipped) fb = "Ronde dilewati.";
             else if (p.correct) {
-                fb = PRAISE[state.roundNo % PRAISE.length] + " +1 ★";
+                fb = (state.levelNum === PREDEFINED_LEVELS ? "Level 100 selesai! Endless terbuka! " : PRAISE[state.levelNum % PRAISE.length] + " ") + "+1 ★";
                 fbCls += " cfm-good";
             } else {
                 fb = "Belum tepat. Jawaban: " + rd.correct + ".";
@@ -535,19 +706,19 @@ export function mount(root, context = {}) {
         fbEl.className = fbCls;
 
         if (state.phase === "over") {
-            res.title.textContent = state.stars >= 8 ? "Luar biasa!" : state.stars >= 5 ? "Bagus!" : "Terus berlatih!";
-            res.sub.textContent = `Kamu mengumpulkan ${state.stars} dari ${ROUNDS} bintang.`;
+            res.title.textContent = state.stars >= 80 ? "Luar biasa!" : state.stars >= 40 ? "Bagus!" : "Terus berlatih!";
+            res.sub.textContent = `Kamu mencapai ${levelLabel()} dan mengumpulkan ${state.stars} bintang.`;
         }
 
         let st, dot;
         if (state.phase === "over") {
-            st = `Selesai — ${state.stars}/${ROUNDS} ★`;
+            st = `Selesai — ${state.stars} ★`;
             dot = "#16a34a";
         } else if (state.phase === "reveal") {
-            st = state.lastPick && state.lastPick.correct ? "Benar! +1 ★" : "Belum tepat";
+            st = state.lastPick && state.lastPick.correct ? "Benar! +1 ★" : (state.lastPick && state.lastPick.timeout ? "Waktu habis" : "Belum tepat");
             dot = state.lastPick && state.lastPick.correct ? "#16a34a" : "#ef4444";
         } else {
-            st = "Pilih angka yang benar";
+            st = rd.timer > 0 ? "Pilih sebelum waktu habis" : "Pilih angka yang benar";
             dot = "#16a34a";
         }
         statusEl.textContent = st;
@@ -558,8 +729,8 @@ export function mount(root, context = {}) {
 
     function render() {
         if (!state || destroyed) return;
-        const key = state.roundNo + ":" + state.seed;
-        if (key !== uiKey) { sel = 0; fiftyHidden = null; buildBoard(); }
+        const key = state.levelNum + ":" + state.seed;
+        if (key !== uiKey) { sel = 0; fiftyHidden = null; buildBoard(); startLevelTimer(); }
         updateRoundUi();
     }
 
@@ -613,8 +784,13 @@ export function mount(root, context = {}) {
         const due = clockNow() + ms;
         const id = setTimeout(() => {
             if (timers[kind]?.id !== id) return;
+            if (destroyed) { timers[kind] = null; return; }
+            if (blocked()) {
+                // Keep timer pending while blocked; freeze/thaw will resume accurately.
+                timers[kind] = { id: null, due, fn, remaining: Math.max(0, due - clockNow()) };
+                return;
+            }
             timers[kind] = null;
-            if (destroyed || blocked()) return;
             fn();
         }, Math.max(0, ms));
         timers[kind] = { id, due, fn };
@@ -644,6 +820,46 @@ export function mount(root, context = {}) {
             t.id = id;
             delete t.remaining;
         });
+    }
+
+    function updateTimerDisplay() {
+        if (!timerEl || !state) return;
+        const rd = currentRound();
+        if (!rd.timer || rd.timer <= 0) { timerEl.textContent = "--"; timerEl.style.color = ""; return; }
+        const left = Math.max(0, Math.ceil((state.levelEndsAt - clockNow()) / 1000));
+        timerEl.textContent = left + "s";
+        timerEl.style.color = left <= 5 ? "#ef4444" : "";
+    }
+
+    function stopLevelTimer() {
+        cancelTimer("level");
+        cancelTimer("tick");
+    }
+
+    function onLevelTimeout() {
+        if (destroyed || !state || state.phase !== "playing") return;
+        state.lastPick = { value: null, correct: false, timeout: true };
+        state.phase = "reveal";
+        stopLevelTimer();
+        afterStateChange();
+        scheduleTimer("advance", advance, 1500);
+    }
+
+    function tickLevelTimer() {
+        if (destroyed || !state || state.phase !== "playing") return;
+        const left = state.levelEndsAt - clockNow();
+        if (left <= 0) { updateTimerDisplay(); onLevelTimeout(); return; }
+        updateTimerDisplay();
+        scheduleTimer("tick", tickLevelTimer, 250);
+    }
+
+    function startLevelTimer() {
+        stopLevelTimer();
+        const rd = currentRound();
+        if (!rd.timer || rd.timer <= 0 || !state || state.phase !== "playing") { updateTimerDisplay(); return; }
+        state.levelEndsAt = clockNow() + rd.timer * 1000;
+        updateTimerDisplay();
+        scheduleTimer("tick", tickLevelTimer, 250);
     }
 
     /* ---------------- overlay toggles ---------------- */
@@ -698,17 +914,30 @@ export function mount(root, context = {}) {
     /* ---------------- alur permainan (solo, tanpa bot/lawan) ---------------- */
     function publish() { render(); }
 
-    function afterStateChange() { publish(); }
+    function persistProgress() {
+        if (!state) return;
+        const nextUnlock = Math.max(progress.unlocked || 1, state.levelNum + (state.phase === "reveal" ? 1 : 0));
+        if (nextUnlock !== progress.unlocked) {
+            progress.unlocked = Math.min(PREDEFINED_LEVELS + 9999, nextUnlock);
+            saveProgress(progress);
+        }
+    }
+
+    function afterStateChange() {
+        if (state && state.phase === "reveal") persistProgress();
+        publish();
+    }
 
     function advance() {
         if (destroyed || !state) return;
-        if (state.roundNo >= ROUNDS) {
-            state.phase = "over";
-        } else {
-            state.roundNo++;
-            state.seed = (Math.random() * 0x7fffffff) | 0;
-            state.lastPick = null;
-            state.phase = "playing";
+        const next = state.levelNum + 1;
+        state.levelNum = next;
+        state.seed = (Math.random() * 0x7fffffff) | 0;
+        state.lastPick = null;
+        state.phase = "playing";
+        if (next > (progress.unlocked || 1)) {
+            progress.unlocked = Math.min(PREDEFINED_LEVELS + 9999, next);
+            saveProgress(progress);
         }
         afterStateChange();
     }
@@ -717,7 +946,16 @@ export function mount(root, context = {}) {
         if (!state || destroyed || !action) return;
         if (action.type === "restart") {
             clearTimers();
-            state = freshState();
+            progress = loadProgress();
+            state = freshState(progress.unlocked || 1);
+            afterStateChange();
+            return;
+        }
+        if (action.type === "restart-level") {
+            clearTimers();
+            state.seed = (Math.random() * 0x7fffffff) | 0;
+            state.lastPick = null;
+            state.phase = "playing";
             afterStateChange();
             return;
         }
@@ -727,15 +965,16 @@ export function mount(root, context = {}) {
             const v = Number(action.value);
             if (!rd.options.includes(v) || v === fiftyHidden) return;
             const correct = v === rd.correct;
-            if (correct) state.stars++;
+            if (correct) { state.stars++; state.solved++; }
             state.lastPick = { value: v, correct };
             state.phase = "reveal";
+            stopLevelTimer();
             afterStateChange();
             scheduleTimer("advance", advance, 1500);
             return;
         }
         if (action.type === "cheat-star") {
-            state.stars = Math.min(ROUNDS, state.stars + 1);
+            state.stars = Math.min(9999, state.stars + 1);
             afterStateChange();
         } else if (action.type === "cheat-skip" && state.phase === "playing") {
             clearTimers();
@@ -873,7 +1112,8 @@ export function mount(root, context = {}) {
     syncUI();
 
     /* ---------------- boot: panduan dulu, lalu permainan solo ---------------- */
-    state = freshState();
+    progress = loadProgress();
+    state = freshState(progress.unlocked || 1);
     afterStateChange();
 
     return {

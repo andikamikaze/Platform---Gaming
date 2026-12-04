@@ -77,6 +77,152 @@ const UPGRADES = {
     armor: { label: "Suspension", tol: [50, 58, 66, 75], cost: [0, 16, 38, 68] },
 };
 
+/* ---------- campaign: 100 handcrafted levels, 101+ endless generator ----------
+   Shape: { id, name, seed, len, seg, slope, targetTime, bot, weather, coinEvery, canEvery }
+   weather: clear|cloudy|dusk|windy|rain (visual). Track is deterministic from seed+params. */
+const CAMPAIGN_KEY = "hillClimbCampaignV1";
+const CAMPAIGN_SCHEMA = 1;
+const LEVELS = [
+  {"id":1,"name":"Green Hills 1","seed":2654435761,"len":2855,"seg":92,"slope":0.364,"targetTime":16,"bot":0.683,"weather":"clear","coinEvery":80,"canEvery":618},
+  {"id":2,"name":"Dusty Slope 1","seed":1013904226,"len":2910,"seg":92,"slope":0.368,"targetTime":16,"bot":0.686,"weather":"cloudy","coinEvery":80,"canEvery":616},
+  {"id":3,"name":"Sunny Ridge 1","seed":3668339987,"len":2965,"seg":92,"slope":0.372,"targetTime":16,"bot":0.688,"weather":"dusk","coinEvery":80,"canEvery":614},
+  {"id":4,"name":"Pine Pass 1","seed":2027808452,"len":3020,"seg":92,"slope":0.376,"targetTime":16,"bot":0.691,"weather":"windy","coinEvery":80,"canEvery":612},
+  {"id":5,"name":"Rocky Road 1","seed":387276917,"len":3075,"seg":92,"slope":0.38,"targetTime":16,"bot":0.694,"weather":"rain","coinEvery":79,"canEvery":609},
+  {"id":6,"name":"Canyon Run 1","seed":3041712678,"len":3130,"seg":92,"slope":0.384,"targetTime":16,"bot":0.697,"weather":"clear","coinEvery":79,"canEvery":607},
+  {"id":7,"name":"Windy Crest 1","seed":1401181143,"len":3185,"seg":92,"slope":0.388,"targetTime":17,"bot":0.7,"weather":"cloudy","coinEvery":79,"canEvery":605},
+  {"id":8,"name":"River Bend 1","seed":4055616904,"len":3240,"seg":92,"slope":0.392,"targetTime":17,"bot":0.702,"weather":"dusk","coinEvery":79,"canEvery":603},
+  {"id":9,"name":"Dry Gulch 1","seed":2415085369,"len":3295,"seg":92,"slope":0.396,"targetTime":17,"bot":0.705,"weather":"windy","coinEvery":79,"canEvery":601},
+  {"id":10,"name":"Sunset Hill 1","seed":774553834,"len":3350,"seg":92,"slope":0.4,"targetTime":17,"bot":0.708,"weather":"rain","coinEvery":78,"canEvery":598},
+  {"id":11,"name":"Misty Mesa 1","seed":3428989595,"len":3405,"seg":92,"slope":0.404,"targetTime":17,"bot":0.711,"weather":"clear","coinEvery":78,"canEvery":596},
+  {"id":12,"name":"Red Dunes 1","seed":1788458060,"len":3460,"seg":90,"slope":0.408,"targetTime":17,"bot":0.714,"weather":"cloudy","coinEvery":78,"canEvery":594},
+  {"id":13,"name":"Storm Track 1","seed":147926525,"len":3515,"seg":90,"slope":0.412,"targetTime":18,"bot":0.716,"weather":"dusk","coinEvery":78,"canEvery":592},
+  {"id":14,"name":"High Pass 1","seed":2802362286,"len":3570,"seg":90,"slope":0.416,"targetTime":18,"bot":0.719,"weather":"windy","coinEvery":78,"canEvery":590},
+  {"id":15,"name":"Boulder Way 1","seed":1161830751,"len":3625,"seg":90,"slope":0.42,"targetTime":18,"bot":0.722,"weather":"rain","coinEvery":77,"canEvery":587},
+  {"id":16,"name":"Timber Trail 1","seed":3816266512,"len":3680,"seg":90,"slope":0.424,"targetTime":18,"bot":0.725,"weather":"clear","coinEvery":77,"canEvery":585},
+  {"id":17,"name":"Sandy Ridge 1","seed":2175734977,"len":3735,"seg":90,"slope":0.428,"targetTime":18,"bot":0.728,"weather":"cloudy","coinEvery":77,"canEvery":583},
+  {"id":18,"name":"Cloud Peak 1","seed":535203442,"len":3790,"seg":90,"slope":0.432,"targetTime":18,"bot":0.73,"weather":"dusk","coinEvery":77,"canEvery":581},
+  {"id":19,"name":"Iron Hills 1","seed":3189639203,"len":3845,"seg":90,"slope":0.436,"targetTime":19,"bot":0.733,"weather":"windy","coinEvery":77,"canEvery":579},
+  {"id":20,"name":"Golden Run 1","seed":1549107668,"len":3900,"seg":90,"slope":0.44,"targetTime":19,"bot":0.736,"weather":"rain","coinEvery":76,"canEvery":576},
+  {"id":21,"name":"Green Hills 2","seed":4203543429,"len":3955,"seg":90,"slope":0.444,"targetTime":19,"bot":0.739,"weather":"clear","coinEvery":76,"canEvery":574},
+  {"id":22,"name":"Dusty Slope 2","seed":2563011894,"len":4010,"seg":90,"slope":0.448,"targetTime":19,"bot":0.742,"weather":"cloudy","coinEvery":76,"canEvery":572},
+  {"id":23,"name":"Sunny Ridge 2","seed":922480359,"len":4065,"seg":90,"slope":0.452,"targetTime":19,"bot":0.744,"weather":"dusk","coinEvery":76,"canEvery":570},
+  {"id":24,"name":"Pine Pass 2","seed":3576916120,"len":4120,"seg":88,"slope":0.456,"targetTime":19,"bot":0.747,"weather":"windy","coinEvery":76,"canEvery":568},
+  {"id":25,"name":"Rocky Road 2","seed":1936384585,"len":4175,"seg":88,"slope":0.46,"targetTime":19,"bot":0.75,"weather":"rain","coinEvery":75,"canEvery":565},
+  {"id":26,"name":"Canyon Run 2","seed":295853050,"len":4230,"seg":88,"slope":0.464,"targetTime":19,"bot":0.753,"weather":"clear","coinEvery":75,"canEvery":563},
+  {"id":27,"name":"Windy Crest 2","seed":2950288811,"len":4285,"seg":88,"slope":0.468,"targetTime":20,"bot":0.756,"weather":"cloudy","coinEvery":75,"canEvery":561},
+  {"id":28,"name":"River Bend 2","seed":1309757276,"len":4340,"seg":88,"slope":0.472,"targetTime":20,"bot":0.758,"weather":"dusk","coinEvery":75,"canEvery":559},
+  {"id":29,"name":"Dry Gulch 2","seed":3964193037,"len":4395,"seg":88,"slope":0.476,"targetTime":20,"bot":0.761,"weather":"windy","coinEvery":75,"canEvery":557},
+  {"id":30,"name":"Sunset Hill 2","seed":2323661502,"len":4450,"seg":88,"slope":0.48,"targetTime":20,"bot":0.764,"weather":"rain","coinEvery":74,"canEvery":554},
+  {"id":31,"name":"Misty Mesa 2","seed":683129967,"len":4505,"seg":88,"slope":0.484,"targetTime":20,"bot":0.767,"weather":"clear","coinEvery":74,"canEvery":552},
+  {"id":32,"name":"Red Dunes 2","seed":3337565728,"len":4560,"seg":88,"slope":0.488,"targetTime":20,"bot":0.77,"weather":"cloudy","coinEvery":74,"canEvery":550},
+  {"id":33,"name":"Storm Track 2","seed":1697034193,"len":4615,"seg":88,"slope":0.492,"targetTime":20,"bot":0.772,"weather":"dusk","coinEvery":74,"canEvery":548},
+  {"id":34,"name":"High Pass 2","seed":56502658,"len":4670,"seg":88,"slope":0.496,"targetTime":20,"bot":0.775,"weather":"windy","coinEvery":74,"canEvery":546},
+  {"id":35,"name":"Boulder Way 2","seed":2710938419,"len":4725,"seg":88,"slope":0.5,"targetTime":21,"bot":0.778,"weather":"rain","coinEvery":73,"canEvery":543},
+  {"id":36,"name":"Timber Trail 2","seed":1070406884,"len":4780,"seg":86,"slope":0.504,"targetTime":21,"bot":0.781,"weather":"clear","coinEvery":73,"canEvery":541},
+  {"id":37,"name":"Sandy Ridge 2","seed":3724842645,"len":4835,"seg":86,"slope":0.508,"targetTime":21,"bot":0.784,"weather":"cloudy","coinEvery":73,"canEvery":539},
+  {"id":38,"name":"Cloud Peak 2","seed":2084311110,"len":4890,"seg":86,"slope":0.512,"targetTime":21,"bot":0.786,"weather":"dusk","coinEvery":73,"canEvery":537},
+  {"id":39,"name":"Iron Hills 2","seed":443779575,"len":4945,"seg":86,"slope":0.516,"targetTime":21,"bot":0.789,"weather":"windy","coinEvery":73,"canEvery":535},
+  {"id":40,"name":"Golden Run 2","seed":3098215336,"len":5000,"seg":86,"slope":0.52,"targetTime":21,"bot":0.792,"weather":"rain","coinEvery":72,"canEvery":532},
+  {"id":41,"name":"Green Hills 3","seed":1457683801,"len":5055,"seg":86,"slope":0.524,"targetTime":21,"bot":0.795,"weather":"clear","coinEvery":72,"canEvery":530},
+  {"id":42,"name":"Dusty Slope 3","seed":4112119562,"len":5110,"seg":86,"slope":0.528,"targetTime":21,"bot":0.798,"weather":"cloudy","coinEvery":72,"canEvery":528},
+  {"id":43,"name":"Sunny Ridge 3","seed":2471588027,"len":5165,"seg":86,"slope":0.532,"targetTime":21,"bot":0.8,"weather":"dusk","coinEvery":72,"canEvery":526},
+  {"id":44,"name":"Pine Pass 3","seed":831056492,"len":5220,"seg":86,"slope":0.536,"targetTime":21,"bot":0.803,"weather":"windy","coinEvery":72,"canEvery":524},
+  {"id":45,"name":"Rocky Road 3","seed":3485492253,"len":5275,"seg":86,"slope":0.54,"targetTime":22,"bot":0.806,"weather":"rain","coinEvery":71,"canEvery":521},
+  {"id":46,"name":"Canyon Run 3","seed":1844960718,"len":5330,"seg":86,"slope":0.544,"targetTime":22,"bot":0.809,"weather":"clear","coinEvery":71,"canEvery":519},
+  {"id":47,"name":"Windy Crest 3","seed":204429183,"len":5385,"seg":86,"slope":0.548,"targetTime":22,"bot":0.812,"weather":"cloudy","coinEvery":71,"canEvery":517},
+  {"id":48,"name":"River Bend 3","seed":2858864944,"len":5440,"seg":84,"slope":0.552,"targetTime":22,"bot":0.814,"weather":"dusk","coinEvery":71,"canEvery":515},
+  {"id":49,"name":"Dry Gulch 3","seed":1218333409,"len":5495,"seg":84,"slope":0.556,"targetTime":22,"bot":0.817,"weather":"windy","coinEvery":71,"canEvery":513},
+  {"id":50,"name":"Sunset Hill 3","seed":3872769170,"len":5550,"seg":84,"slope":0.56,"targetTime":22,"bot":0.82,"weather":"rain","coinEvery":70,"canEvery":510},
+  {"id":51,"name":"Misty Mesa 3","seed":2232237635,"len":5605,"seg":84,"slope":0.564,"targetTime":22,"bot":0.823,"weather":"clear","coinEvery":70,"canEvery":508},
+  {"id":52,"name":"Red Dunes 3","seed":591706100,"len":5660,"seg":84,"slope":0.568,"targetTime":22,"bot":0.826,"weather":"cloudy","coinEvery":70,"canEvery":506},
+  {"id":53,"name":"Storm Track 3","seed":3246141861,"len":5715,"seg":84,"slope":0.572,"targetTime":22,"bot":0.828,"weather":"dusk","coinEvery":70,"canEvery":504},
+  {"id":54,"name":"High Pass 3","seed":1605610326,"len":5770,"seg":84,"slope":0.576,"targetTime":22,"bot":0.831,"weather":"windy","coinEvery":70,"canEvery":502},
+  {"id":55,"name":"Boulder Way 3","seed":4260046087,"len":5825,"seg":84,"slope":0.58,"targetTime":23,"bot":0.834,"weather":"rain","coinEvery":69,"canEvery":499},
+  {"id":56,"name":"Timber Trail 3","seed":2619514552,"len":5880,"seg":84,"slope":0.584,"targetTime":23,"bot":0.837,"weather":"clear","coinEvery":69,"canEvery":497},
+  {"id":57,"name":"Sandy Ridge 3","seed":978983017,"len":5935,"seg":84,"slope":0.588,"targetTime":23,"bot":0.84,"weather":"cloudy","coinEvery":69,"canEvery":495},
+  {"id":58,"name":"Cloud Peak 3","seed":3633418778,"len":5990,"seg":84,"slope":0.592,"targetTime":23,"bot":0.842,"weather":"dusk","coinEvery":69,"canEvery":493},
+  {"id":59,"name":"Iron Hills 3","seed":1992887243,"len":6045,"seg":84,"slope":0.596,"targetTime":23,"bot":0.845,"weather":"windy","coinEvery":69,"canEvery":491},
+  {"id":60,"name":"Golden Run 3","seed":352355708,"len":6100,"seg":82,"slope":0.6,"targetTime":23,"bot":0.848,"weather":"rain","coinEvery":68,"canEvery":488},
+  {"id":61,"name":"Green Hills 4","seed":3006791469,"len":6155,"seg":82,"slope":0.604,"targetTime":23,"bot":0.851,"weather":"clear","coinEvery":68,"canEvery":486},
+  {"id":62,"name":"Dusty Slope 4","seed":1366259934,"len":6210,"seg":82,"slope":0.608,"targetTime":23,"bot":0.854,"weather":"cloudy","coinEvery":68,"canEvery":484},
+  {"id":63,"name":"Sunny Ridge 4","seed":4020695695,"len":6265,"seg":82,"slope":0.612,"targetTime":24,"bot":0.856,"weather":"dusk","coinEvery":68,"canEvery":482},
+  {"id":64,"name":"Pine Pass 4","seed":2380164160,"len":6320,"seg":82,"slope":0.616,"targetTime":24,"bot":0.859,"weather":"windy","coinEvery":68,"canEvery":480},
+  {"id":65,"name":"Rocky Road 4","seed":739632625,"len":6375,"seg":82,"slope":0.62,"targetTime":24,"bot":0.862,"weather":"rain","coinEvery":67,"canEvery":477},
+  {"id":66,"name":"Canyon Run 4","seed":3394068386,"len":6430,"seg":82,"slope":0.624,"targetTime":24,"bot":0.865,"weather":"clear","coinEvery":67,"canEvery":475},
+  {"id":67,"name":"Windy Crest 4","seed":1753536851,"len":6485,"seg":82,"slope":0.628,"targetTime":24,"bot":0.868,"weather":"cloudy","coinEvery":67,"canEvery":473},
+  {"id":68,"name":"River Bend 4","seed":113005316,"len":6540,"seg":82,"slope":0.632,"targetTime":24,"bot":0.87,"weather":"dusk","coinEvery":67,"canEvery":471},
+  {"id":69,"name":"Dry Gulch 4","seed":2767441077,"len":6595,"seg":82,"slope":0.636,"targetTime":24,"bot":0.873,"weather":"windy","coinEvery":67,"canEvery":469},
+  {"id":70,"name":"Sunset Hill 4","seed":1126909542,"len":6650,"seg":82,"slope":0.64,"targetTime":24,"bot":0.876,"weather":"rain","coinEvery":66,"canEvery":466},
+  {"id":71,"name":"Misty Mesa 4","seed":3781345303,"len":6705,"seg":82,"slope":0.644,"targetTime":24,"bot":0.879,"weather":"clear","coinEvery":66,"canEvery":464},
+  {"id":72,"name":"Red Dunes 4","seed":2140813768,"len":6760,"seg":82,"slope":0.648,"targetTime":25,"bot":0.882,"weather":"cloudy","coinEvery":66,"canEvery":462},
+  {"id":73,"name":"Storm Track 4","seed":500282233,"len":6815,"seg":82,"slope":0.652,"targetTime":25,"bot":0.884,"weather":"dusk","coinEvery":66,"canEvery":460},
+  {"id":74,"name":"High Pass 4","seed":3154717994,"len":6870,"seg":82,"slope":0.656,"targetTime":25,"bot":0.887,"weather":"windy","coinEvery":66,"canEvery":458},
+  {"id":75,"name":"Boulder Way 4","seed":1514186459,"len":6925,"seg":82,"slope":0.66,"targetTime":25,"bot":0.89,"weather":"rain","coinEvery":65,"canEvery":455},
+  {"id":76,"name":"Timber Trail 4","seed":4168622220,"len":6980,"seg":82,"slope":0.664,"targetTime":25,"bot":0.893,"weather":"clear","coinEvery":65,"canEvery":453},
+  {"id":77,"name":"Sandy Ridge 4","seed":2528090685,"len":7035,"seg":82,"slope":0.668,"targetTime":25,"bot":0.896,"weather":"cloudy","coinEvery":65,"canEvery":451},
+  {"id":78,"name":"Cloud Peak 4","seed":887559150,"len":7090,"seg":82,"slope":0.672,"targetTime":25,"bot":0.898,"weather":"dusk","coinEvery":65,"canEvery":449},
+  {"id":79,"name":"Iron Hills 4","seed":3541994911,"len":7145,"seg":82,"slope":0.676,"targetTime":25,"bot":0.901,"weather":"windy","coinEvery":65,"canEvery":447},
+  {"id":80,"name":"Golden Run 4","seed":1901463376,"len":7200,"seg":82,"slope":0.68,"targetTime":25,"bot":0.904,"weather":"rain","coinEvery":64,"canEvery":444},
+  {"id":81,"name":"Green Hills 5","seed":260931841,"len":7255,"seg":82,"slope":0.682,"targetTime":25,"bot":0.907,"weather":"clear","coinEvery":64,"canEvery":442},
+  {"id":82,"name":"Dusty Slope 5","seed":2915367602,"len":7310,"seg":82,"slope":0.684,"targetTime":26,"bot":0.91,"weather":"cloudy","coinEvery":64,"canEvery":440},
+  {"id":83,"name":"Sunny Ridge 5","seed":1274836067,"len":7365,"seg":82,"slope":0.686,"targetTime":26,"bot":0.912,"weather":"dusk","coinEvery":64,"canEvery":438},
+  {"id":84,"name":"Pine Pass 5","seed":3929271828,"len":7420,"seg":82,"slope":0.688,"targetTime":26,"bot":0.915,"weather":"windy","coinEvery":64,"canEvery":436},
+  {"id":85,"name":"Rocky Road 5","seed":2288740293,"len":7475,"seg":82,"slope":0.69,"targetTime":26,"bot":0.918,"weather":"rain","coinEvery":63,"canEvery":433},
+  {"id":86,"name":"Canyon Run 5","seed":648208758,"len":7530,"seg":82,"slope":0.692,"targetTime":26,"bot":0.921,"weather":"clear","coinEvery":63,"canEvery":431},
+  {"id":87,"name":"Windy Crest 5","seed":3302644519,"len":7585,"seg":82,"slope":0.694,"targetTime":26,"bot":0.924,"weather":"cloudy","coinEvery":63,"canEvery":429},
+  {"id":88,"name":"River Bend 5","seed":1662112984,"len":7640,"seg":82,"slope":0.696,"targetTime":26,"bot":0.926,"weather":"dusk","coinEvery":63,"canEvery":427},
+  {"id":89,"name":"Dry Gulch 5","seed":21581449,"len":7695,"seg":82,"slope":0.698,"targetTime":26,"bot":0.929,"weather":"windy","coinEvery":63,"canEvery":425},
+  {"id":90,"name":"Sunset Hill 5","seed":2676017210,"len":7750,"seg":82,"slope":0.7,"targetTime":26,"bot":0.932,"weather":"rain","coinEvery":62,"canEvery":422},
+  {"id":91,"name":"Misty Mesa 5","seed":1035485675,"len":7805,"seg":82,"slope":0.702,"targetTime":26,"bot":0.935,"weather":"clear","coinEvery":62,"canEvery":420},
+  {"id":92,"name":"Red Dunes 5","seed":3689921436,"len":7860,"seg":82,"slope":0.704,"targetTime":27,"bot":0.938,"weather":"cloudy","coinEvery":62,"canEvery":418},
+  {"id":93,"name":"Storm Track 5","seed":2049389901,"len":7915,"seg":82,"slope":0.706,"targetTime":27,"bot":0.941,"weather":"dusk","coinEvery":62,"canEvery":416},
+  {"id":94,"name":"High Pass 5","seed":408858366,"len":7970,"seg":82,"slope":0.708,"targetTime":27,"bot":0.944,"weather":"windy","coinEvery":62,"canEvery":414},
+  {"id":95,"name":"Boulder Way 5","seed":3063294127,"len":8025,"seg":82,"slope":0.71,"targetTime":27,"bot":0.947,"weather":"rain","coinEvery":61,"canEvery":411},
+  {"id":96,"name":"Timber Trail 5","seed":1422762592,"len":8080,"seg":82,"slope":0.712,"targetTime":27,"bot":0.95,"weather":"clear","coinEvery":61,"canEvery":409},
+  {"id":97,"name":"Sandy Ridge 5","seed":4077198353,"len":8135,"seg":82,"slope":0.714,"targetTime":27,"bot":0.953,"weather":"cloudy","coinEvery":61,"canEvery":407},
+  {"id":98,"name":"Cloud Peak 5","seed":2436666818,"len":8190,"seg":82,"slope":0.716,"targetTime":27,"bot":0.956,"weather":"dusk","coinEvery":61,"canEvery":405},
+  {"id":99,"name":"Iron Hills 5","seed":796135283,"len":8245,"seg":82,"slope":0.718,"targetTime":27,"bot":0.959,"weather":"windy","coinEvery":61,"canEvery":403},
+  {"id":100,"name":"Golden Run 5","seed":3450571044,"len":8300,"seg":82,"slope":0.72,"targetTime":27,"bot":0.962,"weather":"rain","coinEvery":60,"canEvery":400}
+];
+
+function generateEndlessLevel(n) {
+    const i = Math.max(101, n | 0);
+    const t = (i - 100) / 120;
+    const seed = ((i * 2654435761) ^ 0x9e3779b9) >>> 0;
+    const len = Math.min(12000, 8300 + (i - 100) * 45);
+    const seg = 80;
+    const slope = Math.min(0.82, 0.72 + (i - 100) * 0.0015);
+    const targetTime = Math.round(len / (320 + Math.min(i - 100, 80) * 0.8) * 1.05);
+    const bot = Math.min(0.995, 0.962 + (i - 100) * 0.0006);
+    const weather = ["clear", "cloudy", "dusk", "windy", "rain"][(i - 1) % 5];
+    return { id: i, name: `Endless ${i - 100}`, seed, len, seg, slope, targetTime, bot, weather, coinEvery: 55, canEvery: 380, endless: true };
+}
+
+function getLevelCfg(n) {
+    const i = Math.max(1, n | 0);
+    if (i <= LEVELS.length) return LEVELS[i - 1];
+    return generateEndlessLevel(i);
+}
+
+function loadCampaign() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+        if (raw && raw.schemaVersion === CAMPAIGN_SCHEMA) {
+            return {
+                schemaVersion: CAMPAIGN_SCHEMA,
+                unlocked: Math.max(1, Math.min(LEVELS.length + 999, raw.unlocked | 0 || 1)),
+                bestTimes: raw.bestTimes && typeof raw.bestTimes === "object" ? raw.bestTimes : {},
+            };
+        }
+    } catch (e) { /* ignore */ }
+    // Intentionally ignore old hillClimbBest / pre-campaign progress: campaign reset.
+    return { schemaVersion: CAMPAIGN_SCHEMA, unlocked: 1, bestTimes: {} };
+}
+
+function saveCampaign(c) {
+    try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(c)); } catch (e) { /* ignore */ }
+}
+
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const deg = (r) => (r * 180) / Math.PI;
 const angDiff = (d) => (((d % 360) + 540) % 360) - 180;
@@ -94,12 +240,13 @@ function rng(seed) {
 /* ---------- generator trek: seeded & DIJAMIN bisa diselesaikan ----------
    Tinggi antar titik kontrol diinterpolasi kosinus; |Δh| dibatasi sehingga
    kemiringan maksimum < kemampuan tanjak mesin level 0. Start & finish datar.
-   Seed + round identik di kedua sisi multiplayer => trek identik. */
-function makeTrack(seed, round) {
+   Seed + level config identik di kedua sisi multiplayer => trek identik. */
+function makeTrack(cfg) {
+    const seed = (cfg.seed >>> 0);
     const r = rng(seed);
-    const len = Math.min(7000, 4200 + round * 450);
-    const seg = 88 + Math.floor(r() * 5) * 10;
-    const maxSlope = 0.4 + Math.min(round, 8) * 0.03;
+    const len = Math.max(1200, cfg.len | 0 || 4200);
+    const seg = Math.max(60, cfg.seg | 0 || 88);
+    const maxSlope = Math.min(0.88, Math.max(0.2, +cfg.slope || 0.4));
     const maxDh = maxSlope * ((2 * seg) / Math.PI) * 0.92;
     const n = Math.ceil((len + 420) / seg) + 1;
     const h = new Array(n).fill(BASE);
@@ -122,11 +269,13 @@ function makeTrack(seed, round) {
     };
     const slopeAt = (x) => Math.atan2(groundY(x + 5) - groundY(x - 5), 10);
     const items = [];
-    for (let d = 130; d < len - 160; d += 70 + r() * 50)
+    const coinEvery = Math.max(45, cfg.coinEvery | 0 || 70);
+    const canEvery = Math.max(280, cfg.canEvery | 0 || 560);
+    for (let d = 130; d < len - 160; d += coinEvery * (0.7 + r() * 0.6))
         items.push({ t: "coin", x: d, y: groundY(d) - (26 + r() * 46) });
-    for (let d = 380; d < len - 220; d += 560 + r() * 120)
+    for (let d = 380; d < len - 220; d += canEvery * (0.85 + r() * 0.3))
         items.push({ t: "can", x: d, y: groundY(d) - 24 });
-    return { seed, round, len, seg, groundY, slopeAt, items };
+    return { seed, round: cfg.id || 0, level: cfg.id || 0, weather: cfg.weather || "clear", targetTime: cfg.targetTime || 0, bot: cfg.bot || 0.85, len, seg, groundY, slopeAt, items };
 }
 
 /* langkah kecepatan di tanah: gas / rem / gravitasi lereng / drag */
@@ -151,10 +300,11 @@ export function mount(root, context = {}) {
     let state = null;
 
     /* ---------- state sesi (solo) & lokal ---------- */
-    const session = { bank: 0, round: 0 };
+    const campaign = online ? null : loadCampaign();
+    const session = { bank: 0, round: 0 }; // round kept for online compat; solo uses currentLevel
+    let currentLevel = online ? 1 : clamp(campaign.unlocked || 1, 1, LEVELS.length + 999);
     const lv = { engine: 0, tank: 0, armor: 0 };
-    let best = null;
-    try { const v = parseFloat(localStorage.getItem(META.bestKey)); if (isFinite(v) && v > 0) best = v; } catch (e) { }
+    let best = null; // legacy display only; campaign uses campaign.bestTimes
     const cheats = { infFuel: false, noCrash: false, turbo: false, magnet: false, lowGrav: false };
     const anyCheat = () => Object.values(cheats).some(Boolean);
     let cheated = false;
@@ -177,7 +327,8 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: { hiddenChips: ["lap", "time", "pos", "pen"] },
       info: [
-        { key: "round", label: "RND", value: "1" },
+        { key: "round", label: "LVL", value: "1" },
+        { raw: '<span class="gui-chip low"><span class="gui-chip-label">TGT</span> <b data-hud="tgt">—</b></span>' },
         { raw: '<span class="gui-chip"><span class="gui-chip-label">DIST</span> <b data-hud="dist">0</b> m</span>' },
         { raw: '<span class="gui-chip low hc-gap" data-hud="gap">+0 m</span>' },
         { raw: '<span class="gui-chip"><i class="hc-coin"></i><b data-hud="coins">0</b></span>' },
@@ -288,7 +439,7 @@ export function mount(root, context = {}) {
     };
     const stageBody = $('[data-el="stageBody"]'), stageTitle = $('[data-el="stageTitle"]');
     const statusEl = $('[data-hud="status"]');
-    const hud = { round: $('[data-hud="round"]'), dist: $('[data-hud="dist"]'), gap: $('[data-hud="gap"]'), coins: $('[data-hud="coins"]') };
+    const hud = { round: $('[data-hud="round"]'), tgt: $('[data-hud="tgt"]'), dist: $('[data-hud="dist"]'), gap: $('[data-hud="gap"]'), coins: $('[data-hud="coins"]') };
     const pedalEls = { gas: $('[data-pedal="gas"]'), brake: $('[data-pedal="brake"]') };
 
     function on(el, type, fn, opts) { el.addEventListener(type, fn, opts); bound.push([el, type, fn, opts]); }
@@ -361,6 +512,17 @@ export function mount(root, context = {}) {
         if (!p) return true;
         return (Array.isArray(p) ? p.length : Object.keys(p).length) >= 2;
     }
+    function currentCfg() {
+        if (online) {
+            const r = session.round | 0;
+            return { id: r + 1, name: `Online ${r + 1}`, seed: ((Math.random() * 0x7fffffff) | 0) >>> 0, len: Math.min(7000, 4200 + r * 450), seg: 88, slope: 0.4 + Math.min(r, 8) * 0.03, targetTime: 0, bot: 0.85, weather: "clear", coinEvery: 70, canEvery: 560 };
+        }
+        return getLevelCfg(currentLevel);
+    }
+    function cfgForState(seed, round, levelNum) {
+        if (online) return { id: (round | 0) + 1, name: `Online ${(round | 0) + 1}`, seed: (seed >>> 0), len: Math.min(7000, 4200 + (round | 0) * 450), seg: 88, slope: 0.4 + Math.min(round | 0, 8) * 0.03, targetTime: 0, bot: 0.85, weather: "clear", coinEvery: 70, canEvery: 560 };
+        return getLevelCfg(levelNum || 1);
+    }
     function newCar(seat) {
         const bot = !online && seat === 1;
         return {
@@ -371,10 +533,11 @@ export function mount(root, context = {}) {
         };
     }
     function idleState(phase) {
-        const seed = (Math.random() * 0x7fffffff) | 0;
-        track = makeTrack(seed, session.round);
+        const cfg = currentCfg();
+        track = makeTrack(cfg);
         state = {
-            phase, seed, round: session.round,
+            phase, seed: cfg.seed, round: session.round, level: online ? 0 : (cfg.id || currentLevel),
+            levelName: cfg.name || "", targetTime: cfg.targetTime || 0, weather: cfg.weather || "clear",
             seats: online ? randomSeats() : { host: 0, guest: 1 },
             first: 0, cd: 0, t: 0, winner: null, reason: null, winTime: null,
             coins: [0, 0], got: [], cars: [newCar(0), newCar(1)],
@@ -382,17 +545,18 @@ export function mount(root, context = {}) {
         rebuildWorld();
     }
     function startRace() {
-        const seed = (Math.random() * 0x7fffffff) | 0;
-        track = makeTrack(seed, session.round);
+        const cfg = currentCfg();
+        track = makeTrack(cfg);
         state = {
-            phase: "countdown", seed, round: session.round,
+            phase: "countdown", seed: cfg.seed, round: session.round, level: online ? 0 : (cfg.id || currentLevel),
+            levelName: cfg.name || "", targetTime: cfg.targetTime || 0, weather: cfg.weather || "clear",
             seats: online ? randomSeats() : { host: 0, guest: 1 }, // undian posisi pemain
             first: Math.random() < 0.5 ? 0 : 1,                    // undian jalan duluan
             cd: COUNTDOWN, t: 0, winner: null, reason: null, winTime: null,
             coins: [0, 0], got: [], cars: [newCar(0), newCar(1)],
         };
         inputs = [{ gas: false, brake: false }, { gas: false, brake: false }];
-        botSkill = Math.min(0.94, 0.78 + session.round * 0.02 + Math.random() * 0.04);
+        botSkill = online ? Math.min(0.94, 0.78 + session.round * 0.02 + Math.random() * 0.04) : (cfg.bot || 0.85);
         cheated = anyCheat();
         lastCdInt = null; netAcc = 0;
         rebuildWorld();
@@ -405,10 +569,19 @@ export function mount(root, context = {}) {
         state.winTime = +state.t.toFixed(2); state.phase = "result";
         releaseAll();
         if (!online && w === 0) {
-            session.round++; session.bank += 15;
-            if (reason === "flag" && !cheated && (!best || state.winTime < best)) {
-                best = state.winTime;
-                try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { }
+            session.bank += 15;
+            if (campaign) {
+                const lvlId = String(state.level || currentLevel);
+                const prev = parseFloat(campaign.bestTimes[lvlId]);
+                if (reason === "flag" && !cheated && (!isFinite(prev) || state.winTime < prev)) {
+                    campaign.bestTimes[lvlId] = state.winTime;
+                }
+                const nextUnlock = Math.max(campaign.unlocked || 1, (state.level || currentLevel) + 1);
+                campaign.unlocked = nextUnlock;
+                if ((state.level || currentLevel) === currentLevel) currentLevel = Math.min(nextUnlock, (state.level || currentLevel) + 1);
+                saveCampaign(campaign);
+            } else {
+                session.round++;
             }
         }
         toast(w === mySeat() ? "YOU WIN!" : "RIVAL WINS", 1400);
@@ -418,7 +591,8 @@ export function mount(root, context = {}) {
     /* ---------- jaringan (template: host otoritatif) ---------- */
     function snapshot() {
         return {
-            phase: state.phase, seed: state.seed, round: state.round,
+            phase: state.phase, seed: state.seed, round: state.round, level: state.level || 0,
+            levelName: state.levelName || "", targetTime: state.targetTime || 0, weather: state.weather || "clear",
             seats: { host: state.seats.host, guest: state.seats.guest },
             first: state.first, cd: +state.cd.toFixed(2), t: +state.t.toFixed(2),
             winner: state.winner, reason: state.reason, winTime: state.winTime,
@@ -462,7 +636,8 @@ export function mount(root, context = {}) {
         state = next;
         const key = state.seed + ":" + state.round;
         if (key !== prevKey) {
-            track = makeTrack(state.seed, state.round); // trek identik dari seed host
+            const cfg = cfgForState(state.seed, state.round, state.level);
+            track = makeTrack(cfg); // trek identik dari seed host
             rebuildWorld();
             gotSet = new Set(state.got);
             state.got.forEach(hideItem);
@@ -604,11 +779,28 @@ export function mount(root, context = {}) {
         /* Langit mengikuti tinggi board; dunia digeser ke bawah agar garis
            tanah tetap berada pada posisi relatif yang sama (lihat fit()). */
         const skyY = -viewShift;
-        let s = `<rect x="0" y="${skyY}" width="${viewW}" height="${viewH}" fill="url(#hc-sky-${uid})"/><circle cx="${viewW - 84}" cy="${64 + skyY}" r="24" fill="#fde68a"/>`;
+        const weather = (state && state.weather) || (track && track.weather) || "clear";
+        const pal = {
+            clear:  { top: "#f7fbff", bot: "#e3eef9", sun: "#fde68a", cloud: "#fff", haze: "none" },
+            cloudy: { top: "#eef3f8", bot: "#d7e3ee", sun: "#fef3c7", cloud: "#f8fafc", haze: "none" },
+            dusk:   { top: "#fde68a", bot: "#fdba74", sun: "#fb923c", cloud: "#fed7aa", haze: "rgba(251,146,60,.08)" },
+            windy:  { top: "#ecfeff", bot: "#dbeafe", sun: "#fde68a", cloud: "#f0f9ff", haze: "none" },
+            rain:   { top: "#cbd5e1", bot: "#94a3b8", sun: "#e2e8f0", cloud: "#e2e8f0", haze: "rgba(148,163,184,.12)" },
+        }[weather] || { top: "#f7fbff", bot: "#e3eef9", sun: "#fde68a", cloud: "#fff", haze: "none" };
+        const grad = root.querySelector(`#hc-sky-${uid}`);
+        if (grad) {
+            const stops = grad.querySelectorAll("stop");
+            if (stops[0]) stops[0].setAttribute("stop-color", pal.top);
+            if (stops[1]) stops[1].setAttribute("stop-color", pal.bot);
+        }
+        let s = `<rect x="0" y="${skyY}" width="${viewW}" height="${viewH}" fill="url(#hc-sky-${uid})"/>`;
+        if (weather !== "rain") s += `<circle cx="${viewW - 84}" cy="${64 + skyY}" r="24" fill="${pal.sun}"/>`;
         for (const [fxr, cy, r] of [[0.16, 70, 24], [0.42, 104, 18], [0.68, 52, 14]]) {
             const cx = fxr * viewW, y = cy + skyY;
-            s += `<g opacity="0.85"><ellipse cx="${cx}" cy="${y}" rx="${r * 1.8}" ry="${r * 0.7}" fill="#fff"/><ellipse cx="${cx + r}" cy="${y + 4}" rx="${r * 1.3}" ry="${r * 0.6}" fill="#fff"/></g>`;
+            const op = weather === "rain" ? 0.95 : 0.85;
+            s += `<g opacity="${op}"><ellipse cx="${cx}" cy="${y}" rx="${r * 1.8}" ry="${r * 0.7}" fill="${pal.cloud}"/><ellipse cx="${cx + r}" cy="${y + 4}" rx="${r * 1.3}" ry="${r * 0.6}" fill="${pal.cloud}"/></g>`;
         }
+        if (pal.haze !== "none") s += `<rect x="0" y="${skyY}" width="${viewW}" height="${viewH}" fill="${pal.haze}"/>`;
         skyG.innerHTML = s;
     }
     function buildPar() {
@@ -627,6 +819,7 @@ export function mount(root, context = {}) {
     }
     function rebuildWorld() {
         gotSet = new Set();
+        buildSky();
         buildPar();
         itemsG.innerHTML = track.items.map((it, i) => it.t === "coin"
             ? `<circle data-it="${i}" cx="${it.x.toFixed(1)}" cy="${it.y.toFixed(1)}" r="7" fill="#f59e0b" stroke="#b45309" stroke-width="1.5"/>`
@@ -715,7 +908,12 @@ export function mount(root, context = {}) {
         tagG.setAttribute("transform", `translate(${me.x.toFixed(1)} ${(me.y - 46).toFixed(1)})`);
     }
     function syncHud() {
-        hud.round.textContent = (state ? state.round : session.round) + 1;
+        const lvl = online ? ((state ? state.round : session.round) + 1) : (state && state.level ? state.level : currentLevel);
+        hud.round.textContent = String(lvl);
+        if (hud.tgt) {
+            const tgt = state && state.targetTime ? state.targetTime : (!online ? (getLevelCfg(currentLevel).targetTime || 0) : 0);
+            hud.tgt.textContent = tgt ? tgt + "s" : "—";
+        }
         if (!track || !viewCars.length) return;
         const me = viewCars[mySeat()] || viewCars[0];
         const rival = viewCars[1 - mySeat()] || viewCars[0];
@@ -748,7 +946,14 @@ export function mount(root, context = {}) {
         statusEl.textContent = txt;
     }
     function garageHTML() {
-        const hex = (state.seed >>> 0).toString(16).slice(0, 6);
+        const cfg = getLevelCfg(currentLevel);
+        const lvlId = String(cfg.id);
+        const lvlBest = campaign && campaign.bestTimes ? parseFloat(campaign.bestTimes[lvlId]) : NaN;
+        const bestTxt = isFinite(lvlBest) ? lvlBest.toFixed(1) + "s" : "—";
+        const unlocked = campaign ? (campaign.unlocked || 1) : 1;
+        const canPrev = currentLevel > 1;
+        const canNext = currentLevel < unlocked;
+        const endlessTag = cfg.id > LEVELS.length ? ' <span class="hc-max">ENDLESS</span>' : ` / ${LEVELS.length}`;
         let rows = "";
         for (const k of Object.keys(UPGRADES)) {
             const u = UPGRADES[k], cur = lv[k];
@@ -760,7 +965,9 @@ export function mount(root, context = {}) {
                     ? `<button class="gui-btn gui-btn-small hc-buy" type="button" data-buy="${k}" ${session.bank < next ? "disabled" : ""}><span class="gui-btn-label">${next}c</span></button>`
                     : `<span class="hc-max">MAX</span>`) + `</div>`;
         }
-        return `<p class="sub">Track #${hex} · Best ${best ? best.toFixed(1) + "s" : "—"}</p>
+        return `<p class="sub"><b>Level ${cfg.id}${endlessTag}</b> · ${cfg.name}</p>
+<p class="sub">Target ${cfg.targetTime}s · Best ${bestTxt} · Weather ${cfg.weather}</p>
+<div class="gui-actions" style="margin-bottom:8px"><button class="gui-btn gui-btn-small" type="button" data-act="prev-level" ${canPrev ? "" : "disabled"}><span class="gui-btn-label">Prev</span></button><button class="gui-btn gui-btn-small" type="button" data-act="next-level" ${canNext ? "" : "disabled"}><span class="gui-btn-label">Next</span></button></div>
 ${rows}
 <p class="sub">Bank <b class="hc-bank">${session.bank} coins</b></p>
 <div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start"><span class="gui-btn-label">Start race</span></button></div>`;
@@ -773,12 +980,26 @@ ${rows}
         const win = state.winner === mySeat();
         const me = state.cars[mySeat()], rival = state.cars[1 - mySeat()];
         const gap = Math.abs(Math.round(me.x - rival.x));
-        const who = online ? "Rival" : "Bot";
         const stallNote = state.reason === "stall" ? (win ? "Rival ran dry. " : "You ran dry. ") : "";
-        const bestLine = !online && win && best ? ` · Best ${best.toFixed(1)}s` : "";
-        return `<p class="sub">${stallNote}Time ${state.winTime != null ? state.winTime.toFixed(1) : "—"}s · Coins ${state.coins[mySeat()]} · Gap ${gap} m${bestLine}</p>
-<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start"><span class="gui-btn-label">${online && !room.isHost ? "Request rematch" : "Rematch"}</span></button>
-${!online ? `<button class="gui-btn" type="button" data-act="garage"><span class="gui-btn-label">Garage</span></button>` : ""}</div>`;
+        const lvl = state.level || currentLevel;
+        const cfg = !online ? getLevelCfg(lvl) : null;
+        const tgt = cfg && cfg.targetTime ? cfg.targetTime : 0;
+        const tgtMet = tgt > 0 && state.winTime != null && state.winTime <= tgt;
+        const lvlBest = (!online && campaign) ? parseFloat(campaign.bestTimes[String(lvl)]) : NaN;
+        const bestLine = isFinite(lvlBest) ? ` · Best ${lvlBest.toFixed(1)}s` : "";
+        const tgtLine = tgt ? ` · Target ${tgt}s${tgtMet ? " ✓" : ""}` : "";
+        const nextUnlocked = !online && campaign && win && (campaign.unlocked || 1) > lvl;
+        const nextIsEndless = !online && (lvl + 1) > LEVELS.length;
+        if (online) {
+            return `<p class="sub">${stallNote}Time ${state.winTime != null ? state.winTime.toFixed(1) : "—"}s · Coins ${state.coins[mySeat()]} · Gap ${gap} m</p>
+<div class="gui-actions"><button class="gui-btn gui-primary" type="button" data-act="start"><span class="gui-btn-label">${room.isHost ? "Rematch" : "Request rematch"}</span></button></div>`;
+        }
+        return `<p class="sub"><b>Level ${lvl}</b> · ${stallNote}Time ${state.winTime != null ? state.winTime.toFixed(1) : "—"}s${tgtLine} · Coins ${state.coins[mySeat()]} · Gap ${gap} m${bestLine}</p>
+<div class="gui-actions">
+${win ? `<button class="gui-btn gui-primary" type="button" data-act="next-level-play"><span class="gui-btn-label">${nextIsEndless ? "Endless" : "Next level"}</span></button>` : `<button class="gui-btn gui-primary" type="button" data-act="retry-level"><span class="gui-btn-label">Retry</span></button>`}
+${win ? `<button class="gui-btn" type="button" data-act="retry-level"><span class="gui-btn-label">Retry</span></button>` : ""}
+<button class="gui-btn" type="button" data-act="garage"><span class="gui-btn-label">Garage</span></button>
+</div>`;
     }
     function syncHudButtons() {
         const pbtn = root.querySelector("[data-pause]");
@@ -802,7 +1023,7 @@ ${!online ? `<button class="gui-btn" type="button" data-act="garage"><span class
     function syncOverlay() {
         const ready = playersReady();
         const stageKey = state
-            ? [state.phase, state.seed, state.round, state.winner, session.bank, best, mySeat(), ready, lv.engine, lv.tank, lv.armor].join("|")
+            ? [state.phase, state.seed, state.round, state.level, state.winner, session.bank, currentLevel, campaign ? campaign.unlocked : 0, mySeat(), ready, lv.engine, lv.tank, lv.armor].join("|")
             : "wait|" + ready;
         const key = [stageKey, paused ? "p" : "-", cheatsOpen ? "c" : "-", helpOpen ? "h" : "-"].join("#");
         if (key !== overlayKey) {
@@ -1031,8 +1252,18 @@ ${!online ? `<button class="gui-btn" type="button" data-act="garage"><span class
         }
         const act = t.closest("[data-act]");
         if (!act) return;
-        if (act.dataset.act === "start") submitAction({ type: "start" });
-        else if (act.dataset.act === "garage") submitAction({ type: "garage" });
+        const a = act.dataset.act;
+        if (a === "start") submitAction({ type: "start" });
+        else if (a === "garage") submitAction({ type: "garage" });
+        else if (a === "prev-level" && !online) { currentLevel = Math.max(1, currentLevel - 1); overlayKey = ""; idleState("garage"); render(); }
+        else if (a === "next-level" && !online) { const unlocked = campaign ? (campaign.unlocked || 1) : 1; currentLevel = Math.min(unlocked, currentLevel + 1); overlayKey = ""; idleState("garage"); render(); }
+        else if (a === "retry-level" && !online) { currentLevel = state ? (state.level || currentLevel) : currentLevel; submitAction({ type: "start" }); }
+        else if (a === "next-level-play" && !online) {
+            const played = state ? (state.level || currentLevel) : currentLevel;
+            const unlocked = campaign ? (campaign.unlocked || 1) : 1;
+            currentLevel = Math.min(unlocked, played + 1);
+            submitAction({ type: "start" });
+        }
     }
 
     /* ---------- ukuran responsif (area gameplay luas) ---------- */

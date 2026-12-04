@@ -1,10 +1,10 @@
-/* ==== GAME: word-scramble.js ==== */
+﻿/* ==== GAME: word-scramble.js ==== */
 
 /*
   - File game mengikuti template baru: export META + export mount(root, context).
   - id harus sama dengan nama file tanpa .js ("word-scramble").
   - Setelah mengubah META, jalankan: node tools/build-games-manifest.mjs
-  - Mode: singleplayer. Pemain menyelesaikan 8 kata acak yang selalu solvable.
+  - Campaign: 100 handcrafted predefined levels (static in-file), endless generator from 101+.
   - Layout mengikuti UI kit bersama: HUD bar + info panel + board + overlay modal.
 */
 
@@ -34,12 +34,6 @@ const GAME_CSS = `
 .wsc-toast.wsc-bad{color:var(--gui-red)}
 .wsc-keys{max-width:min(100%,620px);text-align:center;color:var(--gui-muted);font-size:10px;line-height:1.5}
 .wsc-keys-m{display:none}
-.wsc-dots{display:inline-flex;align-items:center;gap:4px;padding:4px 8px}
-.wsc-dot{width:8px;height:8px;border-radius:50%;background:var(--gui-line);display:inline-block;flex:none}
-.wsc-dot.wsc-ok{background:var(--gui-green)}
-.wsc-dot.wsc-skip{background:var(--gui-amber)}
-.wsc-dot.wsc-miss{background:var(--gui-red)}
-.wsc-dot.wsc-now{box-shadow:0 0 0 3px var(--gui-accent-soft);background:var(--gui-accent)}
 .wsc-bar{min-width:72px;padding:4px 8px}
 .wsc-bar>i{display:block;height:6px;width:100%;border-radius:3px;background:var(--gui-accent);transition:width .2s linear}
 .wsc-bar>i.wsc-low{background:var(--gui-red)}
@@ -64,7 +58,7 @@ export const META = {
     name: "Word Scramble",
     category: "words",
     catLabel: "Word",
-    desc: "Unscramble the tiles before the clock runs out across eight random, always-solvable levels.",
+    desc: "Unscramble curated word puzzles across 100 handcrafted levels, then endless generated levels from 101+.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="9" width="11" height="14" rx="3" transform="rotate(-9 10.5 16)"/><rect x="18.5" y="7" width="11" height="14" rx="3" transform="rotate(7 24 14)"/><rect x="32" y="10" width="11" height="14" rx="3" transform="rotate(-5 37.5 17)"/><path d="M14 36c3 4 8 5 12 3"/><path d="M26.5 39l.7-4.4-4.4-.7"/></svg>',
     bg: ["#fef3c7", "#fbbf24"],
     bestKey: "wordScrambleBest",
@@ -73,84 +67,12 @@ export const META = {
 /* ============================================================
    PURE LOGIC
 ============================================================ */
-const ROUNDS = 8;
-const TIME_MS = 25000;
-const SKIPS = 2;
-const REVEAL_MS = 1200;
+const CAMPAIGN_LEVELS = 100;
 const WRONG_FOR_HINT = 2;
-
-/* [word, hint] — dibucket berdasarkan panjang untuk difficulty ramp */
-const POOL = {
-    short: [
-        ["LAMP", "It gives light on a desk."],
-        ["MOON", "It glows in the night sky."],
-        ["STAR", "A bright point in the sky."],
-        ["FROG", "A green animal that hops."],
-        ["MILK", "A white drink from cows."],
-        ["GOLD", "A precious yellow metal."],
-        ["WIND", "Moving air you can feel."],
-        ["LEAF", "A green part of a tree."],
-        ["MANGO", "A sweet tropical fruit with a flat seed."],
-        ["CLOUD", "White or grey, floating in the sky."],
-        ["STONE", "A small piece of rock."],
-        ["BRAVE", "Showing courage."],
-        ["LEMON", "A sour yellow citrus fruit."],
-        ["NIGHT", "The dark part of the day."],
-        ["PIANO", "A large keyboard instrument."],
-        ["RIVER", "Water flowing toward the sea."],
-        ["BEACH", "The sandy edge of the sea."],
-        ["CHAIR", "A seat for one person."],
-        ["DREAM", "Images while you sleep."],
-        ["FROST", "Thin ice on a cold morning."],
-        ["GRAPE", "Small fruit grown in bunches."],
-        ["HOUSE", "A building people live in."],
-        ["LIGHT", "What lets you see."],
-        ["MUSIC", "Organized sound."],
-        ["OCEAN", "A vast body of salt water."],
-        ["PEARL", "A gem from an oyster."],
-        ["STORM", "Violent weather with wind and rain."],
-        ["SUGAR", "Sweet white crystals."],
-        ["WATER", "H2O."],
-        ["ZEBRA", "A striped African animal."],
-        ["BREAD", "Baked food made from flour."],
-        ["CANDY", "A sweet treat."],
-        ["WITCH", "A woman with magic powers."],
-    ],
-    mid: [
-        ["SUNSET", "When the sun goes down."],
-        ["GARDEN", "Where flowers are grown."],
-        ["ORCHID", "An elegant exotic flower."],
-        ["JUNGLE", "Dense tropical forest."],
-        ["ROCKET", "It flies to space."],
-        ["PLANET", "Earth is one."],
-        ["WINTER", "The coldest season."],
-        ["MARKET", "Where goods are sold."],
-        ["CASTLE", "A fortified royal home."],
-        ["DRAGON", "A fire-breathing legend."],
-        ["FOREST", "Many trees together."],
-        ["ISLAND", "Land surrounded by water."],
-        ["SILVER", "A shiny grey metal."],
-        ["TUNNEL", "A passage underground."],
-        ["WALLET", "It holds your cards and cash."],
-        ["PUZZLE", "A problem to solve."],
-    ],
-    long: [
-        ["BALCONY", "A platform outside an upper window."],
-        ["CRYSTAL", "Clear like quartz."],
-        ["DIAMOND", "The hardest gem."],
-        ["EMPEROR", "Ruler of an empire."],
-        ["GIRAFFE", "The tallest animal."],
-        ["HARVEST", "Gathering the crops."],
-        ["ICEBERG", "Floating ice, mostly hidden."],
-        ["LIBRARY", "A home for books."],
-        ["MYSTERY", "Something unexplained."],
-        ["OCTOPUS", "Eight-armed sea creature."],
-        ["PILGRIM", "A traveler to a holy place."],
-        ["THUNDER", "The sound after lightning."],
-        ["VOLCANO", "A mountain that erupts."],
-    ],
-};
-const ALL_WORDS = new Set([...POOL.short, ...POOL.mid, ...POOL.long].map((p) => p[0]));
+const REVEAL_MS = 1200;
+const PROGRESS_KEY = "wordScrambleCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+const LEGACY_KEYS = ["wordScrambleBest", "wordScrambleProgress", "word-scramble-progress"];
 
 function rng(seed) {
     let t = seed >>> 0;
@@ -165,64 +87,236 @@ function shuffle(arr, rnd) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) {
         const j = Math.floor(rnd() * (i + 1));
-        const t = a[i];
-        a[i] = a[j];
-        a[j] = t;
+        const t = a[i]; a[i] = a[j]; a[j] = t;
     }
     return a;
 }
-/* Scramble dijamin: permutasi huruf (selalu solvable), berbeda dari kata asli,
-   dan bukan kata lain di pool (tidak ambigu). Fallback: rotasi huruf. */
-function scramble(word, rnd) {
+function scrambleWord(word, rnd) {
     const letters = word.split("");
-    for (let g = 0; g < 60; g++) {
+    for (let g = 0; g < 80; g++) {
         const out = shuffle(letters, rnd).join("");
-        if (out !== word && !ALL_WORDS.has(out)) return out;
+        if (out !== word) return out;
     }
     for (let k = 1; k < word.length; k++) {
         const out = word.slice(k) + word.slice(0, k);
-        if (out !== word && !ALL_WORDS.has(out)) return out;
+        if (out !== word) return out;
     }
     return letters.reverse().join("");
 }
-/* Random level generator: 3 kata pendek, 3 sedang, 2 panjang (makin sulit). */
-function pickLevel(rnd) {
-    const plan = [["short", 3], ["mid", 3], ["long", 2]];
-    const out = [];
-    for (const [bucket, n] of plan) {
-        for (const [w, hint] of shuffle(POOL[bucket], rnd).slice(0, n)) {
-            out.push({ w, hint, s: scramble(w, rnd) });
-        }
-    }
-    return out;
+function roundScore(msLeft, timeLimit) {
+    const base = 100;
+    const sec = Math.max(0, Math.floor(msLeft / 1000));
+    const maxSec = Math.max(1, Math.floor(timeLimit / 1000));
+    return base + Math.floor(sec * 60 / maxSec);
 }
-function roundScore(msLeft) {
-    return 100 + Math.max(0, Math.floor(msLeft / 1000)) * 4;
-}
-const esc = (s) =>
-    String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clean = (s) => String(s || "").toUpperCase().replace(/[^A-Z]/g, "");
+
+/* ---------- 100 handcrafted predefined levels ----------
+ * Shape: { id, word, clue, grid, time, attempts }
+ * - word: target answer (uppercase)
+ * - clue: short hint text
+ * - grid: scrambled tile string shown to player
+ * - time: time limit in ms
+ * - attempts: max wrong submissions before fail (0 = unlimited, timer only)
+ */
+const LEVELS = [
+    { id: 1, word: "LAMP", clue: "A desk light source", grid: "LPMA", time: 30000, attempts: 6 },
+    { id: 2, word: "STAR", clue: "A bright point in the night sky", grid: "TRAS", time: 30000, attempts: 6 },
+    { id: 3, word: "MOON", clue: "Earth lights it at night", grid: "MONO", time: 30000, attempts: 6 },
+    { id: 4, word: "FROG", clue: "A green jumper near ponds", grid: "ORGF", time: 30000, attempts: 6 },
+    { id: 5, word: "BOOK", clue: "Pages bound to read", grid: "KBOO", time: 28000, attempts: 6 },
+    { id: 6, word: "FISH", clue: "It swims with fins", grid: "SHIF", time: 28000, attempts: 6 },
+    { id: 7, word: "CAKE", clue: "A sweet birthday treat", grid: "EKAC", time: 28000, attempts: 6 },
+    { id: 8, word: "WIND", clue: "Air moving across your face", grid: "NWDI", time: 28000, attempts: 6 },
+    { id: 9, word: "RAIN", clue: "Water falling from clouds", grid: "AINR", time: 28000, attempts: 6 },
+    { id: 10, word: "TREE", clue: "Tall plant with leaves and branches", grid: "REET", time: 28000, attempts: 6 },
+    { id: 11, word: "MILK", clue: "A white drink from cows", grid: "KIML", time: 26000, attempts: 6 },
+    { id: 12, word: "GOLD", clue: "A precious yellow metal", grid: "ODGL", time: 26000, attempts: 6 },
+    { id: 13, word: "LEAF", clue: "A green part of a plant", grid: "LFEA", time: 26000, attempts: 6 },
+    { id: 14, word: "BIRD", clue: "An animal with feathers and wings", grid: "DBIR", time: 26000, attempts: 6 },
+    { id: 15, word: "DOOR", clue: "You open it to enter", grid: "OROD", time: 26000, attempts: 6 },
+    { id: 16, word: "SNOW", clue: "Cold white flakes in winter", grid: "WONS", time: 26000, attempts: 6 },
+    { id: 17, word: "FIRE", clue: "Hot, bright, and burning", grid: "IERF", time: 26000, attempts: 6 },
+    { id: 18, word: "RING", clue: "Jewelry worn on a finger", grid: "GRNI", time: 26000, attempts: 6 },
+    { id: 19, word: "SHIP", clue: "A large vessel on water", grid: "PSHI", time: 26000, attempts: 6 },
+    { id: 20, word: "BALL", clue: "A round object used in games", grid: "ALLB", time: 26000, attempts: 5 },
+    { id: 21, word: "BREAD", clue: "Baked food made from flour", grid: "ERADB", time: 25000, attempts: 5 },
+    { id: 22, word: "CHAIR", clue: "A seat for one person", grid: "HIRCA", time: 25000, attempts: 5 },
+    { id: 23, word: "CLOUD", clue: "White shape floating in the sky", grid: "DOCUL", time: 25000, attempts: 5 },
+    { id: 24, word: "DREAM", clue: "Images you see while sleeping", grid: "RMEDA", time: 25000, attempts: 5 },
+    { id: 25, word: "FRUIT", clue: "Sweet food that grows on plants", grid: "FURTI", time: 25000, attempts: 5 },
+    { id: 26, word: "GRAPE", clue: "Small fruit grown in bunches", grid: "REPAG", time: 25000, attempts: 5 },
+    { id: 27, word: "HEART", clue: "It pumps blood through your body", grid: "AERHT", time: 25000, attempts: 5 },
+    { id: 28, word: "HOUSE", clue: "A building where people live", grid: "ESHUO", time: 25000, attempts: 5 },
+    { id: 29, word: "JUICE", clue: "A drink squeezed from fruit", grid: "EIJUC", time: 25000, attempts: 5 },
+    { id: 30, word: "LIGHT", clue: "What makes things visible", grid: "LHIGT", time: 25000, attempts: 5 },
+    { id: 31, word: "MUSIC", clue: "Organized sound you listen to", grid: "CUMIS", time: 24000, attempts: 5 },
+    { id: 32, word: "OCEAN", clue: "A vast body of salt water", grid: "NCOAE", time: 24000, attempts: 5 },
+    { id: 33, word: "PIANO", clue: "A keyboard musical instrument", grid: "PAONI", time: 24000, attempts: 5 },
+    { id: 34, word: "QUEEN", clue: "A female royal ruler", grid: "NUQEE", time: 24000, attempts: 5 },
+    { id: 35, word: "RIVER", clue: "Water flowing to the sea", grid: "EVIRR", time: 24000, attempts: 5 },
+    { id: 36, word: "SMILE", clue: "A happy facial expression", grid: "MIELS", time: 24000, attempts: 5 },
+    { id: 37, word: "STONE", clue: "A small piece of rock", grid: "OTNES", time: 24000, attempts: 5 },
+    { id: 38, word: "TIGER", clue: "A large striped wild cat", grid: "IRTEG", time: 24000, attempts: 5 },
+    { id: 39, word: "WATER", clue: "Clear liquid essential for life", grid: "TWRAE", time: 24000, attempts: 5 },
+    { id: 40, word: "ZEBRA", clue: "A striped African animal", grid: "ZEBAR", time: 24000, attempts: 5 },
+    { id: 41, word: "APPLE", clue: "A round fruit, red or green", grid: "EPPAL", time: 23000, attempts: 5 },
+    { id: 42, word: "BEACH", clue: "Sandy edge by the sea", grid: "ECBAH", time: 23000, attempts: 5 },
+    { id: 43, word: "CLOCK", clue: "It tells you the time", grid: "CLCOK", time: 23000, attempts: 5 },
+    { id: 44, word: "DANCE", clue: "Moving rhythmically to music", grid: "EDACN", time: 23000, attempts: 5 },
+    { id: 45, word: "EAGLE", clue: "A large powerful bird of prey", grid: "EELGA", time: 23000, attempts: 5 },
+    { id: 46, word: "FLAME", clue: "The visible part of fire", grid: "EAMFL", time: 23000, attempts: 5 },
+    { id: 47, word: "GHOST", clue: "A spirit in spooky stories", grid: "GTHSO", time: 23000, attempts: 5 },
+    { id: 48, word: "HORSE", clue: "A large animal people ride", grid: "RHOSE", time: 23000, attempts: 5 },
+    { id: 49, word: "LEMON", clue: "A sour yellow citrus fruit", grid: "OLEMN", time: 23000, attempts: 5 },
+    { id: 50, word: "MAGIC", clue: "Mysterious supernatural power", grid: "MCAGI", time: 23000, attempts: 5 },
+    { id: 51, word: "NIGHT", clue: "The dark part of the day", grid: "HNITG", time: 22000, attempts: 5 },
+    { id: 52, word: "PANDA", clue: "A black and white bear", grid: "PDNAA", time: 22000, attempts: 5 },
+    { id: 53, word: "ROBOT", clue: "A machine that can act automatically", grid: "ROOTB", time: 22000, attempts: 5 },
+    { id: 54, word: "SHARK", clue: "A sharp-toothed ocean predator", grid: "SKAHR", time: 22000, attempts: 5 },
+    { id: 55, word: "TRAIN", clue: "Vehicles linked on railway tracks", grid: "ATNRI", time: 22000, attempts: 5 },
+    { id: 56, word: "WHALE", clue: "A huge marine mammal", grid: "AWLHE", time: 22000, attempts: 5 },
+    { id: 57, word: "BRAIN", clue: "The organ you think with", grid: "IRBAN", time: 22000, attempts: 5 },
+    { id: 58, word: "CROWN", clue: "A royal headpiece", grid: "ROWCN", time: 22000, attempts: 5 },
+    { id: 59, word: "DRUMS", clue: "Percussion instruments you hit", grid: "DMSUR", time: 22000, attempts: 5 },
+    { id: 60, word: "FROST", clue: "Thin ice on a cold morning", grid: "TOFRS", time: 22000, attempts: 5 },
+    { id: 61, word: "GARDEN", clue: "Where flowers and plants grow", grid: "EGANRD", time: 21000, attempts: 4 },
+    { id: 62, word: "ISLAND", clue: "Land surrounded by water", grid: "LDNIAS", time: 21000, attempts: 4 },
+    { id: 63, word: "JUNGLE", clue: "Dense tropical forest", grid: "GJEULN", time: 21000, attempts: 4 },
+    { id: 64, word: "CASTLE", clue: "A fortified royal building", grid: "SACTEL", time: 21000, attempts: 4 },
+    { id: 65, word: "DRAGON", clue: "A mythical fire-breathing creature", grid: "ADGONR", time: 21000, attempts: 4 },
+    { id: 66, word: "FOREST", clue: "A large area full of trees", grid: "OSREFT", time: 21000, attempts: 4 },
+    { id: 67, word: "MARKET", clue: "A place where goods are sold", grid: "MEKRTA", time: 21000, attempts: 4 },
+    { id: 68, word: "ORANGE", clue: "A citrus fruit and a color", grid: "NGROEA", time: 21000, attempts: 4 },
+    { id: 69, word: "PLANET", clue: "A world orbiting a star", grid: "ETPALN", time: 21000, attempts: 4 },
+    { id: 70, word: "ROCKET", clue: "A vehicle that flies into space", grid: "ERCOKT", time: 21000, attempts: 4 },
+    { id: 71, word: "SILVER", clue: "A shiny grey precious metal", grid: "RSVLEI", time: 20000, attempts: 4 },
+    { id: 72, word: "SUNSET", clue: "When the sun goes below the horizon", grid: "NUSTES", time: 20000, attempts: 4 },
+    { id: 73, word: "TURTLE", clue: "A reptile with a hard shell", grid: "LTRETU", time: 20000, attempts: 4 },
+    { id: 74, word: "WINDOW", clue: "An opening in a wall for light", grid: "NWODWI", time: 20000, attempts: 4 },
+    { id: 75, word: "YELLOW", clue: "The color of lemons and sun", grid: "EWYLOL", time: 20000, attempts: 4 },
+    { id: 76, word: "BRIDGE", clue: "A structure crossing over water", grid: "IREBGD", time: 20000, attempts: 4 },
+    { id: 77, word: "CAMERA", clue: "A device for taking photos", grid: "CEMARA", time: 20000, attempts: 4 },
+    { id: 78, word: "DESERT", clue: "A dry, sandy barren land", grid: "SREDTE", time: 20000, attempts: 4 },
+    { id: 79, word: "ENERGY", clue: "Power needed to do work", grid: "NEGYRE", time: 20000, attempts: 4 },
+    { id: 80, word: "FLOWER", clue: "A colorful blooming plant part", grid: "FOWLRE", time: 20000, attempts: 4 },
+    { id: 81, word: "GUITAR", clue: "A six-string musical instrument", grid: "RAIGUT", time: 19000, attempts: 4 },
+    { id: 82, word: "HELMET", clue: "Protective headgear", grid: "LHMETE", time: 19000, attempts: 4 },
+    { id: 83, word: "INSECT", clue: "A small creature with six legs", grid: "ETCSNI", time: 19000, attempts: 4 },
+    { id: 84, word: "JACKET", clue: "A short coat worn on top", grid: "CTKAJE", time: 19000, attempts: 4 },
+    { id: 85, word: "KITTEN", clue: "A young cat", grid: "ITETKN", time: 19000, attempts: 4 },
+    { id: 86, word: "LIZARD", clue: "A small scaly reptile", grid: "ADIRZL", time: 19000, attempts: 4 },
+    { id: 87, word: "MONKEY", clue: "A playful tree-climbing primate", grid: "NMYKEO", time: 19000, attempts: 4 },
+    { id: 88, word: "NAPKIN", clue: "Cloth or paper for wiping", grid: "NNIPAK", time: 19000, attempts: 4 },
+    { id: 89, word: "PENCIL", clue: "A tool for writing or drawing", grid: "LCNPEI", time: 19000, attempts: 4 },
+    { id: 90, word: "RABBIT", clue: "A long-eared hopping animal", grid: "ABIBTR", time: 19000, attempts: 4 },
+    { id: 91, word: "ANCHOR", clue: "It holds a ship in place", grid: "CAORHN", time: 18000, attempts: 4 },
+    { id: 92, word: "BASKET", clue: "A woven container", grid: "BEATKS", time: 18000, attempts: 4 },
+    { id: 93, word: "CANDLE", clue: "Wax with a wick that burns", grid: "DNCELA", time: 18000, attempts: 4 },
+    { id: 94, word: "DOLPHIN", clue: "A smart, playful sea mammal", grid: "HPNLOID", time: 18000, attempts: 4 },
+    { id: 95, word: "EMERALD", clue: "A precious green gemstone", grid: "DAERLEM", time: 18000, attempts: 4 },
+    { id: 96, word: "FEATHER", clue: "A light covering on birds", grid: "ARFHEET", time: 18000, attempts: 4 },
+    { id: 97, word: "GLACIER", clue: "A slow-moving river of ice", grid: "ARGLCEI", time: 18000, attempts: 4 },
+    { id: 98, word: "HARVEST", clue: "Gathering crops from fields", grid: "ESVHRTA", time: 18000, attempts: 4 },
+    { id: 99, word: "KINGDOM", clue: "A realm ruled by a king", grid: "GOKDMIN", time: 18000, attempts: 4 },
+    { id: 100, word: "LANTERN", clue: "A portable light holder", grid: "ELNNATR", time: 18000, attempts: 4 },
+];
+const LEVEL_BY_ID = Object.fromEntries(LEVELS.map((l) => [l.id, l]));
+
+// Endless 101+: deterministic generator from curated word bank / rules.
+// Quality: temporary - playable/fair, deterministic by level number.
+const ENDLESS_BANK = [
+    ["BALLOON", "A rubber bag filled with air"], ["CAPTAIN", "Leader of a ship or team"], ["COMPASS", "Tool that points north"],
+    ["CRYSTAL", "Clear, shiny mineral"], ["DIAMOND", "The hardest gemstone"], ["DOLPHIN", "A smart, playful sea mammal"],
+    ["ECLIPSE", "When one celestial body blocks another"], ["FACTORY", "A building where goods are made"],
+    ["FANTASY", "Imaginative fiction"], ["GARMENT", "An item of clothing"], ["HARMONY", "Pleasant combination of sounds"],
+    ["JOURNEY", "A long trip"], ["KITCHEN", "Room where food is prepared"], ["LEATHER", "Material made from animal hide"],
+    ["LIBRARY", "A place full of books"], ["MACHINE", "A device that does work"], ["MYSTERY", "Something unexplained"],
+    ["NEPTUNE", "A distant blue planet"], ["OCTOPUS", "Sea creature with eight arms"], ["PACKAGE", "A wrapped parcel"],
+    ["PANTHER", "A sleek big cat"], ["PIRATE", "A sea robber"], ["QUARTZ", "A common hard crystal"],
+    ["RAINBOW", "Colorful arc in the sky"], ["SAILOR", "Person who works on a ship"], ["THUNDER", "Loud sound after lightning"],
+    ["TORNADO", "A spinning destructive wind"], ["TRAFFIC", "Vehicles moving on roads"], ["UMBRELLA", "Keeps you dry in rain"],
+    ["VILLAGE", "A small rural community"], ["VOLCANO", "Mountain that can erupt"], ["WEATHER", "Rain, sun, wind conditions"],
+    ["WHISPER", "Speaking very quietly"], ["ZOOLOGY", "The study of animals"], ["ANCHOVY", "A small salty fish"],
+    ["BLANKET", "A warm bed covering"], ["CABINET", "Storage furniture with doors"], ["DOLPHIN", "Intelligent ocean mammal"],
+    ["ENVELOP", "To wrap around completely"], ["FORTUNE", "Luck or great wealth"],
+];
+
+function generateEndlessLevel(n) {
+    const num = Math.max(CAMPAIGN_LEVELS + 1, Math.floor(n));
+    const tier = num - CAMPAIGN_LEVELS;
+    const r = rng(num * 2654435761 ^ 0x9e3779b9);
+    const bank = ENDLESS_BANK.filter((e) => e[0].length >= 6);
+    const pick = bank[Math.floor(r() * bank.length)];
+    const word = clean(pick[0]);
+    const clue = pick[1];
+    const time = Math.max(14000, 20000 - Math.min(4000, tier * 40));
+    const attempts = tier < 30 ? 4 : 3;
+    const grid = scrambleWord(word, rng(num * 1103515245 + 12345));
+    return { id: num, word, clue, grid, time, attempts, endless: true };
+}
+
+function getLevel(n) {
+    const num = Math.max(1, Math.floor(n));
+    if (num <= CAMPAIGN_LEVELS) return LEVEL_BY_ID[num] || LEVELS[0];
+    return generateEndlessLevel(num);
+}
+
+function levelLabel(n) {
+    const num = Math.max(1, Math.floor(n));
+    return num > CAMPAIGN_LEVELS ? `Endless ${num - CAMPAIGN_LEVELS}` : `${num}/${CAMPAIGN_LEVELS}`;
+}
+
+function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+function loadProgress() {
+    try { for (const k of LEGACY_KEYS) localStorage.removeItem(k); } catch (_) {}
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "{}");
+        if (raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+        return {
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.floor(Number(raw.unlocked) || 1)),
+            bestLevel: Math.max(0, Math.floor(Number(raw.bestLevel) || 0)),
+            bestScore: Math.max(0, Math.floor(Number(raw.bestScore) || 0)),
+        };
+    } catch (_) {
+        return freshProgress();
+    }
+}
+function saveProgress(p) {
+    try {
+        localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.floor(Number(p.unlocked) || 1)),
+            bestLevel: Math.max(0, Math.floor(Number(p.bestLevel) || 0)),
+            bestScore: Math.max(0, Math.floor(Number(p.bestScore) || 0)),
+        }));
+    } catch (_) {}
+}
 
 /* ============================================================
    MOUNT
 ============================================================ */
 export function mount(root, context = {}) {
-  ensureGameStyle(((typeof META!=="undefined"&&META.id)||"word-scramble"), GAME_CSS);
+    ensureGameStyle(((typeof META !== "undefined" && META.id) || "word-scramble"), GAME_CSS);
     const { onExit = () => { } } = context;
 
+    let progress = loadProgress();
     let state = null;
-    let entry = [];            // index tile yang dipakai untuk jawaban (UI lokal)
-    let helpOpen = true;       // modal How to play muncul terlebih dahulu saat masuk game
-    let cheatsOpen = false;    // modal Cheats
-    let paused = false;        // local pause: timer + reveal ikut berhenti
-    let pauseAt = 0;           // Date.now() saat pause dimulai
-    let clockShift = 0;        // akumulasi durasi pause (virtual clock)
-    let localToast = null;     // feedback lokal (mis. jawaban belum lengkap)
+    let entry = [];
+    let helpOpen = true;
+    let cheatsOpen = false;
+    let paused = false;
+    let pauseAt = 0;
+    let clockShift = 0;
+    let localToast = null;
     let shakeNow = false;
     let timers = [], tick = null;
     let lastKey = "", lastWrongSeen = 0;
 
-    /* Virtual clock: semua deadline & timer memakai now() agar pause tidak meloncat. */
     const now = () => Date.now() - clockShift;
 
     function armTimer(entryTm) {
@@ -258,108 +352,104 @@ export function mount(root, context = {}) {
         render();
     }
 
-    const cur = () => state.words[Math.min(state.idx, ROUNDS - 1)];
-    const remaining = () =>
-        !state || state.phase !== "playing"
-            ? 0
-            : state.frozen
-                ? state.frozenLeft
-                : Math.max(0, state.deadline - now());
-    const canEdit = () =>
-        Boolean(state) && state.phase === "playing" && !helpOpen && !cheatsOpen && !paused;
+    const cur = () => state.level;
+    const remaining = () => {
+        if (!state || state.phase !== "playing") return 0;
+        return state.frozen ? state.frozenLeft : Math.max(0, state.deadline - now());
+    };
+    const canEdit = () => Boolean(state) && state.phase === "playing" && !helpOpen && !cheatsOpen && !paused;
 
-    /* ---------- shell (UI kit bersama) ---------- */
     const ui = createGameShell(root, {
-      prefix: "wsc",
-      category: context.category || META.category,
-      hud: { keys: { level: "round", score: "score", time: "time" }, hiddenChips: ["best"] },
-      info: [
-        { raw: '<span class="gui-chip">SOLVED <b data-hud="solved">0</b>/' + ROUNDS + '</span>' },
-        { raw: '<span class="gui-chip">SKIP <b data-hud="skipn">' + SKIPS + '</b></span>' },
-        { raw: '<span class="gui-chip wsc-dots" data-hud="dots"></span>' },
-        { raw: '<span class="gui-chip wsc-bar"><i data-hud="bar"></i></span>' },
-        { raw: '<span class="gui-chip wsc-flag" data-hud="cheat" hidden>CH</span>' },
-      ],
-      controls: [
-        { label: "Delete", attrs: ' data-act="del"' },
-        { label: "Clear", attrs: ' data-act="clear"' },
-        { label: "Submit", variant: "primary", attrs: ' data-act="submit"' },
-        { label: "Skip", attrs: ' data-act="skip" data-skiplabel' },
-      ],
-      board: {
-        type: "builder",
-        build(board, { mk }) {
-          const play = mk("div", { class: "wsc-play" }, board);
-          mk("div", { class: "wsc-hint", "data-hintbar": "", hidden: "" }, play);
-          mk("div", { class: "wsc-bank", "data-bank": "" }, play);
-          mk("div", { class: "wsc-answer", "data-answer": "" }, play);
-          mk("div", { class: "wsc-toast", "data-toast": "" }, play);
-          const keys = mk("div", { class: "wsc-keys" }, play);
-          mk("span", { class: "wsc-keys-d", text: "Keyboard: A–Z add · Backspace delete · Enter submit · Esc clear — or click tiles and slots." }, keys);
-          mk("span", { class: "wsc-keys-m", text: "Tap letters to build the word, then Submit. Tap a filled slot to remove it." }, keys);
-          return {};
+        prefix: "wsc",
+        category: context.category || META.category,
+        hud: { keys: { level: "round", score: "score", time: "time" }, hiddenChips: ["best"] },
+        info: [
+            { raw: '<span class="gui-chip">SOLVED <b data-hud="solved">0</b></span>' },
+            { raw: '<span class="gui-chip">WRONG <b data-hud="wrong">0</b></span>' },
+            { raw: '<span class="gui-chip wsc-bar"><i data-hud="bar"></i></span>' },
+            { raw: '<span class="gui-chip wsc-flag" data-hud="cheat" hidden>CH</span>' },
+        ],
+        controls: [
+            { label: "Delete", attrs: ' data-act="del"' },
+            { label: "Clear", attrs: ' data-act="clear"' },
+            { label: "Submit", variant: "primary", attrs: ' data-act="submit"' },
+            { label: "Reveal", attrs: ' data-act="skip"' },
+        ],
+        board: {
+            type: "builder",
+            build(board, { mk }) {
+                const play = mk("div", { class: "wsc-play" }, board);
+                mk("div", { class: "wsc-hint", "data-hintbar": "", hidden: "" }, play);
+                mk("div", { class: "wsc-bank", "data-bank": "" }, play);
+                mk("div", { class: "wsc-answer", "data-answer": "" }, play);
+                mk("div", { class: "wsc-toast", "data-toast": "" }, play);
+                const keys = mk("div", { class: "wsc-keys" }, play);
+                mk("span", { class: "wsc-keys-d", text: "Keyboard: A–Z add · Backspace delete · Enter submit · Esc clear — or click tiles and slots." }, keys);
+                mk("span", { class: "wsc-keys-m", text: "Tap letters to build the word, then Submit. Tap a filled slot to remove it." }, keys);
+                return {};
+            },
         },
-      },
-      overlays: {
-        start: {
-          title: "Word Scramble",
-          headExtra: '<span class="gui-tag">Singleplayer</span>',
-          body: '<p>The tiles hide a real word with its letters mixed up. Build the answer from the letter buttons (or type it) and submit before the 25-second clock empties. Eight rounds, faster solves earn more points.</p><div data-sc-startinfo></div>',
-          primary: "Start game", primaryAction: "start",
-          actions: [{ label: "How to play", attrs: ' data-act="howto"' }],
+        overlays: {
+            start: {
+                title: "Word Scramble",
+                headExtra: '<span class="gui-tag">Singleplayer</span>',
+                body: '<p>Unscramble the hidden word before time runs out. 100 handcrafted campaign levels, then endless generated levels from 101+.</p><div data-sc-startinfo></div>',
+                primary: "Start game", primaryAction: "start",
+                actions: [{ label: "How to play", attrs: ' data-act="howto"' }],
+            },
+            over: {
+                title: '<span data-overtitle></span>',
+                body: '<div data-sc-overinfo></div>',
+                primary: '<span data-overprimary>Retry</span>', primaryAction: "retry",
+                actions: [
+                    { label: "Next level", attrs: ' data-act="next" data-nextbtn hidden' },
+                    { label: "Exit game", attrs: " data-exit" },
+                ],
+            },
+            help: {
+                title: "How to play",
+                closeLabel: "Close", closeAction: "help-close",
+                sections: [
+                    { title: "Rules", items: [
+                        "Unscramble the tiles into the hidden word before the timer empties.",
+                        "100 handcrafted campaign levels. Clear level 100 to unlock endless generated levels from 101+.",
+                        "Score: 100 points + time bonus. Wrong guesses cost only time/attempts.",
+                        "After " + WRONG_FOR_HINT + " wrong guesses a hint appears: clue plus the first letter.",
+                        "Each level has a time limit and a wrong-guess limit shown in play.",
+                        "Reveal shows the answer but does not clear the level; you can retry.",
+                    ] },
+                    { title: "Controls", items: [
+                        "Desktop: type A–Z, Backspace deletes, Enter submits, Esc clears. Mouse: click tiles to add, click a filled slot to remove.",
+                        "Mobile: tap the letter buttons, then Submit. No keyboard needed.",
+                        "The Cheats button opens helpers (reveal, auto-solve, extra time, freeze, hint). Using them flags the run.",
+                        'Keys: <span class="gui-kbd">Shift+H</span> help · <span class="gui-kbd">Shift+C</span> cheats · <span class="gui-kbd">Shift+P</span> pause · <span class="gui-kbd">Shift+R</span> restart level · <span class="gui-kbd">Esc</span> close / clear.',
+                    ] },
+                ],
+                note: "Press H to reopen this guide. Campaign progress is saved in this browser.",
+                primary: "Got it", primaryAction: "help-close",
+            },
+            cheats: {
+                title: "Cheats",
+                closeLabel: "Close", closeAction: "close",
+                paragraphs: ['<p>Using any cheat flags this run and disables best-score saving.</p>'],
+                cardActions: [
+                    { key: "cheat", value: "reveal", label: "Reveal word" },
+                    { key: "cheat", value: "solve", label: "Auto-solve" },
+                    { key: "cheat", value: "time", label: "+15 seconds" },
+                    { key: "cheat", value: "freeze", label: "Freeze / unfreeze timer", hint: "OFF" },
+                    { key: "cheat", value: "hint", label: "Instant hint" },
+                ],
+            },
+            pause: {
+                title: "Paused",
+                primary: "Resume", primaryAction: "resume",
+            },
         },
-        over: {
-          title: '<span data-overtitle></span>',
-          body: '<div data-sc-overinfo></div>',
-          primary: "Play again", primaryAction: "restart",
-          actions: [{ label: "Exit game", attrs: " data-exit" }],
-        },
-        help: {
-          title: "How to play",
-          closeLabel: "Close", closeAction: "help-close",
-          sections: [
-            { title: "Rules", items: [
-              "Unscramble the tiles into the hidden word before the 25-second timer empties.",
-              "There are " + ROUNDS + " rounds. Words get longer in later rounds.",
-              "Score: 100 points + 4 per second left. Wrong guesses cost only time.",
-              "After " + WRONG_FOR_HINT + " wrong guesses a hint appears: a clue plus the first letter.",
-              "You have " + SKIPS + " skips. Skipping reveals the word but scores 0.",
-              "Every level is generated from a real word and is always solvable.",
-            ] },
-            { title: "Controls", items: [
-              "Desktop: type A–Z, Backspace deletes, Enter submits, Esc clears. Mouse: click tiles to add, click a filled slot to remove.",
-              "Mobile: tap the letter buttons, then Submit. No keyboard needed.",
-              "The Cheats button opens helpers (reveal, auto-solve, extra time, freeze, skips, hint). Using them flags the run.",
-              'Keys: <span class="gui-kbd">Shift+H</span> help · <span class="gui-kbd">Shift+C</span> cheats · <span class="gui-kbd">Shift+P</span> pause · <span class="gui-kbd">Shift+R</span> restart · <span class="gui-kbd">Esc</span> close / clear. On your turn plain letters A–Z build the word.',
-            ] },
-          ],
-          note: "Press H to reopen this guide",
-          primary: "Got it", primaryAction: "help-close",
-        },
-        cheats: {
-          title: "Cheats",
-          closeLabel: "Close", closeAction: "close",
-          paragraphs: ['<p>Using any cheat flags this run and disables best-score saving.</p>'],
-          cardActions: [
-            { key: "cheat", value: "reveal", label: "Reveal word" },
-            { key: "cheat", value: "solve", label: "Auto-solve" },
-            { key: "cheat", value: "time", label: "+15 seconds" },
-            { key: "cheat", value: "freeze", label: "Freeze / unfreeze timer", hint: "OFF" },
-            { key: "cheat", value: "skips", label: "Unlimited skips" },
-            { key: "cheat", value: "hint", label: "Instant hint" },
-          ],
-        },
-        pause: {
-          title: "Paused",
-          primary: "Resume", primaryAction: "resume",
-        },
-      },
     });
 
-    /* UI-kit alias: tombol overlay memakai data-act lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => {
-      const a = b.dataset.uiAction;
-      if (["start", "restart", "howto", "help-close"].includes(a)) b.dataset.act = a;
+        const a = b.dataset.uiAction;
+        if (["start", "restart", "howto", "help-close"].includes(a)) b.dataset.act = a;
     });
 
     const boardEl = root.querySelector("[data-board]");
@@ -367,142 +457,146 @@ export function mount(root, context = {}) {
     const answerEl = root.querySelector("[data-answer]");
     const hintbarEl = root.querySelector("[data-hintbar]");
     const toastBox = root.querySelector("[data-toast]");
-    const skipLabel = root.querySelector("[data-skiplabel] .gui-btn-label");
     const ov = {
-      start: root.querySelector('[data-ov="start"]'), over: root.querySelector('[data-ov="over"]'),
-      help: root.querySelector('[data-ov="help"]'), cheats: root.querySelector('[data-ov="cheats"]'),
-      pause: root.querySelector('[data-ov="pause"]'),
+        start: root.querySelector('[data-ov="start"]'), over: root.querySelector('[data-ov="over"]'),
+        help: root.querySelector('[data-ov="help"]'), cheats: root.querySelector('[data-ov="cheats"]'),
+        pause: root.querySelector('[data-ov="pause"]'),
     };
     const startInfo = root.querySelector("[data-sc-startinfo]");
     const overInfo = root.querySelector("[data-sc-overinfo]");
     const overTitle = root.querySelector("[data-overtitle]");
+    const overPrimary = root.querySelector("[data-overprimary]");
+    const nextBtn = root.querySelector("[data-nextbtn]");
     const hud = (sel) => root.querySelector(sel);
     const hudSet = (sel, txt) => { const el = hud(sel); if (el) el.textContent = String(txt); };
 
-    /* ---------- state factory ---------- */
-    function freshState() {
-        const r = rng((Math.random() * 1e9) | 0);
+    function persistProgress() { saveProgress(progress); }
+
+    function freshState(levelNum) {
+        const n = Math.max(1, Math.floor(levelNum || progress.unlocked || 1));
+        const level = getLevel(n);
         return {
-            phase: "ready", // ready | playing | reveal | over
-            words: pickLevel(r),
-            idx: 0,
-            score: 0, solved: 0, skips: SKIPS,
-            wrong: 0, deadline: null, frozen: false, frozenLeft: 0,
-            last: null, revealWord: null, results: [],
-            cheated: false, cheatReveal: false,
+            phase: "ready", // ready | playing | reveal | failed | cleared
+            levelNum: n,
+            level,
+            score: 0,
+            solved: 0,
+            wrong: 0,
+            deadline: null,
+            frozen: false,
+            frozenLeft: 0,
+            last: null,
+            revealWord: null,
+            cheated: false,
+            cheatReveal: false,
         };
     }
-    function resetGame() {
+
+    function resetRun(levelNum) {
         clearTimers();
-        state = freshState();
+        state = freshState(levelNum);
         entry = [];
         cheatsOpen = false;
         paused = false;
+        pauseAt = 0;
+        clockShift = 0;
         localToast = null;
-        publish();
+        shakeNow = false;
+        lastKey = "";
+        lastWrongSeen = 0;
+        render();
     }
 
-    /* ---------- best score (tanpa cheat) ---------- */
-    function bestScore() {
-        try { return Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { return 0; }
-    }
-    function saveBest() {
-        if (!state || state.cheated || !META.bestKey) return;
-        try {
-            if (state.score > bestScore()) localStorage.setItem(META.bestKey, String(state.score));
-        } catch (e) { }
+    function startLevel() {
+        if (!state || state.phase !== "ready") return;
+        state.deadline = now() + state.level.time;
+        state.phase = "playing";
+        state.last = { kind: "start" };
+        render();
     }
 
-    /* ---------- round flow ---------- */
-    function doSolve() {
-        const pts = roundScore(remaining());
-        state.score += pts;
-        state.solved++;
-        state.results[state.idx] = { kind: "ok", pts };
-        toReveal({ kind: "solve", pts });
-    }
-    function toReveal(last) {
+    function finishReveal(nextPhase, last) {
         state.phase = "reveal";
-        state.revealWord = cur().w;
+        state.revealWord = state.level.word;
         state.last = last;
         state.deadline = null;
         state.frozen = false;
-        publish();
-        later(advance, REVEAL_MS);
-    }
-    function advance() {
-        if (!state || state.phase !== "reveal") return;
-        state.idx++;
-        state.revealWord = null;
-        state.last = null;
-        state.wrong = 0;
-        state.cheatReveal = false;
-        if (state.idx >= ROUNDS) {
-            state.phase = "over";
-            state.deadline = null;
-            saveBest();
-            publish();
-            return;
-        }
-        state.deadline = now() + TIME_MS;
-        state.phase = "playing";
-        publish();
+        render();
+        later(() => {
+            if (!state || state.phase !== "reveal") return;
+            state.phase = nextPhase;
+            if (nextPhase === "cleared") {
+                const n = state.levelNum;
+                if (n >= progress.bestLevel) progress.bestLevel = Math.max(progress.bestLevel, n);
+                if (n >= progress.unlocked) progress.unlocked = Math.max(progress.unlocked, n + 1);
+                if (!state.cheated && state.score > progress.bestScore) progress.bestScore = state.score;
+                persistProgress();
+            }
+            render();
+        }, REVEAL_MS);
     }
 
-    /* ---------- actions ---------- */
+    function doSolve() {
+        const pts = roundScore(remaining(), state.level.time);
+        state.score += pts;
+        state.solved += 1;
+        finishReveal("cleared", { kind: "solve", pts });
+    }
+
+    function failLevel(kind) {
+        finishReveal("failed", { kind });
+    }
+
     function applyAction(action) {
         if (!state || !action || typeof action.type !== "string") return;
         const t = action.type;
-
-        if (t === "start") {
-            if (state.phase !== "ready") return;
-            state.deadline = now() + TIME_MS;
-            state.phase = "playing";
-            state.last = { kind: "start" };
-            publish();
+        if (t === "start") { startLevel(); return; }
+        if (t === "restart") { resetRun(state.levelNum); return; }
+        if (t === "retry") { resetRun(state.levelNum); startLevel(); return; }
+        if (t === "next") {
+            const next = state.levelNum + 1;
+            resetRun(next);
+            startLevel();
             return;
         }
-        if (t === "restart") { resetGame(); return; }
 
         if (state.phase !== "playing") return;
 
         if (t === "guess") {
             const v = clean(action.word);
-            const { w } = cur();
+            const w = state.level.word;
             if (v.length !== w.length) return;
             if (v === w) { doSolve(); return; }
-            state.wrong++;
+            state.wrong += 1;
             state.last = { kind: "wrong", n: state.wrong, guess: v };
-            publish();
+            const maxWrong = Number(state.level.attempts) || 0;
+            if (maxWrong > 0 && state.wrong >= maxWrong) {
+                failLevel("attempts");
+                return;
+            }
+            render();
             return;
         }
         if (t === "skip") {
-            if (state.skips <= 0) return;
-            state.skips--;
-            state.results[state.idx] = { kind: "skip", pts: 0 };
-            toReveal({ kind: "skip" });
+            failLevel("skip");
             return;
         }
         if (t === "timeout") {
             if (state.frozen || paused) return;
             if (state.deadline && now() < state.deadline - 300) return;
-            state.results[state.idx] = { kind: "miss", pts: 0 };
-            toReveal({ kind: "timeout" });
+            failLevel("timeout");
             return;
         }
     }
-    function submitAction(action) {
-        applyAction(action);
-    }
+    function submitAction(action) { applyAction(action); }
 
-    /* ---------- cheats (menandai run sebagai cheated) ---------- */
     function applyCheat(kind) {
         if (paused || !state || state.phase !== "playing") return;
         if (kind === "reveal") {
             state.cheated = true; state.cheatReveal = true;
         } else if (kind === "solve") {
             state.cheated = true;
-            applyAction({ type: "guess", word: cur().w });
+            applyAction({ type: "guess", word: state.level.word });
             return;
         } else if (kind === "time") {
             state.cheated = true;
@@ -517,25 +611,21 @@ export function mount(root, context = {}) {
                 state.frozenLeft = remaining();
                 state.frozen = true;
             }
-        } else if (kind === "skips") {
-            state.cheated = true; state.skips = 99;
         } else if (kind === "hint") {
-            state.cheated = true; state.wrong = Math.max(state.wrong, WRONG_FOR_HINT);
+            state.cheated = true;
+            state.wrong = Math.max(state.wrong, WRONG_FOR_HINT);
         }
-        publish();
-    }
-
-    /* ---------- rendering ---------- */
-    function publish() {
-        localToast = null;
         render();
     }
+
+    function publish() { localToast = null; render(); }
 
     function toastFromState() {
         const L = state.last;
         if (!L) {
             if (state.phase === "ready") return { msg: "Press start when you are ready.", mood: "" };
-            if (state.phase === "over") return { msg: "Match complete.", mood: "" };
+            if (state.phase === "cleared") return { msg: "Level cleared!", mood: "good" };
+            if (state.phase === "failed") return { msg: "Try this level again.", mood: "bad" };
             return { msg: "Unscramble the tiles before time runs out.", mood: "" };
         }
         if (L.kind === "start") return { msg: "Go! Unscramble the word.", mood: "good" };
@@ -544,95 +634,64 @@ export function mount(root, context = {}) {
             return { msg: state.wrong === WRONG_FOR_HINT ? base + " Hint unlocked!" : base, mood: "bad" };
         }
         if (L.kind === "solve") return { msg: "Correct! +" + L.pts + " points", mood: "good" };
-        if (L.kind === "skip") return { msg: "Skipped — it was " + state.revealWord + ".", mood: "bad" };
+        if (L.kind === "skip") return { msg: "Revealed — it was " + state.revealWord + ".", mood: "bad" };
         if (L.kind === "timeout") return { msg: "Time is up — it was " + state.revealWord + ".", mood: "bad" };
+        if (L.kind === "attempts") return { msg: "Out of attempts — it was " + state.revealWord + ".", mood: "bad" };
         return { msg: "", mood: "" };
     }
 
     function syncHUD() {
-        if (!state) {
-            hudSet('[data-hud="score"]', "0");
-            hudSet('[data-hud="round"]', "—/8");
-            hudSet('[data-hud="time"]', "—");
-            hudSet('[data-hud="solved"]', "0");
-            hudSet('[data-hud="skipn"]', String(SKIPS));
-            const bar = hud('[data-hud="bar"]');
-            if (bar) bar.style.width = "100%";
-            const dotsEl = hud('[data-hud="dots"]');
-            if (dotsEl) dotsEl.innerHTML = "";
-            hud('[data-hud="cheat"]')?.setAttribute("hidden", "");
-            return;
-        }
-        const { phase, score, skips, results, idx, solved } = state;
+        if (!state) return;
+        const { phase, score, solved, wrong, levelNum } = state;
         hudSet('[data-hud="score"]', String(score));
-        hudSet('[data-hud="round"]', Math.min(idx + 1, ROUNDS) + "/" + ROUNDS);
+        hudSet('[data-hud="round"]', levelLabel(levelNum));
         hudSet('[data-hud="solved"]', String(solved));
-        hudSet('[data-hud="skipn"]', String(skips));
-        const dotHtml = Array.from({ length: ROUNDS }, (_, i) => {
-            const r = results[i];
-            let cls = "wsc-dot";
-            if (r) cls += r.kind === "ok" ? " wsc-ok" : r.kind === "skip" ? " wsc-skip" : " wsc-miss";
-            if (i === idx && phase !== "over") cls += " wsc-now";
-            return `<i class="${cls}"></i>`;
-        }).join("");
-        const dotsEl = hud('[data-hud="dots"]');
-        if (dotsEl) dotsEl.innerHTML = dotHtml;
+        const maxWrong = Number(state.level.attempts) || 0;
+        hudSet('[data-hud="wrong"]', maxWrong > 0 ? (wrong + "/" + maxWrong) : String(wrong));
         const flag = hud('[data-hud="cheat"]');
         if (flag) { if (state.cheated) flag.removeAttribute("hidden"); else flag.setAttribute("hidden", ""); }
         const pbtn = hud("[data-pause]");
-        if (pbtn) {
-            ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", disabled: phase !== "playing" });
-        }
+        if (pbtn) ui.setButton("pause", { label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", disabled: phase !== "playing" });
     }
 
     function render() {
-        if (!state) {
-            syncHUD();
-            hintbarEl.hidden = false;
-            hintbarEl.textContent = "Loading…";
-            bankEl.innerHTML = "";
-            answerEl.innerHTML = "";
-            return;
-        }
-        const { phase, idx, skips, wrong } = state;
-        const results = state.results || [];
-        const { w, hint, s } = cur();
+        if (!state) return;
+        const { phase, level, wrong } = state;
+        const w = level.word;
+        const s = level.grid;
         const playing = phase === "playing";
-        const reveal = phase === "reveal" || phase === "over";
+        const reveal = phase === "reveal" || phase === "failed" || phase === "cleared";
 
-        const key = [idx, phase].join("|");
+        const key = [state.levelNum, phase].join("|");
         if (key !== lastKey) { lastKey = key; entry = []; lastWrongSeen = 0; }
 
-        const shake =
-            playing && (shakeNow || (state.last && state.last.kind === "wrong" && state.last.n !== lastWrongSeen));
+        const shake = playing && (shakeNow || (state.last && state.last.kind === "wrong" && state.last.n !== lastWrongSeen));
         if (state.last && state.last.kind === "wrong") lastWrongSeen = Math.max(lastWrongSeen, state.last.n);
         shakeNow = false;
 
         const toast = localToast || toastFromState();
-
         let hintBar = "";
         if (state.cheatReveal && playing) {
-            hintBar = `Cheat reveal: the word is <b>${w}</b>.`;
+            hintBar = `Cheat reveal: the word is <b>${esc(w)}</b>.`;
         } else if (playing && wrong >= WRONG_FOR_HINT) {
-            hintBar = `Hint: ${esc(hint)} It starts with <b>${w[0]}</b>.`;
+            hintBar = `Hint: ${esc(level.clue)} It starts with <b>${esc(w[0])}</b>.`;
+        } else if (playing) {
+            hintBar = `Clue: ${esc(level.clue)}`;
         }
 
         const bank = s.split("").map((ch, i) => {
             const used = entry.includes(i);
-            return `<button type="button" class="wsc-tile${used ? " wsc-used" : ""}" data-tile="${i}" ${!playing || used || reveal ? "disabled" : ""}>${ch}</button>`;
+            return `<button type="button" class="wsc-tile${used ? " wsc-used" : ""}" data-tile="${i}" ${!playing || used ? "disabled" : ""}>${esc(ch)}</button>`;
         }).join("");
 
         const slots = w.split("").map((_, j) => {
             if (reveal) {
                 const rw = state.revealWord || w;
-                return `<span class="wsc-slot wsc-slot-ok">${rw[j]}</span>`;
+                return `<span class="wsc-slot wsc-slot-ok">${esc(rw[j] || "")}</span>`;
             }
             const filled = j < entry.length;
-            return `<button type="button" class="wsc-slot${filled ? " wsc-full" : ""}" data-slot="${j}" ${!playing || !filled ? "disabled" : ""}>${filled ? s[entry[j]] : ""}</button>`;
+            return `<button type="button" class="wsc-slot${filled ? " wsc-full" : ""}" data-slot="${j}" ${!playing || !filled ? "disabled" : ""}>${filled ? esc(s[entry[j]]) : ""}</button>`;
         }).join("");
-
-        const dis = playing ? "" : "disabled";
-        const skipDis = !playing || skips <= 0 ? "disabled" : "";
 
         hintbarEl.hidden = !hintBar;
         hintbarEl.className = "wsc-hint" + (state.cheatReveal && playing ? " wsc-hint-cheat" : "");
@@ -643,43 +702,55 @@ export function mount(root, context = {}) {
         answerEl.innerHTML = slots;
         toastBox.className = "wsc-toast" + (toast.mood ? " wsc-" + toast.mood : "");
         toastBox.textContent = toast.msg;
-        if (skipLabel) skipLabel.textContent = "Skip (" + skips + ")";
-        root.querySelectorAll('[data-act="del"],[data-act="clear"],[data-act="submit"]').forEach((b) => { b.disabled = dis === "disabled"; });
-        root.querySelector('[data-act="skip"]').disabled = skipDis === "disabled";
-        ui.setButton("cheats", { disabled: false });
+
+        root.querySelectorAll('[data-act="del"],[data-act="clear"],[data-act="submit"],[data-act="skip"]').forEach((b) => {
+            b.disabled = !playing;
+        });
 
         const activeOv = helpOpen ? "help"
             : cheatsOpen ? "cheats"
                 : paused ? "pause"
                     : phase === "ready" ? "start"
-                        : phase === "over" ? "over"
+                        : (phase === "failed" || phase === "cleared") ? "over"
                             : null;
         ov.start.hidden = activeOv !== "start";
         ov.over.hidden = activeOv !== "over";
         ov.help.hidden = activeOv !== "help";
         ov.cheats.hidden = activeOv !== "cheats";
         ov.pause.hidden = activeOv !== "pause";
+
         if (!ov.start.hidden) {
-          startInfo.innerHTML = "<p>Unscramble " + ROUNDS + " words. Each round gives you 25 seconds. Faster answers score higher.</p>" +
-            (bestScore() > 0 ? "<p>Best score: <b>" + bestScore() + "</b></p>" : "");
+            const best = progress.bestScore > 0 ? `<p>Best score: <b>${progress.bestScore}</b> · Best level: <b>${progress.bestLevel}</b></p>` : "";
+            startInfo.innerHTML = `<p>Level <b>${levelLabel(state.levelNum)}</b>: unscramble <b>${esc(w.length)}</b> letters in ${Math.ceil(level.time / 1000)}s.</p>${best}<p>Campaign progress is saved in this browser.</p>`;
         }
         if (!ov.over.hidden) {
-          const perfect = state.solved === ROUNDS;
-          overTitle.textContent = perfect ? "Perfect!" : state.solved > 0 ? "Good run!" : "Try again";
-          overInfo.innerHTML = "<p>Score: <b>" + state.score + "</b><br/>Solved " + state.solved + " of " + ROUNDS + " words.</p>" +
-            (state.cheated ? "<p>Cheats were used — best score was not saved.</p>" : bestScore() > 0 ? "<p>Best score: <b>" + bestScore() + "</b></p>" : "");
+            const cleared = phase === "cleared";
+            const milestone = cleared && state.levelNum === CAMPAIGN_LEVELS;
+            overTitle.textContent = cleared ? (milestone ? "Campaign complete!" : "Level cleared!") : "Level failed";
+            const nextN = state.levelNum + 1;
+            const canNext = cleared;
+            const body = cleared
+                ? `<p><b>${esc(w)}</b> solved! +${state.last && state.last.pts ? state.last.pts : 0} points.</p><p>Score: <b>${state.score}</b> · Progress: <b>${Math.max(progress.bestLevel, state.levelNum)}</b>${state.levelNum > CAMPAIGN_LEVELS ? " (endless)" : "/" + CAMPAIGN_LEVELS}</p>${state.cheated ? "<p>Cheats were used — best score was not saved.</p>" : ""}${milestone ? "<p>Level 101+ is now unlocked as endless generator.</p>" : ""}`
+                : `<p>The word was <b>${esc(w)}</b>.</p><p>${state.last && state.last.kind === "timeout" ? "Time ran out." : state.last && state.last.kind === "attempts" ? "Wrong-guess limit reached." : "Word revealed."} Try again to clear level ${levelLabel(state.levelNum)}.</p>`;
+            overInfo.innerHTML = body;
+            if (overPrimary) overPrimary.textContent = cleared ? (nextN > CAMPAIGN_LEVELS ? `Start Endless ${nextN - CAMPAIGN_LEVELS}` : `Next Level ${nextN}`) : "Retry";
+            const overPrimBtn = ov.over.querySelector('.gui-ov-primary, [data-ui-action="retry"], [data-ui-action="next"]');
+            if (overPrimBtn) overPrimBtn.dataset.act = cleared ? "next" : "retry";
+            if (nextBtn) {
+                nextBtn.hidden = !canNext;
+                nextBtn.textContent = "Play again";
+                nextBtn.dataset.act = "retry";
+            }
         }
         if (!ov.cheats.hidden) {
-          const cd = state.phase !== "playing" || paused;
-          root.querySelectorAll("[data-cheat]").forEach((b) => {
-            b.disabled = cd;
-          });
-          const fbtn = root.querySelector('[data-cheat="freeze"]');
-          if (fbtn) {
-            const em = fbtn.querySelector("em");
-            if (em) em.textContent = state.frozen ? "ON" : "OFF";
-            fbtn.classList.toggle("on", Boolean(state.frozen));
-          }
+            const cd = state.phase !== "playing" || paused;
+            root.querySelectorAll("[data-cheat]").forEach((b) => { b.disabled = cd; });
+            const fbtn = root.querySelector('[data-cheat="freeze"]');
+            if (fbtn) {
+                const em = fbtn.querySelector("em");
+                if (em) em.textContent = state.frozen ? "ON" : "OFF";
+                fbtn.classList.toggle("on", Boolean(state.frozen));
+            }
         }
         syncHUD();
         updateClock();
@@ -689,47 +760,44 @@ export function mount(root, context = {}) {
         const tEl = hud('[data-hud="time"]');
         const bEl = hud('[data-hud="bar"]');
         if (!tEl || !state) return;
+        const timeLimit = state.level.time;
         let ms = 0, label = "—";
-        if (state.phase === "ready") ms = TIME_MS;
+        if (state.phase === "ready") ms = timeLimit;
         else if (state.phase === "playing") ms = state.frozen ? state.frozenLeft : Math.max(0, state.deadline - now());
-        if (state.phase === "ready" || state.phase === "playing") {
-            label = Math.ceil(ms / 1000) + "s";
-        }
+        if (state.phase === "ready" || state.phase === "playing") label = Math.ceil(ms / 1000) + "s";
         tEl.textContent = label;
         const low = state.phase === "playing" && ms <= 6000;
         tEl.classList.toggle("wsc-low", low);
         if (bEl) {
-            bEl.style.width = (state.phase === "over" ? 0 : (ms / TIME_MS) * 100) + "%";
+            bEl.style.width = (state.phase === "over" || state.phase === "failed" || state.phase === "cleared" ? 0 : (ms / timeLimit) * 100) + "%";
             bEl.classList.toggle("wsc-low", low);
         }
     }
 
-    /* ---------- input: mouse + virtual buttons ---------- */
     function addLetter(ch) {
         if (!canEdit()) return;
-        const { w, s } = cur();
-        if (entry.length >= w.length) return;
-        for (let i = 0; i < s.length; i++) {
-            if (s[i] === ch && !entry.includes(i)) { entry.push(i); render(); return; }
+        const { word, grid } = state.level;
+        if (entry.length >= word.length) return;
+        for (let i = 0; i < grid.length; i++) {
+            if (grid[i] === ch && !entry.includes(i)) { entry.push(i); render(); return; }
         }
     }
     function submitGuess() {
         if (!canEdit()) return;
-        const { w, s } = cur();
-        if (entry.length < w.length) {
+        const { word, grid } = state.level;
+        if (entry.length < word.length) {
             localToast = { msg: "Use all the letters first.", mood: "bad" };
             shakeNow = true;
             render();
             return;
         }
-        submitAction({ type: "guess", word: entry.map((i) => s[i]).join("") });
+        submitAction({ type: "guess", word: entry.map((i) => grid[i]).join("") });
     }
-    function restartGame() {
-        helpOpen = false;
-        cheatsOpen = false;
-        paused = false;
+    function restartLevel() {
+        helpOpen = false; cheatsOpen = false; paused = false;
         submitAction({ type: "restart" });
     }
+
     function handleClick(event) {
         const el = event.target;
         if (el.closest("[data-exit]")) { onExit(); return; }
@@ -739,27 +807,31 @@ export function mount(root, context = {}) {
         if (el.closest("[data-close]")) { cheatsOpen = false; render(); return; }
         if (el.closest("[data-pause]")) { if (state && state.phase === "playing") setPaused(!paused); return; }
         if (el.closest("[data-resume]")) { setPaused(false); return; }
-        if (el.closest("[data-restart]")) { restartGame(); return; }
+        if (el.closest("[data-restart]")) { restartLevel(); return; }
         const cheat = el.closest("[data-cheat]");
         if (cheat) { applyCheat(cheat.dataset.cheat); return; }
-        const act = el.closest("[data-act]");
+        const uiAct = el.closest("[data-ui-action]");
+        const act = el.closest("[data-act]") || uiAct;
         if (act) {
-            const a = act.dataset.act;
+            const a = act.dataset.act || act.dataset.uiAction;
             if (a === "howto") { toggleHelp(true); return; }
-            if (a === "cheats") { cheatsOpen = true; render(); return; }
-            if (a === "close") { cheatsOpen = false; render(); return; }
             if (a === "start") { submitAction({ type: "start" }); return; }
-            if (a === "restart") { restartGame(); return; }
+            if (a === "restart") { restartLevel(); return; }
+            if (a === "retry") { submitAction({ type: "retry" }); return; }
+            if (a === "next") { submitAction({ type: "next" }); return; }
             if (a === "submit") { submitGuess(); return; }
             if (a === "skip") { submitAction({ type: "skip" }); return; }
             if (a === "del") { if (canEdit()) { entry.pop(); render(); } return; }
             if (a === "clear") { if (canEdit()) { entry = []; render(); } return; }
+            if (a === "close") { cheatsOpen = false; render(); return; }
+            if (a === "help-close") { toggleHelp(false); return; }
+            if (a === "resume") { setPaused(false); return; }
             return;
         }
         const tile = el.closest("[data-tile]");
         if (tile && canEdit()) {
             const i = Number(tile.dataset.tile);
-            if (!entry.includes(i) && entry.length < cur().w.length) { entry.push(i); render(); }
+            if (!entry.includes(i) && entry.length < state.level.word.length) { entry.push(i); render(); }
             return;
         }
         const slot = el.closest("[data-slot]");
@@ -770,14 +842,12 @@ export function mount(root, context = {}) {
         }
     }
 
-    /* ---------- first-run help toggle ---------- */
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
         if (helpOpen) cheatsOpen = false;
         render();
     }
 
-    /* ---------- input: keyboard fisik (desktop) ---------- */
     function handleKey(e) {
         if (!root.isConnected || e.defaultPrevented) return;
         const t = e.target;
@@ -785,11 +855,9 @@ export function mount(root, context = {}) {
         if (e.ctrlKey || e.metaKey || e.altKey) return;
         if ((e.key === "Enter" || e.key === " ") && t && t.closest && t.closest("[data-gui-hud] button")) return;
         const code = e.code || "";
-
         const typing = canEdit();
         const shortcut = () => e.shiftKey || !typing;
 
-        /* Priority: help → cheats → pause → Escape → game actions */
         if ((code === "KeyH" && shortcut()) || e.key === "?") { e.preventDefault(); toggleHelp(); return; }
         if (code === "KeyC" && shortcut()) {
             e.preventDefault();
@@ -812,21 +880,24 @@ export function mount(root, context = {}) {
             return;
         }
         if (helpOpen || cheatsOpen || paused) return;
-        if (code === "KeyR" && shortcut()) { e.preventDefault(); restartGame(); return; }
+        if (code === "KeyR" && shortcut()) { e.preventDefault(); restartLevel(); return; }
         if (!state) return;
         if (state.phase === "ready" && e.key === "Enter") { e.preventDefault(); submitAction({ type: "start" }); return; }
-        if (state.phase === "over" && e.key === "Enter") { e.preventDefault(); restartGame(); return; }
+        if ((state.phase === "failed" || state.phase === "cleared") && e.key === "Enter") {
+            e.preventDefault();
+            submitAction({ type: state.phase === "cleared" ? "next" : "retry" });
+            return;
+        }
         if (!canEdit()) return;
         if (/^[a-zA-Z]$/.test(e.key)) { e.preventDefault(); addLetter(e.key.toUpperCase()); return; }
         if (e.key === "Backspace") { e.preventDefault(); entry.pop(); render(); return; }
         if (e.key === "Enter") { e.preventDefault(); submitGuess(); return; }
     }
 
-    /* ---------- wiring ---------- */
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", handleKey);
 
-    resetGame();
+    resetRun(progress.unlocked || 1);
 
     tick = setInterval(() => {
         if (!state || paused) return;
@@ -838,7 +909,7 @@ export function mount(root, context = {}) {
 
     return {
         destroy() {
-      removeGameStyle(((typeof META!=="undefined"&&META.id)||"word-scramble"));
+            removeGameStyle(((typeof META !== "undefined" && META.id) || "word-scramble"));
             root.removeEventListener("click", handleClick);
             document.removeEventListener("keydown", handleKey);
             clearTimers();

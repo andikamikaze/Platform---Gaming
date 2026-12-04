@@ -52,12 +52,41 @@ export const META = {
     name: "Cave Explorer",
     category: "adventure",
     catLabel: "Adventure",
-    desc: "Race through a procedurally generated cave: dodge spikes, saws, bats and falling stalactites, grab gems, reach the exit first.",
+    desc: "Race through 100 handcrafted cave levels: dodge spikes, saws, bats and falling stalactites, grab gems, reach the exit first. Level 101+ generates endless caves.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 42V20a20 20 0 0 1 40 0v22"/><path d="M12 42V26M36 42V26"/><path d="M24 18l6 9-6 9-6-9z"/></svg>',
     bg: ["#e2e8f0", "#94a3b8"],
     bestKey: "caveExplorerBestTime",
 };
 
+
+const CAMPAIGN = {
+    LEVELS: 100,
+    PROGRESS_KEY: "caveExplorerCampaignV1",
+    LEGACY_KEYS: ["caveExplorerBestTime"],
+};
+
+function loadProgress() {
+    try {
+        const raw = localStorage.getItem(CAMPAIGN.PROGRESS_KEY);
+        if (!raw) return { version: 1, unlocked: 1, best: {} };
+        const p = JSON.parse(raw);
+        if (!p || p.version !== 1) return { version: 1, unlocked: 1, best: {} };
+        return {
+            version: 1,
+            unlocked: Math.max(1, p.unlocked | 0 || 1),
+            best: (p.best && typeof p.best === "object") ? p.best : {},
+        };
+    } catch { return { version: 1, unlocked: 1, best: {} }; }
+}
+function saveProgress(prog) {
+    try { localStorage.setItem(CAMPAIGN.PROGRESS_KEY, JSON.stringify(prog)); } catch { }
+}
+function resetLegacyProgress() {
+    for (const k of CAMPAIGN.LEGACY_KEYS) {
+        try { localStorage.removeItem(k); } catch { }
+    }
+}
+resetLegacyProgress();
 /* ================= konstanta & util ================= */
 const VIEW_W = 960, VIEW_H = 540;
 const GRAV = 2300, MOVE = 250, JUMP_V = 720, MAX_FALL = 1200;
@@ -85,6 +114,233 @@ function mulberry32(seed) {
     };
 }
 
+
+/* ================= campaign levels ================= */
+const LEVELS = [
+{"id":1,"name":"Cave Mouth","par":35,"gems":3,"segs":[["G",320],["GEM",180,-40],["GP",60,220],["GEM",90,-40],["G",260],["GEM",120,-40],["G",360]]},
+{"id":2,"name":"First Steps","par":38,"gems":4,"segs":[["G",280],["GEM",160,-40],["GP",70,200],["GEM",90,-40],["G",180],["GP",65,240],["GEM",100,-40],["G",200],["GEM",100,-40],["G",340]]},
+{"id":3,"name":"Low Ledge","par":40,"gems":4,"segs":[["G",260],["GEM",150,-40],["ST",1,{"gap":55,"rise":30,"pw":90,"land":220}],["GEM","lp0",-46],["G",220],["GEM",110,-40],["GP",75,260],["GEM",90,-40],["G",340]]},
+{"id":4,"name":"Spike Warning","par":42,"gems":4,"segs":[["G",280],["GEM",160,-40],["SP",300,120,40],["GEM","sp",-96],["G",220],["GEM",110,-40],["GP",70,240],["GEM",100,-40],["G",340]]},
+{"id":5,"name":"Twin Jumps","par":42,"gems":5,"segs":[["G",260],["GEM",140,-40],["GP",72,180],["GEM",90,-40],["GP",78,200],["GEM",90,-40],["G",180],["GEM",90,-40],["GP",68,260],["GEM",100,-72],["G",340]]},
+{"id":6,"name":"Bat Cave","par":45,"gems":4,"segs":[["G",280],["GEM",160,-40],["BT",360,{"x0":120,"x1":280,"y":-46,"amp":18,"v":70,"ph":0}],["GEM",180,-100],["G",220],["GEM",110,-40],["GP",75,240],["GEM",100,-40],["G",340]]},
+{"id":7,"name":"Crumble Bridge","par":45,"gems":4,"segs":[["G",280],["GEM",160,-40],["CR",2,{"gap":56,"pw":88,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",220],["GEM",110,-40],["G",340]]},
+{"id":8,"name":"Stalactite Hall","par":45,"gems":4,"segs":[["G",280],["GEM",150,-40],["STL",300,[110,190]],["GEM",150,-40],["G",220],["GEM",110,-40],["GP",70,260],["GEM",100,-40],["G",340]]},
+{"id":9,"name":"Saw Blade","par":48,"gems":4,"segs":[["G",280],["GEM",160,-40],["SW",360,{"cx":180,"amp":60,"y":-16,"r":15,"sp":1.6,"ph":0}],["GEM",180,-90],["G",220],["GEM",110,-40],["GP",72,240],["GEM",100,-40],["G",340]]},
+{"id":10,"name":"Checkpoint Run","par":50,"gems":5,"segs":[["G",260],["GEM",140,-40],["GP",75,200],["GEM",100,-40],["SP",300,120,40],["GEM","sp",-96],["G",220],["GEM",110,-40],["GP",70,260],["GEM",100,-72],["G",360]]},
+{"id":11,"name":"Double Spike","par":50,"gems":5,"segs":[["G",260],["GEM",140,-40],["SP",320,100,40],["GEM","sp",-96],["SP",300,100,40],["GEM","sp",-96],["G",220],["GEM",110,-40],["GP",75,260],["GEM",100,-40],["G",340]]},
+{"id":12,"name":"Gap & Gem","par":48,"gems":5,"segs":[["G",260],["GEM",130,-40],["GP",80,180],["GEM",90,-72],["GP",80,200],["GEM",100,-72],["G",200],["GEM",100,-40],["GP",70,260],["GEM",100,-40],["G",340]]},
+{"id":13,"name":"Stairway Up","par":52,"gems":5,"segs":[["G",260],["GEM",140,-40],["ST",2,{"gap":55,"rise":35,"pw":85,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",220],["GEM",110,-40],["GP",75,260],["GEM",100,-40],["G",340]]},
+{"id":14,"name":"Bat Corridor","par":52,"gems":5,"segs":[["G",260],["GEM",140,-40],["BT",340,{"x0":110,"x1":260,"y":-44,"amp":20,"v":75,"ph":0.5}],["GEM",170,-100],["G",200],["BT",340,{"x0":100,"x1":250,"y":-48,"amp":16,"v":80,"ph":1.2}],["GEM",170,-100],["G",340]]},
+{"id":15,"name":"Crumble Crossing","par":52,"gems":5,"segs":[["G",260],["GEM",140,-40],["CR",3,{"gap":54,"pw":82,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["G",220],["GEM",110,-40],["G",340]]},
+{"id":16,"name":"Saw Corridor","par":54,"gems":5,"segs":[["G",260],["GEM",140,-40],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":1.7,"ph":0}],["GEM",170,-90],["G",200],["SW",340,{"cx":170,"amp":50,"y":-16,"r":15,"sp":1.8,"ph":1}],["GEM",170,-90],["G",340]]},
+{"id":17,"name":"Stalactite Gauntlet","par":54,"gems":5,"segs":[["G",260],["GEM",140,-40],["STL",320,[90,160,230]],["GEM",125,-40],["GEM",195,-40],["G",220],["GEM",110,-40],["GP",75,260],["GEM",100,-40],["G",340]]},
+{"id":18,"name":"Spike & Gap","par":54,"gems":5,"segs":[["G",260],["GEM",140,-40],["SP",300,110,40],["GEM","sp",-96],["GP",78,200],["GEM",100,-72],["G",200],["SP",300,110,40],["GEM","sp",-96],["G",340]]},
+{"id":19,"name":"High Step","par":55,"gems":5,"segs":[["G",260],["GEM",140,-40],["ST",2,{"gap":58,"rise":42,"pw":80,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",220],["SP",300,110,40],["GEM","sp",-96],["G",340]]},
+{"id":20,"name":"Mixed Intro","par":56,"gems":6,"segs":[["G",260],["GEM",140,-40],["GP",75,200],["GEM",100,-40],["BT",340,{"x0":120,"x1":260,"y":-46,"amp":18,"v":75,"ph":0}],["GEM",180,-100],["G",200],["SP",300,110,40],["GEM","sp",-96],["G",220],["GEM",110,-40],["G",340]]},
+{"id":21,"name":"Saw & Spikes","par":58,"gems":6,"segs":[["G",260],["GEM",140,-40],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":1.8,"ph":0}],["GEM",170,-90],["SP",320,120,40],["GEM","sp",-96],["G",220],["GEM",110,-40],["GP",75,260],["GEM",100,-40],["G",340]]},
+{"id":22,"name":"Bat & Gap","par":58,"gems":6,"segs":[["G",260],["GEM",140,-40],["BT",340,{"x0":110,"x1":250,"y":-46,"amp":20,"v":80,"ph":0}],["GEM",170,-100],["GP",80,200],["GEM",100,-72],["G",220],["GEM",110,-40],["GP",72,260],["GEM",100,-40],["G",340]]},
+{"id":23,"name":"Crumble & Saw","par":60,"gems":6,"segs":[["G",260],["GEM",140,-40],["CR",2,{"gap":55,"pw":84,"land":260}],["GEM","lp0",-46],["GEM","lp1",-46],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":1.7,"ph":0.5}],["GEM",170,-90],["G",220],["GEM",110,-40],["G",340]]},
+{"id":24,"name":"Triple Stair","par":60,"gems":6,"segs":[["G",260],["GEM",140,-40],["ST",3,{"gap":52,"rise":32,"pw":78,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["G",220],["GEM",110,-40],["SP",300,110,40],["GEM","sp",-96],["G",340]]},
+{"id":25,"name":"Stalactite Run","par":60,"gems":6,"segs":[["G",260],["GEM",140,-40],["STL",280,[100,180]],["GEM",140,-40],["STL",280,[100,180]],["GEM",140,-40],["G",220],["GEM",110,-40],["GP",75,260],["GEM",100,-40],["G",340]]},
+{"id":26,"name":"Saw Dance","par":62,"gems":6,"segs":[["G",260],["GEM",140,-40],["SW",360,{"cx":180,"amp":65,"y":-16,"r":15,"sp":1.9,"ph":0}],["GEM",180,-90],["G",180],["SW",360,{"cx":180,"amp":65,"y":-16,"r":15,"sp":1.9,"ph":1.5}],["GEM",180,-90],["G",340]]},
+{"id":27,"name":"Bat Swarm","par":62,"gems":6,"segs":[["G",260],["GEM",140,-40],["BT",320,{"x0":100,"x1":240,"y":-44,"amp":22,"v":80,"ph":0}],["GEM",160,-100],["BT",320,{"x0":100,"x1":240,"y":-50,"amp":18,"v":85,"ph":1}],["GEM",160,-100],["G",220],["GEM",110,-40],["G",340]]},
+{"id":28,"name":"Gap Chain","par":62,"gems":6,"segs":[["G",260],["GEM",140,-40],["GP",82,170],["GEM",85,-72],["GP",84,170],["GEM",85,-72],["GP",80,190],["GEM",95,-72],["G",220],["GEM",110,-40],["G",340]]},
+{"id":29,"name":"Spike Steps","par":64,"gems":6,"segs":[["G",260],["GEM",140,-40],["SP",300,110,40],["GEM","sp",-96],["ST",2,{"gap":55,"rise":35,"pw":82,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",220],["GEM",110,-40],["G",340]]},
+{"id":30,"name":"Hazard Mix","par":64,"gems":7,"segs":[["G",260],["GEM",140,-40],["GP",78,200],["GEM",100,-40],["STL",300,[110,200]],["GEM",155,-40],["BT",340,{"x0":120,"x1":260,"y":-46,"amp":18,"v":78,"ph":0}],["GEM",180,-100],["SP",300,120,40],["GEM","sp",-96],["G",340]]},
+{"id":31,"name":"Double Saw","par":66,"gems":7,"segs":[["G",260],["GEM",140,-40],["SW",340,{"cx":150,"amp":50,"y":-16,"r":15,"sp":1.8,"ph":0}],["GEM",150,-90],["SW",340,{"cx":190,"amp":50,"y":-16,"r":15,"sp":1.9,"ph":1.6}],["GEM",190,-90],["G",220],["GEM",110,-40],["GP",75,260],["GEM",100,-40],["G",340]]},
+{"id":32,"name":"Crumble Run","par":66,"gems":7,"segs":[["G",260],["GEM",140,-40],["CR",2,{"gap":56,"pw":84,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["CR",2,{"gap":56,"pw":84,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",220],["GEM",110,-40],["G",340]]},
+{"id":33,"name":"Stalactite & Saw","par":68,"gems":7,"segs":[["G",260],["GEM",140,-40],["STL",300,[100,180]],["GEM",140,-40],["SW",360,{"cx":180,"amp":60,"y":-16,"r":15,"sp":2,"ph":0}],["GEM",180,-90],["G",220],["GEM",110,-40],["GP",75,260],["GEM",100,-40],["G",340]]},
+{"id":34,"name":"Bat Alley","par":68,"gems":7,"segs":[["G",260],["GEM",140,-40],["BT",320,{"x0":100,"x1":240,"y":-44,"amp":22,"v":85,"ph":0}],["GEM",160,-100],["SP",300,120,40],["GEM","sp",-96],["BT",320,{"x0":100,"x1":240,"y":-48,"amp":20,"v":85,"ph":0.8}],["GEM",160,-100],["G",340]]},
+{"id":35,"name":"Leap of Faith","par":68,"gems":7,"segs":[["G",260],["GEM",140,-40],["GP",90,180],["GEM",90,-72],["GP",88,180],["GEM",90,-72],["ST",2,{"gap":55,"rise":38,"pw":80,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",340]]},
+{"id":36,"name":"Spike Staircase","par":70,"gems":7,"segs":[["G",260],["GEM",140,-40],["SP",300,110,40],["GEM","sp",-96],["ST",3,{"gap":54,"rise":34,"pw":78,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SP",300,110,40],["GEM","sp",-96],["G",340]]},
+{"id":37,"name":"Saw Pit","par":70,"gems":7,"segs":[["G",260],["GEM",140,-40],["GP",75,200],["GEM",100,-40],["SW",360,{"cx":180,"amp":70,"y":-16,"r":15,"sp":2,"ph":0}],["GEM",180,-90],["GP",75,200],["GEM",100,-40],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2,"ph":1.2}],["GEM",170,-90],["G",340]]},
+{"id":38,"name":"Crumble & Bats","par":70,"gems":7,"segs":[["G",260],["GEM",140,-40],["CR",2,{"gap":56,"pw":84,"land":260}],["GEM","lp0",-46],["GEM","lp1",-46],["BT",340,{"x0":120,"x1":260,"y":-46,"amp":20,"v":82,"ph":0}],["GEM",180,-100],["G",220],["GEM",110,-40],["G",340]]},
+{"id":39,"name":"Stalactite Maze","par":72,"gems":7,"segs":[["G",260],["GEM",140,-40],["STL",320,[80,150,220]],["GEM",115,-40],["GEM",185,-40],["GP",78,200],["GEM",100,-72],["STL",300,[100,190]],["GEM",145,-40],["G",340]]},
+{"id":40,"name":"The Gauntlet I","par":72,"gems":8,"segs":[["G",260],["GEM",140,-40],["SP",300,110,40],["GEM","sp",-96],["GP",80,180],["GEM",90,-72],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":20,"v":82,"ph":0}],["GEM",160,-100],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":1.9,"ph":0}],["GEM",170,-90],["G",340]]},
+{"id":41,"name":"Narrow Bridge","par":74,"gems":8,"segs":[["G",260],["GEM",140,-40],["CR",3,{"gap":58,"pw":76,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SP",300,110,40],["GEM","sp",-96],["G",220],["GEM",110,-40],["G",340]]},
+{"id":42,"name":"Saw Staircase","par":74,"gems":8,"segs":[["G",260],["GEM",140,-40],["ST",2,{"gap":55,"rise":38,"pw":80,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["SW",360,{"cx":180,"amp":65,"y":-16,"r":15,"sp":2.1,"ph":0}],["GEM",180,-90],["G",220],["GEM",110,-40],["G",340]]},
+{"id":43,"name":"Bat & Stalactite","par":74,"gems":8,"segs":[["G",260],["GEM",140,-40],["BT",340,{"x0":110,"x1":260,"y":-46,"amp":22,"v":85,"ph":0}],["GEM",170,-100],["STL",300,[100,190]],["GEM",145,-40],["GP",78,220],["GEM",110,-72],["G",220],["GEM",110,-40],["G",340]]},
+{"id":44,"name":"Triple Threat","par":76,"gems":8,"segs":[["G",260],["GEM",140,-40],["SP",300,110,40],["GEM","sp",-96],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":2,"ph":0}],["GEM",170,-90],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":20,"v":85,"ph":0.5}],["GEM",160,-100],["G",340]]},
+{"id":45,"name":"Long Gap","par":76,"gems":8,"segs":[["G",260],["GEM",140,-40],["GP",95,180],["GEM",90,-72],["G",180],["GEM",90,-40],["GP",92,200],["GEM",100,-72],["SP",300,110,40],["GEM","sp",-96],["G",220],["GEM",110,-40],["G",340]]},
+{"id":46,"name":"Crumble Descent","par":76,"gems":8,"segs":[["G",260],["GEM",140,-40],["ST",2,{"gap":55,"rise":40,"pw":80,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["CR",2,{"gap":58,"pw":80,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",220],["GEM",110,-40],["G",340]]},
+{"id":47,"name":"Saw Gauntlet","par":78,"gems":8,"segs":[["G",260],["GEM",140,-40],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.1,"ph":0}],["GEM",170,-90],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.1,"ph":1}],["GEM",170,-90],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":2.2,"ph":2}],["GEM",170,-90],["G",340]]},
+{"id":48,"name":"Bat Storm","par":78,"gems":8,"segs":[["G",260],["GEM",140,-40],["BT",320,{"x0":100,"x1":240,"y":-44,"amp":22,"v":88,"ph":0}],["GEM",160,-100],["BT",320,{"x0":100,"x1":240,"y":-50,"amp":18,"v":90,"ph":0.7}],["GEM",160,-100],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":20,"v":86,"ph":1.4}],["GEM",160,-100],["G",340]]},
+{"id":49,"name":"Spike Pit Chain","par":78,"gems":8,"segs":[["G",260],["GEM",140,-40],["SP",300,110,40],["GEM","sp",-96],["GP",78,200],["GEM",100,-72],["SP",300,110,40],["GEM","sp",-96],["GP",78,200],["GEM",100,-72],["SP",300,110,40],["GEM","sp",-96],["G",340]]},
+{"id":50,"name":"Midpoint Milestone","par":80,"gems":9,"segs":[["G",260],["GEM",140,-40],["ST",2,{"gap":56,"rise":38,"pw":80,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["STL",300,[110,190]],["GEM",150,-40],["BT",340,{"x0":120,"x1":260,"y":-46,"amp":20,"v":85,"ph":0}],["GEM",180,-100],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":2,"ph":0}],["GEM",170,-90],["G",360]]},
+{"id":51,"name":"Crumble Gauntlet","par":82,"gems":9,"segs":[["G",260],["GEM",140,-40],["CR",3,{"gap":58,"pw":76,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["CR",2,{"gap":58,"pw":78,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["SP",300,110,40],["GEM","sp",-96],["G",340]]},
+{"id":52,"name":"Saw & Stalactite","par":82,"gems":9,"segs":[["G",260],["GEM",140,-40],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.1,"ph":0}],["GEM",170,-90],["STL",300,[100,180]],["GEM",140,-40],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.2,"ph":1}],["GEM",170,-90],["G",340]]},
+{"id":53,"name":"High Stakes","par":84,"gems":9,"segs":[["G",260],["GEM",140,-40],["ST",3,{"gap":54,"rise":40,"pw":76,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["GP",85,200],["GEM",100,-72],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":22,"v":88,"ph":0}],["GEM",160,-100],["G",340]]},
+{"id":54,"name":"Bat & Saw Alley","par":84,"gems":9,"segs":[["G",260],["GEM",140,-40],["BT",340,{"x0":110,"x1":260,"y":-44,"amp":22,"v":88,"ph":0}],["GEM",170,-100],["SW",360,{"cx":180,"amp":65,"y":-16,"r":15,"sp":2.2,"ph":0.5}],["GEM",180,-90],["SP",300,120,40],["GEM","sp",-96],["G",340]]},
+{"id":55,"name":"Crumble & Stalactite","par":84,"gems":9,"segs":[["G",260],["GEM",140,-40],["CR",2,{"gap":56,"pw":82,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["STL",320,[90,160,230]],["GEM",125,-40],["GEM",195,-40],["GP",78,220],["GEM",110,-72],["G",340]]},
+{"id":56,"name":"Precision Jumps","par":86,"gems":9,"segs":[["G",260],["GEM",140,-40],["GP",88,170],["GEM",85,-72],["GP",90,170],["GEM",85,-72],["GP",88,180],["GEM",90,-72],["SP",300,110,40],["GEM","sp",-96],["G",220],["GEM",110,-40],["G",340]]},
+{"id":57,"name":"Saw Storm","par":86,"gems":9,"segs":[["G",260],["GEM",140,-40],["SW",340,{"cx":160,"amp":55,"y":-16,"r":15,"sp":2.2,"ph":0}],["GEM",160,-90],["SW",340,{"cx":180,"amp":60,"y":-16,"r":15,"sp":2.3,"ph":0.8}],["GEM",180,-90],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":2.1,"ph":1.6}],["GEM",170,-90],["G",340]]},
+{"id":58,"name":"Bat Cave II","par":86,"gems":9,"segs":[["G",260],["GEM",140,-40],["BT",320,{"x0":100,"x1":240,"y":-42,"amp":24,"v":90,"ph":0}],["GEM",160,-100],["STL",280,[100,180]],["GEM",140,-40],["BT",320,{"x0":100,"x1":240,"y":-48,"amp":20,"v":92,"ph":1}],["GEM",160,-100],["G",340]]},
+{"id":59,"name":"The Climb","par":88,"gems":9,"segs":[["G",260],["GEM",140,-40],["ST",3,{"gap":54,"rise":42,"pw":74,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":2.1,"ph":0}],["GEM",170,-90],["SP",300,110,40],["GEM","sp",-96],["G",340]]},
+{"id":60,"name":"Hazard Symphony","par":88,"gems":10,"segs":[["G",260],["GEM",140,-40],["SP",300,110,40],["GEM","sp",-96],["BT",340,{"x0":120,"x1":260,"y":-46,"amp":20,"v":88,"ph":0}],["GEM",180,-100],["STL",300,[110,190]],["GEM",150,-40],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":2.1,"ph":0}],["GEM",170,-90],["CR",2,{"gap":56,"pw":82,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",340]]},
+{"id":61,"name":"Narrow Escape","par":90,"gems":10,"segs":[["G",260],["GEM",140,-40],["CR",3,{"gap":60,"pw":74,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.2,"ph":0}],["GEM",170,-90],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":22,"v":90,"ph":0}],["GEM",160,-100],["G",340]]},
+{"id":62,"name":"Spike Forest","par":90,"gems":10,"segs":[["G",260],["GEM",140,-40],["SP",280,100,40],["GEM","sp",-96],["SP",280,100,40],["GEM","sp",-96],["SP",280,100,40],["GEM","sp",-96],["GP",80,220],["GEM",110,-72],["G",220],["GEM",110,-40],["G",340]]},
+{"id":63,"name":"Falling Stars","par":92,"gems":10,"segs":[["G",260],["GEM",140,-40],["STL",280,[90,160]],["GEM",125,-40],["STL",280,[100,170]],["GEM",135,-40],["STL",280,[90,160,230]],["GEM",125,-40],["GEM",195,-40],["G",220],["GEM",110,-40],["G",340]]},
+{"id":64,"name":"Saw Mill","par":92,"gems":10,"segs":[["G",260],["GEM",140,-40],["SW",320,{"cx":160,"amp":55,"y":-16,"r":15,"sp":2.3,"ph":0}],["GEM",160,-90],["GP",75,200],["GEM",100,-40],["SW",320,{"cx":160,"amp":55,"y":-16,"r":15,"sp":2.3,"ph":1}],["GEM",160,-90],["GP",75,200],["GEM",100,-40],["SW",320,{"cx":160,"amp":50,"y":-16,"r":15,"sp":2.4,"ph":2}],["GEM",160,-90],["G",340]]},
+{"id":65,"name":"Bat Nest","par":92,"gems":10,"segs":[["G",260],["GEM",140,-40],["BT",300,{"x0":90,"x1":230,"y":-42,"amp":24,"v":92,"ph":0}],["GEM",150,-100],["BT",300,{"x0":90,"x1":230,"y":-50,"amp":20,"v":94,"ph":0.6}],["GEM",150,-100],["SP",300,110,40],["GEM","sp",-96],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":22,"v":90,"ph":1.2}],["GEM",150,-100],["G",340]]},
+{"id":66,"name":"Crumble Cliffs","par":94,"gems":10,"segs":[["G",260],["GEM",140,-40],["ST",2,{"gap":56,"rise":40,"pw":76,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["CR",3,{"gap":58,"pw":74,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["GP",82,220],["GEM",110,-72],["G",340]]},
+{"id":67,"name":"Gap Master","par":94,"gems":10,"segs":[["G",260],["GEM",140,-40],["GP",92,170],["GEM",85,-72],["GP",94,170],["GEM",85,-72],["GP",90,170],["GEM",85,-72],["GP",88,190],["GEM",95,-72],["SP",300,110,40],["GEM","sp",-96],["G",340]]},
+{"id":68,"name":"Deadly Descent","par":94,"gems":10,"segs":[["G",260],["GEM",140,-40],["ST",3,{"gap":54,"rise":44,"pw":74,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.3,"ph":0}],["GEM",170,-90],["STL",280,[100,180]],["GEM",140,-40],["G",340]]},
+{"id":69,"name":"Chaos Corridor","par":96,"gems":10,"segs":[["G",260],["GEM",140,-40],["BT",320,{"x0":100,"x1":240,"y":-44,"amp":22,"v":92,"ph":0}],["GEM",160,-100],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.2,"ph":0.5}],["GEM",170,-90],["STL",300,[100,190]],["GEM",145,-40],["SP",300,110,40],["GEM","sp",-96],["G",340]]},
+{"id":70,"name":"The Gauntlet II","par":96,"gems":11,"segs":[["G",260],["GEM",140,-40],["SP",280,100,40],["GEM","sp",-96],["CR",2,{"gap":58,"pw":78,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":22,"v":90,"ph":0}],["GEM",160,-100],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.2,"ph":0}],["GEM",170,-90],["STL",280,[110,180]],["GEM",145,-40],["G",360]]},
+{"id":71,"name":"Iron Path","par":98,"gems":11,"segs":[["G",260],["GEM",140,-40],["CR",3,{"gap":60,"pw":72,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SP",280,100,40],["GEM","sp",-96],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.3,"ph":0}],["GEM",170,-90],["G",220],["GEM",110,-40],["G",340]]},
+{"id":72,"name":"Winged Terror","par":98,"gems":11,"segs":[["G",260],["GEM",140,-40],["BT",300,{"x0":90,"x1":230,"y":-42,"amp":24,"v":94,"ph":0}],["GEM",150,-100],["BT",300,{"x0":90,"x1":230,"y":-50,"amp":22,"v":94,"ph":0.5}],["GEM",150,-100],["GP",85,200],["GEM",100,-72],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":22,"v":92,"ph":1}],["GEM",150,-100],["G",340]]},
+{"id":73,"name":"Blade Runner","par":100,"gems":11,"segs":[["G",260],["GEM",140,-40],["SW",320,{"cx":160,"amp":58,"y":-16,"r":15,"sp":2.4,"ph":0}],["GEM",160,-90],["SW",320,{"cx":160,"amp":58,"y":-16,"r":15,"sp":2.4,"ph":0.8}],["GEM",160,-90],["SP",280,100,40],["GEM","sp",-96],["SW",320,{"cx":160,"amp":55,"y":-16,"r":15,"sp":2.5,"ph":1.6}],["GEM",160,-90],["G",340]]},
+{"id":74,"name":"Shattered Floor","par":100,"gems":11,"segs":[["G",260],["GEM",140,-40],["CR",2,{"gap":58,"pw":76,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["STL",280,[100,170]],["GEM",135,-40],["CR",2,{"gap":58,"pw":76,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":22,"v":90,"ph":0}],["GEM",160,-100],["G",340]]},
+{"id":75,"name":"Abyss Leap","par":100,"gems":11,"segs":[["G",260],["GEM",140,-40],["GP",95,160],["GEM",80,-72],["GP",96,170],["GEM",85,-72],["ST",2,{"gap":56,"rise":42,"pw":74,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.3,"ph":0}],["GEM",170,-90],["G",340]]},
+{"id":76,"name":"Stalactite Storm","par":102,"gems":11,"segs":[["G",260],["GEM",140,-40],["STL",280,[80,140,200]],["GEM",110,-40],["GEM",170,-40],["SP",280,100,40],["GEM","sp",-96],["STL",280,[90,150,210]],["GEM",120,-40],["GEM",180,-40],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":22,"v":92,"ph":0}],["GEM",160,-100],["G",340]]},
+{"id":77,"name":"Triple Saw","par":102,"gems":11,"segs":[["G",260],["GEM",140,-40],["SW",320,{"cx":150,"amp":50,"y":-16,"r":15,"sp":2.4,"ph":0}],["GEM",150,-90],["SW",320,{"cx":170,"amp":55,"y":-16,"r":15,"sp":2.4,"ph":0.7}],["GEM",170,-90],["SW",320,{"cx":160,"amp":52,"y":-16,"r":15,"sp":2.5,"ph":1.4}],["GEM",160,-90],["GP",80,220],["GEM",110,-72],["G",340]]},
+{"id":78,"name":"Crumble Maze","par":102,"gems":11,"segs":[["G",260],["GEM",140,-40],["CR",3,{"gap":60,"pw":72,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["CR",2,{"gap":60,"pw":74,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["SW",340,{"cx":170,"amp":55,"y":-16,"r":15,"sp":2.3,"ph":0}],["GEM",170,-90],["G",340]]},
+{"id":79,"name":"Dark Passage","par":104,"gems":11,"segs":[["G",260],["GEM",140,-40],["BT",300,{"x0":90,"x1":230,"y":-44,"amp":24,"v":94,"ph":0}],["GEM",150,-100],["STL",280,[90,160,220]],["GEM",125,-40],["GEM",190,-40],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.3,"ph":0}],["GEM",170,-90],["SP",280,100,40],["GEM","sp",-96],["G",340]]},
+{"id":80,"name":"Expert Trial","par":104,"gems":12,"segs":[["G",260],["GEM",140,-40],["GP",90,180],["GEM",90,-72],["SP",280,100,40],["GEM","sp",-96],["CR",2,{"gap":58,"pw":76,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":22,"v":92,"ph":0}],["GEM",160,-100],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.3,"ph":0}],["GEM",170,-90],["STL",280,[110,180]],["GEM",145,-40],["G",360]]},
+{"id":81,"name":"Master Spike","par":106,"gems":12,"segs":[["G",260],["GEM",140,-40],["SP",280,100,40],["GEM","sp",-96],["GP",85,180],["GEM",90,-72],["SP",280,100,40],["GEM","sp",-96],["GP",85,180],["GEM",90,-72],["SP",280,100,40],["GEM","sp",-96],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":22,"v":92,"ph":0}],["GEM",160,-100],["G",340]]},
+{"id":82,"name":"Saw Ceiling","par":106,"gems":12,"segs":[["G",260],["GEM",140,-40],["SW",320,{"cx":160,"amp":60,"y":-16,"r":15,"sp":2.5,"ph":0}],["GEM",160,-90],["STL",280,[100,170]],["GEM",135,-40],["SW",320,{"cx":160,"amp":60,"y":-16,"r":15,"sp":2.5,"ph":0.8}],["GEM",160,-90],["STL",280,[100,170]],["GEM",135,-40],["SW",320,{"cx":160,"amp":55,"y":-16,"r":15,"sp":2.4,"ph":1.6}],["GEM",160,-90],["G",340]]},
+{"id":83,"name":"Bat Inferno","par":108,"gems":12,"segs":[["G",260],["GEM",140,-40],["BT",300,{"x0":90,"x1":230,"y":-40,"amp":26,"v":95,"ph":0}],["GEM",150,-100],["SP",280,100,40],["GEM","sp",-96],["BT",300,{"x0":90,"x1":230,"y":-48,"amp":22,"v":96,"ph":0.5}],["GEM",150,-100],["SP",280,100,40],["GEM","sp",-96],["BT",300,{"x0":90,"x1":230,"y":-44,"amp":24,"v":94,"ph":1}],["GEM",150,-100],["G",340]]},
+{"id":84,"name":"Crumble Abyss","par":108,"gems":12,"segs":[["G",260],["GEM",140,-40],["CR",3,{"gap":62,"pw":70,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["GP",88,180],["GEM",90,-72],["CR",3,{"gap":60,"pw":72,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["G",340]]},
+{"id":85,"name":"Relentless","par":110,"gems":12,"segs":[["G",260],["GEM",140,-40],["SW",320,{"cx":160,"amp":60,"y":-16,"r":15,"sp":2.5,"ph":0}],["GEM",160,-90],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":22,"v":94,"ph":0}],["GEM",150,-100],["SP",280,100,40],["GEM","sp",-96],["STL",280,[100,170]],["GEM",135,-40],["CR",2,{"gap":58,"pw":76,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",340]]},
+{"id":86,"name":"Precision Master","par":110,"gems":12,"segs":[["G",260],["GEM",140,-40],["GP",96,160],["GEM",80,-72],["GP",96,160],["GEM",80,-72],["GP",94,170],["GEM",85,-72],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.4,"ph":0}],["GEM",170,-90],["BT",320,{"x0":100,"x1":240,"y":-46,"amp":22,"v":92,"ph":0}],["GEM",160,-100],["G",340]]},
+{"id":87,"name":"The Descent","par":112,"gems":12,"segs":[["G",260],["GEM",140,-40],["ST",3,{"gap":54,"rise":45,"pw":72,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["STL",280,[90,150,210]],["GEM",120,-40],["GEM",180,-40],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.4,"ph":0}],["GEM",170,-90],["SP",280,100,40],["GEM","sp",-96],["G",340]]},
+{"id":88,"name":"Storm & Steel","par":112,"gems":12,"segs":[["G",260],["GEM",140,-40],["BT",300,{"x0":90,"x1":230,"y":-44,"amp":24,"v":96,"ph":0}],["GEM",150,-100],["SW",320,{"cx":160,"amp":60,"y":-16,"r":15,"sp":2.5,"ph":0.4}],["GEM",160,-90],["BT",300,{"x0":90,"x1":230,"y":-48,"amp":22,"v":96,"ph":0.8}],["GEM",150,-100],["SW",320,{"cx":160,"amp":58,"y":-16,"r":15,"sp":2.5,"ph":1.2}],["GEM",160,-90],["G",340]]},
+{"id":89,"name":"No Mercy","par":114,"gems":12,"segs":[["G",260],["GEM",140,-40],["SP",280,100,40],["GEM","sp",-96],["CR",2,{"gap":60,"pw":74,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["STL",280,[90,160,220]],["GEM",125,-40],["GEM",190,-40],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":24,"v":94,"ph":0}],["GEM",150,-100],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.4,"ph":0}],["GEM",170,-90],["G",340]]},
+{"id":90,"name":"Master Trial","par":114,"gems":13,"segs":[["G",260],["GEM",140,-40],["GP",92,170],["GEM",85,-72],["SP",280,100,40],["GEM","sp",-96],["CR",3,{"gap":60,"pw":72,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":22,"v":94,"ph":0}],["GEM",150,-100],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.4,"ph":0}],["GEM",170,-90],["STL",280,[100,180]],["GEM",140,-40],["G",360]]},
+{"id":91,"name":"Brutal Entry","par":116,"gems":13,"segs":[["G",260],["GEM",140,-40],["SW",320,{"cx":160,"amp":60,"y":-16,"r":15,"sp":2.6,"ph":0}],["GEM",160,-90],["SP",280,100,40],["GEM","sp",-96],["SW",320,{"cx":160,"amp":60,"y":-16,"r":15,"sp":2.6,"ph":0.8}],["GEM",160,-90],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":24,"v":96,"ph":0}],["GEM",150,-100],["CR",2,{"gap":60,"pw":74,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",340]]},
+{"id":92,"name":"Falling Hell","par":116,"gems":13,"segs":[["G",260],["GEM",140,-40],["STL",280,[80,130,180,230]],["GEM",105,-40],["GEM",155,-40],["GEM",205,-40],["GP",85,180],["GEM",90,-72],["STL",280,[90,150,210]],["GEM",120,-40],["GEM",180,-40],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.5,"ph":0}],["GEM",170,-90],["G",340]]},
+{"id":93,"name":"Saw Apocalypse","par":118,"gems":13,"segs":[["G",260],["GEM",140,-40],["SW",320,{"cx":150,"amp":55,"y":-16,"r":15,"sp":2.6,"ph":0}],["GEM",150,-90],["SW",320,{"cx":170,"amp":58,"y":-16,"r":15,"sp":2.6,"ph":0.6}],["GEM",170,-90],["SW",320,{"cx":160,"amp":55,"y":-16,"r":15,"sp":2.6,"ph":1.2}],["GEM",160,-90],["SW",320,{"cx":165,"amp":55,"y":-16,"r":15,"sp":2.6,"ph":1.8}],["GEM",165,-90],["G",340]]},
+{"id":94,"name":"Bat Apocalypse","par":118,"gems":13,"segs":[["G",260],["GEM",140,-40],["BT",300,{"x0":90,"x1":230,"y":-40,"amp":26,"v":98,"ph":0}],["GEM",150,-100],["BT",300,{"x0":90,"x1":230,"y":-50,"amp":22,"v":98,"ph":0.4}],["GEM",150,-100],["SP",280,100,40],["GEM","sp",-96],["BT",300,{"x0":90,"x1":230,"y":-44,"amp":24,"v":96,"ph":0.8}],["GEM",150,-100],["BT",300,{"x0":90,"x1":230,"y":-48,"amp":22,"v":96,"ph":1.2}],["GEM",150,-100],["G",340]]},
+{"id":95,"name":"Crumble Nightmare","par":120,"gems":13,"segs":[["G",260],["GEM",140,-40],["CR",3,{"gap":62,"pw":70,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.5,"ph":0}],["GEM",170,-90],["CR",3,{"gap":62,"pw":70,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":22,"v":94,"ph":0}],["GEM",150,-100],["G",340]]},
+{"id":96,"name":"The Long Dark","par":120,"gems":14,"segs":[["G",260],["GEM",140,-40],["GP",94,170],["GEM",85,-72],["STL",280,[90,150,210]],["GEM",120,-40],["GEM",180,-40],["SP",280,100,40],["GEM","sp",-96],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":24,"v":96,"ph":0}],["GEM",150,-100],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.5,"ph":0}],["GEM",170,-90],["CR",2,{"gap":60,"pw":74,"land":240}],["GEM","lp0",-46],["GEM","lp1",-46],["G",340]]},
+{"id":97,"name":"Iron Will","par":122,"gems":14,"segs":[["G",260],["GEM",140,-40],["SP",280,100,40],["GEM","sp",-96],["ST",3,{"gap":54,"rise":45,"pw":72,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SW",320,{"cx":160,"amp":60,"y":-16,"r":15,"sp":2.6,"ph":0}],["GEM",160,-90],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":24,"v":96,"ph":0}],["GEM",150,-100],["STL",280,[100,180]],["GEM",140,-40],["G",340]]},
+{"id":98,"name":"Last Ascent","par":122,"gems":14,"segs":[["G",260],["GEM",140,-40],["CR",3,{"gap":62,"pw":70,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["ST",3,{"gap":54,"rise":44,"pw":72,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.5,"ph":0}],["GEM",170,-90],["SP",280,100,40],["GEM","sp",-96],["G",340]]},
+{"id":99,"name":"Penultimate","par":125,"gems":14,"segs":[["G",260],["GEM",140,-40],["SW",320,{"cx":160,"amp":60,"y":-16,"r":15,"sp":2.6,"ph":0}],["GEM",160,-90],["BT",300,{"x0":90,"x1":230,"y":-44,"amp":24,"v":98,"ph":0}],["GEM",150,-100],["STL",280,[90,150,210]],["GEM",120,-40],["GEM",180,-40],["SP",280,100,40],["GEM","sp",-96],["CR",3,{"gap":62,"pw":70,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["GEM","lp2",-46],["SW",340,{"cx":170,"amp":60,"y":-16,"r":15,"sp":2.6,"ph":0}],["GEM",170,-90],["G",340]]},
+{"id":100,"name":"The Summit","par":130,"gems":15,"segs":[["G",260],["GEM",140,-40],["GP",94,170],["GEM",85,-72],["SP",280,100,40],["GEM","sp",-96],["ST",2,{"gap":56,"rise":42,"pw":74,"land":200}],["GEM","lp0",-46],["GEM","lp1",-46],["BT",300,{"x0":90,"x1":230,"y":-46,"amp":24,"v":96,"ph":0}],["GEM",150,-100],["SW",320,{"cx":160,"amp":60,"y":-16,"r":15,"sp":2.6,"ph":0}],["GEM",160,-90],["STL",280,[90,150,210]],["GEM",120,-40],["GEM",180,-40],["CR",2,{"gap":60,"pw":74,"land":220}],["GEM","lp0",-46],["GEM","lp1",-46],["SP",280,100,40],["GEM","sp",-96],["BT",300,{"x0":90,"x1":230,"y":-44,"amp":24,"v":96,"ph":0.5}],["GEM",150,-100],["G",380]]}
+];
+
+
+function buildLevelFromSpec(spec) {
+    const Gd = [], P = [], SP = [], STa = [], SWa = [], BTa = [], GMa = [], CP = [];
+    let x = 0, segX = 0, lastSpike = null, lastPlatGroup = [];
+    const ground = (gx, w) => {
+        const g = { x: gx, y: GY, w, h: 70 };
+        Gd.push(g);
+        if (w >= 180 && (!CP.length || g.x - CP[CP.length - 1].x >= 720))
+            CP.push({ x: g.x + 26, y: GY - 34 });
+        return g;
+    };
+    const placeGem = (gx, gy) => { GMa.push({ x: gx - 10, y: GY + gy }); };
+    for (const cmd of spec.segs) {
+        const t = cmd[0];
+        if (t === 'G') {
+            segX = x; ground(x, cmd[1]); x += cmd[1];
+        } else if (t === 'GP') {
+            x += cmd[1]; segX = x; ground(x, cmd[2]); x += cmd[2];
+        } else if (t === 'SP') {
+            const w = cmd[1], sx = cmd[2], sw = cmd[3];
+            segX = x; ground(x, w);
+            const spk = { x: x + sx, y: GY - 24, w: sw, h: 24 };
+            SP.push(spk); lastSpike = spk;
+            x += w;
+        } else if (t === 'ST') {
+            const n = cmd[1], o = cmd[2] || {};
+            const gap0 = o.gap || 55, rise0 = o.rise || 35, pw0 = o.pw || 80, land = o.land || 220;
+            let ex = x, py = GY; lastPlatGroup = [];
+            for (let i = 0; i < n; i++) {
+                const gap = gap0, rise = rise0;
+                py = Math.max(320, py - rise);
+                const px = ex + gap, pw = pw0;
+                const p = { x: px, y: py, w: pw, h: 14, kind: 'p' };
+                P.push(p); lastPlatGroup.push(p); ex = px + pw;
+            }
+            const gap = gap0; segX = ex + gap; ground(segX, land); x = segX + land;
+        } else if (t === 'CR') {
+            const n = cmd[1], o = cmd[2] || {};
+            const gap0 = o.gap || 56, pw0 = o.pw || 82, land = o.land || 220;
+            let py = GY - 20 - (o.pyOff || 0), ex = x; lastPlatGroup = [];
+            for (let i = 0; i < n; i++) {
+                const gap = gap0, px = ex + gap, pw = pw0;
+                const py2 = i ? py - 20 : py;
+                const p = { x: px, y: py2, w: pw, h: 14, kind: 'c' };
+                P.push(p); lastPlatGroup.push(p); ex = px + pw; py = py2;
+            }
+            const gap = gap0; segX = ex + gap; ground(segX, land); x = segX + land;
+        } else if (t === 'STL') {
+            const w = cmd[1], xs = cmd[2] || [];
+            segX = x; ground(x, w);
+            for (const sx of xs) STa.push({ x: x + sx });
+            x += w;
+        } else if (t === 'BT') {
+            const w = cmd[1], o = cmd[2] || {};
+            segX = x; ground(x, w);
+            BTa.push({ x0: x + (o.x0||120), x1: x + (o.x1||w-80), y: GY + (o.y||-46), amp: o.amp||20, v: Math.min(o.v||80, 80), ph: o.ph||0 });
+            x += w;
+        } else if (t === 'SW') {
+            const w = cmd[1], o = cmd[2] || {};
+            segX = x; ground(x, w);
+            const amp = Math.min(o.amp||60, w/2 - 110);
+            SWa.push({ cx: x + (o.cx||w/2), amp: Math.max(20, amp), y: GY + (o.y||-16), r: o.r||15, sp: Math.min(o.sp||1.8, 90/Math.max(20,amp)), ph: o.ph||0 });
+            x += w;
+        } else if (t === 'GEM') {
+            const gx = cmd[1], gy = cmd[2] ?? -40;
+            if (gx === 'sp' && lastSpike) {
+                GMa.push({ x: lastSpike.x + lastSpike.w/2 - 10, y: GY + gy });
+            } else if (typeof gx === 'string' && gx.startsWith('lp')) {
+                const idx = parseInt(gx.slice(2), 10) || 0;
+                const p = lastPlatGroup[idx] || lastPlatGroup[lastPlatGroup.length-1];
+                if (p) GMa.push({ x: p.x + p.w/2 - 10, y: p.y + gy });
+            } else if (typeof gx === 'number') {
+                GMa.push({ x: segX + gx - 10, y: GY + gy });
+            }
+        }
+    }
+    // Ensure end ground and exit
+    if (!Gd.length) ground(0, 600);
+    const lastG = Gd[Gd.length - 1];
+    const minEnd = lastG.x + lastG.w;
+    const worldW = Math.max(minEnd + 120, x + 120);
+    if (lastG.x + lastG.w < worldW - 60) lastG.w = worldW - 60 - lastG.x;
+    // Ensure start area
+    if (Gd[0].x > 0) { Gd[0].w += Gd[0].x; Gd[0].x = 0; }
+    const exit = { x: worldW - 86, y: GY - 70, w: 54, h: 70 };
+    // Checkpoints on grounds
+    if (!CP.length) CP.push({ x: 26, y: GY - 34 });
+    let ci = 0;
+    for (const p of P) if (p.kind === 'c') p.ci = ci++;
+    // Deduplicate gems that are out of bounds or too close
+    const gems = GMa.filter(g => g.x > 40 && g.x < worldW - 120 && g.y > 40 && g.y < GY - 20);
+    const lvl = {
+        seed: spec.id || 1, worldW, ground: Gd, plats: P, spikes: SP, stals: STa, saws: SWa,
+        bats: BTa, gems, cps: CP, ncr: ci, exit,
+        solids: Gd.concat(P),
+        specId: spec.id, name: spec.name || ('Level ' + (spec.id||1)),
+        objective: spec.objective || { type: 'reach-exit', parTime: spec.par || 60, gemTarget: spec.gems || gems.length },
+        parTime: spec.par || 60,
+    };
+    if (!validateLevel(lvl)) {
+        // Fallback: keep handcrafted intent by using deterministic generator seeded from id
+        const fb = buildLevel(700000 + ((spec.id||1) * 97));
+        fb.specId = spec.id; fb.name = spec.name; fb.objective = lvl.objective; fb.parTime = lvl.parTime;
+        return fb;
+    }
+    return lvl;
+}
+
+function getCampaignLevel(n) {
+    const idx = Math.max(1, Math.min(CAMPAIGN.LEVELS, n|0)) - 1;
+    return buildLevelFromSpec(LEVELS[idx]);
+}
+
+function getEndlessLevel(n) {
+    // Level 101+ uses procedural generator seeded by level number.
+    const lvl = buildLevel(100000 + ((n|0) * 7919));
+    lvl.specId = n|0;
+    lvl.name = 'Endless Cave ' + (n|0);
+    lvl.objective = { type: 'reach-exit', parTime: 55 + Math.min(40, Math.floor(((n|0)-101)*0.5)), gemTarget: Math.min(lvl.gems.length, 8) };
+    lvl.parTime = lvl.objective.parTime;
+    return lvl;
+}
 /* ================= generator level (deterministik per seed) =================
    Batas aman (dari simulasi fisika): lompat penuh ~111px tinggi / ~156px jauh
    (bot 93%: ~145px). Gap datar <=112, tanjakan <=70 dengan gap <=72, dst. */
@@ -440,10 +696,11 @@ export function mount(root, context = {}) {
       category: context.category || META.category,
       hud: {
         keys: { items: "gems", time: "time" },
-        hiddenChips: ["level", "score", "hp"],
+        hiddenChips: ["score", "hp"],
       },
       info: [
         { raw: '<span class="gui-chip"><span data-status>Ready</span></span>' },
+        { raw: '<span class="gui-chip" data-levelwrap><span data-levelname>Level 1</span></span>' },
         { raw: '<span class="gui-chip" data-el="hearts"></span>' },
         { raw: '<span class="gui-chip"><span data-gemtotal>0</span> gems total</span>' },
         { raw: '<span class="gui-chip" data-bestwrap hidden>best <b data-best>&ndash;</b>s</span>' },
@@ -503,8 +760,8 @@ export function mount(root, context = {}) {
               "Touch the left third to run left, the middle to run right and the right third to jump.",
             ] },
             { title: "Rules", items: [
-              "A level is generated from a seed and verified reachable before you play.",
-              "Collect gems for points and reach the exit before your rival. You have three hearts.",
+              "Play through 100 handcrafted campaign levels. Level 101+ generates endless caves from a seed and verifies they are reachable.",
+              "Collect gems for points and reach the exit before your rival. You have three hearts. Clear a level to unlock the next.",
               "Both racers start together after a 3-second countdown: against a bot in AI mode, or a second player in room mode.",
               '<span class="gui-kbd">H</span> help &middot; <span class="gui-kbd">C</span> cheats &middot; <span class="gui-kbd">P</span> pause &middot; <span class="gui-kbd">R</span> restart.',
             ] },
@@ -572,7 +829,18 @@ export function mount(root, context = {}) {
     const cheats = { god: false, air: false, moon: false, speed: false, magnet: false, slow: false };
     const fx = [];
     const offs = [];
-    let best = readBest();
+    let progress = loadProgress();
+    let currentLevel = Math.max(1, progress.unlocked || 1);
+    let best = readBest(); // legacy, unused for campaign display but kept harmless
+    function getLevelForPlay(n) {
+        if (n <= CAMPAIGN.LEVELS) return getCampaignLevel(n);
+        return getEndlessLevel(n);
+    }
+    function levelLabel(n) { return n > CAMPAIGN.LEVELS ? 'Endless ' + n : 'Level ' + n; }
+    function currentLevelBest(n) {
+        const b = progress.best && progress.best[String(n)];
+        return Number.isFinite(b) && b > 0 ? b : null;
+    }
     let lastHudHp = -1, lastRivalHp = -1, lastStatus = "";
 
     const SLOT = [
@@ -830,7 +1098,9 @@ export function mount(root, context = {}) {
         if (me.hp !== lastHudHp) { lastHudHp = me.hp; heartsEl.innerHTML = heartsSVG(Math.max(0, me.hp)); }
         gemsEl.textContent = String(me.gct);
         timeEl.textContent = String(Math.floor(S.t));
-        if (best !== null) { bestWrap.removeAttribute("hidden"); bestEl.textContent = String(best); }
+        const b = (S.mode === "ai" && S.levelNum > 0) ? currentLevelBest(S.levelNum) : best;
+        if (b !== null) { bestWrap.removeAttribute("hidden"); bestEl.textContent = String(b); }
+        else { bestWrap.setAttribute("hidden", ""); }
         if (other.hp !== lastRivalHp) {
             lastRivalHp = other.hp;
             const name = S.mode === "ai" ? "BOT" : "RIVAL";
@@ -895,6 +1165,7 @@ export function mount(root, context = {}) {
         else if (S && S.phase === "play")
             setStatus(!S.racers[mySlot].go ? "Get ready…" : S.racers[mySlot].dead ? "Spectating" : "Racing");
         if (inLobby && !frozen && authority) updateLobby();
+        if (startBtn && !online) startBtn.textContent = "Start " + levelLabel(currentLevel);
     }
     function toggleHelp(on) {
         helpOpen = typeof on === "boolean" ? on : !helpOpen;
@@ -984,7 +1255,7 @@ export function mount(root, context = {}) {
         else if (act === "skip" && S.phase === "play" && !r.dead) {
             r.x = lvl.exit.x - 30; r.y = lvl.exit.y + 10; r.vx = 0; r.vy = 0; cheatUsed = true;
         }
-        else if (act === "newlvl") { cheatOpen = false; syncFreeze(); startGame(); }
+        else if (act === "newlvl") { cheatOpen = false; syncFreeze(); if (S?.mode === "ai") { currentLevel = Math.max(1, (S.levelNum||currentLevel) + 1); startGame(currentLevel); } else startGame(); }
     }
 
     /* ---------- input: keyboard + mouse + zona sentuh ---------- */
@@ -1081,8 +1352,14 @@ export function mount(root, context = {}) {
         if (t.closest("[data-exit]")) { onExit(); return; }
         if (t.closest("[data-pause]")) { togglePause(); return; }
         if (t.closest("[data-resume]")) { togglePause(false); return; }
-        if (t.closest("[data-restart]")) { if (authority && !frozen) startGame(); return; }
-        if (t.closest('[data-act="start"]')) { startGame(); return; }
+        if (t.closest("[data-restart]")) { if (authority && !frozen) startGame(S?.mode === "ai" ? (S.levelNum || currentLevel) : undefined); return; }
+        if (t.closest('[data-act="next"]')) {
+            if (authority && S && S.mode === "ai" && S.winner === mySlot) { currentLevel = Math.max(currentLevel, S.levelNum + 1); startGame(currentLevel); }
+            else if (authority) { startGame(); }
+            return;
+        }
+        if (t.closest('[data-act="restart-level"]')) { if (authority) startGame(S?.levelNum || currentLevel); return; }
+        if (t.closest('[data-act="start"]')) { startGame(S?.mode === "ai" ? currentLevel : undefined); return; }
         if (t.closest("[data-cheats]")) { toggleCheat(); return; }
         if (t.closest("[data-cheat-close]")) { toggleCheat(false); return; }
         const ch = t.closest("[data-cheat]");

@@ -120,6 +120,177 @@ river roast robot rocky`
     .split(/\s+/)
     .filter((w) => /^[a-z]{5}$/.test(w));
 
+
+const CAMPAIGN_KEY = "wordleCampaign_v1";
+const CAMPAIGN_SCHEMA = 1;
+const CAMPAIGN_TOTAL = 100;
+
+const LEVELS = [
+  { answer: "apple", clue: "Buah renyah, sering merah atau hijau", tries: 6 },
+  { answer: "house", clue: "Tempat orang tinggal", tries: 6 },
+  { answer: "happy", clue: "Perasaan senang dan gembira", tries: 6 },
+  { answer: "music", clue: "Nada dan lagu yang enak didengar", tries: 6 },
+  { answer: "light", clue: "Lawan dari gelap; menerangi ruangan", tries: 6 },
+  { answer: "bread", clue: "Makanan dari tepung yang dipanggang", tries: 6 },
+  { answer: "green", clue: "Warna rumput dan daun", tries: 6 },
+  { answer: "river", clue: "Aliran air besar menuju laut", tries: 6 },
+  { answer: "dance", clue: "Gerakan tubuh mengikuti irama", tries: 6 },
+  { answer: "laugh", clue: "Suara saat sesuatu terasa lucu", tries: 6 },
+  { answer: "chair", clue: "Perabot untuk duduk", tries: 6 },
+  { answer: "clock", clue: "Alat penunjuk waktu di dinding", tries: 6 },
+  { answer: "cloud", clue: "Gumpalan putih di langit", tries: 6 },
+  { answer: "heart", clue: "Organ yang memompa darah", tries: 6 },
+  { answer: "money", clue: "Alat tukar untuk membeli barang", tries: 6 },
+  { answer: "night", clue: "Waktu setelah matahari terbenam", tries: 6 },
+  { answer: "ocean", clue: "Lautan yang sangat luas", tries: 6 },
+  { answer: "pizza", clue: "Makanan bundar dengan topping keju", tries: 6 },
+  { answer: "queen", clue: "Ratu; pasangan raja", tries: 6 },
+  { answer: "beach", clue: "Tepi laut berpasir", tries: 6 },
+  { answer: "fruit", clue: "Makanan manis dari tanaman", tries: 6 },
+  { answer: "grape", clue: "Buah kecil yang tumbuh bergerombol", tries: 6 },
+  { answer: "lemon", clue: "Buah kuning yang rasanya asam", tries: 6 },
+  { answer: "mango", clue: "Buah tropis manis berwarna kuning", tries: 6 },
+  { answer: "peach", clue: "Buah lembut berkulit berbulu halus", tries: 6 },
+  { answer: "honey", clue: "Cairan manis dari lebah", tries: 6 },
+  { answer: "horse", clue: "Hewan tunggangan berkaki empat", tries: 6 },
+  { answer: "mouse", clue: "Hewan pengerat kecil", tries: 6 },
+  { answer: "panda", clue: "Beruang hitam putih pemakan bambu", tries: 6 },
+  { answer: "eagle", clue: "Burung pemangsa yang terbang tinggi", tries: 6 },
+  { answer: "piano", clue: "Alat musik dengan tuts hitam putih", tries: 6 },
+  { answer: "hotel", clue: "Tempat menginap saat bepergian", tries: 6 },
+  { answer: "plant", clue: "Makhluk hidup hijau yang tumbuh di tanah", tries: 6 },
+  { answer: "plate", clue: "Piring untuk menyajikan makanan", tries: 6 },
+  { answer: "crown", clue: "Hiasan kepala seorang raja atau ratu", tries: 6 },
+  { answer: "flame", clue: "Nyala api", tries: 6 },
+  { answer: "glass", clue: "Bahan bening; juga gelas minum", tries: 6 },
+  { answer: "brick", clue: "Batu bata untuk membangun dinding", tries: 6 },
+  { answer: "cabin", clue: "Rumah kecil dari kayu", tries: 6 },
+  { answer: "bench", clue: "Bangku panjang di taman", tries: 6 },
+  { answer: "begin", clue: "Mulai melakukan sesuatu", tries: 6 },
+  { answer: "bring", clue: "Membawa sesuatu ke suatu tempat", tries: 6 },
+  { answer: "build", clue: "Membangun atau membuat struktur", tries: 6 },
+  { answer: "carry", clue: "Membawa dengan tangan atau punggung", tries: 6 },
+  { answer: "catch", clue: "Menangkap sesuatu yang bergerak", tries: 6 },
+  { answer: "clean", clue: "Bersih; tidak kotor", tries: 6 },
+  { answer: "climb", clue: "Naik ke atas dengan tangan dan kaki", tries: 6 },
+  { answer: "count", clue: "Menghitung jumlah", tries: 6 },
+  { answer: "drive", clue: "Mengemudi kendaraan", tries: 6 },
+  { answer: "enjoy", clue: "Menikmati sesuatu dengan senang", tries: 6 },
+  { answer: "brave", clue: "Berani menghadapi bahaya", tries: 6 },
+  { answer: "diary", clue: "Buku harian untuk menulis cerita pribadi", tries: 6 },
+  { answer: "earth", clue: "Planet tempat kita hidup", tries: 6 },
+  { answer: "field", clue: "Lahan terbuka luas, sering untuk bertani", tries: 6 },
+  { answer: "fresh", clue: "Segar; baru", tries: 6 },
+  { answer: "giant", clue: "Sangat besar; raksasa", tries: 6 },
+  { answer: "grand", clue: "Megah dan besar", tries: 6 },
+  { answer: "guard", clue: "Penjaga; melindungi", tries: 6 },
+  { answer: "magic", clue: "Sihir; keajaiban", tries: 6 },
+  { answer: "noble", clue: "Mulia; bangsawan", tries: 6 },
+  { answer: "angel", clue: "Makhluk surgawi bersayap", tries: 6 },
+  { answer: "beast", clue: "Hewan buas; makhluk besar", tries: 6 },
+  { answer: "brain", clue: "Organ berpikir di kepala", tries: 6 },
+  { answer: "chess", clue: "Permainan papan strategi hitam putih", tries: 6 },
+  { answer: "coast", clue: "Garis pantai", tries: 6 },
+  { answer: "crane", clue: "Burung berleher panjang; juga alat angkat", tries: 6 },
+  { answer: "drift", clue: "Hanyut terbawa arus", tries: 6 },
+  { answer: "crash", clue: "Tabrakan keras yang tiba-tiba", tries: 6 },
+  { answer: "ghost", clue: "Hantu; roh", tries: 6 },
+  { answer: "globe", clue: "Bola dunia", tries: 6 },
+  { answer: "orbit", clue: "Jalur melingkar benda langit", tries: 6 },
+  { answer: "polar", clue: "Berkaitan dengan kutub", tries: 6 },
+  { answer: "pride", clue: "Rasa bangga; kebanggaan", tries: 6 },
+  { answer: "radar", clue: "Alat pendeteksi objek dengan gelombang", tries: 6 },
+  { answer: "rival", clue: "Lawan; saingan", tries: 6 },
+  { answer: "roast", clue: "Memanggang dengan panas", tries: 6 },
+  { answer: "metal", clue: "Bahan keras seperti besi atau emas", tries: 6 },
+  { answer: "blast", clue: "Ledakan kuat yang tiba-tiba", tries: 6 },
+  { answer: "blade", clue: "Bilah tajam pada pisau atau pedang", tries: 6 },
+  { answer: "claim", clue: "Klaim; menyatakan sesuatu sebagai milik", tries: 6 },
+  { answer: "badge", clue: "Lencana atau tanda pengenal", tries: 6 },
+  { answer: "clerk", clue: "Pegawai administrasi atau kasir", tries: 6 },
+  { answer: "crisp", clue: "Renyah dan segar", tries: 6 },
+  { answer: "cloth", clue: "Kain untuk pakaian atau lap", tries: 6 },
+  { answer: "kneel", clue: "Berlutut", tries: 6 },
+  { answer: "moral", clue: "Ajaran tentang benar dan salah", tries: 6 },
+  { answer: "nurse", clue: "Perawat di rumah sakit", tries: 6 },
+  { answer: "plaza", clue: "Alun-alun atau lapangan kota", tries: 6 },
+  { answer: "pound", clue: "Satuan berat; juga memukul", tries: 6 },
+  { answer: "proud", clue: "Merasa bangga", tries: 6 },
+  { answer: "ankle", clue: "Pergelangan kaki", tries: 5 },
+  { answer: "choir", clue: "Kelompok penyanyi paduan suara", tries: 5 },
+  { answer: "chord", clue: "Gabungan nada dalam musik", tries: 5 },
+  { answer: "cliff", clue: "Tebing curam di tepi laut", tries: 5 },
+  { answer: "quick", clue: "Cepat; bergerak dengan laju tinggi", tries: 5 },
+  { answer: "otter", clue: "Hewan air pemakan ikan yang lucu", tries: 5 },
+  { answer: "onion", clue: "Bumbu dapur berlapis-lapis", tries: 5 },
+  { answer: "charm", clue: "Daya tarik; pesona", tries: 5 },
+  { answer: "eager", clue: "Sangat bersemangat; antusias", tries: 5 },
+  { answer: "rocky", clue: "Medan berbatu; penuh batu karang", tries: 5 }
+];
+
+function loadCampaign() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY));
+    if (raw && raw.schemaVersion === CAMPAIGN_SCHEMA) {
+      return {
+        schemaVersion: CAMPAIGN_SCHEMA,
+        unlocked: Math.max(1, Math.min(CAMPAIGN_TOTAL + 9999, raw.unlocked | 0)),
+        bestLevel: Math.max(0, raw.bestLevel | 0),
+      };
+    }
+  } catch (_) {}
+  return { schemaVersion: CAMPAIGN_SCHEMA, unlocked: 1, bestLevel: 0 };
+}
+
+function saveCampaign(p) {
+  try {
+    localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({
+      schemaVersion: CAMPAIGN_SCHEMA,
+      unlocked: Math.max(1, p.unlocked | 0),
+      bestLevel: Math.max(0, p.bestLevel | 0),
+    }));
+  } catch (_) {}
+}
+
+function seededRand(seed) {
+  let t = seed >>> 0;
+  return function () {
+    t += 0x6D2B79F5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function generateEndlessLevel(levelNum, prevAnswer) {
+  const rand = seededRand(((levelNum * 0x9E3779B1) ^ 0xA5C34D29) >>> 0);
+  const recent = new Set();
+  if (prevAnswer) recent.add(prevAnswer);
+  // Avoid repeating recent campaign tail and a small window of prior endless levels.
+  const tailStart = Math.max(0, CAMPAIGN_TOTAL - 12);
+  for (let i = tailStart; i < CAMPAIGN_TOTAL; i++) recent.add(LEVELS[i].answer);
+  for (let n = Math.max(CAMPAIGN_TOTAL + 1, levelNum - 8); n < levelNum; n++) {
+    const r2 = seededRand(((n * 0x9E3779B1) ^ 0xA5C34D29) >>> 0);
+    for (let k = 0; k < 4; k++) recent.add(WORDS[Math.floor(r2() * WORDS.length)]);
+  }
+  let answer = WORDS[Math.floor(rand() * WORDS.length)];
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const cand = WORDS[Math.floor(rand() * WORDS.length)];
+    if (!recent.has(cand)) { answer = cand; break; }
+  }
+  const tries = levelNum >= 130 ? 5 : 6;
+  return { id: levelNum, answer, clue: "Level endless - tebak kata acak dari kamus", tries, endless: true };
+}
+
+function getLevel(levelNum, prevAnswer) {
+  if (levelNum <= CAMPAIGN_TOTAL) {
+    const d = LEVELS[levelNum - 1];
+    return { id: levelNum, answer: d.answer, clue: d.clue, tries: d.tries || BASE_TRIES, endless: false };
+  }
+  return generateEndlessLevel(levelNum, prevAnswer);
+}
+
+
 const LEN = 5;
 const BASE_TRIES = 6;
 const MAX_TRIES = 10; // batas atas setelah cheat tambah kesempatan
@@ -143,7 +314,7 @@ function scoreGuess(g, answer) {
     return res;
 }
 
-/* Pilih kata acak yang berbeda dari ronde sebelumnya. */
+/* Pilih kata acak yang berbeda dari ronde sebelumnya (fallback/endless legacy). */
 function makeLevel(prevAnswer, rand) {
     const r = rand || Math.random;
     for (let attempt = 0; attempt < 80; attempt++) {
@@ -181,7 +352,6 @@ export function mount(root, context = {}) {
     let cur = "";
     let lastLevel = -1;
     let resultClosed = -1;
-    let bestSaved = -1;
     let peeked = false;
     let deadMarked = false;
     let showHelp = true, showCheats = false, paused = false;
@@ -235,22 +405,8 @@ export function mount(root, context = {}) {
     }
     function syncFreeze() { if (frozen()) freezeTimers(); else thawTimers(); }
 
-    function readBest() {
-        try {
-            const v = parseInt(localStorage.getItem(META.bestKey), 10);
-            return Number.isFinite(v) && v > 0 ? v : null;
-        } catch (err) {
-            return null;
-        }
-    }
-    function saveBest(v) {
-        try {
-            localStorage.setItem(META.bestKey, String(v));
-        } catch (err) {
-            /* abaikan: storage mungkin diblokir */
-        }
-    }
-    let best = readBest();
+    let campaign = loadCampaign();
+    function persistCampaign() { saveCampaign(campaign); }
 
     /* "How to play" selalu tampil lebih dulu setiap kali masuk game. */
 
@@ -291,7 +447,7 @@ export function mount(root, context = {}) {
               "Tebak kata bahasa Inggris 5 huruf yang tersembunyi. Kamu punya 6 kesempatan.",
               "Hijau = huruf dan posisi benar. Kuning = huruf ada tapi posisinya salah. Abu = huruf tidak ada di kata.",
               "Setelah 2 tebakan salah, petunjuk tentang kata muncul otomatis (huruf awal dan jumlah vokal; huruf akhir setelah 4 salah).",
-              "Tombol Cheat membuka bantuan ekstra. Ronde yang memakai cheat tidak dicatat sebagai rekor.",
+              "Tombol Cheat membuka bantuan ekstra. Level yang memakai cheat tidak menyimpan progres campaign.",
             ] },
             { title: "Contoh", paragraphs: [
               '<div class="wl-exrow"><span class="wl-ex ok">C</span><span class="wl-ex no">R</span><span class="wl-ex near">A</span><span class="wl-ex near">N</span><span class="wl-ex no">E</span></div>',
@@ -308,7 +464,7 @@ export function mount(root, context = {}) {
           title: "Cheats",
           closeLabel: "Close", closeAction: "cheats-close",
           paragraphs: [
-            '<p class="wl-warn">Memakai cheat membuat ronde ini tidak dihitung untuk skor terbaik.</p>',
+            '<p class="wl-warn">Memakai cheat membuat level ini tidak menyimpan progres campaign.</p>',
             '<div class="wl-peek" data-peek hidden></div>',
             '<div class="wl-pattern" data-cheatpattern></div>',
           ],
@@ -329,7 +485,7 @@ export function mount(root, context = {}) {
         result: {
           title: '<span class="wl-res-title" data-res-title>Hasil</span>',
           body: '<p data-res-sub></p>',
-          primary: "Ronde berikutnya", primaryAction: "restart",
+          primary: "Level berikutnya", primaryAction: "restart",
           actions: [{ label: "Lihat papan", attrs: ' data-act="close-result"' }],
         },
       },
@@ -439,11 +595,13 @@ export function mount(root, context = {}) {
         syncFreeze(); render();
     }
     function doRestart() {
+        const prev = state;
         resultClosed = -1;
         showCheats = false;
         paused = false;
         cur = "";
-        state = createRound(state ? state.level + 1 : 1, state ? state.answer : null);
+        const nextLevel = !prev ? Math.max(1, campaign.unlocked) : (prev.status === "won" ? prev.level + 1 : prev.level);
+        state = createRound(nextLevel, prev ? prev.answer : null);
         render();
     }
 
@@ -468,15 +626,17 @@ export function mount(root, context = {}) {
 
     /* ---------- state & aksi (pola template) ---------- */
     function createRound(level, prevAnswer) {
-        const lv = makeLevel(prevAnswer);
+        const lv = getLevel(level, prevAnswer);
         return {
             level,
             answer: lv.answer,
+            clue: lv.clue || "",
             rows: [],
-            tries: BASE_TRIES,
+            tries: Math.max(1, Math.min(MAX_TRIES, lv.tries || BASE_TRIES)),
             reveals: [],
             cheated: false,
             status: "playing", // playing | won | lost
+            endless: !!lv.endless,
         };
     }
 
@@ -492,7 +652,7 @@ export function mount(root, context = {}) {
             cur = "";
             peeked = false;
             deadMarked = false;
-            setMsg("Ronde " + state.level + ": tebak kata 5 huruf.");
+            setMsg("Level " + state.level + ": tebak kata 5 huruf." + (state.clue ? " Petunjuk: " + state.clue : ""));
         }
 
         ensureBoard(myTries);
@@ -526,7 +686,7 @@ export function mount(root, context = {}) {
 
         hudLevel.textContent = state.level;
         hudTry.textContent = (playing ? Math.min(myRows.length + 1, myTries) : myRows.length) + "/" + myTries;
-        ui.setChip("best", best ? best + " tebakan" : "-");
+        ui.setChip("best", campaign.bestLevel > 0 ? "Lv " + campaign.bestLevel : "-");
         ui.setButton("cheats", {
             active: state.cheated,
             label: state.cheated ? "Cheat aktif" : "Cheat",
@@ -537,11 +697,13 @@ export function mount(root, context = {}) {
         });
 
         const wrong = myRows.length;
-        const showHint = playing && wrong >= 2;
         const hasReveal = state.reveals.length > 0;
-        hintCard.hidden = !showHint && !hasReveal;
-        hintTextEl.hidden = !showHint;
-        hintTextEl.textContent = showHint ? hintText(state.answer, wrong) : "";
+        const levelClue = state.clue || "";
+        const progHint = playing && wrong >= 2 ? hintText(state.answer, wrong) : "";
+        const showClue = Boolean(levelClue);
+        hintCard.hidden = !showClue && !progHint && !hasReveal;
+        hintTextEl.hidden = !showClue && !progHint;
+        hintTextEl.textContent = [showClue ? "Level " + state.level + ": " + levelClue : "", progHint].filter(Boolean).join(" • ");
         hintPattern.hidden = !hasReveal;
         hintPattern.innerHTML = patternHtml(state.reveals, state.answer);
         cheatPattern.innerHTML = patternHtml(state.reveals, state.answer);
@@ -550,25 +712,29 @@ export function mount(root, context = {}) {
 
         if (!playing) {
             setStatus(state.status === "won" ? "Menang" : "Kalah", false);
-            if (state.status === "won" && !state.cheated && bestSaved !== state.level) {
-                bestSaved = state.level;
-                const used = myRows.length;
-                if (!best || used < best) {
-                    best = used;
-                    saveBest(best);
-                    ui.setChip("best", best + " tebakan");
+            if (state.status === "won" && !state.cheated) {
+                const nextUnlock = Math.max(campaign.unlocked, state.level + 1);
+                const nextBest = Math.max(campaign.bestLevel, state.level);
+                if (nextUnlock !== campaign.unlocked || nextBest !== campaign.bestLevel) {
+                    campaign = { ...campaign, unlocked: nextUnlock, bestLevel: nextBest };
+                    persistCampaign();
+                    ui.setChip("best", "Lv " + campaign.bestLevel);
                 }
             }
             if (resultClosed !== state.level) {
                 const ans = state.answer.toUpperCase();
+                const resPrimary = resultOv.querySelector('[data-act="restart"]');
                 if (state.status === "won") {
-                    resTitle.textContent = "Kamu menang!";
+                    resTitle.textContent = state.level >= CAMPAIGN_TOTAL ? "Level 100 selesai!" : "Level selesai!";
                     resTitle.className = "wl-res-title win";
-                    resSub.textContent = "Kata " + ans + " ditemukan dalam " + myRows.length + " tebakan." + (state.cheated ? " Ronde ini memakai cheat, jadi tidak dicatat sebagai rekor." : "");
+                    const nextMsg = state.level >= CAMPAIGN_TOTAL ? " Endless mode terbuka dari level 101+." : " Lanjut ke level " + (state.level + 1) + ".";
+                    resSub.textContent = "Kata " + ans + " ditemukan dalam " + myRows.length + " tebakan." + (state.cheated ? " Level ini memakai cheat, jadi progres campaign tidak disimpan." : nextMsg);
+                    if (resPrimary) resPrimary.textContent = "Level berikutnya";
                 } else {
                     resTitle.textContent = "Belum berhasil";
                     resTitle.className = "wl-res-title lose";
-                    resSub.textContent = "Kesempatan habis. Jawabannya: " + ans + ". Coba lagi di ronde berikutnya.";
+                    resSub.textContent = "Kesempatan habis. Jawabannya: " + ans + ". Coba lagi level ini.";
+                    if (resPrimary) resPrimary.textContent = "Coba lagi";
                 }
             }
         } else {
@@ -634,7 +800,7 @@ export function mount(root, context = {}) {
             render();
             return;
         }
-        if (!playing) { setMsg("Cheat hanya aktif selama ronde berjalan."); return; }
+        if (!playing) { setMsg("Cheat hanya aktif selama level berjalan."); return; }
         state.cheated = true;
         if (kind === "dead") {
             deadMarked = true;
@@ -739,7 +905,7 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", onKey);
 
-    state = createRound(1, null);
+    state = createRound(Math.max(1, campaign.unlocked), null);
     render(); // showHelp true -> modal How to play muncul terlebih dahulu
 
     return {

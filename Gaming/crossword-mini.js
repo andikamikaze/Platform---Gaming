@@ -207,6 +207,128 @@ DICT.split("|").forEach((pair) => {
     });
 });
 
+/* =============================================================
+   CAMPAIGN - 100 level predefined handcrafted (statis di file ini)
+   + generator endless mulai level 101+. Progress diversioning.
+   ============================================================= */
+const CAMPAIGN_LEVELS = 100;
+const STORAGE_KEY = "crosswordMiniCampaign_v1";
+const PROGRESS_SCHEMA = 1;
+
+function mulberry32(a) {
+    return function () {
+        let t = a += 0x6D2B79F5;
+        t = Math.imul(t ^ t >>> 15, t | 1);
+        t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+}
+
+/* 100 puzzle 5x5 terkurasi. Setiap entri: { sol } dengan sol = 25 char
+   ('.' = kotak hitam, huruf = solusi). Kata/clue diturunkan dari kamus. */
+const LEVELS = [
+    { id: 1, sol: "BAG.OE.OILA.A.DRULE......" },
+    { id: 2, sol: "BRAINU..N.DESK...P..IVY.." },
+    { id: 3, sol: "ICE...U.Y.OTTERI..S.LID.." },
+    { id: 4, sol: "..T..WIRE.I.U.RGAS.U..TAG" },
+    { id: 5, sol: "..M..FROG.L.U.CYES.A..EAR" },
+    { id: 6, sol: "..SIT..E.O.STEW.P.A..YARD" },
+    { id: 7, sol: "CUP.O..E.A.PARK.A.I..NAP." },
+    { id: 8, sol: "....SMUSICI.O.EN.I.NE.LIE" },
+    { id: 9, sol: "..MAN.W.R.TORCH.O..AODD.T" },
+    { id: 10, sol: "STAR..I...JELLY..A.EBOW.S" },
+    { id: 11, sol: "LATER..O.U.SEED.K..EEYE.." },
+    { id: 12, sol: ".NEST.E..ASTEELI.Y.EX.E.." },
+    { id: 13, sol: "B.ASHA..I.YOUTH..S..SHED." },
+    { id: 14, sol: "WHEELI..L.TEAM.C.R..HIT.." },
+    { id: 15, sol: "..MANR...UORBITP.O..E.WIN" },
+    { id: 16, sol: "VASE..C...YEASTA..I.M.SPY" },
+    { id: 17, sol: "A.BOXR.A..CORN..N...PEACH" },
+    { id: 18, sol: "PARK.U.U..MONTHP..O...GYM" },
+    { id: 19, sol: "ICE.O.U..A.PACK..R..UNCLE" },
+    { id: 20, sol: ".MIX...C.MOPERA.I..TSTAR." },
+    { id: 21, sol: "..OLD.R.O.LAUGH.I..A.NEST" },
+    { id: 22, sol: ".ROSE..I.ARULER...N.CARD." },
+    { id: 23, sol: ".BAG...N..LATERO..Y.TOWER" },
+    { id: 24, sol: "SOFA.I.A..NORTH.W.O..NAP." },
+    { id: 25, sol: ".OUT..I..ACLOUDU.W.DTEN.." },
+    { id: 26, sol: ".FROG.U.U.KNOT.I.L..T.DOG" },
+    { id: 27, sol: ".PLOT.A.W..DOLL..N.O.WEST" },
+    { id: 28, sol: "..PUTO..S.LASERD.P.I..YAM" },
+    { id: 29, sol: "..TOPA.O.ESHEETH..G..DIG." },
+    { id: 30, sol: ".TASK.W.A.SOAP.I.R..NAME." },
+    { id: 31, sol: ".USE.O.H.PWHEELL.E.A..TRY" },
+    { id: 32, sol: "ELM.C.O..ASTAMP..P..SCENE" },
+    { id: 33, sol: "S.CARASH.IP.A.V.MINE..R.R" },
+    { id: 34, sol: "GUEST.S.O.PEACHI..K.GAS.." },
+    { id: 35, sol: "TOOTHE..O.NOSE...E..OCEAN" },
+    { id: 36, sol: "TRAINE..C.MINE.P.A..O.PAY" },
+    { id: 37, sol: "TRUST.A.O.STICKP..K.YAM.." },
+    { id: 38, sol: "CAT..R.INKO.D.IWHEATN...E" },
+    { id: 39, sol: "SPICE.O..LSTORM...I.SOUP." },
+    { id: 40, sol: "BRAVEE....LUNCHT.A.I..PET" },
+    { id: 41, sol: "..S..STAMPO.L.OA.APEPAD.T" },
+    { id: 42, sol: "..OAK.W..IGIANT.S.E.WHITE" },
+    { id: 43, sol: "OCEANU..R.TOOTH..R...BEAR" },
+    { id: 44, sol: "A.BOWR...ICHESS..N.HRUDE." },
+    { id: 45, sol: "ORBITU..N.TALK..I...TRUST" },
+    { id: 46, sol: "POINTA..A.TULIP.S.L.SET.." },
+    { id: 47, sol: "..M.MSLOPEO.N.AA.EATPAY.." },
+    { id: 48, sol: "..M.HSCENEE.T.AEYE.R..RAT" },
+    { id: 49, sol: "..M.S.POETA.U.ASIT.MH.HIP" },
+    { id: 50, sol: "LOG..A...BSTONEE.L.ARED.R" },
+    { id: 51, sol: "ELM.A.I..STEACHO..A.E.SPY" },
+    { id: 52, sol: "E.AIDA.I..TORCH.W..U.NEST" },
+    { id: 53, sol: "NEST.A.K..PRIZE.E..NADD.D" },
+    { id: 54, sol: ".TWO..O..TSPACEU.N.ANET.M" },
+    { id: 55, sol: "WIG.TI...OTABLE.X.O.TENT." },
+    { id: 56, sol: "SEW.B.Y..AREPLYO..I.W.SPY" },
+    { id: 57, sol: "M.CUTA.A.RREPLYK..I..CUP." },
+    { id: 58, sol: "KOALA..S.D.SHED.E.A.STAR." },
+    { id: 59, sol: "A.POPS.A.AHONEY...A..PARK" },
+    { id: 60, sol: "RAW.PO.A.AWORRY...I..GAME" },
+    { id: 61, sol: "NET..A.E.FPIANO.N..XSKIN." },
+    { id: 62, sol: "SIN.P.C..IHEARTI.R..T.TAG" },
+    { id: 63, sol: "W.PUBI.I.ASUGARH..R..LOT." },
+    { id: 64, sol: "JELLYA..O.WASTE..U.A..NET" },
+    { id: 65, sol: "SOUTHT.N..O.C.RVALUEE.E.D" },
+    { id: 66, sol: "C.PALONE..A.N.BSENSET.Y.T" },
+    { id: 67, sol: "OIL.WN.O.AEIGHT....CRANCH" },
+    { id: 68, sol: ".STEWB.I..EIGHTL.E.IT.RIP" },
+    { id: 69, sol: "E.SETM.H.IBREADE.E.ERAT.." },
+    { id: 70, sol: ".SWIM..H.IOCEANU.E.ETILE." },
+    { id: 71, sol: "C.LIPA.A.ITOWEL....OQUILT" },
+    { id: 72, sol: "L.JOYA.U.ATHICKE.C..R.ELM" },
+    { id: 73, sol: "SKI.O..V.CSTONEI.R.APAY.N" },
+    { id: 74, sol: "C.DIML...EORBITU.A.ADRY.L" },
+    { id: 75, sol: "HAT.FA.W.ISTONET...LE.BUD" },
+    { id: 76, sol: "W.COWI.A..NORTHD...UYEAST" },
+    { id: 77, sol: "SKY.TO.A.IUNCLEN.H..D.TOE" },
+    { id: 78, sol: "..S.BLATERI.O.AMAN.VE.EYE" },
+    { id: 79, sol: "RADIO....WSKILLI..I.PRIDE" },
+    { id: 80, sol: "NET.B..O.UCHESS.I.E.SPEED" },
+    { id: 81, sol: "UPPER.I...BEACHE.D.AE.DRY" },
+    { id: 82, sol: "PRIZE.I.O..MOON..W.OSALAD" },
+    { id: 83, sol: "HIT.O..W.WSPOONA..L.PANDA" },
+    { id: 84, sol: "NECK.O..I.TOOTHE.I.E.PLAN" },
+    { id: 85, sol: "APE.PR.A.ACORAL.U.I..TIDE" },
+    { id: 86, sol: "CHESS..L.IROBINA.O..TOWER" },
+    { id: 87, sol: "SPOT.T.R.SELBOWE.I.ILOT.M" },
+    { id: 88, sol: "WATCHA.R..SMELLT.A.OEAT.W" },
+    { id: 89, sol: "S.PAWT.A.HAPPLEI.E.AR.RAT" },
+    { id: 90, sol: "FRUIT.O.D.SWEETE..A.APPLE" },
+    { id: 91, sol: "VOTE.I.E.TSNAKEI.C.NT.HOT" },
+    { id: 92, sol: "RUSH.A.T.BWHOLE..R.LROYAL" },
+    { id: 93, sol: "SCENET....RULERA.O.UWAGON" },
+    { id: 94, sol: "MAPLEA.I.ASTAIRK.N...ROLL" },
+    { id: 95, sol: ".STAR..R.USMELLE.A.EWATER" },
+    { id: 96, sol: "SEAL.A..I.LASERA.E.IDREAM" },
+    { id: 97, sol: "ZOO.S.W..MSLICEI.V.LROYAL" },
+    { id: 98, sol: "STRAW..E.AUNDER.E.L.STAMP" },
+    { id: 99, sol: "OPERA.E..PSAUCEA..A.PEARL" },
+    { id: 100, sol: "LUNCHO..A.TOOTH.I..OSLEEP" },
+];
+
 /* Puzzle cadangan (hasil generator, tervalidasi) bila generator
    kehabisan waktu - permainan selalu punya level yang valid. */
 const FALLBACKS = [
@@ -214,6 +336,51 @@ const FALLBACKS = [
     { sol: "LEMONE..I.APPLER.I.ANIGHT", words: [["APPLE", "across", 2, 0], ["LEARN", "down", 0, 0], ["OIL", "down", 0, 3], ["NIGHT", "across", 4, 0], ["LEMON", "across", 0, 0], ["EAT", "down", 2, 4], ["PIG", "down", 2, 2]] },
     { sol: "..POPW.I.AOCEANO..I.D.ARM", words: [["OCEAN", "across", 2, 0], ["AIR", "down", 2, 3], ["ARM", "across", 4, 2], ["WOOD", "down", 1, 0], ["PIE", "down", 0, 2], ["PAN", "down", 0, 4], ["POP", "across", 0, 2]] },
 ];
+
+function puzzleFromSol(sol) {
+    const grid = String(sol).split("").map((ch) => (ch === "." ? null : ch));
+    return buildPuzzle(grid);
+}
+
+function getLevel(levelNum) {
+    const n = Math.max(1, Math.floor(levelNum));
+    if (n <= CAMPAIGN_LEVELS) {
+        const entry = LEVELS[n - 1] || FALLBACKS[0];
+        const p = puzzleFromSol(entry.sol);
+        p.levelNum = n;
+        p.endless = false;
+        return p;
+    }
+    const rng = mulberry32((n * 1103515245 + 12345) >>> 0);
+    const p = generatePuzzle(rng);
+    p.levelNum = n;
+    p.endless = true;
+    return p;
+}
+
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (raw && raw.schema === PROGRESS_SCHEMA) {
+            return {
+                schema: PROGRESS_SCHEMA,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Math.floor(Number(raw.unlocked) || 1))),
+                completed: Math.max(0, Math.min(CAMPAIGN_LEVELS + 9999, Math.floor(Number(raw.completed) || 0))),
+            };
+        }
+    } catch {}
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, completed: 0 };
+}
+
+function saveProgress(p) {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.floor(p.unlocked || 1)),
+            completed: Math.max(0, Math.floor(p.completed || 0)),
+        }));
+    } catch {}
+}
 
 function pick(arr, rng) { return arr[Math.floor(rng() * arr.length)]; }
 
@@ -351,7 +518,7 @@ function generatePuzzle(rng) {
 }
 
 /* Diekspos untuk pengujian (opsional, tidak dibaca oleh manifest). */
-export const _test = { generatePuzzle, buildPuzzle, crisscross, WORDS, FALLBACKS };
+export const _test = { generatePuzzle, buildPuzzle, crisscross, WORDS, FALLBACKS, LEVELS, CAMPAIGN_LEVELS, getLevel, puzzleFromSol, STORAGE_KEY, PROGRESS_SCHEMA };
 
 /* =============================================================
    MOUNT - singleplayer. Isi semua kotak putih pada grid 5x5.
@@ -361,12 +528,14 @@ export const _test = { generatePuzzle, buildPuzzle, crisscross, WORDS, FALLBACKS
 export function mount(root, context = {}) {
   ensureGameStyle(META.id, GAME_CSS);
     const { onExit = () => { } } = context;
+    let progress = loadProgress();
+    let levelNum = Math.max(1, progress.unlocked || 1);
     let state = null;
 
     let sel = 0;
     let dir = "across";
     let builtId = null;
-    let announcedRound = 0;
+    let announcedLevel = 0;
     let cheatOpen = false;
     /* Panduan internal tampil lebih dulu setiap kali game dibuka. */
     let helpOpen = true;
@@ -420,7 +589,7 @@ export function mount(root, context = {}) {
     const ui = createGameShell(root, {
       prefix: "cw",
       category: context.category || META.category,
-      hud: { chips: [{ key: "round", label: "ROUND", value: "R1" }] },
+      hud: { chips: [{ key: "level", label: "LEVEL", value: "1/" + CAMPAIGN_LEVELS }] },
       info: [
         { raw: '<span class="gui-chip" data-hud="status">Ready</span>' },
         { raw: '<span class="gui-chip cw-chip"><b data-hud="score">0</b> letters</span>' },
@@ -453,8 +622,9 @@ export function mount(root, context = {}) {
         result: {
           title: '<span data-result-title>Puzzle complete</span>',
           body: '<p class="cw-result-sub" data-result-sub>0 letters · 0 misses</p>',
-          note: "Press Enter for a new puzzle",
-          primary: "New puzzle", primaryAction: "restart",
+          note: "Press Enter for next level · R to replay",
+          primary: "Next level", primaryAction: "next",
+          secondary: "Replay", secondaryAction: "restart",
         },
         pause: {
           title: "Paused",
@@ -502,7 +672,7 @@ export function mount(root, context = {}) {
     /* UI-kit alias: tombol overlay memakai data-act lama. */
     root.querySelectorAll("[data-ui-action]").forEach((b) => {
       const a = b.dataset.uiAction;
-      if (a === "close-cheats" || a === "resume") b.dataset.act = a;
+      if (a === "close-cheats" || a === "resume" || a === "next" || a === "restart") b.dataset.act = a;
     });
 
     const $ = (s) => root.querySelector(s);
@@ -515,7 +685,7 @@ export function mount(root, context = {}) {
     const dirBtn = $("[data-dirbtn]");
     const hud = {
         status: $('[data-hud="status"]'),
-        round: $('[data-hud="round"]'),
+        level: $('[data-hud="level"]'),
         score: $('[data-hud="score"]'),
         misses: $('[data-hud="misses"]'),
         left: $('[data-hud="left"]'),
@@ -568,26 +738,41 @@ export function mount(root, context = {}) {
     };
     const isComplete = () => emptyCells().length === 0;
 
-    function newRound() {
+    function makeState(n) {
+        const p = getLevel(n);
         return {
-            puzzle: generatePuzzle(),
+            puzzle: p,
             filled: new Array(N * N).fill(""),
             score: 0,
             misses: 0,
             over: false,
             last: null,
-            round: state ? state.round + 1 : 1,
+            levelNum: p.levelNum,
         };
     }
 
-    function finish() { state.over = true; }
+    function finish() {
+        state.over = true;
+        if (state.levelNum >= progress.unlocked) {
+            progress.unlocked = Math.min(state.levelNum + 1, CAMPAIGN_LEVELS + 9999);
+        }
+        if (state.levelNum > progress.completed) {
+            progress.completed = state.levelNum;
+        }
+        saveProgress(progress);
+    }
 
     /* HUD + overlays: satu tempat menjaga label dan visibilitas. */
+    function levelLabel(n) {
+        const ln = Math.max(1, Math.floor(n || 1));
+        return ln > CAMPAIGN_LEVELS ? "ENDLESS " + ln : ln + "/" + CAMPAIGN_LEVELS;
+    }
+
     function syncUI() {
         const s = state;
         const ready = Boolean(s && s.puzzle);
         hud.status.textContent = ready ? (s.over ? "Complete" : "Solving") : "Ready";
-        hud.round.textContent = "R" + (s ? s.round : 1);
+        hud.level.textContent = levelLabel(s ? s.levelNum : levelNum);
         if (ready) {
             hud.score.textContent = String(s.score);
             hud.misses.textContent = String(s.misses);
@@ -645,13 +830,27 @@ export function mount(root, context = {}) {
         if (keysLabel) keysLabel.textContent = showKeys ? "Hide keys" : "Keys";
         keysEl.querySelectorAll("button").forEach((b) => { b.disabled = !playable; });
         if (state.over) {
-            resultTitle.textContent = "Puzzle complete";
-            resultSub.textContent = state.score + " letters · " + state.misses + " misses";
+            const ln = state.levelNum;
+            if (ln >= CAMPAIGN_LEVELS && !state.puzzle.endless) {
+                resultTitle.textContent = "Campaign complete!";
+            } else if (state.puzzle.endless) {
+                resultTitle.textContent = "Endless level clear!";
+            } else {
+                resultTitle.textContent = "Puzzle complete";
+            }
+            resultSub.textContent = "Level " + ln + " · " + state.score + " letters · " + state.misses + " misses";
+            const nextBtn = root.querySelector('[data-act="next"], [data-ui-action="next"]');
+            if (nextBtn) {
+                const isLastCampaign = ln === CAMPAIGN_LEVELS;
+                nextBtn.textContent = isLastCampaign ? "Start endless" : "Next level";
+            }
         }
         syncUI();
-        if (state.round !== announcedRound) {
-            announcedRound = state.round;
-            toast("Round " + state.round + " - solve the 5x5 grid");
+        if (state.levelNum !== announcedLevel) {
+            announcedLevel = state.levelNum;
+            const ln = state.levelNum;
+            const tag = ln > CAMPAIGN_LEVELS ? "Endless " + ln : "Level " + ln + "/" + CAMPAIGN_LEVELS;
+            toast(tag + " - solve the 5x5 grid");
         }
         if (flash && !flashTimer) {
             flashTimer = later(() => { flashTimer = null; if (state && state.last === last) state.last = null; render(); }, 720);
@@ -695,7 +894,14 @@ export function mount(root, context = {}) {
 
     function applyAction(action) {
         if (!state || !action || typeof action !== "object") return;
-        if (action.type === "restart") { state = newRound(); publish(); return; }
+        if (action.type === "restart") { state = makeState(levelNum); publish(); return; }
+        if (action.type === "next") {
+            const next = Math.max(1, (state.levelNum || levelNum) + 1);
+            levelNum = next;
+            state = makeState(levelNum);
+            publish();
+            return;
+        }
         if (state.over) return;
         if (action.type === "place") {
             const i = action.i, ch = action.ch;
@@ -850,6 +1056,12 @@ export function mount(root, context = {}) {
         cheatOpen = false;
         applyAction({ type: "restart" });
     }
+    function nextLevel() {
+        if (paused) togglePause(false);
+        helpOpen = false;
+        cheatOpen = false;
+        applyAction({ type: "next" });
+    }
 
     /* ---------- event: mouse / sentuh (delegasi) ---------- */
     function handleClick(event) {
@@ -865,6 +1077,7 @@ export function mount(root, context = {}) {
         if (act) {
             const a = act.dataset.act;
             if (a === "restart") restartGame();
+            else if (a === "next") nextLevel();
             else if (a === "resume") togglePause(false);
             else if (a === "close-cheats") { cheatOpen = false; render(); }
             else if (a === "keys") { showKeys = !showKeys; render(); }
@@ -941,12 +1154,12 @@ export function mount(root, context = {}) {
                 if (helpOpen) toggleHelp(false);
                 else if (cheatOpen) { cheatOpen = false; render(); }
                 else if (paused) togglePause(false);
-                else if (state && state.over) restartGame();
+                else if (state && state.over) nextLevel();
                 e.preventDefault();
             }
             return;
         }
-        if (state.over) { if (c === "Enter" || c === " ") { restartGame(); e.preventDefault(); } return; }
+        if (state.over) { if (c === "Enter" || c === " ") { nextLevel(); e.preventDefault(); } return; }
         if (c === "ArrowLeft") { e.preventDefault(); moveSel(0, -1); render(); }
         else if (c === "ArrowRight") { e.preventDefault(); moveSel(0, 1); render(); }
         else if (c === "ArrowUp") { e.preventDefault(); moveSel(-1, 0); render(); }
@@ -960,8 +1173,8 @@ export function mount(root, context = {}) {
     root.addEventListener("click", handleClick);
     document.addEventListener("keydown", handleKey);
 
-    /* ---------- wiring: selalu sesi solo ---------- */
-    state = newRound();
+    /* ---------- wiring: campaign level ---------- */
+    state = makeState(levelNum);
     render();
 
     return {

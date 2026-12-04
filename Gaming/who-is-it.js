@@ -144,9 +144,9 @@ export const META = {
     name: "Who Is It?",
     category: "puzzle",
     catLabel: "Puzzle",
-    desc: "Ask yes/no questions, flip down faces, and guess your opponent's mystery character. First to 5 correct identifications wins the match!",
+    desc: "Ask yes/no questions, flip down faces, and guess your opponent's mystery character. Clear 100 handcrafted cases, then continue in endless mode!",
     bg: ["#c7d2fe", "#818cf8"],
-    bestKey: "whoIsItBest",
+    bestKey: "whoIsItCampaign_v1",
 };
 
 const TURN_MS = 30000;
@@ -299,6 +299,135 @@ const STR = {
     ],
 };
 
+/* ----------------------------- campaign levels ----------------------------- */
+/* 100 handcrafted cases: predefined secrets for deterministic campaign progression.
+   p0 = player secret, p1 = bot/cpu secret (indices into CHARS). */
+const CAMPAIGN_LEVELS = 100;
+const CAMPAIGN_KEY = "whoIsItCampaign_v1";
+
+const LEVELS = [
+  { id:   1, p0:  4, p1:  0, diff: "easy",   miss: true },
+  { id:   2, p0: 10, p1:  8, diff: "easy",   miss: true },
+  { id:   3, p0:  1, p1:  6, diff: "easy",   miss: true },
+  { id:   4, p0: 15, p1: 12, diff: "easy",   miss: true },
+  { id:   5, p0:  7, p1:  3, diff: "easy",   miss: true },
+  { id:   6, p0: 18, p1: 21, diff: "easy",   miss: true },
+  { id:   7, p0:  2, p1:  9, diff: "easy",   miss: true },
+  { id:   8, p0: 13, p1: 16, diff: "easy",   miss: true },
+  { id:   9, p0: 20, p1:  5, diff: "easy",   miss: true },
+  { id:  10, p0: 11, p1: 23, diff: "easy",   miss: true },
+  { id:  11, p0: 22, p1: 14, diff: "easy",   miss: true },
+  { id:  12, p0:  6, p1: 19, diff: "easy",   miss: true },
+  { id:  13, p0: 17, p1:  1, diff: "easy",   miss: true },
+  { id:  14, p0:  3, p1: 20, diff: "easy",   miss: true },
+  { id:  15, p0:  9, p1:  7, diff: "easy",   miss: true },
+  { id:  16, p0:  5, p1: 11, diff: "easy",   miss: true },
+  { id:  17, p0: 23, p1:  2, diff: "easy",   miss: true },
+  { id:  18, p0: 14, p1: 18, diff: "easy",   miss: true },
+  { id:  19, p0:  8, p1: 22, diff: "easy",   miss: true },
+  { id:  20, p0: 19, p1:  4, diff: "easy",   miss: true },
+  { id:  21, p0:  0, p1: 15, diff: "easy",   miss: true },
+  { id:  22, p0: 12, p1: 10, diff: "easy",   miss: true },
+  { id:  23, p0: 16, p1: 13, diff: "easy",   miss: true },
+  { id:  24, p0: 21, p1: 17, diff: "easy",   miss: true },
+  { id:  25, p0:  7, p1: 23, diff: "easy",   miss: true },
+  { id:  26, p0:  4, p1: 19, diff: "normal", miss: true },
+  { id:  27, p0: 11, p1:  5, diff: "normal", miss: true },
+  { id:  28, p0: 20, p1:  8, diff: "normal", miss: true },
+  { id:  29, p0:  2, p1: 14, diff: "normal", miss: true },
+  { id:  30, p0: 15, p1:  3, diff: "normal", miss: true },
+  { id:  31, p0:  9, p1: 22, diff: "normal", miss: true },
+  { id:  32, p0:  6, p1:  0, diff: "normal", miss: true },
+  { id:  33, p0: 18, p1: 12, diff: "normal", miss: true },
+  { id:  34, p0:  1, p1: 21, diff: "normal", miss: true },
+  { id:  35, p0: 13, p1:  7, diff: "normal", miss: true },
+  { id:  36, p0: 23, p1: 16, diff: "normal", miss: true },
+  { id:  37, p0: 10, p1:  2, diff: "normal", miss: true },
+  { id:  38, p0: 17, p1:  4, diff: "normal", miss: true },
+  { id:  39, p0:  5, p1: 20, diff: "normal", miss: true },
+  { id:  40, p0: 22, p1: 11, diff: "normal", miss: true },
+  { id:  41, p0:  8, p1:  6, diff: "normal", miss: true },
+  { id:  42, p0: 14, p1:  1, diff: "normal", miss: true },
+  { id:  43, p0:  3, p1: 18, diff: "normal", miss: true },
+  { id:  44, p0: 19, p1:  9, diff: "normal", miss: true },
+  { id:  45, p0: 12, p1: 23, diff: "normal", miss: true },
+  { id:  46, p0:  0, p1: 17, diff: "normal", miss: true },
+  { id:  47, p0: 21, p1: 10, diff: "normal", miss: true },
+  { id:  48, p0: 16, p1: 15, diff: "normal", miss: true },
+  { id:  49, p0:  7, p1: 13, diff: "normal", miss: true },
+  { id:  50, p0:  4, p1: 22, diff: "normal", miss: true },
+  { id:  51, p0: 11, p1:  3, diff: "normal", miss: true },
+  { id:  52, p0: 20, p1:  6, diff: "normal", miss: true },
+  { id:  53, p0:  2, p1: 19, diff: "normal", miss: true },
+  { id:  54, p0: 15, p1:  8, diff: "normal", miss: true },
+  { id:  55, p0:  9, p1:  0, diff: "normal", miss: true },
+  { id:  56, p0: 18, p1:  5, diff: "normal", miss: true },
+  { id:  57, p0:  1, p1: 23, diff: "normal", miss: true },
+  { id:  58, p0: 13, p1: 14, diff: "normal", miss: true },
+  { id:  59, p0:  6, p1: 21, diff: "normal", miss: true },
+  { id:  60, p0: 22, p1:  7, diff: "normal", miss: true },
+  { id:  61, p0: 10, p1: 16, diff: "normal", miss: true },
+  { id:  62, p0: 17, p1: 12, diff: "normal", miss: true },
+  { id:  63, p0:  5, p1:  2, diff: "normal", miss: true },
+  { id:  64, p0: 23, p1:  4, diff: "normal", miss: true },
+  { id:  65, p0:  8, p1: 20, diff: "normal", miss: true },
+  { id:  66, p0: 14, p1: 11, diff: "normal", miss: true },
+  { id:  67, p0:  3, p1:  9, diff: "normal", miss: true },
+  { id:  68, p0: 19, p1: 15, diff: "normal", miss: true },
+  { id:  69, p0: 12, p1: 18, diff: "normal", miss: true },
+  { id:  70, p0:  0, p1:  1, diff: "normal", miss: true },
+  { id:  71, p0: 21, p1:  6, diff: "normal", miss: true },
+  { id:  72, p0: 16, p1: 23, diff: "normal", miss: true },
+  { id:  73, p0:  7, p1: 10, diff: "normal", miss: true },
+  { id:  74, p0:  4, p1: 17, diff: "normal", miss: true },
+  { id:  75, p0: 11, p1: 13, diff: "normal", miss: true },
+  { id:  76, p0: 20, p1:  2, diff: "normal", miss: true },
+  { id:  77, p0: 15, p1: 22, diff: "normal", miss: true },
+  { id:  78, p0:  9, p1:  5, diff: "normal", miss: true },
+  { id:  79, p0: 18, p1:  8, diff: "normal", miss: true },
+  { id:  80, p0:  1, p1: 14, diff: "normal", miss: true },
+  { id:  81, p0: 13, p1: 19, diff: "normal", miss: true },
+  { id:  82, p0:  6, p1:  3, diff: "normal", miss: true },
+  { id:  83, p0: 22, p1: 12, diff: "normal", miss: true },
+  { id:  84, p0: 10, p1:  0, diff: "normal", miss: true },
+  { id:  85, p0: 17, p1: 21, diff: "normal", miss: true },
+  { id:  86, p0:  5, p1: 16, diff: "normal", miss: true },
+  { id:  87, p0: 23, p1:  7, diff: "normal", miss: true },
+  { id:  88, p0:  8, p1: 15, diff: "normal", miss: true },
+  { id:  89, p0: 14, p1: 20, diff: "normal", miss: true },
+  { id:  90, p0:  3, p1:  4, diff: "normal", miss: true },
+  { id:  91, p0: 19, p1: 11, diff: "normal", miss: true },
+  { id:  92, p0: 12, p1:  9, diff: "normal", miss: true },
+  { id:  93, p0:  0, p1: 18, diff: "normal", miss: true },
+  { id:  94, p0: 21, p1:  2, diff: "normal", miss: true },
+  { id:  95, p0: 16, p1:  6, diff: "normal", miss: true },
+  { id:  96, p0:  7, p1: 22, diff: "normal", miss: true },
+  { id:  97, p0:  4, p1: 13, diff: "normal", miss: true },
+  { id:  98, p0: 11, p1:  1, diff: "normal", miss: true },
+  { id:  99, p0: 20, p1: 17, diff: "normal", miss: true },
+  { id: 100, p0:  2, p1: 23, diff: "normal", miss: true },
+];
+
+function getLevel(n) {
+  const id = Math.max(1, Math.floor(Number(n) || 1));
+  if (id <= CAMPAIGN_LEVELS) return LEVELS[id - 1];
+  return generateEndlessCase(id);
+}
+
+function generateEndlessCase(n) {
+  // Deterministic endless case for 101+. Fair/balanced: two different characters,
+  // difficulty scales, attribute coverage rotates by seed.
+  let seed = (n * 1103515245 + 12345) >>> 0;
+  function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+  const p1 = Math.floor(rnd() * CHARS.length);
+  let p0 = Math.floor(rnd() * CHARS.length);
+  if (p0 === p1) p0 = (p0 + 1 + Math.floor(rnd() * (CHARS.length - 1))) % CHARS.length;
+  const tier = n - CAMPAIGN_LEVELS;
+  const diff = tier > 30 || rnd() < Math.min(0.85, 0.45 + tier * 0.01) ? "normal" : "easy";
+  const miss = tier < 20 ? true : rnd() < 0.85;
+  return { id: n, p0: p0, p1: p1, diff: diff, miss: miss, endless: true };
+}
+
 /* Art wajah SVG prosedural & orisinal (deterministik per karakter). */
 const SKIN = { light: "#ffd9b3", medium: "#e0a878", dark: "#8d5a3b" };
 const HAIR = { black: "#2f2a33", brown: "#6b4226", blonde: "#e8c46b", red: "#c9502e", white: "#d9d9de", none: "#6b7280" };
@@ -367,6 +496,7 @@ export function mount(root, context) {
     const playerIndex = online && !room.isHost ? 1 : 0;
     let roomData = (room && room.room) || null;
     let state = null;
+    let campaignProg = loadCampaign();
 
     let destroyed = false;
     let handoff = false;          // layar oper-device (mode lokal 2 pemain)
@@ -392,7 +522,7 @@ export function mount(root, context) {
     hud: { chips: [] },
     info: [
       { raw: '<span class="whi-chip gui-chip" data-hud-wrap="status">STATUS <b data-hud="status">' + STR.ready + '</b></span>' },
-      { raw: '<span class="whi-chip gui-chip">ROUND <b data-hud="round">–</b></span>' },
+      { raw: '<span class="whi-chip gui-chip"><span data-hud="round-label">ROUND</span> <b data-hud="round">–</b></span>' },
       { raw: '<span class="whi-chip gui-chip"><span data-hud="p1-name">P1</span> <b data-hud="p1">0</b></span>' },
       { raw: '<span class="whi-chip gui-chip"><span data-hud="p2-name">P2</span> <b data-hud="p2">0</b></span>' },
       { raw: '<span class="whi-chip gui-chip" data-hud-wrap="miss">MISS <b data-hud="miss">0/' + MAX_MISS + '</b> · SKIP <b data-hud="skip">0/' + MAX_SKIP + '</b></span>' },
@@ -548,8 +678,26 @@ export function mount(root, context) {
         if (r.reason === "timeout") return STR.reasonSkip(nameOf(1 - r.winner));
         return STR.reasonDc;
     }
+    function loadCampaign() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || "null");
+            if (raw && raw.schema === 1) {
+                return {
+                    schema: 1,
+                    unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Number(raw.unlocked) || 1)),
+                    cleared: Math.max(0, Number(raw.cleared) || 0),
+                };
+            }
+        } catch (e) { }
+        return { schema: 1, unlocked: 1, cleared: 0 };
+    }
+    function saveCampaign(prog) {
+        campaignProg = { schema: 1, unlocked: prog.unlocked, cleared: prog.cleared };
+        try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(campaignProg)); } catch (e) { }
+    }
     function readBest() {
-        try { const n = Number(localStorage.getItem(META.bestKey)); return n > 0 ? n : null; } catch (e) { return null; }
+        const p = loadCampaign();
+        return p.cleared > 0 ? p.cleared : null;
     }
 
     function sfx(kind) {
@@ -591,6 +739,9 @@ export function mount(root, context) {
         return {
             phase: "setup",           // setup | playing | roundEnd | matchEnd
             vsBot: true,
+            campaign: false,
+            levelNum: 1,
+            levelCase: null,
             round: 0,
             starter0: 0,
             secrets: [null, null],    // FR-1: satu kartu rahasia per pemain, tanpa duplikat
@@ -611,15 +762,25 @@ export function mount(root, context) {
     }
 
     function freshRound(s, roundNo) {
-        const ids = [];
-        for (let i = 0; i < 24; i++) ids.push(i);
-        for (let i = ids.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            const tmp = ids[i]; ids[i] = ids[j]; ids[j] = tmp;
+        if (s.campaign) {
+            const c = getLevel(s.levelNum);
+            s.levelCase = c;
+            s.round = s.levelNum;
+            s.secrets = [c.p0, c.p1];
+            s.settings.difficulty = c.diff || "easy";
+            s.settings.threeMiss = c.miss !== false;
+            s.turn = (s.starter0 + s.levelNum - 1) % 2;
+        } else {
+            const ids = [];
+            for (let i = 0; i < 24; i++) ids.push(i);
+            for (let i = ids.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = ids[i]; ids[i] = ids[j]; ids[j] = tmp;
+            }
+            s.round = roundNo;
+            s.secrets = [ids[0], ids[1]];
+            s.turn = (s.starter0 + roundNo - 1) % 2;   // koin acak di awal, lalu bergantian
         }
-        s.round = roundNo;
-        s.secrets = [ids[0], ids[1]];
-        s.turn = (s.starter0 + roundNo - 1) % 2;   // koin acak di awal, lalu bergantian
         s.flipped = [new Array(24).fill(false), new Array(24).fill(false)];
         s.wrong = [[], []];
         s.skipped = [0, 0];
@@ -658,7 +819,15 @@ export function mount(root, context) {
     function endRound(winner, reason) {
         state.roundResult = { winner: winner, reason: reason };
         state.turnEndsAt = null;
-        if (state.scores[winner] >= TARGET) {
+        if (state.campaign) {
+            if (winner === 0) {
+                state.scores[0] = TARGET;
+                state.phase = "matchEnd";
+                state.matchWinner = 0;
+            } else {
+                state.phase = "roundEnd";
+            }
+        } else if (state.scores[winner] >= TARGET) {
             state.phase = "matchEnd";
             state.matchWinner = winner;
         } else {
@@ -673,7 +842,8 @@ export function mount(root, context) {
             case "start": {
                 if (state.phase !== "setup") return;
                 if (online && actor !== 0) return;
-                state.vsBot = !online && action.vsBot === true;
+                state.campaign = Boolean(action.campaign) && !online;
+                state.vsBot = state.campaign ? true : (!online && action.vsBot === true);
                 state.settings.threeMiss = action.threeMiss !== false;
                 state.settings.difficulty = action.difficulty === "normal" ? "normal" : "easy";
                 state.settings.autoFlip = [false, state.vsBot];
@@ -681,6 +851,14 @@ export function mount(root, context) {
                 state.actions = [0, 0];
                 state.matchWinner = null;
                 state.starter0 = Math.random() < 0.5 ? 0 : 1;
+                if (state.campaign) {
+                    const p = loadCampaign();
+                    campaignProg = p;
+                    state.levelNum = Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Number(action.levelNum) || p.unlocked || 1));
+                } else {
+                    state.levelNum = 1;
+                    state.levelCase = null;
+                }
                 freshRound(state, 1);
                 break;
             }
@@ -733,7 +911,15 @@ export function mount(root, context) {
             }
             case "next": {
                 if (state.phase !== "roundEnd") return;
-                freshRound(state, state.round + 1);
+                if (state.campaign) {
+                    // loss in campaign: retry same level
+                    state.scores = [0, 0];
+                    state.actions = [0, 0];
+                    state.matchWinner = null;
+                    freshRound(state, state.round);
+                } else {
+                    freshRound(state, state.round + 1);
+                }
                 break;
             }
             case "rematch": {
@@ -742,7 +928,13 @@ export function mount(root, context) {
                 state.actions = [0, 0];
                 state.matchWinner = null;
                 state.starter0 = Math.random() < 0.5 ? 0 : 1;
-                freshRound(state, 1);
+                if (state.campaign) {
+                    // win in campaign: advance to next level (endless after 100)
+                    state.levelNum = Math.max(1, state.levelNum + 1);
+                    freshRound(state, state.levelNum);
+                } else {
+                    freshRound(state, 1);
+                }
                 break;
             }
             case "rule": {
@@ -956,20 +1148,39 @@ export function mount(root, context) {
     }
 
     function buildSetup() {
-        const best = readBest();
-        const modes = room.isHost
-            ? '<button type="button" class="whi-mode-btn" data-start-online>🌐 ' + STR.startOnline + "<small>" + STR.startOnlineHint + "</small></button>"
-            : '<p class="whi-muted">' + STR.waitHost + "</p>";
-        const options = !room.isHost ? "" :
-            '<div class="whi-options">' +
-            '<label class="whi-check"><input type="checkbox" data-opt-miss checked> ' + STR.optMiss + "</label>" +
-            '<label class="whi-check">' + STR.botLevel + ' <select data-opt-diff><option value="easy">' + STR.easy + '</option><option value="normal">' + STR.normal + "</option></select></label>" +
-            "</div>";
+        const prog = campaignProg || loadCampaign();
+        const best = prog.cleared > 0 ? prog.cleared : null;
+        let modes = "";
+        let options = "";
+        if (online) {
+            modes = room && room.isHost
+                ? '<button type="button" class="whi-mode-btn" data-start-online>🌐 ' + STR.startOnline + "<small>" + STR.startOnlineHint + "</small></button>"
+                : '<p class="whi-muted">' + STR.waitHost + "</p>";
+            options = room && room.isHost
+                ? '<div class="whi-options">' +
+                '<label class="whi-check"><input type="checkbox" data-opt-miss checked> ' + STR.optMiss + "</label>" +
+                '<label class="whi-check">' + STR.botLevel + ' <select data-opt-diff><option value="easy">' + STR.easy + '</option><option value="normal">' + STR.normal + "</option></select></label>" +
+                "</div>"
+                : "";
+        } else {
+            const nextLvl = Math.max(1, prog.unlocked || 1);
+            const lvlLabel = nextLvl > CAMPAIGN_LEVELS ? "Endless " + nextLvl : "Level " + nextLvl + "/" + CAMPAIGN_LEVELS;
+            modes =
+                '<button type="button" class="whi-mode-btn" data-start-campaign>🏆 Campaign<small>' + lvlLabel + ' · 100 cases + endless</small></button>' +
+                '<button type="button" class="whi-mode-btn" data-start="bot">' + STR.vsBot + "<small>" + STR.vsBotHint + "</small></button>" +
+                '<button type="button" class="whi-mode-btn" data-start="local">' + STR.local2p + "<small>" + STR.localHint + "</small></button>";
+            options =
+                '<div class="whi-options">' +
+                '<label class="whi-check"><input type="checkbox" data-opt-miss checked> ' + STR.optMiss + "</label>" +
+                '<label class="whi-check">' + STR.botLevel + ' <select data-opt-diff><option value="easy">' + STR.easy + '</option><option value="normal">' + STR.normal + "</option></select></label>" +
+                "</div>";
+        }
+        const progLine = best ? '<p class="whi-muted">🏆 Campaign cleared: ' + Math.min(best, CAMPAIGN_LEVELS) + '/' + CAMPAIGN_LEVELS + (prog.unlocked > CAMPAIGN_LEVELS ? ' · Endless unlocked' : '') + '</p>' : '';
         return '<div class="whi-setup">' +
             '<div class="whi-faces-row">' + [4, 10, 16].map(function (i) { return miniCard(CHARS[i]); }).join("") + "</div>" +
             '<div class="whi-modes">' + modes + "</div>" +
             options +
-            (best ? '<p class="whi-muted">🏅 ' + STR.best(best) + "</p>" : "") +
+            progLine +
             "</div>";
     }
 
@@ -989,7 +1200,7 @@ export function mount(root, context) {
                 '<span class="whi-pips whi-skip" data-skip="' + i + '" title="Skipped turns in a row"></span></div>';
         }).join("");
         return '<div class="whi-wrap">' +
-            '<div class="whi-top">' + players + '<span class="whi-round">' + STR.roundLabel(state.round) + "</span></div>" +
+            '<div class="whi-top">' + players + '<span class="whi-round">' + (state.campaign ? (state.levelNum > CAMPAIGN_LEVELS ? "Endless " + state.levelNum : "Level " + state.levelNum + "/" + CAMPAIGN_LEVELS) : STR.roundLabel(state.round)) + "</span></div>" +
             '<div class="whi-secrets">' +
             '<div class="whi-secret">' + (own != null ? miniCard(CHARS[own]) : hiddenMini()) + "<span>" + STR.yourCard + "</span></div>" +
             '<div class="whi-secret">' + hiddenMini() + "<span data-remaining></span></div>" +
@@ -1026,6 +1237,14 @@ export function mount(root, context) {
         const isLocal2p = local2p();
         const youWon = !isLocal2p && r.winner === playerIndex;
         const happy = isLocal2p || youWon;
+        if (state.campaign) {
+            const lvl = state.levelNum;
+            const title = "Level " + lvl + " failed";
+            const sub = reasonText(r) + " · Try this case again.";
+            return resultCard("😅", title, sub,
+                '<button type="button" class="whi-btn" data-next>Retry level</button>' +
+                '<button type="button" class="whi-btn secondary" data-exit>Exit game</button>');
+        }
         const title = isLocal2p ? STR.roundWin(nameOf(r.winner)) : (youWon ? STR.youWinRound : STR.youLoseRound);
         return resultCard(happy ? "🎉" : "😅", title, reasonText(r),
             '<button type="button" class="whi-btn" data-next>' + STR.nextRound + "</button>");
@@ -1033,15 +1252,26 @@ export function mount(root, context) {
 
     function buildMatchEnd() {
         const w = state.matchWinner;
-        const best = readBest();
         const isLocal2p = local2p();
         const youWon = !isLocal2p && w === playerIndex;
         const happy = isLocal2p || youWon;
+        if (state.campaign) {
+            const lvl = state.levelNum;
+            const cleared = Math.min(campaignProg.cleared, CAMPAIGN_LEVELS);
+            const endless = lvl >= CAMPAIGN_LEVELS;
+            const title = endless ? "Endless " + lvl + " cleared!" : "Level " + lvl + " cleared!";
+            const sub = reasonText(state.roundResult) + " · Campaign: " + cleared + "/" + CAMPAIGN_LEVELS + (campaignProg.unlocked > CAMPAIGN_LEVELS ? " · Endless unlocked" : "");
+            const nextLabel = endless ? "Next endless case" : (lvl >= CAMPAIGN_LEVELS ? "Start endless" : "Next level");
+            return resultCard("🏆", title, sub,
+                '<button type="button" class="whi-btn" data-rematch>' + nextLabel + "</button>" +
+                '<button type="button" class="whi-btn secondary" data-exit>Exit game</button>');
+        }
+        const best = readBest();
         const title = isLocal2p ? STR.matchWin(nameOf(w)) : (youWon ? STR.youWinMatch : STR.youLoseMatch);
         const sub = STR.finalScore + " · " + (state.roundResult ? reasonText(state.roundResult) : "") +
-            (best ? " · 🏅 " + STR.best(best) : "");
+            (best ? " · 🏅 Campaign cleared: " + best + "/" + CAMPAIGN_LEVELS : "");
         return resultCard(happy ? "🏆" : "🤖", title, sub,
-            '<button type="button" class="whi-btn" data-rematch">' + STR.playAgain + "</button>" +
+            '<button type="button" class="whi-btn" data-rematch>' + STR.playAgain + "</button>" +
             '<button type="button" class="whi-btn secondary" data-exit>Exit game</button>');
     }
 
@@ -1061,13 +1291,23 @@ export function mount(root, context) {
     }
 
     function saveBestOnce() {
-        if (state.phase === "matchEnd" && prevPhase !== "matchEnd") {
+        if (state.campaign) {
+            if ((state.phase === "roundEnd" || state.phase === "matchEnd") && prevPhase !== state.phase) {
+                const r = state.roundResult;
+                if (r && r.winner === 0) {
+                    const cleared = Math.max(campaignProg.cleared, state.levelNum);
+                    const unlocked = Math.max(campaignProg.unlocked, Math.min(CAMPAIGN_LEVELS + 9999, state.levelNum + 1));
+                    saveCampaign({ schema: 1, unlocked: unlocked, cleared: cleared });
+                }
+            }
+        } else if (state.phase === "matchEnd" && prevPhase !== "matchEnd") {
             const w = state.matchWinner;
             if (w === playerIndex || local2p()) {
                 const moves = state.actions[w];
                 try {
-                    const prev = Number(localStorage.getItem(META.bestKey)) || Infinity;
-                    if (moves < prev) localStorage.setItem(META.bestKey, String(moves));
+                    const key = "whoIsItMatchBest_v1";
+                    const prev = Number(localStorage.getItem(key)) || Infinity;
+                    if (moves < prev) localStorage.setItem(key, String(moves));
                 } catch (e) { }
             }
         }
@@ -1106,7 +1346,9 @@ export function mount(root, context) {
             if (el) el.textContent = value;
         };
         setHud("status", status);
-        setHud("round", state.round ? String(state.round) : "–");
+        const roundLabel = root.querySelector('[data-hud="round-label"]');
+        if (roundLabel) roundLabel.textContent = state.campaign ? "LEVEL" : "ROUND";
+        setHud("round", state.campaign ? (state.levelNum > CAMPAIGN_LEVELS ? "E" + state.levelNum : String(state.levelNum)) : (state.round ? String(state.round) : "–"));
         setHud("p1-name", nameOf(0));
         setHud("p2-name", nameOf(1));
         setHud("p1", String(Math.min(TARGET, state.scores[0])));
@@ -1251,7 +1493,7 @@ export function mount(root, context) {
     /* ----------------------------- events ------------------------------ */
 
     function handleClick(event) {
-        const el = event.target.closest("[data-exit],[data-help],[data-help-close],[data-cheats],[data-close],[data-pause],[data-resume],[data-restart],[data-sound],[data-cheat-skip],[data-cheat-score],[data-start-online],[data-card],[data-ask],[data-guess-mode],[data-guess-confirm],[data-guess-cancel],[data-ready],[data-next],[data-rematch]");
+        const el = event.target.closest("[data-exit],[data-help],[data-help-close],[data-cheats],[data-close],[data-pause],[data-resume],[data-restart],[data-sound],[data-cheat-skip],[data-cheat-score],[data-start-online],[data-start-campaign],[data-start],[data-card],[data-ask],[data-guess-mode],[data-guess-confirm],[data-guess-cancel],[data-ready],[data-next],[data-rematch]");
         if (!el) return;
         if (el.hasAttribute("data-exit")) { onExit(); return; }
         if (el.hasAttribute("data-help")) { toggleHelp(); return; }
@@ -1277,6 +1519,30 @@ export function mount(root, context) {
             submitAction({
                 type: "start",
                 vsBot: false,
+                threeMiss: missEl ? missEl.checked : true,
+                difficulty: diffEl ? diffEl.value : "easy",
+            });
+            return;
+        }
+        if (el.hasAttribute("data-start-campaign")) {
+            const missEl = root.querySelector("[data-opt-miss]");
+            const diffEl = root.querySelector("[data-opt-diff]");
+            submitAction({
+                type: "start",
+                campaign: true,
+                vsBot: true,
+                threeMiss: missEl ? missEl.checked : true,
+                difficulty: diffEl ? diffEl.value : "easy",
+            });
+            return;
+        }
+        if (el.hasAttribute("data-start")) {
+            const modeSel = el.getAttribute("data-start");
+            const missEl = root.querySelector("[data-opt-miss]");
+            const diffEl = root.querySelector("[data-opt-diff]");
+            submitAction({
+                type: "start",
+                vsBot: modeSel !== "local",
                 threeMiss: missEl ? missEl.checked : true,
                 difficulty: diffEl ? diffEl.value : "easy",
             });
@@ -1347,12 +1613,7 @@ export function mount(root, context) {
         }
     } else {
         state = initialState();
-        applyAction({
-            type: "start",
-            vsBot: mode !== "local",
-            threeMiss: true,
-            difficulty: "easy",
-        }, 0);
+        render();
     }
 
     const tickTimer = setInterval(tick, 250);

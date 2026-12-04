@@ -63,7 +63,7 @@ export const META = {
     desc: "Ketuk balok piano tepat di garis nada. PERFECT = poin besar, 3 miss lagu berakhir. Solo, lawan bot, atau duet online.",
     art: '<svg viewBox="0 0 48 48" width="54" height="54" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="12" height="40" rx="2"/><rect x="18" y="4" width="12" height="40" rx="2"/><rect x="32" y="4" width="12" height="40" rx="2"/><path d="M24 30v10m0-10l-4 4m4-4l4 4"/></svg>',
     bg: ["#e9d5ff", "#a855f7"],
-    bestKey: "pianoTilesBest",
+    bestKey: "pianoTilesCampaign_v1",
 };
 
 /* ================= aturan murni (deterministik) ================= */
@@ -75,11 +75,137 @@ const LANE_FREQ = [262, 330, 392, 494];
 const KEYS = { d: 0, f: 1, j: 2, k: 3 };
 const COLORS = ["#111827", "#0f766e"]; // P1 hitam, P2 teal
 
-const DIFFS = {
-    easy: { label: "Mudah", song: 24, speed0: 200, rate: 4, speedMax: 330, gap: 200, botMiss: 0.14 },
-    normal: { label: "Normal", song: 36, speed0: 230, rate: 6, speedMax: 400, gap: 185, botMiss: 0.08 },
-    hard: { label: "Sulit", song: 48, speed0: 260, rate: 8, speedMax: 470, gap: 165, botMiss: 0.045 },
-};
+const CAMPAIGN_MAX = 100;
+const PROGRESS_KEY = "pianoTilesCampaign_v1";
+const LEGACY_PROGRESS_KEYS = ["pianoTilesBest"];
+
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+        if (raw && raw.schemaVersion === 1) {
+            return {
+                schemaVersion: 1,
+                unlocked: Math.max(1, Math.min(CAMPAIGN_MAX + 9999, Number(raw.unlocked) || 1)),
+                bestLevel: Math.max(0, Number(raw.bestLevel) || 0),
+                bestScore: Math.max(0, Number(raw.bestScore) || 0),
+            };
+        }
+    } catch (_) {}
+    // reset/version: ignore legacy random/best-only progress
+    return { schemaVersion: 1, unlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (_) {}
+}
+function clearLegacyProgress() {
+    try { for (const k of LEGACY_PROGRESS_KEYS) localStorage.removeItem(k); } catch (_) {}
+}
+
+/* 100 handcrafted predefined levels (music campaign).
+   Shape per level: sequence not, BPM, window timing, target skor.
+   Engine params (gap/speed0/rate/speedMax) are stored statically for deterministic play. */
+const LEVELS = [
+  {id:1,sequence:[0,1,2,3,0,1,2,3,0,1,2,3],bpm:72,window:{perfect:26,good:64},targetScore:1020,gap:220,speed0:170,rate:3,speedMax:260},
+  {id:2,sequence:[3,2,1,0,3,2,1,0,3,2,1,0],bpm:73,window:{perfect:26,good:64},targetScore:1110,gap:219,speed0:172,rate:3.09,speedMax:263},
+  {id:3,sequence:[0,1,0,1,2,3,2,3,2,1,2,1],bpm:74,window:{perfect:26,good:64},targetScore:1114,gap:219,speed0:173,rate:3.18,speedMax:265},
+  {id:4,sequence:[0,1,0,1,2,3,2,3,1,2,1,2],bpm:75,window:{perfect:26,good:63},targetScore:1205,gap:218,speed0:175,rate:3.27,speedMax:268},
+  {id:5,sequence:[1,2,3,2,1,0,1,2,3,2,1,0],bpm:76,window:{perfect:26,good:63},targetScore:1210,gap:217,speed0:177,rate:3.36,speedMax:271},
+  {id:6,sequence:[0,2,1,3,0,2,1,3,0,2,1,3],bpm:77,window:{perfect:26,good:63},targetScore:1302,gap:216,speed0:179,rate:3.45,speedMax:273},
+  {id:7,sequence:[3,1,2,0,3,1,2,0,3,1,2,0],bpm:79,window:{perfect:26,good:63},targetScore:1307,gap:216,speed0:180,rate:3.55,speedMax:276},
+  {id:8,sequence:[0,1,2,1,0,1,2,3,2,1,2,3],bpm:80,window:{perfect:25,good:63},targetScore:1400,gap:215,speed0:182,rate:3.64,speedMax:278},
+  {id:9,sequence:[2,1,0,1,2,3,2,1,0,1,2,3],bpm:81,window:{perfect:25,good:63},targetScore:1405,gap:214,speed0:184,rate:3.73,speedMax:281},
+  {id:10,sequence:[0,3,1,2,0,3,2,1,0,3,1,2],bpm:82,window:{perfect:25,good:62},targetScore:1425,gap:214,speed0:185,rate:3.82,speedMax:284},
+  {id:11,sequence:[0,1,2,3,2,1,0,1,2,3,2,1,0,1,2,3,2],bpm:83,window:{perfect:25,good:62},targetScore:1505,gap:213,speed0:187,rate:3.91,speedMax:286},
+  {id:12,sequence:[3,2,1,0,1,2,3,2,1,0,1,2,3,2,1,0,1,2],bpm:84,window:{perfect:25,good:62},targetScore:1600,gap:212,speed0:189,rate:4,speedMax:289},
+  {id:13,sequence:[0,2,1,3,2,0,1,2,1,3,2,0,1,2,1,3,2,0],bpm:85,window:{perfect:25,good:62},targetScore:1606,gap:212,speed0:191,rate:4.09,speedMax:292},
+  {id:14,sequence:[1,0,2,3,1,2,1,0,2,3,1,2,1,0,2,3,1,2,1],bpm:86,window:{perfect:25,good:62},targetScore:1702,gap:211,speed0:192,rate:4.18,speedMax:294},
+  {id:15,sequence:[0,1,3,2,0,1,0,1,3,2,0,1,0,1,3,2,0,1,0],bpm:87,window:{perfect:25,good:61},targetScore:1709,gap:210,speed0:194,rate:4.27,speedMax:297},
+  {id:16,sequence:[2,3,1,0,2,3,2,3,1,0,2,3,2,3,1,0,2,3,2,3],bpm:88,window:{perfect:25,good:61},targetScore:1806,gap:209,speed0:196,rate:4.36,speedMax:299},
+  {id:17,sequence:[1,3,0,2,1,3,1,3,0,2,1,3,1,3,0,2,1,3,1,3],bpm:89,window:{perfect:25,good:61},targetScore:1813,gap:209,speed0:197,rate:4.45,speedMax:302},
+  {id:18,sequence:[0,2,3,1,0,2,0,2,3,1,0,2,0,2,3,1,0,2,0,2,3],bpm:91,window:{perfect:25,good:61},targetScore:1911,gap:208,speed0:199,rate:4.55,speedMax:305},
+  {id:19,sequence:[3,1,0,2,3,1,3,1,0,2,3,1,3,1,0,2,3,1,3,1,0],bpm:92,window:{perfect:25,good:61},targetScore:1919,gap:207,speed0:201,rate:4.64,speedMax:307},
+  {id:20,sequence:[2,0,3,1,2,0,2,0,3,1,2,0,2,0,3,1,2,0,2,0,3,1],bpm:93,window:{perfect:24,good:61},targetScore:2018,gap:207,speed0:203,rate:4.73,speedMax:310},
+  {id:21,sequence:[1,2,0,3,1,2,1,2,0,3,1,2,1,2,0,3,1,2,1,2,0,3,1],bpm:94,window:{perfect:24,good:60},targetScore:2118,gap:206,speed0:204,rate:4.82,speedMax:313},
+  {id:22,sequence:[0,3,2,1,0,3,0,1,2,1,0,3,0,1,2,1,0,3,0,1,2,1,0],bpm:95,window:{perfect:24,good:60},targetScore:2126,gap:205,speed0:206,rate:4.91,speedMax:315},
+  {id:23,sequence:[3,0,1,2,3,0,3,1,2,3,0,1,3,0,1,2,3,0,3,1,2,3,0,1],bpm:96,window:{perfect:24,good:60},targetScore:2227,gap:204,speed0:208,rate:5,speedMax:318},
+  {id:24,sequence:[2,1,3,0,2,1,2,1,3,0,2,1,2,1,3,0,2,1,2,1,3,0,2,1],bpm:97,window:{perfect:24,good:60},targetScore:2235,gap:204,speed0:209,rate:5.09,speedMax:320},
+  {id:25,sequence:[1,0,3,2,1,0,1,0,3,2,1,0,1,0,3,2,1,0,1,0,3,2,1,0,1],bpm:98,window:{perfect:24,good:60},targetScore:2337,gap:203,speed0:211,rate:5.18,speedMax:323},
+  {id:26,sequence:[0,2,1,3,0,2,3,0,1,2,1,3,0,2,3,0,1,2,1,3,0,2,3,0,1],bpm:99,window:{perfect:24,good:59},targetScore:2346,gap:202,speed0:213,rate:5.27,speedMax:326},
+  {id:27,sequence:[1,3,2,0,1,3,0,1,2,3,2,0,1,3,0,1,2,3,2,0,1,3,0,1,2,3],bpm:100,window:{perfect:24,good:59},targetScore:2449,gap:202,speed0:215,rate:5.36,speedMax:328},
+  {id:28,sequence:[0,1,3,2,1,0,2,1,0,1,3,2,1,0,2,1,0,1,3,2,1,0,2,1,0,1],bpm:101,window:{perfect:24,good:59},targetScore:2458,gap:201,speed0:216,rate:5.45,speedMax:331},
+  {id:29,sequence:[2,0,3,1,2,0,1,2,3,0,3,1,2,0,1,2,3,0,3,1,2,0,1,2,3,0,3],bpm:103,window:{perfect:24,good:59},targetScore:2562,gap:200,speed0:218,rate:5.55,speedMax:334},
+  {id:30,sequence:[3,1,2,0,3,2,1,2,3,1,2,0,3,2,1,2,3,1,2,0,3,2,1,2,3,1,2],bpm:104,window:{perfect:24,good:59},targetScore:2572,gap:199,speed0:220,rate:5.64,speedMax:336},
+  {id:31,sequence:[0,3,1,2,3,0,2,3,0,3,1,2,3,0,2,3,0,3,1,2,3,0,2,3,0,3,1,2],bpm:105,window:{perfect:24,good:59},targetScore:2677,gap:199,speed0:222,rate:5.73,speedMax:339},
+  {id:32,sequence:[1,2,0,3,2,1,3,2,1,2,0,3,2,1,3,2,1,2,0,3,2,1,3,2,1,2,0,3],bpm:106,window:{perfect:23,good:58},targetScore:2687,gap:198,speed0:223,rate:5.82,speedMax:341},
+  {id:33,sequence:[2,3,0,1,3,2,1,2,3,0,1,2,3,2,1,2,3,0,1,2,3,2,1,2,3,0,1,2,3],bpm:107,window:{perfect:23,good:58},targetScore:2793,gap:197,speed0:225,rate:5.91,speedMax:344},
+  {id:34,sequence:[0,2,3,1,0,3,2,3,0,2,3,1,0,3,2,3,0,2,3,1,0,3,2,3,0,2,3,1,0],bpm:108,window:{perfect:23,good:58},targetScore:2803,gap:197,speed0:227,rate:6,speedMax:347},
+  {id:35,sequence:[1,0,3,2,0,1,2,1,2,0,3,2,0,1,2,1,2,0,3,2,0,1,2,1,2,0,3,2,0,1],bpm:109,window:{perfect:23,good:58},targetScore:2911,gap:196,speed0:228,rate:6.09,speedMax:349},
+  {id:36,sequence:[3,2,0,1,2,3,1,2,3,2,0,1,2,3,1,2,3,2,0,1,2,3,1,2,3,2,0,1,2,3],bpm:110,window:{perfect:23,good:58},targetScore:2921,gap:195,speed0:230,rate:6.18,speedMax:352},
+  {id:37,sequence:[2,1,0,3,1,2,3,2,3,1,0,3,1,2,3,2,3,1,0,3,1,2,3,2,3,1,0,3,1,2,3],bpm:111,window:{perfect:23,good:57},targetScore:3030,gap:195,speed0:232,rate:6.27,speedMax:355},
+  {id:38,sequence:[0,1,2,3,1,0,3,0,1,2,3,0,1,0,3,0,1,2,3,0,1,0,3,0,1,2,3,0,1,0,3],bpm:112,window:{perfect:23,good:57},targetScore:3041,gap:194,speed0:234,rate:6.36,speedMax:357},
+  {id:39,sequence:[3,0,2,1,0,3,1,0,3,0,2,1,0,3,1,0,3,0,2,1,0,3,1,0,3,0,2,1,0,3,1,0],bpm:113,window:{perfect:23,good:57},targetScore:3150,gap:193,speed0:235,rate:6.45,speedMax:360},
+  {id:40,sequence:[1,3,0,2,3,1,2,3,1,3,0,2,3,1,2,3,1,3,0,2,3,1,2,3,1,3,0,2,3,1,2,3],bpm:115,window:{perfect:23,good:57},targetScore:3161,gap:192,speed0:237,rate:6.55,speedMax:362},
+  {id:41,sequence:[2,0,1,3,0,2,3,0,2,0,1,3,0,2,3,0,2,0,1,3,0,2,3,0,2,0,1,3,0,2,3,0,2],bpm:116,window:{perfect:23,good:57},targetScore:3272,gap:192,speed0:239,rate:6.64,speedMax:365},
+  {id:42,sequence:[0,3,2,0,1,3,2,3,0,3,2,0,1,3,2,3,0,3,2,0,1,3,2,3,0,3,2,0,1,3,2,3,0,3],bpm:117,window:{perfect:23,good:57},targetScore:3383,gap:191,speed0:240,rate:6.73,speedMax:368},
+  {id:43,sequence:[1,2,3,0,2,1,0,1,2,3,0,1,2,1,0,1,2,3,0,1,2,1,0,1,2,3,0,1,2,1,0,1,2,3],bpm:118,window:{perfect:23,good:56},targetScore:3395,gap:190,speed0:242,rate:6.82,speedMax:370},
+  {id:44,sequence:[3,1,0,2,1,3,2,3,0,1,0,2,1,3,2,3,0,1,0,2,1,3,2,3,0,1,0,2,1,3,2,3,0,1,0],bpm:119,window:{perfect:23,good:56},targetScore:3507,gap:190,speed0:244,rate:6.91,speedMax:373},
+  {id:45,sequence:[2,3,1,0,3,2,0,3,2,3,1,0,3,2,0,3,2,3,1,0,3,2,0,3,2,3,1,0,3,2,0,3,2,3,1],bpm:120,window:{perfect:22,good:56},targetScore:3519,gap:189,speed0:246,rate:7,speedMax:376},
+  {id:46,sequence:[0,3,1,2,0,1,2,1,0,2,0,3,0,2,0,3,2,1,0,1,0,3,1,2,0,3,0,1,0,2,0,3,1,0,1,3],bpm:121,window:{perfect:22,good:56},targetScore:3633,gap:188,speed0:247,rate:7.09,speedMax:378},
+  {id:47,sequence:[1,2,0,3,1,2,3,2,1,3,1,2,3,0,1,0,3,2,1,2,1,2,0,3,1,0,1,2,1,3,1,2,0,1,2,0],bpm:122,window:{perfect:22,good:56},targetScore:3645,gap:187,speed0:249,rate:7.18,speedMax:381},
+  {id:48,sequence:[2,1,3,0,2,1,0,1,2,0,2,1,2,0,2,3,0,1,2,3,2,1,3,0,2,3,2,1,2,0,2,1,3,2,3,0,1],bpm:123,window:{perfect:22,good:55},targetScore:3760,gap:187,speed0:251,rate:7.27,speedMax:383},
+  {id:49,sequence:[3,0,2,1,3,2,1,2,3,1,3,0,1,2,3,0,1,2,3,0,3,1,2,1,3,0,3,2,3,1,3,0,2,3,0,1,2],bpm:124,window:{perfect:22,good:55},targetScore:3773,gap:186,speed0:252,rate:7.36,speedMax:386},
+  {id:50,sequence:[0,2,3,0,1,2,3,0,1,3,0,2,1,0,1,3,2,0,1,2,0,2,3,0,1,3,0,1,2,3,0,2,3,2,1,3,2,0],bpm:125,window:{perfect:22,good:55},targetScore:3888,gap:185,speed0:254,rate:7.45,speedMax:389},
+  {id:51,sequence:[1,3,2,0,3,0,1,2,3,0,1,3,0,1,3,1,0,2,3,2,1,3,2,0,3,1,2,3,0,1,2,3,2,3,0,1,0,2],bpm:127,window:{perfect:22,good:55},targetScore:3902,gap:185,speed0:256,rate:7.55,speedMax:391},
+  {id:52,sequence:[2,0,1,3,0,1,2,3,0,2,3,0,3,1,0,2,1,3,0,1,2,0,1,3,0,2,3,0,1,2,3,0,1,2,0,2,1,3,0],bpm:128,window:{perfect:22,good:55},targetScore:4018,gap:184,speed0:258,rate:7.64,speedMax:394},
+  {id:53,sequence:[3,1,0,2,1,2,0,2,1,0,3,1,2,3,1,3,0,2,1,2,3,1,0,2,1,3,2,3,1,0,3,1,0,1,2,3,0,2,1],bpm:129,window:{perfect:22,good:55},targetScore:4032,gap:183,speed0:259,rate:7.73,speedMax:397},
+  {id:54,sequence:[0,1,3,0,2,1,2,0,2,3,0,1,2,0,2,3,1,0,2,1,0,1,3,0,2,3,0,1,2,3,0,1,3,2,3,0,1,0,2,3],bpm:130,window:{perfect:22,good:54},targetScore:4149,gap:183,speed0:261,rate:7.82,speedMax:399},
+  {id:55,sequence:[1,0,2,3,0,3,1,2,0,3,1,0,1,3,0,1,3,2,0,1,2,0,2,3,0,1,2,3,0,3,1,0,2,1,0,1,3,2,0,3],bpm:131,window:{perfect:22,good:54},targetScore:4164,gap:182,speed0:263,rate:7.91,speedMax:402},
+  {id:56,sequence:[2,3,1,0,3,0,1,2,3,0,2,3,0,1,3,2,0,1,3,2,3,0,1,0,3,2,3,1,3,0,2,3,1,2,3,2,0,1,3,0,1],bpm:132,window:{perfect:22,good:54},targetScore:4282,gap:181,speed0:264,rate:8,speedMax:404},
+  {id:57,sequence:[3,2,0,1,2,1,2,0,2,1,3,2,3,1,2,3,1,0,2,3,0,2,0,1,2,3,0,1,2,1,3,2,0,3,2,3,1,0,2,1,2],bpm:133,window:{perfect:21,good:54},targetScore:4297,gap:180,speed0:266,rate:8.09,speedMax:407},
+  {id:58,sequence:[0,3,2,1,0,1,3,1,0,3,0,1,0,1,0,2,3,1,0,1,0,3,2,1,0,2,1,2,0,3,0,1,2,3,0,2,3,1,0,3,2,3],bpm:134,window:{perfect:21,good:54},targetScore:4416,gap:180,speed0:268,rate:8.18,speedMax:410},
+  {id:59,sequence:[1,2,3,0,1,2,3,0,1,2,1,2,1,0,1,3,2,0,1,0,1,2,3,0,1,3,0,1,2,3,1,2,3,2,1,3,2,0,1,2,3,2],bpm:135,window:{perfect:21,good:53},targetScore:4431,gap:179,speed0:270,rate:8.27,speedMax:412},
+  {id:60,sequence:[2,1,0,3,2,3,1,3,2,1,2,1,2,3,2,0,1,3,2,3,2,1,0,3,2,0,3,0,2,1,2,1,0,1,2,0,1,3,2,1,0,1,0],bpm:136,window:{perfect:21,good:53},targetScore:4552,gap:178,speed0:271,rate:8.36,speedMax:415},
+  {id:61,sequence:[3,0,1,2,3,0,1,2,3,0,3,1,3,2,3,1,0,2,3,2,3,0,1,2,3,1,2,3,0,1,3,0,1,0,3,1,0,2,3,0,1,0,1,2],bpm:137,window:{perfect:21,good:53},targetScore:4673,gap:178,speed0:273,rate:8.45,speedMax:418},
+  {id:62,sequence:[0,2,1,3,2,3,0,1,2,0,1,2,3,0,2,0,3,1,2,3,0,2,1,3,2,0,1,2,3,0,1,2,1,2,3,0,3,1,2,0,2,3,1,3],bpm:139,window:{perfect:21,good:53},targetScore:4689,gap:177,speed0:275,rate:8.55,speedMax:420},
+  {id:63,sequence:[1,3,0,2,3,0,2,0,3,1,2,3,2,3,0,1,2,0,3,0,1,3,0,2,3,1,0,1,3,1,2,3,0,1,3,1,2,0,3,1,3,0,1,2,3],bpm:140,window:{perfect:21,good:53},targetScore:4811,gap:176,speed0:276,rate:8.64,speedMax:423},
+  {id:64,sequence:[2,0,3,1,0,1,2,3,0,2,3,0,1,2,0,2,1,3,0,1,2,0,3,1,0,2,3,0,1,2,3,0,3,1,0,2,1,3,0,2,0,1,3,1,0],bpm:141,window:{perfect:21,good:53},targetScore:4827,gap:175,speed0:278,rate:8.73,speedMax:425},
+  {id:65,sequence:[3,1,2,0,1,2,0,2,1,3,0,1,0,1,2,3,0,2,1,2,3,1,2,0,1,3,2,3,1,3,0,1,2,3,1,3,0,2,1,3,1,2,3,0,1,3],bpm:142,window:{perfect:21,good:52},targetScore:4951,gap:175,speed0:280,rate:8.82,speedMax:428},
+  {id:66,sequence:[0,3,1,0,2,1,2,3,0,3,1,3,0,1,2,3,1,2,0,1,0,3,1,0,2,3,0,2,0,3,0,1,2,3,2,3,1,2,0,3,2,3,1,0,2,3],bpm:143,window:{perfect:21,good:52},targetScore:4967,gap:174,speed0:282,rate:8.91,speedMax:431},
+  {id:67,sequence:[1,0,3,2,1,2,3,0,1,0,1,0,1,2,1,0,2,3,1,2,1,0,3,2,1,0,1,3,1,0,1,0,3,0,1,0,2,3,1,0,3,0,1,2,1,0,2],bpm:144,window:{perfect:21,good:52},targetScore:5092,gap:173,speed0:283,rate:9,speedMax:433},
+  {id:68,sequence:[2,3,0,1,2,1,2,0,2,3,2,3,2,1,2,3,1,0,2,1,2,3,0,1,2,3,0,1,2,3,2,3,0,3,2,3,1,0,2,3,0,3,1,2,3,0,1],bpm:145,window:{perfect:21,good:52},targetScore:5108,gap:173,speed0:285,rate:9.09,speedMax:436},
+  {id:69,sequence:[3,2,1,0,3,0,2,0,3,2,3,2,3,0,3,1,2,0,3,0,1,2,1,0,3,1,0,1,3,2,3,2,1,2,3,1,2,0,3,2,1,2,1,0,3,1,2,3],bpm:146,window:{perfect:21,good:52},targetScore:5234,gap:172,speed0:287,rate:9.18,speedMax:439},
+  {id:70,sequence:[0,1,2,0,3,0,1,3,0,1,0,1,0,1,3,2,1,3,0,3,1,2,3,0,3,2,3,0,1,2,0,1,2,3,0,2,1,3,0,1,2,1,2,0,3,2,1,2],bpm:147,window:{perfect:20,good:51},targetScore:5251,gap:171,speed0:288,rate:9.27,speedMax:441},
+  {id:71,sequence:[0,2,1,3,2,1,2,3,0,2,3,0,1,2,1,3,2,1,2,3,0,2,3,0,1,2,1,3,2,1,2,3,0,2,3,0,1,2,1,3,2,1,2,3,0,2,3,0,1],bpm:148,window:{perfect:20,good:51},targetScore:5378,gap:171,speed0:290,rate:9.36,speedMax:444},
+  {id:72,sequence:[3,1,2,0,1,2,1,0,3,1,0,1,3,1,2,0,1,2,1,0,3,1,0,1,3,1,2,0,1,2,1,0,3,1,0,1,3,1,2,0,1,2,1,0,3,1,0,1,3],bpm:149,window:{perfect:20,good:51},targetScore:5395,gap:170,speed0:292,rate:9.45,speedMax:446},
+  {id:73,sequence:[1,3,0,2,3,0,3,2,1,3,2,3,1,3,0,2,3,0,3,2,1,3,2,3,1,3,0,2,3,0,3,2,1,3,2,3,1,3,0,2,3,0,3,2,1,3,2,3,1,3],bpm:151,window:{perfect:20,good:51},targetScore:5523,gap:169,speed0:294,rate:9.55,speedMax:449},
+  {id:74,sequence:[2,0,3,1,0,3,0,1,2,0,1,2,3,0,3,1,0,3,0,1,2,0,1,2,3,0,3,1,0,3,0,1,2,0,1,2,3,0,3,1,0,3,0,1,2,0,1,2,3,0],bpm:152,window:{perfect:20,good:51},targetScore:5540,gap:168,speed0:295,rate:9.64,speedMax:452},
+  {id:75,sequence:[0,3,2,0,3,2,3,1,0,3,0,1,0,3,2,0,3,2,3,1,0,3,0,1,0,3,2,0,3,2,3,1,0,3,0,1,0,3,2,0,3,2,3,1,0,3,0,1,0,3,2],bpm:153,window:{perfect:20,good:51},targetScore:5669,gap:168,speed0:297,rate:9.73,speedMax:454},
+  {id:76,sequence:[1,2,0,3,0,1,0,3,1,2,0,3,1,2,0,3,0,1,0,3,1,2,0,3,1,2,0,3,0,1,0,3,1,2,0,3,1,2,0,3,0,1,0,3,1,2,0,3,1,2,0],bpm:154,window:{perfect:20,good:50},targetScore:5687,gap:167,speed0:299,rate:9.82,speedMax:457},
+  {id:77,sequence:[2,1,3,0,3,2,3,0,2,1,3,0,2,1,3,0,3,2,3,0,2,1,3,0,2,1,3,0,3,2,3,0,2,1,3,0,2,1,3,0,3,2,3,0,2,1,3,0,2,1,3,0],bpm:155,window:{perfect:20,good:50},targetScore:5817,gap:166,speed0:301,rate:9.91,speedMax:460},
+  {id:78,sequence:[3,0,1,3,0,1,2,3,0,1,3,2,3,0,1,3,0,1,2,3,0,1,3,2,3,0,1,3,0,1,2,3,0,1,3,2,3,0,1,3,0,1,2,3,0,1,3,2,3,0,1,3],bpm:156,window:{perfect:20,good:50},targetScore:5836,gap:166,speed0:302,rate:10,speedMax:462},
+  {id:79,sequence:[0,1,3,2,0,3,1,2,0,1,3,2,0,1,3,2,0,3,1,2,0,1,3,2,0,1,3,2,0,3,1,2,0,1,3,2,0,1,3,2,0,3,1,2,0,1,3,2,0,1,3,2,0],bpm:157,window:{perfect:20,good:50},targetScore:5967,gap:165,speed0:304,rate:10.09,speedMax:465},
+  {id:80,sequence:[1,0,2,3,1,2,0,3,1,0,2,3,1,0,2,3,1,2,0,3,1,0,2,3,1,0,2,3,1,2,0,3,1,0,2,3,1,0,2,3,1,2,0,3,1,0,2,3,1,0,2,3,1],bpm:158,window:{perfect:20,good:50},targetScore:5985,gap:164,speed0:306,rate:10.18,speedMax:467},
+  {id:81,sequence:[2,3,1,0,2,1,3,0,2,3,1,0,2,3,1,0,2,1,3,0,2,3,1,0,2,3,1,0,2,1,3,0,2,3,1,0,2,3,1,0,2,1,3,0,2,3,1,0,2,3,1,0,2,1],bpm:159,window:{perfect:20,good:49},targetScore:6117,gap:163,speed0:307,rate:10.27,speedMax:470},
+  {id:82,sequence:[3,2,0,1,3,0,2,1,3,2,0,1,3,2,0,1,3,0,2,1,3,2,0,1,3,2,0,1,3,0,2,1,3,2,0,1,3,2,0,1,3,0,2,1,3,2,0,1,3,2,0,1,3,0,2],bpm:160,window:{perfect:19,good:49},targetScore:6250,gap:163,speed0:309,rate:10.36,speedMax:473},
+  {id:83,sequence:[0,2,3,1,0,1,2,3,0,2,1,2,0,2,3,1,0,1,2,3,0,2,1,2,0,2,3,1,0,1,2,3,0,2,1,2,0,2,3,1,0,1,2,3,0,2,1,2,0,2,3,1,0,1,2],bpm:161,window:{perfect:19,good:49},targetScore:6269,gap:162,speed0:311,rate:10.45,speedMax:475},
+  {id:84,sequence:[1,3,2,0,1,2,0,2,1,3,0,1,2,3,2,0,1,2,0,2,1,3,0,1,2,3,2,0,1,2,0,2,1,3,0,1,2,3,2,0,1,2,0,2,1,3,0,1,2,3,2,0,1,2,0,2],bpm:163,window:{perfect:19,good:49},targetScore:6403,gap:161,speed0:313,rate:10.55,speedMax:478},
+  {id:85,sequence:[2,0,1,3,2,3,0,1,2,0,3,0,2,0,1,3,2,3,0,1,2,0,3,0,2,0,1,3,2,3,0,1,2,0,3,0,2,0,1,3,2,3,0,1,2,0,3,0,2,0,1,3,2,3,0,1],bpm:164,window:{perfect:19,good:49},targetScore:6423,gap:161,speed0:314,rate:10.64,speedMax:481},
+  {id:86,sequence:[3,1,0,2,3,0,2,0,3,1,2,3,0,1,0,2,3,0,2,0,3,1,2,3,0,1,0,2,3,0,2,0,3,1,2,3,0,1,0,2,3,0,2,0,3,1,2,3,0,1,0,2,3,0,2,0,3],bpm:165,window:{perfect:19,good:49},targetScore:6558,gap:160,speed0:316,rate:10.73,speedMax:483},
+  {id:87,sequence:[0,3,1,2,1,0,2,1,0,3,1,2,0,3,1,2,1,0,2,1,0,3,1,2,0,3,1,2,1,0,2,1,0,3,1,2,0,3,1,2,1,0,2,1,0,3,1,2,0,3,1,2,1,0,2,1,0],bpm:166,window:{perfect:19,good:48},targetScore:6578,gap:159,speed0:318,rate:10.82,speedMax:486},
+  {id:88,sequence:[1,2,3,0,2,1,0,3,1,2,1,0,1,2,3,0,2,1,0,3,1,2,1,0,1,2,3,0,2,1,0,3,1,2,1,0,1,2,3,0,2,1,0,3,1,2,1,0,1,2,3,0,2,1,0,3,1,2],bpm:167,window:{perfect:19,good:48},targetScore:6714,gap:158,speed0:319,rate:10.91,speedMax:488},
+  {id:89,sequence:[2,1,0,3,1,2,3,0,2,1,2,3,2,1,0,3,1,2,3,0,2,1,2,3,2,1,0,3,1,2,3,0,2,1,2,3,2,1,0,3,1,2,3,0,2,1,2,3,2,1,0,3,1,2,3,0,2,1],bpm:168,window:{perfect:19,good:48},targetScore:6734,gap:158,speed0:321,rate:11,speedMax:491},
+  {id:90,sequence:[3,0,2,1,2,3,1,2,3,0,2,1,3,0,2,1,2,3,1,2,3,0,2,1,3,0,2,1,2,3,1,2,3,0,2,1,3,0,2,1,2,3,1,2,3,0,2,1,3,0,2,1,2,3,1,2,3,0,2],bpm:169,window:{perfect:19,good:48},targetScore:6871,gap:157,speed0:323,rate:11.09,speedMax:494},
+  {id:91,sequence:[0,1,2,0,1,2,1,3,1,2,3,2,0,3,0,1,0,1,3,0,1,2,1,0,1,2,3,2,1,2,3,1,0,2,3,0,1,2,3,0,1,2,3,0,1,2,3,1,2,1,2,3,0,3,1,3,0,1,0],bpm:170,window:{perfect:19,good:48},targetScore:6892,gap:156,speed0:325,rate:11.18,speedMax:496},
+  {id:92,sequence:[3,2,1,2,3,1,2,0,1,2,0,1,3,0,1,2,3,2,3,0,3,1,2,3,0,2,0,1,2,1,0,2,3,0,1,0,3,1,0,1,3,2,0,3,0,1,0,2,1,2,1,0,3,0,2,0,3,2,3,1],bpm:171,window:{perfect:19,good:47},targetScore:7030,gap:156,speed0:326,rate:11.27,speedMax:499},
+  {id:93,sequence:[0,2,1,0,2,0,3,1,2,3,2,1,3,1,2,3,0,2,3,0,2,0,3,2,0,3,2,1,0,1,2,3,0,3,1,3,2,0,1,2,0,3,2,3,0,1,2,3,1,2,1,3,2,1,3,1,0,3,0,1],bpm:172,window:{perfect:19,good:47},targetScore:7052,gap:155,speed0:328,rate:11.36,speedMax:502},
+  {id:94,sequence:[1,3,0,1,3,1,2,0,3,2,3,0,2,3,0,3,1,3,2,3,0,1,2,3,1,2,3,0,1,2,0,3,1,2,0,2,3,1,0,1,2,3,0,2,3,1,0,3,0,1,0,2,3,0,2,0,1,2,1,0,2],bpm:173,window:{perfect:18,good:47},targetScore:7191,gap:154,speed0:330,rate:11.45,speedMax:504},
+  {id:95,sequence:[2,0,3,2,0,2,1,3,0,1,0,3,1,3,0,1,2,0,1,2,0,2,1,0,2,1,0,3,2,3,0,1,2,1,3,1,0,2,3,0,2,1,0,1,2,3,0,1,3,0,3,1,0,3,1,3,2,1,2,3,1],bpm:175,window:{perfect:18,good:47},targetScore:7212,gap:154,speed0:331,rate:11.55,speedMax:507},
+  {id:96,sequence:[3,1,2,3,1,3,0,2,1,0,1,2,0,1,2,1,3,1,0,1,2,3,0,1,3,0,1,2,3,0,2,1,3,0,2,0,1,3,2,3,0,1,2,0,1,3,2,1,2,1,2,0,1,2,0,2,3,0,3,2,0,3],bpm:176,window:{perfect:18,good:47},targetScore:7352,gap:153,speed0:333,rate:11.64,speedMax:509},
+  {id:97,sequence:[0,3,1,3,0,1,3,2,3,0,2,3,0,3,1,3,0,3,2,3,0,1,3,0,1,0,2,3,1,2,1,3,0,1,2,3,0,1,0,2,1,0,2,0,1,2,1,3,1,3,1,2,0,2,3,2,1,0,3,0,1,2],bpm:177,window:{perfect:18,good:47},targetScore:7374,gap:152,speed0:335,rate:11.73,speedMax:512},
+  {id:98,sequence:[1,0,2,1,2,3,0,2,3,1,3,2,1,0,1,3,1,0,1,3,1,3,0,1,0,1,3,2,3,2,0,3,1,2,3,0,1,3,2,3,0,1,3,0,1,2,0,3,0,1,2,3,1,2,0,2,0,1,2,3,1,2,0],bpm:178,window:{perfect:18,good:46},targetScore:7515,gap:151,speed0:337,rate:11.82,speedMax:515},
+  {id:99,sequence:[2,3,0,2,3,0,3,1,0,2,1,0,2,3,0,1,2,3,1,2,3,0,3,2,3,2,1,0,3,1,3,0,2,0,1,2,3,0,1,2,3,2,1,2,3,1,3,0,3,1,0,1,2,1,3,1,3,2,3,0,2,1,3],bpm:179,window:{perfect:18,good:46},targetScore:7538,gap:151,speed0:338,rate:11.91,speedMax:517},
+  {id:100,sequence:[0,2,3,0,1,3,2,1,0,1,2,3,2,3,0,3,1,2,1,2,0,3,2,3,2,0,1,3,0,1,0,3,0,1,3,1,0,3,0,1,2,0,1,2,3,1,0,3,2,3,0,1,0,1,2,1,2,0,3,0,2,1,0,1],bpm:180,window:{perfect:18,good:46},targetScore:7680,gap:150,speed0:340,rate:12,speedMax:520}
+];
 
 /* PRNG ber-seed → chart sama di semua klien multiplayer (cukup kirim seed) */
 function mulberry32(seed) {
@@ -92,10 +218,31 @@ function mulberry32(seed) {
     };
 }
 
-/* Generator level acak dengan kendala kelayakan:
-   - tidak pernah lajur sama dua kali berturut-turut
-   - maksimal 2 lompatan lebar (jarak 3) beruntun
-   - jarak antar-balok / kecepatan maksimum >= MIN_INTERVAL */
+function sanitizeSequence(seq) {
+    const out = seq.slice();
+    let wide = 0;
+    for (let j = 0; j < out.length; j++) {
+        out[j] = ((out[j] % 4) + 4) % 4;
+        if (j === 0) continue;
+        if (out[j] === out[j - 1]) {
+            for (const cand of [(out[j] + 1) % 4, (out[j] + 2) % 4, (out[j] + 3) % 4]) {
+                if (cand !== out[j - 1]) { out[j] = cand; break; }
+            }
+        }
+        let d = Math.abs(out[j] - out[j - 1]);
+        if (d === 3) {
+            wide++;
+            if (wide > 2) {
+                for (const cand of [1, 2, 0, 3]) {
+                    if (cand !== out[j - 1] && Math.abs(cand - out[j - 1]) !== 3) { out[j] = cand; d = Math.abs(cand - out[j - 1]); break; }
+                }
+                wide = d === 3 ? 1 : 0;
+            }
+        } else wide = 0;
+    }
+    return out;
+}
+
 function makeChart(seed, n) {
     const rnd = mulberry32(seed);
     const out = [];
@@ -115,11 +262,10 @@ function makeChart(seed, n) {
     return out;
 }
 
-/* Validator: level hanya dipakai jika terbukti bisa diselesaikan */
-function isSolvable(chart, c) {
-    if (chart.length !== c.song) return false;
+function isSolvableChart(chart, c) {
+    if (!chart || chart.length < 1) return false;
     if (c.gap / c.speedMax < MIN_INTERVAL) return false;
-    if ((GOOD * 2) / c.speedMax < 0.2) return false; // waktu di zona GOOD cukup untuk manusia
+    if (((c.window?.good || GOOD) * 2) / c.speedMax < 0.18) return false;
     let wide = 0;
     for (let i = 0; i < chart.length; i++) {
         const l = chart[i];
@@ -134,18 +280,66 @@ function isSolvable(chart, c) {
     return true;
 }
 
-function generateLevel(diffKey) {
-    const d = DIFFS[diffKey] || DIFFS.normal;
-    const base = (Math.random() * 0x7fffffff) | 0;
-    for (let k = 0; k < 25; k++) {
-        const s = (base + k * 7919) >>> 0;
-        const chart = makeChart(s, d.song);
-        if (isSolvable(chart, d)) return { seed: s, chart };
-    }
-    // fallback deterministik yang dijamin valid
-    const chart = [];
-    for (let i = 0; i < d.song; i++) chart.push(i % LANES);
-    return { seed: 0, chart };
+function normalizeLevel(raw, levelNum) {
+    const sequence = sanitizeSequence(Array.isArray(raw.sequence) ? raw.sequence : []);
+    const window = {
+        perfect: Math.max(10, Math.min(40, Number(raw.window?.perfect) || PERFECT)),
+        good: Math.max(20, Math.min(90, Number(raw.window?.good) || GOOD)),
+    };
+    if (window.good <= window.perfect) window.good = window.perfect + 20;
+    const lvl = {
+        id: Number(raw.id) || levelNum,
+        levelNum,
+        sequence,
+        song: sequence.length,
+        bpm: Math.max(60, Number(raw.bpm) || 120),
+        window,
+        targetScore: Math.max(100, Number(raw.targetScore) || sequence.length * 80),
+        gap: Math.max(120, Number(raw.gap) || 180),
+        speed0: Math.max(120, Number(raw.speed0) || 220),
+        rate: Math.max(1, Number(raw.rate) || 6),
+        speedMax: Math.max(180, Number(raw.speedMax) || 360),
+        endless: !!raw.endless,
+    };
+    lvl.speedMax = Math.max(lvl.speedMax, lvl.speed0 + 40);
+    return lvl;
+}
+
+function botMissForLevel(levelNum) {
+    const t = Math.max(0, Math.min(1, (levelNum - 1) / 140));
+    return 0.16 - t * 0.11; // ~0.16 early, ~0.05 late/endless
+}
+
+function generateEndlessLevel(levelNum) {
+    const n = Math.max(CAMPAIGN_MAX + 1, levelNum | 0);
+    const extra = n - CAMPAIGN_MAX;
+    const t = Math.min(1, extra / 120);
+    const bpm = Math.round(180 + Math.min(60, extra * 0.6));
+    const gap = Math.max(132, Math.round(150 - t * 18));
+    const speed0 = Math.round(340 + Math.min(120, extra * 1.2));
+    const speedMax = Math.round(520 + Math.min(180, extra * 1.8));
+    const rate = Math.round((12 + Math.min(6, extra * 0.05)) * 100) / 100;
+    const perfect = Math.max(14, 18 - Math.floor(t * 2));
+    const good = Math.max(38, 46 - Math.floor(t * 6));
+    const song = Math.min(96, 64 + Math.floor(extra / 8));
+    const seed = ((n * 1103515245 + 12345) >>> 0);
+    let sequence = makeChart(seed, song);
+    if (!isSolvableChart(sequence, { gap, speedMax, window: { good } })) sequence = makeChart((seed ^ 0x9e3779b9) >>> 0, song);
+    sequence = sanitizeSequence(sequence);
+    let maxScore = 0, combo = 0;
+    for (let i = 0; i < sequence.length; i++) { combo++; maxScore += 100 + Math.min(40, combo * 4); }
+    const targetScore = Math.max(Math.floor(maxScore * 0.55), Math.floor(maxScore * (0.62 + Math.min(0.18, extra * 0.001))));
+    return normalizeLevel({ id: n, sequence, bpm, window: { perfect, good }, targetScore, gap, speed0, rate, speedMax, endless: true }, n);
+}
+
+function getLevel(levelNum) {
+    const n = Math.max(1, levelNum | 0);
+    if (n <= CAMPAIGN_MAX) return normalizeLevel(LEVELS[n - 1], n);
+    return generateEndlessLevel(n);
+}
+
+function isLevelSolvable(level) {
+    return isSolvableChart(level.sequence, level) && level.targetScore <= level.sequence.length * 140;
 }
 
 /* Posisi = fungsi murni dari waktu (kecepatan naik linear lalu capped).
@@ -158,10 +352,11 @@ function distAt(t, c) {
     return dc + c.speedMax * (t - tc);
 }
 
-function judge(dist, mult) {
+function judge(dist, mult, win) {
     const m = mult || 1, d = Math.abs(dist);
-    if (d <= PERFECT * m) return "perfect";
-    if (d <= GOOD * m) return "good";
+    const w = win || { perfect: PERFECT, good: GOOD };
+    if (d <= w.perfect * m) return "perfect";
+    if (d <= w.good * m) return "good";
     return "miss";
 }
 
@@ -180,8 +375,11 @@ export function mount(root, context = {}) {
     let paused = false, muted = false, newBest = false;
     let helpOpen = false, cheatsOpen = false;
     const cheats = { auto: false, slow: false, wide: false, shield: false, nerf: false };
-    let best = 0;
-    try { best = Number(localStorage.getItem(META.bestKey)) || 0; } catch (e) { }
+    clearLegacyProgress();
+    let progress = loadProgress();
+    saveProgress(progress);
+    let best = progress.bestScore || 0;
+    let campaignLevelNum = Math.max(1, progress.unlocked || 1);
     let seenHelp = true;
     try { seenHelp = localStorage.getItem("pianoTilesHelpSeen") === "1"; } catch (e) { }
     if (!seenHelp) {
@@ -255,9 +453,9 @@ export function mount(root, context = {}) {
       overlays: {
         start: {
           title: "Piano Tiles",
-          body: '<div data-el="startLocal"><p>Mengetuk balok tepat di garis nada. PERFECT memberi poin besar; 3 miss mengakhiri lagu.</p>'
+          body: '<div data-el="startLocal"><p>Ketuk balok tepat di garis nada. Selesaikan 100 level campaign handcrafted, lalu lanjut endless dari level 101+.</p>'
             + '<label data-el="rowMode">Mode<select data-el="selMode"><option value="bot" selected>VS Bot</option><option value="solo">Solo</option></select></label>'
-            + '<label>Tingkat<select data-el="selDiff"><option value="easy">Mudah</option><option value="normal" selected>Normal</option><option value="hard">Sulit</option></select></label></div>'
+            + '<div class="gui-row" style="gap:8px;align-items:center;justify-content:space-between"><button type="button" class="gui-btn" data-act="lvl-prev" aria-label="Level sebelumnya">◀</button><div style="text-align:center;flex:1"><div style="font-weight:700" data-el="lvlLabel">Level 1</div><div style="font-size:12px;opacity:.75" data-el="lvlInfo">Target 0 • 0 not</div></div><button type="button" class="gui-btn" data-act="lvl-next" aria-label="Level berikutnya">▶</button></div></div>'
             + '<p data-el="startWait" hidden>Menunggu host memulai permainan…</p>',
           primary: "Mulai", primaryAction: "start",
           actions: [{ label: "Bantuan", attrs: ' data-act="help"' }],
@@ -329,7 +527,8 @@ export function mount(root, context = {}) {
         start: $('[data-ov="start"]'), over: $('[data-ov="over"]'), pause: $('[data-ov="pause"]'),
         cheat: $('[data-ov="cheat"]'), help: $('[data-ov="help"]'),
     };
-    const selMode = $('[data-el="selMode"]'), selDiff = $('[data-el="selDiff"]');
+    const selMode = $('[data-el="selMode"]');
+    const lvlLabel = $('[data-el="lvlLabel"]'), lvlInfo = $('[data-el="lvlInfo"]');
     const btnRestart = $('[data-restart]'), btnPause = $('[data-pause]'), btnCheat = $('[data-cheats]');
     const btnMute = $('[data-mute]');
     let pauseIconState = "pause", muteIconState = "volume1";
@@ -349,14 +548,16 @@ export function mount(root, context = {}) {
     const colorOf = (slot) => COLORS[slot];
 
     function idleState() {
-        const s = {
-            roundId: "idle", status: "idle", modeKey: online ? "duet" : "bot", difficulty: "normal",
-            seed: 0, song: 0, gap: 185, speed0: 230, rate: 6, speedMax: 400,
+        const lvl = getLevel(campaignLevelNum);
+        return {
+            roundId: "idle", status: "idle", modeKey: online ? "duet" : "bot",
+            levelNum: campaignLevelNum, difficulty: "campaign",
+            seed: 0, song: lvl.song, gap: lvl.gap, speed0: lvl.speed0, rate: lvl.rate, speedMax: lvl.speedMax,
+            bpm: lvl.bpm, window: lvl.window, targetScore: lvl.targetScore, endless: lvl.endless,
             first: 0, hostSlot: 0, startAt: 0, resolved: 0, results: {},
             winner: null, striker: -1, endReason: null, cheated: false,
             players: [mkPlayer(""), mkPlayer("")],
         };
-        return s;
     }
     function namePlayers(s) {
         const me = online ? (room.isHost ? s.hostSlot : 1 - s.hostSlot) : 0;
@@ -428,7 +629,8 @@ export function mount(root, context = {}) {
         hud.ostrikes.textContent = String(o ? o.strikes : 0);
         progEl.style.width = state && state.song ? ((state.resolved / state.song) * 100).toFixed(1) + "%" : "0";
         const mk = state ? state.modeKey : "bot";
-        modeChip.textContent = mk === "solo" ? "Solo" : mk === "bot" ? "VS Bot" : `Online · Kamu P${me + 1}`;
+        const lvlText = state && state.levelNum ? (state.levelNum > CAMPAIGN_MAX ? `Endless ${state.levelNum}` : `L${state.levelNum}`) : `L${campaignLevelNum}`;
+        modeChip.textContent = (mk === "solo" ? "Solo" : mk === "bot" ? "VS Bot" : `Online · P${me + 1}`) + " • " + lvlText;
         statusEl.textContent = !state || state.status === "idle"
             ? (online && !room.isHost ? "Menunggu" : "Siap")
             : state.status === "playing" ? (paused ? "Jeda" : "Bermain") : "Selesai";
@@ -437,6 +639,15 @@ export function mount(root, context = {}) {
         if (duel && o) { oppName.textContent = o.name; opName.textContent = o.name; }
         root.style.setProperty("--me", colorOf(me));
         root.style.setProperty("--op", colorOf(1 - me));
+    }
+
+    function renderStartLevel() {
+        if (!lvlLabel || !lvlInfo) return;
+        const n = Math.max(1, campaignLevelNum || 1);
+        const lvl = getLevel(n);
+        const endless = n > CAMPAIGN_MAX;
+        lvlLabel.textContent = endless ? `Endless ${n}` : `Level ${n} / ${CAMPAIGN_MAX}`;
+        lvlInfo.textContent = `Target ${lvl.targetScore} • ${lvl.song} not • ${lvl.bpm} BPM`;
     }
 
     function renderOverlays() {
@@ -452,19 +663,23 @@ export function mount(root, context = {}) {
     function renderOverContent() {
         if (!state || state.status !== "finished") return;
         const mk = state.modeKey, me = mySlot(), w = state.winner;
+        const lvlN = state.levelNum || 1;
+        const cleared = (mk === "solo" && w === 0) || (mk !== "solo" && w === me);
         ovTitle.textContent = mk === "solo"
-            ? (w === 0 ? "Lagu selesai! 🎉" : "Lagu berakhir")
-            : w === -1 ? "Seri 🤝" : w === me ? "Kamu menang! 🎉" : `${state.players[w].name} menang`;
+            ? (w === 0 ? `Level ${lvlN} selesai! 🎉` : `Level ${lvlN} gagal`)
+            : w === -1 ? "Seri 🤝" : w === me ? `Kamu menang! 🎉` : `${state.players[w].name} menang`;
+        const target = state.targetScore || 0;
+        const p0 = state.players[0];
         ovReason.textContent = state.endReason === "strikes"
-            ? `${state.players[state.striker].name} kehabisan nyawa (3 miss).`
+            ? `${state.players[state.striker].name} kehabisan nyawa (3 miss). Target ${target}.`
             : state.endReason === "cheat" ? "Cheat: menang instan."
                 : mk === "solo"
-                    ? `Akurasi ${Math.round((state.players[0].hits / state.song) * 100)}% (butuh ${Math.round(WIN_ACC * 100)}%).`
-                    : "Semua balok selesai — skor tertinggi menang.";
+                    ? `Skor ${p0.score}/${target} • Akurasi ${Math.round((p0.hits / state.song) * 100)}%.`
+                    : `Semua balok selesai — skor tertinggi menang. Target ${target}.`;
         const slots = mk === "solo" ? [0] : [0, 1];
         let h = `<table class="pt-stats-table"><tr><th></th>${slots.map((s) => `<th>${state.players[s].name}</th>`).join("")}</tr>`;
         const rows = [
-            ["Skor", (p) => p.score], ["Perfect", (p) => p.perfect], ["Good", (p) => p.good],
+            ["Skor", (p) => p.score], ["Target", () => target], ["Perfect", (p) => p.perfect], ["Good", (p) => p.good],
             ["Miss", (p) => p.misses], ["Combo maks", (p) => p.maxCombo],
             ["Akurasi", (p, s) => { const n = ownedCount(s); return n ? Math.round((p.hits / n) * 100) + "%" : "—"; }],
         ];
@@ -472,7 +687,9 @@ export function mount(root, context = {}) {
             h += `<tr><td>${label}</td>${slots.map((s) => `<td>${fn(state.players[s], s)}</td>`).join("")}</tr>`;
         ovStats.innerHTML = h + "</table>";
         ovBadge.hidden = !state.cheated;
-        ovBest.textContent = online ? "" : `Rekor: ${best}${newBest ? " (baru! 🎉)" : ""}`;
+        const lvlStatus = lvlN > CAMPAIGN_MAX ? `Endless ${lvlN}` : `Level ${lvlN}/${CAMPAIGN_MAX}`;
+        ovBest.textContent = online ? lvlStatus : `${lvlStatus} • Rekor: ${best}${newBest ? " (baru! 🎉)" : ""}`;
+        if (btnAgain) { const lbl = btnAgain.querySelector(".gui-btn-label"); (lbl || btnAgain).textContent = cleared ? "Level Berikutnya" : "Coba Lagi"; }
     }
 
     function renderControls() {
@@ -517,7 +734,7 @@ export function mount(root, context = {}) {
             const t = tiles[k];
             if (t) t.done = state.results[k].j === "miss" ? "gone" : "hit";
         }
-        renderHud(); renderStrikes(); renderTiles(); renderOverlays(); renderOverContent(); renderControls();
+        renderHud(); renderStrikes(); renderTiles(); renderOverlays(); renderOverContent(); renderStartLevel(); renderControls();
     }
 
     function publish() {
@@ -529,8 +746,9 @@ export function mount(root, context = {}) {
     function syncRound() {
         if (!state || state.status !== "playing" || state.roundId === currentKey) return;
         currentKey = state.roundId;
-        chart = makeChart(state.seed, state.song);
-        const bc = (DIFFS[state.difficulty] || DIFFS.normal).botMiss;
+        const lvl = getLevel(state.levelNum || 1);
+        chart = Array.isArray(state.sequence) && state.sequence.length ? state.sequence.slice() : lvl.sequence.slice();
+        const bc = botMissForLevel(state.levelNum || 1);
         tiles = chart.map((lane, i) => ({
             i, lane, owner: ownerOf(i), y: -state.gap * (i + 1), done: null,
             botOffset: Math.random() * 46 - 20,
@@ -538,21 +756,25 @@ export function mount(root, context = {}) {
             botTried: false, autoTried: false,
         }));
         roundLocalStart = Date.now(); simT = 0; lastT = 0; pauseAt = 0; paused = false; newBest = false;
-        toast(state.modeKey === "solo" ? "🎵 Siap…"
-            : state.first === mySlot() ? "🪙 Kamu duluan!" : `🪙 ${state.players[state.first].name} duluan!`);
+        const lvlLabel = state.levelNum > CAMPAIGN_MAX ? `Endless ${state.levelNum}` : `Level ${state.levelNum}`;
+        toast(state.modeKey === "solo" ? `🎵 ${lvlLabel}` : state.first === mySlot() ? `🪙 Kamu duluan! ${lvlLabel}` : `🪙 ${state.players[state.first].name} duluan! ${lvlLabel}`);
         kick();
     }
 
     /* ---- alur permainan ---- */
-    function startRound(diffKey, mk) {
-        const dk = DIFFS[diffKey] ? diffKey : "normal";
-        const d = DIFFS[dk];
+    function startRound(levelNum, mk) {
+        const n = Math.max(1, Number(levelNum) || campaignLevelNum || 1);
         if (online) mk = "duet";
         if (mk !== "solo" && mk !== "bot") mk = online ? "duet" : "bot";
-        const lvl = generateLevel(dk);
+        const lvl = getLevel(n);
+        campaignLevelNum = n;
         state = {
-            roundId: lvl.seed + "-" + Date.now(), status: "playing", modeKey: mk, difficulty: dk,
-            seed: lvl.seed, song: d.song, gap: d.gap, speed0: d.speed0, rate: d.rate, speedMax: d.speedMax,
+            roundId: lvl.id + "-" + Date.now(), status: "playing", modeKey: mk, difficulty: "campaign",
+            levelNum: n, endless: n > CAMPAIGN_MAX,
+            seed: ((n * 1103515245 + 12345) >>> 0),
+            sequence: lvl.sequence.slice(),
+            song: lvl.song, gap: lvl.gap, speed0: lvl.speed0, rate: lvl.rate, speedMax: lvl.speedMax,
+            bpm: lvl.bpm, window: { ...lvl.window }, targetScore: lvl.targetScore,
             first: Math.random() < 0.5 ? 0 : 1,                    // 🪙 koin: siapa dapat balok pertama
             hostSlot: online ? (Math.random() < 0.5 ? 0 : 1) : 0,  // 🎲 posisi P1/P2 diacak tiap ronde
             startAt: Date.now(), resolved: 0, results: {},
@@ -564,13 +786,19 @@ export function mount(root, context = {}) {
         publish();
     }
 
-    function saveBest() {
+    function saveCampaignResult() {
         if (online || !state || state.cheated) return;
-        const s = state.players[mySlot()].score;
-        if (s > best) {
-            best = s; newBest = true;
-            try { localStorage.setItem(META.bestKey, String(best)); } catch (e) { }
-        }
+        const me = mySlot();
+        const s = state.players[me].score;
+        if (s > best) { best = s; newBest = true; }
+        if (s > (progress.bestScore || 0)) progress.bestScore = s;
+        const wonSolo = state.modeKey === "solo" && state.winner === 0;
+        const wonDuel = state.modeKey !== "solo" && state.winner === me;
+        const cleared = wonSolo || wonDuel;
+        if (cleared && state.levelNum >= (progress.bestLevel || 0)) progress.bestLevel = state.levelNum;
+        if (cleared && state.levelNum >= (progress.unlocked || 1)) progress.unlocked = Math.min(CAMPAIGN_MAX + 9999, state.levelNum + 1);
+        if (cleared) campaignLevelNum = Math.max(campaignLevelNum, Math.min(CAMPAIGN_MAX + 9999, state.levelNum + 1));
+        saveProgress(progress);
     }
 
     function computeFinish(reason, striker) {
@@ -578,14 +806,16 @@ export function mount(root, context = {}) {
         state.endReason = reason; state.striker = striker;
         if (reason === "cheat") state.winner = mySlot();
         else if (state.modeKey === "solo") {
-            const acc = state.players[0].hits / state.song;
-            state.winner = reason === "complete" && acc >= WIN_ACC ? 0 : -1;
+            const p = state.players[0];
+            const acc = state.song ? p.hits / state.song : 0;
+            const reached = p.score >= (state.targetScore || 0);
+            state.winner = reason === "complete" && (reached || acc >= WIN_ACC) ? 0 : -1;
         } else if (reason === "strikes") state.winner = 1 - striker;
         else {
             const a = state.players[0].score, b = state.players[1].score;
             state.winner = a === b ? -1 : a > b ? 0 : 1;
         }
-        saveBest();
+        saveCampaignResult();
     }
 
     /* ---- aksi kanonik (host = wasit) ---- */
@@ -623,7 +853,8 @@ export function mount(root, context = {}) {
             publish();
         } else if (a.t === "restart") {
             if (online && !room.isHost) return;
-            startRound(a.diff, a.mk);
+            const n = Math.max(1, Number(a.levelNum) || campaignLevelNum || 1);
+            startRound(n, a.mk);
         } else if (a.t === "forcewin") {
             if (online || state.status !== "playing") return;
             state.cheated = true;
@@ -660,7 +891,7 @@ export function mount(root, context = {}) {
         }
         if (!bestT) { wrongTap(actor); return; }
         const wide = cheats.wide && !online && actor === mySlot() ? 1.8 : 1;
-        const res = judge(bestT.y + TILE_H / 2 - ZONE_CENTER, wide);
+        const res = judge(bestT.y + TILE_H / 2 - ZONE_CENTER, wide, state.window);
         if (res === "miss") { wrongTap(actor); return; }
         bestT.done = "hit";
         if (actor === mySlot()) {
@@ -706,7 +937,7 @@ export function mount(root, context = {}) {
                     if (!t.botSkip) performTap(t.lane, 1);
                 }
             }
-            const missLine = ZONE_CENTER + GOOD + 8;
+            const missLine = ZONE_CENTER + ((state.window && state.window.good) || GOOD) + 8;
             for (const t of tiles) {
                 if (t.done) continue;
                 const center = t.y + TILE_H / 2;
@@ -764,7 +995,14 @@ export function mount(root, context = {}) {
     function restartRound() {
         if (online && !room.isHost) return;
         helpOpen = false; cheatsOpen = false;
-        startRound(state ? state.difficulty : "normal", state ? state.modeKey : online ? "duet" : "bot");
+        let n = state && state.levelNum ? state.levelNum : campaignLevelNum;
+        if (state && state.status === "finished") {
+            const me = mySlot();
+            const cleared = (state.modeKey === "solo" && state.winner === 0) || (state.modeKey !== "solo" && state.winner === me);
+            if (cleared) n = Math.min(CAMPAIGN_MAX + 9999, n + 1);
+        }
+        campaignLevelNum = n;
+        startRound(n, state ? state.modeKey : online ? "duet" : "bot");
     }
 
     /* ---- events ---- */
@@ -792,7 +1030,14 @@ export function mount(root, context = {}) {
         const a = btn.dataset.act;
         if (a === "start") {
             if (online && !room.isHost) return;
-            startRound(selDiff.value, online ? "duet" : selMode.value);
+            startRound(campaignLevelNum, online ? "duet" : selMode.value);
+        } else if (a === "lvl-prev") {
+            campaignLevelNum = Math.max(1, (campaignLevelNum || 1) - 1);
+            renderStartLevel();
+        } else if (a === "lvl-next") {
+            const maxNext = Math.max(1, progress.unlocked || 1);
+            campaignLevelNum = Math.min(maxNext, (campaignLevelNum || 1) + 1);
+            renderStartLevel();
         } else if (a === "restart") restartRound();
         else if (a === "menu") applyAction({ t: "menu" }, mySlot());
         else if (a === "resume") setPaused(false);
@@ -815,7 +1060,7 @@ export function mount(root, context = {}) {
         cheats[key] = Boolean(value);
         if (anyCheat() && state) state.cheated = true;
         if (key === "nerf" && state && state.status === "playing") {
-            const bc = (DIFFS[state.difficulty] || DIFFS.normal).botMiss;
+            const bc = botMissForLevel(state.levelNum || 1);
             for (const t of tiles)
                 if (t.owner === 1 && !t.botTried) t.botSkip = Math.random() < (cheats.nerf ? 0.5 : bc);
         }
@@ -856,7 +1101,7 @@ export function mount(root, context = {}) {
             e.preventDefault(); actx();
             const guest = online && !room.isHost;
             if (!state || state.status === "idle") {
-                if (!guest) startRound(selDiff.value, online ? "duet" : selMode.value);
+                if (!guest) startRound(campaignLevelNum, online ? "duet" : selMode.value);
             } else if (state.status === "finished") {
                 if (!guest) startRound(state.difficulty, state.modeKey);
             } else setPaused();
@@ -865,7 +1110,7 @@ export function mount(root, context = {}) {
         if (c === "Enter") {
             const guest = online && !room.isHost;
             if (!state || state.status === "idle") {
-                if (!guest) startRound(selDiff.value, online ? "duet" : selMode.value);
+                if (!guest) startRound(campaignLevelNum, online ? "duet" : selMode.value);
             } else if (state.status === "finished") {
                 if (!guest) startRound(state.difficulty, state.modeKey);
             } else if (paused) setPaused(false);

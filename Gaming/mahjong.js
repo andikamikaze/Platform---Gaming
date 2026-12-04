@@ -47,19 +47,256 @@ export const META = {
    sisi kiri ATAU kanan terbuka (aturan mahjong solitaire asli). */
 const TW = 46, TH = 56, HW = 23, HH = 28;
 const PX = 22, PY = 18, LX = 5, LY = 6;
-const NSYM = 18; /* 9 dot + 9 bamboo, masing-masing 4 kopi = 72 tile */
+const MAX_SYM = 18; /* 9 dot + 9 bamboo; 36 pairs max per board */
+const CAMPAIGN_LEVELS = 100;
+const STORAGE_KEY = "mahjong-campaign-v1";
+const PROGRESS_SCHEMA = 1;
 
-const LAYOUT = (() => {
-    const P = [];
-    for (let r = 0; r < 5; r++)
-        for (let c = 0; c < 10; c++) P.push({ col: c * 2, row: r * 2, layer: 0 });
-    P.push({ col: 20, row: 4, layer: 0 });
-    for (let r = 1; r < 4; r++)
-        for (let c = 2; c < 8; c++) P.push({ col: c * 2, row: r * 2, layer: 1 });
-    P.push({ col: 8, row: 4, layer: 2 }, { col: 10, row: 4, layer: 2 });
-    P.push({ col: 9, row: 4, layer: 3 }); /* puncak half-offset menutup 2 tile di bawahnya */
-    return P;
+/* ---- layout builders (handcrafted level data below uses these) ---- */
+function pos(c, r, l) { return { col: c, row: r, layer: l }; }
+function rect(c0, r0, w, h, l, out) {
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) out.push(pos(c0 + c * 2, r0 + r * 2, l));
+    return out;
+}
+function centerRect(cols, rows, w, h, l, out) {
+    const c0 = Math.round((cols - w * 2) / 2 / 2) * 2;
+    const r0 = Math.round((rows - h * 2) / 2 / 2) * 2;
+    return rect(c0, r0, w, h, l, out);
+}
+function mirrorX(pts, axisCol) {
+    const seen = new Set(pts.map((p) => `${p.col},${p.row},${p.layer}`));
+    const out = pts.slice();
+    for (const p of pts) {
+        const mc = axisCol - p.col;
+        const k = `${mc},${p.row},${p.layer}`;
+        if (!seen.has(k)) { seen.add(k); out.push(pos(mc, p.row, p.layer)); }
+    }
+    return out;
+}
+function normalizeLayout(pts) {
+    let minC = Infinity, minR = Infinity;
+    for (const p of pts) { if (p.col < minC) minC = p.col; if (p.row < minR) minR = p.row; }
+    minC = Math.floor(minC / 2) * 2; minR = Math.floor(minR / 2) * 2;
+    return pts.map((p) => pos(p.col - minC, p.row - minR, p.layer));
+}
+function dedupeLayout(pts) {
+    const seen = new Set(), out = [];
+    for (const p of pts) {
+        const k = `${p.col},${p.row},${p.layer}`;
+        if (!seen.has(k)) { seen.add(k); out.push(pos(p.col, p.row, p.layer)); }
+    }
+    return out;
+}
+function evenLayout(pts) {
+    const out = dedupeLayout(normalizeLayout(pts));
+    while (out.length > MAX_SYM * 2) out.pop();
+    if (out.length % 2 === 1) out.pop();
+    return out;
+}
+
+/* ---- 100 handcrafted predefined layouts ----
+   Each level: { id, name, layout:[{col,row,layer}...] }
+   All layouts have even tile count, intended to be solvable by reverse-deal.
+   Difficulty ramps by tile count, layers, and shape complexity. */
+const LEVELS = (() => {
+    const L = [];
+    const add = (id, name, build) => L.push({ id, name, layout: evenLayout(build()) });
+
+    // 1-10: single layer, small, tutorial
+    add(1, "First Pair", () => rect(0, 0, 2, 1, 0, [])); // 2 tiles
+    add(2, "Tiny Row", () => rect(0, 0, 4, 1, 0, [])); // 4
+    add(3, "Small Steps", () => rect(0, 0, 3, 2, 0, [])); // 6
+    add(4, "Little Block", () => rect(0, 0, 4, 2, 0, [])); // 8
+    add(5, "Cross Start", () => {
+        const p = []; rect(2, 0, 2, 1, 0, p); rect(0, 2, 4, 1, 0, p); rect(2, 4, 2, 1, 0, p); return p;
+    }); // 8
+    add(6, "Mini Wall", () => rect(0, 0, 5, 2, 0, [])); // 10
+    add(7, "Twin Rows", () => { const p = []; rect(0, 0, 3, 1, 0, p); rect(0, 4, 3, 1, 0, p); return p; }); // 6
+    add(8, "Corner Stone", () => { const p = []; rect(0, 0, 3, 2, 0, p); rect(0, 4, 2, 1, 0, p); return p; }); // 8
+    add(9, "Stepping Up", () => rect(0, 0, 4, 3, 0, [])); // 12
+    add(10, "First Stack", () => { const p = []; rect(0, 0, 3, 2, 0, p); p.push(pos(2, 2, 1)); return p; }); // 7->6
+
+    // 11-20: single layer growing, intro to 2 layers
+    add(11, "Wide Lane", () => rect(0, 0, 6, 2, 0, [])); // 12
+    add(12, "The H", () => {
+        const p = []; rect(0, 0, 1, 3, 0, p); rect(4, 0, 1, 3, 0, p); rect(2, 2, 1, 1, 0, p); rect(0, 6, 3, 1, 0, p); return p;
+    }); // 10
+    add(13, "Checker Patch", () => { const p = []; rect(0, 0, 4, 3, 0, p); rect(8, 0, 1, 3, 0, p); return p; }); // 15->14
+    add(14, "Two Towers", () => { const p = []; rect(0, 0, 2, 3, 0, p); rect(6, 0, 2, 3, 0, p); return p; }); // 12
+    add(15, "Little Pyramid", () => { const p = []; rect(0, 0, 4, 2, 0, p); rect(2, 0, 2, 1, 1, p); return p; }); // 10
+    add(16, "Long Bridge", () => rect(0, 2, 7, 1, 0, [])); // 7->6
+    add(17, "Window", () => { const p = []; rect(0, 0, 4, 1, 0, p); rect(0, 2, 1, 2, 0, p); rect(6, 2, 1, 2, 0, p); rect(0, 6, 4, 1, 0, p); return p; }); // 12
+    add(18, "Double Stack", () => { const p = []; rect(0, 0, 4, 2, 0, p); rect(2, 2, 2, 1, 1, p); return p; }); // 10
+    add(19, "Staircase", () => { const p = []; rect(0, 4, 5, 1, 0, p); rect(2, 2, 3, 1, 0, p); rect(4, 0, 1, 1, 0, p); return p; }); // 9->8
+    add(20, "Twin Peaks", () => { const p = []; rect(0, 0, 5, 2, 0, p); p.push(pos(0, 0, 1), pos(8, 0, 1)); return p; }); // 12
+
+    // 21-35: 2 layers, medium shapes
+    add(21, "Gate", () => { const p = []; rect(0, 0, 5, 3, 0, p); rect(2, 2, 1, 1, 1, p); return p; }); // 16
+    add(22, "Diamond Base", () => { const p = []; rect(0, 2, 5, 2, 0, p); rect(2, 0, 3, 1, 0, p); rect(2, 6, 3, 1, 0, p); return p; }); // 16
+    add(23, "Box Top", () => { const p = []; rect(0, 0, 4, 3, 0, p); rect(2, 2, 2, 1, 1, p); return p; }); // 14
+    add(24, "The T", () => { const p = []; rect(0, 0, 5, 1, 0, p); rect(4, 2, 1, 3, 0, p); rect(4, 0, 1, 1, 1, p); return p; }); // 9->8
+    add(25, "Layer Cake", () => { const p = []; rect(0, 0, 4, 3, 0, p); rect(2, 2, 2, 2, 1, p); return p; }); // 16
+    add(26, "Arrow", () => { const p = []; rect(4, 0, 1, 1, 0, p); rect(2, 2, 3, 1, 0, p); rect(0, 4, 5, 1, 0, p); rect(4, 6, 1, 2, 0, p); return p; }); // 11->10
+    add(27, "Fortress", () => { const p = []; rect(0, 0, 5, 4, 0, p); rect(2, 2, 3, 2, 1, p); return p; }); // 26
+    add(28, "Bow Tie", () => { const p = []; rect(0, 0, 2, 3, 0, p); rect(6, 0, 2, 3, 0, p); rect(4, 2, 1, 1, 0, p); return p; }); // 13->12
+    add(29, "Shelves", () => { const p = []; rect(0, 0, 6, 1, 0, p); rect(0, 4, 6, 1, 0, p); rect(2, 2, 2, 1, 1, p); return p; }); // 14
+    add(30, "Temple", () => { const p = []; rect(0, 2, 6, 3, 0, p); rect(2, 0, 4, 1, 0, p); rect(4, 2, 2, 1, 1, p); return p; }); // 24
+    add(31, "Keyhole", () => { const p = []; rect(0, 0, 5, 4, 0, p); rect(4, 0, 1, 1, 1, p); rect(4, 6, 1, 1, 1, p); return p; }); // 22
+    add(32, "Ladder", () => { const p = []; rect(0, 0, 2, 5, 0, p); rect(6, 0, 2, 5, 0, p); rect(4, 2, 1, 1, 0, p); rect(4, 6, 1, 1, 0, p); return p; }); // 22
+    add(33, "Ring", () => { const p = []; rect(0, 0, 5, 1, 0, p); rect(0, 2, 1, 2, 0, p); rect(8, 2, 1, 2, 0, p); rect(0, 6, 5, 1, 0, p); rect(2, 2, 3, 2, 1, p); return p; }); // 20
+    add(34, "Zigzag", () => { const p = []; rect(0, 0, 3, 1, 0, p); rect(4, 2, 3, 1, 0, p); rect(0, 4, 3, 1, 0, p); rect(4, 6, 3, 1, 0, p); return p; }); // 12
+    add(35, "Mound", () => { const p = []; rect(0, 2, 6, 3, 0, p); rect(2, 0, 4, 1, 0, p); rect(4, 4, 2, 1, 1, p); return p; }); // 24
+
+    // 36-50: 3 layers, classic shapes
+    add(36, "Pyramid Step", () => { const p = []; rect(0, 0, 5, 3, 0, p); rect(2, 2, 3, 2, 1, p); rect(4, 4, 1, 1, 2, p); return p; }); // 22
+    add(37, "Double Gate", () => { const p = []; rect(0, 0, 6, 3, 0, p); rect(2, 2, 2, 1, 1, p); rect(6, 2, 2, 1, 1, p); return p; }); // 22
+    add(38, "Tower Base", () => { const p = []; rect(0, 0, 5, 4, 0, p); rect(2, 2, 3, 2, 1, p); rect(4, 4, 1, 1, 2, p); return p; }); // 27->26
+    add(39, "Crossroads", () => { const p = []; rect(2, 0, 3, 1, 0, p); rect(0, 2, 7, 1, 0, p); rect(2, 4, 3, 1, 0, p); rect(2, 6, 3, 1, 0, p); rect(4, 2, 1, 1, 1, p); return p; }); // 17->16
+    add(40, "Three Peaks", () => { const p = []; rect(0, 0, 7, 2, 0, p); p.push(pos(0, 0, 1), pos(6, 0, 1), pos(12, 0, 1)); rect(2, 2, 3, 1, 1, p); return p; }); // 20
+    add(41, "Courtyard", () => { const p = []; rect(0, 0, 6, 4, 0, p); rect(2, 2, 1, 2, 1, p); rect(6, 2, 1, 2, 1, p); rect(4, 4, 1, 1, 2, p); return p; }); // 29->28
+    add(42, "Fish", () => { const p = []; rect(0, 2, 2, 2, 0, p); rect(4, 0, 4, 4, 0, p); rect(12, 2, 1, 2, 0, p); rect(6, 2, 2, 2, 1, p); return p; }); // 26
+    add(43, "Stadium", () => { const p = []; rect(0, 0, 7, 1, 0, p); rect(0, 2, 1, 3, 0, p); rect(12, 2, 1, 3, 0, p); rect(0, 8, 7, 1, 0, p); rect(2, 2, 5, 3, 1, p); return p; }); // 35->34
+    add(44, "Chevron", () => { const p = []; rect(0, 4, 3, 1, 0, p); rect(4, 2, 3, 1, 0, p); rect(8, 4, 3, 1, 0, p); rect(4, 0, 3, 1, 0, p); rect(4, 4, 3, 1, 1, p); return p; }); // 15->14
+    add(45, "Fort Steps", () => { const p = []; rect(0, 0, 6, 4, 0, p); rect(2, 2, 4, 2, 1, p); rect(4, 4, 2, 1, 2, p); return p; }); // 34
+    add(46, "Winged", () => { const p = []; rect(2, 0, 4, 4, 0, p); rect(0, 2, 1, 2, 0, p); rect(10, 2, 1, 2, 0, p); rect(4, 2, 2, 2, 1, p); return p; }); // 24
+    add(47, "Castle", () => { const p = []; rect(0, 0, 7, 4, 0, p); rect(0, 0, 1, 1, 1, p); rect(12, 0, 1, 1, 1, p); rect(0, 6, 1, 1, 1, p); rect(12, 6, 1, 1, 1, p); rect(4, 2, 3, 2, 1, p); return p; }); // 38
+    add(48, "Hourglass", () => { const p = []; rect(0, 0, 5, 1, 0, p); rect(2, 2, 3, 1, 0, p); rect(4, 4, 1, 1, 0, p); rect(2, 6, 3, 1, 0, p); rect(0, 8, 5, 1, 0, p); rect(4, 2, 1, 1, 1, p); rect(4, 6, 1, 1, 1, p); return p; }); // 19->18
+    add(49, "Twin Pyramids", () => { const p = []; rect(0, 0, 3, 3, 0, p); rect(8, 0, 3, 3, 0, p); rect(2, 2, 1, 1, 1, p); rect(10, 2, 1, 1, 1, p); return p; }); // 20
+    add(50, "The Turtle", () => { const p = []; rect(0, 2, 6, 3, 0, p); rect(2, 0, 4, 1, 0, p); rect(2, 8, 4, 1, 0, p); rect(2, 2, 4, 3, 1, p); rect(4, 4, 2, 1, 2, p); return p; }); // 40
+
+    // 51-65: 3-4 layers, larger
+    add(51, "Crown", () => { const p = []; rect(0, 2, 7, 3, 0, p); p.push(pos(0, 0, 0), pos(6, 0, 0), pos(12, 0, 0)); rect(2, 4, 5, 1, 1, p); rect(4, 4, 3, 1, 2, p); return p; }); // 32
+    add(52, "Bridge Stack", () => { const p = []; rect(0, 0, 7, 2, 0, p); rect(0, 6, 7, 2, 0, p); rect(4, 2, 3, 3, 0, p); rect(4, 4, 3, 1, 1, p); return p; }); // 40
+    add(53, "Spiral Shell", () => { const p = []; rect(0, 0, 6, 4, 0, p); rect(2, 2, 3, 2, 1, p); rect(4, 4, 1, 1, 2, p); p.push(pos(12, 2, 0), pos(12, 4, 0)); return p; }); // 33->32
+    add(54, "Great Wall", () => { const p = []; rect(0, 0, 8, 3, 0, p); rect(2, 2, 6, 1, 1, p); rect(4, 2, 4, 1, 2, p); return p; }); // 34
+    add(55, "Pagoda", () => { const p = []; rect(0, 4, 7, 2, 0, p); rect(2, 2, 5, 1, 0, p); rect(2, 8, 5, 1, 0, p); rect(4, 0, 3, 1, 0, p); rect(4, 4, 3, 1, 1, p); rect(6, 4, 1, 1, 2, p); return p; }); // 31->30
+    add(56, "Citadel", () => { const p = []; rect(0, 0, 6, 5, 0, p); rect(2, 2, 4, 3, 1, p); rect(4, 4, 2, 1, 2, p); return p; }); // 44
+    add(57, "Twin Towers Plus", () => { const p = []; rect(0, 0, 2, 4, 0, p); rect(8, 0, 2, 4, 0, p); rect(4, 2, 2, 2, 0, p); rect(0, 2, 2, 2, 1, p); rect(8, 2, 2, 2, 1, p); return p; }); // 28
+    add(58, "Maze Frame", () => { const p = []; rect(0, 0, 7, 1, 0, p); rect(0, 2, 1, 4, 0, p); rect(12, 2, 1, 4, 0, p); rect(0, 10, 7, 1, 0, p); rect(2, 2, 5, 4, 1, p); rect(4, 4, 3, 2, 2, p); return p; }); // 48
+    add(59, "Dragon Back", () => { const p = []; rect(0, 2, 8, 2, 0, p); rect(2, 0, 2, 1, 0, p); rect(8, 0, 2, 1, 0, p); rect(2, 6, 2, 1, 0, p); rect(8, 6, 2, 1, 0, p); rect(4, 2, 4, 2, 1, p); rect(6, 4, 2, 1, 2, p); return p; }); // 34
+    add(60, "Grand Stairs", () => { const p = []; rect(0, 6, 7, 1, 0, p); rect(2, 4, 5, 1, 0, p); rect(4, 2, 3, 1, 0, p); rect(6, 0, 1, 1, 0, p); rect(2, 4, 5, 1, 1, p); rect(4, 2, 3, 1, 1, p); rect(6, 0, 1, 1, 2, p); return p; }); // 26
+    add(61, "The Anchor", () => { const p = []; rect(4, 0, 2, 1, 0, p); rect(4, 2, 2, 3, 0, p); rect(0, 6, 6, 1, 0, p); rect(0, 4, 1, 1, 0, p); rect(10, 4, 1, 1, 0, p); rect(4, 4, 2, 1, 1, p); return p; }); // 17->16
+    add(62, "Four Corners", () => { const p = []; rect(0, 0, 2, 2, 0, p); rect(8, 0, 2, 2, 0, p); rect(0, 6, 2, 2, 0, p); rect(8, 6, 2, 2, 0, p); rect(4, 2, 2, 3, 0, p); rect(4, 4, 2, 1, 1, p); return p; }); // 24
+    add(63, "Deep Bowl", () => { const p = []; rect(0, 0, 7, 4, 0, p); rect(2, 2, 5, 2, 1, p); rect(4, 4, 3, 1, 2, p); rect(6, 4, 1, 1, 3, p); return p; }); // 42
+    add(64, "The Ship", () => { const p = []; rect(0, 4, 8, 2, 0, p); rect(2, 2, 5, 1, 0, p); rect(6, 0, 1, 1, 0, p); rect(4, 4, 3, 1, 1, p); rect(6, 4, 1, 1, 2, p); return p; }); // 27->26
+    add(65, "Sunburst", () => { const p = []; rect(2, 2, 4, 3, 0, p); rect(0, 4, 1, 1, 0, p); rect(10, 4, 1, 1, 0, p); rect(4, 0, 2, 1, 0, p); rect(4, 8, 2, 1, 0, p); rect(4, 4, 2, 1, 1, p); return p; }); // 20
+
+    // 66-80: 4 layers, complex
+    add(66, "Great Pyramid", () => { const p = []; rect(0, 0, 6, 4, 0, p); rect(2, 2, 4, 2, 1, p); rect(4, 4, 2, 1, 2, p); p.push(pos(6, 4, 3)); return p; }); // 35->34
+    add(67, "Cathedral", () => { const p = []; rect(0, 2, 7, 4, 0, p); rect(2, 0, 5, 1, 0, p); rect(2, 4, 5, 2, 1, p); rect(4, 4, 3, 1, 2, p); rect(6, 4, 1, 1, 3, p); return p; }); // 47->46
+    add(68, "Twin Keeps", () => { const p = []; rect(0, 0, 3, 4, 0, p); rect(8, 0, 3, 4, 0, p); rect(2, 2, 1, 2, 1, p); rect(10, 2, 1, 2, 1, p); rect(2, 4, 1, 1, 2, p); rect(10, 4, 1, 1, 2, p); return p; }); // 30
+    add(69, "Lotus", () => { const p = []; rect(2, 0, 4, 1, 0, p); rect(0, 2, 6, 3, 0, p); rect(2, 8, 4, 1, 0, p); rect(2, 2, 4, 3, 1, p); rect(4, 4, 2, 1, 2, p); return p; }); // 40
+    add(70, "Battlements", () => { const p = []; rect(0, 0, 8, 3, 0, p); p.push(pos(0, 0, 1), pos(4, 0, 1), pos(8, 0, 1), pos(12, 0, 1), pos(14, 0, 1)); rect(2, 2, 6, 1, 1, p); rect(4, 2, 4, 1, 2, p); rect(6, 2, 2, 1, 3, p); return p; }); // 42
+    add(71, "Deep Cross", () => { const p = []; rect(4, 0, 2, 1, 0, p); rect(0, 2, 6, 2, 0, p); rect(4, 6, 2, 1, 0, p); rect(2, 2, 4, 2, 1, p); rect(4, 4, 2, 1, 2, p); rect(4, 4, 2, 1, 3, p); return p; }); // 28
+    add(72, "The Palace", () => { const p = []; rect(0, 0, 7, 5, 0, p); rect(2, 2, 5, 3, 1, p); rect(4, 4, 3, 1, 2, p); rect(6, 4, 1, 1, 3, p); return p; }); // 55->54
+    add(73, "Wing Fortress", () => { const p = []; rect(2, 0, 5, 4, 0, p); rect(0, 2, 1, 2, 0, p); rect(12, 2, 1, 2, 0, p); rect(4, 2, 3, 2, 1, p); rect(6, 4, 1, 1, 2, p); rect(6, 4, 1, 1, 3, p); return p; }); // 32
+    add(74, "Layered Diamond", () => { const p = []; rect(2, 0, 4, 1, 0, p); rect(0, 2, 6, 1, 0, p); rect(0, 4, 6, 1, 0, p); rect(2, 6, 4, 1, 0, p); rect(2, 2, 4, 2, 1, p); rect(4, 4, 2, 1, 2, p); return p; }); // 30
+    add(75, "Grand Temple", () => { const p = []; rect(0, 2, 8, 4, 0, p); rect(2, 0, 6, 1, 0, p); rect(2, 10, 6, 1, 0, p); rect(2, 4, 6, 2, 1, p); rect(4, 4, 4, 1, 2, p); rect(6, 4, 2, 1, 3, p); return p; }); // 58
+    add(76, "Stepped Mesa", () => { const p = []; rect(0, 0, 7, 4, 0, p); rect(2, 0, 5, 3, 1, p); rect(4, 0, 3, 2, 2, p); rect(6, 0, 1, 1, 3, p); return p; }); // 50
+    add(77, "The Keep", () => { const p = []; rect(0, 0, 6, 5, 0, p); rect(2, 2, 4, 3, 1, p); rect(4, 4, 2, 2, 2, p); rect(4, 6, 2, 1, 3, p); return p; }); // 48
+    add(78, "River Delta", () => { const p = []; rect(0, 0, 3, 2, 0, p); rect(8, 0, 3, 2, 0, p); rect(2, 4, 5, 2, 0, p); rect(4, 8, 3, 1, 0, p); rect(4, 4, 3, 2, 1, p); rect(6, 6, 1, 1, 2, p); return p; }); // 32
+    add(79, "Sky Tower", () => { const p = []; rect(0, 0, 5, 5, 0, p); rect(2, 2, 3, 3, 1, p); rect(4, 4, 1, 1, 2, p); rect(4, 4, 1, 1, 3, p); return p; }); // 36
+    add(80, "Emperor", () => { const p = []; rect(0, 0, 8, 4, 0, p); rect(2, 2, 6, 2, 1, p); rect(4, 4, 4, 1, 2, p); rect(6, 4, 2, 1, 3, p); return p; }); // 50
+
+    // 81-90: 4 layers, large and intricate
+    add(81, "Labyrinth Gate", () => { const p = []; rect(0, 0, 8, 1, 0, p); rect(0, 2, 1, 4, 0, p); rect(14, 2, 1, 4, 0, p); rect(0, 10, 8, 1, 0, p); rect(2, 2, 6, 4, 1, p); rect(4, 4, 4, 2, 2, p); rect(6, 6, 2, 1, 3, p); return p; }); // 58
+    add(82, "Twin Citadels", () => { const p = []; rect(0, 0, 4, 4, 0, p); rect(10, 0, 4, 4, 0, p); rect(2, 2, 2, 2, 1, p); rect(12, 2, 2, 2, 1, p); rect(4, 4, 1, 1, 2, p); rect(10, 4, 1, 1, 2, p); rect(6, 2, 3, 2, 0, p); return p; }); // 48
+    add(83, "Dragon Spine", () => { const p = []; rect(0, 2, 9, 2, 0, p); rect(2, 0, 2, 1, 0, p); rect(6, 0, 2, 1, 0, p); rect(10, 0, 2, 1, 0, p); rect(14, 0, 2, 1, 0, p); rect(2, 6, 7, 1, 0, p); rect(4, 2, 5, 2, 1, p); rect(6, 4, 3, 1, 2, p); return p; }); // 50
+    add(84, "Fortress Peak", () => { const p = []; rect(0, 0, 7, 5, 0, p); rect(2, 2, 5, 3, 1, p); rect(4, 4, 3, 2, 2, p); rect(6, 6, 1, 1, 3, p); return p; }); // 57->56
+    add(85, "Royal Garden", () => { const p = []; rect(0, 0, 8, 5, 0, p); rect(0, 0, 1, 1, 1, p); rect(14, 0, 1, 1, 1, p); rect(0, 8, 1, 1, 1, p); rect(14, 8, 1, 1, 1, p); rect(2, 2, 6, 3, 1, p); rect(4, 4, 4, 1, 2, p); rect(6, 4, 2, 1, 3, p); return p; }); // 70
+    add(86, "Summit", () => { const p = []; rect(0, 2, 8, 4, 0, p); rect(2, 0, 6, 1, 0, p); rect(2, 10, 6, 1, 0, p); rect(2, 4, 6, 2, 1, p); rect(4, 4, 4, 2, 2, p); rect(6, 6, 2, 1, 3, p); return p; }); // 60
+    add(87, "Grand Cross", () => { const p = []; rect(4, 0, 3, 2, 0, p); rect(0, 4, 7, 2, 0, p); rect(4, 8, 3, 2, 0, p); rect(4, 4, 3, 2, 1, p); rect(6, 6, 1, 1, 2, p); rect(6, 6, 1, 1, 3, p); return p; }); // 34
+    add(88, "The Colossus", () => { const p = []; rect(0, 0, 9, 4, 0, p); rect(2, 2, 7, 2, 1, p); rect(4, 4, 5, 1, 2, p); rect(6, 4, 3, 1, 3, p); rect(8, 4, 1, 1, 4, p); return p; }); // 60
+    add(89, "Iron Wall", () => { const p = []; rect(0, 0, 8, 5, 0, p); rect(2, 2, 6, 3, 1, p); rect(4, 4, 4, 2, 2, p); rect(6, 6, 2, 1, 3, p); return p; }); // 68
+    add(90, "Sky Palace", () => { const p = []; rect(0, 2, 9, 4, 0, p); rect(2, 0, 7, 1, 0, p); rect(2, 10, 7, 1, 0, p); rect(2, 4, 7, 2, 1, p); rect(4, 4, 5, 1, 2, p); rect(6, 4, 3, 1, 3, p); rect(8, 4, 1, 1, 4, p); return p; }); // 74
+
+    // 91-100: 4-5 layers, epic finales
+    add(91, "Apex", () => { const p = []; rect(0, 0, 7, 5, 0, p); rect(2, 2, 5, 3, 1, p); rect(4, 4, 3, 2, 2, p); rect(6, 4, 1, 1, 3, p); rect(6, 4, 1, 1, 4, p); return p; }); // 57->56
+    add(92, "Eternal Gate", () => { const p = []; rect(0, 0, 8, 5, 0, p); rect(2, 0, 1, 1, 1, p); rect(12, 0, 1, 1, 1, p); rect(2, 8, 1, 1, 1, p); rect(12, 8, 1, 1, 1, p); rect(2, 2, 6, 3, 1, p); rect(4, 4, 4, 2, 2, p); rect(6, 6, 2, 1, 3, p); return p; }); // 72
+    add(93, "Dragon Throne", () => { const p = []; rect(0, 0, 9, 4, 0, p); rect(2, 2, 7, 2, 1, p); rect(4, 4, 5, 1, 2, p); rect(6, 4, 3, 1, 3, p); p.push(pos(8, 4, 4)); rect(0, 8, 9, 1, 0, p); return p; }); // 70
+    add(94, "World Tree", () => { const p = []; rect(2, 6, 6, 2, 0, p); rect(4, 2, 4, 2, 0, p); rect(6, 0, 2, 1, 0, p); rect(0, 8, 8, 1, 0, p); rect(4, 4, 4, 2, 1, p); rect(6, 2, 2, 1, 1, p); rect(6, 4, 2, 1, 2, p); rect(6, 4, 2, 1, 3, p); return p; }); // 48
+    add(95, "Celestial", () => { const p = []; rect(0, 0, 8, 5, 0, p); rect(2, 2, 6, 3, 1, p); rect(4, 4, 4, 2, 2, p); rect(6, 4, 2, 1, 3, p); rect(6, 4, 2, 1, 4, p); return p; }); // 70
+    add(96, "The Monolith", () => { const p = []; rect(0, 0, 9, 5, 0, p); rect(2, 2, 7, 3, 1, p); rect(4, 4, 5, 2, 2, p); rect(6, 6, 3, 1, 3, p); rect(8, 6, 1, 1, 4, p); return p; }); // 81->80? cap
+    add(97, "Infinity", () => { const p = []; rect(0, 2, 4, 3, 0, p); rect(10, 2, 4, 3, 0, p); rect(6, 4, 3, 1, 0, p); rect(2, 4, 2, 1, 1, p); rect(12, 4, 2, 1, 1, p); rect(4, 4, 1, 1, 2, p); rect(12, 4, 1, 1, 2, p); rect(6, 4, 3, 1, 1, p); return p; }); // 36
+    add(98, "Final Bastion", () => { const p = []; rect(0, 0, 10, 4, 0, p); rect(2, 2, 8, 2, 1, p); rect(4, 4, 6, 1, 2, p); rect(6, 4, 4, 1, 3, p); rect(8, 4, 2, 1, 4, p); return p; }); // 72
+    add(99, "Ascension", () => { const p = []; rect(0, 0, 8, 5, 0, p); rect(2, 2, 6, 3, 1, p); rect(4, 4, 4, 2, 2, p); rect(6, 4, 2, 1, 3, p); rect(6, 4, 2, 1, 4, p); p.push(pos(8, 4, 5)); return p; }); // 71->70
+    add(100, "The Dragon", () => {
+        const p = [];
+        rect(0, 2, 10, 4, 0, p); // 40 base
+        rect(2, 0, 2, 1, 0, p); rect(8, 0, 2, 1, 0, p); rect(14, 0, 2, 1, 0, p); // spines 6
+        rect(2, 10, 8, 1, 0, p); // tail 8
+        rect(2, 4, 8, 2, 1, p); // 16
+        rect(4, 4, 6, 1, 2, p); // 6
+        rect(6, 4, 4, 1, 3, p); // 4
+        rect(8, 4, 2, 1, 4, p); // 2
+        return p;
+    }); // 82 but capped by evenLayout; may exceed 72 tiles - will trim
+
+    return L;
 })();
+
+const LEVEL_BY_ID = new Map(LEVELS.map((l) => [l.id, l]));
+
+/* Endless generator for 101+: deterministic per level number, solvable layouts */
+function generateEndlessLayout(n) {
+    const tier = n - CAMPAIGN_LEVELS;
+    const seedBase = n * 2654435761 >>> 0;
+    let s = seedBase;
+    const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 0x100000000; };
+    const pick = (arr) => arr[(rnd() * arr.length) | 0];
+
+    const w = 5 + (tier % 5); // 5-9
+    const h = 3 + (Math.floor(tier / 3) % 3); // 3-5
+    const p = [];
+    rect(0, 0, w, h, 0, p);
+    // add 1-3 upper layers
+    const layers = 1 + Math.min(3, Math.floor(tier / 8));
+    for (let ly = 1; ly <= layers; ly++) {
+        const lw = Math.max(1, w - ly * 2);
+        const lh = Math.max(1, h - ly);
+        const offC = Math.floor((w - lw) / 2) * 2;
+        const offR = Math.floor((h - lh) / 2) * 2;
+        rect(offC, offR, lw, Math.max(1, lh), ly, p);
+    }
+    // add some wings/accents deterministically
+    const accents = Math.min(4, 1 + Math.floor(tier / 5));
+    const accentSpots = [[-2, 2, 0], [w * 2, 2, 0], [0, -2, 0], [w * 2 - 2, -2, 0], [2, h * 2, 0], [w * 2 - 4, h * 2, 0]];
+    for (let i = 0; i < accents; i++) {
+        const a = accentSpots[i % accentSpots.length];
+        p.push(pos(a[0], a[1], a[2]));
+    }
+    const out = evenLayout(p);
+    // cap at 72 tiles (MAX_SYM * 2) to fit symbol pool
+    while (out.length > MAX_SYM * 2) out.pop();
+    if (out.length < 12) { // ensure minimum
+        const base = []; rect(0, 0, 4, 3, 0, base); out.splice(0, out.length, ...evenLayout(base));
+    }
+    return out;
+}
+
+function getLevel(n) {
+    if (n <= CAMPAIGN_LEVELS) return LEVEL_BY_ID.get(n) || LEVELS[0];
+    return { id: n, name: `Endless ${n - CAMPAIGN_LEVELS}`, layout: generateEndlessLayout(n), endless: true };
+}
+
+function freshProgress() {
+    return { schema: PROGRESS_SCHEMA, unlocked: 1, bestScore: 0, bestLevel: 1 };
+}
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        if (!raw || raw.schema !== PROGRESS_SCHEMA) return freshProgress();
+        return {
+            schema: PROGRESS_SCHEMA,
+            unlocked: Math.max(1, Math.min(CAMPAIGN_LEVELS + 9999, Number(raw.unlocked) || 1)),
+            bestScore: Math.max(0, Number(raw.bestScore) || 0),
+            bestLevel: Math.max(1, Number(raw.bestLevel) || 1),
+        };
+    } catch (_) { return freshProgress(); }
+}
+function saveProgress(p) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, schema: PROGRESS_SCHEMA })); } catch (_) { /* ignore */ }
+}
 
 function isFree(tiles, i) {
     const t = tiles[i];
@@ -103,9 +340,10 @@ function shuffleArr(a, rand) {
     }
 }
 
-function freshPool(rand) {
+function freshPool(rand, pairCount) {
     const pool = [];
-    for (let s = 0; s < NSYM; s++) pool.push(s, s);
+    const n = Math.max(1, pairCount | 0);
+    for (let i = 0; i < n; i++) pool.push(i % MAX_SYM);
     shuffleArr(pool, rand);
     return pool;
 }
@@ -179,9 +417,20 @@ function dealTries(rand, positions, poolFn, tries) {
     return null;
 }
 
-function makeTiles(rand) {
-    let d = dealTries(rand, LAYOUT, () => freshPool(rand), 80);
-    if (!d) d = dealTries(rand, repack(LAYOUT.length), () => freshPool(rand), 40);
+function makeTiles(rand, positions) {
+    const posList = positions && positions.length ? positions : getLevel(1).layout;
+    const pairCount = posList.length / 2;
+    let d = dealTries(rand, posList, () => freshPool(rand, pairCount), 80);
+    if (!d) d = dealTries(rand, repack(posList.length), () => freshPool(rand, pairCount), 40);
+    if (!d) {
+        const safe = repack(Math.max(12, posList.length - (posList.length % 2)));
+        d = dealTries(rand, safe, () => freshPool(rand, safe.length / 2), 120);
+    }
+    if (!d) {
+        // absolute fallback: flat 4x3
+        const safe = repack(12);
+        d = dealTries(rand, safe, () => freshPool(rand, 6), 200);
+    }
     return d.tiles.map((t, i) => ({ ...t, id: "t" + i }));
 }
 
@@ -214,7 +463,7 @@ const SYMS = (() => {
         9: [[13, 15], [23, 15], [33, 15], [13, 28], [23, 28], [33, 28], [13, 41], [23, 41], [33, 41]],
     };
     const out = [];
-    for (let s = 0; s < NSYM; s++) {
+    for (let s = 0; s < MAX_SYM; s++) {
         const dot = s < 9, n = (s % 9) + 1, col = dot ? "#4f46e5" : "#059669";
         let g = '<text x="4" y="10" font-size="7.5" font-weight="700" fill="' + col + '">' + n + "</text>";
         if (dot) {
@@ -248,11 +497,12 @@ export function mount(root, context = {}) {
   ensureGameStyle(((typeof META!=="undefined"&&META.id)||"mahjong"), GAME_CSS);
     const { onExit = () => {}, category = META.category } = context;
     const rand = Math.random;
-    const BEST_KEY = "mahjong-best";
 
+    let progress = loadProgress();
+    let levelNum = Math.max(1, progress.unlocked || 1);
+    let levelDef = getLevel(levelNum);
     let state = null;
-    let best = 0;
-    try { best = Math.max(0, Number(localStorage.getItem(BEST_KEY)) || 0); } catch (_) { best = 0; }
+    let best = progress.bestScore || 0;
 
     let seenEv = 0, hintIds = [], pendingShake = [], cursorId = null;
     let alive = true, helpOpen = true, cheatsOpen = false, paused = false;
@@ -269,11 +519,11 @@ export function mount(root, context = {}) {
         boardClass: "mjx-panel",
         category,
         hud: {
-            keys: { time: "time", moves: "moves" },
-            hiddenChips: ["level"],
-            values: { score: 0, best, time: "0:00", moves: 0 },
+            keys: { level: "level", time: "time", moves: "moves" },
+            values: { score: 0, best, level: levelNum, time: "0:00", moves: 0 },
         },
         info: [
+            { key: "levelName", label: "LEVEL" },
             { key: "left", label: "TILE" },
             { key: "pairs", label: "PAIR" },
             { key: "status", label: "STATUS" },
@@ -310,7 +560,8 @@ export function mount(root, context = {}) {
                     { title: "Aturan", items: [
                         "Tile bebas jika tidak tertutup tile di layer atas dan sisi kiri atau kanannya terbuka.",
                         "Pasangan yang cocok memberi poin sesuai angka tile (1-9).",
-                        "Bersihkan semua tile untuk menang. Hint dan kocok terbatas.",
+                        "Bersihkan semua tile untuk menang dan lanjut ke level berikutnya.",
+                        "100 level handcrafted, lalu level 101+ endless yang terus digenerate. Hint dan kocok terbatas.",
                         "Jika tidak ada pasangan tersedia, papan otomatis diacak ulang.",
                     ] },
                 ],
@@ -338,15 +589,19 @@ export function mount(root, context = {}) {
             over: {
                 title: '<span data-ovtitle>Board Clear!</span>',
                 stats: [
+                    { label: "Level", key: "level" },
                     { label: "Score", key: "score" },
                     { label: "Best", key: "best" },
                     { label: "Moves", key: "moves" },
                     { label: "Time", key: "time" },
                 ],
-                note: "Tekan R untuk ulang",
-                primary: "Main lagi",
-                primaryAction: "restart",
-                actions: [{ label: "Keluar", attrs: ' data-exit' }],
+                note: '<span data-ovnote>Tekan R untuk ulang</span>',
+                primary: "Lanjut",
+                primaryAction: "next",
+                actions: [
+                    { label: "Ulang level", attrs: ' data-act="retry"' },
+                    { label: "Keluar", attrs: ' data-exit' },
+                ],
             },
         },
         pad: {
@@ -423,7 +678,7 @@ export function mount(root, context = {}) {
     /* ---------- state ---------- */
     function freshState() {
         return {
-            tiles: makeTiles(rand),
+            tiles: makeTiles(rand, levelDef.layout),
             score: 0,
             hints: 3,
             shuffles: 2,
@@ -439,13 +694,23 @@ export function mount(root, context = {}) {
         state.ev = { n: state.ev.n + 1, type, ids };
     }
 
+    function persistProgress() {
+        progress.bestScore = Math.max(progress.bestScore || 0, best || 0, state ? state.score || 0 : 0);
+        progress.bestLevel = Math.max(progress.bestLevel || 1, levelNum || 1);
+        progress.unlocked = Math.max(progress.unlocked || 1, 1);
+        saveProgress(progress);
+    }
+
     function endGame(cleared) {
         state.status = "over";
         state.sel = null;
-        if (state.score > best) {
-            best = state.score;
-            try { localStorage.setItem(BEST_KEY, String(best)); } catch (_) { /* ignore */ }
+        if (state.score > best) best = state.score;
+        progress.bestScore = Math.max(progress.bestScore || 0, best);
+        if (cleared) {
+            progress.unlocked = Math.max(progress.unlocked || 1, levelNum + 1);
+            progress.bestLevel = Math.max(progress.bestLevel || 1, levelNum);
         }
+        saveProgress(progress);
         pushEv(cleared ? "clear" : "over");
     }
 
@@ -479,7 +744,9 @@ export function mount(root, context = {}) {
     /* ---------- actions ---------- */
     function publish() { render(); }
 
-    function doRestart() {
+    function startLevel(n, keepHelp) {
+        levelNum = Math.max(1, n | 0);
+        levelDef = getLevel(levelNum);
         state = freshState();
         timeSec = 0;
         hintIds = [];
@@ -487,9 +754,22 @@ export function mount(root, context = {}) {
         seenEv = 0;
         paused = false;
         cheatsOpen = false;
+        if (!keepHelp) helpOpen = false;
         stopClock();
         startClock();
         publish();
+    }
+
+    function doRestart() {
+        startLevel(levelNum, true);
+    }
+
+    function nextLevel() {
+        if (!state) return;
+        if (state.status === "play") return;
+        const cleared = state.tiles.length === 0;
+        if (cleared) startLevel(levelNum + 1, true);
+        else startLevel(levelNum, true);
     }
 
     function doPick(id) {
@@ -621,10 +901,13 @@ export function mount(root, context = {}) {
     function syncHud() {
         if (!state) return;
         const pairs = allPairs(state.tiles).length;
+        const endless = levelNum > CAMPAIGN_LEVELS;
+        kitUI.setChip("level", endless ? `E${levelNum - CAMPAIGN_LEVELS}` : levelNum);
         kitUI.setChip("score", state.score);
         kitUI.setChip("best", best);
         kitUI.setChip("time", fmtTime(timeSec));
         kitUI.setChip("moves", state.moves);
+        kitUI.setChip("levelName", endless ? `Endless ${levelNum - CAMPAIGN_LEVELS}` : `${levelNum} / ${CAMPAIGN_LEVELS}`);
         kitUI.setChip("left", state.tiles.length);
         kitUI.setChip("pairs", pairs);
         kitUI.setChip("status", state.status !== "play" ? (state.tiles.length ? "Selesai" : "Bersih") : paused ? "Dijeda" : "Main");
@@ -664,16 +947,29 @@ export function mount(root, context = {}) {
         syncUI();
 
         if (!play) {
-            if (ovTitle) ovTitle.textContent = state.tiles.length ? "Game Over" : "Board Clear!";
+            const cleared = state.tiles.length === 0;
+            const endless = levelNum > CAMPAIGN_LEVELS;
+            if (ovTitle) ovTitle.textContent = cleared ? (levelNum === CAMPAIGN_LEVELS ? "Campaign Complete!" : "Level Clear!") : "Level Failed";
             kitUI.setChip("score", state.score);
+            const outLevel = root.querySelector('[data-out="level"]');
             const outScore = root.querySelector('[data-out="score"]');
             const outBest = root.querySelector('[data-out="best"]');
             const outMoves = root.querySelector('[data-out="moves"]');
             const outTime = root.querySelector('[data-out="time"]');
+            const ovNote = root.querySelector('[data-ovnote]');
+            const nextBtn = root.querySelector('[data-ui-action="next"], [data-act="next"], [data-next]');
+            if (outLevel) outLevel.textContent = endless ? `Endless ${levelNum - CAMPAIGN_LEVELS}` : String(levelNum);
             if (outScore) outScore.textContent = String(state.score);
             if (outBest) outBest.textContent = String(best);
             if (outMoves) outMoves.textContent = String(state.moves);
             if (outTime) outTime.textContent = fmtTime(timeSec);
+            if (nextBtn) nextBtn.textContent = cleared ? (levelNum === CAMPAIGN_LEVELS ? "Mulai Endless" : "Level Berikutnya") : "Coba Lagi";
+            if (ovNote) {
+                if (cleared && levelNum === CAMPAIGN_LEVELS) ovNote.textContent = "100 level handcrafted selesai! Level 101+ akan digenerate tanpa batas.";
+                else if (cleared && endless) ovNote.textContent = `Endless level ${levelNum - CAMPAIGN_LEVELS} selesai. Generator akan membuat layout berikutnya.`;
+                else if (cleared) ovNote.textContent = `${levelDef.name} selesai. Siap untuk level ${levelNum + 1}.`;
+                else ovNote.textContent = "Tidak ada langkah tersisa. Coba ulang level ini.";
+            }
         }
 
         if (pendingShake.length) {
@@ -765,6 +1061,11 @@ export function mount(root, context = {}) {
             root.focus({ preventScroll: true });
             return;
         }
+        if (t.closest('[data-ui-action="next"]') || t.closest("[data-next]")) {
+            nextLevel();
+            root.focus({ preventScroll: true });
+            return;
+        }
 
         const cheatAct = t.closest("[data-cheatact]");
         if (cheatAct) { doCheat(cheatAct.dataset.cheatact, true); toggleCheats(false); root.focus({ preventScroll: true }); return; }
@@ -785,6 +1086,8 @@ export function mount(root, context = {}) {
             const a = act.dataset.act;
             if (a === "hint" && !act.disabled) doHint();
             else if (a === "shuffle" && !act.disabled) doShuffle();
+            else if (a === "retry") { startLevel(levelNum, true); root.focus({ preventScroll: true }); }
+            else if (a === "next") { nextLevel(); root.focus({ preventScroll: true }); }
             return;
         }
 

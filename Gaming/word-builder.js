@@ -99,6 +99,165 @@ const SEEDS = [
     "GAITERS", "TRIAGES", "LARGEST", "STINGER",
 ];
 
+/* ---- 100 handcrafted predefined campaign levels (static, same file) ---- */
+const CAMPAIGN_LEVELS = 100;
+const PROGRESS_KEY = "wordBuilderCampaign_v1";
+const OLD_PROGRESS_KEYS = ["wordBuilderBest"];
+
+const LEVELS = [
+  {"id":1,"theme":"Garden Start","clue":"Kata-kata dari kebun","letters":"ARGSDEN","target":4,"timeMs":120000,"passCostMs":5000},
+  {"id":2,"theme":"Play Time","clue":"Ayo main kata","letters":"RPESLAY","target":4,"timeMs":120000,"passCostMs":5000},
+  {"id":3,"theme":"Desk Drawer","clue":"Benda di meja","letters":"AELSRTP","target":4,"timeMs":115000,"passCostMs":5000},
+  {"id":4,"theme":"Art Corner","clue":"Dunia seni","letters":"PTNIARE","target":4,"timeMs":115000,"passCostMs":5000},
+  {"id":5,"theme":"Fruit Basket","clue":"Segar dan manis","letters":"OASENGR","target":5,"timeMs":115000,"passCostMs":5000},
+  {"id":6,"theme":"Fix It","clue":"Perbaiki dan susun","letters":"APSRATE","target":5,"timeMs":110000,"passCostMs":5000},
+  {"id":7,"theme":"Family","clue":"Kata sehari-hari","letters":"SRNATPE","target":5,"timeMs":110000,"passCostMs":5000},
+  {"id":8,"theme":"For Rent","clue":"Cari kata yang pas","letters":"LNRESTA","target":5,"timeMs":110000,"passCostMs":5000},
+  {"id":9,"theme":"Stone Yard","clue":"Kuat seperti batu","letters":"AGIRETN","target":5,"timeMs":105000,"passCostMs":5000},
+  {"id":10,"theme":"Gem Hunt","clue":"Permata tersembunyi","letters":"RNGAEST","target":5,"timeMs":105000,"passCostMs":5000},
+  {"id":11,"theme":"Sky Trail","clue":"Jejak di langit","letters":"RESLAGN","target":5,"timeMs":105000,"passCostMs":5000},
+  {"id":12,"theme":"Odd One","clue":"Sedikit aneh","letters":"ATNASER","target":5,"timeMs":100000,"passCostMs":5000},
+  {"id":13,"theme":"Town Hall","clue":"Suara rakyat","letters":"ARNETSO","target":5,"timeMs":100000,"passCostMs":5000},
+  {"id":14,"theme":"Secret Plot","clue":"Misteri kata","letters":"EANOSTA","target":5,"timeMs":100000,"passCostMs":5000},
+  {"id":15,"theme":"Forest","clue":"Di hutan liar","letters":"TAEASNL","target":6,"timeMs":100000,"passCostMs":5000},
+  {"id":16,"theme":"Harbor","clue":"Di tepi laut","letters":"GNASILE","target":6,"timeMs":100000,"passCostMs":5000},
+  {"id":17,"theme":"Deal","clue":"Buat kesepakatan","letters":"AGEIALN","target":6,"timeMs":95000,"passCostMs":5000},
+  {"id":18,"theme":"Stable","clue":"Di kandang kuda","letters":"TSARPNA","target":6,"timeMs":95000,"passCostMs":5000},
+  {"id":19,"theme":"Workshop","clue":"Alat pertukangan","letters":"ENDALSR","target":6,"timeMs":95000,"passCostMs":5000},
+  {"id":20,"theme":"Quick Sort","clue":"Pilih dengan cepat","letters":"EIGRTSA","target":6,"timeMs":95000,"passCostMs":5000},
+  {"id":21,"theme":"Map Quest","clue":"Jelajahi peta","letters":"EAIRGNS","target":6,"timeMs":95000,"passCostMs":5000},
+  {"id":22,"theme":"Hot Pan","clue":"Panas membara","letters":"SEGRAAN","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":23,"theme":"Sharp End","clue":"Hati-hati sengat","letters":"SRENGTI","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":24,"theme":"Big Size","clue":"Yang terbesar","letters":"LGSRETA","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":25,"theme":"Trap Door","clue":"Jebakan kata","letters":"TPRAEAN","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":26,"theme":"Wild Cat","clue":"Cepat dan lincah","letters":"BREASTN","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":27,"theme":"Attitude","clue":"Sikap dan kata","letters":"GARINEA","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":28,"theme":"Old Siege","clue":"Mesin kuno","letters":"OANSAER","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":29,"theme":"Make Up","clue":"Perbaiki kesalahan","letters":"NERSOTB","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":30,"theme":"Decoration","clue":"Penuh hiasan","letters":"EATNRSC","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":31,"theme":"Compass","clue":"Arah mata angin","letters":"REOTNIS","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":32,"theme":"Power Food","clue":"Energi tambahan","letters":"PENRIOT","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":33,"theme":"Signpost","clue":"Tunjuk arah","letters":"APRITON","target":6,"timeMs":90000,"passCostMs":5000},
+  {"id":34,"theme":"Related","clue":"Saling berkaitan","letters":"EITPNAA","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":35,"theme":"Memory","clue":"Ingat baik-baik","letters":"SNEATIR","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":36,"theme":"Old Tool","clue":"Alat lama","letters":"PANBTRS","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":37,"theme":"Land Measure","clue":"Ukur tanah","letters":"ARPTCNS","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":38,"theme":"Night Prowl","clue":"Pemburu malam","letters":"TANPHRE","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":39,"theme":"Quick Bite","clue":"Gigit cepat","letters":"PSPEARN","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":40,"theme":"Toolbox","clue":"Buka baut","letters":"ENRPASN","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":41,"theme":"Trail Gear","clue":"Perlengkapan jalan","letters":"OGEISRT","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":42,"theme":"Drama","clue":"Panggung sandiwara","letters":"STAAGIE","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":43,"theme":"Rip Tide","clue":"Tarik dan sobek","letters":"EAGNITA","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":44,"theme":"Coast Ride","clue":"Jalur pantai","letters":"OESARTC","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":45,"theme":"Harbor Lift","clue":"Angkat beban","letters":"EASNCDR","target":6,"timeMs":85000,"passCostMs":5000},
+  {"id":46,"theme":"Lab Mix","clue":"Campur reaksi","letters":"SCORAAT","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":47,"theme":"Roof Work","clue":"Atap rumah","letters":"TRBLSNE","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":48,"theme":"Stage Role","clue":"Peran panggung","letters":"CTEARNO","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":49,"theme":"Recast","clue":"Susun ulang","letters":"TRSACAE","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":50,"theme":"Scanner","clue":"Amati cermat","letters":"ACSENTA","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":51,"theme":"Deep Focus","clue":"Fokus penuh","letters":"RNATCAS","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":52,"theme":"Tin Can","clue":"Kaleng penyimpan","letters":"RSTEASN","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":53,"theme":"Crafted","clue":"Buatan tangan","letters":"AANRTEC","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":54,"theme":"Sea Bird","clue":"Burung laut","letters":"RSTNEAE","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":55,"theme":"Eye Spy","clue":"Mata tajam","letters":"ATNIERL","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":56,"theme":"Trail Map","clue":"Peta jalur","letters":"ILREATA","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":57,"theme":"Carpentry","clue":"Paku dan palu","letters":"ARLNAIT","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":58,"theme":"Flag Cross","clue":"Tanda silang","letters":"SERTLAI","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":59,"theme":"Market","clue":"Toko ramai","letters":"TAESLRA","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":60,"theme":"Sea Salt","clue":"Asin laut","letters":"IARALST","target":6,"timeMs":80000,"passCostMs":5000},
+  {"id":61,"theme":"Stone Roof","clue":"Atap batu","letters":"CTRSEIL","target":7,"timeMs":80000,"passCostMs":5000},
+  {"id":62,"theme":"Clear Mind","clue":"Berpikir jernih","letters":"TBARELS","target":7,"timeMs":80000,"passCostMs":5000},
+  {"id":63,"theme":"Breeze","clue":"Angin sepoi","letters":"IASREAT","target":7,"timeMs":80000,"passCostMs":5000},
+  {"id":64,"theme":"Sewing","clue":"Jahit rapi","letters":"LTSAIRB","target":7,"timeMs":80000,"passCostMs":5000},
+  {"id":65,"theme":"Alarm","clue":"Waspada","letters":"AIESBRT","target":7,"timeMs":75000,"passCostMs":5000},
+  {"id":66,"theme":"Danger Zone","clue":"Zona bahaya","letters":"SADNGAE","target":6,"timeMs":75000,"passCostMs":5000},
+  {"id":67,"theme":"Range","clue":"Jarak jangkau","letters":"SGREADA","target":6,"timeMs":75000,"passCostMs":5000},
+  {"id":68,"theme":"Smoothing","clue":"Haluskan","letters":"SANSDRE","target":6,"timeMs":75000,"passCostMs":5000},
+  {"id":69,"theme":"Road Trip","clue":"Perjalanan darat","letters":"SEDERNS","target":6,"timeMs":75000,"passCostMs":5000},
+  {"id":70,"theme":"Goose","clue":"Angsa liar","letters":"RAENDAG","target":6,"timeMs":75000,"passCostMs":5000},
+  {"id":71,"theme":"Red Flag","clue":"Tanda merah","letters":"DNSEBAG","target":7,"timeMs":75000,"passCostMs":5000},
+  {"id":72,"theme":"Rage Mode","clue":"Amarah","letters":"EDNRAGE","target":7,"timeMs":75000,"passCostMs":5000},
+  {"id":73,"theme":"Chaos","clue":"Kacau balau","letters":"EENGAAR","target":7,"timeMs":75000,"passCostMs":5000},
+  {"id":74,"theme":"Grand","clue":"Mewah","letters":"GEEBNRA","target":7,"timeMs":75000,"passCostMs":5000},
+  {"id":75,"theme":"Agenda","clue":"Rencana hari ini","letters":"AEBSRGD","target":7,"timeMs":75000,"passCostMs":5000},
+  {"id":76,"theme":"Storage","clue":"Gudang kata","letters":"ASEGRTO","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":77,"theme":"Citrus Burst","clue":"Jeruk segar","letters":"SABRENO","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":78,"theme":"Reasoning","clue":"Cari alasan","letters":"SSNAREO","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":79,"theme":"Senora","clue":"Sapa dengan hormat","letters":"SSNEAOD","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":80,"theme":"Nose Around","clue":"Cari-cari","letters":"NNASROE","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":81,"theme":"Lesson","clue":"Belajar terus","letters":"NSRALOE","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":82,"theme":"Loan","clue":"Pinjam kata","letters":"AORSAEL","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":83,"theme":"Salon","clue":"Ruang tamu","letters":"EAALNOR","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":84,"theme":"Arsenal","clue":"Gudang senjata","letters":"NERBOAL","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":85,"theme":"Align","clue":"Luruskan","letters":"LARENIG","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":86,"theme":"Realign","clue":"Atur ulang","letters":"ALRANEI","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":87,"theme":"Regal","clue":"Kerajaan","letters":"RIGNEAB","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":88,"theme":"Earning","clue":"Hasil kerja","letters":"LASREGA","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":89,"theme":"Near","clue":"Makin dekat","letters":"RTEAAGS","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":90,"theme":"Erase","clue":"Hapus jejak","letters":"IAEASRN","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":91,"theme":"Sear","clue":"Panas sekali","letters":"TALPEAS","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":92,"theme":"Gain","clue":"Keuntungan","letters":"LPBASET","target":7,"timeMs":70000,"passCostMs":4000},
+  {"id":93,"theme":"Regina","clue":"Ratu kata","letters":"NSGATRA","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":94,"theme":"Syringa","clue":"Bunga ungu","letters":"NGSBTRA","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":95,"theme":"Anger","clue":"Kendalikan emosi","letters":"CAEDGSR","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":96,"theme":"Ranger","clue":"Penjaga hutan","letters":"ONSAECR","target":7,"timeMs":65000,"passCostMs":4000},
+  {"id":97,"theme":"Earrings","clue":"Anting-anting","letters":"TBEPARN","target":8,"timeMs":60000,"passCostMs":4000},
+  {"id":98,"theme":"Final Erase","clue":"Hapus semua","letters":"RTPSAEB","target":8,"timeMs":60000,"passCostMs":4000},
+  {"id":99,"theme":"Last Stand","clue":"Bertahan","letters":"DASRNET","target":8,"timeMs":60000,"passCostMs":4000},
+  {"id":100,"theme":"Grand Finale","clue":"Ujian terakhir","letters":"RENTAAI","target":8,"timeMs":60000,"passCostMs":4000}
+];
+
+function clearOldProgress() {
+    try { for (const k of OLD_PROGRESS_KEYS) localStorage.removeItem(k); } catch (_) {}
+}
+function loadProgress() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+        if (raw && raw.schemaVersion === 1) {
+            return {
+                schemaVersion: 1,
+                maxUnlocked: Math.max(1, Math.min(9999, Number(raw.maxUnlocked) || 1)),
+                bestLevel: Math.max(0, Number(raw.bestLevel) || 0),
+                bestScore: Math.max(0, Number(raw.bestScore) || 0),
+            };
+        }
+    } catch (_) {}
+    return { schemaVersion: 1, maxUnlocked: 1, bestLevel: 0, bestScore: 0 };
+}
+function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+        schemaVersion: 1,
+        maxUnlocked: Math.max(1, Math.min(9999, Number(p.maxUnlocked) || 1)),
+        bestLevel: Math.max(0, Number(p.bestLevel) || 0),
+        bestScore: Math.max(0, Number(p.bestScore) || 0),
+    })); } catch (_) {}
+}
+function levelDef(n) {
+    const num = Math.max(1, n | 0);
+    if (num <= CAMPAIGN_LEVELS) return LEVELS[num - 1];
+    return generateEndlessLevel(num);
+}
+function generateEndlessLevel(n) {
+    const num = Math.max(CAMPAIGN_LEVELS + 1, n | 0);
+    const tier = Math.floor((num - 101) / 10);
+    const target = Math.min(10, 7 + Math.floor(tier / 3));
+    const timeMs = Math.max(50000, 75000 - tier * 1000);
+    const passCostMs = timeMs <= 60000 ? 4000 : 5000;
+    const seed = ((num * 2654435761) ^ 0x9e3779b9) >>> 0;
+    const gen = generateLevel(seed);
+    return {
+        id: num,
+        theme: "Endless " + num,
+        clue: "Ronde tanpa batas - susun kata secepat mungkin.",
+        letters: gen.letters,
+        target,
+        timeMs,
+        passCostMs,
+        endless: true,
+    };
+}
+
+
 const DICT = Array.from(new Set([
     /* original dictionary */
     "AGE", "AGENT", "AGENTS", "AGES", "AGO", "ANGER", "ANGERS", "ANT", "APES", "ARE",
@@ -320,11 +479,11 @@ export function mount(root, context = {}) {
         start: {
           title: "Word Builder",
           headExtra: '<span class="gui-note">LV <span data-startlevel>1</span></span>',
-          body: '<p class="wb-sub">Susun kata dari 7 huruf. Temukan <b>' + TARGET + ' kata</b> sebelum waktu habis.</p>' +
+          body: '<p class="wb-sub">Susun kata dari 7 huruf. Temukan target kata sebelum waktu habis. 100 level handcrafted, lalu endless dari level 101+.</p>' +
             '<ul class="wb-rules">' +
             '<li>Buat kata <b>' + MIN_LEN + '+ huruf</b> dari rak; setiap ubin hanya sekali per kata.</li>' +
             '<li>Setiap kata hanya bisa diklaim <b>sekali</b> per ronde.</li>' +
-            '<li>Kamu punya waktu <b>' + (TIME_MS / 1000) + ' detik</b>. Skip mengurangi ' + (PASS_COST_MS / 1000) + ' detik. Kata lebih panjang memberi skor lebih tinggi.</li>' +
+            '<li>Kamu punya waktu <b>terbatas</b> per level. Skip mengurangi waktu. Kata lebih panjang memberi skor lebih tinggi.</li>' +
             '<li>Dua tebakan salah berturut-turut membuka <b>petunjuk</b> — makin banyak salah, makin banyak huruf terbuka.</li>' +
             '</ul><p class="wb-info" data-startinfo></p>',
           primary: "Start game", primaryAction: "start",
@@ -347,8 +506,8 @@ export function mount(root, context = {}) {
           sections: [
             { title: "Goal", items: [
               "Susun kata (≥ " + MIN_LEN + " huruf) dari 7 ubin bersama. Setiap ubin sekali per kata, setiap kata sekali per ronde.",
-              "Temukan <b>" + TARGET + " kata</b> untuk menang. Jika rak habis, ronde selesai. Jika waktu " + (TIME_MS / 1000) + " detik habis, kamu kalah.",
-              "Skor = jumlah huruf × 10. <b>Skip</b> mengurangi " + (PASS_COST_MS / 1000) + " detik.",
+              "Temukan <b>target kata</b> tiap level untuk menang. Jika rak habis, ronde selesai. Jika waktu habis, kamu kalah.",
+              "Skor = jumlah huruf x 10. <b>Skip</b> mengurangi waktu (tergantung level).",
             ] },
             { title: "Hints", items: [
               "Setelah <b>2 tebakan salah berturut-turut</b>, muncul petunjuk: panjang + huruf pertama kata termudah yang tersisa. Setiap salah tambahan membuka satu huruf lagi. Kata benar mereset hitungan.",
@@ -427,11 +586,18 @@ export function mount(root, context = {}) {
     const trayWord = () => tray.map((i) => state.letters[i]).join("");
     const player = () => (state ? state.players[0] : null);
 
-    function bestScore() { try { return Number(localStorage.getItem(META.bestKey)) || 0; } catch { return 0; } }
+    clearOldProgress();
+    let progress = loadProgress();
+    function bestScore() { return progress.bestScore || 0; }
     function saveBest() {
         try {
             const my = state.players[0]?.score || 0;
-            if (my > bestScore()) localStorage.setItem(META.bestKey, String(my));
+            const lvl = state.level || 1;
+            let changed = false;
+            if (my > (progress.bestScore || 0)) { progress.bestScore = my; changed = true; }
+            if (state.winner === 0 && lvl >= (progress.bestLevel || 0)) { progress.bestLevel = lvl; changed = true; }
+            if (state.winner === 0 && (lvl + 1) > (progress.maxUnlocked || 1)) { progress.maxUnlocked = lvl + 1; changed = true; }
+            if (changed) saveProgress(progress);
         } catch { /* storage unavailable */ }
     }
     function msgLocal(text, mood) {
@@ -498,12 +664,18 @@ export function mount(root, context = {}) {
 
     /* ---------- state factory / lifecycle ---------- */
     function buildInitialState(level) {
-        const levelSeed = (Math.random() * 0x7fffffff) | 0;
-        const gen = generateLevel(levelSeed);
+        const def = levelDef(level);
+        const letters = String(def.letters || "GARDENS").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 7);
+        const target = Math.max(4, Number(def.target) || TARGET);
+        const timeMs = Math.max(30000, Number(def.timeMs) || TIME_MS);
+        const passCostMs = Math.max(1000, Number(def.passCostMs) || PASS_COST_MS);
         return {
-            v: 2, seq: 0, phase: "ready", level, levelSeed,
-            letters: gen.letters, seedWord: gen.seedWord,
-            players: [{ name: playerName || "Player", words: [], score: 0, timeMs: TIME_MS, wrong: 0 }],
+            v: 3, seq: 0, phase: "ready", level, levelDef: def,
+            letters, seedWord: def.seedWord || letters,
+            target, timeMs, passCostMs,
+            theme: String(def.theme || ("Level " + level)),
+            clue: String(def.clue || ""),
+            players: [{ name: playerName || "Player", words: [], score: 0, timeMs, wrong: 0 }],
             log: [], hint: null, lastMove: null, winner: null, endReason: "",
         };
     }
@@ -516,7 +688,7 @@ export function mount(root, context = {}) {
     }
     function endByExhausted() {
         const p = state.players[0];
-        endGame(p.words.length >= TARGET ? 0 : -1, "exhausted");
+        endGame(p.words.length >= (state.target || TARGET) ? 0 : -1, "exhausted");
     }
     function endGame(winner, reason) {
         state.phase = "over";
@@ -564,7 +736,7 @@ export function mount(root, context = {}) {
                 state.hint = null;
                 state.log.push({ word, pts: wordScore(word) });
                 state.lastMove = { ok: true, word };
-                if (p.words.length >= TARGET) { endGame(0, "target"); return; }
+                if (p.words.length >= (state.target || TARGET)) { endGame(0, "target"); return; }
                 if (remainingWords(state).length === 0) { endByExhausted(); return; }
                 break;
             }
@@ -577,7 +749,7 @@ export function mount(root, context = {}) {
             case "pass": {
                 if (state.phase !== "playing") return;
                 const p = state.players[0];
-                p.timeMs = Math.max(0, p.timeMs - PASS_COST_MS);
+                p.timeMs = Math.max(0, p.timeMs - (state.passCostMs || PASS_COST_MS));
                 state.seq++;
                 state.lastMove = { ok: true, pass: true };
                 if (p.timeMs <= 0) { endGame(-1, "time"); return; }
@@ -678,7 +850,7 @@ export function mount(root, context = {}) {
     function renderScore() {
         const p = state.players[0];
         hud.level.textContent = String(state.level);
-        if (hud.words) hud.words.textContent = `${p.words.length}/${TARGET}`;
+        if (hud.words) hud.words.textContent = `${p.words.length}/${state.target || TARGET}`;
         if (hud.score) hud.score.textContent = String(p.score);
         const b = bestScore();
         if (hud.best) hud.best.textContent = b > 0 ? String(b) : "0";
@@ -712,8 +884,8 @@ export function mount(root, context = {}) {
         else if (state.phase === "over") text = state.winner === 0 ? "Nice! Ready for the next rack?" : "Time's up. Try again!";
         else {
             const lm = state.lastMove;
-            if (!lm) text = `Find ${TARGET} words before time runs out.`;
-            else if (lm.pass) text = `Skipped (−${PASS_COST_MS / 1000}s).`;
+            if (!lm) text = `Find ${state.target || TARGET} words before time runs out.`;
+            else if (lm.pass) text = `Skipped (-${(state.passCostMs || PASS_COST_MS) / 1000}s).`;
             else if (lm.ok) { text = `Nice! ${lm.word} (+${wordScore(lm.word)}).`; mood = "good"; }
             else { text = reasonText(lm.reason, lm.word); mood = "bad"; }
         }
@@ -729,7 +901,7 @@ export function mount(root, context = {}) {
     function renderFound() {
         foundEl.innerHTML = state.log.length
             ? state.log.map((m) => `<span class="wb-chip-found">${m.word} +${m.pts}</span>`).join("")
-            : `<span class="wb-ghost">No words found yet — first to ${TARGET} wins.</span>`;
+            : `<span class="wb-ghost">No words found yet — first to ${state.target || TARGET} wins.</span>`;
     }
     function renderOverlays() {
         const ready = Boolean(state && state.phase === "ready");
@@ -740,17 +912,20 @@ export function mount(root, context = {}) {
         ovHelp.hidden = !showHelp;
         if (!ovStart.hidden) {
             startLevel.textContent = String(state.level);
-            startInfo.innerHTML = `Temukan <b>${TARGET} kata</b> dari 7 huruf sebelum waktu habis.`;
+            const def = state.levelDef || {};
+            const theme = state.theme ? `<b>${esc(state.theme)}</b>${def.endless ? ' <span class="gui-note">ENDLESS</span>' : ''}<br>` : '';
+            const clue = state.clue ? `<span class="wb-sub">${esc(state.clue)}</span><br>` : '';
+            startInfo.innerHTML = `${theme}${clue}Temukan <b>${state.target || TARGET} kata</b> dari 7 huruf dalam <b>${Math.ceil((state.timeMs || TIME_MS)/1000)} detik</b>.`;
         }
         if (!ovOver.hidden) {
             const won = state.winner === 0;
             const p = state.players[0];
             overTitle.textContent = won ? "You win!" : "Game over";
             overTitle.className = won ? "wb-win" : "wb-lose";
-            overLevel.textContent = String(state.level);
+            overLevel.textContent = String(state.level) + (state.levelDef && state.levelDef.endless ? '+' : '');
             const r = state.endReason;
             overReason.textContent =
-                r === "target" ? `Kamu menemukan ${TARGET} kata!`
+                r === "target" ? `Kamu menemukan ${state.target || TARGET} kata!`
                     : r === "time" ? "Waktu habis."
                         : r === "exhausted" ? "Semua kata yang mungkin sudah ditemukan."
                             : "Cheat console yang memutuskan ronde ini.";
